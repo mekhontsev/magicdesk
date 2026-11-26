@@ -1,10 +1,8 @@
 """Installer orchestration without modifying the host or downloading packages."""
 import configparser
 import errno
-import gzip
 import io
 import json
-import lzma
 import os
 from pathlib import Path
 import re
@@ -82,6 +80,9 @@ with open(os.environ["TEST_LOG"], "a") as log:
 stage = args[0]
 if stage == "--probe":
     print(os.environ.get("TEST_RUNTIME_FEATURES", "machine-entry=1"))
+if args == ["image", "rootfs-formats"]:
+    print(os.environ.get("TEST_ROOTFS_FORMATS", "tar\ngzip\nzstd\nxz"))
+    sys.exit(int(os.environ.get("TEST_FORMATS_STATUS", "0")))
 if stage == "path":
     print(str(Path(os.environ["HOME"]) / "source-store"))
     sys.exit(0)
@@ -1876,7 +1877,10 @@ packages ninja meson pkgconf
                 self.assertEqual(23, result.returncode, result.stderr)
                 self.assertIn(f'--name {distro} --resume', result.stderr)
                 self.assertEqual(failure == 'dns', f'shroot dns {distro} system --replace' in result.stderr)
-                self.assertEqual([['remove', 'unpack'], ['prune']], self.calls()[-2:])
+                if distro == 'steamos':
+                    self.assertEqual([['remove', 'unpack'], ['prune']], self.calls()[-2:])
+                else:
+                    self.assertNotIn(['remove', 'unpack'], self.calls())
                 self.assertFalse(list(self.directory.glob('magicdesk-import-*')))
 
     def test_steamos_existing_name_is_rejected_before_fetching(self):
@@ -2145,16 +2149,9 @@ packages ninja meson pkgconf
                 self.assertEqual(['--rootfs', '--name', distro, '--dns', 'system'], install[2:])
                 self.assertEqual(gui, next(c for c in calls if '-s' in c)[-8])
                 self.assertEqual(0, subprocess.run(['sh', '-n', str(self.payload)]).returncode)
-                if distro in ('debian', 'ubuntu', 'alpine', 'arch', 'manjaro'):
-                    self.assertFalse(any(c[0] == 'exec' and c[1] == 'unpack' for c in calls))
-                    self.assertEqual(downloads[0][2], install[1])
-                else:
-                    helper = next(c for c in calls if c[0] == 'install' and '--rootfs' not in c)
-                    self.assertTrue(helper[1].startswith('python@sha256:'))
-                    converter = next(c for c in calls if c[:2] == ['exec', 'unpack'])
-                    self.assertIn('--bind-ro', converter)
-                    self.assertIn('/mnt/rootfs.tar.gz', converter)
-                    self.assertEqual([['remove', 'unpack'], ['prune']], calls[-2:])
+                self.assertEqual(downloads[0][2], install[1])
+                self.assertEqual([install], [c for c in calls if c[0] == 'install'])
+                self.assertEqual(install[1].endswith('.xz'), ['image', 'rootfs-formats'] in calls)
                 self.assertFalse(list(self.directory.glob('magicdesk-import-*')))
 
     def test_nixos_pinned_rootfs_uses_declarative_setup_once(self):
@@ -2164,6 +2161,7 @@ packages ninja meson pkgconf
         download = next(c for c in self.calls() if c[0] == 'download')
         self.assertIn('https://hydra.nixos.org/build/350465271/download/1/', download[1])
         self.assertEqual('333b1d718db3d99147ca2b5fb6d533b4aabaac98420d48e9a5369799433352ae', download[-1])
+        self.assertEqual([download[2]], [c[1] for c in self.calls() if c[0] == 'install'])
         setup = [c for c in self.calls() if c[0] == 'login' and '-s' in c]
         self.assertEqual(1, len(setup))
         self.assertEqual(['xfce', 'both', 'keep', 'keep', '', 'basic', 'keep', 'ripgrep', 'turnip', '3'], setup[0][-10:])
@@ -2415,18 +2413,15 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         self.assertFalse(Path(str(self.payload) + '.bootstrap').exists())
         self.assertFalse(self.payload.exists())
 
-    def test_rootfs_converter_preserves_uncompressed_tar_bytes(self):
-        result = self.run_script('--yes', '--distro', 'void', '--downloads', str(self.directory / 'downloads'))
-        self.assertEqual(0, result.returncode, result.stderr)
-        converter = next(c for c in self.calls() if c[:2] == ['exec', 'unpack'])
-        code = converter[converter.index('-c') + 1]
-        original = bytes(range(256)) * 5000
-        source, target = self.directory / 'source.xz', self.directory / 'target.gz'
-        source.write_bytes(lzma.compress(original))
-        # EVENT_WAIT: streaming decompressor exits; timeout fails the conversion test.
-        converted = subprocess.run([sys.executable, '-c', code, str(source), str(target)], timeout=10)
-        self.assertEqual(0, converted.returncode)
-        self.assertEqual(original, gzip.decompress(target.read_bytes()))
+    def test_xz_requires_native_support_before_fetching_archive_or_checksum(self):
+        for distro in ('void', 'armtix', 'opensuse', 'nixos'):
+            with self.subTest(distro=distro):
+                self.log.unlink(missing_ok=True)
+                result = self.run_script('--yes', '--distro', distro, TEST_ROOTFS_FORMATS='tar\ngzip\nzstd',
+                                         TEST_FORMATS_STATUS='1' if distro == 'void' else '0')
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn('Update MagicDesk', result.stderr)
+                self.assertEqual([['--probe'], ['list'], ['image', 'rootfs-formats']], self.calls())
 
     def test_rootfs_download_failure_never_imports_or_starts_converter(self):
         for distro in ('debian', 'arch', 'opensuse'):
@@ -2436,7 +2431,8 @@ sys.exit(int(os.environ['BUILD_STATUS']))
                 self.assertEqual(23, result.returncode)
                 self.assertIn('test download/checksum failure', result.stderr)
                 self.assertNotIn('Linux is ready', result.stdout)
-                self.assertEqual(['--probe', 'list', 'download'], [c[0] for c in self.calls()])
+                expected = ['--probe', 'list'] + (['image'] if distro == 'opensuse' else []) + ['download']
+                self.assertEqual(expected, [c[0] for c in self.calls()])
 
     def test_rootfs_cache_with_wrong_digest_is_not_imported(self):
         cache = self.directory / 'downloads'
@@ -2468,12 +2464,13 @@ sys.exit(int(os.environ['BUILD_STATUS']))
                 self.assertEqual(1, len([c for c in self.calls() if c[0] == 'download']))
                 self.assertFalse(any(c[0] == 'install' for c in self.calls()))
 
-    def test_rootfs_failure_retains_conversion_but_does_not_import_partial_output(self):
+    def test_xz_import_failure_does_not_start_setup_or_create_helper(self):
         result = self.run_script('--yes', '--distro', 'void', '--downloads', str(self.directory / 'downloads'),
-                                 TEST_FAIL='converter')
+                                 TEST_FAIL='install')
         self.assertEqual(23, result.returncode)
-        self.assertIn('work retained', result.stderr)
-        self.assertFalse(any('--rootfs' in c or c[0] == 'remove' for c in self.calls()))
+        self.assertIn('--rootfs', self.calls()[-1])
+        self.assertNotIn('work retained', result.stderr)
+        self.assertFalse(list(self.directory.glob('magicdesk-import-*')))
 
     def test_rootfs_recipes_accept_explicit_oci_override_without_converter(self):
         for distro in ('debian', 'ubuntu', 'alpine', 'arch', 'opensuse', 'manjaro', 'void', 'armtix'):

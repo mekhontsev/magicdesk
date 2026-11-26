@@ -88,7 +88,8 @@ into ART or the freestanding syscall bootstrap.
 ## Guest Image Import
 
 The native guest image utility links libarchive 3.8.9 (BSD-style licenses),
-zlib 1.3.2 (zlib license), Zstandard 1.5.7 (BSD license), and the SHA-256 component
+zlib 1.3.2 (zlib license), Zstandard 1.5.7 (BSD license), liblzma 5.8.4
+(0BSD, XZ decoding only), and the SHA-256 component
 of Mbed TLS 3.6.7 (Apache-2.0). Hash-verified upstream source archives are pinned in
 [`native/shroot/image-dependencies.cmake`](https://github.com/mekhontsev/shroot/blob/develop/image-dependencies.cmake).
 Their license texts are packaged under `assets/licenses/guest-images`. Archive,

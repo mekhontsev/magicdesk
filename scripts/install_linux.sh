@@ -6741,6 +6741,11 @@ prepare_import_helper() {
 
 prepare_rootfs() {
     prepare_downloads
+    case "$source" in
+        *.xz)
+            shroot image rootfs-formats 2>/dev/null | grep -Fxq xz ||
+                fail 'This rootfs requires XZ support. Update MagicDesk and open a new User or Shell console before installing.' ;;
+    esac
     if [ -n "$source_checksum" ]; then
         stage="reading the official $distro rootfs checksum"
         checksum_file="$downloads/${source##*/}.sha256"
@@ -6756,19 +6761,6 @@ prepare_rootfs() {
     stage="downloading the official $distro rootfs"
     download_verified "$source" "$source_sha"
     image="$downloads/${source##*/}"
-    case "$source" in
-        *.xz)
-            prepare_import_helper
-            stage='decompressing the rootfs archive'
-            # Only change compression. Native import owns tar validation and metadata.
-            import_helper exec unpack --bind "$import_work/exchange" /mnt --bind-ro "$downloads" /media \
-                -- /usr/local/bin/python3 -c '
-import gzip, lzma, shutil, sys
-with lzma.open(sys.argv[1], "rb") as source, gzip.open(sys.argv[2], "wb", compresslevel=1) as target:
-    shutil.copyfileobj(source, target, 1024 * 1024)
-' "/media/${source##*/}" /mnt/rootfs.tar.gz
-            image="$import_work/exchange/rootfs.tar.gz" ;;
-    esac
 }
 
 prepare_recovery() {
