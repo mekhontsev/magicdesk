@@ -51,7 +51,7 @@ public final class DisplayViewerLaunchTest {
                     final String id = UUID.randomUUID().toString();
                     final DesktopDisplayInfo output;
                     DesktopDisplayInfo source;
-                    boolean fullscreen, ready;
+                    boolean fullscreen, ready, presentationWindow;
                     final boolean outputAttachment;
                     Object change;
                     Listener listener;
@@ -87,6 +87,9 @@ public final class DisplayViewerLaunchTest {
                     s.completions.clear();
                 }
                 static void detach(Session s) { SESSIONS.remove(s.id); }
+                static class DisplayViewerOutput {
+                    static void onLaunchFailure(Context c, Session s, Throwable e) { failed(s,e); detach(s); }
+                }
                 static class DisplayViewerActivity {
                     static String createIntent(Context c) { return "selector"; }
                     static String createIntent(Context c, String id) { return id; }

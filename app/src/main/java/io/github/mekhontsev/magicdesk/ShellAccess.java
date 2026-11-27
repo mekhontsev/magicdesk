@@ -310,6 +310,8 @@ public final class ShellAccess {
             final boolean fullscreen, final Rect bounds) throws IOException {
         try {
             requireService().launchActivityOnDisplay(intent, displayId, fullscreen, bounds);
+        } catch (SecurityException denied) {
+            throw new DisplayActivityDeniedException(denied);
         } catch (RemoteException | RuntimeException error) {
             handleServiceFailure(error);
             throw new IOException("Android Activity launch failed: "
@@ -1466,6 +1468,17 @@ public final class ShellAccess {
                     "Shell input routing cleanup failed: "
                             + usefulMessage(error),
                     error);
+        }
+    }
+
+    static void sendDisplayKeys(int displayId, int[] keys) throws IOException {
+        try {
+            requireService().sendDisplayKeys(displayId, keys);
+        } catch (RemoteException error) {
+            handleServiceFailure(error);
+            throw new IOException("Display key dispatch failed: " + usefulMessage(error), error);
+        } catch (RuntimeException error) {
+            throw new IOException(usefulMessage(error), error);
         }
     }
 

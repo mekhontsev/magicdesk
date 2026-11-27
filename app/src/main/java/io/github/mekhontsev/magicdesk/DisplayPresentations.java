@@ -26,10 +26,11 @@ final class DisplayPresentations {
         volatile DesktopDisplayInfo source;
         volatile int taskId = -1;
         Listener listener;
+        volatile boolean presentationWindow;
         volatile boolean fullscreen;
         volatile boolean closed;
         volatile boolean ready;
-        boolean visible;
+        volatile boolean visible;
         DisplayInputRequests.Request inputRequest;
         volatile String error = "";
         long bindingGeneration;
@@ -85,9 +86,9 @@ final class DisplayPresentations {
         try {
             ToolApplications.open(context, DisplayViewerActivity.createIntent(context, session.id),
                     target, session.output.uniqueId, error -> {
-                        if (error != null) { failed(session, error); detach(session); }
+                        if (error != null) DisplayViewerOutput.onLaunchFailure(context, session, error);
                     });
-        } catch (RuntimeException error) { failed(session, error); detach(session); }
+        } catch (RuntimeException error) { DisplayViewerOutput.onLaunchFailure(context, session, error); }
     }
 
     /** Attach a fullscreen output to the source, whose lifetime remains independent. */
@@ -139,6 +140,9 @@ final class DisplayPresentations {
                         final Session existing = forOutput(output.id);
                         if (expected != null) expected.verify(existing);
                         if (existing != null) {
+                            if (existing.presentationWindow && !fullscreen) {
+                                throw new IllegalStateException("This output only supports a fullscreen presentation");
+                            }
                             if (!existing.output.uniqueId.equals(output.uniqueId)) {
                                 throw new IllegalStateException("viewer output identity changed");
                             }
@@ -261,6 +265,7 @@ final class DisplayPresentations {
             for (Session session : SESSIONS.values()) {
                 result.put(new org.json.JSONObject().put("id", session.id)
                         .put("taskId", session.taskId)
+                        .put("windowHost", session.presentationWindow ? "presentation" : "activity")
                         .put("sourceDisplayId", session.source.id).put("sourceUniqueId", session.source.uniqueId)
                         .put("outputDisplayId", session.output.id).put("outputUniqueId", session.output.uniqueId)
                         .put("mode", session.outputAttachment ? "output" : "mirror")
@@ -432,6 +437,7 @@ final class DisplayPresentations {
         DisplayTaskRecents.presentationChanged(session);
         DesktopAutomationEventJournal.record("display", "presentation_changed", session.error.isEmpty(),
                 "viewer=" + session.id + " source=" + session.source.id + " output=" + session.output.id
+                        + " host=" + (session.presentationWindow ? "presentation" : "activity")
                         + " ready=" + session.ready + " closed=" + session.closed);
         if (session.listener != null) session.listener.changed();
     }

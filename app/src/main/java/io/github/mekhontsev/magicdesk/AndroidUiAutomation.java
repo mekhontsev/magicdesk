@@ -15,6 +15,18 @@ final class AndroidUiAutomation implements AutoCloseable {
 
     JSONObject execute(final String operation, final JSONObject args) throws IOException, JSONException {
         switch (operation) {
+            case "send_key":
+            case "input.key_chord": {
+                final boolean single = operation.equals("send_key");
+                final int display = single && !args.has("displayId")
+                        ? DesktopRuntimeBridge.requireSingleDesktopDisplay() : args.getInt("displayId");
+                final String key = single ? args.getString("keyCode").toUpperCase(java.util.Locale.ROOT) : null;
+                DisplayOperations.sendKeys(display, AutomationInputSequence.keyCodes(
+                        single ? new org.json.JSONArray().put(key) : args.getJSONArray("keys")));
+                JSONObject result = new JSONObject().put("displayId", display).put("injected", true);
+                if (single) result.put("keyCode", key.startsWith("KEYCODE_") ? key : "KEYCODE_" + key);
+                return result;
+            }
             case "device.keep_awake": return mAwake.acquire(args);
             case "device.release_awake": return mAwake.release(args.getString("leaseId"));
             case "ui.release": {

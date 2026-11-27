@@ -76,18 +76,20 @@ final class InteractiveActivityLaunch {
         requirePublicLaunch(context, intent, displayId);
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(displayId);
-        context.startActivity(intent, options.toBundle());
+        try { context.startActivity(intent, options.toBundle()); }
+        catch (SecurityException denied) { throw new DisplayActivityDeniedException(denied); }
     }
 
     private static void requirePublicLaunch(Context context, Intent intent, int displayId) throws IOException {
         if (displayId != 0) DesktopDisplayCatalog.require(displayId, null);
         if (displayId != 0 && !context.getPackageManager().hasSystemFeature(
                 android.content.pm.PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)) {
-            throw new IOException("Android does not support Activity launches on secondary displays");
+            throw new DisplayActivityDeniedException("Android does not support Activity launches on secondary displays");
         }
         final ActivityManager manager = context.getSystemService(ActivityManager.class);
-        if (manager == null || !manager.isActivityStartAllowedOnDisplay(context, displayId, intent)) {
-            throw new IOException("Android does not allow this application on display " + displayId);
+        if (manager == null) throw new IOException("Android ActivityManager unavailable");
+        if (!manager.isActivityStartAllowedOnDisplay(context, displayId, intent)) {
+            throw new DisplayActivityDeniedException("Android does not allow this application on display " + displayId);
         }
     }
 

@@ -331,6 +331,12 @@ attachment transaction with captured source/output identities, so detaching and
 choosing a reconnected output
 does not turn the portable Desktop into a windowed viewer. The choice belongs
 to the command, not stored display metadata; input remains explicitly acquired.
+An attached fullscreen Viewer normally uses an Activity. If Android rejects
+its placement or creates it on another display, an eligible external output
+can host the same surface in an Android `Presentation` instead. The window
+host does not select the surface transport, bypass content protection or own
+the source workspace. Android dismissing the window releases the attachment.
+Interactive/windowed Viewers remain Activities.
 `DesktopPresentationLauncher` first retains the output's existing Attach. Otherwise
 it selects a MagicDesk-owned headless virtual source with the same current logical
 resolution, no other output attachment, and compatible protection/cycle constraints.

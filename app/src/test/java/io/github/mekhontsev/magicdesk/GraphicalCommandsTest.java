@@ -75,7 +75,8 @@ public final class GraphicalCommandsTest {
         assertFalse(output.contains("requireService"));
         assertFalse(output.contains("FrameworkUiAutomationApi"));
         assertTrue(output.contains("AutomationInputSequence.keyChord"));
-        assertTrue(source("AndroidAutomationInput").contains("AutomationInputSequence.keyChord"));
+        assertTrue(source("AutomationInputSequence").contains("KeyChord.dispatch"));
+        assertTrue(source("ShellDisplayKeyboard").contains("KeyChord.dispatch"));
         String host = Files.readString(Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedImageOutput.java"));
         assertFalse(host.contains("VirtualDisplay"));
         assertFalse(host.contains("Thread.sleep"));

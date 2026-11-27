@@ -36,7 +36,7 @@ final class ShellUiAutomation implements AutoCloseable {
                 release(owner);
                 return new JSONObject().put("released", true).toString();
             }
-            if (!java.util.Set.of("ui.inspect", "ui.read_text", "ui.perform", "ui.wait", "input.gesture", "input.key_chord")
+            if (!java.util.Set.of("ui.inspect", "ui.read_text", "ui.perform", "ui.wait", "input.gesture")
                     .contains(operation)) throw new IllegalArgumentException("unknown UI automation operation");
             final Session session = begin(owner);
             try {
@@ -147,7 +147,6 @@ final class ShellUiAutomation implements AutoCloseable {
                                 : snapshot.perform(mAutomation, elementId, args);
                     }
                     case "input.gesture": return AndroidAutomationInput.gesture(mAutomation, args);
-                    case "input.key_chord": return AndroidAutomationInput.keyChord(mAutomation, args);
                     default: throw new IllegalArgumentException("unknown UI operation");
                 }
             }

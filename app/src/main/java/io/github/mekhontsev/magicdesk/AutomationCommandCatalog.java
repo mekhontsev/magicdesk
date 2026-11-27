@@ -433,7 +433,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "open_builtin",
                         "Open built-in window",
-                        "Open a built-in application without starting Desktop or claiming input. Viewer options choose a source and mirror or output mode; output mode reuses the output's independent Viewer. An explicit source waits for Surface attachment, not the first rendered frame. OUTCOME_UNKNOWN does not cancel launch: inspect list_displays.presentations before retrying. Close a Viewer with close_task using its taskId.",
+                        "Open a built-in application without starting Desktop or claiming input. Viewer options choose a source and mirror or output mode; output mode reuses the output's independent Viewer. An explicit source waits for Surface attachment, not the first rendered frame. OUTCOME_UNKNOWN does not cancel launch: inspect list_displays.presentations before retrying. Close an Activity Viewer with close_task; Stop showing releases an output without a task.",
                         objectSchema(toolPlacementProperties().put(
                                 "builtin", enumProperty(
                                         "Built-in window.",
@@ -651,7 +651,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "send_key",
                         "Send key",
-                        "Inject one Android key event on a desktop display.",
+                        "Send a key to the focused input window. For a fullscreen Viewer, address the source display.",
                         objectSchema(new JSONObject()
                                         .put("displayId", integerProperty(
                                                 "Optional active display id."))
@@ -810,7 +810,7 @@ final class AutomationCommandCatalog {
                                 .put("durationMillis", integerProperty("Movement/press duration 0-5000 ms; defaults tap=0, long_press=600, swipe/drag=400."))
                                 .put("holdMillis", integerProperty("Drag's initial hold, 0-2000 ms, default 600.")), "displayId", "type", "points")))
                 .put(actionTool("input.key_chord", "Inject key chord",
-                        "Press 1-8 distinct Android key codes in order, then release in reverse order, including on failure. Example [CTRL_LEFT,A]. This is key input, not Unicode text entry; use ui.perform set_text for text.",
+                        "Press 1-8 distinct Android key codes in order, then release in reverse order, including on failure. Example [CTRL_LEFT,A]. For a fullscreen Viewer address the source display. For Unicode text use ui.perform set_text.",
                         objectSchema(new JSONObject().put("displayId", display)
                                 .put("keys", arrayProperty("Modifiers first, then the key; KEYCODE_ prefix is optional.", stringProperty("Android key name."))),
                                 "displayId", "keys")))
@@ -2342,10 +2342,11 @@ final class AutomationCommandCatalog {
     }
 
     private static JSONObject viewerPresentationsProperty() throws JSONException {
-        return arrayProperty("Live Viewer bindings; taskId identifies the window for close_task.",
+        return arrayProperty("Live Viewer bindings; a nonnegative taskId identifies a window for close_task.",
                 objectSchema(new JSONObject()
                         .put("id", stringProperty("Binding identity for select_display_viewer."))
-                        .put("taskId", integerProperty("Android Viewer task, or -1 before its Activity registers."))
+                        .put("taskId", integerProperty("Android Viewer task, or -1 if no Activity hosts the output."))
+                        .put("windowHost", enumProperty("Android window hosting the surface.", "activity", "presentation"))
                         .put("sourceDisplayId", integerProperty("Source logical display."))
                         .put("sourceUniqueId", stringProperty("Exact source identity."))
                         .put("outputDisplayId", integerProperty("Display containing the Viewer window."))

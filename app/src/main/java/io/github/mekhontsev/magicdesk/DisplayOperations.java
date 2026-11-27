@@ -6,6 +6,15 @@ import java.io.IOException;
 final class DisplayOperations {
     private DisplayOperations() { }
 
+    static void sendKeys(int displayId, int... keys) throws IOException {
+        if (displayId < 0) throw new IOException("Missing target display");
+        final var output = DisplayPresentations.forOutput(displayId);
+        if (output != null && output.fullscreen && output.visible)
+            throw new IOException("Display " + displayId
+                    + " is a Viewer output; address keyboard input to source display " + output.source.id);
+        ShellAccess.sendDisplayKeys(displayId, keys);
+    }
+
     interface DisplayCallback {
         void onComplete(DesktopDisplayInfo display, String error);
     }

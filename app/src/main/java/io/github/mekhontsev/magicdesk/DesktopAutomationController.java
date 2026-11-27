@@ -255,9 +255,6 @@ final class DesktopAutomationController {
                 case CANCEL_SELF_TEST:
                     result = cancelSelfTest(args);
                     break;
-                case SEND_KEY:
-                    result = sendKey(args);
-                    break;
                 case MOVE_POINTER:
                     result = movePointer(args);
                     break;
@@ -1119,26 +1116,6 @@ final class DesktopAutomationController {
                         false,
                         state);
         }
-    }
-
-    private DesktopAutomationResult sendKey(final JSONObject args)
-            throws IOException, JSONException {
-        final int displayId = optionalDisplayId(args);
-        String keyCode = requiredString(args, "keyCode")
-                .toUpperCase(Locale.ROOT);
-        if (!keyCode.startsWith("KEYCODE_")) {
-            keyCode = "KEYCODE_" + keyCode;
-        }
-        if (!keyCode.matches("KEYCODE_[A-Z0-9_]+")) {
-            throw new IllegalArgumentException("invalid keyCode");
-        }
-        ShellAccess.run("/system/bin/input -d " + displayId
-                + " keyevent " + keyCode);
-        return DesktopAutomationResult.success(
-                "key sent",
-                new JSONObject()
-                        .put("displayId", displayId)
-                        .put("keyCode", keyCode));
     }
 
     private DesktopAutomationResult movePointer(final JSONObject args)

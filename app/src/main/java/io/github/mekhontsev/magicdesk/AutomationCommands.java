@@ -88,7 +88,7 @@ final class AutomationCommands implements AutoCloseable {
                 || name.equals("interaction.result") || name.equals("interaction.close")) {
             return DesktopAutomationResult.success("ok", interactions().execute(name, args));
         }
-        if (name.startsWith("ui.") || name.startsWith("input.") || name.startsWith("device.") || name.startsWith("dbus.") || name.startsWith("linux.")) {
+        if (name.startsWith("ui.") || name.startsWith("input.") || name.equals("send_key") || name.startsWith("device.") || name.startsWith("dbus.") || name.startsWith("linux.")) {
             try {
                 final JSONObject result = name.startsWith("dbus.") ? mDbus.execute(name, args)
                         : name.startsWith("linux.") ? LinuxSessionCommands.execute(name, args) : mUi.execute(name, args);

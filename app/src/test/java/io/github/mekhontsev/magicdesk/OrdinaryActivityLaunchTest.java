@@ -96,7 +96,8 @@ public final class OrdinaryActivityLaunchTest {
                         privilegedLaunches++;
                     }
                 }
-                """ + RuntimeSourceFixture.nestedClass("InteractiveActivityLaunch", "OwnTaskResult")
+                """ + "static " + RuntimeSourceFixture.nestedClass("DisplayActivityDeniedException", "DisplayActivityDeniedException")
+                + RuntimeSourceFixture.nestedClass("InteractiveActivityLaunch", "OwnTaskResult")
                 + RuntimeSourceFixture.methods("InteractiveActivityLaunch", "canLaunchLocally",
                         "isPhoneActivity", "requireDestination", "requirePublicLaunch", "launch", "launchLocally", "showOwnTask")
                         .replace("android.content.pm.PackageManager", "PackageManager") + """
@@ -139,7 +140,7 @@ public final class OrdinaryActivityLaunchTest {
                         throw new AssertionError("Android denial ignored"); } catch (IOException expected) { }
                     ActivityManager.allowed = true; activity.denied = true;
                     try { launch(activity, intent, AndroidLaunchSpec.Delivery.SHELL_INTENT, 3);
-                        throw new AssertionError("late denial ignored"); } catch (SecurityException expected) { }
+                        throw new AssertionError("late denial ignored"); } catch (DisplayActivityDeniedException expected) { }
                     check(privilegedLaunches == 0 && activity.starts == 3, "denied launch retried");
                     activity.denied = false; ShellAccess.ready = true;
                     check(!canLaunchLocally(activity, 3), "privileged external placement changed");

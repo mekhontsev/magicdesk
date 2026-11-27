@@ -311,6 +311,9 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             FrameworkActivityLaunchApi.launch(
                     HiddenTaskApi.getService(), intent, displayId, fullscreen, bounds);
         } catch (ReflectiveOperationException | RuntimeException error) {
+            if (error instanceof SecurityException denied) throw denied;
+            if (error instanceof java.lang.reflect.InvocationTargetException
+                    && error.getCause() instanceof SecurityException denied) throw denied;
             throw FailureDiagnostics.binderFailure(
                     "shell Activity launch failed", error);
         }
@@ -335,6 +338,10 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         catch (ReflectiveOperationException | RuntimeException error) {
             throw FailureDiagnostics.binderFailure("task bounds change failed", error);
         }
+    }
+
+    @Override public void sendDisplayKeys(int displayId, int[] keys) {
+        ShellDisplayKeyboard.send(displayId, keys);
     }
 
     @Override public boolean normalizeTaskScale(FrameworkTaskSnapshot expected, float retainedScale) {

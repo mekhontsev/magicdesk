@@ -504,4 +504,5 @@ interface IShellCommandService {
     boolean getChildProcessMonitoringDefault() = 156;
     String readWindowGeometryDiagnostics(in FrameworkTaskSnapshot[] tasks) = 157;
     boolean normalizeTaskScale(in FrameworkTaskSnapshot expected, float retainedScale) = 158;
+    void sendDisplayKeys(int displayId, in int[] keys) = 159;
 }

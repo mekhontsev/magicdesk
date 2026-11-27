@@ -2543,8 +2543,7 @@ final class DesktopSelfTestInputSuite {
                 || digit.charAt(0) < '0' || digit.charAt(0) > '9') {
             throw new IllegalArgumentException("invalid test digit");
         }
-        ShellAccess.run("/system/bin/input -d " + displayId
-                + " keyevent KEYCODE_" + digit);
+        DisplayOperations.sendKeys(displayId, android.view.KeyEvent.KEYCODE_0 + (digit.charAt(0) - '0'));
     }
 
     private static String inspectCaptionInputWindow(

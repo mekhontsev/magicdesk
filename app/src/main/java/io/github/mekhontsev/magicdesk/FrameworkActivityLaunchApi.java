@@ -61,6 +61,8 @@ final class FrameworkActivityLaunchApi {
         final Intent intent = new Intent(source).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         final ActivityOptions options = options(displayId, fullscreen, bounds);
         final int result = startActivity(service, intent, options);
+        // ActivityManager.START_PERMISSION_DENIED is not in the public SDK.
+        if (result == -94) throw new SecurityException("Android denied Activity launch on display " + displayId);
         if (result < 0) { throw new IllegalStateException("startActivity returned " + result); }
     }
 

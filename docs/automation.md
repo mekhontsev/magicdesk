@@ -773,6 +773,11 @@ Input and subsequent Desktop commands address the source, not the output. The
 explicit creation/start/`open_builtin(builtin="display_viewer")` workflow remains available.
 Viewer launch and attachment errors remain authoritative.
 
+`send_key` and `input.key_chord` address the logical Android display. A visible
+fullscreen **output** binding presents its source; address that source ID for
+keyboard input. A hidden or windowed Viewer does not reserve the display for
+keyboard addressing. Commands neither acquire focus nor redirect keys.
+
 - `create_display(width, height, densityDpi, type, protectedContent, alwaysUnlocked, sourceDisplayId, sourceUniqueId)` creates a `virtual`
   (headless, default) or `overlay` (phone preview) display without starting HOME.
   All parameters are optional. Without a reference the defaults are 1920x1080
@@ -901,9 +906,9 @@ Viewer launch and attachment errors remain authoritative.
   and terminal-session entry points using the same destination policy.
 
 `list_displays.presentations` reports each viewer's binding UUID, Android `taskId`
-(-1 before Activity registration), exact source/output
+(-1 before Activity registration or for a presentation window), exact source/output
 display identities, `mode` (`output` or `mirror`, matching launch options),
-`transport` (`direct` or `mirror`), attachment `ready`, `immersive`, error and
+`windowHost` (`activity` or `presentation`), `transport` (`direct` or `mirror`), attachment `ready`, `immersive`, error and
 `protectedContent`. Only output-mode Viewers
 participate in output attachment navigation and Show Desktop return destinations.
 Protected Viewer surfaces can be black

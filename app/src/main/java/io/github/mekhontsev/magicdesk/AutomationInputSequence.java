@@ -6,19 +6,18 @@ import android.view.MotionEvent;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import java.util.HashSet;
 import java.util.Set;
 
 /** Shared bounded input choreography; the sink owns addressing and protocol translation. */
 final class AutomationInputSequence {
-    interface Sink {
+    interface PointerSink {
         default void validatePoint(float x, float y) { }
         void pointer(int action, float x, float y);
-        void key(int action, int key, int meta);
     }
+    interface Sink extends KeyChord.Sink, PointerSink { }
     private AutomationInputSequence() { }
 
-    static JSONObject gesture(final Sink sink, final JSONObject args) throws JSONException {
+    static JSONObject gesture(final PointerSink sink, final JSONObject args) throws JSONException {
         final String type = args.getString("type");
         if (!Set.of("tap", "long_press", "swipe", "drag").contains(type)) {
             throw new IllegalArgumentException("unsupported gesture type");
@@ -69,55 +68,20 @@ final class AutomationInputSequence {
         return new JSONObject().put("injected", true).put("type", type);
     }
 
-    static JSONObject keyChord(final Sink sink, final JSONObject args) throws JSONException {
-        final JSONArray values = args.getJSONArray("keys");
-        if (values.length() < 1 || values.length() > 8) throw new IllegalArgumentException("keys needs 1 to 8 key codes");
-        final int[] keys = new int[values.length()];
-        final Set<Integer> unique = new HashSet<>();
-        for (int i = 0; i < keys.length; i++) {
-            final String name = values.getString(i);
-            keys[i] = KeyEvent.keyCodeFromString(name.startsWith("KEYCODE_") ? name : "KEYCODE_" + name);
-            if (keys[i] == KeyEvent.KEYCODE_UNKNOWN || !unique.add(keys[i])) {
-                throw new IllegalArgumentException("unknown or duplicate key code: " + name);
-            }
-        }
-        keys(sink, keys);
+    static JSONObject keyChord(final KeyChord.Sink sink, final JSONObject args) throws JSONException {
+        KeyChord.dispatch(sink, keyCodes(args.getJSONArray("keys")));
         return new JSONObject().put("injected", true);
     }
 
-    static void keys(Sink sink, int[] keys) {
-        int pressed = 0, meta = 0;
-        try {
-            for (final int key : keys) {
-                meta |= modifier(key);
-                // Include a possibly rejected down in cleanup: dispatch acknowledgement can be lost.
-                pressed++;
-                sink.key(KeyEvent.ACTION_DOWN, key, meta);
-            }
-        } finally {
-            RuntimeException failure = null;
-            while (pressed > 0) {
-                final int key = keys[--pressed];
-                meta &= ~modifier(key);
-                try { sink.key(KeyEvent.ACTION_UP, key, meta); }
-                catch (RuntimeException error) { if (failure == null) failure = error; else failure.addSuppressed(error); }
-            }
-            if (failure != null) throw failure;
+    static int[] keyCodes(final JSONArray names) throws JSONException {
+        if (names.length() > KeyChord.MAX_KEYS) throw new IllegalArgumentException("keys needs 1 to 8 key codes");
+        final int[] codes = new int[names.length()];
+        for (int i = 0; i < codes.length; i++) {
+            final String name = names.getString(i);
+            codes[i] = KeyEvent.keyCodeFromString(name.startsWith("KEYCODE_") ? name : "KEYCODE_" + name);
+            if (codes[i] == KeyEvent.KEYCODE_UNKNOWN) throw new IllegalArgumentException("unknown key code: " + name);
         }
-    }
-
-    private static int modifier(final int key) {
-        return switch (key) {
-            case KeyEvent.KEYCODE_CTRL_LEFT -> KeyEvent.META_CTRL_LEFT_ON;
-            case KeyEvent.KEYCODE_CTRL_RIGHT -> KeyEvent.META_CTRL_RIGHT_ON;
-            case KeyEvent.KEYCODE_ALT_LEFT -> KeyEvent.META_ALT_LEFT_ON;
-            case KeyEvent.KEYCODE_ALT_RIGHT -> KeyEvent.META_ALT_RIGHT_ON;
-            case KeyEvent.KEYCODE_SHIFT_LEFT -> KeyEvent.META_SHIFT_LEFT_ON;
-            case KeyEvent.KEYCODE_SHIFT_RIGHT -> KeyEvent.META_SHIFT_RIGHT_ON;
-            case KeyEvent.KEYCODE_META_LEFT -> KeyEvent.META_META_LEFT_ON;
-            case KeyEvent.KEYCODE_META_RIGHT -> KeyEvent.META_META_RIGHT_ON;
-            default -> 0;
-        };
+        return codes;
     }
 
     private static int requiredInt(final JSONObject args, final String key, final int maximum) {

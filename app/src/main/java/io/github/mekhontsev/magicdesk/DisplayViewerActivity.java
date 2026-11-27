@@ -6,16 +6,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.Matrix;
-import android.hardware.display.DisplayManager;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -26,13 +19,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** An ordinary, independently placed window onto another logical display. */
-public final class DisplayViewerActivity extends Activity implements SurfaceHolder.Callback,
-        DisplayPresentations.Listener, DisplayManager.DisplayListener {
+public final class DisplayViewerActivity extends Activity implements DisplayPresentations.Listener {
     private static final String SESSION = "display_viewer_session";
-    private final DisplayViewerConnection mConnection = new DisplayViewerConnection(this::connectionFailed);
+    private DisplayViewerContent mContent;
     private DisplayPresentations.Session mSession;
-    private final KeyboardShortcutStateMachine mDisplayKeys = new KeyboardShortcutStateMachine();
-    private DisplayManager mDisplays;
     private DesktopUiFactory mUi;
     private LinearLayout mToolbar;
     private Button mSourceButton;
@@ -43,12 +33,6 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
     private Button mChooseSource;
     private TextView mError;
     private FrameLayout mFrame;
-    private SurfaceView mSurface;
-    private long mRenderedBinding = -1;
-    private DisplayViewport mViewport;
-    private boolean mAttached;
-    private boolean mTouching;
-    private boolean mGeometryRefreshPending;
     private boolean mStarted;
     private int mSelectionGeneration;
     private AlertDialog mSourceDialog;
@@ -61,29 +45,25 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
         return new Intent(context, DisplayViewerActivity.class).putExtra(SESSION, id);
     }
 
-    private void connectionFailed(Throwable error) {
-        mAttached = false;
-        mTouching = false;
-        if (mSession != null && !isDestroyed()) DisplayPresentations.failed(mSession, error);
-    }
-
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         final String sessionId = savedInstanceState == null ? getIntent().getStringExtra(SESSION)
                 : savedInstanceState.getString(SESSION);
         mSession = DisplayPresentations.find(sessionId);
         if (getDisplay() == null || getIntent().hasExtra(SESSION) && mSession == null
-                || mSession != null && getDisplay().getDisplayId() != mSession.output.id) {
-            if (mSession != null) DisplayPresentations.detach(mSession);
-            finish();
+                || mSession != null && (mSession.presentationWindow || getDisplay().getDisplayId() != mSession.output.id)) {
+            final var misplaced = mSession;
+            mSession = null;
+            finishAndRemoveTask();
+            if (misplaced != null && !misplaced.presentationWindow) {
+                DisplayViewerOutput.misplaced(this, misplaced);
+            }
             return;
         }
         if (mSession != null) {
             mSession.listener = this;
             mSession.taskId = getTaskId();
         }
-        mDisplays = getSystemService(DisplayManager.class);
-        mDisplays.registerDisplayListener(this, new Handler(Looper.getMainLooper()));
         BuiltInWindowRegistry.register(this);
         DesktopTaskDescription.apply(this, R.string.display_viewer, R.drawable.ic_show_desktop);
         mUi = new DesktopUiFactory(this);
@@ -116,7 +96,7 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
         mClose = action(R.drawable.ic_close, R.string.action_close, this::finishAndRemoveTask);
         root.addView(mToolbar, new LinearLayout.LayoutParams(-1, -2));
         mFrame = new FrameLayout(this);
-        mFrame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fit());
+        mContent = new DisplayViewerContent(mFrame);
         mError = new TextView(this);
         mError.setTextColor(Color.WHITE);
         mError.setGravity(Gravity.CENTER);
@@ -149,11 +129,7 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
             mSession.listener = null;
             mSession = null;
             mSelectionGeneration++;
-            mRenderedBinding = -1;
-            mAttached = false;
-            mTouching = false;
-            mConnection.close();
-            removeSurface();
+            mContent.bind(null);
         }
         final boolean bound = mSession != null;
         mChooseSource.setVisibility(bound ? View.GONE : View.VISIBLE);
@@ -176,45 +152,11 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
         mClose.setTooltipText(closeLabel);
         mError.setText(mSession.error);
         mError.setVisibility(mSession.error.isEmpty() ? View.GONE : View.VISIBLE);
-        if (mRenderedBinding != mSession.bindingGeneration) {
-            mRenderedBinding = mSession.bindingGeneration;
-            mAttached = false;
-            mTouching = false;
-            mConnection.close();
-            createSurface();
-            fit();
-            attachWhenSized();
-        }
-        refreshSourceGeometry();
-    }
-
-    private void createSurface() {
-        // setSurface schedules compositor work. Its return does not mean the
-        // previous producer disconnected, so a different source gets its own
-        // BufferQueue rather than racing to reconnect the previous consumer.
-        removeSurface();
-        mSurface = new SurfaceView(this);
-        mSurface.setSecure(mSession.source.protectedContent());
-        mSurface.setFocusableInTouchMode(true);
-        mSurface.setContentDescription(getString(R.string.display_viewer));
-        mSurface.getHolder().setFixedSize(mSession.source.width, mSession.source.height);
-        mSurface.getHolder().addCallback(this);
-        mSurface.setOnTouchListener((v, event) -> forwardMotion(event));
-        mSurface.setOnGenericMotionListener((v, event) -> forwardMotion(event));
-        mFrame.addView(mSurface, 0, new FrameLayout.LayoutParams(1, 1));
-    }
-
-    private void removeSurface() {
-        if (mSurface == null) return;
-        mSurface.getHolder().removeCallback(this);
-        mFrame.removeView(mSurface);
-        mSurface = null;
+        mContent.bind(mSession);
     }
 
     @Override public void detach(BuiltInWindowLauncher.Callback completion) {
-        mAttached = false;
-        mTouching = false;
-        mConnection.close(completion);
+        mContent.detach(completion);
     }
 
     @Override public void show(BuiltInWindowLauncher.Callback completion) {
@@ -249,95 +191,8 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
         }
     }
 
-    private void fit() {
-        if (mSession == null || mSurface == null || mFrame.getWidth() <= 0 || mFrame.getHeight() <= 0) return;
-        final DisplayViewport viewport = DisplayViewport.fit(mSession.source.width,
-                mSession.source.height, mFrame.getWidth(), mFrame.getHeight());
-        mViewport = viewport;
-        final FrameLayout.LayoutParams old = (FrameLayout.LayoutParams) mSurface.getLayoutParams();
-        if (old.width == viewport.width && old.height == viewport.height
-                && old.leftMargin == viewport.left && old.topMargin == viewport.top) return;
-        final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(viewport.width, viewport.height);
-        params.leftMargin = viewport.left;
-        params.topMargin = viewport.top;
-        mSurface.setLayoutParams(params);
-    }
-
-    private void attachWhenSized() {
-        if (mSession == null || mSurface == null || mAttached || mSession.closed
-                || !mSurface.getHolder().getSurface().isValid()) return;
-        final android.graphics.Rect size = mSurface.getHolder().getSurfaceFrame();
-        final DesktopDisplayInfo source = mSession.source;
-        if (size.width() != source.width || size.height() != source.height) return;
-        mAttached = true;
-        final DisplayPresentations.Session session = mSession;
-        final DisplayPresentationMode mode = session.outputAttachment
-                ? DisplayPresentationMode.forSource(source) : DisplayPresentationMode.MIRROR;
-        mConnection.attach(source, session.output, mode,
-                mSurface.getHolder().getSurface(), mSurface.getSurfaceControl(), error -> {
-            if (isDestroyed() || session != mSession || session.closed
-                    || !source.uniqueId.equals(session.source.uniqueId)) return;
-            if (error == null) {
-                DisplayPresentations.attached(mSession);
-            } else { mAttached = false; DisplayPresentations.failed(mSession, error); }
-        });
-    }
-
-    @Override public void surfaceCreated(SurfaceHolder holder) {
-        if (mSurface != null && holder == mSurface.getHolder()) attachWhenSized();
-    }
-    @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (mSurface != null && holder == mSurface.getHolder()) attachWhenSized();
-    }
-    @Override public void surfaceDestroyed(SurfaceHolder holder) {
-        if (mSurface == null || holder != mSurface.getHolder()) return;
-        mAttached = false;
-        if (mSession != null) DisplayPresentations.detached(mSession);
-        mTouching = false;
-        mConnection.close();
-    }
-
-    private boolean forwardMotion(MotionEvent event) {
-        if (mSession == null || mSurface == null || !mAttached || !mSession.ready || mViewport == null
-                || mSurface.getWidth() <= 0 || mSurface.getHeight() <= 0) return false;
-        final int action = event.getActionMasked();
-        final boolean inside = mViewport.contains(event.getX() + mViewport.left, event.getY() + mViewport.top);
-        if (!mTouching && !inside) return false;
-        if (action == MotionEvent.ACTION_DOWN) { mTouching = true; mSurface.requestFocus(); }
-        final MotionEvent copy = MotionEvent.obtain(event);
-        final Matrix transform = new Matrix();
-        transform.setScale(mViewport.sourceScaleX(), mViewport.sourceScaleY());
-        copy.transform(transform);
-        try { mConnection.motion(copy); } finally { copy.recycle(); }
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) mTouching = false;
-        return true;
-    }
-
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if (mSession != null && mSession.ready && !mSession.closed && mSurface != null
-                && HostedPointerInput.navigationKey(event)) {
-            if (mAttached) mConnection.key(event);
-            return true;
-        }
-        final var shortcut = mDisplayKeys.accept(event.getKeyCode(), event.getAction() == KeyEvent.ACTION_DOWN,
-                event.getRepeatCount(), event.isCtrlPressed(), event.isAltPressed(),
-                event.isShiftPressed(), event.isMetaPressed(), false);
-        switch (shortcut.action) {
-            case DISPLAY_FORWARD, DISPLAY_REVERSE -> DisplaySwitchController.advance(getDisplay().getDisplayId(),
-                    this, shortcut.action == KeyboardShortcutStateMachine.Action.DISPLAY_REVERSE);
-            case DISPLAY_COMMIT -> DisplaySwitchController.commit();
-            case DISPLAY_CANCEL -> DisplaySwitchController.cancel();
-            default -> { }
-        }
-        if (shortcut.consumed) return true;
-        if (mSession != null && mSession.ready && mSurface != null && mSurface.hasFocus()
-                && event.getKeyCode() != KeyEvent.KEYCODE_BACK
-                && event.getKeyCode() != KeyEvent.KEYCODE_VOLUME_UP
-                && event.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN) {
-            mConnection.key(event);
-            return true;
-        }
-        return super.dispatchKeyEvent(event);
+        return mContent != null && mContent.key(event, this) || super.dispatchKeyEvent(event);
     }
 
     private void chooseSource() {
@@ -388,46 +243,6 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
         android.widget.Toast.makeText(this, error, android.widget.Toast.LENGTH_LONG).show();
     }
 
-    @Override public void onDisplayAdded(int displayId) { }
-    @Override public void onDisplayChanged(int displayId) {
-        if (mSession != null && displayId == mSession.source.id) refreshSourceGeometry();
-    }
-
-    private void refreshSourceGeometry() {
-        if (mSession == null || mSession.closed || mSession.change != null || mGeometryRefreshPending) return;
-        final android.view.Display display = mDisplays.getDisplay(mSession.source.id);
-        if (display == null) return;
-        final android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
-        createDisplayContext(display).getDisplay().getRealMetrics(metrics);
-        if (metrics.widthPixels == mSession.source.width && metrics.heightPixels == mSession.source.height
-                && metrics.densityDpi == mSession.source.densityDpi) return;
-        // Refresh only after an actual geometry change, not for frame/rate or
-        // power notifications. Source identity and dimensions come from the
-        // shared privileged catalog; no task observer or periodic query.
-        mGeometryRefreshPending = true;
-        final DisplayPresentations.Session session = mSession;
-        DisplayOperations.readDisplays((displays, error) -> runOnUiThread(() -> {
-            mGeometryRefreshPending = false;
-            if (isDestroyed() || session != mSession || session.closed) return;
-            if (error != null) {
-                DisplayPresentations.failed(mSession, new IllegalStateException(error));
-                return;
-            }
-            for (DesktopDisplayInfo source : displays) {
-                if (source.id == mSession.source.id) {
-                    if (!source.uniqueId.equals(mSession.source.uniqueId)) DisplayPresentations.detach(mSession);
-                    else DisplayPresentations.updateGeometry(mSession, source);
-                    return;
-                }
-            }
-            DisplayPresentations.detach(mSession);
-        }));
-    }
-    @Override public void onDisplayRemoved(int displayId) {
-        if (mSession != null && (displayId == mSession.source.id || displayId == mSession.output.id)) {
-            DisplayPresentations.detach(mSession);
-        }
-    }
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
         verifyOutput();
@@ -445,7 +260,7 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
     }
 
     @Override protected void onStop() {
-        mDisplayKeys.reset();
+        if (mContent != null) mContent.resetKeys();
         DisplaySwitchController.cancelFor(this);
         mStarted = false;
         if (mSession != null) DisplayPresentations.visibilityChanged(mSession, false);
@@ -471,8 +286,7 @@ public final class DisplayViewerActivity extends Activity implements SurfaceHold
         DisplaySwitchController.cancelFor(this);
         mSelectionGeneration++;
         if (mSourceDialog != null) mSourceDialog.dismiss();
-        mConnection.close();
-        if (mDisplays != null) mDisplays.unregisterDisplayListener(this);
+        if (mContent != null) mContent.close();
         if (mSession != null && mSession.listener == this) {
             mSession.listener = null;
             mSession.taskId = -1;

@@ -225,8 +225,7 @@ final class DesktopSelfTestTasks {
     }
 
     static void sendSystemBack(final int displayId) throws IOException {
-        ShellAccess.run("/system/bin/input -d " + displayId
-                + " keyevent KEYCODE_BACK");
+        DisplayOperations.sendKeys(displayId, android.view.KeyEvent.KEYCODE_BACK);
     }
 
     static DesktopTaskLaunchProbe.Observation launchWindowedAndObserve(
