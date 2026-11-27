@@ -21,12 +21,15 @@ final class DesktopHomeStartupGuard {
         if (context == null) {
             return false;
         }
+        final DesktopHomeRoleLease.State lease =
+                DesktopHomeRoleLease.snapshot();
+        // Registration is mutually exclusive with borrowing HOME. Android owns
+        // this selection, including when the process starts from a cold Home press.
+        if (LauncherHomeActivity.registered(context) && (lease == null || !lease.homeRole)) return false;
         final RoleManager roles = context.getSystemService(RoleManager.class);
         final boolean ownsRole = roles != null
                 && roles.isRoleAvailable(RoleManager.ROLE_HOME)
                 && roles.isRoleHeld(RoleManager.ROLE_HOME);
-        final DesktopHomeRoleLease.State lease =
-                DesktopHomeRoleLease.snapshot();
         final Intent homeIntent = new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_HOME)
                 .addFlags(HOME_FLAGS);

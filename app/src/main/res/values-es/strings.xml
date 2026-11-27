@@ -1264,4 +1264,7 @@
     <string name="console_path_unknown">La ruta no está disponible en esta sesión.</string>
     <string name="guest_session_options">Opciones de inicio…</string>
     <string name="guest_start_services">Iniciar servicios del sistema</string>
+    <string name="settings_home_launcher">Mostrar MagicDesk como aplicación de inicio</string>
+    <string name="settings_choose_home">Elegir la aplicación de inicio predeterminada</string>
+    <string name="settings_launcher_close_desktop">Cierra el escritorio antes de cambiar esta opción.</string>
 </resources>

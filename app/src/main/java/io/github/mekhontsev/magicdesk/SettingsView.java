@@ -25,6 +25,8 @@ final class SettingsView {
         void setKeepScreenOn(boolean enabled);
         void setPhoneFullscreenByDefault(boolean enabled);
         void setRequestHomeRole(boolean enabled);
+        void registerHomeLauncher(boolean enabled);
+        void chooseHomeApp();
 
         void setDisableAdaptiveBrightness(boolean enabled);
 
@@ -91,6 +93,8 @@ final class SettingsView {
     private Switch mKeepScreenOn;
     private Switch mPhoneFullscreenByDefault;
     private Switch mRequestHomeRole;
+    private Switch mHomeLauncher;
+    private View mHomePicker;
     private Switch mDisableAdaptiveBrightness;
     private Switch mOpenTouchpadAutomatically;
     private Switch mKeyboardOnAppDisplay;
@@ -270,6 +274,11 @@ final class SettingsView {
         }
 
         addSection(content, R.string.settings_section_android);
+        mHomeLauncher = addSwitch(content, R.string.settings_home_launcher);
+        mHomeLauncher.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.registerHomeLauncher(checked);
+        });
+        mHomePicker = addAction(content, R.drawable.ic_settings, R.string.settings_choose_home, mActions::chooseHomeApp);
         mChildProcessRestrictions = addSwitch(content, R.string.settings_child_process_restrictions);
         mChildProcessRestrictions.setEnabled(false);
         mChildProcessRestrictions.setOnCheckedChangeListener((button, checked) -> {
@@ -440,6 +449,10 @@ final class SettingsView {
             control.setEnabled(mDesktopSettingsAvailable);
         }
         mOpenFilesWithSingleClick.setEnabled(settings != null);
+        final boolean launcherRegistered = LauncherHomeActivity.registered(mActivity);
+        mHomeLauncher.setChecked(launcherRegistered);
+        mHomePicker.setVisibility(launcherRegistered ? View.VISIBLE : View.GONE);
+        mRequestHomeRole.setEnabled(mDesktopSettingsAvailable && !launcherRegistered);
         mKeyboardOnAppDisplay.setEnabled(settings != null);
         if (mWindowGeometry != null) {
             boolean configured = WindowGeometrySettings.enabled(mActivity);
@@ -465,7 +478,7 @@ final class SettingsView {
             mKeepDesktopAwake.setChecked(settings.keepDesktopAwake);
             mKeepScreenOn.setChecked(settings.keepScreenOn);
             mPhoneFullscreenByDefault.setChecked(settings.phoneFullscreenByDefault);
-            mRequestHomeRole.setChecked(settings.requestHomeRole);
+            mRequestHomeRole.setChecked(!launcherRegistered && settings.requestHomeRole);
             mDisableAdaptiveBrightness.setChecked(settings.disableAdaptiveBrightness);
         }
         mMcpEnabled.setChecked(mcp.enabled);

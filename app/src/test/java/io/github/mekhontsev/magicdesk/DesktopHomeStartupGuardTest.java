@@ -119,7 +119,7 @@ public final class DesktopHomeStartupGuardTest {
                 }
             }
         }
-        assertEquals("one external HOME component", 1, found);
+        assertEquals("leased and user-registered launchers", 2, found);
     }
 
     @Test
@@ -164,7 +164,7 @@ public final class DesktopHomeStartupGuardTest {
                 found++;
             }
         }
-        assertEquals("primary and secondary HOME surfaces declared", 2, found);
+        assertEquals("distinct primary and secondary surfaces for each registration", 4, found);
     }
 
     @Test
@@ -182,15 +182,41 @@ public final class DesktopHomeStartupGuardTest {
             for (int j = 0; j < categories.getLength(); j++) {
                 if ("android.intent.category.HOME".equals(((Element) categories.item(j))
                         .getAttributeNS(android, "name"))) {
-                    assertEquals(".PhoneHomeActivity", activity.getAttributeNS(android, "name"));
+                    assertTrue(java.util.Set.of(".PhoneHomeActivity", ".LauncherHomeActivity")
+                            .contains(activity.getAttributeNS(android, "name")));
                     primary++;
                 }
             }
         }
-        assertEquals("one stable preferred HOME Activity", 1, primary);
+        assertEquals("stable identity for each mutually exclusive registration", 2, primary);
         final String source = Files.readString(Path.of(
                 "src/main/java/io/github/mekhontsev/magicdesk/PhoneHomeActivity.java"));
         assertTrue(source.contains("extends DesktopShellActivity"));
+    }
+
+    @Test public void regularHomeHasDistinctTaskIdentitiesForPhoneAndSecondaryDisplays() throws Exception {
+        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        final NodeList activities = factory.newDocumentBuilder()
+                .parse(Path.of("src/main/AndroidManifest.xml").toFile()).getElementsByTagName("activity");
+        final String android = "http://schemas.android.com/apk/res/android";
+        final var affinities = new java.util.HashSet<String>();
+        for (int i = 0; i < activities.getLength(); i++) {
+            final Element activity = (Element) activities.item(i);
+            final String name = activity.getAttributeNS(android, "name");
+            final boolean secondary = name.equals(".LauncherSecondaryHomeActivity");
+            if (!secondary && !name.equals(".LauncherHomeActivity")) continue;
+            final String affinity = activity.getAttributeNS(android, "taskAffinity");
+            assertFalse(affinity.isEmpty());
+            assertTrue("primary and secondary Home must not reuse a task", affinities.add(affinity));
+            final var categories = new java.util.HashSet<String>();
+            final NodeList nodes = activity.getElementsByTagName("category");
+            for (int j = 0; j < nodes.getLength(); j++)
+                categories.add(((Element) nodes.item(j)).getAttributeNS(android, "name"));
+            assertEquals(java.util.Set.of("android.intent.category.DEFAULT", secondary
+                    ? "android.intent.category.SECONDARY_HOME" : "android.intent.category.HOME"), categories);
+        }
+        assertEquals(2, affinities.size());
     }
 
     @Test
@@ -204,13 +230,62 @@ public final class DesktopHomeStartupGuardTest {
     }
 
     @Test
-    public void startupDoesNotTrustRoleOwnershipAlone() throws Exception {
-        final String source = Files.readString(Path.of(
-                "src/main/java/io/github/mekhontsev/magicdesk/DesktopHomeStartupGuard.java"));
-        assertTrue(source.contains("resolveActivity("));
-        assertTrue(source.contains("!ownsRole && (lease == null || !lease.homeRole) && !resolvesToUs"));
-        assertTrue(source.indexOf("disableHomeSurfaces()")
-                < source.indexOf("!ownsRole && (lease == null || !lease.homeRole) && !resolvesToUs"));
+    public void coldStartProtectsTheChosenLauncherButRelinquishesBorrowedAndOrphanedHome() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static final int HOME_FLAGS = 0;
+                static final String TAG = "home";
+                static boolean registered, holder, resolved;
+                static int disables, marks, starts;
+                static class RoleManager {
+                    static final String ROLE_HOME="home";
+                    boolean isRoleAvailable(String role) { return true; }
+                    boolean isRoleHeld(String role) { return holder; }
+                }
+                static class Intent {
+                    static final String ACTION_MAIN="main", CATEGORY_HOME="home";
+                    Intent(String a) {}
+                    Intent addCategory(String c) { return this; }
+                    Intent addFlags(int f) { return this; }
+                }
+                static class ActivityInfo { String packageName="md"; }
+                static class ResolveInfo { ActivityInfo activityInfo=new ActivityInfo(); }
+                static class Context {
+                    RoleManager getSystemService(Class<?> c) { return new RoleManager(); }
+                    Context getPackageManager() { return this; }
+                    ResolveInfo resolveActivity(Intent i, int f) { return resolved ? new ResolveInfo() : null; }
+                    String getPackageName() { return "md"; }
+                    void startActivity(Intent i) { starts++; }
+                }
+                static class DesktopHomeRoleLease {
+                    static class State { boolean homeRole; State(boolean role) { homeRole=role; } }
+                    static State state;
+                    static State snapshot() { return state; }
+                    static void markStartupRelinquished() throws IOException { marks++; }
+                }
+                static class LauncherHomeActivity { static boolean registered(Context c) { return registered; } }
+                static class DesktopHomeSurfaceRouter { static void disableHomeSurfaces() throws IOException { disables++; } }
+                static class Log {
+                    static void e(String t, String m, Throwable e) {}
+                    static void w(String t, String m, Throwable e) {}
+                    static void w(String t, String m) {}
+                }
+                public static void verify() {
+                    for (boolean offered : List.of(false,true))
+                        for (Boolean lease : new Boolean[]{null,false,true})
+                            for (boolean role : List.of(false,true))
+                                for (boolean component : List.of(false,true)) {
+                                    disables = marks = starts = 0;
+                                    registered=offered; holder=role; resolved=component;
+                                    DesktopHomeRoleLease.state = lease == null ? null : new DesktopHomeRoleLease.State(lease);
+                                    boolean borrowed = Boolean.TRUE.equals(lease);
+                                    boolean protect = offered && !borrowed;
+                                    boolean restore = !protect && (role || component || borrowed);
+                                    check(relinquishStaleHome(new Context()) == restore, "recovery disposition");
+                                    check(disables == (protect ? 0 : 1), "wrong component cleanup");
+                                    check(starts == (restore ? 1 : 0) && marks == starts, "wrong role handoff");
+                                }
+                }
+                """ + RuntimeSourceFixture.methods("DesktopHomeStartupGuard", "relinquishStaleHome"));
     }
 
     @Test

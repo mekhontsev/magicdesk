@@ -152,6 +152,8 @@ final class DesktopHomeRoleLease {
     interface Backend {
         int currentUserId();
 
+        boolean launcherRegistered();
+
         String getHomePackage(int userId) throws IOException;
 
         String captureSecondaryHome(int userId) throws IOException;
@@ -190,10 +192,19 @@ final class DesktopHomeRoleLease {
         synchronized (LOCK) {
             // One strategy is retained until the last workspace closes, including recovery.
             final State existing = sStorage.read();
-            if (existing == null && !requestHome) {
+            if (existing == null && (!requestHome || sBackend.launcherRegistered())) {
                 return prepareIndependent(target, policy, compatibility);
             }
             return prepareRole(target, policy, compatibility);
+        }
+    }
+
+    static boolean setLauncherRegistration(Context context, boolean enabled) {
+        synchronized (LOCK) {
+            // A workspace must not lose its launcher, or gain a second candidate, mid-lease.
+            if (sStorage.read() != null) return false;
+            LauncherHomeActivity.register(context, enabled);
+            return true;
         }
     }
 
@@ -676,6 +687,10 @@ final class DesktopHomeRoleLease {
     }
 
     private static final class ShellBackend implements Backend {
+        @Override public boolean launcherRegistered() {
+            return LauncherHomeActivity.registered(MagicDeskApplication.applicationContext());
+        }
+
         @Override
         public String captureSecondaryHome(final int userId) throws IOException {
             return ShellAccess.captureSecondaryHome(userId);

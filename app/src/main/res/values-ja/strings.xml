@@ -1240,4 +1240,7 @@
     <string name="console_path_unknown">このセッションではパスを使用できません。</string>
     <string name="guest_session_options">起動オプション…</string>
     <string name="guest_start_services">システムサービスを起動</string>
+    <string name="settings_home_launcher">MagicDesk をホームアプリの一覧に表示</string>
+    <string name="settings_choose_home">デフォルトのホームアプリを選択</string>
+    <string name="settings_launcher_close_desktop">この設定を変更する前にデスクトップを閉じてください。</string>
 </resources>

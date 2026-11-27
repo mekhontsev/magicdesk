@@ -743,6 +743,23 @@ public final class DesktopHomeRoleLeaseTest {
         assertEquals(0, mBackend.surfaceSelections);
     }
 
+    @Test public void launcherRegistrationLeavesSelectionToAndroidRegardlessOfHolder() throws Exception {
+        mBackend.registered = true;
+        for (final String holder : List.of(LAUNCHER, MAGICDESK)) {
+            mBackend.homePackage = holder;
+            final var target = DesktopDisplayTarget.phone();
+            assertFalse(acquire(target).state.homeRole);
+            DesktopHomeRoleLease.releaseForSessionClose(target);
+            DesktopHomeRoleLease.finishSessionClose(target);
+            assertEquals(holder, mBackend.homePackage);
+            assertNull(mStorage.state);
+        }
+        assertEquals(0, mBackend.homeReads);
+        assertEquals(0, mBackend.setCalls);
+        assertEquals(0, mBackend.surfaceSelections);
+        assertTrue(mBackend.secondaryCalls.isEmpty());
+    }
+
     @Test public void homeSettingChangeDoesNotSwitchAnExistingSessionStrategy() throws Exception {
         acquire(DesktopDisplayTarget.wired(7));
         final var joined = DesktopHomeRoleLease.prepare(DesktopDisplayTarget.phone(),
@@ -805,6 +822,8 @@ public final class DesktopHomeRoleLeaseTest {
     }
 
     private final class FakeBackend implements DesktopHomeRoleLease.Backend {
+        boolean registered;
+        @Override public boolean launcherRegistered() { return registered; }
         String homePackage;
         String secondaryHome = SECONDARY;
         int secondaryClaims;

@@ -22,6 +22,11 @@ owned virtual workspace on another display. Switching or detaching that viewer
 does not change task ownership or these workspace bindings; see
 [Display presentations](architecture-displays.md#display-presentations).
 
+The optional regular Android launcher uses a separate component from these
+leased hosts. When registered, it remains eligible across process restarts
+and Desktop uses independent hosts; there is no borrowed HOME to recover.
+A Home intent can present only an existing workspace on its own display.
+
 HOME ownership is optional. With the HOME setting disabled or acquisition
 refused, the shared lease tracks workspace residency without changing launcher
 selection. `IndependentDesktopActivity` is a standard fullscreen host in the

@@ -124,7 +124,7 @@ public abstract class DesktopShellActivity extends Activity
             return;
         }
         if (FullscreenStartController.canHost(this)) {
-            mHomeStart = new FullscreenStartController(this, true);
+            mHomeStart = new FullscreenStartController(this, FullscreenStartController.HostMode.SESSION_HOME);
             return;
         }
         if (!hasRequiredHomeLease()) {

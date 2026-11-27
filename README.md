@@ -79,6 +79,13 @@ Windowed launch without Desktop requires Shell access and supporting firmware;
 stock Nubia windowing requires managed Desktop. Opening an app does not
 redirect mouse or keyboard input.
 
+To use MagicDesk as your regular launcher, open **Settings > Android system**,
+enable **List MagicDesk as a Home app**, then **Choose default Home app**.
+Registration alone does not change your launcher. Home opens fullscreen Start,
+or returns to an existing Desktop on that screen; it never starts a session.
+While registered, MagicDesk leaves launcher selection to Android, even when
+a Desktop starts or closes.
+
 **Settings > Desktop > Try to become the Home app** is on by default. If disabled,
 or Android refuses HOME, Desktop uses an ordinary fullscreen host and system
 Home/Recents stay with the phone's launcher. When HOME is acquired, MagicDesk

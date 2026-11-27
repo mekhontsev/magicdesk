@@ -65,7 +65,13 @@ managed Desktop because its task/Recents state needs session cleanup, so the
 independent Windowed choice is unavailable there. The diagnostic freeform probe
 remains available independently of this production policy.
 
-**Settings > Desktop > Try to become the Home app** defaults to on. Turning it
+**Settings > Android system > List MagicDesk as a Home app** registers a
+regular primary and secondary launcher without Shell access. Select it in
+Android's Home settings. Home shows fullscreen Start or presents an existing
+workspace on the same display. Registration is changed outside a session;
+while registered, Desktop never borrows or restores the user's launcher.
+
+Otherwise **Settings > Desktop > Try to become the Home app** defaults to on. Turning it
 off skips HOME and secondary-launcher selection. If acquisition is refused,
 startup rolls back any partial selection and continues with an ordinary
 fullscreen Desktop host. A failed rollback remains an explicit error, not a

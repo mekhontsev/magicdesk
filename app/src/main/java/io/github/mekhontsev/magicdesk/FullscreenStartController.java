@@ -17,9 +17,11 @@ import java.util.List;
 
 /** Fullscreen Start, hosted either by HOME or by the independent Apps Activity. */
 final class FullscreenStartController implements StartMenuContent.Host {
+    enum HostMode { APPS, LAUNCHER, SESSION_HOME }
     private final Activity mActivity;
     private final int mDisplayId;
     private final boolean mHome;
+    private final HostMode mMode;
 
     private FrameLayout mRoot;
     private ImageButton mCloseDesktop;
@@ -45,19 +47,20 @@ final class FullscreenStartController implements StartMenuContent.Host {
         }
     }
 
-    FullscreenStartController(final Activity activity, final boolean home) {
+    FullscreenStartController(final Activity activity, final HostMode mode) {
         mActivity = activity;
         mCatalog = ApplicationCatalog.get(activity);
-        mHome = home;
+        mMode = mode;
+        mHome = mode != HostMode.APPS;
         mDisplayId = activity.getDisplay().getDisplayId();
-        if (home) { activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER); }
+        if (mHome) { activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER); }
         activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT, mBackCallback);
         mRoot = new FrameLayout(activity);
         activity.setContentView(mRoot, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         showHome();
-        if (home) { applyHomeIntent(true); }
+        if (mHome) { applyHomeIntent(true); }
         MagicDeskRuntime.startTools(activity, false);
     }
 
@@ -159,7 +162,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
     @Override public List<AppItem> apps() { return mCatalog.androidApps(false); }
     @Override public boolean hasRunningSection() { return true; }
     @Override public List<StartMenuEntry> runningEntries() {
-        if (!ShellAccess.isReady() || (mHome && !hasActiveHomeLease())) return List.of();
+        if (!ShellAccess.isReady() || !hostAvailable()) return List.of();
         final List<StartMenuEntry> entries = new java.util.ArrayList<>();
         for (final var entry : mRunningEntries) {
             final var task = entry.task;
@@ -233,12 +236,12 @@ final class FullscreenStartController implements StartMenuContent.Host {
 
     private boolean canLaunch() {
         return !mActivity.isFinishing() && !mActivity.isDestroyed() && !mClosing
-                && (!mHome || hasActiveHomeLease());
+                && hostAvailable();
     }
 
     private void applyHomeIntent(final boolean initialLaunch) {
         final Intent intent = mActivity.getIntent();
-        final boolean showRecent = intent != null
+        final boolean showRecent = mMode == HostMode.SESSION_HOME && intent != null
                 && intent.getBooleanExtra(PhoneHomeActivity.EXTRA_SHOW_RECENT, false);
         // Initial session HOME permits automatic touchpad startup. Explicit
         // HOME/Recents navigation, including a cold Recents launch, retires it.
@@ -265,7 +268,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
             return;
         }
         final DesktopHomeRoleLease.State lease = activeLease();
-        if (!mStarted || mRunningLoading || (mHome && (lease == null || !hasActiveHomeLease()))) {
+        if (!mStarted || mRunningLoading || !hostAvailable()) {
             return;
         }
         final int generation = ++mRunningGeneration;
@@ -280,7 +283,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
             if (snapshot.available) try {
                 final var repository = new LauncherAppRepository(mActivity);
                 for (final var task : RunningTasks.select(snapshot.tasks, repository.profile(),
-                        mHome ? mDisplayId : -1, mHome ? lease.previousHome.packageName : null)) {
+                        mHome ? mDisplayId : -1, mHome && lease != null ? lease.previousHome.packageName : null)) {
                     final AppItem app = repository.findOrLoadTask(apps, task, false);
                     if (app != null) entries.add(StartMenuEntry.task(app, task,
                             TaskTitle.resolve(mActivity, app, task), TaskTitle.detail(mActivity, task)));
@@ -296,7 +299,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
                         return;
                     }
                     mRunningLoading = false;
-                    if (mHome && !hasActiveHomeLease()) {
+                    if (!hostAvailable()) {
                         return;
                     }
                     mRunningEntries = List.copyOf(entries);
@@ -330,7 +333,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
                     if (mActivity.isFinishing() || mActivity.isDestroyed()) {
                         return;
                     }
-                    if (mHome && !hasActiveHomeLease()) {
+                    if (!hostAvailable()) {
                         mActivity.finishAndRemoveTask();
                         return;
                     }
@@ -351,8 +354,8 @@ final class FullscreenStartController implements StartMenuContent.Host {
         mCloseDesktop.setEnabled(activeLease() != null);
     }
 
-    private boolean hasActiveHomeLease() {
-        return canHost(mActivity);
+    private boolean hostAvailable() {
+        return mMode != HostMode.SESSION_HOME || canHost(mActivity);
     }
 
     private static DesktopHomeRoleLease.State activeLease() {

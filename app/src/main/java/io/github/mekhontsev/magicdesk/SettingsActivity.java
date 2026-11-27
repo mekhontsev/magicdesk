@@ -171,6 +171,25 @@ public final class SettingsActivity extends Activity
         saveSetting(MagicDeskSettings.setRequestHomeRole(enabled));
     }
 
+    @Override public void registerHomeLauncher(boolean enabled) {
+        try {
+            if (!DesktopHomeRoleLease.setLauncherRegistration(this, enabled)) {
+                Toast.makeText(this, R.string.settings_launcher_close_desktop, Toast.LENGTH_LONG).show();
+            }
+        } catch (RuntimeException error) {
+            Toast.makeText(this, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
+        }
+        render();
+    }
+
+    @Override public void chooseHomeApp() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
+        } catch (android.content.ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
+        }
+    }
+
     @Override
     public void setDisableAdaptiveBrightness(
             final boolean enabled) {

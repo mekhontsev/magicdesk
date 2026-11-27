@@ -298,8 +298,10 @@ public final class StartDestinationTest {
     }
 
     @Test public void ordinaryStartDoesNotAcquireHomeOrDesktop() throws Exception {
-        final String start = RuntimeSourceFixture.methods("StartActivity", "open", "onCreate");
-        assertTrue(start.contains("new FullscreenStartController(this, false)"));
+        final String start = RuntimeSourceFixture.methods("StartActivity", "open", "hostMode")
+                + RuntimeSourceFixture.methods("FullscreenStartActivity", "onCreate");
+        assertTrue(start.contains("new FullscreenStartController(this, hostMode())"));
+        assertTrue(start.contains("HostMode.APPS"));
         assertFalse(start.contains("DesktopOperations"));
         assertFalse(start.contains("DesktopHomeRoleLease"));
         final String panel = RuntimeSourceFixture.methods("ControlActivity", "openApplications");

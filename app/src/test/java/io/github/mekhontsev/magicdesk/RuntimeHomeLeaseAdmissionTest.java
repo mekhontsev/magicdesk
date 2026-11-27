@@ -159,6 +159,7 @@ public final class RuntimeHomeLeaseAdmissionTest {
                     void write(State s) { state=s; writes++; }
                 }
                 static class Backend {
+                    boolean launcherRegistered() { return false; }
                     int calls, claims;
                     String holder=MAGICDESK_PACKAGE;
                     int currentUserId() { return 0; }

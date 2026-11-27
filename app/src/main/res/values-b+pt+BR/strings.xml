@@ -1264,4 +1264,7 @@
     <string name="console_path_unknown">Caminho indisponível nesta sessão.</string>
     <string name="guest_session_options">Opções de inicialização…</string>
     <string name="guest_start_services">Iniciar serviços do sistema</string>
+    <string name="settings_home_launcher">Listar o MagicDesk como app de início</string>
+    <string name="settings_choose_home">Escolher o app de início padrão</string>
+    <string name="settings_launcher_close_desktop">Feche a área de trabalho antes de alterar esta opção.</string>
 </resources>

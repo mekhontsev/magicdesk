@@ -433,7 +433,13 @@ The session registry owns the active host identity, independently of manifest
 launch-mode restrictions. Startup still verifies the actual display and selected
 host task type (HOME or standard).
 
-The lease is the only owner of HOME transitions and HOME-surface selection.
+The lease owns temporary HOME transitions and session HOME-surface selection.
+Regular launcher registration is separate: PackageManager enables a primary
+and a secondary Activity together, with distinct task identities. Android
+owns the user's default selection. While registered, workspaces always use
+independent hosts. The regular launcher presents an existing workspace on
+the display that received Home, otherwise fullscreen Start; it neither
+creates Desktop nor activates a Viewer on another display.
 Closing one workspace retains HOME for the others. Closing the last workspace
 quiesces its HOME entry points, restores both launcher selections, and retains existing
 HOME surfaces through workspace teardown. It disables those components before
@@ -442,7 +448,7 @@ A failed component selection retains the closing membership for recovery rather
 than recreating a workspace that has already closed.
 Unexpected display loss releases that workspace's lease membership through the same role boundary,
 and a user-selected third-party HOME is never overwritten. If a new MagicDesk
-process starts while still holding HOME, the startup guard disables its HOME
+process starts while still holding a borrowed HOME, the startup guard disables its leased HOME
 surfaces and opens system HOME immediately without waiting for the privileged
 service. It marks the lease `STARTUP_RELINQUISHED`; once privileges are ready,
 reconciliation restores only SECONDARY_HOME and clears that record, without
@@ -594,7 +600,7 @@ the later presentation avoids asking Android to start HOME through an
 organizer hierarchy that is being removed. It also prevents Android from
 leaving the now-inactive `PhoneHomeActivity` task visible after the role itself
 has already changed.
-Both MagicDesk HOME components are disabled when no workspace is owned,
+Both session HOME components are disabled when no workspace is owned,
 including their manifest defaults. First preparation enables `PhoneHomeActivity`
 and `DesktopActivity` in the same component batch, before role acquisition and
 HOME presentation. Adding or closing a non-final workspace leaves both identities
@@ -607,7 +613,8 @@ The runtime's existing start/close gate prevents recovery callbacks from
 finalizing that lease concurrently. Existing HOME instances ignore new HOME
 requests during release rather than destroying the host ahead of its owner.
 Final Close, rollback, and session loss leave both disabled;
-neither primary nor secondary launcher choices may offer inactive MagicDesk.
+neither launcher chooser may offer an inactive session host. The separately
+registered regular launcher remains eligible without any workspace.
 A missing role holder
 therefore reaches Android's launcher resolver without selecting inactive
 MagicDesk again. Process-start recovery disables the surfaces before privilege acquisition
