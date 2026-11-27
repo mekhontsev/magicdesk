@@ -83,7 +83,9 @@ second task query.
 
 `DesktopTaskRuntime.observedTaskSnapshot` publishes the last complete app-side
 repository observation for the active desktop, including its phone tasks,
-before workspace filtering. Task Manager and explicit MCP task waits reuse
+before workspace filtering. Entries retain framework Z-order; `active` marks
+a visible task that Android reports as focused, including HOME or chrome.
+A display without such a task has no active entry. Task Manager and explicit MCP task waits reuse
 this publication instead of issuing a second periodic task query. Missing
 readiness, a disconnected observer, or a stopped session invalidates it;
 unknown is not an observed empty task list. Explicit user commands retain

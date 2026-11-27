@@ -7,9 +7,7 @@ import android.view.Display;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 public final class TaskRepository {
     private static final String TAG = "MagicDeskTasks";
@@ -274,8 +272,12 @@ public final class TaskRepository {
             complete(callback, false, "invalid display");
             return;
         }
-        runAction("/system/bin/input -d " + displayId
-                + " keyevent KEYCODE_BACK", callback);
+        TaskCommandQueue.execute(() -> {
+            try {
+                DisplayOperations.sendKeys(displayId, android.view.KeyEvent.KEYCODE_BACK);
+                complete(callback, true, "");
+            } catch (IOException error) { complete(callback, false, usefulMessage(error)); }
+        });
     }
 
     static void moveTaskToDisplay(
@@ -454,11 +456,10 @@ public final class TaskRepository {
         return null;
     }
 
-    private static List<TaskEntry> parseTasks(
+    static List<TaskEntry> parseTasks(
             final FrameworkTaskSnapshot[] snapshots,
             final int targetDisplayId) {
         final List<TaskEntry> tasks = new ArrayList<>();
-        final Set<Integer> activeDisplays = new LinkedHashSet<>();
         if (snapshots == null) {
             return tasks;
         }
@@ -469,13 +470,6 @@ public final class TaskRepository {
                     || !PackageNameValidator.isSafe(snapshot.packageName)) {
                 continue;
             }
-            final boolean home = snapshot.isHome();
-            final boolean active = snapshot.visible
-                    && !home
-                    && isForegroundApplicationCandidate(
-                            snapshot.componentName,
-                            snapshot.topActivityName)
-                    && activeDisplays.add(Integer.valueOf(snapshot.displayId));
             tasks.add(new TaskEntry(
                     snapshot.rootTaskId,
                     snapshot.taskId,
@@ -487,23 +481,13 @@ public final class TaskRepository {
                     snapshot.bounds,
                     snapshot.activityType,
                     snapshot.densityDpi,
-                    home,
+                    snapshot.isHome(),
                     snapshot.visible,
-                    active,
+                    snapshot.visible && snapshot.focused,
                     snapshot.userId,
                     snapshot.displayAreaFeatureId));
         }
         return tasks;
-    }
-
-    static boolean isForegroundApplicationCandidate(
-            final String componentName,
-            final String topActivityName) {
-        return !DesktopInfrastructureTasks.isComponentName(componentName)
-                && !DesktopHostComponents.isHostComponentName(componentName)
-                && !DesktopHostComponents.isHostComponentName(topActivityName)
-                && !DesktopInfrastructureTasks.isComponentName(
-                        topActivityName);
     }
 
     private static String usefulMessage(final Throwable error) {
