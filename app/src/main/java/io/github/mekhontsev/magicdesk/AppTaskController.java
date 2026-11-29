@@ -7,7 +7,6 @@ import android.graphics.Rect;
 import android.util.Log;
 import android.view.Display;
 
-import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -480,26 +479,8 @@ final class AppTaskController {
         if (app == null) {
             return;
         }
-        try {
-            AndroidDesktopActionDispatcher.dispatch(
-                    mActivity,
-                    AndroidDesktopActionCatalog.create(
-                            "app-details",
-                            new JSONObject()
-                                    .put("appIdentity", app.identity.persistentKey())
-                                    .put("mode", "windowed")
-                                    .put("instance", "new"),
-                            "app-context-menu"),
-                    mActivity.getCurrentDisplayId(),
-                    result -> {
-                        if (!result.success) {
-                            mActivity.setErrorStatus(
-                                    "APP-INFO-001", result.message);
-                        }
-                    });
-        } catch (Exception error) {
-            mActivity.showLaunchFailure(error);
-        }
+        ApplicationMenuActions.openInfo(mActivity, app.identity, mActivity.getCurrentDisplayId(),
+                message -> mActivity.setErrorStatus("APP-INFO-001", message));
     }
 
     void launchInternalWindow(
@@ -1521,7 +1502,8 @@ final class AppTaskController {
         MagicDeskRuntime.closeTask(task, callback);
     }
 
-    void forceStop(final AppItem app, final TaskRepository.TaskEntry task) {
+    void forceStop(final ApplicationMenuActions.Stop action) {
+        final AppItem app = action.app();
         mActivity.hideAllPanels();
         mActivity.setStatus(mActivity.getString(
                 R.string.status_force_stopping, app.label));
@@ -1538,8 +1520,7 @@ final class AppTaskController {
                             : result.message));
             mActivity.refreshTaskSnapshot();
         });
-        if (task != null) MagicDeskRuntime.forceStopTaskApplication(task, callback);
-        else MagicDeskRuntime.forceStopApplication(app.identity, callback);
+        action.execute(callback);
     }
 
     void restoreLastVisibleWindows() {

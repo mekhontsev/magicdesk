@@ -212,9 +212,25 @@ final class FullscreenStartController implements StartMenuContent.Host {
                 });
             }
             if (removeRecent != null) menu.add(R.string.action_remove_recent, removeRecent);
+            menu.add(R.string.action_app_info, () -> ApplicationMenuActions.openInfo(mActivity, entry.app.identity,
+                    mDisplayId, message -> Toast.makeText(mActivity, message, Toast.LENGTH_LONG).show()));
+            final var stop = ApplicationMenuActions.Stop.forEntry(entry.app, entry.task);
+            if (stop != null) menu.add(stop.label(), UiColor.DANGER, stop.enabled(),
+                    () -> stop.confirmation(mActivity, () -> forceStop(stop)).show());
             menu.show();
             return true;
         });
+    }
+
+    private void forceStop(ApplicationMenuActions.Stop stop) {
+        stop.execute(result -> mActivity.runOnUiThread(() -> {
+            if (!mStarted || !hostAvailable()) return;
+            Toast.makeText(mActivity, result.success
+                    ? mActivity.getString(R.string.status_app_force_stopped, stop.app().label)
+                    : mActivity.getString(R.string.status_force_stop_failed, result.message),
+                    Toast.LENGTH_SHORT).show();
+            loadRunning();
+        }));
     }
 
     @Override

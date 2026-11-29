@@ -771,13 +771,9 @@ final class DesktopContextMenuController {
                 UiColor.ATTENTION,
                 state.task != null,
                 view -> mActivity.closeTask(state.app, state.task));
-        final var forceClose = BuiltInWindowRegistry.forceCloseAction(state.task);
-        addAction(
-                forceClose == null ? R.string.action_force_stop : forceClose.label(),
-                UiColor.DANGER,
-                forceClose != null
-                        || (ShellAccess.isReady() && !BuildConfig.APPLICATION_ID.equals(state.app.packageName)),
-                view -> mActivity.confirmForceStop(state.app, state.task));
+        final var stop = ApplicationMenuActions.Stop.forEntry(state.app, state.task);
+        if (stop != null) addAction(stop.label(), UiColor.DANGER, stop.enabled(),
+                view -> mActivity.confirmForceStop(stop));
         addNewWindowOption(state);
         positionAndShow(state.x, state.y);
     }

@@ -39,7 +39,11 @@ final class ApplicationContextMenu {
     void add(int label, Runnable action) { add(label, true, action); }
 
     void add(int label, boolean enabled, Runnable action) {
-        final var button = ui.menuItem(label, UiColor.SURFACE);
+        add(label, UiColor.SURFACE, enabled, action);
+    }
+
+    void add(int label, UiColor color, boolean enabled, Runnable action) {
+        final var button = ui.menuItem(label, color);
         button.setEnabled(enabled);
         button.setOnClickListener(view -> {
             popup.dismiss();

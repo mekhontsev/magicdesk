@@ -118,10 +118,7 @@ final class AndroidDesktopActionCatalog {
             case "app-details":
                 final AppIdentity application = AppIdentity.fromPersistentKey(
                         optionalString(parameters, "appIdentity", ""));
-                final String packageName = application.packageName;
-                intent = new Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", packageName, null));
+                intent = appDetailsIntent(application);
                 expectResult = false;
                 name = "Application details";
                 break;
@@ -175,6 +172,11 @@ final class AndroidDesktopActionCatalog {
         final AndroidDesktopAction action = AndroidDesktopAction.request(id, source, request);
         return "app-details".equals(id) ? action.forApplication(AppIdentity.fromPersistentKey(
                 parameters.getString("appIdentity"))) : action;
+    }
+
+    static Intent appDetailsIntent(AppIdentity application) {
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", application.packageName, null));
     }
 
     private static String optionalString(

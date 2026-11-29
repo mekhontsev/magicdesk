@@ -46,4 +46,15 @@ public final class ToolRuntimeIsolationTest {
         assertTrue(destroy.contains("ConsoleTerminalRegistry.detach"));
         assertFalse(destroy.contains("mSession.close()"));
     }
+
+    @Test public void independentAppInfoOpensProfileCheckedSettingsWithoutShell() throws Exception {
+        final String info = RuntimeSourceFixture.methods("ApplicationMenuActions", "openInfo");
+        int profile = info.indexOf("AppProfile.requireCurrent");
+        int ordinary = info.indexOf("if (!DesktopRuntimeBridge.hasWorkspace(displayId))");
+        int launch = info.indexOf("host.startActivity(AndroidDesktopActionCatalog.appDetailsIntent(app))");
+        int done = info.indexOf("return;", launch);
+        assertTrue(profile >= 0 && profile < ordinary && ordinary < launch && launch < done);
+        assertTrue(done < info.indexOf("AndroidDesktopActionDispatcher.dispatch"));
+        assertFalse(info.contains("ShellAccess.isReady()"));
+    }
 }

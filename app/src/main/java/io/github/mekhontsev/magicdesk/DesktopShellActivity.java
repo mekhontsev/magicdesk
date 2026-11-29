@@ -1499,15 +1499,8 @@ public abstract class DesktopShellActivity extends Activity
         mStartMenuController.showSection(mode, focusable);
     }
 
-    void confirmForceStop(final AppItem app, final TaskRepository.TaskEntry task) {
-        final var hosted = BuiltInWindowRegistry.forceCloseAction(task);
-        showDesktopDialog(host -> UiDialogs.builder(host)
-                .setTitle(hosted == null ? R.string.force_stop_title : hosted.label())
-                .setMessage(hosted == null ? getString(R.string.force_stop_message, app.label) : hosted.warning())
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(hosted == null ? R.string.action_force_stop : hosted.label(),
-                        (confirmedDialog, which) -> mAppTasks.forceStop(app, task))
-                .create());
+    void confirmForceStop(final ApplicationMenuActions.Stop action) {
+        showDesktopDialog(host -> action.confirmation(host, () -> mAppTasks.forceStop(action)));
     }
 
     TaskRepository.TaskEntry findFirstTask(final AppItem app) {
