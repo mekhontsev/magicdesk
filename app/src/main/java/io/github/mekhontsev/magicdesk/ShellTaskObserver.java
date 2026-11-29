@@ -488,7 +488,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         return mWorkspaceCoordinator.execute(command);
     }
 
-    void configureDesktopHomeDelegate(final int displayId, final int taskId,
+    boolean configureDesktopHomeDelegate(final int displayId, final int taskId,
             final IBinder activityToken) {
         if (displayId != mConfiguredDisplayId || mClosed) {
             throw new IllegalStateException("HOME delegate belongs to an inactive display");
@@ -499,10 +499,15 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         try {
             final FrameworkTaskSnapshot task = FrameworkTaskSnapshotSource.findTask(
                     mService, displayId, taskId);
+            final boolean launcher = task != null && task.isHome()
+                    && DesktopInfrastructureTasks.isRegularLauncher(task.componentName);
+            if (launcher && task.displayAreaFeatureId <= TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId()) {
+                return false; // Default (or unknown) area: never disable the user's Start window.
+            }
             final FrameworkTaskSnapshot host = FrameworkTaskSnapshotSource.findTask(
                     mService, displayId, mDesktopOwnership.desktopHostTaskId());
             if (task == null || host == null || !task.isHome()
-                    || !DesktopHostComponents.isHostComponentName(task.componentName)
+                    || !(launcher || DesktopHostComponents.isHostComponentName(task.componentName))
                     || task.rootTaskId < 0 || host.rootTaskId < 0
                     || task.rootTaskId == host.rootTaskId) {
                 throw new IllegalArgumentException("not an auxiliary desktop HOME task");
@@ -528,6 +533,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             FrameworkActivityInputApi.setRecordInputSinkEnabled(activityToken, false);
             ShellWindowTransitionExecutor.applyAtomic(
                     mService, windowing.transactionClass(), transaction);
+            return true;
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("cannot configure desktop HOME delegate", error);
         }

@@ -42,8 +42,22 @@ public class LauncherHomeActivity extends FullscreenStartActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (accepts(getIntent())) navigateHome(getIntent(), state == null);
-        else finishAndRemoveTask();
+        if (!accepts(getIntent())) {
+            finishAndRemoveTask();
+            return;
+        }
+        int displayId = getDisplay().getDisplayId();
+        if (DesktopRuntimeBridge.getSessionSnapshot(displayId).hasHost()) {
+            // Android can create another HOME in a panel or fullscreen task area.
+            MagicDeskRuntime.configureDesktopHomeDelegate(displayId, getTaskId(),
+                    FrameworkActivityInputApi.requireActivityToken(this), result -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (result.success) DesktopHomeSurfaceRouter.configureDelegateWindow(getWindow());
+                        presentLocalWorkspace();
+                    });
+        } else {
+            navigateHome(getIntent(), state == null);
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {

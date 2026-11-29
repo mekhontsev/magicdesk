@@ -55,7 +55,13 @@ final class DesktopInfrastructureTasks {
         return home
                 && areaFeatureId > TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId()
                 && (DesktopHostComponents.isHostComponentName(componentName)
-                        || DesktopHostComponents.isHostComponentName(topActivityName));
+                        || DesktopHostComponents.isHostComponentName(topActivityName)
+                        || isRegularLauncher(componentName) || isRegularLauncher(topActivityName));
+    }
+
+    static boolean isRegularLauncher(String componentName) {
+        return isClassName(componentName, PACKAGE + ".LauncherHomeActivity")
+                || isClassName(componentName, PACKAGE + ".LauncherSecondaryHomeActivity");
     }
 
     private static boolean isClass(

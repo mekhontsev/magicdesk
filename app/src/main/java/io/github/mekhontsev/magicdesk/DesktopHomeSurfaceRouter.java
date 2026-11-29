@@ -44,6 +44,14 @@ final class DesktopHomeSurfaceRouter {
     private DesktopHomeSurfaceRouter() {
     }
 
+    static void configureDelegateWindow(android.view.Window window) {
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        final android.view.WindowManager.LayoutParams attributes = window.getAttributes();
+        attributes.alpha = 0f;
+        window.setAttributes(attributes);
+    }
+
     static boolean acceptsHomeIntent(final int displayId, final boolean secondaryHome) {
         // SECONDARY_HOME is never a request to replace the primary display's foreground app.
         return displayId >= 0 && (!secondaryHome || displayId != android.view.Display.DEFAULT_DISPLAY);

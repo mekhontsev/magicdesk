@@ -114,6 +114,20 @@ public final class DesktopHomeDelegateOwnershipTest {
                 """);
     }
 
+    @Test public void regularHomeIsOnlyConvertedInAnAuxiliaryArea() throws Exception {
+        verify("""
+                delegate.componentName = "launcher";
+                for (int area : new int[]{-1, 1}) {
+                    delegate.displayAreaFeatureId = area;
+                    check(!fixture.configureDesktopHomeDelegate(0, 976, activity), "regular Home converted");
+                }
+                check(committed.isEmpty() && sinks.isEmpty(), "Start lost input");
+                delegate.displayAreaFeatureId = 20;
+                check(fixture.configureDesktopHomeDelegate(0, 976, activity), "auxiliary Home not converted");
+                check(commits == 1 && sinks.size() == 1, "delegate was not configured");
+                """);
+    }
+
     private static void verify(final String scenario) throws Exception {
         RuntimeSourceFixture.verify("""
                 interface IBinder {}
@@ -145,6 +159,12 @@ public final class DesktopHomeDelegateOwnershipTest {
                 }
                 static class DesktopHostComponents {
                     static boolean isHostComponentName(String name) { return "home".equals(name); }
+                }
+                static class DesktopInfrastructureTasks {
+                    static boolean isRegularLauncher(String name) { return "launcher".equals(name); }
+                }
+                static class TaskDisplayAreaHandle {
+                    enum Parent { DEFAULT_TASK_CONTAINER; int featureId() { return 1; } }
                 }
                 static class DesktopChromeActivity {
                     static boolean isChromeComponent(String component) { return "chrome".equals(component); }

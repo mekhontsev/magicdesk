@@ -642,9 +642,9 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public void configureDesktopHomeDelegate(final ITaskObserverCallback callback,
+    public boolean configureDesktopHomeDelegate(final ITaskObserverCallback callback,
             final int displayId, final int taskId, final IBinder activityToken) {
-        mTaskObserverManager.configureDesktopHomeDelegate(
+        return mTaskObserverManager.configureDesktopHomeDelegate(
                 callback, displayId, taskId, activityToken);
     }
 

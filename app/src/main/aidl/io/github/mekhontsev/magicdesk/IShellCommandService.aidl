@@ -452,7 +452,7 @@ interface IShellCommandService {
 
     void removeVirtualDisplay(int displayId, String uniqueId, IBinder ownerToken) = 123;
 
-    void configureDesktopHomeDelegate(ITaskObserverCallback callback,
+    boolean configureDesktopHomeDelegate(ITaskObserverCallback callback,
         int displayId, int taskId, IBinder activityToken) = 124;
 
     void initializeFramework(int desktopToggle, String settingError, boolean windowGeometry) = 125;

@@ -78,9 +78,9 @@ final class ShellTaskObserverHandle implements Closeable {
                 desktopHostTaskId, homeRole, compatibility));
     }
 
-    void configureDesktopHomeDelegate(final int displayId, final int taskId,
+    boolean configureDesktopHomeDelegate(final int displayId, final int taskId,
             final IBinder activityToken) throws IOException {
-        callService(() -> mService.configureDesktopHomeDelegate(
+        return callServiceForResult(() -> mService.configureDesktopHomeDelegate(
                 mCallback, displayId, taskId, activityToken));
     }
 

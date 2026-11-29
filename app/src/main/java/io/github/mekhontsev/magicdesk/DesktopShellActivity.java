@@ -214,11 +214,7 @@ public abstract class DesktopShellActivity extends Activity
             // additional HOME immediately makes the system recreate it.
             // Only the registered host owns the desktop UI and session.
             mHomeDelegate = true;
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-            final WindowManager.LayoutParams attributes = getWindow().getAttributes();
-            attributes.alpha = 0f;
-            getWindow().setAttributes(attributes);
+            DesktopHomeSurfaceRouter.configureDelegateWindow(getWindow());
             registerDesktopBackCallback();
             MagicDeskRuntime.configureDesktopHomeDelegate(displayId, getTaskId(),
                     FrameworkActivityInputApi.requireActivityToken(this), result -> {

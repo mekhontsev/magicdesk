@@ -442,6 +442,9 @@ the display that received Home. Without one, it shows fullscreen Start unless
 the user chose to start a local Desktop. A fresh Home request from the selected
 launcher uses the normal Desktop start gate; recreation and close-time Home
 presentation do not start sessions. Home never activates a Viewer on another display.
+If Android also instantiates the regular launcher in an auxiliary task area, it
+uses the same transparent, non-interactive HOME delegate as a leased host.
+The launcher in the default task area retains its ordinary Start window and input.
 Closing one workspace retains HOME for the others. Closing the last workspace
 quiesces its HOME entry points, restores both launcher selections, and retains existing
 HOME surfaces through workspace teardown. It disables those components before

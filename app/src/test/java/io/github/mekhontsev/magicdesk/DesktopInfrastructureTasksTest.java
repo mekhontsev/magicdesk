@@ -32,6 +32,12 @@ public final class DesktopInfrastructureTasksTest {
 
     @Test
     public void onlyHomeInAnAuxiliaryAreaIsInfrastructure() {
+        for (String name : new String[]{"LauncherHomeActivity", "LauncherSecondaryHomeActivity"}) {
+            String launcher = componentName(name);
+            assertTrue(DesktopInfrastructureTasks.isAuxiliaryHome(true, 20001, launcher, launcher));
+            assertFalse(DesktopInfrastructureTasks.isAuxiliaryHome(true, 1, launcher, launcher));
+            assertFalse(DesktopHostComponents.isHostComponentName(launcher));
+        }
         final String home = componentName("PhoneHomeActivity");
         assertTrue(DesktopInfrastructureTasks.isAuxiliaryHome(true, 20001, home, home));
         assertFalse(DesktopInfrastructureTasks.isAuxiliaryHome(true, 1, home, home));

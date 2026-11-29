@@ -189,8 +189,9 @@ final class DesktopTaskWatcher {
         TaskCommandQueue.execute(() -> {
             TaskRepository.ActionResult result;
             try {
-                handle.configureDesktopHomeDelegate(displayId, taskId, activityToken);
-                result = new TaskRepository.ActionResult(true, "HOME delegate configured");
+                boolean auxiliary = handle.configureDesktopHomeDelegate(displayId, taskId, activityToken);
+                result = new TaskRepository.ActionResult(auxiliary,
+                        auxiliary ? "HOME delegate configured" : "Primary launcher surface");
             } catch (IOException | RuntimeException error) {
                 result = new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error));
             }

@@ -94,9 +94,9 @@ final class ShellTaskObserverManager implements Closeable {
                 desktopHostTaskId, homeRole, compatibility);
     }
 
-    void configureDesktopHomeDelegate(final ITaskObserverCallback callback,
+    boolean configureDesktopHomeDelegate(final ITaskObserverCallback callback,
             final int displayId, final int taskId, final IBinder activityToken) {
-        requireSession(callback).observer.configureDesktopHomeDelegate(
+        return requireSession(callback).observer.configureDesktopHomeDelegate(
                 displayId, taskId, activityToken);
     }
 
