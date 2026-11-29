@@ -11,6 +11,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.GridView;
 import android.widget.BaseAdapter;
 import android.widget.ImageView;
@@ -70,7 +72,7 @@ final class StartMenuContent {
     private LinearLayout mBody;
     private EditText mSearch;
     private LinearLayout mSearchRow;
-    private android.widget.ImageButton mClearRecent;
+    private ImageButton mClearRecent;
     private StartLaunchControls mLaunchControls;
     private boolean mFocusable = true;
     private int mMode = MENU_RECENT;
@@ -163,8 +165,14 @@ final class StartMenuContent {
             }
             return false;
         });
-        mSearch.setPadding(dp(12), dp(8), dp(12), dp(8));
+        mSearch.setPaddingRelative(dp(12), dp(8), dp(48), dp(8));
         UiAppearance.component(mSearch, ShellControls.Role.SEARCH_FIELD);
+        final var clearSearch = searchButton(R.drawable.ic_close, R.string.action_clear_search, "start.search.clear",
+                () -> {
+                    mSearch.getText().clear();
+                    focusSearch();
+                });
+        clearSearch.setVisibility(View.GONE);
         mSearch.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(
@@ -181,6 +189,7 @@ final class StartMenuContent {
                     final int before,
                     final int count) {
                 mSearchQuery = text == null ? "" : text.toString();
+                clearSearch.setVisibility(mSearchQuery.isEmpty() ? View.GONE : View.VISIBLE);
                 mSearchSelection = 0;
                 mSearchController.update(
                         mSearchQuery,
@@ -213,23 +222,16 @@ final class StartMenuContent {
         mContent = new LinearLayout(mActivity);
         mSearchRow = new LinearLayout(mActivity);
         mSearchRow.setGravity(Gravity.CENTER_VERTICAL);
-        mSearchRow.addView(mSearch, new LinearLayout.LayoutParams(0, dp(48), 1));
-        final android.widget.ImageButton refresh = new android.widget.ImageButton(mActivity);
-        refresh.setImageDrawable(UiAppearance.symbol(mActivity, R.drawable.ic_file_refresh, UiColor.TEXT));
-        refresh.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        refresh.setContentDescription(mActivity.getString(R.string.action_refresh));
-        refresh.setTooltipText(mActivity.getString(R.string.action_refresh));
-        refresh.setOnClickListener(view -> refreshEntries());
+        final var field = new FrameLayout(mActivity);
+        field.addView(mSearch, new FrameLayout.LayoutParams(-1, -1));
+        field.addView(clearSearch, new FrameLayout.LayoutParams(dp(48), -1, Gravity.END));
+        mSearchRow.addView(field, new LinearLayout.LayoutParams(0, dp(48), 1));
+        final var refresh = searchButton(R.drawable.ic_file_refresh, R.string.action_refresh,
+                "start.refresh", this::refreshEntries);
         mSearchRow.addView(refresh, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        mHost.automation().register(refresh, "start.refresh", "button", mActivity.getString(R.string.action_refresh));
-        mClearRecent = new android.widget.ImageButton(mActivity);
-        mClearRecent.setImageDrawable(UiAppearance.symbol(mActivity, R.drawable.ic_file_delete, UiColor.TEXT));
-        mClearRecent.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        mClearRecent.setContentDescription(mActivity.getString(R.string.action_clear_recent));
-        mClearRecent.setTooltipText(mActivity.getString(R.string.action_clear_recent));
-        mClearRecent.setOnClickListener(view -> confirmClearRecent());
+        mClearRecent = searchButton(R.drawable.ic_file_delete, R.string.action_clear_recent,
+                "start.recent.clear", this::confirmClearRecent);
         mSearchRow.addView(mClearRecent, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        mHost.automation().register(mClearRecent, "start.recent.clear", "button", mActivity.getString(R.string.action_clear_recent));
         mLaunchControls = new StartLaunchControls(mActivity, mUi, mHost.automation(), this::destinationChanged);
         mContent.setOrientation(LinearLayout.VERTICAL);
         final LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(
@@ -241,6 +243,18 @@ final class StartMenuContent {
         mHost.automation().register(
                 menu, "panel.start", "panel", "Start");
         return menu;
+    }
+
+    private ImageButton searchButton(int icon, int label, String id, Runnable action) {
+        final var button = new ImageButton(mActivity);
+        final String description = mActivity.getString(label);
+        button.setImageDrawable(UiAppearance.symbol(mActivity, icon, UiColor.TEXT));
+        button.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        button.setContentDescription(description);
+        button.setTooltipText(description);
+        button.setOnClickListener(view -> action.run());
+        mHost.automation().register(button, id, "button", description);
+        return button;
     }
 
     void render() {

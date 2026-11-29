@@ -294,6 +294,7 @@
     <string name="file_manager_filter">Фильтр в этой папке</string>
     <string name="file_manager_filter_hint">Фильтр по имени</string>
     <string name="file_manager_filter_clear">Сбросить фильтр</string>
+    <string name="action_clear_search">Очистить поиск</string>
     <string name="file_manager_search">Поиск во вложенных папках</string>
     <string name="file_manager_search_title">Поиск файлов</string>
     <string name="file_manager_search_hint">Имя файла или папки</string>

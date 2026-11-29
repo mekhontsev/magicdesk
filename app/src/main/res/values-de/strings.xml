@@ -288,6 +288,7 @@
     <string name="file_manager_filter">Diesen Ordner filtern</string>
     <string name="file_manager_filter_hint">Nach Name filtern</string>
     <string name="file_manager_filter_clear">Filter entfernen</string>
+    <string name="action_clear_search">Suche leeren</string>
     <string name="file_manager_search">Unterordner durchsuchen</string>
     <string name="file_manager_search_title">Dateien suchen</string>
     <string name="file_manager_search_hint">Datei- oder Ordnername</string>

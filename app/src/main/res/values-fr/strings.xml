@@ -289,6 +289,7 @@
     <string name="file_manager_filter">Filtrer ce dossier</string>
     <string name="file_manager_filter_hint">Filtrer par nom</string>
     <string name="file_manager_filter_clear">Effacer le filtre</string>
+    <string name="action_clear_search">Effacer la recherche</string>
     <string name="file_manager_search">Rechercher dans les sous-dossiers</string>
     <string name="file_manager_search_title">Rechercher des fichiers</string>
     <string name="file_manager_search_hint">Nom du fichier ou du dossier</string>

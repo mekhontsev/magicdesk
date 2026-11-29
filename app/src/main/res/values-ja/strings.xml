@@ -287,6 +287,7 @@
     <string name="file_manager_filter">このフォルダを絞り込み</string>
     <string name="file_manager_filter_hint">名前で絞り込み</string>
     <string name="file_manager_filter_clear">絞り込みを解除</string>
+    <string name="action_clear_search">検索文字を消去</string>
     <string name="file_manager_search">サブフォルダを検索</string>
     <string name="file_manager_search_title">ファイルを検索</string>
     <string name="file_manager_search_hint">ファイル名またはフォルダ名</string>

@@ -292,6 +292,7 @@
     <string name="file_manager_filter">Filter this folder</string>
     <string name="file_manager_filter_hint">Filter by name</string>
     <string name="file_manager_filter_clear">Clear filter</string>
+    <string name="action_clear_search">Clear search</string>
     <string name="file_manager_search">Search subfolders</string>
     <string name="file_manager_search_title">Search files</string>
     <string name="file_manager_search_hint">File or folder name</string>
