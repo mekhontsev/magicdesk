@@ -302,7 +302,8 @@ masking Android 15 semantics on a newer phone does not emulate Android 14.
 When the user asks to publish a MagicDesk release, treat the release tag and
 the next development cycle as one task.
 
-1. Merge the prepared state into `main` without squashing. Verify the resulting
+1. Commit all release preparation on `develop` and push it to `origin/develop`
+   before advancing `main`. Merge that published state into `main` without squashing. Verify the resulting
    `main` commit in CI and run the required device checks. Do not require a
    preliminary develop build for the release; main CI builds the final signed APK.
 2. Verify that the tag matches `magicDeskVersionName` in `gradle.properties`,

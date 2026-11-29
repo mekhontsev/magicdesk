@@ -1253,6 +1253,8 @@
     <string name="console_notification_settings">Terminal notification settings</string>
     <string name="console_path_unknown">Path is unavailable in this session.</string>
     <string name="settings_home_launcher">List MagicDesk as a Home app</string>
+    <string name="settings_home_destination">Home when no Desktop is open</string>
+    <string name="settings_home_start_menu">Start menu</string>
     <string name="settings_choose_home">Choose default Home app</string>
     <string name="settings_launcher_close_desktop">Close Desktop before changing launcher registration.</string>
 </resources>

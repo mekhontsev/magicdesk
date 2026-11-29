@@ -1277,6 +1277,8 @@
     <string name="console_notification_settings">Настройки уведомлений терминала</string>
     <string name="console_path_unknown">Путь недоступен в этой сессии.</string>
     <string name="settings_home_launcher">Показывать MagicDesk в списке домашних приложений</string>
+    <string name="settings_home_destination">Что открывать, если рабочего стола нет</string>
+    <string name="settings_home_start_menu">Меню «Пуск»</string>
     <string name="settings_choose_home">Выбрать домашнее приложение по умолчанию</string>
     <string name="settings_launcher_close_desktop">Чтобы изменить регистрацию лаунчера, закройте рабочий стол.</string>
 </resources>

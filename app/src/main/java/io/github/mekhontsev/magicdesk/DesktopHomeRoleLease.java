@@ -14,6 +14,7 @@ import java.util.List;
 final class DesktopHomeRoleLease {
     private static final String HOME_ROLE = "android.app.role.HOME";
     private static final String MAGICDESK_PACKAGE = BuildConfig.APPLICATION_ID;
+    static final String EXTRA_PRESENT_ONLY = MAGICDESK_PACKAGE + ".extra.PRESENT_HOME_ONLY";
     private static final int HOME_ACTIVITY_FLAGS =
             Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
@@ -790,6 +791,7 @@ final class DesktopHomeRoleLease {
                             + Integer.toHexString(HOME_ACTIVITY_FLAGS)
                             + " -a android.intent.action.MAIN"
                             + " -c android.intent.category.HOME"
+                            + (MAGICDESK_PACKAGE.equals(packageName) ? " --ez " + EXTRA_PRESENT_ONLY + " true" : "")
                             + packageArgument);
         }
     }

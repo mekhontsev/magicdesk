@@ -27,6 +27,7 @@ final class SettingsView {
         void setRequestHomeRole(boolean enabled);
         void registerHomeLauncher(boolean enabled);
         void chooseHomeApp();
+        void chooseHomeDestination();
 
         void setDisableAdaptiveBrightness(boolean enabled);
 
@@ -95,6 +96,8 @@ final class SettingsView {
     private Switch mRequestHomeRole;
     private Switch mHomeLauncher;
     private View mHomePicker;
+    private View mHomeDestinationRow;
+    private TextView mHomeDestination;
     private Switch mDisableAdaptiveBrightness;
     private Switch mOpenTouchpadAutomatically;
     private Switch mKeyboardOnAppDisplay;
@@ -279,6 +282,11 @@ final class SettingsView {
             if (!mRendering) mActions.registerHomeLauncher(checked);
         });
         mHomePicker = addAction(content, R.drawable.ic_settings, R.string.settings_choose_home, mActions::chooseHomeApp);
+        mHomeDestination = new TextView(mActivity);
+        UiAppearance.text(mHomeDestination, UiColor.MUTED);
+        mHomeDestination.setTextSize(12);
+        mHomeDestinationRow = addAction(content, R.drawable.ic_settings, R.string.settings_home_destination,
+                mActions::chooseHomeDestination, mHomeDestination);
         mChildProcessRestrictions = addSwitch(content, R.string.settings_child_process_restrictions);
         mChildProcessRestrictions.setEnabled(false);
         mChildProcessRestrictions.setOnCheckedChangeListener((button, checked) -> {
@@ -452,6 +460,10 @@ final class SettingsView {
         final boolean launcherRegistered = LauncherHomeActivity.registered(mActivity);
         mHomeLauncher.setChecked(launcherRegistered);
         mHomePicker.setVisibility(launcherRegistered ? View.VISIBLE : View.GONE);
+        mHomeDestinationRow.setVisibility(launcherRegistered && RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)
+                ? View.VISIBLE : View.GONE);
+        mHomeDestination.setText(LauncherHomeActivity.prefersDesktop(mActivity)
+                ? R.string.control_desktop_title : R.string.settings_home_start_menu);
         mRequestHomeRole.setEnabled(mDesktopSettingsAvailable && !launcherRegistered);
         mKeyboardOnAppDisplay.setEnabled(settings != null);
         if (mWindowGeometry != null) {

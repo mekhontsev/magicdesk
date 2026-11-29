@@ -438,8 +438,10 @@ Regular launcher registration is separate: PackageManager enables a primary
 and a secondary Activity together, with distinct task identities. Android
 owns the user's default selection. While registered, workspaces always use
 independent hosts. The regular launcher presents an existing workspace on
-the display that received Home, otherwise fullscreen Start; it neither
-creates Desktop nor activates a Viewer on another display.
+the display that received Home. Without one, it shows fullscreen Start unless
+the user chose to start a local Desktop. A fresh Home request from the selected
+launcher uses the normal Desktop start gate; recreation and close-time Home
+presentation do not start sessions. Home never activates a Viewer on another display.
 Closing one workspace retains HOME for the others. Closing the last workspace
 quiesces its HOME entry points, restores both launcher selections, and retains existing
 HOME surfaces through workspace teardown. It disables those components before

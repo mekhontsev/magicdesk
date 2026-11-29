@@ -81,8 +81,10 @@ redirect mouse or keyboard input.
 
 To use MagicDesk as your regular launcher, open **Settings > Android system**,
 enable **List MagicDesk as a Home app**, then **Choose default Home app**.
-Registration alone does not change your launcher. Home opens fullscreen Start,
-or returns to an existing Desktop on that screen; it never starts a session.
+Registration alone does not change your launcher. Home returns to an existing
+Desktop on that screen. Otherwise it opens the **Start menu** by default.
+Choose **Home when no Desktop is open > Desktop** to start a workspace with
+its taskbar on that screen instead. Start remains available without Desktop access.
 While registered, MagicDesk leaves launcher selection to Android, even when
 a Desktop starts or closes.
 

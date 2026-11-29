@@ -1265,6 +1265,8 @@
     <string name="guest_session_options">Opções de inicialização…</string>
     <string name="guest_start_services">Iniciar serviços do sistema</string>
     <string name="settings_home_launcher">Listar o MagicDesk como app de início</string>
+    <string name="settings_home_destination">Início quando não há uma área de trabalho aberta</string>
+    <string name="settings_home_start_menu">Menu Iniciar</string>
     <string name="settings_choose_home">Escolher o app de início padrão</string>
     <string name="settings_launcher_close_desktop">Feche a área de trabalho antes de alterar esta opção.</string>
 </resources>

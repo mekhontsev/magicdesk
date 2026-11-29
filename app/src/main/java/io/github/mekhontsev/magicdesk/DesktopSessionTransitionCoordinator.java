@@ -68,13 +68,17 @@ final class DesktopSessionTransitionCoordinator {
         if (display == null || !display.canHostDesktop) {
             throw new IllegalArgumentException("an available desktop display is required");
         }
-        if (!mFeatures.supportsDisplay(display.target().output.kind)) {
-            throw new IllegalStateException("display target is unsupported by the current platform");
-        }
+        return showDesktopOnDisplay(display.id, display.uniqueId, callback);
+    }
+
+    boolean showDesktopOnDisplay(int displayId, String uniqueId, TaskRepository.ActionCallback callback) {
         return enqueueDesktopStart(() -> {
             try {
-                final DesktopDisplayTarget target =
-                        DesktopDisplayCatalog.require(display.id, display.uniqueId).target();
+                RuntimeCapabilities.requireDesktop();
+                final DesktopDisplayTarget target = DesktopDisplayCatalog.require(displayId, uniqueId).target();
+                if (!mFeatures.supportsDisplay(target.output.kind)) {
+                    return DesktopSessionController.ShowResult.failed("Display target is unsupported by the current platform");
+                }
                 return DesktopDisplayDrivers.forTarget(target).showReady(null, target, DesktopSessionPolicy.USER);
             } catch (java.io.IOException error) {
                 CompatibilityDiagnostics.record("DISPLAY-START-001",

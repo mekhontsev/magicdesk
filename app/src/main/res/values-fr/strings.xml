@@ -1265,6 +1265,8 @@
     <string name="guest_session_options">Options de lancement…</string>
     <string name="guest_start_services">Démarrer les services système</string>
     <string name="settings_home_launcher">Proposer MagicDesk comme application d’accueil</string>
+    <string name="settings_home_destination">Accueil sans bureau ouvert</string>
+    <string name="settings_home_start_menu">Menu Démarrer</string>
     <string name="settings_choose_home">Choisir l’application d’accueil par défaut</string>
     <string name="settings_launcher_close_desktop">Fermez le bureau avant de modifier ce réglage.</string>
 </resources>

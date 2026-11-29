@@ -182,6 +182,16 @@ public final class SettingsActivity extends Activity
         render();
     }
 
+    @Override public void chooseHomeDestination() {
+        final String[] options = { getString(R.string.settings_home_start_menu), getString(R.string.control_desktop_title) };
+        UiDialogs.builder(this).setTitle(R.string.settings_home_destination)
+                .setSingleChoiceItems(options, LauncherHomeActivity.prefersDesktop(this) ? 1 : 0, (dialog, which) -> {
+                    LauncherHomeActivity.preferDesktop(this, which == 1);
+                    dialog.dismiss();
+                    render();
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
     @Override public void chooseHomeApp() {
         try {
             startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));

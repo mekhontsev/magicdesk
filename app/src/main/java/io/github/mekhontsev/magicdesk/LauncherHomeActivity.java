@@ -1,13 +1,26 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Build;
 
-/** User-selected Android launcher. HOME presents an existing local workspace, never starts one. */
+/** User-selected Android launcher. Home navigation is scoped to the receiving display. */
 public class LauncherHomeActivity extends FullscreenStartActivity {
+    private int mPendingDisplay = -1;
+    private final Runnable mSetupChanged = () -> runOnUiThread(this::startWhenReady);
+
+    static boolean prefersDesktop(Context context) {
+        return context.getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("start_desktop", false);
+    }
+
+    static void preferDesktop(Context context, boolean enabled) {
+        context.getSharedPreferences("launcher", MODE_PRIVATE).edit().putBoolean("start_desktop", enabled).apply();
+    }
+
     static boolean registered(Context context) {
         return context.getPackageManager().getComponentEnabledSetting(
                 new ComponentName(context, LauncherHomeActivity.class))
@@ -29,7 +42,7 @@ public class LauncherHomeActivity extends FullscreenStartActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (accepts(getIntent())) presentLocalWorkspace();
+        if (accepts(getIntent())) navigateHome(getIntent(), state == null);
         else finishAndRemoveTask();
     }
 
@@ -37,7 +50,7 @@ public class LauncherHomeActivity extends FullscreenStartActivity {
         super.onNewIntent(intent);
         if (!accepts(intent)) return;
         setIntent(intent);
-        if (!presentLocalWorkspace()) mStart.newIntent(intent);
+        if (!navigateHome(intent, true)) mStart.newIntent(intent);
     }
 
     private boolean accepts(Intent intent) {
@@ -51,5 +64,41 @@ public class LauncherHomeActivity extends FullscreenStartActivity {
         final DesktopSessionSnapshot session = DesktopRuntimeBridge.getSessionSnapshot(getDisplay().getDisplayId());
         return session.hasHost() && DesktopSessionController.presentExistingSession(
                 session.target(), session.policy(), null);
+    }
+
+    private boolean navigateHome(Intent intent, boolean fresh) {
+        cancelPendingStart();
+        if (presentLocalWorkspace()) return true;
+        if (!fresh || intent.getBooleanExtra(DesktopHomeRoleLease.EXTRA_PRESENT_ONLY, false)
+                || !prefersDesktop(this) || !RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT)) return false;
+        final RoleManager roles = getSystemService(RoleManager.class);
+        if (roles == null || !roles.isRoleHeld(RoleManager.ROLE_HOME)
+                || DesktopOperations.isSessionTransitionInProgress()) return false;
+        mPendingDisplay = getDisplay().getDisplayId();
+        DesktopSetupStatus.addListener(mSetupChanged);
+        return false; // Start stays usable until Desktop takes over.
+    }
+
+    private void startWhenReady() {
+        final int id = mPendingDisplay;
+        if (id < 0) return;
+        final DesktopSetupStatus.State state = DesktopSetupStatus.current().state();
+        if (state == DesktopSetupStatus.State.CHECKING) return;
+        cancelPendingStart();
+        if (state == DesktopSetupStatus.State.READY && ShellAccess.isReady()
+                && getDisplay() != null && getDisplay().getDisplayId() == id && !isFinishing() && !isDestroyed()) {
+            DesktopOperations.startLocalDesktop(id);
+        }
+    }
+
+    private void cancelPendingStart() {
+        if (mPendingDisplay < 0) return;
+        mPendingDisplay = -1;
+        DesktopSetupStatus.removeListener(mSetupChanged);
+    }
+
+    @Override protected void onStop() {
+        cancelPendingStart();
+        super.onStop();
     }
 }

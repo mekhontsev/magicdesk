@@ -35,7 +35,8 @@ The rolling prerelease keeps its existing `development` tag and download URL;
 it is not a third branch. PR builds do not receive signing credentials. Changes
 must pass the Linux build and verification before the development APK is published.
 
-To release, merge the prepared changes into `main` with an ordinary merge.
+To release, push the complete release candidate (including notes and dependency
+pins) to `develop` first. Then merge that published state into `main`.
 Main CI runs Linux checks and builds the signed APK with its final
 version; a preliminary `develop` build is not required. Complete the device
 checks required by the changed subsystems, then tag `vVERSION`, matching

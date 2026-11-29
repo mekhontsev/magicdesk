@@ -25,7 +25,9 @@ does not change task ownership or these workspace bindings; see
 The optional regular Android launcher uses a separate component from these
 leased hosts. When registered, it remains eligible across process restarts
 and Desktop uses independent hosts; there is no borrowed HOME to recover.
-A Home intent can present only an existing workspace on its own display.
+Home presents a resident workspace on its own display first. With no resident,
+the regular launcher shows Start or, if selected, starts a local Desktop.
+Restoring Home after close is presentation only, regardless of that preference.
 
 HOME ownership is optional. With the HOME setting disabled or acquisition
 refused, the shared lease tracks workspace residency without changing launcher

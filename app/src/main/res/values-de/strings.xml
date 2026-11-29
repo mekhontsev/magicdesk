@@ -1253,6 +1253,8 @@
     <string name="guest_session_options">Startoptionen…</string>
     <string name="guest_start_services">Systemdienste starten</string>
     <string name="settings_home_launcher">MagicDesk als Startbildschirm-App anbieten</string>
+    <string name="settings_home_destination">Startbildschirm ohne geöffneten Desktop</string>
+    <string name="settings_home_start_menu">Startmenü</string>
     <string name="settings_choose_home">Standard-Startbildschirm auswählen</string>
     <string name="settings_launcher_close_desktop">Schließen Sie vor dieser Änderung den Desktop.</string>
 </resources>
