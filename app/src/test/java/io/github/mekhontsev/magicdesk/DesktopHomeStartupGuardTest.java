@@ -29,7 +29,8 @@ public final class DesktopHomeStartupGuardTest {
             found++;
             assertFalse("false".equals(activity.getAttributeNS(android, "enabled")));
             assertEquals(0, activity.getElementsByTagName("intent-filter").getLength());
-            assertEquals("true", activity.getAttributeNS(android, "excludeFromRecents"));
+            assertFalse("The independent host must survive Recents trimming behind Home",
+                    Boolean.parseBoolean(activity.getAttributeNS(android, "excludeFromRecents")));
             assertEquals("android.permission.MANAGE_ACTIVITY_TASKS", activity.getAttributeNS(android, "permission"));
         }
         assertEquals(1, found);

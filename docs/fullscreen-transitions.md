@@ -32,7 +32,9 @@ Restoring Home after close is presentation only, regardless of that preference.
 HOME ownership is optional. With the HOME setting disabled or acquisition
 refused, the shared lease tracks workspace residency without changing launcher
 selection. `IndependentDesktopActivity` is a standard fullscreen host in the
-same root workspace; it is not an application fullscreen plane. Host identity,
+same root workspace. It retains an ordinary Recents entry so that returning
+to Android Home does not make the host eligible for excluded-task trimming.
+It is not an application fullscreen plane. Host identity,
 focus, ordering and teardown use the same owners. System HOME delegates and
 Home/Recents interception apply only to sessions that acquired HOME.
 

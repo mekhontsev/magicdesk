@@ -352,7 +352,6 @@
         <activity
             android:name=".IndependentDesktopActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
-            android:excludeFromRecents="true"
             android:exported="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
             android:resizeableActivity="true"
