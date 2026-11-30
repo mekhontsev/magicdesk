@@ -136,14 +136,15 @@ final class StartMenuController implements StartMenuContent.Host {
 
     @Override public void open(final StartMenuEntry result, final StartDisplaySelector.Target destination,
             final DesktopLaunchPresentation presentation) {
+        // Release the panel's input lease before queuing the operation that needs focus.
+        mActivity.hideAllPanels();
         if (result.action == null) {
             StartEntryLauncher.open(mActivity, result, destination,
                     presentation, () -> !mActivity.isActivityUnavailable(),
-                    mActivity::hideAllPanels, error -> android.widget.Toast.makeText(mActivity,
+                    () -> { }, error -> android.widget.Toast.makeText(mActivity,
                             ShellAccess.usefulMessage(error), android.widget.Toast.LENGTH_LONG).show());
             return;
         }
-        mActivity.hideAllPanels();
         if (result.action == StartMenuEntry.Action.SHOW_DESKTOP) {
             mActivity.toggleDesktopWorkspace();
         } else if (result.action == StartMenuEntry.Action.SCREENSHOT) {

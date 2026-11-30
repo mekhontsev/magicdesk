@@ -72,6 +72,7 @@ public final class TaskManagerActivityTest {
                 String mTmuxError="";
                 boolean mStarted=true,mDestroyed,mLoading;
                 int mLoadGeneration;
+                int mTermuxUid = 10456;
                 TaskRepository.Snapshot mStandaloneSnapshot;
                 void refreshTmux() {}
                 int getTaskId() { return -1; }
@@ -80,7 +81,8 @@ public final class TaskManagerActivityTest {
                 static class TaskView {
                     List<TaskRepository.TaskEntry> rendered; String error; int renders;
                     void showUnavailable(String error) { this.error=error; }
-                    void render(List<TaskRepository.TaskEntry> tasks,Object monitor,String error) {
+                    void render(List<TaskRepository.TaskEntry> tasks,Object monitor,int termuxUid,String error) {
+                        check(termuxUid == 10456, "filter lost executor identity");
                         rendered=tasks; this.error=error; renders++;
                     }
                 }
@@ -110,7 +112,9 @@ public final class TaskManagerActivityTest {
                 static class ConsoleTerminalRegistry { static List<Object> list(){return List.of();} }
                 static class TaskManagerApplications {
                     static List<TaskRepository.TaskEntry> collect(Object c,List<TaskRepository.TaskEntry> tasks,
-                            Object terminals,Object tmux,Object monitor,int own){return tasks;}
+                            Object terminals,Object tmux,Object monitor,int own,int termuxUid) {
+                        check(termuxUid == 10456, "task catalog lost executor identity"); return tasks;
+                    }
                 }
                 public static void verify(){
                 """+scenario+"\n}\n"+RuntimeSourceFixture.methods("TaskManagerActivity",

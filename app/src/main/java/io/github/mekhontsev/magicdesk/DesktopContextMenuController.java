@@ -802,7 +802,7 @@ final class DesktopContextMenuController {
                                     new AndroidShortcutSpec(state.app.identity, state.app.launchTarget, shortcut.id),
                                     null, DesktopLaunchPresentation.forMode(state.presentation.mode), DesktopLaunchArguments.empty(), ""),
                                     state.destination, () -> !mActivity.isActivityUnavailable(),
-                                    mActivity::hideAllPanels, this::launchFailed);
+                                    () -> { }, this::launchFailed);
                         }
                     });
         }
@@ -951,7 +951,7 @@ final class DesktopContextMenuController {
                 : selected;
         DisplayAppLauncher.launch(mActivity, state.app, StartEntryLauncher.placement(destination), destination.uniqueId(),
                 presentation, () -> !mActivity.isActivityUnavailable(),
-                mActivity::hideAllPanels, this::launchFailed);
+                () -> { }, this::launchFailed);
     }
 
     private void launchFailed(Throwable error) {

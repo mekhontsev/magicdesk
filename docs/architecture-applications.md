@@ -462,11 +462,12 @@ does not reinterpret it as the current user's same-package application.
 Portable Desktop Entries without this field are current-context launch
 descriptions, not durable references to a particular Android profile.
 
-This is an identity foundation, not multi-profile support. The launcher catalog
-still enumerates only the current profile. Profile discovery/availability,
-badged icons, work-profile quiet mode, Private Space policy, cross-profile URI
-grants and launch permissions are not implemented. Before widening the catalog,
-profile resolution and permission-aware launching must be extended together.
+Start lists available work-profile applications with Android's badged labels
+and icons. Auto opens the selected launcher component on the chosen display
+through `LauncherApps.startMainActivity`, after checking the profile serial
+and quiet mode again. A personal copy is never a fallback. Pins, task
+management, explicit window modes and cross-profile URI grants are not part
+of this launch path. Private Space is not exposed as a work profile.
 The catalog, taskbar pins and window state exchange typed
 `AppReference` values; DPI and application actions exchange `AppIdentity`.
 Persistence alone serializes them as stable keys. Unbound or malformed stored

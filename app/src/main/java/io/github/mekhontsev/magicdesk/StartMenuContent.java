@@ -361,6 +361,9 @@ final class StartMenuContent {
         if (search || section == MENU_APPS) {
             java.util.Set<String> keys = new java.util.HashSet<>();
             for (StartMenuEntry entry : result) keys.add(entry.stableKey());
+            for (var entry : mCatalog.profileEntries().other()) {
+                if (keys.add(entry.stableKey())) result.add(entry);
+            }
             if (search) for (var application : mCatalog.snapshot().termux().entries()) {
                 StartMenuEntry entry = StartMenuEntry.desktopApplication(application);
                 if (keys.add(entry.stableKey())) result.add(entry);
@@ -934,7 +937,15 @@ final class StartMenuContent {
         final RecentLaunchScope scope = mLaunchControls.recentScope();
         final Runnable removeRecent = entry.recent == null ? null : () ->
                 RecentApplications.remove(mActivity, scope, entry.recent, this::recentEditCompleted);
-        if (entry.app != null) mHost.appContext(view, entry, removeRecent);
+        if (entry.app != null && entry.app.profile.serialNumber != AppProfile.current(mActivity).serialNumber) {
+            view.setOnLongClickListener(anchor -> {
+                final var menu = new ApplicationContextMenu(mActivity, anchor, entry.label, false, mHost.automation());
+                menu.add(R.string.action_open, () -> mHost.open(entry, destination(), DesktopLaunchPresentation.automatic()));
+                menu.show();
+                return true;
+            });
+            view.setOnContextClickListener(View::performLongClick);
+        } else if (entry.app != null) mHost.appContext(view, entry, removeRecent);
         else if (entry.desktopApplication != null) {
             var application = entry.desktopApplication;
             if (removeRecent != null || application.shortcut.hasExecLaunch()) {

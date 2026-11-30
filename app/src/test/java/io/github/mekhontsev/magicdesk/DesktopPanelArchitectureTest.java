@@ -11,6 +11,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class DesktopPanelArchitectureTest {
+    @Test public void startReleasesItsPanelBeforeDispatchAndNeverClosesANewerPanel() throws IOException {
+        String open = RuntimeSourceFixture.methods("StartMenuController", "open");
+        int dismiss = open.indexOf("mActivity.hideAllPanels()");
+        assertTrue(dismiss >= 0 && dismiss < open.indexOf("StartEntryLauncher.open("));
+        assertFalse(open.contains("::hideAllPanels"));
+        String contextLaunch = RuntimeSourceFixture.methods("DesktopContextMenuController", "launchApp", "showAppActionsMenu");
+        assertFalse(contextLaunch.contains("::hideAllPanels"));
+    }
+
     @Test public void shellPresentationStopsItsProducerBeforeRevokingGeometryOwners() throws IOException {
         String release = RuntimeSourceFixture.methods("DesktopShellActivity", "releaseDesktopUiWindows");
         assertTrue(release.indexOf("mTaskbarRevealController.release()") < release.indexOf("mShellPresentation.close()"));

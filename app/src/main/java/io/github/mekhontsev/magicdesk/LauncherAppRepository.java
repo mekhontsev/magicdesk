@@ -10,10 +10,10 @@ import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.graphics.drawable.Drawable;
 import android.os.Process;
+import android.os.UserHandle;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -38,25 +38,43 @@ final class LauncherAppRepository {
     }
 
     List<AppItem> load(final boolean universalFreeform) {
-        final List<LauncherActivityInfo> activities = mLauncherApps == null
-                ? Collections.<LauncherActivityInfo>emptyList()
-                : mLauncherApps.getActivityList(null, Process.myUserHandle());
         final List<AppItem> result = new ArrayList<>();
         final Set<AppIdentity> addedPackages = new HashSet<>();
-        final String ownPackage = mContext.getPackageName();
+        final UserHandle self = Process.myUserHandle();
+        if (mLauncherApps != null) {
+            addActivities(result, addedPackages, self, mProfile, universalFreeform);
+            for (UserHandle user : mLauncherApps.getProfiles()) {
+                if (self.equals(user)) continue;
+                try {
+                    final AppProfile profile = WorkProfileLauncher.available(mContext, mLauncherApps, user);
+                    if (profile != null) addActivities(result, addedPackages, user, profile, false);
+                } catch (SecurityException unavailable) {
+                    Log.d(TAG, "Launcher profile unavailable", unavailable);
+                }
+            }
+        }
+        addMagicDeskEntryPoints(result, addedPackages, universalFreeform);
+        addPlatformEntryPoints(result, addedPackages, universalFreeform);
+        result.sort(Comparator.comparing((AppItem app) -> app.label, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(app -> app.packageName).thenComparingLong(app -> app.profile.serialNumber));
+        return result;
+    }
 
-        for (final LauncherActivityInfo launcherInfo : activities) {
+    private void addActivities(List<AppItem> result, Set<AppIdentity> addedPackages, UserHandle user,
+            AppProfile profile, boolean universalFreeform) {
+        final boolean local = mProfile.serialNumber == profile.serialNumber;
+        for (final LauncherActivityInfo launcherInfo : mLauncherApps.getActivityList(null, user)) {
             if (launcherInfo == null || launcherInfo.getComponentName() == null) {
                 continue;
             }
-            if (!Process.myUserHandle().equals(launcherInfo.getUser())) {
+            if (!user.equals(launcherInfo.getUser())) {
                 continue;
             }
             final String packageName =
                     launcherInfo.getComponentName().getPackageName();
             if (packageName == null
-                    || ownPackage.equals(packageName)
-                    || !addedPackages.add(mProfile.application(packageName))) {
+                    || mContext.getPackageName().equals(packageName)
+                    || !addedPackages.add(profile.application(packageName))) {
                 continue;
             }
             final CharSequence labelChars =
@@ -67,31 +85,18 @@ final class LauncherAppRepository {
                     launcherInfo.getApplicationInfo();
             final ActivityInfo activityInfo =
                     launcherInfo.getActivityInfo();
-            final Drawable icon = loadIcon(activityInfo, applicationInfo);
+            final Drawable icon = local ? loadIcon(activityInfo, applicationInfo)
+                    : mIconRenderer.render(launcherInfo.getBadgedIcon(DisplayMetrics.DENSITY_XHIGH));
             result.add(new AppItem(
-                    mProfile,
-                    label,
+                    profile,
+                    local ? label : mPackageManager.getUserBadgedLabel(label, user).toString(),
                     packageName,
                     universalFreeform,
                     fullscreenPreference(activityInfo, applicationInfo),
                     icon,
-                    AppLaunchTarget.packageDefault(packageName)));
+                    local ? AppLaunchTarget.packageDefault(packageName) : AppLaunchTarget.explicit(packageName,
+                            launcherInfo.getComponentName().getClassName(), android.content.Intent.ACTION_MAIN)));
         }
-
-        addMagicDeskEntryPoints(result, addedPackages, universalFreeform);
-        addPlatformEntryPoints(result, addedPackages, universalFreeform);
-
-        Collections.sort(result, new Comparator<AppItem>() {
-            @Override
-            public int compare(final AppItem left, final AppItem right) {
-                final int labelCompare =
-                        left.label.compareToIgnoreCase(right.label);
-                return labelCompare != 0
-                        ? labelCompare
-                        : left.packageName.compareTo(right.packageName);
-            }
-        });
-        return result;
     }
 
     AppProfile profile() {

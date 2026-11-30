@@ -20,6 +20,7 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
     private TaskManagerActions mActions;
     private TaskRepository.Snapshot mStandaloneSnapshot;
     private TmuxSessionProvider.Snapshot mTmux;
+    private int mTermuxUid = -1;
     private String mTmuxError = "";
     private boolean mStarted, mDestroyed, mLoading, mTmuxLoading;
     private int mLoadGeneration;
@@ -83,6 +84,7 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
     private void refreshTmux() {
         if (mTmuxLoading) return;
         final var endpoint = TermuxIntegration.inspect(this);
+        mTermuxUid = endpoint.uid;
         if (!endpoint.available()) { mTmux = null; mTmuxError = ""; return; }
         mTmuxLoading = true;
         final int generation = mSessionGeneration;
@@ -100,10 +102,10 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
             final TaskRepository.Snapshot tasks = taskSnapshot();
             final var entries = TaskManagerApplications.collect(this,
                     tasks != null && tasks.available ? allTasks(tasks) : List.of(),
-                    ConsoleTerminalRegistry.list(), mTmux, monitor, getTaskId());
+                    ConsoleTerminalRegistry.list(), mTmux, monitor, getTaskId(), mTermuxUid);
             final String taskError = tasks == null ? "Window observation unavailable"
                     : tasks.available ? "" : tasks.error;
-            mView.render(entries, monitor, String.join(" ", taskError, mTmuxError).trim());
+            mView.render(entries, monitor, mTermuxUid, String.join(" ", taskError, mTmuxError).trim());
             mLoading = false;
             mHandler.postDelayed(mScheduledRefresh, REFRESH_INTERVAL_MILLIS);
         }));

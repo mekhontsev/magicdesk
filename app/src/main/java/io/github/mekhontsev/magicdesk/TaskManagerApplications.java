@@ -19,12 +19,12 @@ final class TaskManagerApplications {
 
     static List<Entry> collect(Context context, List<TaskRepository.TaskEntry> tasks,
             List<ConsoleTerminalRegistry.Snapshot> terminals, TmuxSessionProvider.Snapshot tmux,
-            SystemMonitorRepository.Snapshot monitor, int ownTask) {
+            SystemMonitorRepository.Snapshot monitor, int ownTask, int termuxUid) {
         final var profile = AppProfile.current(context);
         final var visible = tasks.stream().filter(t -> t.taskId != ownTask && profile.owns(t.userId)
                 && DesktopManagedTaskPolicy.isControllableApplicationTask(t)).toList();
         final var processes = new ProcessCatalog(monitor.processes());
-        final var endpoint = TermuxIntegration.inspect(context);
+        final int shellUid = ShellAccess.currentSnapshot().uid;
         final var result = new ArrayList<Entry>();
         final Set<Integer> claimed = new HashSet<>();
         for (var item : TerminalSessions.merge(terminals, tmux)) {
@@ -41,8 +41,8 @@ final class TaskManagerApplications {
             }
             final var windows = visible.stream().filter(t -> ids.contains(t.taskId)).toList();
             for (var window : windows) claimed.add(window.taskId);
-            final boolean termux = server != null || terminal != null && "termux".equals(terminal.backend);
-            final int uid = termux ? endpoint.uid : ShellAccess.currentSnapshot().uid;
+            final var backend = server != null ? DesktopExecBackend.TERMUX : DesktopExecBackend.parse(terminal.backend);
+            final int uid = processUid(backend, android.os.Process.myUid(), shellUid, termuxUid);
             final String title = item.title(context);
             result.add(new Entry(server != null ? "tmux:" + server.id + ":" + server.createdSeconds : terminal.id,
                     title, server != null ? "tmux | " + server.windows + " windows | " + server.attachedClients + " clients"
@@ -72,6 +72,14 @@ final class TaskManagerApplications {
         }
         result.sort(java.util.Comparator.comparing(Entry::title, String.CASE_INSENSITIVE_ORDER).thenComparing(Entry::id));
         return List.copyOf(result);
+    }
+
+    static int processUid(DesktopExecBackend backend, int appUid, int shellUid, int termuxUid) {
+        return switch (backend) {
+            case APP -> appUid;
+            case SHELL -> shellUid;
+            case TERMUX -> termuxUid;
+        };
     }
 
     static List<Entry> graphics(List<GraphicalSessions.Session> sessions,

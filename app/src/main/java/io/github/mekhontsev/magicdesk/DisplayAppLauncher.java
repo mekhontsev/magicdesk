@@ -28,13 +28,15 @@ final class DisplayAppLauncher {
             Runnable onStarted, Consumer<Throwable> onFailure) {
         TaskCommandQueue.execute(() -> {
             try {
-                app.identity.requireProfile(AppProfile.current(activity));
-                RuntimeCapabilities.current(activity).require(activity,
+                final boolean local = AppProfile.current(activity).serialNumber == app.profile.serialNumber;
+                if (local) RuntimeCapabilities.current(activity).require(activity,
                         BuiltInDesktopAppCatalog.requiredService(app.launchTarget));
                 InteractiveActivityLaunch.requireDestination(activity, target.displayId, uniqueId);
                 target.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
                 if (!canLaunch.getAsBoolean()) { return; }
-                if (target.desktop) {
+                if (!local) {
+                    WorkProfileLauncher.start(activity, app, target.displayId, presentation);
+                } else if (target.desktop) {
                     final boolean accepted = DesktopRuntimeBridge.launchApplication(
                             app.identity, app.launchTarget, presentation, target.displayId);
                     if (!accepted) { throw new IllegalStateException("desktop launch was rejected"); }
@@ -54,4 +56,5 @@ final class DisplayAppLauncher {
             }
         });
     }
+
 }

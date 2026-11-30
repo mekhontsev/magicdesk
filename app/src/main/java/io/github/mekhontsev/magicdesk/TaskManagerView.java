@@ -33,6 +33,7 @@ final class TaskManagerView {
     private Set<SystemProcessSnapshot.Identity> selectedProcesses = Set.of();
     private String selectedTitle = "";
     private boolean processes;
+    private int termuxUid = -1;
     private final RadioButton processTab;
 
     TaskManagerView(Activity activity, Runnable refresh, TaskManagerActions actions) {
@@ -106,11 +107,13 @@ final class TaskManagerView {
     View root() { return root; }
 
     void showUnavailable(String error) {
-        render(List.of(), SystemMonitorRepository.Snapshot.unavailable(error), "");
+        render(List.of(), SystemMonitorRepository.Snapshot.unavailable(error), -1, "");
     }
 
-    void render(List<TaskManagerApplications.Entry> apps, SystemMonitorRepository.Snapshot snapshot, String error) {
+    void render(List<TaskManagerApplications.Entry> apps, SystemMonitorRepository.Snapshot snapshot, int termuxUid,
+            String error) {
         applications = apps; monitor = snapshot;
+        this.termuxUid = termuxUid;
         applicationResources.clear();
         for (var entry : apps) applicationResources.put(entry.id(), snapshot.resources(entry.processes()));
         expanded.retainAll(snapshot.processes().stream().map(e -> e.process().identity()).collect(java.util.stream.Collectors.toSet()));
@@ -128,11 +131,20 @@ final class TaskManagerView {
     private void rebuild() {
         if (list == null) return;
         final String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        shownApps = applications.stream().filter(e -> query.isEmpty()
+        if (!processes) shownApps = applications.stream().filter(e -> query.isEmpty()
                 || (e.title() + " " + e.detail()).toLowerCase(Locale.ROOT).contains(query))
                 .sorted(TaskManagerSort.values()[applicationSort.getSelectedItemPosition()]
                         .applications(e -> applicationResources.get(e.id()))).toList();
-        final int termuxUid = TermuxIntegration.inspect(activity).uid;
+        else rebuildProcesses(query);
+        final int count = processes ? shownProcesses.size() : shownApps.size();
+        final String summary = activity.getString(R.string.task_manager_resources, count,
+                percent(monitor.cpuPercent()), memory(monitor.availableMemoryKb()));
+        status.setText(processes && filter.getSelectedItemPosition() == 3
+                ? activity.getString(R.string.task_manager_selection_summary, summary, selectedTitle) : summary);
+        adapter.notifyDataSetChanged();
+    }
+
+    private void rebuildProcesses(String query) {
         final int user = AppProfile.current(activity).userId;
         final int selectedFilter = filter.getSelectedItemPosition();
         final Predicate<SystemProcessSnapshot> accept = p -> {
@@ -150,12 +162,6 @@ final class TaskManagerView {
                 ? new ProcessCatalog(monitor.processes()).tree(accept, expanded, comparator)
                 : monitor.processes().stream().filter(e -> accept.test(e.process())).sorted(comparator)
                     .map(e -> new ProcessCatalog.Row(e, 0, false)).toList();
-        final int count = processes ? shownProcesses.size() : shownApps.size();
-        final String summary = activity.getString(R.string.task_manager_resources, count,
-                percent(monitor.cpuPercent()), memory(monitor.availableMemoryKb()));
-        status.setText(processes && selectedFilter == 3
-                ? activity.getString(R.string.task_manager_selection_summary, summary, selectedTitle) : summary);
-        adapter.notifyDataSetChanged();
     }
 
     private final class Rows extends BaseAdapter {
