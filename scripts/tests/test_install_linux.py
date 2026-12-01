@@ -1522,7 +1522,10 @@ packages ninja meson pkgconf
         for gui, existing, expected in (
                 ('apps', (), {'pavucontrol'}),
                 ('xfce', (), {'pavucontrol', 'xfce4-pulseaudio-plugin'}),
+                ('keep', ('plasma-x11',), {'pavucontrol', 'plasma-pa'}),
                 ('keep', ('xfce', 'plasma-wayland'), {'pavucontrol', 'xfce4-pulseaudio-plugin', 'plasma-pa'})):
+            for entry in applications.iterdir():
+                entry.unlink()
             for mode in existing:
                 (applications / f'magicdesk-{mode}.desktop').touch()
             # EVENT_WAIT: dependency selection exits without starting a package manager.
@@ -1988,6 +1991,79 @@ packages ninja meson pkgconf
             self.assertNotEqual(0, result.returncode)
             self.assertIn("requires Debian 13", result.stderr)
             self.assertEqual([], self.calls())
+
+    def test_ubuntu_26_04_plasma_installs_a_pinned_arm64_rootfs_without_building_kwin(self):
+        result = self.run_script('--yes', '--distro', 'ubuntu-26.04', '--name', 'work',
+                                 '--gui', 'plasma', '--gpu', 'software')
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = self.calls()
+        download = next(call for call in calls if call[0] == 'download')
+        self.assertTrue(download[1].endswith('/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz'))
+        self.assertEqual(['--sha256', '5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd'],
+                         download[-2:])
+        self.assertTrue(any(call[0] == 'install' and '--rootfs' in call for call in calls))
+        self.assertTrue(any(call[0] == 'login' and call[-2:] == ['ubuntu', '26.04'] for call in calls))
+        self.assertTrue(Path(str(self.payload) + '.gpu').is_file())
+        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+        self.assertIn('Plasma Desktop (x11)', result.stdout)
+        self.assertNotIn('Plasma Desktop (wayland)', result.stdout)
+
+    def test_resume_selects_ubuntu_release_and_rejects_mismatched_recipe(self):
+        result = self.run_script('--yes', '--resume', '--name', 'work', '--gui', 'plasma',
+                                 TEST_DISTRO='ubuntu-26.04')
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = self.calls()
+        self.assertFalse(any(call[0] in ('download', 'install') for call in calls))
+        self.assertTrue(any(call[0] == 'login' and call[-2:] == ['ubuntu', '26.04'] for call in calls))
+        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+
+        detector = next(call[-1] for call in calls if call[0] == 'login' and '/etc/os-release' in call[-1])
+        release = self.directory / 'os-release'
+        for version, expected in [('24.04', 'ubuntu'), ('26.04', 'ubuntu-26.04')]:
+            with self.subTest(version=version):
+                release.write_text(f'ID=ubuntu\nVERSION_ID="{version}"\n')
+                # EVENT_WAIT: the release probe must exit without mutating the environment.
+                checked = subprocess.run(['sh', '-c', detector.replace('/etc/os-release', '"$1"'), 'sh', str(release)],
+                                         capture_output=True, text=True, timeout=5)
+                self.assertEqual(0, checked.returncode, checked.stderr)
+                self.assertEqual(expected, checked.stdout.strip())
+
+        self.log.unlink()
+        rejected = self.run_script('--yes', '--resume', '--name', 'work', '--distro', 'ubuntu',
+                                   TEST_DISTRO='ubuntu-26.04')
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertIn('Selected distribution does not match', rejected.stderr)
+        self.assertEqual(['login'], [call[0] for call in self.calls()])
+
+    def test_ubuntu_26_04_plasma_selects_stock_x11_packages_and_entry(self):
+        self.assertEqual(0, self.run_script('--yes', '--distro', 'ubuntu-26.04', '--gui', 'plasma').returncode)
+        setup = self.payload.read_text()
+        start = setup.index('    case "$gui:$family" in')
+        end = setup.index('\n    esac', start) + len('\n    esac')
+        env = dict(self.environment, gui='plasma', family='apt', ID='ubuntu', VERSION_ID='26.04',
+                   NAME='Ubuntu', gui_services='yes')
+        # EVENT_WAIT: exercise package selection without installing packages on the host.
+        selected = subprocess.run(['sh', '-eu', '-c', 'packages() { printf "%s\\n" "$@"; }\n' + setup[start:end]],
+                                  env=env, capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, selected.returncode, selected.stderr)
+        packages = set(selected.stdout.splitlines())
+        self.assertTrue({'plasma-desktop', 'plasma-session-x11', 'kwin-x11'} <= packages)
+        self.assertFalse({'kwin-wayland', 'xwayland'} & packages)
+
+        applications = self.directory / 'apps'
+        applications.mkdir()
+        starter = self.directory / 'startplasma-x11'
+        starter.write_text('#!/bin/sh\nexit 0\n')
+        starter.chmod(0o755)
+        start = setup.index('if [ "$gui_services" = yes ]; then\n    # Refresh only')
+        end = setup.index('\nif [ "$fonts" != keep ]; then', start)
+        snippet = setup[start:end].replace('/usr/local/share/applications', str(applications))
+        # EVENT_WAIT: generation must finish with only the installed X11 desktop entry.
+        generated = subprocess.run(['sh', '-eu', '-c', snippet], env=env, capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, generated.returncode, generated.stderr)
+        self.assertEqual(['magicdesk-plasma-x11.desktop'], [entry.name for entry in applications.iterdir()])
+        self.assertIn('Exec=magicdesk-desktop-session plasma-x11\n',
+                      (applications / 'magicdesk-plasma-x11.desktop').read_text())
 
     def test_kwin_recipe_identity_does_not_depend_on_build_parallelism(self):
         fingerprints = []
