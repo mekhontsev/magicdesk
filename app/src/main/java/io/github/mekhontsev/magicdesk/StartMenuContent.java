@@ -103,8 +103,9 @@ final class StartMenuContent {
         mHost = host;
         mScope = scope;
         mAppearance = AppearanceStore.current(activity).composition().start();
-        mMode = scope == StartMenuScope.APPLICATIONS ? MENU_APPS : MENU_RECENT;
-        if (mAppearance.sections().stream().noneMatch(section -> sectionMode(section) == mMode)) mMode = MENU_APPS;
+        // Desktop Start opens on the theme's first section, so the configured order is also the default.
+        mMode = scope == StartMenuScope.APPLICATIONS || mAppearance.sections().isEmpty()
+                ? MENU_APPS : sectionMode(mAppearance.sections().get(0));
         mActivity = activity;
         mCatalog = ApplicationCatalog.get(activity);
         mUi = ui;
@@ -146,9 +147,7 @@ final class StartMenuContent {
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(dp(14), dp(14), dp(14), dp(12));
         if (mScope == StartMenuScope.DESKTOP) {
-            menu.setBackground(mUi.rounded(
-                    UiColor.PANEL, dp(18),
-                    UiColor.ACCENT));
+            menu.setBackground(mUi.popupSurface(18));
         }
         mSearch = new EditText(mActivity);
         final int searchHint = mScope == StartMenuScope.APPLICATIONS
