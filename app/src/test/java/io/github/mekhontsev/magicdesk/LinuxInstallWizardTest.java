@@ -48,6 +48,15 @@ public final class LinuxInstallWizardTest {
                 """);
     }
 
+    @Test public void cjkLanguagesDefaultToCjkFonts() {
+        org.junit.Assert.assertEquals("cjk", LinuxInstallActivity.defaultFonts("basic", java.util.Locale.SIMPLIFIED_CHINESE));
+        org.junit.Assert.assertEquals("cjk", LinuxInstallActivity.defaultFonts("basic", java.util.Locale.JAPAN));
+        org.junit.Assert.assertEquals("cjk", LinuxInstallActivity.defaultFonts("basic", java.util.Locale.KOREA));
+        org.junit.Assert.assertEquals("basic", LinuxInstallActivity.defaultFonts("basic", java.util.Locale.GERMANY));
+        // SteamOS keeps its supplied fonts regardless of language.
+        org.junit.Assert.assertEquals("keep", LinuxInstallActivity.defaultFonts("keep", java.util.Locale.CHINA));
+    }
+
     @Test public void downloadLinesBecomeBoundedProgress() throws Exception {
         RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("LinuxInstallOperation", "downloadProgress") + """
                 public static void verify() {

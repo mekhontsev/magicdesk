@@ -7158,6 +7158,7 @@ if [ "$yes" = no ]; then
     esac
 fi
 name=${name:-${distro:-debian}}
+fonts_given=${fonts:+yes}
 if [ "$resume" = yes ]; then
     gui=${gui:-keep}; fonts=${fonts:-keep}
 elif [ "$distro" = steamos ]; then
@@ -7169,6 +7170,10 @@ gpu=${gpu:-keep}
 if [ "$resume" = yes ]; then locale_name=${locale_name:-keep}
 else locale_name=${locale_name:-system}; fi
 [ "$locale_name" != system ] || locale_name=$(android_locale)
+# Basic fonts have no CJK glyphs; a CJK locale would otherwise render its own text as boxes.
+if [ -z "$fonts_given" ] && [ "$fonts" = basic ]; then
+    case "$locale_name" in zh_*|ja_*|ko_*) fonts=cjk ;; esac
+fi
 zone=${zone:-keep}
 dns=${dns:-system}
 case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) fail 'Invalid environment name.' ;; esac
