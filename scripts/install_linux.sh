@@ -6235,6 +6235,9 @@ if { [ "$gui" != none ] && [ "$gui" != keep ]; } || [ -x /usr/local/bin/magicdes
     if [ "$gui" = plasma ] || [ -f /usr/local/share/applications/magicdesk-plasma-x11.desktop ] \
         || [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ]; then
         packages plasma-pa
+        # APT installs without Recommends, so explicitly add the settings app
+        # and its display module on both fresh and retained Plasma desktops.
+        case "$ID" in debian|ubuntu) packages systemsettings kscreen ;; esac
     fi
 fi
 if [ "$gui" != none ] && [ "$gui" != keep ]; then
