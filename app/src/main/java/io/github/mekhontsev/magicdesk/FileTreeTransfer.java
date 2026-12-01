@@ -54,6 +54,9 @@ final class FileTreeTransfer {
         } catch (FileAlreadyExistsException conflict) {
             throw conflict;
         } catch (IOException directMoveFailure) {
+            // Only a rename that cannot cross the filesystem boundary falls back to copying. Permission,
+            // read-only or missing-file failures would otherwise copy the whole tree, then fail to delete it.
+            if (!requiresCopy(directMoveFailure)) throw directMoveFailure;
             try {
                 copyAndDeleteSource(source, target, operation);
             } catch (IOException failure) {
@@ -61,6 +64,16 @@ final class FileTreeTransfer {
                 throw failure;
             }
         }
+    }
+
+    static boolean requiresCopy(final IOException failure) {
+        if (failure instanceof java.nio.file.DirectoryNotEmptyException
+                || failure instanceof java.nio.file.AtomicMoveNotSupportedException) {
+            return true;
+        }
+        final String reason = failure instanceof java.nio.file.FileSystemException system
+                ? system.getReason() : failure.getMessage();
+        return reason != null && reason.toLowerCase(java.util.Locale.ROOT).contains("cross-device");
     }
 
     static void copyAndDeleteSource(
