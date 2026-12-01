@@ -78,6 +78,12 @@ recipe still selects Ubuntu 24.04. `--resume` selects the Ubuntu recipe by the
 installed release. If Shroot cannot run Ubuntu 26.04's default uutils commands,
 setup switches the guest to Ubuntu's GNU coreutils package provider.
 
+Debian and Ubuntu Plasma install **System Settings** and the KScreen display
+module. To change the interface scale, long-press the Plasma entry in **Apps**
+and choose **Interface scale**. An embedded X11 desktop follows the Android
+viewer size. MagicDesk's **Resolution and refresh rate** control is available
+for supported wired displays.
+
 Use `--protocol x11|wayland|both` for recipe-created application entries.
 `--create-user NAME` creates a guest account with a **locked** password. To
 use it for a desktop that locks, set its password inside Linux as guest root

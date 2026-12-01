@@ -1510,7 +1510,7 @@ packages ninja meson pkgconf
                 self.assertEqual(distro == 'steamos', 'vulkan-swrast llvm17-libs' in package_log.read_text())
                 self.assertFalse(profile.with_name(profile.name + '.new').exists())
 
-    def test_mixer_dependencies_refresh_for_existing_desktops(self):
+    def test_mixer_and_settings_dependencies_for_new_and_existing_desktops(self):
         self.assertEqual(0, self.run_script('--yes').returncode)
         setup = self.payload.read_text()
         start = setup.index('    case "$ID" in\n        steamos) ;;')
@@ -1519,21 +1519,25 @@ packages ninja meson pkgconf
         applications.mkdir()
         snippet = setup[start:end].replace('/usr/local/share/applications', str(applications))
         command = 'packages() { printf "%s\\n" "$@"; }\n' + snippet
+        plasma = {'pavucontrol', 'plasma-pa', 'systemsettings', 'kscreen'}
         for gui, existing, expected in (
                 ('apps', (), {'pavucontrol'}),
                 ('xfce', (), {'pavucontrol', 'xfce4-pulseaudio-plugin'}),
-                ('keep', ('plasma-x11',), {'pavucontrol', 'plasma-pa'}),
-                ('keep', ('xfce', 'plasma-wayland'), {'pavucontrol', 'xfce4-pulseaudio-plugin', 'plasma-pa'})):
+                ('plasma', (), plasma),
+                ('keep', ('plasma-x11',), plasma),
+                ('keep', ('xfce', 'plasma-wayland'), plasma | {'xfce4-pulseaudio-plugin'})):
             for entry in applications.iterdir():
                 entry.unlink()
             for mode in existing:
                 (applications / f'magicdesk-{mode}.desktop').touch()
-            # EVENT_WAIT: dependency selection exits without starting a package manager.
-            result = subprocess.run(['sh', '-eu', '-c', command],
-                                    env=dict(self.environment, gui=gui, family='apt', ID='debian'),
-                                    capture_output=True, text=True, timeout=5)
-            self.assertEqual(0, result.returncode, result.stderr)
-            self.assertEqual(expected, set(result.stdout.splitlines()))
+            for distro in ('debian', 'ubuntu'):
+                with self.subTest(distro=distro, gui=gui, existing=existing):
+                    # EVENT_WAIT: dependency selection exits without starting a package manager.
+                    result = subprocess.run(['sh', '-eu', '-c', command],
+                                            env=dict(self.environment, gui=gui, family='apt', ID=distro),
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(expected, set(result.stdout.splitlines()))
 
     def test_gui_pipewire_clients_do_not_request_unavailable_realtime_services(self):
         result = self.run_script('--yes', '--gui', 'plasma')
