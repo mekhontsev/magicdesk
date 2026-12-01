@@ -163,6 +163,7 @@ public final class X11Activity extends Activity implements
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused) SystemBarInsets.applyWholeScreen(this, wholeDesktopViewer());
         if (binding != null) binding.focusChanged(focused);
         if (focused && session != null) session.presentation.host(this);
         if (focused && surface != null) onChanged();
@@ -184,6 +185,7 @@ public final class X11Activity extends Activity implements
 
     @Override public void onMultiWindowModeChanged(boolean multiWindow, android.content.res.Configuration configuration) {
         super.onMultiWindowModeChanged(multiWindow, configuration);
+        SystemBarInsets.applyWholeScreen(this, wholeDesktopViewer());
         if (binding != null) binding.presentationChanged();
     }
 

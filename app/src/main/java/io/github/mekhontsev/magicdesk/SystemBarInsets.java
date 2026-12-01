@@ -13,6 +13,22 @@ final class SystemBarInsets {
     private SystemBarInsets() {
     }
 
+    /**
+     * A whole Linux desktop shown fullscreen owns the screen: Android's bars are hidden (swipe to
+     * reveal them transiently), so no padding band remains around the desktop. In a window, or for
+     * individual application windows, the bars stay and the padding keeps content clear of them.
+     */
+    static void applyWholeScreen(final Activity activity, final boolean wholeDesktop) {
+        final android.view.WindowInsetsController controller = activity.getWindow().getInsetsController();
+        if (controller == null) return;
+        if (wholeDesktop && !activity.isInMultiWindowMode()) {
+            controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars());
+        } else {
+            controller.show(WindowInsets.Type.systemBars());
+        }
+    }
+
     static void addToPadding(final View view) {
         addToPadding(view, false);
     }
