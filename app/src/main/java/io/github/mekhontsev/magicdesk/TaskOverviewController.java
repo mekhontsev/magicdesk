@@ -50,6 +50,10 @@ final class TaskOverviewController {
         return panel;
     }
 
+    boolean ownsPanel(final android.view.View panel) {
+        return panel != null && panel == mPanel;
+    }
+
     boolean isVisible() {
         final DesktopPanelWindowController panels = mActivity.panels();
         return panels != null && panels.isRequested(mPanel);
