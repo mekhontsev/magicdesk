@@ -23,9 +23,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private static final String TAG = "MagicDeskTasks";
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
     private static final ComponentName PHONE_TOUCHPAD_ACTIVITY =
-            new ComponentName(
-                    "io.github.mekhontsev.magicdesk",
-                    "io.github.mekhontsev.magicdesk.MagicDeskTouchpadActivity");
+            new ComponentName(BuildConfig.APPLICATION_ID, MagicDeskTouchpadActivity.class.getName());
     private final Object mService;
     private final ITaskObserverCallback mCallback;
     private final Runnable mCallbackFailure;

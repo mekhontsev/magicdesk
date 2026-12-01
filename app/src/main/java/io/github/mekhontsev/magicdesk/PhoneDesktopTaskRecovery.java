@@ -25,9 +25,9 @@ final class PhoneDesktopTaskRecovery {
             Arrays.asList(
                     DesktopHostComponents.EXTERNAL_HOME_CLASS,
                     DesktopHostComponents.PHONE_HOME_CLASS,
-                    MAGICDESK_PACKAGE + ".DesktopSelfTestActivity",
-                    MAGICDESK_PACKAGE + ".DesktopSelfTestBrowserActivity",
-                    MAGICDESK_PACKAGE + ".MagicDeskTouchpadActivity");
+                    DesktopSelfTestActivity.class.getName(),
+                    DesktopSelfTestBrowserActivity.class.getName(),
+                    MagicDeskTouchpadActivity.class.getName());
     private static final String RECOVERY_COMMAND =
             "io.github.mekhontsev.magicdesk.PhoneDesktopTaskRecoveryCommand";
     private static final String FULLSCREEN_COMMAND =
