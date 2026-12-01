@@ -293,6 +293,9 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         arguments.add("--name"); arguments.add(mName);
         if (resume) arguments.add("--resume");
         arguments.add("--gui"); arguments.add(mGui);
+        // A new environment follows Android's time zone (the image default is UTC); resume keeps
+        // whatever the user has since configured inside Linux.
+        if (!resume) { arguments.add("--timezone"); arguments.add("system"); }
         if (mDistribution.options()) {
             if (!mGui.equals("none")) { arguments.add("--gpu"); arguments.add(mGpu); arguments.add("--protocol"); arguments.add(mProtocol); }
             arguments.add("--fonts"); arguments.add(mFonts);
