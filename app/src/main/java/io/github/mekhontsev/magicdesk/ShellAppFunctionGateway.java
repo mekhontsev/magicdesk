@@ -184,7 +184,7 @@ final class ShellAppFunctionGateway {
                 }
                 final JSONObject input = parametersJson == null
                         || parametersJson.trim().isEmpty()
-                        ? new JSONObject() : new JSONObject(parametersJson);
+                        ? new JSONObject() : BoundedJsonTokener.object(parametersJson, BoundedJsonTokener.REQUEST_DEPTH);
                 final GenericDocument parameters = document(
                         input,
                         input.optString("schemaType", "AppFunctionParameters"),
