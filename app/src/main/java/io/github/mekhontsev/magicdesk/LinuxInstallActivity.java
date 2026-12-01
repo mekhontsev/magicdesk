@@ -107,8 +107,20 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         mDistribution = distribution;
         mGui = distribution.defaultGui();
         mGpu = distribution.defaultGpu();
-        mFonts = distribution.defaultFonts();
+        mFonts = defaultFonts(distribution.defaultFonts(), getResources().getConfiguration().getLocales().get(0));
         if (nameFollows) mName = distribution.id();
+    }
+
+    /**
+     * The installer maps Android's language into the guest locale; for Chinese, Japanese and Korean the
+     * basic fonts have no glyphs, so desktop text would render as boxes.
+     */
+    static String defaultFonts(String recipeDefault, java.util.Locale locale) {
+        if (!"basic".equals(recipeDefault) || locale == null) return recipeDefault;
+        return switch (locale.getLanguage()) {
+            case "zh", "ja", "ko" -> "cjk";
+            default -> recipeDefault;
+        };
     }
 
     // ---- Wizard pages -------------------------------------------------------------------------

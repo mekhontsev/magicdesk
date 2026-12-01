@@ -212,6 +212,16 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         self.assertRegex(result.stdout, r'@@magicdesk result failed stage=packages exit=\d+ retained=yes')
         self.assertNotIn('@@magicdesk result ok', result.stdout)
 
+    def test_cjk_locale_defaults_to_cjk_fonts_unless_chosen(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--locale', 'zh_CN.UTF-8')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('fonts=cjk', result.stdout)
+        self.log.unlink(missing_ok=True)
+        result = self.run_script('--yes', '--distro', 'alpine', '--locale', 'zh_CN.UTF-8', '--fonts', 'basic')
+        self.assertIn('fonts=basic', result.stdout)
+        result = self.run_script('--yes', '--distro', 'alpine', '--locale', 'en_US.UTF-8')
+        self.assertIn('fonts=basic', result.stdout)
+
     def test_new_install_rejects_keeping_a_missing_gui(self):
         result = self.run_script('--yes', '--distro', 'alpine', '--gui', 'keep', '--gpu', 'turnip')
         self.assertEqual(1, result.returncode)
