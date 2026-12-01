@@ -1620,7 +1620,9 @@ public final class ShellAccess {
     }
 
     static boolean isServiceTransportFailure(final Throwable error) {
-        return error instanceof RemoteException;
+        // An oversized parcel is rejected locally while the service stays healthy; destroying it would
+        // drop every session and, for ADB startup, require the user to start the service again.
+        return error instanceof RemoteException && !(error instanceof android.os.TransactionTooLargeException);
     }
 
     private static void handleServiceFailure(final Throwable error) {
