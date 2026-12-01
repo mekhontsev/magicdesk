@@ -52,6 +52,8 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
   --resume      Continue in --name NAME; detect distribution, preserve GUI by default
                 NixOS retains its saved protocol and build jobs unless specified
   --list        Show available distribution/profile combinations
+  --list-json   Print the same combinations and defaults as JSON
+  --events      Also print @@magicdesk stage/result records for a progress UI
   --print-system-setup  Print the guest setup script without running it
   --print-nixos-setup  Print the NixOS setup script without running it
   --print-nixos-module  Print the generated NixOS module
@@ -105,6 +107,27 @@ configurations() {
         'steamos       0.3.0       Valve Steam Frame recovery                plasma/keep (supplied applications)'
     printf '%s\n' 'GUI profiles include Android audio and gamepad client libraries.' \
         'GNOME devkit requires a Linux system bus.'
+}
+
+# Machine-readable form of configurations(); test_install_linux.py keeps both aligned.
+configurations_json() {
+    printf '{"format":1,"minimumVersionCode":%s,"distributions":[\n' "$MIN_MAGICDESK_VERSION_CODE"
+    printf '%s\n' \
+        '{"id":"debian","version":"13","gui":["none","apps","xfce","weston","plasma"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"ubuntu","version":"24.04","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"ubuntu-26.04","version":"26.04","gui":["none","apps","xfce","weston","plasma"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"alpine","version":"3.23","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"fedora","version":"44","gui":["none","apps","xfce","weston","gnome"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"arch","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"opensuse","version":"Tumbleweed","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"openkylin","version":"3.0","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"deepin","version":"25","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"manjaro","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"void","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"armtix","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"nixos","version":"26.05","gui":["plasma","none","apps","xfce","weston"],"defaultGui":"plasma","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"steamos","version":"0.3.0","gui":["plasma"],"defaultGui":"plasma","defaultGpu":"auto","defaultFonts":"keep","options":false}'
+    printf '],"stages":["probe","helper","checksum","download","convert","image","dns","activate","validate","packages","steam","build-dependencies","build","complete"]}\n'
 }
 
 # Package-manager differences stay here; setup and the Mesa recipe share them.
@@ -6794,7 +6817,7 @@ prepare_import_helper() {
     import_work=$(mktemp -d "$work_parent/magicdesk-import-XXXXXX")
     mkdir "$import_work/exchange"
     # Validate the selected DNS policy before fetching the multi-GB recovery archive.
-    stage='preparing the temporary Python environment'
+    set_stage helper 'preparing the temporary Python environment'
     import_helper install 'python@sha256:fe368aeff9df1995b57f0aa9bbced949a2a98fb3e6dfd92568e5f6acea6220f7' --name unpack --dns "$dns"
 }
 
@@ -6806,7 +6829,7 @@ prepare_rootfs() {
                 fail 'This rootfs requires XZ support. Update MagicDesk and open a new User or Shell console before installing.' ;;
     esac
     if [ -n "$source_checksum" ]; then
-        stage="reading the official $distro rootfs checksum"
+        set_stage checksum "reading the official $distro rootfs checksum"
         checksum_file="$downloads/${source##*/}.sha256"
         magicdesk download "$source_checksum" "$checksum_file"
         source_sha=$(awk -v name="${source##*/}" '
@@ -6817,7 +6840,7 @@ prepare_rootfs() {
             END { if (count != 1) exit 1; print digest }
         ' "$checksum_file") || fail "Invalid official checksum for ${source##*/}."
     fi
-    stage="downloading the official $distro rootfs"
+    set_stage download "downloading the official $distro rootfs"
     download_verified "$source" "$source_sha"
     image="$downloads/${source##*/}"
 }
@@ -6825,24 +6848,30 @@ prepare_rootfs() {
 prepare_recovery() {
     prepare_downloads
     prepare_import_helper
-    stage='downloading the official SteamOS recovery image'
+    set_stage download 'downloading the official SteamOS recovery image'
     download_verified "$source" '3a4a077f1b1f40688ab3279affcb56776bd97c54db1573e7c65fc52a97106676'
-    stage='downloading pinned filesystem readers'
+    set_stage download 'downloading pinned filesystem readers'
     download_verified 'https://files.pythonhosted.org/packages/a8/24/717afae59efd76fb85d882af52eeea827207776dd8bfdcd24916a0de5288/dissect_btrfs-1.10-py3-none-any.whl' '22569fba43c1740aa998544998beee09b599ff95f45d4fe3e05a47fac689d938'
     download_verified 'https://files.pythonhosted.org/packages/37/1c/dc626b1b0e477546c8e80d8cb028442ef4602af276c405f7a5ccc85b0b5a/dissect_cstruct-4.7-py3-none-any.whl' '0427621ce67baa3106df2dc63a320d0a7f5c2da88ba3faf2ef5886a1a6b458fd'
     download_verified 'https://files.pythonhosted.org/packages/cd/09/926cbb3fed29f762e676fb6a8d62b68c6bf536f817892cd35e89145e30e7/dissect_util-3.24-cp310-abi3-musllinux_1_2_aarch64.whl' 'df4130e896201c44e6b3d8ec1c022b586915abaedd1552f9c1b878bd343ae696'
-    stage='installing the verified filesystem readers'
+    set_stage helper 'installing the verified filesystem readers'
     import_helper exec unpack --bind-ro "$downloads" /mnt -- /usr/local/bin/python3 -m pip install \
         --no-index --no-deps --only-binary=:all: --no-cache-dir --root-user-action=ignore \
         /mnt/dissect_btrfs-1.10-py3-none-any.whl /mnt/dissect_cstruct-4.7-py3-none-any.whl \
         /mnt/dissect_util-3.24-cp310-abi3-musllinux_1_2_aarch64.whl
-    stage='converting SteamOS to a local Linux image'
+    set_stage convert 'converting SteamOS to a local Linux image'
     recovery_reader | import_helper exec unpack --bind "$import_work/exchange" /mnt \
         --bind-ro "$downloads" /media -- /usr/local/bin/python3 - "/media/${source##*/}" /mnt
     image="$import_work/exchange/oci"
 }
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+# Progress records are opt-in, one per line, and never replace the readable output.
+set_stage() {
+    stage_id=$1
+    stage=$2
+    [ "$events" = no ] || printf '@@magicdesk stage %s\n' "$stage_id"
+}
 require_magicdesk_version() {
     command -v magicdesk >/dev/null 2>&1 || fail 'magicdesk is unavailable. Open a MagicDesk User or Shell console first.'
     installed_magicdesk_version_code=$(magicdesk get_state --field data.app.versionCode) || \
@@ -7042,6 +7071,8 @@ cache=keep
 extras=
 yes=no
 resume=no
+events=no
+stage_id=
 dns=
 downloads=
 import_work=
@@ -7060,6 +7091,8 @@ while [ "$#" -gt 0 ]; do
             shift 2 ;;
         --yes) yes=yes; shift ;;
         --resume) resume=yes; shift ;;
+        --events) events=yes; shift ;;
+        --list-json) configurations_json; exit 0 ;;
         --list) configurations; exit 0 ;;
         --help|-h) usage; exit 0 ;;
         *) fail "Unknown argument: $1 (see --help)" ;;
@@ -7223,7 +7256,7 @@ if [ "$yes" = no ]; then
     case "$answer" in y|Y|yes|YES) ;; *) printf 'Cancelled.\n'; exit 0 ;; esac
 fi
 
-stage='checking Shroot'
+set_stage probe 'checking Shroot'
 ready=no
 import_committed=no
 finish() {
@@ -7241,6 +7274,11 @@ finish() {
     fi
     if [ "$status" -ne 0 ]; then
         printf '\nInstallation stopped while %s (exit %s).\n' "$stage" "$status" >&2
+        if [ "$events" = yes ]; then
+            retained=no
+            { [ "$import_committed" = no ] && [ "$ready" = no ]; } || retained=yes
+            printf '@@magicdesk result failed stage=%s exit=%s retained=%s\n' "$stage_id" "$status" "$retained"
+        fi
         if [ "$import_committed" = yes ] || [ "$ready" = yes ]; then
             printf 'Environment retained. Repeat your options with --name %s --resume (do not reinstall).\n' "$name" >&2
             printf 'GUI=%s GPU=%s jobs=%s locale=%s timezone=%s fonts=%s\n' \
@@ -7260,7 +7298,7 @@ if [ "$resume" = no ]; then
         recovery) prepare_recovery ;;
         rootfs) prepare_rootfs ;;
     esac
-    stage='installing the Linux image'
+    set_stage image 'installing the Linux image'
     case "$source_kind" in
         recovery) shroot install "$image" --oci --name "$name" --dns "$dns" ;;
         rootfs) shroot install "$image" --rootfs --name "$name" --dns "$dns" ;;
@@ -7268,7 +7306,7 @@ if [ "$resume" = no ]; then
     esac
     import_committed=yes
     if [ "$dns" != preserve ]; then
-        stage='applying selected DNS to the new environment'
+        set_stage dns 'applying selected DNS to the new environment'
         shroot dns "$name" "$dns" --replace || {
             dns_status=$?
             printf 'Retry DNS first: shroot dns %s %s --replace\n' "$name" "$dns" >&2
@@ -7277,10 +7315,10 @@ if [ "$resume" = no ]; then
     fi
 fi
 if [ "$distro" = nixos ] && { [ "$resume" = no ] || [ "$initial_activation" = yes ]; }; then
-    stage='activating the official NixOS image'
+    set_stage activate 'activating the official NixOS image'
     nixos_bootstrap
 fi
-stage='validating the selected environment'
+set_stage validate 'validating the selected environment'
 admin_exec "$name" -- /bin/sh -c '
     set -eu
     . /etc/os-release
@@ -7310,15 +7348,15 @@ setup_build() {
     unset setup_phase
     build_recipe=$("$build_payload" | sha256sum)
     build_recipe=${build_recipe%% *}
-    stage="installing build dependencies for $build_label"
+    set_stage build-dependencies "installing build dependencies for $build_label"
     setup_phase=dependencies
     "$build_payload" | setup_exec "$@" "$build_recipe"
     setup_phase=build
-    stage="preparing the $build_label"
+    set_stage build "preparing the $build_label"
     "$build_payload" | setup_exec "$@" "$build_recipe"
     unset setup_phase
 }
-stage='installing packages and guest settings'
+set_stage packages 'installing packages and guest settings'
 install_guest_settings() {
     if [ "$distro" = nixos ]; then
         nixos_setup | setup_exec "$gui" "$protocol" "$locale_name" "$zone" "$new_user" "$fonts" "$cache" "$extras" "$gpu" "$jobs"
@@ -7351,7 +7389,7 @@ while :; do
 done
 
 if [ "$distro" = steamos ]; then
-    stage='preparing the supplied Steam client'
+    set_stage steam 'preparing the supplied Steam client'
     printf 'Preparing the supplied Steam client for the steamos account...\n'
     shroot exec "$name" -- /bin/sh -c '
         set -eu
@@ -7395,8 +7433,9 @@ if [ "$distro" != nixos ] && { [ "$gui" = weston ] || [ "$gui" = keep ]; }; then
     setup_build 'Weston compatibility' weston_setup "$jobs"
 fi
 
-stage=complete
+set_stage complete complete
 printf '\nLinux is ready: %s (%s %s)\n' "$name" "$recipe_os_id" "$version"
+[ "$events" = no ] || printf '@@magicdesk result ok name=%s distro=%s gui=%s\n' "$name" "$distro" "$gui"
 gui_notice
 printf '\nNext steps:\n'
 if [ "$gui" != none ]; then
