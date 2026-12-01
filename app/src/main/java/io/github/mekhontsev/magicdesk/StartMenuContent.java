@@ -565,7 +565,11 @@ final class StartMenuContent {
         grid.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 grid.removeOnLayoutChangeListener(this);
-                if (grid == mEntriesView && !mReleased) grid.setSelectionFromTop(position, offset);
+                if (grid != mEntriesView || mReleased || position >= grid.getCount()) return;
+                // In touch mode GridView keeps no selected item, and a LAYOUT_SPECIFIC pass then asks the
+                // adapter for position -1. Restore the scroll position without selecting in that case.
+                if (grid.isInTouchMode()) grid.smoothScrollToPositionFromTop(position, offset, 0);
+                else grid.setSelectionFromTop(position, offset);
             }
         });
     }
