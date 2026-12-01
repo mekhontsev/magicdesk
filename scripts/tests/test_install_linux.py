@@ -2096,7 +2096,7 @@ esac''',
             path = tools / name
             path.write_text('#!/bin/sh\nset -eu\n' + body + '\n')
             path.chmod(0o755)
-        snippet = setup[start:end].replace('/usr/bin/', str(tools) + '/').replace('/tmp/', str(temporary) + '/')
+        snippet = setup[start:end].replace('/tmp/', str(temporary) + '/').replace('/usr/bin/', str(tools) + '/')
         command = ('refresh_packages() { apt-get update; }\nnonbooted_apt() { "$@"; }\n'
                    + snippet + '\nprepare_ubuntu_coreutils\nprepare_ubuntu_coreutils')
         env = dict(self.environment, ID='ubuntu', VERSION_ID='26.04', TOOL_DIR=str(tools),
