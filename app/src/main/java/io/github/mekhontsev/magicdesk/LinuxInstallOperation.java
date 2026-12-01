@@ -37,6 +37,7 @@ final class LinuxInstallOperation {
     private int mExitCode = -1;
     private String mError = "";
     private boolean mNotifyPosted;
+    private long[] mDownload;
 
     private LinuxInstallOperation(DesktopExecBackend backend, String name, List<String> arguments) {
         this.backend = backend;
@@ -109,6 +110,8 @@ final class LinuxInstallOperation {
         final String line = mLine.toString(StandardCharsets.UTF_8).replace("\r", "");
         mLine.reset();
         final Event event = Event.parse(line);
+        final long[] download = downloadProgress(line);
+        if (download != null) mDownload = download;
         if (event == null) {
             mLog.append(line).append('\n');
             if (mLog.length() > LOG_LIMIT_CHARS) {
@@ -121,6 +124,14 @@ final class LinuxInstallOperation {
             mFailedStage = event.failedStage();
             mRetained = event.retained();
         }
+    }
+
+    /** "Downloaded N / TOTAL bytes" from magicdesk download, as {N, TOTAL}. */
+    static long[] downloadProgress(String line) {
+        final var match = java.util.regex.Pattern.compile("Downloaded (\\d{1,18}) / (\\d{1,18}) bytes").matcher(line);
+        if (!match.matches()) return null;
+        final long done = Long.parseLong(match.group(1)), total = Long.parseLong(match.group(2));
+        return total > 0 && done <= total ? new long[] {done, total} : null;
     }
 
     record Event(String stage, boolean ok, String failedStage, boolean retained) {
@@ -179,4 +190,5 @@ final class LinuxInstallOperation {
     synchronized int exitCode() { return mExitCode; }
     synchronized String error() { return mError; }
     synchronized String log() { return mLog.toString(); }
+    synchronized long[] download() { return mDownload == null ? null : mDownload.clone(); }
 }
