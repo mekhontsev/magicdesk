@@ -14,6 +14,7 @@
     <string name="appearance_color_transparent">Прозрачный</string>
     <string name="appearance_title">Оформление</string>
     <string name="appearance_choose_theme">Выбрать тему</string>
+    <string name="appearance_theme_horizon">Горизонт</string>
     <string name="appearance_theme_workbench">Рабочее место</string>
     <string name="appearance_theme_glass_dock">Стеклянный док</string>
     <string name="appearance_theme_two_panels">Две панели</string>

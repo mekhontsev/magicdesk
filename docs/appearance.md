@@ -12,11 +12,12 @@ the other tone remains unchanged.
 
 **Choose theme** previews a complete appearance for the selected scope, including
 panel composition and Start layout. **Keep changes** applies it; cancellation
-restores the previous appearance. Built-in themes use the same JSON schema and
+restores the previous appearance. Until an appearance is saved, MagicDesk uses Horizon. Built-in themes use the same JSON schema and
 publication path as imported documents:
 
 | Theme | Layout |
 | --- | --- |
+| [Horizon](../app/src/main/assets/themes/horizon.json) | Default. Floating translucent bottom panel with launcher, tasks, a tray (network, volume, battery, quick controls) and a two-line clock that opens the calendar. Follows Android's light/dark mode. |
 | [Workbench](../app/src/main/assets/themes/workbench.json) | Compact full-width bottom panel and list-style Start; initially light. |
 | [Material](../app/src/main/assets/themes/material.json) | Android system colors, semantic Material-style controls, centered Start and a compact app grid. |
 | [Cupertino](../app/src/main/assets/themes/cupertino.json) | Translucent top status bar, floating magnifying dock with dot indicators and paged Start. |
