@@ -55,10 +55,24 @@ public final class AppearanceStore {
                 }
                 changed();
             } catch (Exception error) {
-                synchronized (AppearanceStore.class) { if (sLoading == pending) sLoading = null; }
                 android.util.Log.w("MagicDeskAppearance", "Could not prepare saved appearance assets", error);
+                if (publishWithoutAssets(pending, before, generation)) changed();
             }
         }, "MagicDeskAppearance").start();
+    }
+
+    /**
+     * Keeps the saved configuration when its images or fonts cannot be prepared. Leaving the defaults
+     * in place would let the next edit persist them and let pruning delete the saved bundle.
+     */
+    private static boolean publishWithoutAssets(WorkspaceAppearance pending, Resolved before, long generation) {
+        synchronized (AppearanceStore.class) {
+            if (sLoading != pending) return false;
+            sLoading = null;
+            if (sPruning || sAssetGeneration != generation || sResolved != before) return false;
+            sResolved = new Resolved(pending, Map.of());
+            return true;
+        }
     }
 
     private static String savedOrDefaultDocument(Context context) {

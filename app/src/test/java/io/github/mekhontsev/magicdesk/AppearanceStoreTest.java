@@ -155,4 +155,34 @@ public final class AppearanceStoreTest {
                 }
                 """);
     }
+    @Test public void unpreparedSavedAssetsKeepTheSavedConfigurationInsteadOfDefaults() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record ShellResources(String name) {}
+                record ShellAppearance(ShellResources resources) {}
+                static class ThemeAssets { record Prepared(String name) { static final Prepared EMPTY = new Prepared("empty"); } }
+                record WorkspaceAppearance(String name) {}
+                static class AppearanceStore {
+                    private static volatile Resolved sResolved = new Resolved(new WorkspaceAppearance("defaults"), Map.of());
+                    private static WorkspaceAppearance sLoading;
+                    private static boolean sPruning;
+                    private static long sAssetGeneration;
+                """ + RuntimeSourceFixture.nestedClass("AppearanceStore", "Resolved")
+                        + RuntimeSourceFixture.methods("AppearanceStore", "publishWithoutAssets") + """
+                }
+                public static void verify() {
+                    var saved = new WorkspaceAppearance("saved");
+                    var before = AppearanceStore.sResolved;
+                    AppearanceStore.sLoading = saved;
+                    check(AppearanceStore.publishWithoutAssets(saved, before, 0), "saved state not published");
+                    check(AppearanceStore.sResolved.state() == saved, "defaults remained current");
+                    check(AppearanceStore.sResolved.assets().isEmpty() && AppearanceStore.sLoading == null, "assets or loading retained");
+                    var later = AppearanceStore.sResolved;
+                    AppearanceStore.sLoading = new WorkspaceAppearance("stale");
+                    AppearanceStore.sAssetGeneration = 1;
+                    check(!AppearanceStore.publishWithoutAssets(AppearanceStore.sLoading, later, 0), "stale load published");
+                    check(AppearanceStore.sResolved == later, "stale load replaced a newer state");
+                }
+                """);
+    }
+
 }
