@@ -577,12 +577,8 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
     }
 
     private void footerButton(int text, UiColor color, Runnable action) {
-        final Button button = mUi.actionButton(text, color);
-        if (color == UiColor.ACCENT) {
-            // The step's main action is filled; secondary actions keep the outlined style.
-            button.setBackground(UiAppearance.paint(this, UiColor.ACCENT, mUi.dp(10), UiColor.ACCENT));
-            UiAppearance.text(button, UiColor.ON_ACCENT);
-        }
+        // The step's main action is filled; secondary actions keep the theme's outlined style.
+        final Button button = color == UiColor.ACCENT ? mUi.primaryButton(text) : mUi.actionButton(text, color);
         button.setOnClickListener(view -> action.run());
         final var params = new LinearLayout.LayoutParams(-2, mUi.dp(44));
         params.setMarginStart(mUi.dp(8));
