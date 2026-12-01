@@ -2065,6 +2065,37 @@ packages ninja meson pkgconf
         self.assertIn('Exec=magicdesk-desktop-session plasma-x11\n',
                       (applications / 'magicdesk-plasma-x11.desktop').read_text())
 
+    def test_ubuntu_26_04_uses_packaged_gnu_tools_when_shroot_cannot_dispatch_uutils(self):
+        setup = self.run_script('--print-system-setup').stdout
+        start = setup.index('prepare_ubuntu_coreutils() {')
+        end = setup.index('\ngui=$1', start)
+        tools = self.directory / 'tools'
+        local = self.directory / 'local-bin'
+        tools.mkdir()
+        local.mkdir()
+        for name, body in {
+                'mkdir': 'exit 1',
+                'gnumkdir': '[ "$1" != --version ] || exit 0; exec /bin/mkdir "$@"',
+                'gnuln': 'exec /bin/ln "$@"',
+                'gnucat': 'exit 0',
+                'dpkg-query': 'printf "%s\\n" /usr/bin/gnumkdir /usr/bin/gnuln /usr/bin/gnucat',
+        }.items():
+            path = tools / name
+            path.write_text('#!/bin/sh\n' + body.replace('/usr/bin/', str(tools) + '/') + '\n')
+            path.chmod(0o755)
+        (local / 'cat').write_text('user-owned command')
+        snippet = setup[start:end].replace('/usr/local/bin', str(local)).replace('/usr/bin/', str(tools) + '/')
+        env = dict(self.environment, ID='ubuntu', VERSION_ID='26.04',
+                   PATH=os.pathsep.join([str(local), str(tools), self.environment['PATH']]))
+        # EVENT_WAIT: configure the isolated fallback and rerun it to verify idempotence.
+        result = subprocess.run(['sh', '-eu', '-c', snippet + '\nprepare_ubuntu_coreutils; prepare_ubuntu_coreutils'],
+                                env=env, capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, result.stdout.count('Using Ubuntu GNU coreutils'))
+        self.assertEqual(tools / 'gnumkdir', (local / 'mkdir').readlink())
+        self.assertEqual('user-owned command', (local / 'cat').read_text())
+        self.assertIn('exit 1', (tools / 'mkdir').read_text())
+
     def test_kwin_recipe_identity_does_not_depend_on_build_parallelism(self):
         fingerprints = []
         for jobs in ("1", "4"):
