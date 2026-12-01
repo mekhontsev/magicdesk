@@ -45,12 +45,15 @@ final class ShellServiceStartup {
                 .map(ShellCommandLine::quote).collect(java.util.stream.Collectors.joining(" "));
     }
 
-    static String adbCommand(String launcher, String authority, String token, int userId) {
-        final String script = "receipt=$(" + launcher + ") || exit $?; "
+    static String adbCommand(String script) {
+        return "adb shell " + ShellCommandLine.quote(script);
+    }
+
+    static String adbScript(String launcher, String authority, String token, int userId) {
+        return "receipt=$(" + launcher + ") || exit $?; "
                 + "case \"$receipt\" in MAGICDESK_PID=*) pid=${receipt#MAGICDESK_PID=};; *) exit 1;; esac; "
                 + "case \"$pid\" in ''|*[!0-9]*) exit 1;; esac; "
                 + "content call --user " + userId + " --uri " + ShellCommandLine.quote("content://" + authority)
                 + " --method adb-confirm --arg " + ShellCommandLine.quote(token) + " --extra \"pid:i:$pid\"";
-        return "adb shell " + ShellCommandLine.quote(script);
     }
 }

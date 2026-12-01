@@ -48,7 +48,7 @@ public final class ShellStartupPolicyTest {
     }
 
     @Test public void adbCommandReportsTheLauncherPidAndRejectsMalformedReceipts() throws Exception {
-        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("ShellServiceStartup", "adbCommand")
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("ShellServiceStartup", "adbCommand", "adbScript")
                 + "static class ShellCommandLine {" + RuntimeSourceFixture.methods("ShellCommandLine", "quote") + "}\n"
                 + """
                 public static void verify() throws Exception {
@@ -71,8 +71,12 @@ public final class ShellStartupPolicyTest {
                     }
                 }
                 static void checkReceipts(Path directory, Path launcher) throws Exception {
-                    final String command = adbCommand(ShellCommandLine.quote(launcher.toAbsolutePath().toString()),
+                    final String script = adbScript(ShellCommandLine.quote(launcher.toAbsolutePath().toString()),
                             "example.privileged-service", "one-time-token", 10);
+                    checkReceipts(directory, script);
+                    checkReceipts(directory, adbCommand(script));
+                }
+                static void checkReceipts(Path directory, String command) throws Exception {
                     for (String receipt : List.of("MAGICDESK_PID=1234", "invalid", "MAGICDESK_PID=", "MAGICDESK_PID=12x",
                             "MAGICDESK_PID=12\\nMAGICDESK_PID=13")) {
                         final ProcessBuilder proc = new ProcessBuilder("sh", "-c", command);
@@ -91,6 +95,29 @@ public final class ShellStartupPolicyTest {
                             check(child.exitValue() != 0 && output.isEmpty(), "malformed receipt confirmed");
                         }
                     }
+                }
+                """);
+    }
+
+    @Test public void wirelessAdbRequiresSixAsciiDigitsAndPreservesLeadingZeroes() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("WirelessAdbBootstrap", "validCode") + """
+                public static void verify() {
+                    check(validCode("012345"), "leading zero rejected");
+                    for (String code : new String[]{null, "", "12345", "1234567", "123 45", "１２３４５６"}) {
+                        check(!validCode(code), "invalid pairing code accepted");
+                    }
+                }
+                """);
+    }
+
+    @Test public void wirelessAdbAcceptsTheContentResultAfterMergedDiagnostics() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("WirelessAdbBootstrap", "confirmed") + """
+                public static void verify() {
+                    check(confirmed(java.util.List.of("Result: Bundle[{}]")), "plain result rejected");
+                    check(confirmed(java.util.List.of("WARNING: linker: unused DT entry", "Result: Bundle[{}]")),
+                            "result after stderr diagnostics rejected");
+                    check(!confirmed(java.util.List.of()), "empty output accepted");
+                    check(!confirmed(java.util.List.of("Error: java.lang.SecurityException")), "failure accepted");
                 }
                 """);
     }

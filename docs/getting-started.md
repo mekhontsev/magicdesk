@@ -35,11 +35,19 @@ For shell-backed operations:
 
 **ADB Shell** can use MagicDesk's built-in service with an authorized computer.
 Select **Settings > Integrations > Privileged service > ADB Shell**, then exit
-and reopen MagicDesk. Tap **Access > Start ADB Shell** in the control panel and
-run the displayed command from the computer's terminal within two minutes.
-Once Access shows **shell**, the computer may be disconnected. After exiting
-MagicDesk, losing its process, or rebooting Android, start the service again.
-This does not start a managed Desktop or acquire Android's HOME role.
+and reopen MagicDesk. Open **Access > Start ADB Shell** in the control panel.
+
+- **Pair this device** opens Android Developer options. With Wi-Fi connected,
+  enable Wireless debugging and use **Pair device with pairing code**. Keep
+  that screen open and enter its six-digit code in the MagicDesk notification.
+  Return to MagicDesk and select **Start on this device**. The next start uses
+  the saved pairing while Wireless debugging is enabled.
+- **Use a computer** displays a command for an Android-authorized ADB
+  computer. Run it within two minutes. The computer may be disconnected once
+  Access shows **shell**.
+
+After exiting MagicDesk, losing its process, or rebooting Android, start the
+service again. Starting it is independent of managed Desktop and the HOME role.
 
 With **Shizuku** selected:
 

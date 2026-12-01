@@ -50,9 +50,17 @@ host is distinct from Android-wide input injection.
 **Settings > Integrations > Privileged service** selects Shizuku (the default),
 **Root (su)**, or **ADB Shell**. Shizuku uses its authorization and UserService
 API. Direct root asks the installed root manager to start the same service.
-ADB Shell uses an explicit command from an Android-authorized debugger to start
-the service as UID 2000. Its startup command is scoped to one pending connection
-and expires after two minutes. The service follows MagicDesk's process lifetime.
+ADB Shell starts the same service as UID 2000. Its on-device client discovers
+the local Android wireless debugger and connects over loopback with an
+Android-authorized key stored in Android Keystore. Pairing uses Android's
+one-time code. Alternatively an authorized computer can run the startup
+command. Either route uses the same two-minute, single-use Binder handoff;
+the ADB connection can close afterward. The service follows MagicDesk's
+process lifetime.
+While Wireless debugging remains enabled, the paired key lets code running as
+MagicDesk's app UID, including User-executor guest programs, open a UID 2000
+shell without another prompt. Revoke it through Developer options > Wireless
+debugging > Paired devices or by disabling Wireless debugging.
 There is no libsu dependency, automatic backend fallback, or root requirement.
 
 [Shevery](https://github.com/HmnDev-Tech/shevery) uses the same Shizuku transport,

@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Binder;
 import android.os.Bundle;
@@ -15,6 +16,7 @@ import android.os.Looper;
 import android.os.PersistableBundle;
 import android.os.SystemClock;
 import android.util.Log;
+import android.widget.Toast;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -24,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class ShellProcessLauncher implements ShellServiceLauncher {
     private static final long START_TIMEOUT_MILLIS = 60_000;
     private static final long ADB_START_TIMEOUT_MILLIS = 120_000;
+    private static final long WIRELESS_ADB_IO_TIMEOUT_MILLIS = 30_000;
     private static final ConcurrentHashMap<String, Pending> PENDING = new ConcurrentHashMap<>();
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final ShellBackend mBackend;
@@ -138,21 +141,92 @@ final class ShellProcessLauncher implements ShellServiceLauncher {
             return;
         }
         if (!(context instanceof Activity activity)) throw new IllegalArgumentException("ADB setup needs an Activity");
+        if (RuntimeLimits.restartRequired(activity)) {
+            throw new IllegalStateException(activity.getString(R.string.access_restart_required));
+        }
+        final boolean paired = WirelessAdbBootstrap.isPaired(activity);
+        final CharSequence[] options = {
+                activity.getString(paired ? R.string.setup_adb_start_wireless : R.string.setup_adb_pair),
+                activity.getString(paired ? R.string.setup_adb_pair_again : R.string.setup_adb_start_computer)
+        };
+        final var dialog = UiDialogs.builder(activity).setTitle(R.string.setup_action_start_adb);
+        dialog.setItems(options, (ignored, choice) -> {
+            if (choice == 0 && paired) startWireless(activity);
+            else if (choice == 0 || paired) {
+                activity.startActivity(new Intent(activity, WirelessAdbPairingActivity.class));
+            } else showComputerCommand(activity);
+        });
+        if (paired) dialog.setNeutralButton(R.string.setup_adb_start_computer,
+                (ignored, which) -> showComputerCommand(activity));
+        dialog.setNegativeButton(R.string.action_close, null).show();
+    }
+
+    private Pending prepareAdbRequest() {
         ShellAccess.requestPermission();
         final Pending pending = mAdbPending;
-        if (pending == null || PENDING.get(pending.token) != pending) return;
+        return pending != null && PENDING.get(pending.token) == pending ? pending : null;
+    }
+
+    private String adbScript(Context context, Pending pending) {
         final int userId = FrameworkUserApi.userId(android.os.Process.myUserHandle());
         final String launcher = ShellServiceStartup.shellCommand(context, pending.service, pending.token, userId, mUid);
-        final String command = ShellServiceStartup.adbCommand(launcher, ShellServiceProvider.AUTHORITY,
-                pending.token, userId);
+        return ShellServiceStartup.adbScript(launcher, ShellServiceProvider.AUTHORITY, pending.token, userId);
+    }
+
+    private void startWireless(Activity activity) {
+        final Pending pending = prepareAdbRequest();
+        if (pending == null || !pending.beginWireless()) return;
+        final Context app = activity.getApplicationContext();
+        final String script = adbScript(app, pending);
+        Toast.makeText(activity, R.string.setup_adb_wireless_starting, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final var connection = new java.util.concurrent.atomic.AtomicReference<java.io.Closeable>();
+            // EVENT_WAIT: the daemon's stream close ends the read; on timeout closing the connection
+            // unblocks socket I/O and the attempt fails without affecting the pending handoff deadline.
+            final Runnable deadline = () -> closeQuietly(connection.getAndSet(null));
+            mMain.postDelayed(deadline, WIRELESS_ADB_IO_TIMEOUT_MILLIS);
+            try {
+                WirelessAdbBootstrap.start(app, script, connection::set);
+            } catch (Exception | LinkageError error) {
+                Log.w("MagicDeskWirelessAdb", "Startup failed", error);
+                mMain.post(() -> wirelessFailed(activity, pending));
+            } finally {
+                mMain.removeCallbacks(deadline);
+                connection.set(null);
+            }
+        }, "MagicDeskWirelessAdb").start();
+    }
+
+    private static void closeQuietly(java.io.Closeable closeable) {
+        if (closeable == null) return;
+        try { closeable.close(); }
+        catch (IOException error) { Log.w("MagicDeskWirelessAdb", "Could not close the ADB connection", error); }
+    }
+
+    private void wirelessFailed(Activity activity, Pending pending) {
+        // A confirmed PID means the service started; only the transport's report was lost.
+        if (PENDING.get(pending.token) != pending || pending.pidConfirmed()) return;
+        pending.fail(activity.getString(R.string.setup_adb_wireless_failed));
+        if (!activity.isFinishing() && !activity.isDestroyed()) {
+            UiDialogs.builder(activity).setMessage(R.string.setup_adb_wireless_failed)
+                    .setPositiveButton(R.string.setup_adb_pair_again, (dialog, which) -> activity.startActivity(
+                            new Intent(activity, WirelessAdbPairingActivity.class)))
+                    .setNegativeButton(R.string.action_close, null).show();
+        }
+    }
+
+    private void showComputerCommand(Activity activity) {
+        final Pending pending = prepareAdbRequest();
+        if (pending == null) return;
+        final String command = ShellServiceStartup.adbCommand(adbScript(activity, pending));
         UiDialogs.builder(activity).setTitle(R.string.setup_action_start_adb)
-                .setMessage(context.getString(R.string.setup_adb_command, command))
+                .setMessage(activity.getString(R.string.setup_adb_command, command))
                 .setPositiveButton(R.string.console_copy_command, (dialog, which) -> {
                     final ClipData clip = ClipData.newPlainText("ADB Shell", command);
                     final PersistableBundle extras = new PersistableBundle();
                     extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
                     clip.getDescription().setExtras(extras);
-                    context.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+                    activity.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
                 }).setNegativeButton(R.string.action_close, null).show();
     }
 
@@ -167,6 +241,7 @@ final class ShellProcessLauncher implements ShellServiceLauncher {
         final IBinder.DeathRecipient death;
         private IBinder mBinder;
         private boolean mClosed;
+        private boolean mWirelessStarted;
         private int mExpectedPid;
 
         Pending(ShellProcessLauncher launcher, Service service, ServiceConnection connection) {
@@ -176,6 +251,14 @@ final class ShellProcessLauncher implements ShellServiceLauncher {
             deadline = SystemClock.uptimeMillis() + launcher.bindTimeoutMillis();
             death = () -> launcher.mMain.post(() -> fail("privileged service disconnected"));
         }
+
+        synchronized boolean beginWireless() {
+            if (mClosed || mWirelessStarted || mExpectedPid != 0 || SystemClock.uptimeMillis() >= deadline) return false;
+            mWirelessStarted = true;
+            return true;
+        }
+
+        synchronized boolean pidConfirmed() { return mExpectedPid != 0; }
 
         synchronized Bundle attach(IBinder binder, int pid) {
             // Wait for the process launcher to report its own child's PID independently of the handoff.

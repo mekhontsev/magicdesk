@@ -72,6 +72,10 @@
         android:theme="@style/AppTheme">
         <activity android:name=".LauncherExportActivity" android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".WirelessAdbPairingActivity" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".WirelessAdbPairingActivity$ReplyReceiver"
+            android:exported="false" />
         <activity android:name=".LauncherEntryActivity" android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".LinuxConnectionActivity" android:exported="true"
