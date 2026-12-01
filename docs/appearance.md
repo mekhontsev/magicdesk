@@ -304,17 +304,20 @@ consumers conservatively avoid an edge band. Non-reserving panels overlay the
 workspace. These reservations do not alter Android task-area ownership.
 
 Components are `start`, `tasks`, `show_desktop`, `open_tasks`, `notifications`,
-`keyboard_layout`, `phone_screen`, `quick_controls`, `battery`, `clock`, `spacer`.
-They retain production action controllers and semantic automation identities.
+`keyboard_layout`, `phone_screen`, `quick_controls`, `network`, `volume`, `battery`, `clock`,
+`spacer`. They retain production action controllers and semantic automation identities.
 Each accepts `widthDp` (0 for automatic, otherwise 32-240), `minViewportDp`
 (0-4096), `visibility` (`always`, `expanded`, `external`), and `group` (`start`,
 `center`, `end`; default `start`). Groups anchor independently; the center group
 is centered when space permits and shifts to avoid side groups. Components keep
 their order within each group. Overflow scrolls rather than overlapping. The Start component
 accepts `label` (at most 32 printable characters; empty shows the Start symbol); Clock accepts `clock` (`time`,
-`date`, `date_time`). Battery accepts `battery` (`percent`, `icon`, `both`), and
+`date`, `date_time`, `stacked` for time above date); patterns follow the
+locale and Android's 12/24-hour setting. Battery accepts `battery` (`percent`, `icon`, `both`), and
 Tasks accepts `indicator` (`line`, `dot`, `none`). These presentations reuse
-existing battery observations and task state. Unavailable controls do not start
+existing battery observations and task state. `network` follows Android's
+default-network callback and opens Android's Internet panel; `volume` follows
+volume broadcasts, opens quick controls and adjusts media volume with the wheel. Unavailable controls do not start
 their services. [Grouped Dock](themes/grouped-dock.json) combines these options.
 
 `composition.start` declares ordered `sections` (`recent`, `apps`, `running`,

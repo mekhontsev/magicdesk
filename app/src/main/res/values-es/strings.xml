@@ -1392,4 +1392,13 @@
     <string name="linux_install_stage_build_dependencies">Instalando herramientas de compilación</string>
     <string name="linux_install_stage_build">Compilando componentes gráficos</string>
     <string name="linux_install_stage_complete">Terminado</string>
+    <string name="appearance_network">Red</string>
+    <string name="appearance_volume">Volumen</string>
+    <string name="network_status_wifi">Conectado a Wi-Fi</string>
+    <string name="network_status_cellular">Datos móviles</string>
+    <string name="network_status_ethernet">Ethernet conectado</string>
+    <string name="network_status_connected">Conectado</string>
+    <string name="network_status_offline">Sin conexión a internet</string>
+    <string name="volume_status_muted">Volumen silenciado</string>
+    <string name="volume_status_level">Volumen %1$d%%</string>
 </resources>

@@ -47,6 +47,7 @@ final class TaskbarController {
     private final EnumMap<Kind, View> mComponents = new EnumMap<>(Kind.class);
     private final EnumMap<Kind, Integer> mNaturalWidths = new EnumMap<>(Kind.class);
     private TextClock mClock;
+    private final TaskbarStatusIndicators mStatusIndicators;
     private boolean mPhoneActionVisible;
     private Button mStartButton;
     private LinearLayout mPins;
@@ -71,6 +72,7 @@ final class TaskbarController {
         mActivity = activity;
         mUi = ui;
         mInputMethodMenu = new InputMethodMenuController(activity, ui);
+        mStatusIndicators = new TaskbarStatusIndicators(activity);
         mOverflow = new TaskbarOverflowController(
                 activity, ui, this::activate);
     }
@@ -289,6 +291,24 @@ final class TaskbarController {
                 mActivity.getString(R.string.section_quick_controls));
         addButton(taskbar, Kind.QUICK_CONTROLS, mSystemButton);
 
+        final ImageButton network = taskbarButton(R.drawable.ic_network_off, R.string.appearance_network);
+        network.setOnClickListener(view -> mActivity.openNetworkSettings());
+        mActivity.registerAutomationUiElement(network, "taskbar.network", "button",
+                mActivity.getString(R.string.appearance_network));
+        addButton(taskbar, Kind.NETWORK, network);
+        final ImageButton volume = taskbarButton(R.drawable.ic_volume, R.string.appearance_volume);
+        volume.setOnClickListener(view -> mActivity.toggleSystemPanel());
+        volume.setOnGenericMotionListener((view, event) -> {
+            if (event.getAction() != android.view.MotionEvent.ACTION_SCROLL) return false;
+            final float delta = event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL);
+            mStatusIndicators.adjustVolume(delta > 0 ? 1 : delta < 0 ? -1 : 0);
+            return delta != 0;
+        });
+        mActivity.registerAutomationUiElement(volume, "taskbar.volume", "button",
+                mActivity.getString(R.string.appearance_volume));
+        addButton(taskbar, Kind.VOLUME, volume);
+        mStatusIndicators.attach(network, volume);
+
         mBatteryStatus = new TextView(mActivity);
         UiAppearance.text(mBatteryStatus, UiColor.MUTED);
         mBatteryStatus.setTextSize(
@@ -339,21 +359,30 @@ final class TaskbarController {
     /** TextClock picks the 12- or 24-hour pattern from Android's setting; both follow the locale. */
     private void applyClockFormat(ShellComposition.Clock format) {
         final java.util.Locale locale = mActivity.getResources().getConfiguration().getLocales().get(0);
+        final boolean stacked = format == ShellComposition.Clock.STACKED;
+        mClock.setSingleLine(!stacked);
+        mClock.setMaxLines(stacked ? 2 : 1);
+        mClock.setLineSpacing(0, stacked ? 0.9f : 1f);
         mClock.setFormat12Hour(clockPattern(format, locale, false));
         mClock.setFormat24Hour(clockPattern(format, locale, true));
     }
 
     private static String clockPattern(ShellComposition.Clock format, java.util.Locale locale, boolean hours24) {
         final String time = hours24 ? "Hm" : "hm";
+        if (format == ShellComposition.Clock.STACKED) {
+            return android.text.format.DateFormat.getBestDateTimePattern(locale, time) + "\n"
+                    + android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd");
+        }
         return android.text.format.DateFormat.getBestDateTimePattern(locale, switch (format) {
             case TIME -> time;
             case DATE -> "EEEMMMd";
-            case DATE_TIME -> "MMMd" + time;
+            default -> "MMMd" + time;
         });
     }
 
     void release() {
         AppearanceStore.unlisten(mAppearanceChanged);
+        mStatusIndicators.release();
         mContentRequests.close();
         mCreated = false;
         mPanels.clear();
