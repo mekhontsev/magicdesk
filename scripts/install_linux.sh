@@ -6054,31 +6054,46 @@ arch_mirror_fallback() {
         "$1" > "$1.magicdesk-new"
     mv "$1.magicdesk-new" "$1"
 }
-prepare_ubuntu_coreutils() {
+prepare_ubuntu_coreutils() (
     [ "$ID:${VERSION_ID:-}" = ubuntu:26.04 ] || return 0
-    mkdir --version >/dev/null 2>&1 && return 0
-    # The Ubuntu Base image includes both providers. Older Shroot loaders can
-    # confuse uutils' multicall dispatch; use the packaged GNU binaries without
-    # removing Ubuntu's essential provider or changing files in /usr/bin.
-    if [ ! -x /usr/bin/gnumkdir ] || [ ! -x /usr/bin/gnuln ]; then
+    /usr/bin/mkdir --version >/dev/null 2>&1 && return 0
+    # Older Shroot loaders can confuse uutils' multicall dispatch. Ubuntu
+    # ships prefixed GNU binaries; use them only while APT swaps the provider
+    # so package scripts can also use the standard absolute command paths.
+    if [ ! -x /usr/bin/gnumktemp ] || [ ! -x /usr/bin/gnuln ] || [ ! -x /usr/bin/gnurm ]; then
         echo 'Ubuntu 26.04 needs its packaged GNU coreutils on this Shroot runtime.' >&2
         return 1
     fi
-    echo 'Using Ubuntu GNU coreutils for this Shroot runtime.'
-    /usr/bin/gnumkdir -p /usr/local/bin
-    /usr/bin/dpkg-query -L gnu-coreutils | while IFS= read -r tool; do
+    bootstrap=$(/usr/bin/gnumktemp -d /tmp/magicdesk-coreutils.XXXXXXXXXX)
+    trap '/usr/bin/gnurm -rf -- "$bootstrap"' 0
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    tools=$(/usr/bin/dpkg-query -L gnu-coreutils)
+    printf '%s\n' "$tools" | while IFS= read -r tool; do
         case "$tool" in /usr/bin/gnu*) ;; *) continue ;; esac
         [ -f "$tool" ] && [ -x "$tool" ] || continue
-        destination=/usr/local/bin/${tool##*/gnu}
-        [ -e "$destination" ] || [ -L "$destination" ] || /usr/bin/gnuln -s "$tool" "$destination" \
-            || [ -L "$destination" ]
+        /usr/bin/gnuln -s "$tool" "$bootstrap/${tool##*/gnu}"
     done
-    hash -r
-    mkdir --version >/dev/null 2>&1 || {
-        echo 'The Ubuntu GNU coreutils fallback is not available on PATH.' >&2
+    export PATH="$bootstrap:$PATH" LC_ALL=C
+    refresh_packages
+    set -- install --no-install-recommends coreutils-from-gnu coreutils-from-uutils-
+    plan=$(apt-get -s "$@" </dev/null) || return 1
+    # Keep the essential-package override scoped to Ubuntu's documented swap.
+    if ! printf '%s\n' "$plan" | awk '
+        $1 == "Remv" && $2 == "coreutils-from-uutils" { removed = 1; next }
+        $1 == "Inst" && $2 == "coreutils-from-gnu" { installed = 1; next }
+        $1 == "Conf" && $2 == "coreutils-from-gnu" { next }
+        $1 == "Remv" || $1 == "Inst" || $1 == "Conf" { unexpected = 1 }
+        END { exit !(removed && installed && !unexpected) }
+    '; then
+        printf '%s\n' 'APT could not isolate the Ubuntu coreutils provider swap:' "$plan" >&2
         return 1
-    }
-}
+    fi
+    echo 'Switching to the Ubuntu GNU coreutils provider for this Shroot runtime.'
+    nonbooted_apt apt-get -y --allow-remove-essential "$@" </dev/null
+    /usr/bin/mkdir --version >/dev/null
+)
 gui=$1
 protocol=$2
 locale_name=$3
@@ -6087,11 +6102,14 @@ new_user=$5
 fonts=$6
 cache=$7
 extras=$8
-prepare_ubuntu_coreutils
 # Minimal images may need util-linux first; package managers own their bootstrap locks.
 setup_locked=no
 if command -v flock >/dev/null 2>&1; then
-    mkdir -p /var/lib/magicdesk
+    if [ "$ID:${VERSION_ID:-}" = ubuntu:26.04 ] && [ -x /usr/bin/gnumkdir ]; then
+        /usr/bin/gnumkdir -p /var/lib/magicdesk
+    else
+        mkdir -p /var/lib/magicdesk
+    fi
     exec 9>/var/lib/magicdesk/installer.lock
     flock -n 9 || { echo 'Another environment setup is running.' >&2; exit 1; }
     setup_locked=yes
@@ -6101,6 +6119,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 case "$family" in
     apt)
+        prepare_ubuntu_coreutils
         if [ "$locale_name" != keep ] && [ "$locale_name" != C.UTF-8 ]; then
             # Slim images exclude translations from newly installed GUI packages.
             printf 'path-include /usr/share/locale/*\n' > /etc/dpkg/dpkg.cfg.d/zz-magicdesk-locales

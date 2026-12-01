@@ -75,7 +75,8 @@ sh ~/install_linux.sh --distro ubuntu-26.04 --name ubuntu-plasma --gui plasma
 
 Open **Plasma Desktop (x11)** from **Apps** after installation. The `ubuntu`
 recipe still selects Ubuntu 24.04. `--resume` selects the Ubuntu recipe by the
-installed release.
+installed release. If Shroot cannot run Ubuntu 26.04's default uutils commands,
+setup switches the guest to Ubuntu's GNU coreutils package provider.
 
 Use `--protocol x11|wayland|both` for recipe-created application entries.
 `--create-user NAME` creates a guest account with a **locked** password. To
