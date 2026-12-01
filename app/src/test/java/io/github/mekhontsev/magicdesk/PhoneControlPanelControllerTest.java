@@ -87,8 +87,9 @@ public final class PhoneControlPanelControllerTest {
         assertTrue(status.contains("parent.addView(summary, fullWidthWrapParams(0))"));
         assertFalse(status.contains("integrations.addView(mProcessLimit"));
         assertTrue(status.contains("integrations.setOrientation(LinearLayout.HORIZONTAL)"));
-        assertTrue(status.contains("integrations.addView(mRuntime, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1))"));
-        assertTrue(status.contains("integrations.addView(mTermux, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1))"));
+        assertTrue(status.contains("for (Button chip : new Button[] {mRuntime, mTermux, mDesktop})"));
+        assertTrue(status.contains("new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1)"));
+        assertTrue(status.contains("integrations.addView(chip, params)"));
         assertFalse(status.contains("R.string.section_apps"));
         assertFalse(status.contains("openApplications"));
         final String actions = RuntimeSourceFixture.methods("PhoneControlPanelController", "addDesktopActions");
@@ -157,7 +158,9 @@ public final class PhoneControlPanelControllerTest {
         assertTrue(button.contains("setSingleLine(false)"));
         assertTrue(button.contains("setEllipsize(null)"));
         assertTrue(button.contains("UiAppearance.text(button, ACCENT)"));
-        assertTrue(button.contains("Paint.UNDERLINE_TEXT_FLAG"));
+        // State is carried by a rounded chip and its color, not by an underline.
+        assertTrue(button.contains("mUi.chip(button)"));
+        assertFalse(button.contains("Paint.UNDERLINE_TEXT_FLAG"));
         assertFalse(button.contains("controlAction"));
         assertTrue(RuntimeSourceFixture.methods("ControlActivity", "onRequestPermissionsResult")
                 .contains("if (requestCode == TermuxIntegration.PERMISSION_REQUEST_CODE) {\n            refresh();"));
