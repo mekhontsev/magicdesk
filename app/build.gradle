@@ -113,6 +113,14 @@ def packageProjectLicenses = tasks.register('packageProjectLicenses', Sync) {
 android.sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/projectLicenses').get().asFile
 tasks.named('preBuild').configure { dependsOn packageProjectLicenses }
 
+// The graphical installer runs the exact recipe shipped with this APK.
+def packageLinuxInstaller = tasks.register('packageLinuxInstaller', Sync) {
+    from(rootProject.file('scripts')) { include 'install_linux.sh' }
+    into layout.buildDirectory.dir('generated/linuxInstaller/linux')
+}
+android.sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/linuxInstaller').get().asFile
+tasks.named('preBuild').configure { dependsOn packageLinuxInstaller }
+
 apply from: rootProject.file('gradle/native-helpers.gradle')
 apply from: rootProject.file('gradle/native-packaging.gradle')
 apply from: rootProject.file('gradle/launcher-template.gradle')
