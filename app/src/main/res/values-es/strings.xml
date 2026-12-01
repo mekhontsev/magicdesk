@@ -1401,4 +1401,8 @@
     <string name="network_status_offline">Sin conexión a internet</string>
     <string name="volume_status_muted">Volumen silenciado</string>
     <string name="volume_status_level">Volumen %1$d%%</string>
+    <string name="appearance_windows">Ventanas</string>
+    <string name="appearance_window_captions">Barras de título de las ventanas de MagicDesk</string>
+    <string name="appearance_window_captions_system">Predeterminado de Android</string>
+    <string name="appearance_window_captions_integrated">Igual que la ventana</string>
 </resources>

@@ -1389,4 +1389,8 @@
     <string name="network_status_offline">Keine Internetverbindung</string>
     <string name="volume_status_muted">Ton aus</string>
     <string name="volume_status_level">Lautstärke %1$d%%</string>
+    <string name="appearance_windows">Fenster</string>
+    <string name="appearance_window_captions">Titelleisten von MagicDesk-Fenstern</string>
+    <string name="appearance_window_captions_system">Android-Standard</string>
+    <string name="appearance_window_captions_integrated">Wie das Fenster</string>
 </resources>

@@ -194,6 +194,13 @@ final class AppearanceSettings implements AutoCloseable {
                 v -> change("composition.start", "iconSizeDp", v));
         slider(page, R.string.appearance_entry_gap, 0, 24, () -> current().composition().start().gapDp(),
                 v -> change("composition.start", "gapDp", v));
+        if (WindowCaptionStyle.supported()) {
+            heading(page, R.string.appearance_windows);
+            choice(page, R.string.appearance_window_captions,
+                    new int[] {R.string.appearance_window_captions_system, R.string.appearance_window_captions_integrated},
+                    () -> WindowCaptionStyle.get(mActivity).ordinal(),
+                    value -> WindowCaptionStyle.set(mActivity, WindowCaptionStyle.values()[value]));
+        }
         heading(page, R.string.appearance_motion);
         CheckBox wallpaper = new CheckBox(mActivity);
         wallpaper.setText(R.string.appearance_animate_wallpaper); UiAppearance.text(wallpaper, UiColor.TEXT);

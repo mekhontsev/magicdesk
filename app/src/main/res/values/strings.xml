@@ -1389,4 +1389,8 @@
     <string name="network_status_offline">No internet connection</string>
     <string name="volume_status_muted">Volume muted</string>
     <string name="volume_status_level">Volume %1$d%%</string>
+    <string name="appearance_windows">Windows</string>
+    <string name="appearance_window_captions">Title bars of MagicDesk windows</string>
+    <string name="appearance_window_captions_system">Android default</string>
+    <string name="appearance_window_captions_integrated">Match the window</string>
 </resources>

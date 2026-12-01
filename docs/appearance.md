@@ -58,7 +58,15 @@ result cannot overwrite a newer configuration or a different workspace.
 MagicDesk windows publish their scoped palette's background and panel colors in
 Android's task description, retaining each window's title and icon. Native
 captions remain rendered by Android; the system may use these colors to select
-light or dark decorations. Live theme edits and workspace changes update the
+light or dark decorations.
+
+On Android 15 and newer, **Appearance > Windows > Title bars of MagicDesk windows**
+can select **Match the window**: MagicDesk's own windows (built-in tools and Linux
+window hosts) request a transparent caption background so their content color
+continues under it. Android still draws the caption, its controls and its
+drag/resize handling; third-party application captions are unchanged.
+
+Live theme edits and workspace changes update the
 metadata without recreating the window. Linux client contents and their themes
 are independent of the host's task description.
 

@@ -1377,4 +1377,8 @@
     <string name="network_status_offline">无网络连接</string>
     <string name="volume_status_muted">已静音</string>
     <string name="volume_status_level">音量 %1$d%%</string>
+    <string name="appearance_windows">窗口</string>
+    <string name="appearance_window_captions">MagicDesk 窗口标题栏</string>
+    <string name="appearance_window_captions_system">Android 默认</string>
+    <string name="appearance_window_captions_integrated">与窗口融为一体</string>
 </resources>

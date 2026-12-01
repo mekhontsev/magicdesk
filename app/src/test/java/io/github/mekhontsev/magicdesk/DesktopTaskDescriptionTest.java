@@ -36,6 +36,11 @@ public final class DesktopTaskDescriptionTest {
                     String getString(int resource) { return "title:"+resource; }
                 }
                 record Display(int getDisplayId) { }
+                static class WindowCaptionStyle {
+                    static WindowCaptionStyle get(Activity activity) { return null; }
+                    static int appearance(WindowCaptionStyle style, int background) { return 0; }
+                    static void apply(Activity activity, int appearance) { throw new AssertionError("caption changed"); }
+                }
                 static class HostedWindowPresentation {
                     interface ContentHost { boolean wholeDesktopViewer(); }
                 }
