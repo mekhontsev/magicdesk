@@ -2067,34 +2067,54 @@ packages ninja meson pkgconf
 
     def test_ubuntu_26_04_uses_packaged_gnu_tools_when_shroot_cannot_dispatch_uutils(self):
         setup = self.run_script('--print-system-setup').stdout
-        start = setup.index('prepare_ubuntu_coreutils() {')
+        start = setup.index('prepare_ubuntu_coreutils() (')
         end = setup.index('\ngui=$1', start)
         tools = self.directory / 'tools'
-        local = self.directory / 'local-bin'
+        temporary = self.directory / 'temporary'
         tools.mkdir()
-        local.mkdir()
+        temporary.mkdir()
+        swap = 'install --no-install-recommends coreutils-from-gnu coreutils-from-uutils-'
         for name, body in {
                 'mkdir': 'exit 1',
-                'gnumkdir': '[ "$1" != --version ] || exit 0; exec /bin/mkdir "$@"',
+                'gnumkdir': 'exec /bin/mkdir "$@"',
                 'gnuln': 'exec /bin/ln "$@"',
-                'gnucat': 'exit 0',
-                'dpkg-query': 'printf "%s\\n" /usr/bin/gnumkdir /usr/bin/gnuln /usr/bin/gnucat',
+                'gnumktemp': 'exec /usr/bin/mktemp "$@"',
+                'gnurm': 'exec /bin/rm "$@"',
+                'dpkg-query': 'printf "%s\\n" "$TOOL_DIR"/gnu*',
+                'apt-get': f'''test "$(command -v mkdir)" != "$TOOL_DIR/mkdir"
+case "$*" in
+    update) ;;
+    '-s {swap}')
+        printf '%s\\n' 'Remv coreutils-from-uutils' 'Inst coreutils-from-gnu' 'Conf coreutils-from-gnu'
+        if [ "$TEST_UNRELATED_REMOVAL" = yes ]; then echo 'Remv unrelated'; fi ;;
+    '-y --allow-remove-essential {swap}')
+        echo swap >> "$TOOL_DIR/transactions"
+        printf '%s\\n' '#!/bin/sh' 'exit 0' > "$TOOL_DIR/mkdir" ;;
+    *) exit 1 ;;
+esac''',
         }.items():
             path = tools / name
-            path.write_text('#!/bin/sh\n' + body.replace('/usr/bin/', str(tools) + '/') + '\n')
+            path.write_text('#!/bin/sh\nset -eu\n' + body + '\n')
             path.chmod(0o755)
-        (local / 'cat').write_text('user-owned command')
-        snippet = setup[start:end].replace('/usr/local/bin', str(local)).replace('/usr/bin/', str(tools) + '/')
-        env = dict(self.environment, ID='ubuntu', VERSION_ID='26.04',
-                   PATH=os.pathsep.join([str(local), str(tools), self.environment['PATH']]))
-        # EVENT_WAIT: configure the isolated fallback and rerun it to verify idempotence.
-        result = subprocess.run(['sh', '-eu', '-c', snippet + '\nprepare_ubuntu_coreutils; prepare_ubuntu_coreutils'],
-                                env=env, capture_output=True, text=True, timeout=5)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(1, result.stdout.count('Using Ubuntu GNU coreutils'))
-        self.assertEqual(tools / 'gnumkdir', (local / 'mkdir').readlink())
-        self.assertEqual('user-owned command', (local / 'cat').read_text())
-        self.assertIn('exit 1', (tools / 'mkdir').read_text())
+        snippet = setup[start:end].replace('/usr/bin/', str(tools) + '/').replace('/tmp/', str(temporary) + '/')
+        command = ('refresh_packages() { apt-get update; }\nnonbooted_apt() { "$@"; }\n'
+                   + snippet + '\nprepare_ubuntu_coreutils\nprepare_ubuntu_coreutils')
+        env = dict(self.environment, ID='ubuntu', VERSION_ID='26.04', TOOL_DIR=str(tools),
+                   PATH=os.pathsep.join([str(tools), self.environment['PATH']]))
+        for unrelated in ('yes', 'no'):
+            with self.subTest(unrelated_removal=unrelated):
+                # EVENT_WAIT: the simulated transaction must reject extra removals or perform one provider swap.
+                result = subprocess.run(['sh', '-eu', '-c', command], env=dict(env, TEST_UNRELATED_REMOVAL=unrelated),
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual([], list(temporary.iterdir()))
+                transactions = tools / 'transactions'
+                if unrelated == 'yes':
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn('APT could not isolate the Ubuntu coreutils provider swap', result.stderr)
+                    self.assertFalse(transactions.exists())
+                else:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(['swap'], transactions.read_text().splitlines())
 
     def test_kwin_recipe_identity_does_not_depend_on_build_parallelism(self):
         fingerprints = []
