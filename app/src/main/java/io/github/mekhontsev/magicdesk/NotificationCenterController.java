@@ -82,7 +82,7 @@ final class NotificationCenterController {
         mPanel = new LinearLayout(mActivity);
         mPanel.setOrientation(LinearLayout.VERTICAL);
         mPanel.setPadding(dp(14), dp(14), dp(14), dp(12));
-        mPanel.setBackground(mUi.rounded(PANEL, dp(8), ACCENT));
+        mPanel.setBackground(mUi.popupSurface(12));
         mPanel.setVisibility(View.GONE);
         mPanel.setClickable(true);
         mPanel.setFocusable(true);

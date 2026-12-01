@@ -259,7 +259,12 @@ public final class DesktopUiFactory {
     }
 
     GradientDrawable menuSurface() {
-        return rounded(PANEL, dp(8), HOVER);
+        return popupSurface(8);
+    }
+
+    /** Shell popups share one quiet edge; accent is reserved for focus and selection. */
+    GradientDrawable popupSurface(final int radiusDp) {
+        return rounded(PANEL, dp(radiusDp), HOVER);
     }
 
     int menuItemHeight() {

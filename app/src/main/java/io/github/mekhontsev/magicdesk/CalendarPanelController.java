@@ -44,7 +44,7 @@ final class CalendarPanelController {
         final LinearLayout panel = new LinearLayout(mContext);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14), dp(14), dp(14), dp(12));
-        panel.setBackground(mUi.rounded(PANEL, dp(8), ACCENT));
+        panel.setBackground(mUi.popupSurface(12));
         panel.setVisibility(View.GONE);
         panel.setClickable(true);
 
