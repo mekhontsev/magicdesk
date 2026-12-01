@@ -11,11 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.LinkedHashMap;
-import java.util.UUID;
 
 /** Selected client identity and an unprivileged compositor, with independent process ownership. */
 final class WaylandExecution {
-    final String id = "wayland-" + UUID.randomUUID();
+    final String id = HostedSessionIds.create("wayland-");
     final String token;
     final CommandExecution commands;
     final int serverUid;
