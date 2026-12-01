@@ -173,6 +173,45 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
     def dns_checks(self):
         return [json.loads(line) for line in self.dns_log.read_text().splitlines()] if self.dns_log.exists() else []
 
+    def test_json_listing_matches_the_readable_table(self):
+        listing = subprocess.run(["sh", str(SCRIPT), "--list"], text=True, capture_output=True, check=True,
+                                 timeout=15).stdout.splitlines()
+        rows = {}
+        for line in listing[1:]:
+            words = line.split()
+            if len(words) >= 3 and re.fullmatch(r"[a-z0-9.-]+", words[0]) and words[0] != "GUI":
+                profiles = next(word for word in words[2:] if re.fullmatch(r"[a-z]+(/[a-z]+)+", word))
+                # SteamOS lists keep for resume only; new installs choose Plasma.
+                rows[words[0]] = (words[1], "plasma" if words[0] == "steamos" else profiles)
+        data = json.loads(subprocess.run(["sh", str(SCRIPT), "--list-json"], text=True, capture_output=True,
+                                         check=True, timeout=15).stdout)
+        self.assertEqual(MIN_VERSION_CODE, data["minimumVersionCode"])
+        self.assertEqual(set(rows), {entry["id"] for entry in data["distributions"]})
+        for entry in data["distributions"]:
+            with self.subTest(distro=entry["id"]):
+                version, gui = rows[entry["id"]]
+                self.assertEqual(version, entry["version"])
+                self.assertEqual(gui.split("/"), entry["gui"])
+                self.assertIn(entry["defaultGui"], entry["gui"])
+        stages = set(re.findall(r"set_stage ([a-z-]+) ", SCRIPT.read_text()))
+        self.assertEqual(stages, set(data["stages"]))
+
+    def test_progress_records_are_opt_in_and_report_the_outcome(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--name', 'work')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn('@@magicdesk', result.stdout + result.stderr)
+        result = self.run_script('--yes', '--events', '--distro', 'alpine', '--name', 'work')
+        self.assertEqual(0, result.returncode, result.stderr)
+        stages = re.findall(r'^@@magicdesk stage (\S+)$', result.stdout, re.M)
+        self.assertEqual('probe', stages[0])
+        self.assertEqual('complete', stages[-1])
+        self.assertIn('packages', stages)
+        self.assertIn('@@magicdesk result ok name=work distro=alpine gui=apps', result.stdout)
+        result = self.run_script('--yes', '--events', '--distro', 'alpine', '--name', 'work', TEST_FAIL='setup')
+        self.assertNotEqual(0, result.returncode)
+        self.assertRegex(result.stdout, r'@@magicdesk result failed stage=packages exit=\d+ retained=yes')
+        self.assertNotIn('@@magicdesk result ok', result.stdout)
+
     def test_dns_failure_stops_unattended_install_before_any_image_work(self):
         for distro in ('alpine', 'steamos', 'void'):
             with self.subTest(distro=distro):
