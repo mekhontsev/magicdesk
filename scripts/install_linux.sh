@@ -6945,7 +6945,8 @@ check_dns() {
         [ "$yes" = no ] || fail 'Retry with --dns auto, --dns IP[,IP...] or --dns preserve.'
         ask_dns cancel
         case "$dns" in
-            cancel) printf 'Cancelled.\n'; exit 0 ;;
+            # Before installation nothing changed; after a failed package step the failure stands.
+            cancel) printf 'Cancelled.\n'; exit "${dns_cancel_status:-0}" ;;
         esac
     done
 }
@@ -7237,6 +7238,7 @@ if [ "$gui" = plasma ]; then
     esac
 fi
 [ "$gui" != none ] || [ "$gpu" = keep ] || fail 'Choose a GUI profile before installing graphics; use --gui keep for an existing GUI.'
+[ "$resume" = yes ] || [ "$gui" != keep ] || fail 'A new environment has no GUI to keep; choose none, apps, xfce, weston, plasma or gnome.'
 [ "$resume" = yes ] || check_dns
 
 printf '\n%s %s ARM64 | %s | GUI=%s | graphics=%s\n' "$recipe_os_id" "$version" "$name" "$gui" "$gpu"
@@ -7283,12 +7285,17 @@ finish() {
             printf 'Environment retained. Repeat your options with --name %s --resume (do not reinstall).\n' "$name" >&2
             printf 'GUI=%s GPU=%s jobs=%s locale=%s timezone=%s fonts=%s\n' \
                 "$gui" "$gpu" "$jobs" "$locale_name" "$zone" "$fonts" >&2
+            resume_extras=
+            [ -z "$new_user" ] || resume_extras=" --create-user $new_user"
+            for package in $extras; do resume_extras="$resume_extras --package $package"; done
+            printf 'Also repeat: --protocol %s --cache %s%s\n' "$protocol" "$cache" "$resume_extras" >&2
         else
             printf 'Inspect shroot list before retrying an interrupted installation.\n' >&2
         fi
     fi
 }
 trap finish 0
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 runtime_features=$(shroot --probe)
@@ -7378,6 +7385,7 @@ while :; do
         case "$answer" in
             retry) break ;;
             dns)
+                dns_cancel_status=$setup_status
                 ask_dns "$dns"
                 check_dns
                 [ "$dns" = preserve ] || shroot dns "$name" "$dns" --replace

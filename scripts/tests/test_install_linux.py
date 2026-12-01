@@ -212,6 +212,27 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         self.assertRegex(result.stdout, r'@@magicdesk result failed stage=packages exit=\d+ retained=yes')
         self.assertNotIn('@@magicdesk result ok', result.stdout)
 
+    def test_new_install_rejects_keeping_a_missing_gui(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--gui', 'keep', '--gpu', 'turnip')
+        self.assertEqual(1, result.returncode)
+        self.assertIn('no GUI to keep', result.stderr)
+        self.assertEqual([], self.calls())
+
+    def test_resume_hint_repeats_every_selected_option(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--protocol', 'x11', '--package', 'vim',
+                                 '--package', 'git', '--create-user', 'bob', TEST_SETUP_FAILURES='1')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('Environment retained', result.stderr)
+        self.assertIn('Also repeat: --protocol x11 --cache keep --create-user bob --package vim --package git',
+                      result.stderr)
+
+    @unittest.skipUnless(hasattr(os, 'openpty'), 'PTY required')
+    def test_cancelling_dns_after_a_package_failure_keeps_the_failure(self):
+        output = self.questions(b'alpine\nwork\nxfce\nsoftware\nkeep\nkeep\nbasic\nn\ny\ndns\ninvalid\ncancel\n',
+                                expected_exit=23, TEST_SETUP_FAILURES='5')
+        self.assertIn('Cancelled.', output)
+        self.assertIn('Environment retained', output)
+
     def test_dns_failure_stops_unattended_install_before_any_image_work(self):
         for distro in ('alpine', 'steamos', 'void'):
             with self.subTest(distro=distro):
