@@ -16,16 +16,19 @@ independently of the distribution. Installation output stays in this console.
 New environments use software rendering unless Turnip is selected; SteamOS
 defaults to automatic Turnip detection and a Wayland Plasma desktop.
 
-  --distro ID   Debian 13 (default), Ubuntu 24.04, Alpine 3.23, Fedora 44,
+  --distro ID   Debian 13 (default), Ubuntu 24.04 (ubuntu), Ubuntu 26.04
+                (ubuntu-26.04), Alpine 3.23, Fedora 44,
                 Arch Linux ARM, openSUSE Tumbleweed, openKylin 3.0, Deepin 25,
                 Manjaro ARM, Void (glibc), Armtix (runit), NixOS 26.05, or SteamOS ARM64
   --name NAME   Independent environment name (default: distribution name)
   --image REF   Alternative OCI reference for the SAME distribution/version
   --downloads DIR  Verified archive/wheel cache (default: $HOME/downloads)
-  --gui MODE    none, apps (default), xfce, weston, plasma (Debian 13/SteamOS/NixOS),
+  --gui MODE    none, apps (default), xfce, weston,
+                plasma (Debian 13/Ubuntu 26.04/SteamOS/NixOS),
                 gnome (Fedora devkit), keep
                 apps: Mousepad, Thunar, Xfce Terminal; xfce: X11 desktop;
-                weston: Wayland desktop; plasma: X11 and nested Wayland desktops;
+                weston: Wayland desktop; plasma: X11 and nested Wayland desktops
+                (X11 only on Ubuntu 26.04);
                 gnome: experimental nested shell
   --protocol P  x11, wayland, both (default); installer application entries
   --gpu keep    Retain the graphics profile (default)
@@ -88,6 +91,7 @@ configurations() {
     printf '%s\n' 'Distribution  Version     Source                                   GUI' \
         'debian        13          Debian official slim rootfs               none/apps/xfce/weston/plasma' \
         'ubuntu        24.04       Ubuntu Base official rootfs               none/apps/xfce/weston' \
+        'ubuntu-26.04  26.04       Ubuntu Base official rootfs               none/apps/xfce/weston/plasma (X11)' \
         'alpine        3.23        Alpine official minirootfs                none/apps/xfce/weston' \
         'fedora        44          registry.fedoraproject.org/fedora:44       none/apps/xfce/weston/gnome' \
         'arch          rolling     Arch Linux ARM official rootfs            none/apps/xfce/weston' \
@@ -6183,7 +6187,8 @@ if { [ "$gui" != none ] && [ "$gui" != keep ]; } || [ -x /usr/local/bin/magicdes
     if [ "$gui" = xfce ] || [ -f /usr/local/share/applications/magicdesk-xfce.desktop ]; then
         packages xfce4-pulseaudio-plugin
     fi
-    if [ "$gui" = plasma ] || [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ]; then
+    if [ "$gui" = plasma ] || [ -f /usr/local/share/applications/magicdesk-plasma-x11.desktop ] \
+        || [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ]; then
         packages plasma-pa
     fi
 fi
@@ -6211,9 +6216,14 @@ if [ "$gui" != none ] && [ "$gui" != keep ]; then
         weston:pacman) packages weston xorg-xwayland ;;
         weston:zypper) packages weston xwayland ;;
         weston:xbps) packages weston xorg-server-xwayland ;;
-        plasma:apt) packages plasma-desktop plasma-workspace kwin-wayland kwin-x11 \
-            dolphin konsole kdialog breeze xwayland qml6-module-qtquick-controls \
-            qml6-module-qtquick-layouts qml6-module-qtquick-window ;;
+        plasma:apt)
+            case "$ID:${VERSION_ID:-}" in
+                ubuntu:26.04) plasma_session_packages=plasma-session-x11 ;;
+                *) plasma_session_packages='kwin-wayland xwayland' ;;
+            esac
+            packages plasma-desktop plasma-workspace kwin-x11 $plasma_session_packages \
+                dolphin konsole kdialog breeze qml6-module-qtquick-controls \
+                qml6-module-qtquick-layouts qml6-module-qtquick-window ;;
         gnome:dnf) packages gnome-shell mutter-devkit gnome-terminal nautilus gnome-text-editor ;;
     esac
 fi
@@ -6281,6 +6291,7 @@ fi
 if [ "$gui_services" = yes ]; then
     # Refresh only installer-owned entries that exist or were explicitly selected.
     for desktop in xfce weston gnome plasma-x11 plasma-wayland; do
+        case "$ID:${VERSION_ID:-}:$desktop" in ubuntu:26.04:plasma-wayland) continue ;; esac
         entry=/usr/local/share/applications/magicdesk-$desktop.desktop
         [ "$gui" = "${desktop%%-*}" ] || [ -f "$entry" ] || continue
         case "$desktop" in
@@ -6869,6 +6880,7 @@ dns_description() {
     esac
 }
 recipe_defaults() {
+    recipe_os_id=$distro
     source_kind=oci
     source_sha=
     source_checksum=
@@ -6881,6 +6893,10 @@ recipe_defaults() {
             source=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz
             source_sha=a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2
             source_kind=rootfs; version=24.04 ;;
+        ubuntu-26.04)
+            source=https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz
+            source_sha=5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd
+            source_kind=rootfs; version=26.04; recipe_os_id=ubuntu ;;
         alpine)
             source=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-minirootfs-3.23.6-aarch64.tar.gz
             source_sha=b17a57958e29735ff0e6e64254d958e65903687a70ca30cc430b33a965ad49d7
@@ -7022,7 +7038,7 @@ if [ "$yes" = no ]; then
     if [ -z "$gui" ]; then
         default_gui=apps; [ "$resume" = no ] || default_gui=keep
         case "$distro" in steamos) default_gui=plasma ;; nixos) [ "$resume" = yes ] || default_gui=plasma ;; esac
-        ask 'GUI: none/apps/xfce/weston/plasma (Debian/SteamOS/NixOS)/gnome (Fedora devkit)/keep' "$default_gui"; gui=$answer
+        ask 'GUI: none/apps/xfce/weston/plasma (Debian/Ubuntu 26.04/SteamOS/NixOS)/gnome (Fedora devkit)/keep' "$default_gui"; gui=$answer
     fi
     if [ -z "$gpu" ]; then
         default_gpu=keep
@@ -7102,7 +7118,12 @@ fi
 # Read-only validation precedes every existing-environment mutation.
 initial_activation=no
 if [ "$resume" = yes ]; then
-    if ! detected=$(admin_exec "$name" -- /bin/sh -c '. /etc/os-release; printf "%s\n" "$ID"'); then
+    if ! detected=$(admin_exec "$name" -- /bin/sh -c '
+        set -eu
+        . /etc/os-release
+        case "$ID:${VERSION_ID:-}" in ubuntu:26.04) ID=ubuntu-26.04 ;; esac
+        printf "%s\n" "$ID"
+    '); then
         { [ -z "$distro" ] || [ "$distro" = nixos ]; } &&
             printf '%s\n' '[ ! -x /bin/sh ] || [ ! -s /etc/passwd ]' | nixos_image_shell ||
             fail 'Cannot identify the existing distribution; setup was not applied.'
@@ -7128,11 +7149,16 @@ if [ "$distro" = steamos ]; then
 fi
 if [ -n "$image" ]; then source_kind=oci; else image=$source; fi
 [ "$gui" != gnome ] || [ "$distro" = fedora ] || fail 'The GNOME devkit recipe currently requires Fedora 44. Use apps, Xfce or Weston on other distributions.'
-[ "$gui" != plasma ] || [ "$distro" = debian ] || [ "$distro" = steamos ] || [ "$distro" = nixos ] || fail 'The Plasma recipe requires Debian 13, SteamOS 0.3.0 or NixOS 26.05.'
+if [ "$gui" = plasma ]; then
+    case "$distro" in
+        debian|ubuntu-26.04|steamos|nixos) ;;
+        *) fail 'The Plasma recipe requires Debian 13, Ubuntu 26.04, SteamOS 0.3.0 or NixOS 26.05.' ;;
+    esac
+fi
 [ "$gui" != none ] || [ "$gpu" = keep ] || fail 'Choose a GUI profile before installing graphics; use --gui keep for an existing GUI.'
 [ "$resume" = yes ] || check_dns
 
-printf '\n%s %s ARM64 | %s | GUI=%s | graphics=%s\n' "$distro" "$version" "$name" "$gui" "$gpu"
+printf '\n%s %s ARM64 | %s | GUI=%s | graphics=%s\n' "$recipe_os_id" "$version" "$name" "$gui" "$gpu"
 printf 'Library: %s | runtime: Shroot (managed)\n' "${MAGICDESK_GUEST_HOME:-$HOME/linux}"
 printf 'Locale=%s | timezone=%s | fonts=%s | application entries=%s\n' "$locale_name" "$zone" "$fonts" "$protocol"
 printf 'Guest account=%s | extra packages=%s | package cache=%s\n' "${new_user:-unchanged}" "${extras:-none}" "$cache"
@@ -7222,7 +7248,7 @@ admin_exec "$name" -- /bin/sh -c '
         steamos) [ "$VERSION_ID" = "$2" ] && [ "$(uname -m)" = aarch64 ] ;;
         nixos) [ "$VERSION_ID" = "$2" ] && [ -d /nix/store ] ;;
     esac || { echo "Unexpected distribution version or architecture; setup was not applied." >&2; exit 1; }
-' sh "$distro" "$version"
+' sh "$recipe_os_id" "$version"
 ready=yes
 setup_exec() {
     set -- -- /bin/sh -s -- "$@"
@@ -7313,7 +7339,7 @@ if [ "$distro" != nixos ] && [ "$gpu" != keep ]; then
     setup_build "$gpu graphics profile" graphics_setup "$gpu" "$jobs"
 fi
 
-if [ "$distro" != nixos ] && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
+if [ "$distro" != nixos ] && [ "$distro" != ubuntu-26.04 ] && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
     setup_build 'nested Plasma compositor' plasma_setup "$jobs"
 fi
 
@@ -7322,7 +7348,7 @@ if [ "$distro" != nixos ] && { [ "$gui" = weston ] || [ "$gui" = keep ]; }; then
 fi
 
 stage=complete
-printf '\nLinux is ready: %s (%s %s)\n' "$name" "$distro" "$version"
+printf '\nLinux is ready: %s (%s %s)\n' "$name" "$recipe_os_id" "$version"
 gui_notice
 printf '\nNext steps:\n'
 if [ "$gui" != none ]; then
@@ -7346,7 +7372,12 @@ case "$gui" in
             apps) printf 'The apps profile adds individual applications, not a whole Linux desktop.\n' ;;
             xfce) printf 'Whole desktop: search for Xfce Desktop (X11), environment %s.\n' "$name" ;;
             weston) printf 'Whole desktop: search for Weston Desktop (Wayland), environment %s.\n' "$name" ;;
-            plasma) printf 'Whole desktop: search for Plasma Desktop (x11) or Plasma Desktop (wayland), environment %s.\n' "$name" ;;
+            plasma)
+                if [ "$distro" = ubuntu-26.04 ]; then
+                    printf 'Whole desktop: search for Plasma Desktop (x11), environment %s.\n' "$name"
+                else
+                    printf 'Whole desktop: search for Plasma Desktop (x11) or Plasma Desktop (wayland), environment %s.\n' "$name"
+                fi ;;
             gnome) printf 'Experimental desktop: search for GNOME Shell (development kit), environment %s; requires a Linux system bus.\n' "$name" ;;
         esac ;;
 esac
