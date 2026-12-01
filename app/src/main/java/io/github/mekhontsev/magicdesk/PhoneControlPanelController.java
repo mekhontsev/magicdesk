@@ -8,7 +8,6 @@ import static io.github.mekhontsev.magicdesk.UiColor.TEXT;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
@@ -108,6 +107,7 @@ final class PhoneControlPanelController {
     private Button mConnectWirelessDisplay;
     private Button mCreateDisplay;
     private DisplayTableView mDisplayTable;
+    private View mDisplaysCard;
     private Button mTouchpad;
     private Button mReleaseInput;
 
@@ -132,7 +132,9 @@ final class PhoneControlPanelController {
 
         final LinearLayout content = new LinearLayout(mActivity);
         content.setOrientation(LinearLayout.VERTICAL);
-        addStatus(content);
+        final LinearLayout status = mUi.card(0);
+        addStatus(status);
+        content.addView(status, cardParams());
         addDesktopActions(content);
         addSystemActions(content);
         scroll.addView(centered(content), new ScrollView.LayoutParams(
@@ -162,6 +164,7 @@ final class PhoneControlPanelController {
                 mActivity.getString(IntegrationStatusDialogs.desktopStatus(state.capabilities))));
         UiAppearance.text(mDesktop, IntegrationStatusDialogs.desktopColor(state.capabilities));
         mLocalApps.setVisibility(state.displays.length > 0 ? View.GONE : View.VISIBLE);
+        mDisplaysCard.setVisibility(state.displays.length > 0 ? View.VISIBLE : View.GONE);
         mDisplayTable.render(state.displays, state.desktopDisplays, state.shellReady,
                 state.sessionOperationInProgress || state.displayOperation,
                 state.externalOutputControlAvailable, state.tasks);
@@ -265,9 +268,11 @@ final class PhoneControlPanelController {
         mTermux.setOnClickListener(view -> mActions.showTermuxInfo());
         mDesktop = integrationButton(R.string.control_desktop_title);
         mDesktop.setOnClickListener(view -> mActions.showDesktopInfo());
-        integrations.addView(mRuntime, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        integrations.addView(mTermux, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        integrations.addView(mDesktop, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        for (Button chip : new Button[] {mRuntime, mTermux, mDesktop}) {
+            final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            params.setMargins(dp(3), 0, dp(3), 0);
+            integrations.addView(chip, params);
+        }
         parent.addView(integrations, fullWidthWrapParams(dp(4)));
     }
 
@@ -281,23 +286,32 @@ final class PhoneControlPanelController {
         final Button button = mUi.menuItem(title, TEXT);
         button.setTextSize(14);
         UiAppearance.text(button, ACCENT);
-        button.setPaintFlags(button.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
         button.setSingleLine(false);
         button.setMaxLines(3);
         button.setEllipsize(null);
-        button.setMinHeight(dp(48));
-        button.setPadding(dp(8), dp(6), dp(8), dp(6));
+        button.setMinHeight(dp(40));
+        mUi.chip(button);
         return button;
     }
 
     private void addDesktopActions(final LinearLayout parent) {
+        final LinearLayout displays = mUi.card(R.string.display_selector);
+        mDisplaysCard = displays;
+        mDisplayTable = new DisplayTableView(mActivity, mUi, mActions, displays);
+        parent.addView(displays, cardParams());
+
+        final LinearLayout applications = mUi.card(R.string.control_section_tools);
+        final GridLayout applicationActions = actionGrid();
         mLocalApps = mUi.controlAction(R.string.section_apps, R.drawable.ic_sections, TEXT);
         mLocalApps.setOnClickListener(view -> mActions.openApplications(null));
-        parent.addView(mLocalApps, fullWidthActionParams());
+        addGridAction(applicationActions, mLocalApps);
         final Button installLinux = mUi.controlAction(R.string.linux_install_title, R.drawable.ic_linux_install, TEXT);
         installLinux.setOnClickListener(view -> mActions.openLinuxInstaller());
-        parent.addView(installLinux, fullWidthActionParams());
-        mDisplayTable = new DisplayTableView(mActivity, mUi, mActions, parent);
+        addGridAction(applicationActions, installLinux);
+        applications.addView(applicationActions, fullWidthWrapParams(0));
+        parent.addView(applications, cardParams());
+
+        final LinearLayout tools = mUi.card(R.string.section_tools);
         final GridLayout sessionActions = actionGrid();
 
         mConnectWirelessDisplay = mUi.controlAction(
@@ -317,7 +331,15 @@ final class PhoneControlPanelController {
         addGridAction(sessionActions, mReleaseInput);
 
 
-        parent.addView(sessionActions, fullWidthWrapParams(dp(4)));
+        tools.addView(sessionActions, fullWidthWrapParams(0));
+        parent.addView(tools, cardParams());
+    }
+
+    private LinearLayout.LayoutParams cardParams() {
+        final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, 0, 0, dp(12));
+        return params;
     }
 
     private void addSystemActions(final LinearLayout parent) {

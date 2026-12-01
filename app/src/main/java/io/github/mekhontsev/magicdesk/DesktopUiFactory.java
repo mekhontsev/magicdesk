@@ -73,6 +73,33 @@ public final class DesktopUiFactory {
         return dp(compact ? compactValue : normalValue);
     }
 
+    /** A grouped surface for related controls; its paint follows live theme edits. */
+    LinearLayout card(final int titleResId) {
+        final LinearLayout card = new LinearLayout(mContext);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(UiAppearance.paint(mContext, SURFACE_LOW, dp(16), TRANSPARENT));
+        if (titleResId != 0) {
+            final TextView title = new TextView(mContext);
+            title.setText(titleResId);
+            title.setTextSize(13);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            title.setAccessibilityHeading(true);
+            UiAppearance.text(title, MUTED);
+            title.setPadding(dp(4), dp(2), dp(4), dp(6));
+            card.addView(title);
+        }
+        return card;
+    }
+
+    /** A rounded status chip; its text color carries the state, not an underline. */
+    void chip(final Button button) {
+        button.setPaintFlags(button.getPaintFlags() & ~android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        button.setBackground(UiAppearance.paint(mContext, SURFACE, dp(18), TRANSPARENT));
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(14), dp(6), dp(14), dp(6));
+    }
+
     public TextView sectionTitle(final int titleResId) {
         final TextView title = new TextView(mContext);
         title.setText(titleResId);
