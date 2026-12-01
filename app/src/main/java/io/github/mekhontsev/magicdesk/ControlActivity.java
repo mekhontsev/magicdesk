@@ -774,7 +774,8 @@ public final class ControlActivity extends Activity
         }
         try {
             final ShellAccess.Snapshot access = ShellAccess.currentSnapshot();
-            if (!access.backend.usesRoot() && !access.running) {
+            if (access.backend == ShellBackend.ADB
+                    || access.backend == ShellBackend.SHIZUKU && !access.running) {
                 ShellAccess.openManagerOrWebsite(this);
             } else {
                 ShellAccess.requestPermission();
