@@ -105,6 +105,8 @@ final class CalendarPanelController {
             return;
         }
         mCaptureInteractionStack.run();
+        // The panel is retained between openings; each opening starts from the current date.
+        mCalendarView.today();
         final int areaWidth = contentBounds.width();
         final int areaHeight = contentBounds.height();
         final int width = Math.max(1, Math.min(dp(380), areaWidth - dp(16)));

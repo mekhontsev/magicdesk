@@ -309,8 +309,7 @@ final class TaskbarController {
 
         final TextClock clock = new TextClock(mActivity);
         mClock = clock;
-        clock.setFormat24Hour("HH:mm");
-        clock.setFormat12Hour("HH:mm");
+        applyClockFormat(ShellComposition.Clock.TIME);
         UiAppearance.text(clock, UiColor.TEXT);
         clock.setTextSize(mActivity.isCompactDesktopPreview() ? 12 : 16);
         clock.setSingleLine(true);
@@ -335,6 +334,22 @@ final class TaskbarController {
         mCreated = true;
         AppearanceStore.listen(mAppearanceChanged);
         applyAppearance();
+    }
+
+    /** TextClock picks the 12- or 24-hour pattern from Android's setting; both follow the locale. */
+    private void applyClockFormat(ShellComposition.Clock format) {
+        final java.util.Locale locale = mActivity.getResources().getConfiguration().getLocales().get(0);
+        mClock.setFormat12Hour(clockPattern(format, locale, false));
+        mClock.setFormat24Hour(clockPattern(format, locale, true));
+    }
+
+    private static String clockPattern(ShellComposition.Clock format, java.util.Locale locale, boolean hours24) {
+        final String time = hours24 ? "Hm" : "hm";
+        return android.text.format.DateFormat.getBestDateTimePattern(locale, switch (format) {
+            case TIME -> time;
+            case DATE -> "EEEMMMd";
+            case DATE_TIME -> "MMMd" + time;
+        });
     }
 
     void release() {
@@ -520,10 +535,7 @@ final class TaskbarController {
                     mStartButton.setCompoundDrawablesRelative(above ? null : icon, above ? icon : null, null, null);
                     mStartButton.setCompoundDrawablePadding(item.label().isEmpty() ? 0 : dp(4));
                 }
-                if (item.type() == Kind.CLOCK) {
-                    String format = switch (item.clock()) { case TIME -> "HH:mm"; case DATE -> "EEE, d MMM"; case DATE_TIME -> "d MMM  HH:mm"; };
-                    mClock.setFormat12Hour(format); mClock.setFormat24Hour(format);
-                }
+                if (item.type() == Kind.CLOCK) applyClockFormat(item.clock());
                 if (item.type() == Kind.TASKS && mTasksVertical != axis) {
                     mTasksVertical = axis;
                     mPins.setOrientation(axis ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
