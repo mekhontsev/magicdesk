@@ -137,6 +137,30 @@ public class OperatingSystemControlTest extends TerminalTestCase {
 		assertIndexColorsMatch(new TerminalColorScheme().mDefaultColors);
 	}
 
+	public void testMalformedColorResetIsIgnored() throws Exception {
+		withTerminalSized(10, 2);
+		int[] expected = new TerminalColorScheme().mDefaultColors.clone();
+		expected[3] = 0xFF123456;
+		enterString("\033]4;3;#123456\007");
+		// Trailing separators, non-numbers and out-of-range indexes must neither crash nor reset others.
+		for (String sequence : new String[]{"\033]104;1;\007", "\033]104;x\007", "\033]104;;\007",
+				"\033]104;300\007", "\033]104;-1\007", "\033]104;9999999999\007"}) {
+			enterString(sequence);
+			assertIndexColorsMatch(expected);
+		}
+		// An index whose digits would wrap an int must not select a color either.
+		enterString("\033]4;4294967299;#ffffff\007");
+		assertIndexColorsMatch(expected);
+		enterString("visible");
+		assertLineIs(0, "visible   ");
+	}
+
+	public void testOverflowingOscNumberFinishesTheSequence() throws Exception {
+		withTerminalSized(10, 2);
+		enterString("\033]99999999999;title\007hello");
+		assertLineIs(0, "hello     ");
+	}
+
 	public void disabledTestSetClipboard() {
 		// Cannot run this as a unit test since Base64 is a android.util class.
 		enterString("\033]52;c;" + Base64.encodeToString("Hello, world".getBytes(), 0) + "\007");
