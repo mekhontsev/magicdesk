@@ -33,7 +33,6 @@ App only** disables privileged startup on the next app launch.
 
 For shell-backed operations:
 
-**ADB Shell** can use MagicDesk's built-in service with an authorized computer.
 Select **Settings > Integrations > Privileged service > ADB Shell**, then exit
 and reopen MagicDesk. Open **Access > Start ADB Shell** in the control panel.
 
