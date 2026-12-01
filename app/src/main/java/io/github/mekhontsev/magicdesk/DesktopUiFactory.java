@@ -117,19 +117,16 @@ public final class DesktopUiFactory {
 
     public void addControlSection(
             final LinearLayout parent, final int titleResId, final int spacing) {
-        if (parent.getChildCount() > 0) {
-            final View divider = new View(mContext);
-            UiAppearance.background(divider, HOVER);
-            final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-            params.setMargins(0, spacing, 0, spacing);
-            parent.addView(divider, params);
-        }
+        // Sections are separated by space and a quiet label; rows already carry their own surfaces.
         final TextView title = sectionTitle(titleResId);
-        title.setTextSize(14);
+        title.setTextSize(13);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        UiAppearance.text(title, MUTED);
         title.setAccessibilityHeading(true);
+        title.setPadding(dp(4), 0, dp(4), 0);
         final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = parent.getChildCount() > 0 ? spacing * 2 : 0;
         params.bottomMargin = dp(6);
         parent.addView(title, params);
     }

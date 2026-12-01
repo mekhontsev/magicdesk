@@ -153,6 +153,11 @@ final class SettingsView {
         addAction(content, R.drawable.ic_keyboard, R.string.settings_language, mActions::configureLanguage);
         addSection(content, R.string.settings_section_desktop);
         mDesktopSettingsStatus = mUi.sectionTitle(R.string.capability_access_required);
+        // A note about the rows below, not a heading of its own.
+        mDesktopSettingsStatus.setTextSize(13);
+        mDesktopSettingsStatus.setTypeface(Typeface.DEFAULT);
+        UiAppearance.text(mDesktopSettingsStatus, UiColor.ATTENTION);
+        mDesktopSettingsStatus.setPadding(dp(4), 0, dp(4), dp(6));
         content.addView(mDesktopSettingsStatus);
         mRequestHomeRole = addSwitch(content, R.string.settings_request_home_role);
         mRequestHomeRole.setOnCheckedChangeListener((button, checked) -> {
