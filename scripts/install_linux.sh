@@ -6054,6 +6054,31 @@ arch_mirror_fallback() {
         "$1" > "$1.magicdesk-new"
     mv "$1.magicdesk-new" "$1"
 }
+prepare_ubuntu_coreutils() {
+    [ "$ID:${VERSION_ID:-}" = ubuntu:26.04 ] || return 0
+    mkdir --version >/dev/null 2>&1 && return 0
+    # The Ubuntu Base image includes both providers. Older Shroot loaders can
+    # confuse uutils' multicall dispatch; use the packaged GNU binaries without
+    # removing Ubuntu's essential provider or changing files in /usr/bin.
+    if [ ! -x /usr/bin/gnumkdir ] || [ ! -x /usr/bin/gnuln ]; then
+        echo 'Ubuntu 26.04 needs its packaged GNU coreutils on this Shroot runtime.' >&2
+        return 1
+    fi
+    echo 'Using Ubuntu GNU coreutils for this Shroot runtime.'
+    /usr/bin/gnumkdir -p /usr/local/bin
+    /usr/bin/dpkg-query -L gnu-coreutils | while IFS= read -r tool; do
+        case "$tool" in /usr/bin/gnu*) ;; *) continue ;; esac
+        [ -f "$tool" ] && [ -x "$tool" ] || continue
+        destination=/usr/local/bin/${tool##*/gnu}
+        [ -e "$destination" ] || [ -L "$destination" ] || /usr/bin/gnuln -s "$tool" "$destination" \
+            || [ -L "$destination" ]
+    done
+    hash -r
+    mkdir --version >/dev/null 2>&1 || {
+        echo 'The Ubuntu GNU coreutils fallback is not available on PATH.' >&2
+        return 1
+    }
+}
 gui=$1
 protocol=$2
 locale_name=$3
@@ -6062,6 +6087,7 @@ new_user=$5
 fonts=$6
 cache=$7
 extras=$8
+prepare_ubuntu_coreutils
 # Minimal images may need util-linux first; package managers own their bootstrap locks.
 setup_locked=no
 if command -v flock >/dev/null 2>&1; then
