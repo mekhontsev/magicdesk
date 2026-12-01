@@ -737,18 +737,26 @@ final class TaskbarController {
         String layoutLabel = Settings.Global.getString(
                 mActivity.getContentResolver(),
                 DesktopShellActivity.HARDWARE_LAYOUT_LABEL_STATE);
-        if (layoutLabel == null || layoutLabel.isEmpty()) {
-            layoutLabel = "??";
-        }
+        final boolean known = layoutLabel != null && !layoutLabel.isEmpty();
         final String layoutName = Settings.Global.getString(
                 mActivity.getContentResolver(),
                 DesktopShellActivity.HARDWARE_LAYOUT_NAME_STATE);
-        mKeyboardLayout.setText(layoutLabel);
+        if (known) {
+            mKeyboardLayout.setText(layoutLabel);
+        } else {
+            // No hardware layout reported yet: show the keyboard symbol rather than placeholder text.
+            final var symbol = UiAppearance.symbol(mActivity, R.drawable.ic_keyboard, UiColor.TEXT);
+            final int size = dp(20);
+            symbol.setBounds(0, 0, size, size);
+            final var text = new android.text.SpannableString(" ");
+            text.setSpan(new android.text.style.ImageSpan(symbol, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
+                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            mKeyboardLayout.setText(text);
+        }
         final String description = mActivity.getString(
                 R.string.keyboard_layout_description,
-                layoutName == null || layoutName.isEmpty()
-                        ? layoutLabel
-                        : layoutName);
+                layoutName != null && !layoutName.isEmpty() ? layoutName
+                        : known ? layoutLabel : mActivity.getString(R.string.appearance_keyboard_layout));
         mKeyboardLayout.setContentDescription(description);
         mKeyboardLayout.setTooltipText(description);
     }
