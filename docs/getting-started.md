@@ -219,8 +219,17 @@ requirements are checked when launched; unsupported kernels do not disable
 MagicDesk's other tools. Shroot is experimental and not a security sandbox:
 install only trusted images and programs.
 
-Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
-**Shell**, then run:
+The simplest route is **Install Linux** in the control panel (also under
+**Terminal sessions > New session > Shroot environments**). It walks through the
+executor, distribution, desktop and settings, then runs the installer recipe
+bundled with this APK in the background. Its progress page lists completed
+stages and the full log; closing the window does not stop the installation
+while MagicDesk runs. **Retry** continues a retained environment with
+`--resume`; an existing name offers to continue that environment instead of
+replacing it.
+
+To use the terminal instead, open [MagicDesk Console](#open-the-android-shell-console),
+select **User** or **Shell**, then run:
 
 ```sh
 magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh

@@ -31,6 +31,12 @@ labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Linux installer
 
+**Install Linux** in the control panel runs the recipe bundled in the APK
+(`assets/linux/install_linux.sh`) with `--yes --events` in the selected User or
+Shell executor. `--list-json` supplies its distribution and desktop choices;
+`--events` adds `@@magicdesk stage ID` and `@@magicdesk result ...` lines for the
+progress page without changing the readable output.
+
 In the selected **MagicDesk Console**, outside Linux:
 
 ```sh

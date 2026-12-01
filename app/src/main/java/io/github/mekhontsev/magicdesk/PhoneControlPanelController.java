@@ -32,6 +32,8 @@ final class PhoneControlPanelController {
 
         void openGraphics();
 
+        void openLinuxInstaller();
+
         void openSettings();
 
         void openBlackScreen();
@@ -292,6 +294,9 @@ final class PhoneControlPanelController {
         mLocalApps = mUi.controlAction(R.string.section_apps, R.drawable.ic_sections, TEXT);
         mLocalApps.setOnClickListener(view -> mActions.openApplications(null));
         parent.addView(mLocalApps, fullWidthActionParams());
+        final Button installLinux = mUi.controlAction(R.string.linux_install_title, R.drawable.ic_linux_install, TEXT);
+        installLinux.setOnClickListener(view -> mActions.openLinuxInstaller());
+        parent.addView(installLinux, fullWidthActionParams());
         mDisplayTable = new DisplayTableView(mActivity, mUi, mActions, parent);
         final GridLayout sessionActions = actionGrid();
 
