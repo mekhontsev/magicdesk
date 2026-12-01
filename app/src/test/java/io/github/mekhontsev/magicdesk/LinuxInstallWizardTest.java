@@ -48,6 +48,18 @@ public final class LinuxInstallWizardTest {
                 """);
     }
 
+    @Test public void downloadLinesBecomeBoundedProgress() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("LinuxInstallOperation", "downloadProgress") + """
+                public static void verify() {
+                    long[] value = downloadProgress("Downloaded 827392 / 35092106 bytes");
+                    check(value[0] == 827392 && value[1] == 35092106, "progress lost");
+                    check(downloadProgress("Downloaded 5 / 0 bytes") == null, "zero total accepted");
+                    check(downloadProgress("Downloaded 9 / 5 bytes") == null, "overflowing progress accepted");
+                    check(downloadProgress("Saved 5 bytes") == null, "other line parsed");
+                }
+                """);
+    }
+
     @Test public void commandRunsTheApkRecipeWithQuotedArguments() throws Exception {
         RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("LinuxInstallOperation", "command")
                 + "static class ShellCommandLine {" + RuntimeSourceFixture.methods("ShellCommandLine", "quote") + "}\n"

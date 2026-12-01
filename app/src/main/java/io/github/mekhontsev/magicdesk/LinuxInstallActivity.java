@@ -65,7 +65,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         mFooter = new LinearLayout(this);
         mFooter.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         mFooter.setPadding(0, mUi.dp(8), 0, 0);
-        mRoot.addView(mFooter, new LinearLayout.LayoutParams(-1, -2));
+        mRoot.addView(new UiContentColumn(mFooter, 760), new LinearLayout.LayoutParams(-1, -2));
         setContentView(mRoot);
         if (LinuxInstallOperation.current() != null) {
             observe(LinuxInstallOperation.current());
@@ -216,8 +216,8 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         fonts.addView(choice(getString(R.string.linux_install_fonts_cjk), null, mFonts.equals("cjk"), true,
                 () -> { capture(); mFonts = "cjk"; showStep(mStep); }), cjkParams);
         mContent.addView(fonts);
-        final Button advanced = mUi.menuItem(mAdvanced ? R.string.linux_install_advanced_hide
-                : R.string.linux_install_advanced_show, UiColor.ACCENT);
+        final Button advanced = expander(mAdvanced ? R.string.linux_install_advanced_hide
+                : R.string.linux_install_advanced_show, mAdvanced);
         advanced.setOnClickListener(view -> { capture(); mAdvanced = !mAdvanced; showStep(mStep); });
         final var advancedParams = cardParams();
         advancedParams.topMargin = mUi.dp(12);
@@ -371,9 +371,19 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
             final boolean current = state == LinuxInstallOperation.State.RUNNING && stage.equals(operation.currentStage());
             final boolean failed = state == LinuxInstallOperation.State.FAILED && stage.equals(operation.failedStage());
             mContent.addView(stageRow(stageTitle(stage), current, failed));
+            final long[] download = operation.download();
+            if (current && stage.equals("download") && download != null && download[1] > 0) {
+                final ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                bar.setMax(1000);
+                bar.setProgress((int) (download[0] * 1000 / download[1]));
+                UiAppearance.progress(bar, UiColor.ACCENT);
+                final var params = new LinearLayout.LayoutParams(-1, -2);
+                params.setMargins(mUi.dp(32), 0, 0, mUi.dp(4));
+                mContent.addView(bar, params);
+            }
         }
-        final Button log = mUi.menuItem(mLogVisible ? R.string.linux_install_log_hide : R.string.linux_install_log_show,
-                UiColor.ACCENT);
+        final Button log = expander(mLogVisible ? R.string.linux_install_log_hide : R.string.linux_install_log_show,
+                mLogVisible);
         log.setOnClickListener(view -> { mLogVisible = !mLogVisible; changed(operation); });
         final var logParams = cardParams();
         logParams.topMargin = mUi.dp(12);
@@ -554,8 +564,25 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         return field;
     }
 
+    /** An accent text toggle with a chevron that points to the collapsed content. */
+    private Button expander(int text, boolean expanded) {
+        final Button button = mUi.menuItem(text, UiColor.ACCENT);
+        UiAppearance.text(button, UiColor.ACCENT);
+        UiAppearance.compound(button, UiColor.ACCENT);
+        final var chevron = getDrawable(expanded ? R.drawable.ic_arrow_up : R.drawable.ic_arrow_down).mutate();
+        chevron.setBounds(0, 0, mUi.dp(18), mUi.dp(18));
+        button.setCompoundDrawablesRelative(null, null, chevron, null);
+        button.setCompoundDrawablePadding(mUi.dp(6));
+        return button;
+    }
+
     private void footerButton(int text, UiColor color, Runnable action) {
         final Button button = mUi.actionButton(text, color);
+        if (color == UiColor.ACCENT) {
+            // The step's main action is filled; secondary actions keep the outlined style.
+            button.setBackground(UiAppearance.paint(this, UiColor.ACCENT, mUi.dp(10), UiColor.ACCENT));
+            UiAppearance.text(button, UiColor.ON_ACCENT);
+        }
         button.setOnClickListener(view -> action.run());
         final var params = new LinearLayout.LayoutParams(-2, mUi.dp(44));
         params.setMarginStart(mUi.dp(8));
