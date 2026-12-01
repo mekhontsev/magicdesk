@@ -103,6 +103,9 @@
     <string name="control_status_disabled">Disabled</string>
     <string name="control_access_limit">Maximum access: %1$s</string>
     <string name="setup_action_allow_root">Connect through root</string>
+    <string name="setup_action_start_adb">Start ADB Shell</string>
+    <string name="setup_status_adb_waiting">ADB Shell is waiting for a startup command from an authorized computer.</string>
+    <string name="setup_adb_command">Connect an authorized ADB computer and run this command in its terminal within two minutes. You can disconnect after Access shows Shell.\n\n%1$s</string>
     <string name="settings_shizuku_package">Shizuku manager package</string>
     <string name="settings_termux_package">Termux package</string>
     <string name="settings_integration_restart_pending">%1$s (pending MagicDesk restart)</string>

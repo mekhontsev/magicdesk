@@ -102,6 +102,9 @@
     <string name="control_status_disabled">已禁用</string>
     <string name="control_access_limit">最高访问权限：%1$s</string>
     <string name="setup_action_allow_root">通过 root 连接</string>
+    <string name="setup_action_start_adb">启动 ADB Shell</string>
+    <string name="setup_status_adb_waiting">ADB Shell 正在等待已授权的电脑执行启动命令。</string>
+    <string name="setup_adb_command">连接已授权的 ADB 电脑，并在两分钟内从电脑终端执行下方命令。权限显示为 Shell 后即可断开电脑。\n\n%1$s</string>
     <string name="settings_shizuku_package">Shizuku 管理器包名</string>
     <string name="settings_termux_package">Termux 包名</string>
     <string name="settings_integration_restart_pending">%1$s（等待 MagicDesk 重启）</string>

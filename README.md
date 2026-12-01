@@ -406,7 +406,11 @@ Whole Linux desktops keep their panels inside their viewer. See
 [shell layout](docs/shell-layout.md) and the
 [Waybar example](scripts/examples/waybar/README.md).
 
-## Shizuku Or Direct Root
+## ADB Shell, Shizuku Or Direct Root
+
+Select **ADB Shell** as the privileged service to start MagicDesk's built-in
+UID 2000 service from an authorized computer. See
+[the startup steps](docs/getting-started.md#install).
 
 The default manager list is
 `com.hamondev.shevery;moe.shizuku.privileged.api`.

@@ -2,7 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
 
-/** Fixed executable/entry point shared by both privileged bootstrap transports. */
+/** Fixed executable and entry point for standalone privileged processes. */
 final class ShellServiceStartup {
     private ShellServiceStartup() { }
 
@@ -37,5 +37,20 @@ final class ShellServiceStartup {
         return new String[]{context.getApplicationInfo().nativeLibraryDir + "/libmagicdesk_service_launcher.so",
                 context.getApplicationInfo().sourceDir, service.name(), token, Integer.toString(userId),
                 Integer.toString(uid), "--nice-name=" + context.getPackageName() + ":privileged_" + service.processName};
+    }
+
+    static String shellCommand(Context context, ShellServiceLauncher.Service service,
+            String token, int userId, int uid) {
+        return java.util.Arrays.stream(command(context, service, token, userId, uid))
+                .map(ShellCommandLine::quote).collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    static String adbCommand(String launcher, String authority, String token, int userId) {
+        final String script = "receipt=$(" + launcher + ") || exit $?; "
+                + "case \"$receipt\" in MAGICDESK_PID=*) pid=${receipt#MAGICDESK_PID=};; *) exit 1;; esac; "
+                + "case \"$pid\" in ''|*[!0-9]*) exit 1;; esac; "
+                + "content call --user " + userId + " --uri " + ShellCommandLine.quote("content://" + authority)
+                + " --method adb-confirm --arg " + ShellCommandLine.quote(token) + " --extra \"pid:i:$pid\"";
+        return "adb shell " + ShellCommandLine.quote(script);
     }
 }

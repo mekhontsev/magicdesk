@@ -4,7 +4,7 @@ import android.content.Context;
 
 /** Transport choice, independent of the working service's privilege policy. */
 enum ShellBackend {
-    SHIZUKU("Shizuku"), ROOT("Root (su)");
+    SHIZUKU("Shizuku"), ROOT("Root (su)"), ADB("ADB Shell");
 
     final String label;
     ShellBackend(String label) { this.label = label; }
