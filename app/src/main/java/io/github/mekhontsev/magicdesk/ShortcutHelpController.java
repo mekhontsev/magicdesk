@@ -38,7 +38,7 @@ final class ShortcutHelpController {
         final LinearLayout panel = new LinearLayout(mContext);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(18), dp(16), dp(18), dp(16));
-        panel.setBackground(mUi.rounded(PANEL, dp(8), ACCENT));
+        panel.setBackground(mUi.popupSurface(12));
         panel.setVisibility(View.GONE);
         panel.setClickable(true);
 

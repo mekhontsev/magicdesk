@@ -583,6 +583,37 @@ The callback exposes no destination options, so admission does not infer a
 display from focus or launch a replacement. Closing one workspace removes only
 its policy; closing the last external workspace restores ordinary selection.
 
+Some firmware (observed on ColorOS) starts its own launcher by component for
+the Home key, ignoring the HOME role and preferred Activity. Android resolves
+that start into the focused task display area, which can be the phone
+Desktop's chrome area above every application. While a phone Desktop is
+configured, `ShellPhoneForeignHomePolicy` cancels MAIN/HOME starts addressed to
+another package and asks the app-side callback to present the existing phone
+Desktop; MagicDesk's own HOME starts, including those Recents makes for the role
+holder, pass through. Cancelling alone leaves the chrome area without a HOME
+root, and the system then retries the start continuously. The chrome host
+therefore occupies that area's single HOME slot with a hidden, non-touchable
+`PhoneHomePlaceholderActivity` root for the area's lifetime and removes it with
+the chrome task. The root and its task are non-focusable: a focusable root, even
+hidden, would let the always-on-top chrome area take display focus from
+applications. Task classification treats the placeholder as desktop
+infrastructure, never as an application. External workspaces do not install
+either.
+
+While the phone Desktop's tray is shown, it is the phone's status surface.
+`ShellPhoneStatusBarPolicy` asks SystemUI to hide the status bar's clock, system
+icons and notification icons through `FrameworkStatusBarApi`, which requires the
+privileged service's `STATUS_BAR` permission. The bar keeps its insets, so window
+work areas do not change, and its shade expansion and privacy indicators are
+untouched. Hiding status bars from the Desktop window instead would last only
+while that window controls system bars: a focused application window, including
+a freeform one on ColorOS, shows them again. `DesktopShellActivity` reports the
+tray's policy visibility; when fullscreen policy conceals the tray, the SystemUI
+content returns. The disable record belongs to a Binder token of the privileged
+process: Desktop close, observer teardown and process death all restore the bar.
+A failure is reported through the observer error path and leaves the bar
+visible. External workspaces do not change the phone status bar.
+
 The optional `ShellPhoneOverviewRouter` starts independently of the main
 activity-start observer. With HOME acquired and `RECENTS_TO_HOME` enabled, routing becomes
 active only after resolving the system Recents component and preparing its

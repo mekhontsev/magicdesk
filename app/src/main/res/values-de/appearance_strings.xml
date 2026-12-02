@@ -14,6 +14,7 @@
     <string name="appearance_color_transparent">Transparent</string>
     <string name="appearance_title">Erscheinungsbild</string>
     <string name="appearance_choose_theme">Design auswählen</string>
+    <string name="appearance_theme_horizon">Horizont</string>
     <string name="appearance_theme_workbench">Werkbank</string>
     <string name="appearance_theme_glass_dock">Glas-Dock</string>
     <string name="appearance_theme_two_panels">Zwei Panels</string>

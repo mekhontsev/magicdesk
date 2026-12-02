@@ -349,8 +349,15 @@ final class DesktopContextMenuController {
         addAction(
                 R.string.action_use_default_wallpaper,
                 UiColor.SURFACE,
-                mActivity.isUsingCustomDesktopWallpaper(),
+                mActivity.isUsingCustomDesktopWallpaper() || mActivity.isUsingSystemWallpaper(),
                 view -> mActivity.useDefaultDesktopWallpaper());
+        if (mActivity.canUseSystemWallpaper()) {
+            addAction(
+                    R.string.action_use_system_wallpaper,
+                    UiColor.SURFACE,
+                    !mActivity.isUsingSystemWallpaper(),
+                    view -> mActivity.useSystemDesktopWallpaper());
+        }
         addSubmenuAction(R.string.action_wallpaper_fit, view -> showWallpaperFitMenu(x, y));
         addAction(
                 R.string.action_refresh,

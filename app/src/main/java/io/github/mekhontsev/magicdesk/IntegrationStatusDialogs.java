@@ -132,14 +132,17 @@ final class IntegrationStatusDialogs {
         if (access.isReady()) message.append('\n').append(activity.getString(R.string.control_access_uid, access.uid));
         message.append('\n').append(activity.getString(R.string.control_access_limit,
                 activity.getString(RuntimeLimits.active().access().label)));
-        if (!access.backend.usesRoot()) appendPackage(activity, message, IntegrationPackage.SHIZUKU);
+        if (access.backend == ShellBackend.SHIZUKU) appendPackage(activity, message, IntegrationPackage.SHIZUKU);
         if (!access.error.isEmpty()) message.append("\n\n").append(access.error);
         if (pending) message.append("\n\n").append(activity.getString(R.string.access_restart_required));
         final var dialog = UiDialogs.builder(activity).setTitle(R.string.control_access_title)
                 .setMessage(message).setNegativeButton(R.string.action_close, null)
                 .setNeutralButton(R.string.control_integration_settings, (d, which) -> settings.run());
-        if (canRequest && (pending || RuntimeLimits.active().privilegedAllowed() && !access.isReady())) dialog.setPositiveButton(
-                pending ? R.string.action_exit : R.string.control_access_setup, (d, which) -> request.run());
+        if (canRequest && (pending || RuntimeLimits.active().privilegedAllowed() && !access.isReady())) {
+            final int action = pending ? R.string.action_exit : access.backend == ShellBackend.ADB
+                    ? R.string.setup_action_start_adb : R.string.control_access_setup;
+            dialog.setPositiveButton(action, (d, which) -> request.run());
+        }
         dialog.show();
     }
 

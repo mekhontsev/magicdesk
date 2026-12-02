@@ -14,9 +14,17 @@ public final class ShellServiceProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     @Override public Bundle call(String method, String token, Bundle extras) {
-        if (!ShellAccess.isSupportedServiceUid(Binder.getCallingUid())) throw new SecurityException("privileged caller required");
-        if (!"attach".equals(method) || extras == null) throw new IllegalArgumentException("invalid service handoff");
-        return ShellProcessLauncher.attach(token, extras, Binder.getCallingPid(), Binder.getCallingUid());
+        final int uid = Binder.getCallingUid();
+        if (!ShellAccess.isSupportedServiceUid(uid)) throw new SecurityException("privileged caller required");
+        if (extras == null) throw new IllegalArgumentException("missing service handoff extras");
+        return switch (method) {
+            case "attach" -> ShellProcessLauncher.attach(token, extras, Binder.getCallingPid(), uid);
+            case "adb-confirm" -> {
+                ShellProcessLauncher.confirmAdbPid(token, extras.getInt("pid"), uid);
+                yield Bundle.EMPTY;
+            }
+            default -> throw new IllegalArgumentException("invalid service handoff");
+        };
     }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {

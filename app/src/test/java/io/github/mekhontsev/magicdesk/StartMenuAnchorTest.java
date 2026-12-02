@@ -13,7 +13,11 @@ public final class StartMenuAnchorTest {
                 static class GridView extends View {
                     OnLayoutChangeListener listener;
                     boolean measured;
-                    int position=-1, offset, restores;
+                    int position=-1, offset, restores, scrolls, count=100;
+                    boolean touch;
+                    int getCount() { return count; }
+                    boolean isInTouchMode() { return touch; }
+                    void smoothScrollToPositionFromTop(int p,int o,int d) { check(measured && d==0,"scroll before measurement"); position=p;offset=o;scrolls++; }
                     void addOnLayoutChangeListener(OnLayoutChangeListener value) { listener=value; }
                     void removeOnLayoutChangeListener(OnLayoutChangeListener value) { check(listener==value,"wrong listener"); listener=null; }
                     void setSelectionFromTop(int p,int o) { check(measured,"selection before column measurement"); position=p;offset=o;restores++; }
@@ -31,6 +35,15 @@ public final class StartMenuAnchorTest {
                     check(detached.restores==0 && detached.listener==null,"stale layout changed selection");
                     var released=host.mEntriesView; host.restoreEntryAnchor(released,1,0); host.mReleased=true; released.layout();
                     check(released.restores==0 && released.listener==null,"released host changed selection");
+                    host.mReleased=false;
+                    // Touch mode keeps no selected item: restore the scroll position without selecting.
+                    var touched=new GridView(); touched.touch=true; host.mEntriesView=touched;
+                    host.restoreEntryAnchor(touched,5,-3); touched.layout();
+                    check(touched.restores==0 && touched.scrolls==1 && touched.position==5 && touched.offset==-3,"touch-mode anchor");
+                    // An anchor beyond the refreshed adapter is discarded instead of selecting a missing item.
+                    var shrunk=new GridView(); shrunk.count=4; host.mEntriesView=shrunk;
+                    host.restoreEntryAnchor(shrunk,4,0); shrunk.layout();
+                    check(shrunk.restores==0 && shrunk.scrolls==0,"stale position restored");
                 }
                 """ + RuntimeSourceFixture.methods("StartMenuContent", "restoreEntryAnchor"));
     }

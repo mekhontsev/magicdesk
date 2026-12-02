@@ -232,6 +232,13 @@ public final class MagicDeskRuntime {
         tasks.prepareDesktopChromeHost(displayId, requireTrustedOverlay, callback);
     }
 
+    static void setPhoneTrayVisible(final int displayId, final boolean visible) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        if (tasks != null) {
+            tasks.setPhoneTrayVisible(displayId, visible);
+        }
+    }
+
     static void setDesktopChromeFocusable(final int displayId, final int taskId,
             final boolean focusable, final TaskRepository.ActionCallback callback) {
         final DesktopTaskRuntime tasks = desktopTasks(displayId);

@@ -138,6 +138,10 @@ final class BuiltInDesktopAppCatalog {
             AppLaunchTarget.explicit(PACKAGE_NAME, GraphicalSessionsActivity.class.getName(), ""),
             R.string.graphics_title, true, true, true, true,
             new RelativeWindowBounds(5000, 5000, 7000, 8000));
+    private static final Entry LINUX_INSTALL = new Entry(
+            AppLaunchTarget.explicit(PACKAGE_NAME, LinuxInstallActivity.class.getName(), ""),
+            R.string.linux_install_title, true, false, true, true,
+            new RelativeWindowBounds(5000, 5000, 5500, 8000));
     private static final Entry X11_WINDOW = new Entry(
             AppLaunchTarget.explicit(PACKAGE_NAME, X11Activity.class.getName(), ""),
             R.string.x11_title, false, true, false, true,
@@ -156,7 +160,7 @@ final class BuiltInDesktopAppCatalog {
                     DIAGNOSTICS,
                     LOG_VIEWER,
                     ACTIVITY_EXPLORER,
-                    USER_PROMPT, DISPLAY_VIEWER, GRAPHICS, X11_WINDOW, WAYLAND_WINDOW));
+                    USER_PROMPT, DISPLAY_VIEWER, GRAPHICS, LINUX_INSTALL, X11_WINDOW, WAYLAND_WINDOW));
 
     private BuiltInDesktopAppCatalog() {
     }

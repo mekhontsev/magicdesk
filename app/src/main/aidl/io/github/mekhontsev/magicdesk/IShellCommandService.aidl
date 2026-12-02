@@ -505,4 +505,5 @@ interface IShellCommandService {
     String readWindowGeometryDiagnostics(in FrameworkTaskSnapshot[] tasks) = 157;
     boolean normalizeTaskScale(in FrameworkTaskSnapshot expected, float retainedScale) = 158;
     void sendDisplayKeys(int displayId, in int[] keys) = 159;
+    void setPhoneTrayVisible(ITaskObserverCallback callback, int displayId, boolean visible) = 160;
 }

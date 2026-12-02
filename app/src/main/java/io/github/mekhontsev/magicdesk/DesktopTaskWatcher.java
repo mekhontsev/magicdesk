@@ -217,6 +217,21 @@ final class DesktopTaskWatcher {
         });
     }
 
+    void setPhoneTrayVisible(final int displayId, final boolean visible) {
+        final ShellTaskObserverHandle handle = currentHandle();
+        if (handle == null) {
+            return;
+        }
+        // Ordered with other task commands; the latest visibility wins.
+        TaskCommandQueue.execute(() -> {
+            try {
+                handle.setPhoneTrayVisible(displayId, visible);
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "failed to update phone tray visibility", error);
+            }
+        });
+    }
+
     void setDesktopChromeFocusable(final int displayId, final int taskId,
             final boolean focusable, final TaskRepository.ActionCallback callback) {
         final ShellTaskObserverHandle handle = currentHandle();
@@ -1344,6 +1359,18 @@ final class DesktopTaskWatcher {
                 throw new IllegalStateException(
                         "HOME presentation from Recents failed: "
                                 + ShellAccess.usefulMessage(error), error);
+            }
+        }
+
+        @Override
+        public void presentPhoneDesktop() {
+            if (!mOwner.mListener.isActive(mGeneration)) {
+                throw new IllegalStateException("desktop activity launcher is not active");
+            }
+            final DesktopDisplayTarget target = DesktopRuntimeBridge
+                    .getSessionSnapshot(Display.DEFAULT_DISPLAY).target();
+            if (target == null || !DesktopOperations.presentDesktopWorkspace(target, null)) {
+                throw new IllegalStateException("phone desktop is not ready");
             }
         }
 

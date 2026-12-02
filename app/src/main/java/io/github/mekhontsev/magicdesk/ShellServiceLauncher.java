@@ -37,8 +37,8 @@ interface ShellServiceLauncher {
 
     final class Active {
         static final ShellServiceLauncher INSTANCE = !RuntimeLimits.active().privilegedAllowed()
-                ? new DisabledShellServiceLauncher() : ShellBackend.active().usesRoot()
-                ? new ShellProcessLauncher(ShellBackend.active()) : new ShizukuServiceLauncher();
+                ? new DisabledShellServiceLauncher() : ShellBackend.active() == ShellBackend.SHIZUKU
+                ? new ShizukuServiceLauncher() : new ShellProcessLauncher(ShellBackend.active());
         private Active() { }
     }
 }

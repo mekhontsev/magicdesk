@@ -14,6 +14,7 @@
     <string name="appearance_color_transparent">透明</string>
     <string name="appearance_title">外観</string>
     <string name="appearance_choose_theme">テーマを選択</string>
+    <string name="appearance_theme_horizon">ホライズン</string>
     <string name="appearance_theme_workbench">ワークベンチ</string>
     <string name="appearance_theme_glass_dock">ガラスドック</string>
     <string name="appearance_theme_two_panels">2 つのパネル</string>

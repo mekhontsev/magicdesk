@@ -12,11 +12,12 @@ the other tone remains unchanged.
 
 **Choose theme** previews a complete appearance for the selected scope, including
 panel composition and Start layout. **Keep changes** applies it; cancellation
-restores the previous appearance. Built-in themes use the same JSON schema and
+restores the previous appearance. Until an appearance is saved, MagicDesk uses Horizon. Built-in themes use the same JSON schema and
 publication path as imported documents:
 
 | Theme | Layout |
 | --- | --- |
+| [Horizon](../app/src/main/assets/themes/horizon.json) | Default. Floating translucent bottom panel with launcher, tasks, a tray (network, mobile signal, Bluetooth, volume, battery, quick controls) and a two-line clock that opens the calendar. Follows Android's light/dark mode. |
 | [Workbench](../app/src/main/assets/themes/workbench.json) | Compact full-width bottom panel and list-style Start; initially light. |
 | [Material](../app/src/main/assets/themes/material.json) | Android system colors, semantic Material-style controls, centered Start and a compact app grid. |
 | [Cupertino](../app/src/main/assets/themes/cupertino.json) | Translucent top status bar, floating magnifying dock with dot indicators and paged Start. |
@@ -57,7 +58,15 @@ result cannot overwrite a newer configuration or a different workspace.
 MagicDesk windows publish their scoped palette's background and panel colors in
 Android's task description, retaining each window's title and icon. Native
 captions remain rendered by Android; the system may use these colors to select
-light or dark decorations. Live theme edits and workspace changes update the
+light or dark decorations.
+
+On Android 15 and newer, **Appearance > Windows > Title bars of MagicDesk windows**
+can select **Match the window**: MagicDesk's own windows (built-in tools and Linux
+window hosts) request a transparent caption background so their content color
+continues under it. Android still draws the caption, its controls and its
+drag/resize handling; third-party application captions are unchanged.
+
+Live theme edits and workspace changes update the
 metadata without recreating the window. Linux client contents and their themes
 are independent of the host's task description.
 
@@ -304,17 +313,23 @@ consumers conservatively avoid an edge band. Non-reserving panels overlay the
 workspace. These reservations do not alter Android task-area ownership.
 
 Components are `start`, `tasks`, `show_desktop`, `open_tasks`, `notifications`,
-`keyboard_layout`, `phone_screen`, `quick_controls`, `battery`, `clock`, `spacer`.
-They retain production action controllers and semantic automation identities.
+`keyboard_layout`, `phone_screen`, `quick_controls`, `network`, `signal`, `bluetooth`,
+`volume`, `battery`, `clock`, `spacer`. `signal` shows the default data SIM's 0-4 signal level
+and appears only while a cellular radio serves a SIM; `bluetooth` appears only while
+Bluetooth is on. Neither needs a runtime permission, so `bluetooth` does not report
+connected devices. They retain production action controllers and semantic automation identities.
 Each accepts `widthDp` (0 for automatic, otherwise 32-240), `minViewportDp`
 (0-4096), `visibility` (`always`, `expanded`, `external`), and `group` (`start`,
 `center`, `end`; default `start`). Groups anchor independently; the center group
 is centered when space permits and shifts to avoid side groups. Components keep
 their order within each group. Overflow scrolls rather than overlapping. The Start component
 accepts `label` (at most 32 printable characters; empty shows the Start symbol); Clock accepts `clock` (`time`,
-`date`, `date_time`). Battery accepts `battery` (`percent`, `icon`, `both`), and
+`date`, `date_time`, `stacked` for time above date); patterns follow the
+locale and Android's 12/24-hour setting. Battery accepts `battery` (`percent`, `icon`, `both`), and
 Tasks accepts `indicator` (`line`, `dot`, `none`). These presentations reuse
-existing battery observations and task state. Unavailable controls do not start
+existing battery observations and task state. `network` follows Android's
+default-network callback and opens Android's Internet panel; `volume` follows
+volume broadcasts, opens quick controls and adjusts media volume with the wheel. Unavailable controls do not start
 their services. [Grouped Dock](themes/grouped-dock.json) combines these options.
 
 `composition.start` declares ordered `sections` (`recent`, `apps`, `running`,
@@ -406,6 +421,18 @@ shared file return to the bundled image. **Wallpaper fit** in Settings > Appeara
 or the desktop context menu sets `resources.wallpaperFit` for the selected scope,
 exactly like other scoped appearance fields. Use scoped Appearance configuration
 for independent backgrounds. Neither action changes Android's system wallpaper.
+
+On the phone display, **Use Android wallpaper** in the desktop context menu shows
+Android's system wallpaper through a transparent Desktop window instead of any
+MagicDesk wallpaper. System navigation animations use the same wallpaper, so
+returning to Desktop does not switch images. It is an app-wide phone preference,
+not an appearance field; **Use MagicDesk wallpaper** or choosing a file in Files
+turns it off. Other displays keep the MagicDesk wallpaper.
+
+While the phone Desktop's taskbar is shown, its tray replaces the content of
+Android's status bar: the bar stays transparent and empty, and swiping down from
+the top still opens the notification shade. A fullscreen application that
+conceals the taskbar gets Android's clock and indicators back.
 
 ### AGSL Wallpapers
 

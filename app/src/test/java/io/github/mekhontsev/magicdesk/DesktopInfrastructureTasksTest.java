@@ -12,6 +12,11 @@ public final class DesktopInfrastructureTasksTest {
                 componentName("DesktopChromeActivity")));
         assertTrue(DesktopInfrastructureTasks.isComponentName(
                 componentName("TaskAreaBackstopActivity")));
+        // The hidden chrome-area HOME root is never an application boundary.
+        assertTrue(DesktopInfrastructureTasks.isComponentName(
+                componentName("PhoneHomePlaceholderActivity")));
+        assertFalse(DesktopInfrastructureTasks.isUiComponentName(
+                componentName("PhoneHomePlaceholderActivity")));
     }
 
     @Test

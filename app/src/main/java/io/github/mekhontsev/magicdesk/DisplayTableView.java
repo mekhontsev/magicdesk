@@ -58,16 +58,15 @@ final class DisplayTableView {
         mCreationDialog = new DisplayCreationDialog(activity, ui, actions);
         mRows = new RadioGroup(activity);
         mRows.setOrientation(LinearLayout.VERTICAL);
-        final GradientDrawable divider = mUi.rounded(UiColor.MUTED, 0, UiColor.TRANSPARENT);
+        final GradientDrawable divider = mUi.rounded(UiColor.HOVER, 0, UiColor.TRANSPARENT);
         divider.setSize(1, dp(1));
         mRows.setDividerDrawable(divider);
-        mRows.setShowDividers(LinearLayout.SHOW_DIVIDER_BEGINNING | LinearLayout.SHOW_DIVIDER_MIDDLE);
+        mRows.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
         mRows.setOnCheckedChangeListener((group, checkedId) -> selectDisplay(checkedId));
         mRoot.addView(mRows, new LinearLayout.LayoutParams(-1, -2));
         mCommands = new LinearLayout(activity);
         mCommands.setOrientation(LinearLayout.VERTICAL);
         mRoot.addView(mCommands, new LinearLayout.LayoutParams(-1, -2));
-        separator(mCommands);
         final GridLayout commands = new GridLayout(mActivity);
         commands.setColumnCount(2);
         mStart = button(commands, R.drawable.ic_play, R.string.display_start);
@@ -81,7 +80,6 @@ final class DisplayTableView {
         mClose = button(commands, R.drawable.ic_close, R.string.action_close_desktop);
         mRemove = button(commands, R.drawable.ic_file_delete, R.string.display_remove);
         mCommands.addView(commands, new LinearLayout.LayoutParams(-1, -2));
-        separator(mCommands);
     }
 
     void render(DesktopDisplayInfo[] displays, Set<Integer> desktops, boolean shellReady,
@@ -230,12 +228,6 @@ final class DisplayTableView {
                 enabled && RuntimeCapabilities.allowsDesktop(sdk)
                         && DisplayPresentationMode.forSource(display) != DisplayPresentationMode.DIRECT,
                 () -> mActions.startPortableDesktop(display));
-    }
-
-    private void separator(LinearLayout parent) {
-        final View separator = new View(mActivity);
-        UiAppearance.background(separator, UiColor.MUTED);
-        parent.addView(separator, new LinearLayout.LayoutParams(-1, dp(1)));
     }
 
     private Button button(GridLayout toolbar, int icon, int label) {

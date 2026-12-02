@@ -23,9 +23,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private static final String TAG = "MagicDeskTasks";
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
     private static final ComponentName PHONE_TOUCHPAD_ACTIVITY =
-            new ComponentName(
-                    "io.github.mekhontsev.magicdesk",
-                    "io.github.mekhontsev.magicdesk.MagicDeskTouchpadActivity");
+            new ComponentName(BuildConfig.APPLICATION_ID, MagicDeskTouchpadActivity.class.getName());
     private final Object mService;
     private final ITaskObserverCallback mCallback;
     private final Runnable mCallbackFailure;
@@ -44,6 +42,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private final ShellTaskActivityModeGuard mTaskActivityModeGuard;
     private final ShellPhoneOverviewRouter mPhoneOverviewRouter;
     private final ShellPhoneDesktopWallpaperPolicy mPhoneWallpaperPolicy;
+    private final ShellPhoneForeignHomePolicy mPhoneForeignHomePolicy;
+    private final ShellPhoneStatusBarPolicy mPhoneStatusBarPolicy;
     private final ShellSecondaryHomeStartPolicy mSecondaryHomeStartPolicy =
             new ShellSecondaryHomeStartPolicy();
     private final ShellActivityStartController mActivityStartController;
@@ -169,6 +169,12 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mPhoneWallpaperPolicy = new ShellPhoneDesktopWallpaperPolicy(
                 mService,
                 error -> callCallback(() -> mCallback.onObserverError(error)));
+        mPhoneStatusBarPolicy = ShellPhoneStatusBarPolicy.create(
+                error -> callCallback(() -> mCallback.onObserverError(error)));
+        mPhoneForeignHomePolicy = new ShellPhoneForeignHomePolicy(
+                BuildConfig.APPLICATION_ID,
+                () -> { if (activityLauncher != null) activityLauncher.presentPhoneDesktop(); },
+                error -> callCallback(() -> mCallback.onObserverError(error)));
         mActivityStartController = new ShellActivityStartController(
                 mService,
                 error -> callCallback(() -> mCallback.onObserverError(error)),
@@ -177,6 +183,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 mSecondaryHomeStartPolicy,
                 mPhoneOverviewRouter,
                 mPhoneWallpaperPolicy,
+                mPhoneForeignHomePolicy,
                 mMigrationGuard,
                 mTaskActivityModeGuard,
                 mFullscreenTaskArea.launchGuard());
@@ -356,6 +363,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             mPhoneOverviewRouter.stop();
             mSecondaryHomeStartPolicy.configure(Display.INVALID_DISPLAY);
             mPhoneWallpaperPolicy.configure(Display.INVALID_DISPLAY);
+            mPhoneForeignHomePolicy.configure(Display.INVALID_DISPLAY);
+            mPhoneStatusBarPolicy.configure(Display.INVALID_DISPLAY);
             mConfiguredDisplayId = Display.INVALID_DISPLAY;
             mFreeformPolicy.configure(Display.INVALID_DISPLAY);
             clearPendingPostRemovalFocus();
@@ -411,6 +420,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mConfiguredDisplayId = displayId;
         mFreeformPolicy.configure(displayId);
         mPhoneWallpaperPolicy.configure(displayId);
+        mPhoneForeignHomePolicy.configure(displayId);
+        mPhoneStatusBarPolicy.configure(displayId);
         clearPendingPostRemovalFocus();
         mFocusController.configure(displayId);
         mSystemDialogTracker.configure(
@@ -610,6 +621,13 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                     "cannot launch desktop host: " + ShellAccess.usefulMessage(error),
                     error);
         }
+    }
+
+    void setPhoneTrayVisible(final int displayId, final boolean visible) {
+        if (mClosed || displayId != mConfiguredDisplayId) {
+            throw new IllegalStateException("phone desktop session is unavailable");
+        }
+        mPhoneStatusBarPolicy.setTrayVisible(visible);
     }
 
     void setDesktopChromeFocusable(final int displayId, final int taskId,
@@ -1504,6 +1522,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         closeSafely("desktop chrome host", mDesktopChromeHost::close);
         closeSafely("fullscreen task area", mFullscreenTaskArea::close);
         closeSafely("activity start controller", mActivityStartController::close);
+        closeSafely("phone foreign HOME policy", mPhoneForeignHomePolicy::close);
+        closeSafely("phone status bar policy", mPhoneStatusBarPolicy::close);
         closeSafely("self-test task stack guard",
                 mSelfTestTaskStackGuard::close);
         if (registered) {

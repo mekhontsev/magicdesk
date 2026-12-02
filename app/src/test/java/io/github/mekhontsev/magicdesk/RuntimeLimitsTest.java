@@ -61,8 +61,8 @@ public final class RuntimeLimitsTest {
                     boolean privilegedAllowed() { return false; }
                 }
                 static class ShellBackend {
+                    static final ShellBackend SHIZUKU = new ShellBackend();
                     static ShellBackend active() { throw new AssertionError("transport was selected"); }
-                    boolean usesRoot() { throw new AssertionError("transport was inspected"); }
                 }
                 interface ShellServiceLauncher {}
                 static class DisabledShellServiceLauncher implements ShellServiceLauncher {}

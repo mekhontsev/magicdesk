@@ -103,8 +103,9 @@ final class StartMenuContent {
         mHost = host;
         mScope = scope;
         mAppearance = AppearanceStore.current(activity).composition().start();
-        mMode = scope == StartMenuScope.APPLICATIONS ? MENU_APPS : MENU_RECENT;
-        if (mAppearance.sections().stream().noneMatch(section -> sectionMode(section) == mMode)) mMode = MENU_APPS;
+        // Desktop Start opens on the theme's first section, so the configured order is also the default.
+        mMode = scope == StartMenuScope.APPLICATIONS || mAppearance.sections().isEmpty()
+                ? MENU_APPS : sectionMode(mAppearance.sections().get(0));
         mActivity = activity;
         mCatalog = ApplicationCatalog.get(activity);
         mUi = ui;
@@ -146,9 +147,7 @@ final class StartMenuContent {
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(dp(14), dp(14), dp(14), dp(12));
         if (mScope == StartMenuScope.DESKTOP) {
-            menu.setBackground(mUi.rounded(
-                    UiColor.PANEL, dp(18),
-                    UiColor.ACCENT));
+            menu.setBackground(mUi.popupSurface(18));
         }
         mSearch = new EditText(mActivity);
         final int searchHint = mScope == StartMenuScope.APPLICATIONS
@@ -566,7 +565,11 @@ final class StartMenuContent {
         grid.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 grid.removeOnLayoutChangeListener(this);
-                if (grid == mEntriesView && !mReleased) grid.setSelectionFromTop(position, offset);
+                if (grid != mEntriesView || mReleased || position >= grid.getCount()) return;
+                // In touch mode GridView keeps no selected item, and a LAYOUT_SPECIFIC pass then asks the
+                // adapter for position -1. Restore the scroll position without selecting in that case.
+                if (grid.isInTouchMode()) grid.smoothScrollToPositionFromTop(position, offset, 0);
+                else grid.setSelectionFromTop(position, offset);
             }
         });
     }

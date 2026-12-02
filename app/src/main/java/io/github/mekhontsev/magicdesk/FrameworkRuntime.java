@@ -9,6 +9,7 @@ final class FrameworkRuntime {
     private FrameworkInputRoutingApi mInputRoutingApi;
     private FrameworkInputInjectionApi mInputInjectionApi;
     private FrameworkInputMethodApi mInputMethodApi;
+    private FrameworkStatusBarApi mStatusBarApi;
     private FrameworkDisplayImeApi mDisplayImeApi;
     private FrameworkSurfaceInputApi mSurfaceInputApi;
     private FrameworkHostedSurfaceApi mHostedSurfaceApi;
@@ -89,6 +90,11 @@ final class FrameworkRuntime {
     synchronized FrameworkInputMethodApi inputMethod() throws ReflectiveOperationException {
         if (mInputMethodApi == null) { mInputMethodApi = new FrameworkInputMethodApi(); }
         return mInputMethodApi;
+    }
+
+    synchronized FrameworkStatusBarApi statusBar() {
+        if (mStatusBarApi == null) { mStatusBarApi = new FrameworkStatusBarApi(); }
+        return mStatusBarApi;
     }
 
     synchronized FrameworkDisplayImeApi displayIme() throws ReflectiveOperationException {

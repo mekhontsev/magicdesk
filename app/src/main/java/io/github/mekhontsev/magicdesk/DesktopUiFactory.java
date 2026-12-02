@@ -73,6 +73,33 @@ public final class DesktopUiFactory {
         return dp(compact ? compactValue : normalValue);
     }
 
+    /** A grouped surface for related controls; its paint follows live theme edits. */
+    LinearLayout card(final int titleResId) {
+        final LinearLayout card = new LinearLayout(mContext);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(UiAppearance.paint(mContext, SURFACE_LOW, dp(16), TRANSPARENT));
+        if (titleResId != 0) {
+            final TextView title = new TextView(mContext);
+            title.setText(titleResId);
+            title.setTextSize(13);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            title.setAccessibilityHeading(true);
+            UiAppearance.text(title, MUTED);
+            title.setPadding(dp(4), dp(2), dp(4), dp(6));
+            card.addView(title);
+        }
+        return card;
+    }
+
+    /** A rounded status chip; its text color carries the state, not an underline. */
+    void chip(final Button button) {
+        button.setPaintFlags(button.getPaintFlags() & ~android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        button.setBackground(UiAppearance.paint(mContext, SURFACE, dp(18), TRANSPARENT));
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(14), dp(6), dp(14), dp(6));
+    }
+
     public TextView sectionTitle(final int titleResId) {
         final TextView title = new TextView(mContext);
         title.setText(titleResId);
@@ -90,19 +117,16 @@ public final class DesktopUiFactory {
 
     public void addControlSection(
             final LinearLayout parent, final int titleResId, final int spacing) {
-        if (parent.getChildCount() > 0) {
-            final View divider = new View(mContext);
-            UiAppearance.background(divider, HOVER);
-            final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-            params.setMargins(0, spacing, 0, spacing);
-            parent.addView(divider, params);
-        }
+        // Sections are separated by space and a quiet label; rows already carry their own surfaces.
         final TextView title = sectionTitle(titleResId);
-        title.setTextSize(14);
+        title.setTextSize(13);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        UiAppearance.text(title, MUTED);
         title.setAccessibilityHeading(true);
+        title.setPadding(dp(4), 0, dp(4), 0);
         final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = parent.getChildCount() > 0 ? spacing * 2 : 0;
         params.bottomMargin = dp(6);
         parent.addView(title, params);
     }
@@ -119,6 +143,25 @@ public final class DesktopUiFactory {
         button.setSingleLine(true);
         button.setEllipsize(TextUtils.TruncateAt.END);
         UiAppearance.component(button, ShellControls.Role.ACTION_BUTTON, accentColor);
+        return button;
+    }
+
+    /**
+     * The one filled action of a page or step. It is painted directly instead of through the theme's
+     * ACTION_BUTTON style, which would otherwise restore the outlined background on every refresh.
+     */
+    Button primaryButton(final int textResId) {
+        final Button button = new Button(mContext);
+        button.setText(textResId);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setSingleLine(true);
+        button.setStateListAnimator(null);
+        UiAppearance.textStates(button, ON_ACCENT);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x33FFFFFF),
+                UiAppearance.paint(mContext, ACCENT, dp(10), TRANSPARENT), null));
         return button;
     }
 
@@ -216,7 +259,12 @@ public final class DesktopUiFactory {
     }
 
     GradientDrawable menuSurface() {
-        return rounded(PANEL, dp(8), HOVER);
+        return popupSurface(8);
+    }
+
+    /** Shell popups share one quiet edge; accent is reserved for focus and selection. */
+    GradientDrawable popupSurface(final int radiusDp) {
+        return rounded(PANEL, dp(radiusDp), HOVER);
     }
 
     int menuItemHeight() {

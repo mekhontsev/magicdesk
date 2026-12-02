@@ -173,6 +173,87 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
     def dns_checks(self):
         return [json.loads(line) for line in self.dns_log.read_text().splitlines()] if self.dns_log.exists() else []
 
+    def test_json_listing_matches_the_readable_table(self):
+        listing = subprocess.run(["sh", str(SCRIPT), "--list"], text=True, capture_output=True, check=True,
+                                 timeout=15).stdout.splitlines()
+        rows = {}
+        for line in listing[1:]:
+            words = line.split()
+            if len(words) >= 3 and re.fullmatch(r"[a-z0-9.-]+", words[0]) and words[0] != "GUI":
+                profiles = next(word for word in words[2:] if re.fullmatch(r"[a-z]+(/[a-z]+)+", word))
+                # SteamOS lists keep for resume only; new installs choose Plasma.
+                rows[words[0]] = (words[1], "plasma" if words[0] == "steamos" else profiles)
+        data = json.loads(subprocess.run(["sh", str(SCRIPT), "--list-json"], text=True, capture_output=True,
+                                         check=True, timeout=15).stdout)
+        self.assertEqual(MIN_VERSION_CODE, data["minimumVersionCode"])
+        self.assertEqual(set(rows), {entry["id"] for entry in data["distributions"]})
+        for entry in data["distributions"]:
+            with self.subTest(distro=entry["id"]):
+                version, gui = rows[entry["id"]]
+                self.assertEqual(version, entry["version"])
+                self.assertEqual(gui.split("/"), entry["gui"])
+                self.assertIn(entry["defaultGui"], entry["gui"])
+        stages = set(re.findall(r"set_stage ([a-z-]+) ", SCRIPT.read_text()))
+        self.assertEqual(stages, set(data["stages"]))
+
+    def test_progress_records_are_opt_in_and_report_the_outcome(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--name', 'work')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn('@@magicdesk', result.stdout + result.stderr)
+        result = self.run_script('--yes', '--events', '--distro', 'alpine', '--name', 'work')
+        self.assertEqual(0, result.returncode, result.stderr)
+        stages = re.findall(r'^@@magicdesk stage (\S+)$', result.stdout, re.M)
+        self.assertEqual('probe', stages[0])
+        self.assertEqual('complete', stages[-1])
+        self.assertIn('packages', stages)
+        self.assertIn('@@magicdesk result ok name=work distro=alpine gui=apps', result.stdout)
+        result = self.run_script('--yes', '--events', '--distro', 'alpine', '--name', 'work', TEST_FAIL='setup')
+        self.assertNotEqual(0, result.returncode)
+        self.assertRegex(result.stdout, r'@@magicdesk result failed stage=packages exit=\d+ retained=yes')
+        self.assertNotIn('@@magicdesk result ok', result.stdout)
+
+    def test_cjk_locale_defaults_to_cjk_fonts_unless_chosen(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--locale', 'zh_CN.UTF-8')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('fonts=cjk', result.stdout)
+        self.log.unlink(missing_ok=True)
+        result = self.run_script('--yes', '--distro', 'alpine', '--locale', 'zh_CN.UTF-8', '--fonts', 'basic')
+        self.assertIn('fonts=basic', result.stdout)
+        result = self.run_script('--yes', '--distro', 'alpine', '--locale', 'en_US.UTF-8')
+        self.assertIn('fonts=basic', result.stdout)
+
+    def test_gui_setup_disables_the_guest_screen_locker(self):
+        setup = subprocess.run(["sh", str(SCRIPT), "--print-system-setup"], text=True, capture_output=True,
+                               check=True, timeout=15).stdout
+        block = setup[setup.index("/etc/xdg/kscreenlockerrc"):]
+        self.assertIn("Autolock=false", block)
+        self.assertIn("LockOnResume=false", block)
+        # Only GUI profiles with desktop services get it.
+        locker = setup.index("/etc/xdg/kscreenlockerrc")
+        self.assertLess(setup.index('if [ "$gui_services" = yes ]'), locker)
+        self.assertLess(locker, setup.index('# Protocol-specific entries are ours'))
+
+    def test_new_install_rejects_keeping_a_missing_gui(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--gui', 'keep', '--gpu', 'turnip')
+        self.assertEqual(1, result.returncode)
+        self.assertIn('no GUI to keep', result.stderr)
+        self.assertEqual([], self.calls())
+
+    def test_resume_hint_repeats_every_selected_option(self):
+        result = self.run_script('--yes', '--distro', 'alpine', '--protocol', 'x11', '--package', 'vim',
+                                 '--package', 'git', '--create-user', 'bob', TEST_SETUP_FAILURES='1')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('Environment retained', result.stderr)
+        self.assertIn('Also repeat: --protocol x11 --cache keep --create-user bob --package vim --package git',
+                      result.stderr)
+
+    @unittest.skipUnless(hasattr(os, 'openpty'), 'PTY required')
+    def test_cancelling_dns_after_a_package_failure_keeps_the_failure(self):
+        output = self.questions(b'alpine\nwork\nxfce\nsoftware\nkeep\nkeep\nbasic\nn\ny\ndns\ninvalid\ncancel\n',
+                                expected_exit=23, TEST_SETUP_FAILURES='5')
+        self.assertIn('Cancelled.', output)
+        self.assertIn('Environment retained', output)
+
     def test_dns_failure_stops_unattended_install_before_any_image_work(self):
         for distro in ('alpine', 'steamos', 'void'):
             with self.subTest(distro=distro):
@@ -1510,7 +1591,7 @@ packages ninja meson pkgconf
                 self.assertEqual(distro == 'steamos', 'vulkan-swrast llvm17-libs' in package_log.read_text())
                 self.assertFalse(profile.with_name(profile.name + '.new').exists())
 
-    def test_mixer_dependencies_refresh_for_existing_desktops(self):
+    def test_mixer_and_settings_dependencies_for_new_and_existing_desktops(self):
         self.assertEqual(0, self.run_script('--yes').returncode)
         setup = self.payload.read_text()
         start = setup.index('    case "$ID" in\n        steamos) ;;')
@@ -1519,18 +1600,25 @@ packages ninja meson pkgconf
         applications.mkdir()
         snippet = setup[start:end].replace('/usr/local/share/applications', str(applications))
         command = 'packages() { printf "%s\\n" "$@"; }\n' + snippet
+        plasma = {'pavucontrol', 'plasma-pa', 'systemsettings', 'kscreen'}
         for gui, existing, expected in (
                 ('apps', (), {'pavucontrol'}),
                 ('xfce', (), {'pavucontrol', 'xfce4-pulseaudio-plugin'}),
-                ('keep', ('xfce', 'plasma-wayland'), {'pavucontrol', 'xfce4-pulseaudio-plugin', 'plasma-pa'})):
+                ('plasma', (), plasma),
+                ('keep', ('plasma-x11',), plasma),
+                ('keep', ('xfce', 'plasma-wayland'), plasma | {'xfce4-pulseaudio-plugin'})):
+            for entry in applications.iterdir():
+                entry.unlink()
             for mode in existing:
                 (applications / f'magicdesk-{mode}.desktop').touch()
-            # EVENT_WAIT: dependency selection exits without starting a package manager.
-            result = subprocess.run(['sh', '-eu', '-c', command],
-                                    env=dict(self.environment, gui=gui, family='apt', ID='debian'),
-                                    capture_output=True, text=True, timeout=5)
-            self.assertEqual(0, result.returncode, result.stderr)
-            self.assertEqual(expected, set(result.stdout.splitlines()))
+            for distro in ('debian', 'ubuntu'):
+                with self.subTest(distro=distro, gui=gui, existing=existing):
+                    # EVENT_WAIT: dependency selection exits without starting a package manager.
+                    result = subprocess.run(['sh', '-eu', '-c', command],
+                                            env=dict(self.environment, gui=gui, family='apt', ID=distro),
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(expected, set(result.stdout.splitlines()))
 
     def test_gui_pipewire_clients_do_not_request_unavailable_realtime_services(self):
         result = self.run_script('--yes', '--gui', 'plasma')
@@ -1988,6 +2076,130 @@ packages ninja meson pkgconf
             self.assertNotEqual(0, result.returncode)
             self.assertIn("requires Debian 13", result.stderr)
             self.assertEqual([], self.calls())
+
+    def test_ubuntu_26_04_plasma_installs_a_pinned_arm64_rootfs_without_building_kwin(self):
+        result = self.run_script('--yes', '--distro', 'ubuntu-26.04', '--name', 'work',
+                                 '--gui', 'plasma', '--gpu', 'software')
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = self.calls()
+        download = next(call for call in calls if call[0] == 'download')
+        self.assertTrue(download[1].endswith('/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz'))
+        self.assertEqual(['--sha256', '5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd'],
+                         download[-2:])
+        self.assertTrue(any(call[0] == 'install' and '--rootfs' in call for call in calls))
+        self.assertTrue(any(call[0] == 'login' and call[-2:] == ['ubuntu', '26.04'] for call in calls))
+        self.assertTrue(Path(str(self.payload) + '.gpu').is_file())
+        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+        self.assertIn('Plasma Desktop (x11)', result.stdout)
+        self.assertNotIn('Plasma Desktop (wayland)', result.stdout)
+
+    def test_resume_selects_ubuntu_release_and_rejects_mismatched_recipe(self):
+        result = self.run_script('--yes', '--resume', '--name', 'work', '--gui', 'plasma',
+                                 TEST_DISTRO='ubuntu-26.04')
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = self.calls()
+        self.assertFalse(any(call[0] in ('download', 'install') for call in calls))
+        self.assertTrue(any(call[0] == 'login' and call[-2:] == ['ubuntu', '26.04'] for call in calls))
+        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+
+        detector = next(call[-1] for call in calls if call[0] == 'login' and '/etc/os-release' in call[-1])
+        release = self.directory / 'os-release'
+        for version, expected in [('24.04', 'ubuntu'), ('26.04', 'ubuntu-26.04')]:
+            with self.subTest(version=version):
+                release.write_text(f'ID=ubuntu\nVERSION_ID="{version}"\n')
+                # EVENT_WAIT: the release probe must exit without mutating the environment.
+                checked = subprocess.run(['sh', '-c', detector.replace('/etc/os-release', '"$1"'), 'sh', str(release)],
+                                         capture_output=True, text=True, timeout=5)
+                self.assertEqual(0, checked.returncode, checked.stderr)
+                self.assertEqual(expected, checked.stdout.strip())
+
+        self.log.unlink()
+        rejected = self.run_script('--yes', '--resume', '--name', 'work', '--distro', 'ubuntu',
+                                   TEST_DISTRO='ubuntu-26.04')
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertIn('Selected distribution does not match', rejected.stderr)
+        self.assertEqual(['login'], [call[0] for call in self.calls()])
+
+    def test_ubuntu_26_04_plasma_selects_stock_x11_packages_and_entry(self):
+        self.assertEqual(0, self.run_script('--yes', '--distro', 'ubuntu-26.04', '--gui', 'plasma').returncode)
+        setup = self.payload.read_text()
+        start = setup.index('    case "$gui:$family" in')
+        end = setup.index('\n    esac', start) + len('\n    esac')
+        env = dict(self.environment, gui='plasma', family='apt', ID='ubuntu', VERSION_ID='26.04',
+                   NAME='Ubuntu', gui_services='yes')
+        # EVENT_WAIT: exercise package selection without installing packages on the host.
+        selected = subprocess.run(['sh', '-eu', '-c', 'packages() { printf "%s\\n" "$@"; }\n' + setup[start:end]],
+                                  env=env, capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, selected.returncode, selected.stderr)
+        packages = set(selected.stdout.splitlines())
+        self.assertTrue({'plasma-desktop', 'plasma-session-x11', 'kwin-x11'} <= packages)
+        self.assertFalse({'kwin-wayland', 'xwayland'} & packages)
+
+        applications = self.directory / 'apps'
+        applications.mkdir()
+        starter = self.directory / 'startplasma-x11'
+        starter.write_text('#!/bin/sh\nexit 0\n')
+        starter.chmod(0o755)
+        start = setup.index('if [ "$gui_services" = yes ]; then\n    # Refresh only')
+        end = setup.index('\nif [ "$fonts" != keep ]; then', start)
+        snippet = setup[start:end].replace('/usr/local/share/applications', str(applications))
+        # EVENT_WAIT: generation must finish with only the installed X11 desktop entry.
+        generated = subprocess.run(['sh', '-eu', '-c', snippet], env=env, capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, generated.returncode, generated.stderr)
+        self.assertEqual(['magicdesk-plasma-x11.desktop'], [entry.name for entry in applications.iterdir()])
+        self.assertIn('Exec=magicdesk-desktop-session plasma-x11\n',
+                      (applications / 'magicdesk-plasma-x11.desktop').read_text())
+
+    def test_ubuntu_26_04_uses_packaged_gnu_tools_when_shroot_cannot_dispatch_uutils(self):
+        setup = self.run_script('--print-system-setup').stdout
+        start = setup.index('prepare_ubuntu_coreutils() (')
+        end = setup.index('\ngui=$1', start)
+        tools = self.directory / 'tools'
+        temporary = self.directory / 'temporary'
+        tools.mkdir()
+        temporary.mkdir()
+        swap = 'install --no-install-recommends coreutils-from-gnu coreutils-from-uutils-'
+        for name, body in {
+                'mkdir': 'exit 1',
+                'gnumkdir': 'exec /bin/mkdir "$@"',
+                'gnuln': 'exec /bin/ln "$@"',
+                'gnumktemp': 'exec /usr/bin/mktemp "$@"',
+                'gnurm': 'exec /bin/rm "$@"',
+                'dpkg-query': 'printf "%s\\n" "$TOOL_DIR"/gnu*',
+                'apt-get': f'''test "$(command -v mkdir)" != "$TOOL_DIR/mkdir"
+case "$*" in
+    update) ;;
+    '-s {swap}')
+        printf '%s\\n' 'Remv coreutils-from-uutils' 'Inst coreutils-from-gnu' 'Conf coreutils-from-gnu'
+        if [ "$TEST_UNRELATED_REMOVAL" = yes ]; then echo 'Remv unrelated'; fi ;;
+    '-y --allow-remove-essential {swap}')
+        echo swap >> "$TOOL_DIR/transactions"
+        printf '%s\\n' '#!/bin/sh' 'exit 0' > "$TOOL_DIR/mkdir" ;;
+    *) exit 1 ;;
+esac''',
+        }.items():
+            path = tools / name
+            path.write_text('#!/bin/sh\nset -eu\n' + body + '\n')
+            path.chmod(0o755)
+        snippet = setup[start:end].replace('/tmp/', str(temporary) + '/').replace('/usr/bin/', str(tools) + '/')
+        command = ('refresh_packages() { apt-get update; }\nnonbooted_apt() { "$@"; }\n'
+                   + snippet + '\nprepare_ubuntu_coreutils\nprepare_ubuntu_coreutils')
+        env = dict(self.environment, ID='ubuntu', VERSION_ID='26.04', TOOL_DIR=str(tools),
+                   PATH=os.pathsep.join([str(tools), self.environment['PATH']]))
+        for unrelated in ('yes', 'no'):
+            with self.subTest(unrelated_removal=unrelated):
+                # EVENT_WAIT: the simulated transaction must reject extra removals or perform one provider swap.
+                result = subprocess.run(['sh', '-eu', '-c', command], env=dict(env, TEST_UNRELATED_REMOVAL=unrelated),
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual([], list(temporary.iterdir()))
+                transactions = tools / 'transactions'
+                if unrelated == 'yes':
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn('APT could not isolate the Ubuntu coreutils provider swap', result.stderr)
+                    self.assertFalse(transactions.exists())
+                else:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(['swap'], transactions.read_text().splitlines())
 
     def test_kwin_recipe_identity_does_not_depend_on_build_parallelism(self):
         fingerprints = []

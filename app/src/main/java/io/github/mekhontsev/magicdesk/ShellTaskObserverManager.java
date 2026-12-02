@@ -108,6 +108,11 @@ final class ShellTaskObserverManager implements Closeable {
                 displayId, activityToken);
     }
 
+    void setPhoneTrayVisible(final ITaskObserverCallback callback,
+            final int displayId, final boolean visible) {
+        requireSession(callback).observer.setPhoneTrayVisible(displayId, visible);
+    }
+
     void setDesktopChromeFocusable(final ITaskObserverCallback callback,
             final int displayId, final int taskId, final boolean focusable) {
         requireSession(callback).observer.setDesktopChromeFocusable(
