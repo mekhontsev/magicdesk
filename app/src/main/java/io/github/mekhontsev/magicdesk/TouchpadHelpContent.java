@@ -46,6 +46,8 @@ final class TouchpadHelpContent {
                 R.string.touchpad_gesture_scroll_action);
         addRow(context, ui, content, R.string.touchpad_gesture_keyboard,
                 R.string.touchpad_gesture_keyboard_action);
+        addRow(context, ui, content, R.string.touchpad_release_cursor,
+                R.string.touchpad_release_cursor_hint);
 
         addSectionTitle(
                 context, ui, content,

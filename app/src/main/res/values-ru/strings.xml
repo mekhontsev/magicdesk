@@ -872,6 +872,9 @@
     <string name="settings_open_touchpad_automatically">Открывать тачпад автоматически</string>
     <string name="settings_keyboard_on_app_display">Клавиатура на экране приложения</string>
     <string name="keyboard_placement_failed">Размещение экранной клавиатуры недоступно; перенаправление ввода остаётся активно. %1$s</string>
+    <string name="touchpad_release_cursor">Освободить курсор</string>
+    <string name="touchpad_release_cursor_hint">Если игра захватила мышь, нажмите значок курсора. Тачпад продолжит управлять внешним экраном.</string>
+    <string name="touchpad_release_cursor_failed">Не удалось передать фокус тачпаду телефона</string>
     <string name="touchpad_show_keyboard">Показать клавиатуру</string>
     <string name="touchpad_keyboard_failed">Не удалось показать клавиатуру: %1$s</string>
     <string name="settings_section_input">Ввод на экране</string>

@@ -858,6 +858,9 @@
     <string name="settings_open_touchpad_automatically">Abrir panel táctil automáticamente</string>
     <string name="settings_keyboard_on_app_display">Mostrar teclado en la pantalla de la app</string>
     <string name="keyboard_placement_failed">Ubicación del teclado no disponible; la entrada sigue dirigida. %1$s</string>
+    <string name="touchpad_release_cursor">Liberar el cursor</string>
+    <string name="touchpad_release_cursor_hint">Si un juego captura el ratón, toca el icono del cursor. El panel táctil seguirá controlando la pantalla externa.</string>
+    <string name="touchpad_release_cursor_failed">No se pudo pasar el foco al panel táctil del teléfono</string>
     <string name="touchpad_show_keyboard">Mostrar teclado</string>
     <string name="touchpad_keyboard_failed">No se pudo mostrar el teclado: %1$s</string>
     <string name="settings_section_input">Entrada de pantalla</string>

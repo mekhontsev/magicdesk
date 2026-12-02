@@ -20,6 +20,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
@@ -356,12 +357,17 @@ public final class MagicDeskTouchpadActivity extends Activity {
         header.addView(mHelpButton, new LinearLayout.LayoutParams(
                 ui.dp(48), ui.dp(48)));
 
+        header.addView(headerButton(R.drawable.ic_mouse_pointer,
+                R.string.touchpad_release_cursor, view -> releaseCursor()), headerButtonParams(ui));
         mKeyboardButton = headerButton(R.drawable.ic_keyboard, R.string.touchpad_show_keyboard,
                 view -> showKeyboard());
         header.addView(mKeyboardButton, headerButtonParams(ui));
         updateDesktopActions();
 
-        root.addView(header, new LinearLayout.LayoutParams(
+        final HorizontalScrollView toolbar = new HorizontalScrollView(this);
+        toolbar.setFillViewport(true);
+        toolbar.addView(header);
+        root.addView(toolbar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -430,6 +436,21 @@ public final class MagicDeskTouchpadActivity extends Activity {
                 Toast.makeText(this, getString(R.string.touchpad_keyboard_failed, result.message),
                         Toast.LENGTH_LONG).show();
         }));
+    }
+
+    private void releaseCursor() {
+        // Android revokes pointer capture when focus leaves the capturing display.
+        // Raise this phone task without changing where the touchpad sends its input.
+        final ActivityManager tasks = getSystemService(ActivityManager.class);
+        if (tasks != null) {
+            try {
+                tasks.moveTaskToFront(getTaskId(), 0);
+                return;
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Could not focus the phone touchpad", error);
+            }
+        }
+        Toast.makeText(this, R.string.touchpad_release_cursor_failed, Toast.LENGTH_SHORT).show();
     }
 
     private void presentDesktopWorkspace() {

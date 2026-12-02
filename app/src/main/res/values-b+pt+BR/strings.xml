@@ -858,6 +858,9 @@
     <string name="settings_open_touchpad_automatically">Abrir touchpad automaticamente</string>
     <string name="settings_keyboard_on_app_display">Mostrar teclado na tela do app</string>
     <string name="keyboard_placement_failed">Posicionamento do teclado indisponível; o roteamento de entrada continua ativo. %1$s</string>
+    <string name="touchpad_release_cursor">Liberar cursor</string>
+    <string name="touchpad_release_cursor_hint">Se um jogo capturar o mouse, toque no ícone do cursor. O touchpad continuará controlando a tela externa.</string>
+    <string name="touchpad_release_cursor_failed">Não foi possível dar foco ao touchpad do telefone</string>
     <string name="touchpad_show_keyboard">Mostrar teclado</string>
     <string name="touchpad_keyboard_failed">Não foi possível mostrar o teclado: %1$s</string>
     <string name="settings_section_input">Entrada da tela</string>

@@ -858,6 +858,9 @@
     <string name="settings_open_touchpad_automatically">Ouvrir automatiquement le pavé tactile</string>
     <string name="settings_keyboard_on_app_display">Afficher le clavier sur l\'écran de l\'app</string>
     <string name="keyboard_placement_failed">Positionnement du clavier indisponible ; le routage des entrées reste actif. %1$s</string>
+    <string name="touchpad_release_cursor">Libérer le curseur</string>
+    <string name="touchpad_release_cursor_hint">Si un jeu capture la souris, touchez l\'icône du curseur. Le pavé tactile continue de contrôler l\'écran externe.</string>
+    <string name="touchpad_release_cursor_failed">Impossible de donner le focus au pavé tactile du téléphone</string>
     <string name="touchpad_show_keyboard">Afficher le clavier</string>
     <string name="touchpad_keyboard_failed">Impossible d\'afficher le clavier : %1$s</string>
     <string name="settings_section_input">Entrée de l\'écran</string>

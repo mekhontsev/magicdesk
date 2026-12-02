@@ -838,6 +838,9 @@
     <string name="settings_open_touchpad_automatically">タッチパッドを自動的に開く</string>
     <string name="settings_keyboard_on_app_display">アプリの画面にキーボードを表示</string>
     <string name="keyboard_placement_failed">画面キーボードの配置が利用できません。入力のルーティングは有効のままです。%1$s</string>
+    <string name="touchpad_release_cursor">カーソルのキャプチャを解除</string>
+    <string name="touchpad_release_cursor_hint">ゲームがマウスをキャプチャしたら、カーソルのアイコンをタップします。その後もタッチパッドで外部画面を操作できます。</string>
+    <string name="touchpad_release_cursor_failed">スマートフォンのタッチパッドにフォーカスを移せませんでした</string>
     <string name="touchpad_show_keyboard">キーボードを表示</string>
     <string name="touchpad_keyboard_failed">キーボードを表示できませんでした：%1$s</string>
     <string name="settings_section_input">画面への入力</string>

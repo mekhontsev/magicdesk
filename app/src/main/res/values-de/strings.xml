@@ -848,6 +848,9 @@
     <string name="settings_open_touchpad_automatically">Touchpad automatisch öffnen</string>
     <string name="settings_keyboard_on_app_display">Tastatur auf App-Bildschirm anzeigen</string>
     <string name="keyboard_placement_failed">Positionierung der Bildschirmtastatur nicht verfügbar; Eingaberouting bleibt aktiv. %1$s</string>
+    <string name="touchpad_release_cursor">Mauszeiger freigeben</string>
+    <string name="touchpad_release_cursor_hint">Wenn ein Spiel die Maus einfängt, tippe auf das Mauszeigersymbol. Das Touchpad steuert weiterhin den externen Bildschirm.</string>
+    <string name="touchpad_release_cursor_failed">Das Touchpad des Telefons konnte nicht fokussiert werden</string>
     <string name="touchpad_show_keyboard">Tastatur anzeigen</string>
     <string name="touchpad_keyboard_failed">Tastatur konnte nicht angezeigt werden: %1$s</string>
     <string name="settings_section_input">Bildschirmeingabe</string>
