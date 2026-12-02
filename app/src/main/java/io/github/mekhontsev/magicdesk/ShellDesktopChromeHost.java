@@ -68,6 +68,9 @@ final class ShellDesktopChromeHost implements AutoCloseable {
                         "desktop chrome host resolved outside its display area");
             }
             configureTask(task);
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                occupyHomeRoot(displayId);
+            }
             Log.i(TAG, "created display=" + displayId
                     + " feature=" + mArea.featureId()
                     + " task=" + mTaskId);
@@ -227,6 +230,48 @@ final class ShellDesktopChromeHost implements AutoCloseable {
                 mService, transactionClass, transaction);
     }
 
+    // Firmware that starts its launcher by component resolves HOME into the
+    // focused area, which can be this one. A hidden MagicDesk HOME root keeps
+    // the area's single HOME slot occupied: ShellPhoneForeignHomePolicy can
+    // then cancel the foreign start without leaving an empty HOME root that
+    // the system would retry.
+    private void occupyHomeRoot(final int displayId)
+            throws ReflectiveOperationException {
+        final int taskId = TaskDisplayAreaLaunchCommand.launchFullscreenTaskBehind(
+                mService,
+                displayId,
+                PhoneHomePlaceholderActivity.createIntent(),
+                BuildConfig.APPLICATION_ID,
+                mArea.token(),
+                FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME);
+        final Object task = HiddenTaskApi.requireTask(mService, displayId, taskId);
+        if (HiddenTaskApi.getTaskDisplayAreaFeatureId(task) != mArea.featureId()
+                || HiddenTaskApi.getTaskActivityType(task)
+                        != FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME) {
+            throw new IllegalStateException("phone HOME placeholder resolved outside chrome"
+                    + " feature=" + HiddenTaskApi.getTaskDisplayAreaFeatureId(task)
+                    + " type=" + HiddenTaskApi.getTaskActivityType(task));
+        }
+        final FrameworkTaskSnapshot snapshot = FrameworkTaskSnapshotSource.findTask(
+                mService, displayId, taskId);
+        final int rootTaskId = snapshot == null || snapshot.rootTaskId < 0
+                ? taskId : snapshot.rootTaskId;
+        final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
+        final Object transaction = windowing.newTransaction();
+        final Object rootToken =
+                HiddenTaskApi.requireRootTaskToken(mService, displayId, rootTaskId);
+        // A focusable root, even hidden, makes this always-on-top area take
+        // display focus from applications below it.
+        windowing.setFocusable(transaction, rootToken, false);
+        if (rootTaskId != taskId) {
+            windowing.setFocusable(transaction, HiddenTaskApi.getTaskToken(task), false);
+        }
+        windowing.setHidden(transaction, rootToken, true);
+        ShellWindowTransitionExecutor.applyAtomic(
+                mService, windowing.transactionClass(), transaction);
+        Log.i(TAG, "occupied chrome HOME root=" + rootTaskId + " task=" + taskId);
+    }
+
     private Object findOwnedTask() {
         if (mArea == null || mDisplayId == Display.INVALID_DISPLAY
                 || mTaskId < 0) {
@@ -257,7 +302,8 @@ final class ShellDesktopChromeHost implements AutoCloseable {
                 final int taskId = HiddenTaskApi.getTaskId(task);
                 final ComponentName component =
                         HiddenTaskApi.getTaskComponent(task);
-                if (DesktopChromeActivity.isChromeComponent(component)) {
+                if (DesktopChromeActivity.isChromeComponent(component)
+                        || PhoneHomePlaceholderActivity.COMPONENT.equals(component)) {
                     taskIds.add(Integer.valueOf(taskId));
                 }
             }

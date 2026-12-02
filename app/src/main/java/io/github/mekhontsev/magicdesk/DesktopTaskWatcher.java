@@ -1348,6 +1348,18 @@ final class DesktopTaskWatcher {
         }
 
         @Override
+        public void presentPhoneDesktop() {
+            if (!mOwner.mListener.isActive(mGeneration)) {
+                throw new IllegalStateException("desktop activity launcher is not active");
+            }
+            final DesktopDisplayTarget target = DesktopRuntimeBridge
+                    .getSessionSnapshot(Display.DEFAULT_DISPLAY).target();
+            if (target == null || !DesktopOperations.presentDesktopWorkspace(target, null)) {
+                throw new IllegalStateException("phone desktop is not ready");
+            }
+        }
+
+        @Override
         public boolean isPhoneOverviewRoutingActive() {
             return mOwner.mListener.isActive(mGeneration)
                     && DesktopHomeRoleLease
