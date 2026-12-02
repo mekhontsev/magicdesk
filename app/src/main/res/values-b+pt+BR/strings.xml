@@ -442,6 +442,7 @@
     <string name="action_add_widget">Adicionar widget</string>
     <string name="action_choose_wallpaper">Escolher papel de parede em Arquivos…</string>
     <string name="action_use_default_wallpaper">Usar papel de parede do MagicDesk</string>
+    <string name="action_use_system_wallpaper">Usar o plano de fundo do Android</string>
     <string name="action_wallpaper_fit">Ajuste do papel de parede</string>
     <string name="action_wallpaper_fit_cover">Preencher</string>
     <string name="action_wallpaper_fit_contain">Ajustar</string>

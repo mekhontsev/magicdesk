@@ -451,6 +451,7 @@
     <string name="action_add_widget">Добавить виджет</string>
     <string name="action_choose_wallpaper">Выбрать обои в файлах…</string>
     <string name="action_use_default_wallpaper">Использовать обои MagicDesk</string>
+    <string name="action_use_system_wallpaper">Использовать обои Android</string>
     <string name="action_wallpaper_fit">Выравнивание обоев</string>
     <string name="action_wallpaper_fit_cover">Заполнить</string>
     <string name="action_wallpaper_fit_contain">Вписать</string>

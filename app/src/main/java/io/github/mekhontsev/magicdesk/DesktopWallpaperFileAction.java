@@ -33,5 +33,7 @@ final class DesktopWallpaperFileAction {
                 ShellAccess.openVerifiedShellFile(file, "r")) {
             ShellAccess.writeDesktopWallpaper(source);
         }
+        // A chosen file is shown instead of Android's system wallpaper.
+        SystemWallpaperPreference.set(MagicDeskApplication.applicationContext(), false);
     }
 }

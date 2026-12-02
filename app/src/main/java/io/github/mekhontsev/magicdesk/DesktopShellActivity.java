@@ -624,6 +624,7 @@ public abstract class DesktopShellActivity extends Activity
         updateDesktopControls();
         mNotifications.refresh();
         ensurePreferredDesktopDensity();
+        applyWallpaperSource();
     }
 
     @Override
@@ -979,6 +980,8 @@ public abstract class DesktopShellActivity extends Activity
 
     // GestureDetector routes confirmed taps through performClick().
     @SuppressLint("ClickableViewAccessibility")
+    private View mDesktopBackground;
+
     private View createDesktopContentView() {
         final FrameLayout root = new FrameLayout(this);
         mShellPresentation = new ShellPresentationScope();
@@ -993,7 +996,13 @@ public abstract class DesktopShellActivity extends Activity
         mDesktopPanelWindowController.shellScope().listen(mShellObservation);
         mShellPresentation.listen(mShellObservation);
         mShellTasks.catalog.listen(mShellObservation);
-        UiAppearance.background(root, BACKGROUND);
+        // The root stays transparent; these opaque layers are hidden when Android's
+        // system wallpaper shows through the window instead.
+        mDesktopBackground = new View(this);
+        UiAppearance.background(mDesktopBackground, BACKGROUND);
+        root.addView(mDesktopBackground, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
 
         final FrameLayout desktopViewport = new FrameLayout(this);
 
@@ -1004,6 +1013,7 @@ public abstract class DesktopShellActivity extends Activity
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         mDesktopWallpaperController.start();
+        applyWallpaperSource();
 
         final FrameLayout shellBackground = new FrameLayout(this);
         root.addView(shellBackground, new FrameLayout.LayoutParams(
@@ -1270,7 +1280,39 @@ public abstract class DesktopShellActivity extends Activity
 
     void useDefaultDesktopWallpaper() {
         hideAllPanels();
+        SystemWallpaperPreference.set(this, false);
+        applyWallpaperSource();
         mDesktopWallpaperController.useDefaultWallpaper();
+    }
+
+    /** Android draws its wallpaper only behind phone windows; other displays keep MagicDesk's. */
+    boolean canUseSystemWallpaper() {
+        return getCurrentDisplayId() == android.view.Display.DEFAULT_DISPLAY;
+    }
+
+    boolean isUsingSystemWallpaper() {
+        return canUseSystemWallpaper() && SystemWallpaperPreference.enabled(this);
+    }
+
+    void useSystemDesktopWallpaper() {
+        hideAllPanels();
+        SystemWallpaperPreference.set(this, true);
+        applyWallpaperSource();
+    }
+
+    private void applyWallpaperSource() {
+        if (mDesktopBackground == null || mDesktopWallpaperController == null) return;
+        final boolean system = isUsingSystemWallpaper();
+        final Window window = getWindow();
+        if (system) {
+            window.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        }
+        mDesktopBackground.setVisibility(system ? View.GONE : View.VISIBLE);
+        mDesktopWallpaperController.view().setVisibility(system ? View.GONE : View.VISIBLE);
     }
 
     void setWallpaperFit(final ShellResources.WallpaperFit fit) {

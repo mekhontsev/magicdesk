@@ -437,6 +437,7 @@
     <string name="action_add_widget">Widget hinzufügen</string>
     <string name="action_choose_wallpaper">Hintergrund in Dateien auswählen…</string>
     <string name="action_use_default_wallpaper">MagicDesk-Hintergrund verwenden</string>
+    <string name="action_use_system_wallpaper">Android-Hintergrund verwenden</string>
     <string name="action_wallpaper_fit">Hintergrund-Anpassung</string>
     <string name="action_wallpaper_fit_cover">Ausfüllen</string>
     <string name="action_wallpaper_fit_contain">Einpassen</string>

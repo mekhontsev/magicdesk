@@ -419,6 +419,13 @@ or the desktop context menu sets `resources.wallpaperFit` for the selected scope
 exactly like other scoped appearance fields. Use scoped Appearance configuration
 for independent backgrounds. Neither action changes Android's system wallpaper.
 
+On the phone display, **Use Android wallpaper** in the desktop context menu shows
+Android's system wallpaper through a transparent Desktop window instead of any
+MagicDesk wallpaper. System navigation animations use the same wallpaper, so
+returning to Desktop does not switch images. It is an app-wide phone preference,
+not an appearance field; **Use MagicDesk wallpaper** or choosing a file in Files
+turns it off. Other displays keep the MagicDesk wallpaper.
+
 ### AGSL Wallpapers
 
 `resources.shader` selects a single-pass Android `RuntimeShader` wallpaper.

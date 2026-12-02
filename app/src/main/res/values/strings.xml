@@ -441,6 +441,7 @@
     <string name="action_add_widget">Add widget</string>
     <string name="action_choose_wallpaper">Choose wallpaper in Files&#8230;</string>
     <string name="action_use_default_wallpaper">Use MagicDesk wallpaper</string>
+    <string name="action_use_system_wallpaper">Use Android wallpaper</string>
     <string name="action_wallpaper_fit">Wallpaper fit</string>
     <string name="action_wallpaper_fit_cover">Cover</string>
     <string name="action_wallpaper_fit_contain">Contain</string>
