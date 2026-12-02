@@ -76,8 +76,13 @@ final class SystemBarInsets {
         final int right = view.getPaddingRight();
         final int bottom = view.getPaddingBottom();
         view.setOnApplyWindowInsetsListener((target, windowInsets) -> {
-            Insets safeArea = windowInsets.getInsets(
-                    WindowInsets.Type.systemBars()
+            // A fullscreen whole desktop extends under bars Android keeps showing (for example the
+            // navigation bar while a minimized keyboard is still active); only the keyboard is avoided.
+            final boolean wholeScreen = host != null && Boolean.TRUE.equals(
+                    host.getWindow().getDecorView().getTag(R.id.whole_screen_desktop));
+            Insets safeArea = windowInsets.getInsets(wholeScreen
+                    ? (includeIme ? WindowInsets.Type.ime() : 0)
+                    : WindowInsets.Type.systemBars()
                             | WindowInsets.Type.displayCutout()
                             | (includeIme ? WindowInsets.Type.ime() : 0));
             // DecorView may already have consumed the caption before dispatching to this child.
