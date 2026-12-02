@@ -122,6 +122,25 @@ public final class DesktopUiFactory {
         return button;
     }
 
+    /**
+     * The one filled action of a page or step. It is painted directly instead of through the theme's
+     * ACTION_BUTTON style, which would otherwise restore the outlined background on every refresh.
+     */
+    Button primaryButton(final int textResId) {
+        final Button button = new Button(mContext);
+        button.setText(textResId);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setSingleLine(true);
+        button.setStateListAnimator(null);
+        UiAppearance.textStates(button, ON_ACCENT);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x33FFFFFF),
+                UiAppearance.paint(mContext, ACCENT, dp(10), TRANSPARENT), null));
+        return button;
+    }
+
     Button menuItem(final int textResId, final UiColor emphasisColor) {
         return menuItem(mContext.getString(textResId), emphasisColor);
     }

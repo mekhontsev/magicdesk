@@ -20,6 +20,7 @@ final class ToolApplications {
             case "activity_explorer" -> ActivityExplorerActivity.createIntent(context);
             case "display_viewer" -> DisplayViewerActivity.createIntent(context);
             case "graphics" -> GraphicalSessionsActivity.createIntent(context);
+            case "linux_install" -> LinuxInstallActivity.createIntent(context);
             default -> throw new IllegalArgumentException("unknown built-in application: " + name);
         };
     }

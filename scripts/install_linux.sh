@@ -16,16 +16,19 @@ independently of the distribution. Installation output stays in this console.
 New environments use software rendering unless Turnip is selected; SteamOS
 defaults to automatic Turnip detection and a Wayland Plasma desktop.
 
-  --distro ID   Debian 13 (default), Ubuntu 24.04, Alpine 3.23, Fedora 44,
+  --distro ID   Debian 13 (default), Ubuntu 24.04 (ubuntu), Ubuntu 26.04
+                (ubuntu-26.04), Alpine 3.23, Fedora 44,
                 Arch Linux ARM, openSUSE Tumbleweed, openKylin 3.0, Deepin 25,
                 Manjaro ARM, Void (glibc), Armtix (runit), NixOS 26.05, or SteamOS ARM64
   --name NAME   Independent environment name (default: distribution name)
   --image REF   Alternative OCI reference for the SAME distribution/version
   --downloads DIR  Verified archive/wheel cache (default: $HOME/downloads)
-  --gui MODE    none, apps (default), xfce, weston, plasma (Debian 13/SteamOS/NixOS),
+  --gui MODE    none, apps (default), xfce, weston,
+                plasma (Debian 13/Ubuntu 26.04/SteamOS/NixOS),
                 gnome (Fedora devkit), keep
                 apps: Mousepad, Thunar, Xfce Terminal; xfce: X11 desktop;
-                weston: Wayland desktop; plasma: X11 and nested Wayland desktops;
+                weston: Wayland desktop; plasma: X11 and nested Wayland desktops
+                (X11 only on Ubuntu 26.04);
                 gnome: experimental nested shell
   --protocol P  x11, wayland, both (default); installer application entries
   --gpu keep    Retain the graphics profile (default)
@@ -49,6 +52,8 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
   --resume      Continue in --name NAME; detect distribution, preserve GUI by default
                 NixOS retains its saved protocol and build jobs unless specified
   --list        Show available distribution/profile combinations
+  --list-json   Print the same combinations and defaults as JSON
+  --events      Also print @@magicdesk stage/result records for a progress UI
   --print-system-setup  Print the guest setup script without running it
   --print-nixos-setup  Print the NixOS setup script without running it
   --print-nixos-module  Print the generated NixOS module
@@ -88,6 +93,7 @@ configurations() {
     printf '%s\n' 'Distribution  Version     Source                                   GUI' \
         'debian        13          Debian official slim rootfs               none/apps/xfce/weston/plasma' \
         'ubuntu        24.04       Ubuntu Base official rootfs               none/apps/xfce/weston' \
+        'ubuntu-26.04  26.04       Ubuntu Base official rootfs               none/apps/xfce/weston/plasma (X11)' \
         'alpine        3.23        Alpine official minirootfs                none/apps/xfce/weston' \
         'fedora        44          registry.fedoraproject.org/fedora:44       none/apps/xfce/weston/gnome' \
         'arch          rolling     Arch Linux ARM official rootfs            none/apps/xfce/weston' \
@@ -101,6 +107,27 @@ configurations() {
         'steamos       0.3.0       Valve Steam Frame recovery                plasma/keep (supplied applications)'
     printf '%s\n' 'GUI profiles include Android audio and gamepad client libraries.' \
         'GNOME devkit requires a Linux system bus.'
+}
+
+# Machine-readable form of configurations(); test_install_linux.py keeps both aligned.
+configurations_json() {
+    printf '{"format":1,"minimumVersionCode":%s,"distributions":[\n' "$MIN_MAGICDESK_VERSION_CODE"
+    printf '%s\n' \
+        '{"id":"debian","version":"13","gui":["none","apps","xfce","weston","plasma"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"ubuntu","version":"24.04","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"ubuntu-26.04","version":"26.04","gui":["none","apps","xfce","weston","plasma"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"alpine","version":"3.23","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"fedora","version":"44","gui":["none","apps","xfce","weston","gnome"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"arch","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"opensuse","version":"Tumbleweed","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"openkylin","version":"3.0","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"deepin","version":"25","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"manjaro","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"void","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"armtix","version":"rolling","gui":["none","apps","xfce","weston"],"defaultGui":"apps","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"nixos","version":"26.05","gui":["plasma","none","apps","xfce","weston"],"defaultGui":"plasma","defaultGpu":"keep","defaultFonts":"basic","options":true},' \
+        '{"id":"steamos","version":"0.3.0","gui":["plasma"],"defaultGui":"plasma","defaultGpu":"auto","defaultFonts":"keep","options":false}'
+    printf '],"stages":["probe","helper","checksum","download","convert","image","dns","activate","validate","packages","steam","build-dependencies","build","complete"]}\n'
 }
 
 # Package-manager differences stay here; setup and the Mesa recipe share them.
@@ -6050,6 +6077,46 @@ arch_mirror_fallback() {
         "$1" > "$1.magicdesk-new"
     mv "$1.magicdesk-new" "$1"
 }
+prepare_ubuntu_coreutils() (
+    [ "$ID:${VERSION_ID:-}" = ubuntu:26.04 ] || return 0
+    /usr/bin/mkdir --version >/dev/null 2>&1 && return 0
+    # Older Shroot loaders can confuse uutils' multicall dispatch. Ubuntu
+    # ships prefixed GNU binaries; use them only while APT swaps the provider
+    # so package scripts can also use the standard absolute command paths.
+    if [ ! -x /usr/bin/gnumktemp ] || [ ! -x /usr/bin/gnuln ] || [ ! -x /usr/bin/gnurm ]; then
+        echo 'Ubuntu 26.04 needs its packaged GNU coreutils on this Shroot runtime.' >&2
+        return 1
+    fi
+    bootstrap=$(/usr/bin/gnumktemp -d /tmp/magicdesk-coreutils.XXXXXXXXXX)
+    trap '/usr/bin/gnurm -rf -- "$bootstrap"' 0
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    tools=$(/usr/bin/dpkg-query -L gnu-coreutils)
+    printf '%s\n' "$tools" | while IFS= read -r tool; do
+        case "$tool" in /usr/bin/gnu*) ;; *) continue ;; esac
+        [ -f "$tool" ] && [ -x "$tool" ] || continue
+        /usr/bin/gnuln -s "$tool" "$bootstrap/${tool##*/gnu}"
+    done
+    export PATH="$bootstrap:$PATH" LC_ALL=C
+    refresh_packages
+    set -- install --no-install-recommends coreutils-from-gnu coreutils-from-uutils-
+    plan=$(apt-get -s "$@" </dev/null) || return 1
+    # Keep the essential-package override scoped to Ubuntu's documented swap.
+    if ! printf '%s\n' "$plan" | awk '
+        $1 == "Remv" && $2 == "coreutils-from-uutils" { removed = 1; next }
+        $1 == "Inst" && $2 == "coreutils-from-gnu" { installed = 1; next }
+        $1 == "Conf" && $2 == "coreutils-from-gnu" { next }
+        $1 == "Remv" || $1 == "Inst" || $1 == "Conf" { unexpected = 1 }
+        END { exit !(removed && installed && !unexpected) }
+    '; then
+        printf '%s\n' 'APT could not isolate the Ubuntu coreutils provider swap:' "$plan" >&2
+        return 1
+    fi
+    echo 'Switching to the Ubuntu GNU coreutils provider for this Shroot runtime.'
+    nonbooted_apt apt-get -y --allow-remove-essential "$@" </dev/null
+    /usr/bin/mkdir --version >/dev/null
+)
 gui=$1
 protocol=$2
 locale_name=$3
@@ -6061,7 +6128,11 @@ extras=$8
 # Minimal images may need util-linux first; package managers own their bootstrap locks.
 setup_locked=no
 if command -v flock >/dev/null 2>&1; then
-    mkdir -p /var/lib/magicdesk
+    if [ "$ID:${VERSION_ID:-}" = ubuntu:26.04 ] && [ -x /usr/bin/gnumkdir ]; then
+        /usr/bin/gnumkdir -p /var/lib/magicdesk
+    else
+        mkdir -p /var/lib/magicdesk
+    fi
     exec 9>/var/lib/magicdesk/installer.lock
     flock -n 9 || { echo 'Another environment setup is running.' >&2; exit 1; }
     setup_locked=yes
@@ -6071,6 +6142,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 case "$family" in
     apt)
+        prepare_ubuntu_coreutils
         if [ "$locale_name" != keep ] && [ "$locale_name" != C.UTF-8 ]; then
             # Slim images exclude translations from newly installed GUI packages.
             printf 'path-include /usr/share/locale/*\n' > /etc/dpkg/dpkg.cfg.d/zz-magicdesk-locales
@@ -6183,8 +6255,12 @@ if { [ "$gui" != none ] && [ "$gui" != keep ]; } || [ -x /usr/local/bin/magicdes
     if [ "$gui" = xfce ] || [ -f /usr/local/share/applications/magicdesk-xfce.desktop ]; then
         packages xfce4-pulseaudio-plugin
     fi
-    if [ "$gui" = plasma ] || [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ]; then
+    if [ "$gui" = plasma ] || [ -f /usr/local/share/applications/magicdesk-plasma-x11.desktop ] \
+        || [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ]; then
         packages plasma-pa
+        # APT installs without Recommends, so explicitly add the settings app
+        # and its display module on both fresh and retained Plasma desktops.
+        case "$ID" in debian|ubuntu) packages systemsettings kscreen ;; esac
     fi
 fi
 if [ "$gui" != none ] && [ "$gui" != keep ]; then
@@ -6211,9 +6287,14 @@ if [ "$gui" != none ] && [ "$gui" != keep ]; then
         weston:pacman) packages weston xorg-xwayland ;;
         weston:zypper) packages weston xwayland ;;
         weston:xbps) packages weston xorg-server-xwayland ;;
-        plasma:apt) packages plasma-desktop plasma-workspace kwin-wayland kwin-x11 \
-            dolphin konsole kdialog breeze xwayland qml6-module-qtquick-controls \
-            qml6-module-qtquick-layouts qml6-module-qtquick-window ;;
+        plasma:apt)
+            case "$ID:${VERSION_ID:-}" in
+                ubuntu:26.04) plasma_session_packages=plasma-session-x11 ;;
+                *) plasma_session_packages='kwin-wayland xwayland' ;;
+            esac
+            packages plasma-desktop plasma-workspace kwin-x11 $plasma_session_packages \
+                dolphin konsole kdialog breeze qml6-module-qtquick-controls \
+                qml6-module-qtquick-layouts qml6-module-qtquick-window ;;
         gnome:dnf) packages gnome-shell mutter-devkit gnome-terminal nautilus gnome-text-editor ;;
     esac
 fi
@@ -6246,6 +6327,15 @@ if [ "${VLC_PLUGIN_PATH+x}" != x ]; then
     unset _md_lib
 fi
 APPLICATIONS
+
+    # Android owns screen locking. A guest locker (Plasma's kscreenlocker) would ask for a
+    # password the image account does not have; /etc/xdg is a default users can override.
+    mkdir -p /etc/xdg
+    cat > /etc/xdg/kscreenlockerrc <<'LOCKER'
+[Daemon]
+Autolock=false
+LockOnResume=false
+LOCKER
 
 fi
 if [ "$gui" != none ] && [ "$gui" != keep ]; then
@@ -6281,6 +6371,7 @@ fi
 if [ "$gui_services" = yes ]; then
     # Refresh only installer-owned entries that exist or were explicitly selected.
     for desktop in xfce weston gnome plasma-x11 plasma-wayland; do
+        case "$ID:${VERSION_ID:-}:$desktop" in ubuntu:26.04:plasma-wayland) continue ;; esac
         entry=/usr/local/share/applications/magicdesk-$desktop.desktop
         [ "$gui" = "${desktop%%-*}" ] || [ -f "$entry" ] || continue
         case "$desktop" in
@@ -6735,7 +6826,7 @@ prepare_import_helper() {
     import_work=$(mktemp -d "$work_parent/magicdesk-import-XXXXXX")
     mkdir "$import_work/exchange"
     # Validate the selected DNS policy before fetching the multi-GB recovery archive.
-    stage='preparing the temporary Python environment'
+    set_stage helper 'preparing the temporary Python environment'
     import_helper install 'python@sha256:fe368aeff9df1995b57f0aa9bbced949a2a98fb3e6dfd92568e5f6acea6220f7' --name unpack --dns "$dns"
 }
 
@@ -6747,7 +6838,7 @@ prepare_rootfs() {
                 fail 'This rootfs requires XZ support. Update MagicDesk and open a new User or Shell console before installing.' ;;
     esac
     if [ -n "$source_checksum" ]; then
-        stage="reading the official $distro rootfs checksum"
+        set_stage checksum "reading the official $distro rootfs checksum"
         checksum_file="$downloads/${source##*/}.sha256"
         magicdesk download "$source_checksum" "$checksum_file"
         source_sha=$(awk -v name="${source##*/}" '
@@ -6758,7 +6849,7 @@ prepare_rootfs() {
             END { if (count != 1) exit 1; print digest }
         ' "$checksum_file") || fail "Invalid official checksum for ${source##*/}."
     fi
-    stage="downloading the official $distro rootfs"
+    set_stage download "downloading the official $distro rootfs"
     download_verified "$source" "$source_sha"
     image="$downloads/${source##*/}"
 }
@@ -6766,24 +6857,30 @@ prepare_rootfs() {
 prepare_recovery() {
     prepare_downloads
     prepare_import_helper
-    stage='downloading the official SteamOS recovery image'
+    set_stage download 'downloading the official SteamOS recovery image'
     download_verified "$source" '3a4a077f1b1f40688ab3279affcb56776bd97c54db1573e7c65fc52a97106676'
-    stage='downloading pinned filesystem readers'
+    set_stage download 'downloading pinned filesystem readers'
     download_verified 'https://files.pythonhosted.org/packages/a8/24/717afae59efd76fb85d882af52eeea827207776dd8bfdcd24916a0de5288/dissect_btrfs-1.10-py3-none-any.whl' '22569fba43c1740aa998544998beee09b599ff95f45d4fe3e05a47fac689d938'
     download_verified 'https://files.pythonhosted.org/packages/37/1c/dc626b1b0e477546c8e80d8cb028442ef4602af276c405f7a5ccc85b0b5a/dissect_cstruct-4.7-py3-none-any.whl' '0427621ce67baa3106df2dc63a320d0a7f5c2da88ba3faf2ef5886a1a6b458fd'
     download_verified 'https://files.pythonhosted.org/packages/cd/09/926cbb3fed29f762e676fb6a8d62b68c6bf536f817892cd35e89145e30e7/dissect_util-3.24-cp310-abi3-musllinux_1_2_aarch64.whl' 'df4130e896201c44e6b3d8ec1c022b586915abaedd1552f9c1b878bd343ae696'
-    stage='installing the verified filesystem readers'
+    set_stage helper 'installing the verified filesystem readers'
     import_helper exec unpack --bind-ro "$downloads" /mnt -- /usr/local/bin/python3 -m pip install \
         --no-index --no-deps --only-binary=:all: --no-cache-dir --root-user-action=ignore \
         /mnt/dissect_btrfs-1.10-py3-none-any.whl /mnt/dissect_cstruct-4.7-py3-none-any.whl \
         /mnt/dissect_util-3.24-cp310-abi3-musllinux_1_2_aarch64.whl
-    stage='converting SteamOS to a local Linux image'
+    set_stage convert 'converting SteamOS to a local Linux image'
     recovery_reader | import_helper exec unpack --bind "$import_work/exchange" /mnt \
         --bind-ro "$downloads" /media -- /usr/local/bin/python3 - "/media/${source##*/}" /mnt
     image="$import_work/exchange/oci"
 }
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+# Progress records are opt-in, one per line, and never replace the readable output.
+set_stage() {
+    stage_id=$1
+    stage=$2
+    [ "$events" = no ] || printf '@@magicdesk stage %s\n' "$stage_id"
+}
 require_magicdesk_version() {
     command -v magicdesk >/dev/null 2>&1 || fail 'magicdesk is unavailable. Open a MagicDesk User or Shell console first.'
     installed_magicdesk_version_code=$(magicdesk get_state --field data.app.versionCode) || \
@@ -6857,7 +6954,8 @@ check_dns() {
         [ "$yes" = no ] || fail 'Retry with --dns auto, --dns IP[,IP...] or --dns preserve.'
         ask_dns cancel
         case "$dns" in
-            cancel) printf 'Cancelled.\n'; exit 0 ;;
+            # Before installation nothing changed; after a failed package step the failure stands.
+            cancel) printf 'Cancelled.\n'; exit "${dns_cancel_status:-0}" ;;
         esac
     done
 }
@@ -6869,6 +6967,7 @@ dns_description() {
     esac
 }
 recipe_defaults() {
+    recipe_os_id=$distro
     source_kind=oci
     source_sha=
     source_checksum=
@@ -6881,6 +6980,10 @@ recipe_defaults() {
             source=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz
             source_sha=a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2
             source_kind=rootfs; version=24.04 ;;
+        ubuntu-26.04)
+            source=https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz
+            source_sha=5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd
+            source_kind=rootfs; version=26.04; recipe_os_id=ubuntu ;;
         alpine)
             source=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-minirootfs-3.23.6-aarch64.tar.gz
             source_sha=b17a57958e29735ff0e6e64254d958e65903687a70ca30cc430b33a965ad49d7
@@ -6978,6 +7081,8 @@ cache=keep
 extras=
 yes=no
 resume=no
+events=no
+stage_id=
 dns=
 downloads=
 import_work=
@@ -6996,6 +7101,8 @@ while [ "$#" -gt 0 ]; do
             shift 2 ;;
         --yes) yes=yes; shift ;;
         --resume) resume=yes; shift ;;
+        --events) events=yes; shift ;;
+        --list-json) configurations_json; exit 0 ;;
         --list) configurations; exit 0 ;;
         --help|-h) usage; exit 0 ;;
         *) fail "Unknown argument: $1 (see --help)" ;;
@@ -7022,7 +7129,7 @@ if [ "$yes" = no ]; then
     if [ -z "$gui" ]; then
         default_gui=apps; [ "$resume" = no ] || default_gui=keep
         case "$distro" in steamos) default_gui=plasma ;; nixos) [ "$resume" = yes ] || default_gui=plasma ;; esac
-        ask 'GUI: none/apps/xfce/weston/plasma (Debian/SteamOS/NixOS)/gnome (Fedora devkit)/keep' "$default_gui"; gui=$answer
+        ask 'GUI: none/apps/xfce/weston/plasma (Debian/Ubuntu 26.04/SteamOS/NixOS)/gnome (Fedora devkit)/keep' "$default_gui"; gui=$answer
     fi
     if [ -z "$gpu" ]; then
         default_gpu=keep
@@ -7060,6 +7167,7 @@ if [ "$yes" = no ]; then
     esac
 fi
 name=${name:-${distro:-debian}}
+fonts_given=${fonts:+yes}
 if [ "$resume" = yes ]; then
     gui=${gui:-keep}; fonts=${fonts:-keep}
 elif [ "$distro" = steamos ]; then
@@ -7071,6 +7179,10 @@ gpu=${gpu:-keep}
 if [ "$resume" = yes ]; then locale_name=${locale_name:-keep}
 else locale_name=${locale_name:-system}; fi
 [ "$locale_name" != system ] || locale_name=$(android_locale)
+# Basic fonts have no CJK glyphs; a CJK locale would otherwise render its own text as boxes.
+if [ -z "$fonts_given" ] && [ "$fonts" = basic ]; then
+    case "$locale_name" in zh_*|ja_*|ko_*) fonts=cjk ;; esac
+fi
 zone=${zone:-keep}
 dns=${dns:-system}
 case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) fail 'Invalid environment name.' ;; esac
@@ -7102,7 +7214,12 @@ fi
 # Read-only validation precedes every existing-environment mutation.
 initial_activation=no
 if [ "$resume" = yes ]; then
-    if ! detected=$(admin_exec "$name" -- /bin/sh -c '. /etc/os-release; printf "%s\n" "$ID"'); then
+    if ! detected=$(admin_exec "$name" -- /bin/sh -c '
+        set -eu
+        . /etc/os-release
+        case "$ID:${VERSION_ID:-}" in ubuntu:26.04) ID=ubuntu-26.04 ;; esac
+        printf "%s\n" "$ID"
+    '); then
         { [ -z "$distro" ] || [ "$distro" = nixos ]; } &&
             printf '%s\n' '[ ! -x /bin/sh ] || [ ! -s /etc/passwd ]' | nixos_image_shell ||
             fail 'Cannot identify the existing distribution; setup was not applied.'
@@ -7128,11 +7245,17 @@ if [ "$distro" = steamos ]; then
 fi
 if [ -n "$image" ]; then source_kind=oci; else image=$source; fi
 [ "$gui" != gnome ] || [ "$distro" = fedora ] || fail 'The GNOME devkit recipe currently requires Fedora 44. Use apps, Xfce or Weston on other distributions.'
-[ "$gui" != plasma ] || [ "$distro" = debian ] || [ "$distro" = steamos ] || [ "$distro" = nixos ] || fail 'The Plasma recipe requires Debian 13, SteamOS 0.3.0 or NixOS 26.05.'
+if [ "$gui" = plasma ]; then
+    case "$distro" in
+        debian|ubuntu-26.04|steamos|nixos) ;;
+        *) fail 'The Plasma recipe requires Debian 13, Ubuntu 26.04, SteamOS 0.3.0 or NixOS 26.05.' ;;
+    esac
+fi
 [ "$gui" != none ] || [ "$gpu" = keep ] || fail 'Choose a GUI profile before installing graphics; use --gui keep for an existing GUI.'
+[ "$resume" = yes ] || [ "$gui" != keep ] || fail 'A new environment has no GUI to keep; choose none, apps, xfce, weston, plasma or gnome.'
 [ "$resume" = yes ] || check_dns
 
-printf '\n%s %s ARM64 | %s | GUI=%s | graphics=%s\n' "$distro" "$version" "$name" "$gui" "$gpu"
+printf '\n%s %s ARM64 | %s | GUI=%s | graphics=%s\n' "$recipe_os_id" "$version" "$name" "$gui" "$gpu"
 printf 'Library: %s | runtime: Shroot (managed)\n' "${MAGICDESK_GUEST_HOME:-$HOME/linux}"
 printf 'Locale=%s | timezone=%s | fonts=%s | application entries=%s\n' "$locale_name" "$zone" "$fonts" "$protocol"
 printf 'Guest account=%s | extra packages=%s | package cache=%s\n' "${new_user:-unchanged}" "${extras:-none}" "$cache"
@@ -7149,7 +7272,7 @@ if [ "$yes" = no ]; then
     case "$answer" in y|Y|yes|YES) ;; *) printf 'Cancelled.\n'; exit 0 ;; esac
 fi
 
-stage='checking Shroot'
+set_stage probe 'checking Shroot'
 ready=no
 import_committed=no
 finish() {
@@ -7167,16 +7290,26 @@ finish() {
     fi
     if [ "$status" -ne 0 ]; then
         printf '\nInstallation stopped while %s (exit %s).\n' "$stage" "$status" >&2
+        if [ "$events" = yes ]; then
+            retained=no
+            { [ "$import_committed" = no ] && [ "$ready" = no ]; } || retained=yes
+            printf '@@magicdesk result failed stage=%s exit=%s retained=%s\n' "$stage_id" "$status" "$retained"
+        fi
         if [ "$import_committed" = yes ] || [ "$ready" = yes ]; then
             printf 'Environment retained. Repeat your options with --name %s --resume (do not reinstall).\n' "$name" >&2
             printf 'GUI=%s GPU=%s jobs=%s locale=%s timezone=%s fonts=%s\n' \
                 "$gui" "$gpu" "$jobs" "$locale_name" "$zone" "$fonts" >&2
+            resume_extras=
+            [ -z "$new_user" ] || resume_extras=" --create-user $new_user"
+            for package in $extras; do resume_extras="$resume_extras --package $package"; done
+            printf 'Also repeat: --protocol %s --cache %s%s\n' "$protocol" "$cache" "$resume_extras" >&2
         else
             printf 'Inspect shroot list before retrying an interrupted installation.\n' >&2
         fi
     fi
 }
 trap finish 0
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 runtime_features=$(shroot --probe)
@@ -7186,7 +7319,7 @@ if [ "$resume" = no ]; then
         recovery) prepare_recovery ;;
         rootfs) prepare_rootfs ;;
     esac
-    stage='installing the Linux image'
+    set_stage image 'installing the Linux image'
     case "$source_kind" in
         recovery) shroot install "$image" --oci --name "$name" --dns "$dns" ;;
         rootfs) shroot install "$image" --rootfs --name "$name" --dns "$dns" ;;
@@ -7194,7 +7327,7 @@ if [ "$resume" = no ]; then
     esac
     import_committed=yes
     if [ "$dns" != preserve ]; then
-        stage='applying selected DNS to the new environment'
+        set_stage dns 'applying selected DNS to the new environment'
         shroot dns "$name" "$dns" --replace || {
             dns_status=$?
             printf 'Retry DNS first: shroot dns %s %s --replace\n' "$name" "$dns" >&2
@@ -7203,10 +7336,10 @@ if [ "$resume" = no ]; then
     fi
 fi
 if [ "$distro" = nixos ] && { [ "$resume" = no ] || [ "$initial_activation" = yes ]; }; then
-    stage='activating the official NixOS image'
+    set_stage activate 'activating the official NixOS image'
     nixos_bootstrap
 fi
-stage='validating the selected environment'
+set_stage validate 'validating the selected environment'
 admin_exec "$name" -- /bin/sh -c '
     set -eu
     . /etc/os-release
@@ -7222,7 +7355,7 @@ admin_exec "$name" -- /bin/sh -c '
         steamos) [ "$VERSION_ID" = "$2" ] && [ "$(uname -m)" = aarch64 ] ;;
         nixos) [ "$VERSION_ID" = "$2" ] && [ -d /nix/store ] ;;
     esac || { echo "Unexpected distribution version or architecture; setup was not applied." >&2; exit 1; }
-' sh "$distro" "$version"
+' sh "$recipe_os_id" "$version"
 ready=yes
 setup_exec() {
     set -- -- /bin/sh -s -- "$@"
@@ -7236,15 +7369,15 @@ setup_build() {
     unset setup_phase
     build_recipe=$("$build_payload" | sha256sum)
     build_recipe=${build_recipe%% *}
-    stage="installing build dependencies for $build_label"
+    set_stage build-dependencies "installing build dependencies for $build_label"
     setup_phase=dependencies
     "$build_payload" | setup_exec "$@" "$build_recipe"
     setup_phase=build
-    stage="preparing the $build_label"
+    set_stage build "preparing the $build_label"
     "$build_payload" | setup_exec "$@" "$build_recipe"
     unset setup_phase
 }
-stage='installing packages and guest settings'
+set_stage packages 'installing packages and guest settings'
 install_guest_settings() {
     if [ "$distro" = nixos ]; then
         nixos_setup | setup_exec "$gui" "$protocol" "$locale_name" "$zone" "$new_user" "$fonts" "$cache" "$extras" "$gpu" "$jobs"
@@ -7266,6 +7399,7 @@ while :; do
         case "$answer" in
             retry) break ;;
             dns)
+                dns_cancel_status=$setup_status
                 ask_dns "$dns"
                 check_dns
                 [ "$dns" = preserve ] || shroot dns "$name" "$dns" --replace
@@ -7277,7 +7411,7 @@ while :; do
 done
 
 if [ "$distro" = steamos ]; then
-    stage='preparing the supplied Steam client'
+    set_stage steam 'preparing the supplied Steam client'
     printf 'Preparing the supplied Steam client for the steamos account...\n'
     shroot exec "$name" -- /bin/sh -c '
         set -eu
@@ -7313,7 +7447,7 @@ if [ "$distro" != nixos ] && [ "$gpu" != keep ]; then
     setup_build "$gpu graphics profile" graphics_setup "$gpu" "$jobs"
 fi
 
-if [ "$distro" != nixos ] && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
+if [ "$distro" != nixos ] && [ "$distro" != ubuntu-26.04 ] && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
     setup_build 'nested Plasma compositor' plasma_setup "$jobs"
 fi
 
@@ -7321,8 +7455,9 @@ if [ "$distro" != nixos ] && { [ "$gui" = weston ] || [ "$gui" = keep ]; }; then
     setup_build 'Weston compatibility' weston_setup "$jobs"
 fi
 
-stage=complete
-printf '\nLinux is ready: %s (%s %s)\n' "$name" "$distro" "$version"
+set_stage complete complete
+printf '\nLinux is ready: %s (%s %s)\n' "$name" "$recipe_os_id" "$version"
+[ "$events" = no ] || printf '@@magicdesk result ok name=%s distro=%s gui=%s\n' "$name" "$distro" "$gui"
 gui_notice
 printf '\nNext steps:\n'
 if [ "$gui" != none ]; then
@@ -7346,7 +7481,12 @@ case "$gui" in
             apps) printf 'The apps profile adds individual applications, not a whole Linux desktop.\n' ;;
             xfce) printf 'Whole desktop: search for Xfce Desktop (X11), environment %s.\n' "$name" ;;
             weston) printf 'Whole desktop: search for Weston Desktop (Wayland), environment %s.\n' "$name" ;;
-            plasma) printf 'Whole desktop: search for Plasma Desktop (x11) or Plasma Desktop (wayland), environment %s.\n' "$name" ;;
+            plasma)
+                if [ "$distro" = ubuntu-26.04 ]; then
+                    printf 'Whole desktop: search for Plasma Desktop (x11), environment %s.\n' "$name"
+                else
+                    printf 'Whole desktop: search for Plasma Desktop (x11) or Plasma Desktop (wayland), environment %s.\n' "$name"
+                fi ;;
             gnome) printf 'Experimental desktop: search for GNOME Shell (development kit), environment %s; requires a Linux system bus.\n' "$name" ;;
         esac ;;
 esac

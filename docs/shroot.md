@@ -31,6 +31,12 @@ labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Linux installer
 
+**Install Linux** in the control panel runs the recipe bundled in the APK
+(`assets/linux/install_linux.sh`) with `--yes --events` in the selected User or
+Shell executor. `--list-json` supplies its distribution and desktop choices;
+`--events` adds `@@magicdesk stage ID` and `@@magicdesk result ...` lines for the
+progress page without changing the readable output.
+
 In the selected **MagicDesk Console**, outside Linux:
 
 ```sh
@@ -58,7 +64,7 @@ and [SteamOS](#steamos-recovery-image).
 | Terminal only | `none` |
 | Individual windows | `apps`: Mousepad, Thunar and Xfce Terminal |
 | Whole desktop | `xfce` for X11; `weston` for Wayland with Xwayland |
-| KDE Plasma | `plasma` on Debian, NixOS or SteamOS |
+| KDE Plasma | `plasma` on Debian, NixOS or SteamOS; X11 on Ubuntu 26.04 |
 | Fedora GNOME development kit | `gnome`; needs a Linux system bus, not just a session bus |
 
 For example, to install Debian with Xfce:
@@ -66,6 +72,23 @@ For example, to install Debian with Xfce:
 ```sh
 sh ~/install_linux.sh --distro debian --name work --gui xfce
 ```
+
+To install Ubuntu 26.04 with its packaged Plasma X11 session:
+
+```sh
+sh ~/install_linux.sh --distro ubuntu-26.04 --name ubuntu-plasma --gui plasma
+```
+
+Open **Plasma Desktop (x11)** from **Apps** after installation. The `ubuntu`
+recipe still selects Ubuntu 24.04. `--resume` selects the Ubuntu recipe by the
+installed release. If Shroot cannot run Ubuntu 26.04's default uutils commands,
+setup switches the guest to Ubuntu's GNU coreutils package provider.
+
+Debian and Ubuntu Plasma install **System Settings** and the KScreen display
+module. To change the interface scale, long-press the Plasma entry in **Apps**
+and choose **Interface scale**. An embedded X11 desktop follows the Android
+viewer size. MagicDesk's **Resolution and refresh rate** control is available
+for supported wired displays.
 
 Use `--protocol x11|wayland|both` for recipe-created application entries.
 `--create-user NAME` creates a guest account with a **locked** password. To

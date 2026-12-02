@@ -3,7 +3,8 @@
 ## Lucide icons
 
 MagicDesk controls use Lucide's `sliders-horizontal`, `settings`, `volume-2`,
-`volume-x`, `plus`, `minus`, `cast`, `log-out`, and `list` icons, converted
+`volume-x`, `plus`, `minus`, `cast`, `log-out`, `list`, `check` and
+`hard-drive-download` icons, converted
 to Android VectorDrawables.
 The applicable ISC and Feather MIT notices are included in the APK:
 [`lucide.txt`](app/src/main/assets/licenses/lucide.txt).
