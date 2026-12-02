@@ -105,11 +105,15 @@ final class ApplicationTaskPlacement {
         TaskCommandQueue.execute(() -> {
             try {
                 prepare(task, target, uniqueId, presentation);
-                if (target.desktop) { MagicDeskRuntime.focusDesktopTask(target.displayId, task.taskId, callback); }
-                else if (callback != null) { callback.onComplete(new TaskRepository.ActionResult(true, "application placed")); }
+                if (target.desktop) {
+                    MagicDeskRuntime.focusDesktopTask(target.displayId, task.taskId, callback);
+                    return;
+                }
             } catch (IOException | RuntimeException error) {
                 if (callback != null) { callback.onComplete(new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error))); }
+                return;
             }
+            if (callback != null) callback.onComplete(new TaskRepository.ActionResult(true, "application placed"));
         });
     }
 
@@ -127,10 +131,11 @@ final class ApplicationTaskPlacement {
                 if (close) { ShellAccess.run(TaskRepository.createTaskControlCommand("remove", task.taskId)); }
                 else { ShellAccess.moveOrdinaryTask(task, task.displayId,
                         task.isFreeform() && task.hasBounds() ? new Rect(task.bounds) : null); }
-                callback.onComplete(new TaskRepository.ActionResult(true, close ? "close requested" : "show requested"));
             } catch (IOException | RuntimeException error) {
                 callback.onComplete(new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error)));
+                return;
             }
+            callback.onComplete(new TaskRepository.ActionResult(true, close ? "close requested" : "show requested"));
         });
     }
 

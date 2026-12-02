@@ -15,6 +15,8 @@ import java.util.List;
 /** Bounded private launch history. Each record is a complete Desktop Entry, never a live task. */
 final class RecentApplicationStore {
     static final int LIMIT = 24;
+    private static final Comparator<Entry> NEWEST_FIRST =
+            Comparator.comparingLong(Entry::lastUsed).reversed().thenComparing(Entry::key);
     record Entry(DesktopApplicationShortcut shortcut, String sourcePath, String termuxPackage, long lastUsed) {
         Entry {
             // Launch recipes contain Android paths, independent of the build host's filesystem.
@@ -71,7 +73,7 @@ final class RecentApplicationStore {
                 }
             }
         }
-        entries.sort(Comparator.comparingLong(Entry::lastUsed).reversed().thenComparing(Entry::key));
+        entries.sort(NEWEST_FIRST);
         return List.copyOf(entries);
     }
 
@@ -80,15 +82,22 @@ final class RecentApplicationStore {
         // Preserve a strict order when clocks move backwards or launches share a millisecond.
         long time = previous.isEmpty() ? entry.lastUsed() : Math.max(entry.lastUsed(), Math.min(Long.MAX_VALUE - 1, previous.get(0).lastUsed() + 1));
         entry = entry.usedAt(time);
-        final byte[] bytes = DesktopEntryFile.encodeRecent(entry).getBytes(StandardCharsets.UTF_8);
+        final String encoded = DesktopEntryFile.encodeRecent(entry);
+        final String key = entry.key();
+        final Entry stored = DesktopEntryFile.parseRecent(encoded);
+        if (stored == null || !key.equals(stored.key())) throw new IOException("Cannot persist recent launch identity");
         Files.createDirectories(directory);
         Path temporary = Files.createTempFile(directory, ".recent-", ".tmp");
         try {
-            Files.write(temporary, bytes);
-            Files.move(temporary, directory.resolve(entry.key() + ".desktop"),
+            Files.write(temporary, encoded.getBytes(StandardCharsets.UTF_8));
+            Files.move(temporary, directory.resolve(key + ".desktop"),
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(temporary); }
-        List<Entry> current = read();
+        // RecentApplications serializes edits. The other records in this snapshot did not change.
+        List<Entry> current = new ArrayList<>(previous);
+        current.removeIf(old -> old.key().equals(key));
+        current.add(stored);
+        current.sort(NEWEST_FIRST);
         for (int i = LIMIT; i < current.size(); i++) Files.deleteIfExists(directory.resolve(current.get(i).key() + ".desktop"));
         return List.copyOf(current.subList(0, Math.min(LIMIT, current.size())));
     }
@@ -96,11 +105,15 @@ final class RecentApplicationStore {
     List<Entry> removeSource(String termuxPackage, String sourcePath) throws IOException {
         if (termuxPackage == null || termuxPackage.isEmpty() || sourcePath == null || sourcePath.isEmpty())
             throw new IllegalArgumentException("A bound launcher source is required");
+        List<Entry> remaining = new ArrayList<>();
         for (Entry entry : read()) {
-            if (entry.termuxPackage().equals(termuxPackage) && entry.sourcePath().equals(sourcePath))
+            if (entry.termuxPackage().equals(termuxPackage) && entry.sourcePath().equals(sourcePath)) {
                 Files.deleteIfExists(directory.resolve(entry.key() + ".desktop"));
+            } else {
+                remaining.add(entry);
+            }
         }
-        return read();
+        return List.copyOf(remaining);
     }
 
     List<Entry> remove(Entry entry) throws IOException {
@@ -116,7 +129,7 @@ final class RecentApplicationStore {
                 if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) Files.deleteIfExists(path);
             }
         }
-        return read();
+        return List.of();
     }
 
     private static String digest(String... values) {

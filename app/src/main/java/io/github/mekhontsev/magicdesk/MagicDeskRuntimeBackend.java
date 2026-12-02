@@ -52,7 +52,7 @@ interface MagicDeskRuntimeBackend {
     DisplayInputRequests.Request selectInputDisplay(int displayId, long expectedVersion,
             TaskRepository.ActionCallback callback);
 
-    void releaseDisplayInput(int displayId, Runnable completion);
+    void releaseDisplayInput(int displayId, java.util.function.Consumer<Boolean> completion);
 
     boolean movePointer(int displayId, float deltaX, float deltaY);
 

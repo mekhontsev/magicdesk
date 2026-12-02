@@ -80,12 +80,24 @@ struct imports {
     int lock_plus_one;
 };
 
+/* Consume fd on both outcomes; fdopendir only takes ownership on success. */
+static DIR *take_directory(int fd) {
+    if (fd < 0) return NULL;
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+    }
+    return dir;
+}
+
 /* All mutations stay beneath the owned directory, including after guest edits. */
 static int remove_tree(int parent, const char *name) {
     int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return unlinkat(parent, name, 0) && errno != ENOENT ? -1 : 0;
-    DIR *dir = fdopendir(fd);
-    if (!dir) { close(fd); return -1; }
+    DIR *dir = take_directory(fd);
+    if (!dir) return -1;
     int result = 0;
     struct dirent *entry;
     while ((entry = readdir(dir))) {
@@ -106,7 +118,7 @@ static int ensure_directory(struct imports *files) {
         if (parent < 0) return -1;
         /* Serialize admission with orphan collection, not with file transfers. */
         if (flock(parent, LOCK_EX)) { close(parent); return -1; }
-        DIR *dir = fdopendir(dup(parent));
+        DIR *dir = take_directory(fcntl(parent, F_DUPFD_CLOEXEC, 0));
         if (dir) {
             struct dirent *entry;
             while ((entry = readdir(dir))) {
@@ -147,18 +159,15 @@ static int path_reply(int socket, const char *path) {
 static void clear_imports(struct imports *files) {
     if (!*files->directory) return;
     int directory = open(files->directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (directory >= 0) {
-        DIR *dir = fdopendir(dup(directory));
-        if (dir) {
-            struct dirent *entry;
-            while ((entry = readdir(dir))) {
-                if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) remove_tree(directory, entry->d_name);
-            }
-            closedir(dir);
+    DIR *dir = take_directory(directory);
+    if (dir) {
+        struct dirent *entry;
+        while ((entry = readdir(dir))) {
+            if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) remove_tree(directory, entry->d_name);
         }
+        closedir(dir);
     }
     for (unsigned i = 0; i < files->count; ++i) free(files->names[i]);
-    if (directory >= 0) close(directory);
     rmdir(files->directory);
     if (files->lock_plus_one) { close(files->lock_plus_one - 1); files->lock_plus_one = 0; }
 }

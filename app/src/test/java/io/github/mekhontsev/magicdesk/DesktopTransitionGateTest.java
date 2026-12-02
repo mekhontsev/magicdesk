@@ -26,13 +26,13 @@ public final class DesktopTransitionGateTest {
         final DesktopTransitionGate gate = new DesktopTransitionGate();
 
         assertTrue(gate.begin(DesktopTransitionGate.Operation.CLOSE));
-        assertTrue(gate.isActive(DesktopTransitionGate.Operation.CLOSE));
+        assertTrue(gate.isActive());
         assertFalse(gate.begin(DesktopTransitionGate.Operation.START));
         assertFalse(gate.begin(DesktopTransitionGate.Operation.CLOSE));
 
         gate.finish(DesktopTransitionGate.Operation.CLOSE);
 
-        assertFalse(gate.isActive(DesktopTransitionGate.Operation.CLOSE));
+        assertFalse(gate.isActive());
         assertTrue(gate.begin(DesktopTransitionGate.Operation.START));
     }
 
@@ -43,7 +43,7 @@ public final class DesktopTransitionGateTest {
         assertTrue(gate.begin(DesktopTransitionGate.Operation.START));
         assertFalse(gate.begin(DesktopTransitionGate.Operation.CLOSE));
         assertFalse(gate.finish(DesktopTransitionGate.Operation.CLOSE));
-        assertTrue(gate.isActive(DesktopTransitionGate.Operation.START));
+        assertTrue(gate.isActive());
         gate.finish(DesktopTransitionGate.Operation.START);
         assertTrue(gate.begin(DesktopTransitionGate.Operation.CLOSE));
     }

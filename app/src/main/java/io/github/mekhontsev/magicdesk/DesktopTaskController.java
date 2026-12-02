@@ -1696,11 +1696,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     @Override
-    public void disableExternalTaskMigrationProtection() {
-        if (!mRunning) {
-            return;
-        }
-        mTaskWatcher.disableExternalTaskMigrationProtection();
+    public boolean disableExternalTaskMigrationProtection() {
+        return !mRunning || mTaskWatcher.disableExternalTaskMigrationProtection();
     }
 
     @Override

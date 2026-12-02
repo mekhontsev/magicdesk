@@ -186,9 +186,8 @@ final class DesktopSessionTransitionCoordinator {
                 if (DesktopRuntimeBridge.hasWorkspace(displayId)) {
                     throw new IllegalStateException("display still has an active desktop");
                 }
-                final boolean controlsInput = MagicDeskRuntime.inputDisplayId() == displayId;
-                MagicDeskRuntime.releaseDisplayInput(displayId, () -> mOperations.execute(
-                        () -> removePreparedDisplay(display, controlsInput, callback)));
+                MagicDeskRuntime.releaseDisplayInput(displayId, released -> mOperations.execute(
+                        () -> removePreparedDisplay(display, released, callback)));
             } catch (java.io.IOException | RuntimeException error) {
                 CompatibilityDiagnostics.record("DISPLAY-VIRTUAL-002",
                         "Could not remove virtual display", error.getMessage(), error);
@@ -206,8 +205,8 @@ final class DesktopSessionTransitionCoordinator {
                 success = true;
                 return;
             }
-            if (releasedInput && !MagicDeskRuntime.inputError().isEmpty()) {
-                throw new IllegalStateException(MagicDeskRuntime.inputError());
+            if (!releasedInput) {
+                throw new IllegalStateException("could not release display input");
             }
             final WindowTransitionHealthDiagnostics.IdleResult idle =
                     WindowTransitionHealthDiagnostics.awaitDisplayIdle(
@@ -237,9 +236,7 @@ final class DesktopSessionTransitionCoordinator {
     }
 
     boolean isSessionTransitionInProgress() {
-        return mGate.isActive(DesktopTransitionGate.Operation.START)
-                || mGate.isActive(DesktopTransitionGate.Operation.CLOSE)
-                || mGate.isActive(DesktopTransitionGate.Operation.DISPLAY);
+        return mGate.isActive();
     }
 
     void restorePhoneAfterExternalDesktop() {
@@ -309,20 +306,27 @@ final class DesktopSessionTransitionCoordinator {
             recordCloseFailure("Could not restore phone screen", error);
         }
         final boolean prepared = homeReleased && phoneRestored;
-        MagicDeskRuntime.releaseDisplayInput(plan.workspace.workspaceDisplayId,
-                () -> mOperations.execute(() -> parkAndClose(
-                        plan, prepared, callback)));
+        try {
+            MagicDeskRuntime.releaseDisplayInput(plan.workspace.workspaceDisplayId,
+                    released -> mOperations.execute(() -> parkAndClose(
+                            plan, prepared && released, callback)));
+        } catch (RuntimeException error) {
+            recordCloseFailure("Could not release desktop input", error);
+            parkAndClose(plan, false, callback);
+        }
     }
 
     private void parkAndClose(
             final DesktopSessionEndPlan plan,
             final boolean prepared,
             final CompletionCallback callback) {
+        boolean protectionReleased = false;
         try {
-            MagicDeskRuntime.disableExternalTaskMigrationProtection(plan.workspace.workspaceDisplayId);
+            protectionReleased = MagicDeskRuntime.disableExternalTaskMigrationProtection(plan.workspace.workspaceDisplayId);
         } catch (RuntimeException error) {
             recordCloseFailure("Could not release desktop task protection", error);
         }
+        final boolean ready = prepared && protectionReleased;
         try {
             MagicDeskRuntime.parkDesktopTasks(plan.workspace,
                     plan.tasks == DesktopSessionEndPlan.Tasks.RETURN_TO_DEFAULT_AND_REMEMBER,
@@ -331,12 +335,12 @@ final class DesktopSessionTransitionCoordinator {
                     Log.w(TAG, "Desktop close continues after partial task parking");
                 }
                 mOperations.execute(() -> finishDesktopSessionClose(
-                        plan, prepared && parked, callback));
+                        plan, ready && parked, callback));
             });
         } catch (RuntimeException error) {
             recordCloseFailure("Could not park desktop tasks", error);
             finishDesktopSessionClose(
-                    plan, prepared, callback);
+                    plan, false, callback);
         }
     }
 
@@ -358,11 +362,11 @@ final class DesktopSessionTransitionCoordinator {
             success = false;
             recordCloseFailure("Could not restore projection state", error);
         }
-        if (plan.needsPhoneRecovery() && !DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()) {
+        try {
+            if (plan.needsPhoneRecovery() && !DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()) {
             // Close owns recovery through its terminal result. If the display
             // disappeared, include tasks still retained there by SystemUI;
             // the recovery's bounded waits cover their late migration too.
-            try {
                 final PhoneDesktopTaskRecovery.Result recovery =
                         PhoneDesktopTaskRecovery.recoverBlocking(
                                 plan.recoverPhoneTasks,
@@ -377,10 +381,10 @@ final class DesktopSessionTransitionCoordinator {
                             "Could not reconcile phone tasks after desktop close",
                             recovery.message);
                 }
-            } catch (RuntimeException error) {
-                success = false;
-                recordCloseFailure("Could not recover phone tasks", error);
             }
+        } catch (RuntimeException error) {
+            success = false;
+            recordCloseFailure("Could not recover phone tasks", error);
         }
         try {
             SecondaryDisplayWindowing.release(target.workspaceDisplayId);
@@ -428,6 +432,7 @@ final class DesktopSessionTransitionCoordinator {
         final CountDownLatch closed = new CountDownLatch(1);
         DesktopRuntimeBridge.closeDesktopWorkspace(displayId, closed::countDown);
         try {
+            // EVENT_WAIT: workspace teardown callback; timeout fails this close.
             if (closed.await(
                     SESSION_CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 return true;

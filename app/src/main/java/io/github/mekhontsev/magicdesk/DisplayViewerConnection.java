@@ -37,16 +37,18 @@ final class DisplayViewerConnection {
             parent.writeToParcel(parcel, 0);
             parcel.setDataPosition(0);
             copy = Surface.CREATOR.createFromParcel(parcel);
-            parentCopy = SurfaceControl.CREATOR.createFromParcel(parcel);
+            try { parentCopy = SurfaceControl.CREATOR.createFromParcel(parcel); }
+            catch (RuntimeException error) { copy.release(); throw error; }
         } finally { parcel.recycle(); }
         WORKER.execute(() -> {
             try {
                 release();
                 if (generation != mGeneration) return;
                 mLease = ShellAccess.openDisplayViewer(source, output, mode, new Binder());
-                mDeathRecipient = () -> WORKER.execute(() -> failed(generation,
+                final android.os.IBinder.DeathRecipient death = () -> WORKER.execute(() -> failed(generation,
                         new android.os.DeadObjectException()));
-                mLease.asBinder().linkToDeath(mDeathRecipient, 0);
+                mLease.asBinder().linkToDeath(death, 0);
+                mDeathRecipient = death;
                 mLease.attach(copy, parentCopy);
                 complete(generation, completion, null);
             } catch (Exception error) {
@@ -93,9 +95,11 @@ final class DisplayViewerConnection {
         if (mLease != null) {
             final IDisplayViewer lease = mLease;
             mLease = null;
-            if (mDeathRecipient != null) lease.asBinder().unlinkToDeath(mDeathRecipient, 0);
+            final var death = mDeathRecipient;
             mDeathRecipient = null;
-            lease.close();
+            try {
+                if (death != null) lease.asBinder().unlinkToDeath(death, 0);
+            } finally { lease.close(); }
         }
     }
 

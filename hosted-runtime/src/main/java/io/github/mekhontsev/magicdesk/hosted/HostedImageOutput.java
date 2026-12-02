@@ -39,21 +39,26 @@ public final class HostedImageOutput implements AutoCloseable {
     public synchronized long sequence() { return sequence; }
     public synchronized String failure() { return failure; }
 
-    private synchronized void receive(ImageReader source) {
-        if (closed) return;
-        try {
-            Image next = source.acquireLatestImage();
-            if (next == null) return;
-            if (latest != null) latest.close();
-            latest = next;
-            sequence++;
-            received = SystemClock.uptimeMillis();
-            if (sequence == 1) readiness.run();
-        } catch (RuntimeException error) {
-            boolean first = failure.isEmpty();
-            failure = error.toString();
-            if (first) readiness.run();
+    private void receive(ImageReader source) {
+        boolean changed;
+        synchronized (this) {
+            if (closed) return;
+            try {
+                Image next = source.acquireLatestImage();
+                if (next == null) return;
+                Image previous = latest;
+                latest = next;
+                if (previous != null) previous.close();
+                changed = sequence == 0 || !failure.isEmpty();
+                failure = "";
+                sequence++;
+                received = SystemClock.uptimeMillis();
+            } catch (RuntimeException error) {
+                changed = failure.isEmpty();
+                failure = error.toString();
+            }
         }
+        if (changed) readiness.run();
     }
 
     public synchronized Snapshot capture(int left, int top, int right, int bottom) throws IOException {

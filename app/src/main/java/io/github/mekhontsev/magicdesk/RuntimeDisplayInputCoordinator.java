@@ -98,11 +98,20 @@ final class RuntimeDisplayInputCoordinator {
     void selectDisplay(final int displayId, final TaskRepository.ActionCallback completion) {
         if (mDestroyed) { throw new IllegalStateException("input runtime is closed"); }
         mTarget.select(displayId);
-        completeSelection(false, "input selection was superseded");
+        final var previous = mSelectionCompletion;
         mSelectionCompletion = completion;
-        updateInputBridges();
-        mInputSession.retryFailedSelection();
-        updateShowImeOverride();
+        try {
+            updateInputBridges();
+            mInputSession.retryFailedSelection();
+            updateShowImeOverride();
+        } catch (RuntimeException failure) {
+            // The caller reports a rejected setup; no later event may complete it again.
+            if (mSelectionCompletion == completion) mSelectionCompletion = null;
+            throw failure;
+        } finally {
+            // A superseded observer may immediately select a third display.
+            if (previous != null) previous.onComplete(new TaskRepository.ActionResult(false, "input selection was superseded"));
+        }
         finishSelectionIfSettled();
     }
 
@@ -187,18 +196,35 @@ final class RuntimeDisplayInputCoordinator {
         updateShowImeOverride();
     }
 
-    void releaseForSessionClose(final int displayId, final Runnable completion) {
+    void releaseForSessionClose(final int displayId, final java.util.function.Consumer<Boolean> completion) {
         mRequests.release(displayId);
         if (!mTarget.release(displayId)) {
-            completion.run();
+            completion.accept(true);
             return;
         }
         mInputDisplayId = Display.INVALID_DISPLAY;
-        completeSelection(false, "input target was released");
         mPointerReleaseExpected = true;
-        PhoneTouchpadController.release(displayId);
-        updateShowImeOverride();
-        mInputSession.stop(completion);
+        final var previous = mSelectionCompletion;
+        mSelectionCompletion = null;
+        boolean prepared = true;
+        try {
+            PhoneTouchpadController.release(displayId);
+            updateShowImeOverride();
+        } catch (RuntimeException error) {
+            prepared = false;
+            CompatibilityDiagnostics.record("INPUT-CLOSE-001",
+                    "Could not release input presentation", error.getMessage(), error);
+        }
+        final boolean ready = prepared;
+        try {
+            mInputSession.stop(released -> completion.accept(ready && released));
+        } catch (RuntimeException error) {
+            CompatibilityDiagnostics.record("INPUT-CLOSE-001",
+                    "Could not stop display input", error.getMessage(), error);
+            completion.accept(false);
+        } finally {
+            if (previous != null) previous.onComplete(new TaskRepository.ActionResult(false, "input target was released"));
+        }
     }
 
     boolean movePointer(

@@ -63,6 +63,17 @@ public final class RuntimeDisplayInputCoordinatorTest {
                     f.mInputSession.failure = "routing failed";
                     f.finishSelectionIfSettled();
                     check(b.size() == 2 && !b.get(1).success(), "routing failure became success");
+                    f.mInputSession.failure = "";
+                    var order = new ArrayList<String>();
+                    f.selectDisplay(7, old -> {
+                        order.add("old:" + old.success());
+                        f.selectDisplay(9, latest -> order.add("latest:" + latest.success()));
+                    });
+                    f.selectDisplay(8, middle -> order.add("middle:" + middle.success()));
+                    f.mInputSession.pending = false; f.mInputSession.ready = 9;
+                    f.finishSelectionIfSettled();
+                    check(order.equals(List.of("old:false", "middle:false", "latest:true")),
+                            "reentrant selection lost its owner: " + order);
                 }
                 """ + RuntimeSourceFixture.methods("RuntimeDisplayInputCoordinator",
                         "selectDisplay", "finishSelectionIfSettled", "completeSelection"));

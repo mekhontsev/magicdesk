@@ -21,7 +21,8 @@ final class DisplayRemovalRequests {
             // Release can return before Android publishes removal. Keep its receipt
             // only while that exact display is still present; never keep a history.
             requests.entrySet().removeIf(entry -> entry.getValue().isDone()
-                    && !contains(displays, entry.getKey()));
+                    && (!Boolean.TRUE.equals(entry.getValue().getNow(false))
+                    || !contains(displays, entry.getKey())));
             final DesktopDisplayInfo current = find(displays, displayId);
             if (current != null && !uniqueId.equals(current.uniqueId)) {
                 throw new IOException("display identity changed: " + displayId);
@@ -35,11 +36,6 @@ final class DisplayRemovalRequests {
             result = new CompletableFuture<>();
             requests.put(identity, result);
         }
-        result.thenAccept(success -> {
-            if (!success) {
-                synchronized (requests) { requests.remove(identity, result); }
-            }
-        });
         try {
             start.accept(result::complete);
         } catch (RuntimeException error) {

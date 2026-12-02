@@ -3,7 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import org.json.JSONObject;
 import org.json.JSONException;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -13,6 +12,7 @@ import java.util.*;
 final class AutomationFileTransfers {
     static final int CHUNK_BYTES = 128 * 1024;
     static final int MAX_TRANSFERS = 16;
+    private static final int MAX_JOURNAL_BYTES = 16 * 1024;
 
     record FileIdentity(String path, long device, long inode, long size, long modified) {
         JSONObject json() throws JSONException {
@@ -220,19 +220,12 @@ final class AutomationFileTransfers {
     private Path journal(String id) { return mDirectory.resolve(id + ".json"); }
 
     private JSONObject load(String id) throws IOException, JSONException {
-        final Path path = journal(id);
-        if (Files.size(path) > 16384) throw new IOException("invalid transfer journal");
-        return new JSONObject(new String(Files.readAllBytes(path), StandardCharsets.UTF_8));
+        return new JSONObject(PrivateJsonJournal.read(journal(id), MAX_JOURNAL_BYTES));
     }
 
     private void save(JSONObject transfer) throws IOException, JSONException {
         final Path path = journal(transfer.getString("transferId"));
-        final Path temporary = path.resolveSibling(path.getFileName() + ".new");
-        try (FileOutputStream stream = new FileOutputStream(temporary.toFile())) {
-            stream.write(transfer.toString().getBytes(StandardCharsets.UTF_8));
-            stream.getFD().sync();
-        }
-        Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        PrivateJsonJournal.write(path, transfer.toString(), MAX_JOURNAL_BYTES);
     }
 
     private void reserveJournal() throws IOException, JSONException {

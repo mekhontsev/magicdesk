@@ -249,28 +249,31 @@ public final class MagicDeskRuntimeService extends Service
 
     @Override
     public void releaseDisplayInput(
-            final int displayId, final Runnable completion) {
+            final int displayId, final java.util.function.Consumer<Boolean> completion) {
         final Runnable release = () -> {
+            boolean prepared = true;
             try {
                 if (!mDestroyed && mDesktopSession != null && DesktopRuntimeBridge.hasWorkspace(displayId)) {
                     mDesktopSession.prepareDisplayRemoval(displayId);
                 }
-                if (!mDestroyed && mDisplayInput != null) {
-                    mDisplayInput.releaseForSessionClose(displayId, completion);
-                    return;
-                }
             } catch (RuntimeException error) {
+                prepared = false;
                 CompatibilityDiagnostics.record("INPUT-CLOSE-001",
-                        "Could not release desktop input", error.getMessage(), error);
+                        "Could not prepare display removal", error.getMessage(), error);
             }
-            completion.run();
+            final boolean ready = prepared && !mDestroyed;
+            if (!mDestroyed && mDisplayInput != null) {
+                mDisplayInput.releaseForSessionClose(displayId, released -> completion.accept(ready && released));
+            } else {
+                completion.accept(ready);
+            }
         };
         if (mDestroyed || mHandler == null) {
-            completion.run();
+            completion.accept(false);
         } else if (Looper.myLooper() == Looper.getMainLooper()) {
             release.run();
         } else if (!mHandler.post(release)) {
-            completion.run();
+            completion.accept(false);
         }
     }
 
@@ -668,7 +671,7 @@ public final class MagicDeskRuntimeService extends Service
                     displayId, displayRemoved);
         }
         if (mDisplayInput != null) {
-            if (displayRemoved) { mDisplayInput.releaseForSessionClose(displayId, () -> { }); }
+            if (displayRemoved) { mDisplayInput.releaseForSessionClose(displayId, ignored -> { }); }
             mDisplayInput.reconcileSoftwareKeyboardPolicy();
         }
     }

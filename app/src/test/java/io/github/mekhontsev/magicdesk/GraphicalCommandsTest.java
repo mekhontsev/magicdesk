@@ -8,6 +8,42 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class GraphicalCommandsTest {
+    @Test public void offscreenFrameRecoveryNotifiesOutsideTheImageLock() throws Exception {
+        String source = Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedImageOutput.java")
+                .toAbsolutePath().toString();
+        RuntimeSourceFixture.verify("""
+                static class Image { boolean closed; void close() { closed = true; } }
+                static class ImageReader {
+                    boolean fail;
+                    Image acquireLatestImage() {
+                        if (fail) throw new IllegalStateException("no frame");
+                        return new Image();
+                    }
+                }
+                static class SystemClock { static long uptimeMillis() { return 1; } }
+                boolean closed; Image latest; long sequence, received; String failure = "";
+                int changes;
+                Runnable readiness = () -> {
+                    check(!Thread.holdsLock(this), "output monitor held during notification");
+                    changes++;
+                };
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    ImageReader reader = new ImageReader();
+                    f.receive(reader);
+                    Image first = f.latest;
+                    f.receive(reader);
+                    check(first.closed && f.changes == 1, "steady frames leaked or repeatedly notified");
+                    reader.fail = true;
+                    f.receive(reader); f.receive(reader);
+                    check(!f.ready() && f.changes == 2, "failure did not publish once");
+                    reader.fail = false;
+                    f.receive(reader);
+                    check(f.ready() && f.changes == 3 && f.sequence == 3, "valid frames did not restore readiness");
+                }
+                """ + RuntimeSourceFixture.methods(source, "receive", "ready"));
+    }
+
     @Test public void launcherScaleUsesEveryExecutorAndPreservesRecentTermuxIdentity() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class Activity { }

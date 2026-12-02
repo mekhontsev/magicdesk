@@ -25,11 +25,14 @@ final class DisplayOperations {
 
     static void readDisplays(final DisplayCatalogCallback callback) {
         TaskCommandQueue.execute(() -> {
+            final DesktopDisplayInfo[] displays;
             try {
-                callback.onComplete(DesktopDisplayCatalog.read(), null);
+                displays = DesktopDisplayCatalog.read();
             } catch (IOException | RuntimeException error) {
-                callback.onComplete(new DesktopDisplayInfo[0], error.getMessage());
+                callback.onComplete(new DesktopDisplayInfo[0], ShellAccess.usefulMessage(error));
+                return;
             }
+            callback.onComplete(displays, null);
         });
     }
 
@@ -51,7 +54,7 @@ final class DisplayOperations {
             } catch (IOException | RuntimeException error) {
                 CompatibilityDiagnostics.record("DISPLAY-VIRTUAL-001",
                         "Could not create virtual display", error.getMessage(), error);
-                failure = error.getMessage();
+                failure = ShellAccess.usefulMessage(error);
             }
             callback.onComplete(display, failure);
         });

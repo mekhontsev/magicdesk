@@ -307,12 +307,12 @@ public final class MagicDeskRuntime {
     }
 
     static void releaseDisplayInput(
-            final int displayId, final Runnable completion) {
+            final int displayId, final java.util.function.Consumer<Boolean> completion) {
         final MagicDeskRuntimeBackend backend = backend();
         if (backend != null) {
             backend.releaseDisplayInput(displayId, completion);
         } else {
-            completion.run();
+            completion.accept(true);
         }
     }
 
@@ -965,11 +965,9 @@ public final class MagicDeskRuntime {
         }
     }
 
-    static void disableExternalTaskMigrationProtection(final int displayId) {
+    static boolean disableExternalTaskMigrationProtection(final int displayId) {
         final DesktopTaskRuntime tasks = desktopTasks(displayId);
-        if (tasks != null) {
-            tasks.disableExternalTaskMigrationProtection();
-        }
+        return tasks == null || tasks.disableExternalTaskMigrationProtection();
     }
 
     static boolean dismissTransientActivity() {

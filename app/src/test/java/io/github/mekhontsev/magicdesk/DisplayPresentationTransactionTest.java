@@ -4,6 +4,42 @@ import org.junit.Test;
 
 /** Runs the actual binding transaction against explicitly scheduled UI/input boundaries. */
 public final class DisplayPresentationTransactionTest {
+    @Test public void bothOutputsCommitBeforeDeliveringAnyCompletion() throws Exception {
+        verify("""
+                Session a = session(1, 3, true), b = session(2, 4, true);
+                var replacements = new LinkedHashMap<Session, DesktopDisplayInfo>();
+                replacements.put(a, b.source); replacements.put(b, a.source);
+                var change = new Change(replacements);
+                int[] calls = {0};
+                a.completions.add(error -> {
+                    check(error == null && a.change == null && b.change == null, "half-committed swap");
+                    b.completions.add(later -> { throw new AssertionError("consumed next binding callback"); });
+                    calls[0]++;
+                });
+                b.completions.add(error -> calls[0]++);
+                change.start(); attached(a); attached(b); MAIN.drain();
+                check(calls[0] == 2 && b.completions.size() == 1, "completion ownership changed");
+                """);
+    }
+
+    @Test public void synchronousDetachFailureDoesNotDetachTheNextOutput() throws Exception {
+        verify("""
+                Session a = session(1, 3, true), b = session(2, 4, true);
+                var replacements = new LinkedHashMap<Session, DesktopDisplayInfo>();
+                replacements.put(a, b.source); replacements.put(b, a.source);
+                int[] detached = {0};
+                for (var s : replacements.keySet()) s.listener = new Listener() {
+                    public void changed() {}
+                    public void show(BuiltInWindowLauncher.Callback cb) {}
+                    public void detach(BuiltInWindowLauncher.Callback cb) {
+                        detached[0]++;
+                        cb.onComplete(new IllegalStateException("unavailable"));
+                    }
+                };
+                new Change(replacements).start();
+                check(detached[0] == 1 && a.change == null && b.change == null, "failure dispatched another detach");
+                """);
+    }
     @Test public void explicitSwitchOwnsInputSeparatelyFromBindingTransaction() throws Exception {
         verify("""
                 MagicDeskRuntime.display = 1;

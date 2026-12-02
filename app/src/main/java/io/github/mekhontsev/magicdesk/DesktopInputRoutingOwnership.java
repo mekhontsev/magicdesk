@@ -5,11 +5,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -26,10 +24,7 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
         if (!Files.exists(file)) {
             return new LinkedHashMap<>();
         }
-        if (Files.size(file) > MAX_BYTES) {
-            throw new IOException("input association journal exceeds size limit");
-        }
-        return decode(new String(Files.readAllBytes(file), StandardCharsets.UTF_8), bootId());
+        return decode(PrivateJsonJournal.read(file, MAX_BYTES), bootId());
     }
 
     @Override
@@ -39,14 +34,7 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
             Files.deleteIfExists(file);
             return;
         }
-        final String encoded = encode(entries, bootId());
-        final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        try (FileOutputStream output = new FileOutputStream(temporary.toFile())) {
-            output.write(encoded.getBytes(StandardCharsets.UTF_8));
-            output.getFD().sync();
-        }
-        Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING);
+        PrivateJsonJournal.write(file, encode(entries, bootId()), MAX_BYTES);
     }
 
     static Set<String> ports() throws IOException {
@@ -83,9 +71,7 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
                 }
                 final Integer previousPort = value.isNull("previousDisplayPort") ? null
                         : value.getInt("previousDisplayPort");
-                if (previousPort != null && (previousPort < 0 || previousPort > 255)) {
-                    throw new IOException("invalid previous physical display port");
-                }
+                validatePort(previousPort);
                 if (entries.put(port, new InputRoutingLease.Entry(target, previousId,
                         previousPort)) != null) {
                     throw new IOException("duplicate owned input port");
@@ -108,6 +94,8 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
                 validate(item.getKey());
                 final InputRoutingLease.Entry entry = item.getValue();
                 validate(entry.target);
+                if (entry.previousUniqueId != null) validate(entry.previousUniqueId);
+                validatePort(entry.previousDisplayPort);
                 values.put(new JSONObject().put("port", item.getKey()).put("target", entry.target)
                         .put("previousUniqueId", entry.previousUniqueId == null
                                 ? JSONObject.NULL : entry.previousUniqueId)
@@ -124,6 +112,12 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
         if (value == null || value.isEmpty() || value.length() > 256
                 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
             throw new IOException("invalid input association identity");
+        }
+    }
+
+    private static void validatePort(Integer port) throws IOException {
+        if (port != null && (port < 0 || port > 255)) {
+            throw new IOException("invalid previous physical display port");
         }
     }
 }

@@ -39,8 +39,10 @@ final class HardwareKeyboardLayoutController {
 
     static void load(final java.util.function.BiConsumer<HardwareKeyboardLayouts, Throwable> completion) {
         DesktopOperations.executeSerialized(() -> {
-            try { completion.accept(ShellAccess.getHardwareKeyboardLayouts(), null); }
-            catch (IOException | RuntimeException error) { completion.accept(null, error); }
+            final HardwareKeyboardLayouts layouts;
+            try { layouts = ShellAccess.getHardwareKeyboardLayouts(); }
+            catch (IOException | RuntimeException error) { completion.accept(null, error); return; }
+            completion.accept(layouts, null);
         });
     }
 

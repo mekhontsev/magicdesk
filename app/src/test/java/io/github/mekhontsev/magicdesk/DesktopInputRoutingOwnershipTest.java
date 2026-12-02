@@ -54,6 +54,14 @@ public final class DesktopInputRoutingOwnershipTest {
         FrameworkInputRoutingSnapshot.parse("Permission denied");
     }
 
+    @Test public void cannotPublishAnAssociationThatCannotBeRestored() {
+        for (var entry : java.util.List.of(new InputRoutingLease.Entry("screen", "", null),
+                new InputRoutingLease.Entry("screen", null, 256))) {
+            org.junit.Assert.assertThrows(java.io.IOException.class,
+                    () -> DesktopInputRoutingOwnership.encode(Map.of("usb", entry), "boot"));
+        }
+    }
+
     @Test(expected = java.io.IOException.class)
     public void incompleteManagerSnapshotIsUnknown() throws Exception {
         FrameworkInputRoutingSnapshot.parse("Input Manager State:\n");

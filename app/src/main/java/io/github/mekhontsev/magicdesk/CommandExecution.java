@@ -99,13 +99,16 @@ final class CommandExecution {
         ShellCommandSession session = session(directory);
         AtomicBoolean closed = new AtomicBoolean();
         WORK.execute(() -> {
-            try {
+            ShellCommandOutput.Result result = null;
+            Throwable failure = null;
+            try (session) {
                 requireCurrent();
-                var result = session.execute(invocation(shell(), command, stdin), stdout);
-                if (!closed.get()) completion.complete(result, null);
+                result = session.execute(invocation(shell(), command, stdin), stdout);
             } catch (IOException | RuntimeException error) {
-                if (!closed.get()) completion.complete(null, error);
-            } finally { session.close(); }
+                result = null;
+                failure = error;
+            }
+            if (!closed.get()) completion.complete(result, failure);
         });
         return () -> { closed.set(true); session.close(); };
     }

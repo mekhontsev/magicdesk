@@ -166,7 +166,7 @@ interface DesktopTaskRuntime {
     void setDesktopChromeFocusable(int displayId, int taskId,
             boolean focusable, TaskRepository.ActionCallback callback);
 
-    void disableExternalTaskMigrationProtection();
+    boolean disableExternalTaskMigrationProtection();
 
     boolean dismissTransientActivity();
 

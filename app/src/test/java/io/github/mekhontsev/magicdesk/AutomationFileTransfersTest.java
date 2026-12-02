@@ -110,6 +110,13 @@ public final class AutomationFileTransfersTest {
         assertThrows(IOException.class, () -> transfers().execute("files.upload_begin", begin()));
     }
 
+    @Test public void oversizedJournalRejectsBeginAndCleansTheStagedUpload() throws Exception {
+        String path = files.root().resolve("x".repeat(16384)).toString();
+        assertThrows(IOException.class, () -> transfers().execute("files.upload_begin", begin().put("path", path)));
+        assertFalse(Files.exists(files.root().resolve(".part-" + ID)));
+        assertEquals("active", transfers().execute("files.upload_begin", begin()).getString("state"));
+    }
+
     private final class Storage implements AutomationFileTransfers.Storage {
         @Override public FileIdentity stat(String path) throws IOException {
             final var attrs = Files.readAttributes(files.path(path), java.nio.file.attribute.BasicFileAttributes.class,

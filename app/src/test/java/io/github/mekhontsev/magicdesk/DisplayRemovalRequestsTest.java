@@ -68,6 +68,19 @@ public final class DisplayRemovalRequestsTest {
         assertEquals(1, starts.get());
     }
 
+    @Test public void failureObserverCanRetryImmediately() throws Exception {
+        var first = submit(display("owned", true));
+        var retry = first.thenApply(success -> {
+            try { return submit(display("owned", true)); }
+            catch (IOException error) { throw new AssertionError(error); }
+        });
+        completion.get().accept(false);
+        assertNotSame(first, retry.get());
+        assertEquals(2, starts.get());
+        completion.get().accept(true);
+        assertTrue(retry.get().get());
+    }
+
     @Test public void cannotDeleteForeignOrBuiltInDisplays() {
         assertThrows(IOException.class, () -> submit(display("owned", false)));
         assertThrows(IOException.class, () -> submit(new DesktopDisplayInfo(

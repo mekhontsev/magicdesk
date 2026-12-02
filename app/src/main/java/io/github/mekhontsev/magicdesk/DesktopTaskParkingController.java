@@ -96,8 +96,16 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
         synchronized (mLock) {
             generation = mGeneration;
         }
-        TaskCommandQueue.execute(
-                () -> parkNow(source, remember, preparation, callback, generation));
+        TaskCommandQueue.execute(() -> {
+            boolean parked = false;
+            try {
+                parked = parkNow(source, remember, preparation, generation);
+            } catch (RuntimeException error) {
+                CompatibilityDiagnostics.record("DISPLAY-TASKS-002", "Could not park desktop tasks",
+                        "display=" + source.workspaceDisplayId, error);
+            }
+            complete(callback, parked);
+        });
     }
 
     @Override
@@ -171,18 +179,16 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
         }
     }
 
-    private void parkNow(
+    private boolean parkNow(
             final DesktopDisplayTarget source,
             final boolean remember,
             final ReleasePreparation preparation,
-            final ResultCallback callback,
             final long generation) {
         final TaskRepository.Snapshot snapshot =
                 TaskRepository.loadNow(source.workspaceDisplayId);
         if (!snapshot.available) {
             recordFailure("Could not inspect desktop tasks", snapshot.error);
-            complete(callback, false);
-            return;
+            return false;
         }
         final Rect workArea;
         try {
@@ -190,8 +196,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
                     source.workspaceDisplayId);
         } catch (IOException error) {
             recordFailure("Could not read desktop work area", error.getMessage());
-            complete(callback, false);
-            return;
+            return false;
         }
         final boolean ownershipReady;
         final Set<Integer> ownedTaskIds;
@@ -206,8 +211,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
             recordFailure(
                     "Could not inspect desktop task ownership",
                     "display=" + source.workspaceDisplayId);
-            complete(callback, false);
-            return;
+            return false;
         }
         final List<ParkedTask> candidates = captureTasks(
                 snapshot.tasks,
@@ -226,8 +230,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
             // modes can change as part of that restoration.
             preparation.prepare();
             if (candidates.isEmpty()) {
-                complete(callback, true);
-                return;
+                return true;
             }
             DesktopDisplayCatalog.require(source.workspaceDisplayId, null);
             ShellAccess.releaseDesktopTasks(source.workspaceDisplayId,
@@ -239,8 +242,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
             }
             Log.i(TAG, "parked=" + candidates.size()
                     + " display=" + source.workspaceDisplayId);
-            complete(callback, true);
-            return;
+            return true;
         } catch (IOException | RuntimeException error) {
             // A live display retains its applications; only display loss
             // permits the existing return-to-phone recovery path.
@@ -254,8 +256,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
                 CompatibilityDiagnostics.record("DISPLAY-TASKS-002",
                         "Could not release desktop tasks",
                         "display=" + source.workspaceDisplayId, error);
-                complete(callback, false);
-                return;
+                return false;
             }
         }
 
@@ -270,8 +271,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
                     RETURN_COMMAND, arguments.toString()));
         } catch (IOException error) {
             recordFailure("Could not park desktop tasks", error.getMessage());
-            complete(callback, false);
-            return;
+            return false;
         }
 
         final Set<Integer> returnedTaskIds = parseReturnedTaskIds(output);
@@ -284,7 +284,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
                 mergePreservedTasks(mParked, candidates, true);
             }
         }
-        final boolean success = returnedTaskIds.size() == candidates.size();
+        final boolean success = candidates.stream().allMatch(task -> returnedTaskIds.contains(task.taskId));
         if (!success) {
             recordFailure(
                     "Some desktop tasks could not be parked",
@@ -294,7 +294,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
         }
         Log.i(TAG, "parked=" + returnedTaskIds.size()
                 + " display=" + source.workspaceDisplayId);
-        complete(callback, success);
+        return success;
     }
 
     private void restoreIfReady(final DesktopDisplayTarget target) {

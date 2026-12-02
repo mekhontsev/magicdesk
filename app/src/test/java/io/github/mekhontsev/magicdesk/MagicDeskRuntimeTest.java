@@ -59,7 +59,7 @@ public final class MagicDeskRuntimeTest {
         MagicDeskRuntime.releaseDesktopWorkspace(workspace,
                 () -> mAttached.desktopReleaseCompleted = true);
         MagicDeskRuntime.releaseDisplayInput(7,
-                () -> mAttached.inputReleaseCompleted = true);
+                ok -> mAttached.inputReleaseCompleted = ok);
         MagicDeskRuntime.preserveDesktopTasks(7);
         MagicDeskRuntime.clearParkedDesktopTasks();
 
@@ -289,9 +289,9 @@ public final class MagicDeskRuntimeTest {
 
         @Override
         public void releaseDisplayInput(
-                final int displayId, final Runnable completion) {
+                final int displayId, final java.util.function.Consumer<Boolean> completion) {
             inputReleaseDisplayId = displayId;
-            completion.run();
+            completion.accept(true);
         }
 
         @Override

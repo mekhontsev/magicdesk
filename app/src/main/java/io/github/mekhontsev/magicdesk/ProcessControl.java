@@ -43,10 +43,12 @@ final class ProcessControl {
             } catch (RuntimeException error) { callback.accept(error); }
         } else {
             TaskCommandQueue.execute(() -> {
+                Throwable failure;
                 try {
                     final var result = ShellAccess.executeCommand(command);
-                    callback.accept(result.exitCode == 0 ? null : new IOException(result.output));
-                } catch (IOException | RuntimeException error) { callback.accept(error); }
+                    failure = result.exitCode == 0 ? null : new IOException(result.output);
+                } catch (IOException | RuntimeException error) { failure = error; }
+                callback.accept(failure);
             });
         }
     }

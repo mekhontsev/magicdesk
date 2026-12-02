@@ -24,7 +24,7 @@ public final class DisplayInputSessionLifecycleTest {
                     f.retryFailedSelection();
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                     check(ShellAccess.opens == 2, "retry restarted ready input");
-                    f.stop(() -> {});
+                    f.stop(ignored -> {});
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
                 }
@@ -41,7 +41,7 @@ public final class DisplayInputSessionLifecycleTest {
                     ShellAccess.proceed.countDown();
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                     check(ShellAccess.opens == 1 && f.isRoutingReady(7), "retry replaced pending input");
-                    f.stop(() -> {});
+                    f.stop(ignored -> {});
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                     f.retryFailedSelection();
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
@@ -59,7 +59,7 @@ public final class DisplayInputSessionLifecycleTest {
                     f.reconcile(7, true);
                     check(ShellAccess.entered.await(2, TimeUnit.SECONDS), "acquisition not reached");
                     CountDownLatch complete = new CountDownLatch(1);
-                    f.stop(complete::countDown);
+                    f.stop(ok -> complete.countDown());
                     check(complete.getCount() == 1, "Close overtook acquisition");
                     ShellAccess.proceed.countDown();
                     check(complete.await(2, TimeUnit.SECONDS), "Close did not complete");
@@ -78,14 +78,14 @@ public final class DisplayInputSessionLifecycleTest {
                     Fixture f = new Fixture();
                     f.reconcile(7, true);
                     check(ShellAccess.entered.await(2, TimeUnit.SECONDS), "acquisition not reached");
-                    f.stop(() -> {});
+                    f.stop(ignored -> {});
                     f.reconcile(7, true);
                     ShellAccess.proceed.countDown();
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                     check(f.isRoutingReady(7) && f.mMouse.starts == 1,
                             "old generation started the pointer");
                     CountDownLatch complete = new CountDownLatch(1);
-                    f.stop(complete::countDown);
+                    f.stop(ok -> complete.countDown());
                     check(complete.await(2, TimeUnit.SECONDS), "Close did not complete");
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
@@ -104,9 +104,12 @@ public final class DisplayInputSessionLifecycleTest {
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                     check(ShellAccess.opens == 0 && !f.isRoutingReady(8),
                             "new lease overwrote failed cleanup");
+                    var first = new java.util.concurrent.CompletableFuture<Boolean>();
+                    f.stop(first::complete);
+                    check(!first.get(2, TimeUnit.SECONDS), "failed stop acknowledged success");
                     f.mRouting.fail = false;
                     CountDownLatch complete = new CountDownLatch(1);
-                    f.stop(complete::countDown);
+                    f.stop(ok -> { if (ok) complete.countDown(); });
                     check(complete.await(2, TimeUnit.SECONDS), "cleanup retry failed");
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
@@ -129,7 +132,7 @@ public final class DisplayInputSessionLifecycleTest {
                     check(!ShellAccess.route.keyboardOnAppDisplay, "live switch ignored");
                     check(ShellAccess.opens == 1 && f.mMouse.starts == 1 && f.isRoutingReady(7),
                             "keyboard mode restarted input");
-                    f.stop(() -> {});
+                    f.stop(ignored -> {});
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
                 }
@@ -155,7 +158,7 @@ public final class DisplayInputSessionLifecycleTest {
                     check(f.mError.isEmpty() && !f.mKeyboardError.isEmpty(),
                             "optional keyboard error contaminated routing state");
                     ShellAccess.route.fail = false;
-                    f.stop(() -> {});
+                    f.stop(ignored -> {});
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
                 }
@@ -188,7 +191,7 @@ public final class DisplayInputSessionLifecycleTest {
                     release.countDown();
                     check(completed.await(2, TimeUnit.SECONDS), "refresh did not finish");
                     check(ShellAccess.opens == 1 && f.mMouse.starts == 1, "refresh restarted input");
-                    f.stop(() -> {});
+                    f.stop(ignored -> {});
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
                 }
@@ -236,7 +239,7 @@ public final class DisplayInputSessionLifecycleTest {
                     f.setKeyboardOnAppDisplay(false, null);
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                     check(!f.mKeyboardError.isEmpty(), "live failure lost");
-                    f.stop(() -> {});
+                    f.stop(ignored -> {});
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
                     check(f.mKeyboardError.isEmpty() && f.mError.isEmpty()
@@ -256,7 +259,7 @@ public final class DisplayInputSessionLifecycleTest {
                         f.reconcile(7, false);
                         f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                         check(!f.mKeyboardError.isEmpty(), "failure not reached");
-                        if (release) f.stop(() -> {});
+                        if (release) f.stop(ignored -> {});
                         else {
                             ShellAccess.route.failIme = false;
                             f.setKeyboardOnAppDisplay(true, null);
@@ -264,7 +267,7 @@ public final class DisplayInputSessionLifecycleTest {
                         f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                         f.mHandler.drain();
                         check(f.mKeyboardError.isEmpty(), "obsolete warning survived");
-                        f.stop(() -> {});
+                        f.stop(ignored -> {});
                         f.mWorker.shutdown();
                         check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
                         f.mHandler.drain();
@@ -345,7 +348,7 @@ public final class DisplayInputSessionLifecycleTest {
                     static boolean isReady() { return true; }
                     static String usefulMessage(Throwable error) { return error.getMessage(); }
                 }
-                void report(String code, String title, IOException error) { mError = error.getMessage(); }
+                void report(String code, String title, Exception error) { mError = error.getMessage(); }
                 """ + RuntimeSourceFixture.methods("DisplayInputSession",
                         "reconcile", "retryFailedSelection", "stop", "release", "isRoutingReady",
                         "setKeyboardOnAppDisplay", "applyKeyboardPlacement");

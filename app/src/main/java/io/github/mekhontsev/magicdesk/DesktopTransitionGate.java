@@ -25,7 +25,7 @@ final class DesktopTransitionGate {
         return mActive.compareAndSet(operation, null);
     }
 
-    boolean isActive(final Operation operation) {
-        return mActive.get() == operation;
+    boolean isActive() {
+        return mActive.get() != null;
     }
 }

@@ -78,11 +78,13 @@ public final class DesktopCloseFailureTest {
                     static void record(String type, String operation, boolean success, String detail) {}
                 }
                 static class MagicDeskRuntime {
-                    static void releaseDisplayInput(int id, Runnable completion) {
-                        step("input"); completion.run();
+                    static void releaseDisplayInput(int id, java.util.function.Consumer<Boolean> completion) {
+                        step("input"); completion.accept(!failure.equals("input-result"));
                     }
                     static void desktopTransitionFinished() {}
-                    static void disableExternalTaskMigrationProtection(int id) { step("protection"); }
+                    static boolean disableExternalTaskMigrationProtection(int id) {
+                        step("protection"); return !failure.equals("protection-result");
+                    }
                     interface Preparation { void prepare() throws IOException; }
                     static void parkDesktopTasks(DesktopDisplayTarget t, boolean remember, Preparation p, CompletionCallback c) {
                         step("park");
@@ -138,7 +140,8 @@ public final class DesktopCloseFailureTest {
                     step("projection"); return !failure.equals("projection-result");
                 }
                 public static void verify() {
-                    for (String fail : List.of("none", "home", "phone", "phone-result",
+                    for (String fail : List.of("none", "home", "phone", "phone-result", "input", "input-result",
+                            "protection-result",
                             "screen-unowned", "protection", "park", "close",
                             "recover", "projection", "projection-result", "display-mode", "display-mode-io",
                             "surfaces", "present", "panel", "remove", "removed-display", "recovery-result")) {
@@ -152,6 +155,9 @@ public final class DesktopCloseFailureTest {
                             completions++; succeeded[0] = ok;
                         });
                         check(completions == 1, "close did not complete once after " + fail);
+                        boolean expectedSuccess = Set.of("none", "screen-unowned", "remove", "removed-display")
+                                .contains(fail);
+                        check(succeeded[0] == expectedSuccess, "incorrect close result after " + fail);
                         check(active == -1, "session retained after " + fail);
                         check(events.indexOf("home") < events.indexOf("input"), "HOME was not first");
                         if (fail.equals("screen-unowned")) {
@@ -186,8 +192,7 @@ public final class DesktopCloseFailureTest {
                         if (fail.equals("recovery-result")) {
                             check(!succeeded[0], "lost terminal recovery failure");
                         }
-                        if (fail.equals("remove")) check(events.indexOf("remove") < events.indexOf("surfaces"),
-                                "HOME surfaces disabled before display removal: " + events);
+                        check(!events.contains("remove"), "closing a desktop removed its display");
                         check(events.contains("recover") && events.contains("panel")
                                 && events.contains("finished"), "cleanup stopped after " + fail + ": " + events);
                     }

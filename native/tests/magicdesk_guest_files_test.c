@@ -32,6 +32,10 @@ static void read_path(int socket, char path[4097]) {
 }
 
 static void terminal_files(void) {
+    int regular = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    assert(regular >= 0);
+    assert(take_directory(regular) == NULL && errno == ENOTDIR);
+    assert(fcntl(regular, F_GETFD) < 0 && errno == EBADF);
     struct imports live = {.terminal = 1}, second = {.terminal = 1};
     assert(!ensure_directory(&live));
     char original[PATH_MAX]; strcpy(original, live.directory);

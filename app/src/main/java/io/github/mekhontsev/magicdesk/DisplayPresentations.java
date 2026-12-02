@@ -532,9 +532,13 @@ final class DisplayPresentations {
                 session.change = this;
                 session.ready = false;
                 session.error = "";
+            }
+            for (Session session : next.keySet()) {
+                if (finished) return;
                 DisplayPresentations.notify(session);
             }
             for (Session session : next.keySet()) {
+                if (finished) return;
                 session.listener.detach(error -> {
                     if (finished) return;
                     if (error != null) { fail(error); return; }
@@ -601,27 +605,31 @@ final class DisplayPresentations {
             }
         }
         void complete() {
-            if (finished) return;
-            finished = true;
-            for (Session session : next.keySet()) {
-                session.change = null;
-                session.error = "";
-                rememberOutput(session);
-                DisplayPresentations.notify(session);
-                DisplayPresentations.complete(session, null);
-            }
+            finish(null);
         }
         void fail(Throwable error) {
+            finish(error);
+        }
+        private void finish(Throwable error) {
             if (finished) return;
             finished = true;
-            if (inputRequest != null) inputRequest.cancel();
+            if (error != null && inputRequest != null) inputRequest.cancel();
+            final var callbacks = new ArrayList<BuiltInWindowLauncher.Callback>();
             for (Session session : next.keySet()) {
                 session.change = null;
-                session.ready = false;
-                session.error = ShellAccess.usefulMessage(error);
-                DisplayPresentations.notify(session);
-                DisplayPresentations.complete(session, error);
+                if (error == null) {
+                    session.error = "";
+                    rememberOutput(session);
+                } else {
+                    session.ready = false;
+                    session.error = ShellAccess.usefulMessage(error);
+                }
+                callbacks.addAll(session.completions);
+                session.completions.clear();
             }
+            // Publish the whole swap before a listener can begin another one.
+            for (Session session : next.keySet()) DisplayPresentations.notify(session);
+            for (var callback : callbacks) callback.onComplete(error);
         }
     }
 

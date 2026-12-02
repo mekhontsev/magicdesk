@@ -749,7 +749,7 @@ final class DesktopTaskWatcher {
         synchronized (this) {
             handle = mHandle;
             if (handle == null) {
-                return false;
+                return true;
             }
             ticket = mConfigurationOperations.supersede();
         }

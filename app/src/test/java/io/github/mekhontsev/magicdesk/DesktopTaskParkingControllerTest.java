@@ -17,6 +17,41 @@ import java.util.List;
 import java.util.Map;
 
 public final class DesktopTaskParkingControllerTest {
+    @Test public void parkingWorkerCompletesAfterFailureButDoesNotRetryItsObserver() throws Exception {
+        RuntimeSourceFixture.verify("""
+                final Object mLock = new Object();
+                long mGeneration;
+                static class Display { static final int DEFAULT_DISPLAY = 0; }
+                static class DesktopDisplayTarget { int workspaceDisplayId = 7; }
+                interface ResultCallback { void onComplete(boolean success); }
+                interface ReleasePreparation {}
+                static class TaskCommandQueue {
+                    static Runnable pending;
+                    static void execute(Runnable r) { pending = r; }
+                }
+                static class CompatibilityDiagnostics { static void record(Object... args) {} }
+                boolean parkNow(DesktopDisplayTarget t, boolean remember, ReleasePreparation p, long generation) {
+                    if (remember) throw new IllegalStateException("snapshot failed");
+                    return true;
+                }
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    List<Boolean> observed = new ArrayList<>();
+                    var target = new DesktopDisplayTarget();
+                    f.park(target, true, null, observed::add);
+                    check(observed.isEmpty(), "enqueue is not completion");
+                    TaskCommandQueue.pending.run();
+                    f.park(target, false, null, success -> {
+                        observed.add(success);
+                        throw new IllegalStateException("observer");
+                    });
+                    try { TaskCommandQueue.pending.run(); throw new AssertionError("observer error hidden"); }
+                    catch (IllegalStateException expected) { check("observer".equals(expected.getMessage()), "wrong error"); }
+                    check(observed.equals(List.of(false, true)), "unexpected completions " + observed);
+                }
+                """ + RuntimeSourceFixture.methods("DesktopTaskParkingController", "park", "complete"));
+    }
+
     @Test
     public void temporaryLayoutCoordinatesAreNotParkedAsFloatingGeometry() {
         var app = task(10, "org.example.app", "org.example.app/.Main", "freeform", null, true);
