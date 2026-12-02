@@ -142,6 +142,18 @@ final class ShellDesktopChromeHost implements AutoCloseable {
             final Object transaction = windowing.newTransaction();
             windowing.setFocusable(
                     transaction, HiddenTaskApi.getTaskToken(task), focusable);
+            if (!focusable) {
+                // A focusability change alone neither clears this area's
+                // preferred focused root nor resumes the display's focused
+                // task, so the chrome Activity stays the focused application
+                // with no focusable window and key dispatch times out.
+                // Re-asserting the chrome task's existing top position inside
+                // its own area, after it became non-focusable, clears that
+                // preference and lets Android resume the exposed application.
+                // Application tasks and the area's priority are unchanged.
+                windowing.reorder(
+                        transaction, HiddenTaskApi.getTaskToken(task), true);
+            }
             ShellWindowTransitionExecutor.applyAtomic(
                     mService, windowing.transactionClass(), transaction);
             mFocusable = focusable;
