@@ -583,6 +583,23 @@ The callback exposes no destination options, so admission does not infer a
 display from focus or launch a replacement. Closing one workspace removes only
 its policy; closing the last external workspace restores ordinary selection.
 
+Some firmware (observed on ColorOS) starts its own launcher by component for
+the Home key, ignoring the HOME role and preferred Activity. Android resolves
+that start into the focused task display area, which can be the phone
+Desktop's chrome area above every application. While a phone Desktop is
+configured, `ShellPhoneForeignHomePolicy` cancels MAIN/HOME starts addressed to
+another package and asks the app-side callback to present the existing phone
+Desktop; MagicDesk's own HOME starts, including those Recents makes for the role
+holder, pass through. Cancelling alone leaves the chrome area without a HOME
+root, and the system then retries the start continuously. The chrome host
+therefore occupies that area's single HOME slot with a hidden, non-touchable
+`PhoneHomePlaceholderActivity` root for the area's lifetime and removes it with
+the chrome task. The root and its task are non-focusable: a focusable root, even
+hidden, would let the always-on-top chrome area take display focus from
+applications. Task classification treats the placeholder as desktop
+infrastructure, never as an application. External workspaces do not install
+either.
+
 The optional `ShellPhoneOverviewRouter` starts independently of the main
 activity-start observer. With HOME acquired and `RECENTS_TO_HOME` enabled, routing becomes
 active only after resolving the system Recents component and preparing its
