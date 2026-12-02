@@ -379,16 +379,12 @@ final class DesktopPanelWindowController {
 
         panel.setVisibility(View.VISIBLE);
         panel.setOnTouchListener((target, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE
-                    && target == mVisiblePanel
-                    && !mChildBounds.contains(
-                            Math.round(event.getRawX()),
-                            Math.round(event.getRawY()))
-                    && !interactionOwnerContains(
-                            Math.round(event.getRawX()),
-                            Math.round(event.getRawY()))) {
-                hideAll();
+            if (event.getActionMasked() != MotionEvent.ACTION_OUTSIDE || target != mVisiblePanel) return false;
+            if (OutsideTouch.hasLocation(event)) {
+                final int x = Math.round(event.getRawX()), y = Math.round(event.getRawY());
+                if (mChildBounds.contains(x, y) || interactionOwnerContains(x, y)) return false;
             }
+            hideAll();
             return false;
         });
         mVisiblePanel = panel;
@@ -466,7 +462,7 @@ final class DesktopPanelWindowController {
             }
             final int x = Math.round(event.getRawX());
             final int y = Math.round(event.getRawY());
-            if (interactionOwnerContains(x, y)) {
+            if (OutsideTouch.hasLocation(event) && interactionOwnerContains(x, y)) {
                 hideChild();
             } else {
                 hideAll();

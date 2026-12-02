@@ -22,7 +22,7 @@ final class DesktopTaskbarHost {
         }
     }
     interface BoundsListener { void onBoundsChanged(List<Rect> bounds); }
-    interface EdgeInputListener { void onEdgeInput(MotionEvent event); }
+    interface EdgeInputListener { void onEdgeInput(String id, ShellPanel.Edge edge, boolean inside, MotionEvent event); }
     private static final Object REGISTRY_LOCK = new Object();
     private static final Map<Integer, DesktopTaskbarHost> HOSTS = new HashMap<>();
     private static final Map<Integer, DesktopChromeActivity> ACTIVITIES = new HashMap<>();
@@ -31,6 +31,7 @@ final class DesktopTaskbarHost {
     private List<Panel> mPanels = List.of();
     private boolean mPresented = true, mEdgeHidden, mReleased;
     private int mEdgeHeight = 1;
+    private String mPointerPanel;
     private EdgeInputListener mEdgeInputListener;
 
     DesktopTaskbarHost(int displayId, BoundsListener boundsListener) {
@@ -53,24 +54,21 @@ final class DesktopTaskbarHost {
     List<Rect> boundsList() { return mPanels.stream().map(p -> new Rect(p.content())).toList(); }
     List<Panel> panels() { return mPanels; }
     Rect appliedBounds() { return mPanels.isEmpty() ? new Rect() : new Rect(mPanels.get(0).content()); }
-    boolean contains(float x, float y, boolean edgeHidden, int edgeHeight) {
-        for (var panel : mPanels) {
-            ShellBounds bounds = PanelGeometry.presented(bounds(panel.output()), bounds(edgeHidden ? panel.paint() : panel.frame()),
-                    panel.edge(), true, edgeHidden, edgeHeight);
-            if (x >= bounds.left() && x < bounds.right() && y >= bounds.top() && y < bounds.bottom()) return true;
-        }
-        return false;
+    boolean contains(float x, float y) {
+        var activity = currentActivity();
+        return activity != null && activity.containsInput(x, y);
     }
     private static ShellBounds bounds(Rect r) { return new ShellBounds(r.left, r.top, r.right, r.bottom); }
     void setPresented(boolean presented) {
         if (mReleased || mPresented == presented) return;
-        mPresented = presented; apply(currentActivity());
+        mPresented = presented; updatePresentation(currentActivity());
     }
-    void setEdgeHidden(boolean hidden, int edgeHeight) {
+    void setReveal(boolean hidden, int edgeHeight, String pointerPanel) {
         if (mReleased) return;
         int height = Math.max(1, edgeHeight);
-        if (mEdgeHidden == hidden && mEdgeHeight == height) return;
-        mEdgeHidden = hidden; mEdgeHeight = height; apply(currentActivity());
+        if (mEdgeHidden == hidden && mEdgeHeight == height && java.util.Objects.equals(mPointerPanel, pointerPanel)) return;
+        mEdgeHidden = hidden; mEdgeHeight = height; mPointerPanel = pointerPanel;
+        updatePresentation(currentActivity());
     }
     void setEdgeInputListener(EdgeInputListener listener) { if (!mReleased) mEdgeInputListener = listener; }
     void release() {
@@ -92,10 +90,11 @@ final class DesktopTaskbarHost {
     static void unregisterActivity(int displayId, DesktopChromeActivity activity) {
         synchronized (REGISTRY_LOCK) { if (ACTIVITIES.get(displayId) == activity) ACTIVITIES.remove(displayId); }
     }
-    static void dispatchEdgeInput(int displayId, MotionEvent event) {
+    static void dispatchEdgeInput(int displayId, Panel panel, boolean inside, MotionEvent event) {
         final DesktopTaskbarHost host;
         synchronized (REGISTRY_LOCK) { host = HOSTS.get(displayId); }
-        if (host != null && !host.mReleased && host.mEdgeInputListener != null && event != null) host.mEdgeInputListener.onEdgeInput(event);
+        if (host != null && !host.mReleased && host.mEdgeInputListener != null && event != null)
+            host.mEdgeInputListener.onEdgeInput(panel.id(), panel.edge(), inside, event);
     }
     private DesktopChromeActivity currentActivity() {
         synchronized (REGISTRY_LOCK) { return HOSTS.get(mDisplayId) == this ? ACTIVITIES.get(mDisplayId) : null; }
@@ -103,6 +102,9 @@ final class DesktopTaskbarHost {
     private void apply(DesktopChromeActivity activity) {
         if (activity == null || activity != currentActivity() || mReleased) return;
         activity.attachPanels(mPanels);
-        activity.setPresentation(mPresented, mEdgeHidden, mEdgeHeight);
+        updatePresentation(activity);
+    }
+    private void updatePresentation(DesktopChromeActivity activity) {
+        if (activity != null) activity.setPresentation(mPresented, mEdgeHidden, mEdgeHeight, mPointerPanel);
     }
 }

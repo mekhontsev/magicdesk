@@ -84,6 +84,15 @@ record PanelGeometry(ShellPanel panel, int width, int height, int anchors,
         };
     }
 
+    static ShellBounds toEdge(ShellBounds output, ShellBounds surface, ShellPanel.Edge edge) {
+        return switch (edge) {
+            case TOP -> new ShellBounds(surface.left(), output.top(), surface.right(), surface.bottom());
+            case BOTTOM -> new ShellBounds(surface.left(), surface.top(), surface.right(), output.bottom());
+            case LEFT -> new ShellBounds(output.left(), surface.top(), surface.right(), surface.bottom());
+            case RIGHT -> new ShellBounds(surface.left(), surface.top(), output.right(), surface.bottom());
+        };
+    }
+
     static ShellBounds presented(ShellBounds output, ShellBounds surface, ShellPanel.Edge panelEdge,
             boolean visible, boolean edgeHidden, int edgeThickness) {
         if (!visible) return new ShellBounds(0, 0, 0, 0);

@@ -86,4 +86,8 @@ final class PointerEdgeRevealState {
     boolean isRevealed() {
         return mRevealed;
     }
+
+    void clearPointer() {
+        mPointerInside = mRevealed = mRevealPending = mHidePending = false;
+    }
 }

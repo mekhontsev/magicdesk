@@ -36,6 +36,7 @@ final class DesktopTaskbarRevealController {
     private boolean mStarted;
     private boolean mReleased;
     private ShellPanel.Edge mTouchEdge;
+    private String mPointerPanel;
 
     private final Runnable mRevealTimeout = () -> {
         if (!mReleased && mPointerState.onRevealTimeout()) {
@@ -115,13 +116,18 @@ final class DesktopTaskbarRevealController {
 
     void updateViewport() {
         if (mStarted && !mReleased) {
+            final var host = mActivity.taskbarHost();
+            if (mPointerPanel != null && (host == null
+                    || host.panels().stream().noneMatch(panel -> panel.id().equals(mPointerPanel)))) {
+                clearPointerPanel();
+            }
             applyPresentation();
         }
     }
 
     void reveal() {
         if (!mStarted || mReleased || !mTouchEdgeEnabled
-                || currentPresentation() == Presentation.VISIBLE) {
+                || sharedPresentation() == Presentation.VISIBLE) {
             return;
         }
         applyTouchAction(mTouchState.reveal(), false);
@@ -139,11 +145,21 @@ final class DesktopTaskbarRevealController {
         }
     }
 
-    private void onEdgeInput(final MotionEvent event) {
+    private void onEdgeInput(String panel, ShellPanel.Edge edge, boolean inside, final MotionEvent event) {
         if (mReleased || event == null) {
             return;
         }
-        if (handleTouchEdgeInput(event)) {
+        if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+            // A sibling panel receives its own direct input. An outside notification
+            // can dismiss a reveal, but is never evidence that the pointer entered.
+            if (!OutsideTouch.hasLocation(event) || !contains(event.getRawX(), event.getRawY())) {
+                mTouchEdge = null;
+                applyTouchAction(mTouchState.dismiss(), false);
+                applyTimerAction(mPointerState.onPointerExited());
+            }
+            return;
+        }
+        if (handleTouchEdgeInput(edge, event)) {
             return;
         }
         switch (event.getActionMasked()) {
@@ -151,15 +167,25 @@ final class DesktopTaskbarRevealController {
             case MotionEvent.ACTION_HOVER_MOVE:
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_MOVE:
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_OUTSIDE:
-                applyTimerAction(contains(event.getRawX(), event.getRawY())
-                        ? mPointerState.onPointerEntered() : mPointerState.onPointerExited());
+                if (inside) {
+                    if (!panel.equals(mPointerPanel)) {
+                        boolean previousVisible = mPointerState.isRevealed();
+                        clearPointerPanel();
+                        mPointerPanel = panel;
+                        if (previousVisible) applyPresentation();
+                    }
+                    applyTimerAction(mPointerState.onPointerEntered());
+                } else if (panel.equals(mPointerPanel)) {
+                    applyTimerAction(mPointerState.onPointerExited());
+                }
                 break;
+            case MotionEvent.ACTION_UP:
+                // Android may already have ended hover before DOWN. Do not invent
+                // a new hover on release; the next real hover can cancel dismissal.
             case MotionEvent.ACTION_HOVER_EXIT:
             case MotionEvent.ACTION_CANCEL:
                 // Exit may carry the last interior position, not a new hit-test location.
-                applyTimerAction(mPointerState.onPointerExited());
+                if (panel.equals(mPointerPanel)) applyTimerAction(mPointerState.onPointerExited());
                 break;
             default:
                 break;
@@ -196,13 +222,10 @@ final class DesktopTaskbarRevealController {
         if (taskbar == null || taskbarHost == null) {
             return;
         }
-        final Presentation presentation = currentPresentation();
         taskbarHost.setPresented(true);
-        if (presentation == Presentation.VISIBLE) {
-            taskbarHost.setEdgeHidden(false, 1);
-        } else {
-            taskbarHost.setEdgeHidden(true, edgeThickness());
-        }
+        boolean hidden = sharedPresentation() == Presentation.EDGE;
+        taskbarHost.setReveal(hidden, edgeThickness(),
+                hidden && mPointerState.isRevealed() ? mPointerPanel : null);
     }
 
     private int edgeThickness() {
@@ -211,26 +234,7 @@ final class DesktopTaskbarRevealController {
 
     private boolean contains(final float x, final float y) {
         final DesktopTaskbarHost host = mActivity.taskbarHost();
-        final Presentation presentation = currentPresentation();
-        return host != null
-                && host.contains(x, y, presentation == Presentation.EDGE, edgeThickness());
-    }
-
-    private ShellPanel.Edge edgeAt(final float x, final float y) {
-        final DesktopTaskbarHost host = mActivity.taskbarHost();
-        if (host == null) return null;
-        for (DesktopTaskbarHost.Panel panel : host.panels()) {
-            final var output = panel.output();
-            final var paint = panel.paint();
-            final var bounds = PanelGeometry.presented(
-                    new ShellBounds(output.left, output.top, output.right, output.bottom),
-                    new ShellBounds(paint.left, paint.top, paint.right, paint.bottom), panel.edge(),
-                    true, currentPresentation() == Presentation.EDGE, edgeThickness());
-            if (x >= bounds.left() && x < bounds.right() && y >= bounds.top() && y < bounds.bottom()) {
-                return panel.edge();
-            }
-        }
-        return null;
+        return host != null && host.contains(x, y);
     }
 
     static float gestureX(final ShellPanel.Edge edge, final float x, final float y) {
@@ -251,13 +255,19 @@ final class DesktopTaskbarRevealController {
         mHandler.removeCallbacks(mHideTimeout);
     }
 
+    private void clearPointerPanel() {
+        cancelTimers();
+        mPointerState.clearPointer();
+        mPointerPanel = null;
+    }
+
     private boolean isExplicitlyRevealed() {
         return mInteractionHold || mTouchState.isRevealed();
     }
 
-    private Presentation currentPresentation() {
+    private Presentation sharedPresentation() {
         return resolvePresentation(mPolicyVisible, mAutoHide, mAutomaticHold,
-                mPointerState.isRevealed(), isExplicitlyRevealed());
+                false, isExplicitlyRevealed());
     }
 
     static Set<ShellSurface.Layer> resolveShellLayers(boolean policyVisible,
@@ -291,30 +301,15 @@ final class DesktopTaskbarRevealController {
         mTouchState.setArmed(mTouchEdgeEnabled && armed);
     }
 
-    private boolean handleTouchEdgeInput(final MotionEvent event) {
+    private boolean handleTouchEdgeInput(ShellPanel.Edge edge, final MotionEvent event) {
         final int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_OUTSIDE) {
-            // Sibling native windows receive outside notifications for the same touch.
-            // A touch inside another panel is neither a dismissal nor pointer dwell.
-            if (contains(event.getRawX(), event.getRawY())) {
-                return mTouchEdgeEnabled && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);
-            }
-            mTouchEdge = null;
-            final TouchEdgeRevealState.Action result =
-                    mTouchState.dismiss();
-            applyTouchAction(result, false);
-            // Let the pointer state observe the same outside event so a
-            // preceding mouse reveal cannot keep the taskbar open.
-            return false;
-        }
         if (!mTouchEdgeEnabled
                 || !event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
             return false;
         }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                mTouchEdge = edgeAt(event.getRawX(), event.getRawY());
-                if (mTouchEdge == null) return false;
+                mTouchEdge = edge;
                 applyTouchAction(mTouchState.onDown(
                         gestureX(mTouchEdge, event.getRawX(), event.getRawY()),
                         gestureY(mTouchEdge, event.getRawX(), event.getRawY())), false);

@@ -6,6 +6,14 @@ import static org.junit.Assert.*;
 import static io.github.mekhontsev.magicdesk.ShellLayoutTestSupport.panel;
 
 public final class PanelGeometryTest {
+    @Test public void floatingPanelApproachConnectsToItsOwnEdgeWithoutExtendingItsSpan() {
+        var output = new ShellBounds(100, 200, 1100, 900);
+        var paint = new ShellBounds(300, 400, 700, 600);
+        assertEquals(new ShellBounds(300, 200, 700, 600), PanelGeometry.toEdge(output, paint, ShellPanel.Edge.TOP));
+        assertEquals(new ShellBounds(300, 400, 700, 900), PanelGeometry.toEdge(output, paint, ShellPanel.Edge.BOTTOM));
+        assertEquals(new ShellBounds(100, 400, 700, 600), PanelGeometry.toEdge(output, paint, ShellPanel.Edge.LEFT));
+        assertEquals(new ShellBounds(300, 400, 1100, 600), PanelGeometry.toEdge(output, paint, ShellPanel.Edge.RIGHT));
+    }
     @Test public void allEdgesResolveTheLongAxisAndFloatingGaps() {
         for (ShellPanel.Edge edge : ShellPanel.Edge.values()) {
             final var definition = panel("main", edge, ShellAppearance.PanelStyle.floating(), ShellComposition.Kind.TASKS);

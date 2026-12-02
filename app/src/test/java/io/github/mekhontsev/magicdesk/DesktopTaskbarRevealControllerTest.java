@@ -97,8 +97,7 @@ public final class DesktopTaskbarRevealControllerTest {
                         boolean expected = f.mStarted && !f.mReleased && f.mTouchEdgeEnabled
                                 && !f.mTouchState.revealed && !f.mInteractionHold
                                 && !f.mAutomaticHold
-                                    && !(f.mPolicyVisible && !f.mAutoHide)
-                                    && !f.mPointerState.revealed;
+                                    && !(f.mPolicyVisible && !f.mAutoHide);
                         f.reveal();
                         f.reveal();
                         check(f.updates == (expected ? 1 : 0), "unexpected UI mutation " + flags);
@@ -106,7 +105,7 @@ public final class DesktopTaskbarRevealControllerTest {
                     }
                 }
                 """ + RuntimeSourceFixture.methods("DesktopTaskbarRevealController",
-                        "reveal", "currentPresentation", "isExplicitlyRevealed", "resolvePresentation"));
+                        "reveal", "sharedPresentation", "isExplicitlyRevealed", "resolvePresentation"));
     }
 
     @Test
@@ -205,7 +204,7 @@ public final class DesktopTaskbarRevealControllerTest {
                     check(f.mTouchState.mArmed, "fullscreen lost edge gestures");
                     check(f.mTouchState.dismiss() == TouchEdgeRevealState.Action.DISMISS,
                             "outside touch must dismiss");
-                    check(f.currentPresentation() == Presentation.EDGE,
+                    check(f.sharedPresentation() == Presentation.EDGE,
                             "outside touch must restore the reveal edge");
                     f.mTouchState.reveal();
                     f.mTouchState.onDown(10, 10);
@@ -214,26 +213,26 @@ public final class DesktopTaskbarRevealControllerTest {
                     f.mTouchState.reveal();
                     f.setVisibilityHolds(false, true);
                     check(!f.mTouchState.isRevealed(), "Start did not consume navigation reveal");
-                    check(f.currentPresentation() == Presentation.VISIBLE, "Start did not retain taskbar");
+                    check(f.sharedPresentation() == Presentation.VISIBLE, "Start did not retain taskbar");
                     f.mTouchState.dismiss();
-                    check(f.currentPresentation() == Presentation.VISIBLE,
+                    check(f.sharedPresentation() == Presentation.VISIBLE,
                             "interaction inside Start cancelled its taskbar hold");
                     f.setVisibilityHolds(true, true);
-                    check(f.currentPresentation() == Presentation.VISIBLE, "IME hid Start taskbar");
+                    check(f.sharedPresentation() == Presentation.VISIBLE, "IME hid Start taskbar");
                     f.setVisibilityHolds(true, false);
-                    check(f.currentPresentation() == Presentation.VISIBLE, "IME hold lost");
+                    check(f.sharedPresentation() == Presentation.VISIBLE, "IME hold lost");
                     f.setVisibilityHolds(false, false);
-                    check(f.currentPresentation() == Presentation.EDGE, "fullscreen edge lost");
+                    check(f.sharedPresentation() == Presentation.EDGE, "fullscreen edge lost");
                     f.setVisibilityHolds(false, true);
-                    check(f.currentPresentation() == Presentation.VISIBLE, "Start hold lost");
+                    check(f.sharedPresentation() == Presentation.VISIBLE, "Start hold lost");
                     f.setPolicyVisible(true);
                     f.setPolicyVisible(false);
-                    check(f.currentPresentation() == Presentation.VISIBLE, "snapshot cancelled Start hold");
+                    check(f.sharedPresentation() == Presentation.VISIBLE, "snapshot cancelled Start hold");
                     f.setVisibilityHolds(false, false);
-                    check(f.currentPresentation() == Presentation.EDGE, "Start dismissal lost reveal edge");
+                    check(f.sharedPresentation() == Presentation.EDGE, "Start dismissal lost reveal edge");
                 }
                 """ + RuntimeSourceFixture.methods("DesktopTaskbarRevealController",
                         "setPolicyVisible", "setVisibilityHolds", "updateArmedState",
-                        "currentPresentation", "isExplicitlyRevealed", "resolvePresentation"));
+                        "sharedPresentation", "isExplicitlyRevealed", "resolvePresentation"));
     }
 }

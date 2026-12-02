@@ -51,6 +51,7 @@ public final class DesktopTaskbarTouchDispatchTest {
                     boolean hiddenTouch, mEdgeHidden;
                     int mDisplayId;
                     final Dock dock = new Dock();
+                    void dispatchEdgeInput(MotionEvent event) { DesktopTaskbarHost.dispatchEdgeInput(mDisplayId,event); }
                 """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "dispatchTouchEvent") + """
                 }
                 static void drain() { while (!queue.isEmpty()) queue.remove().run(); }

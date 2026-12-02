@@ -31,7 +31,8 @@ public final class DesktopChromeActivity extends Activity {
     private final java.util.Map<String, NativePanel> mPanels = new java.util.LinkedHashMap<>();
     private int mDisplayId = Display.INVALID_DISPLAY;
     private boolean mPresented = true;
-    private boolean mEdgeHidden;
+    private boolean mConcealPanels;
+    private String mPointerPanel;
     private int mEdgeHeight = 1;
 
     static Intent createIntent(final int displayId) {
@@ -146,7 +147,6 @@ public final class DesktopChromeActivity extends Activity {
                 mPanels.put(definition.id(), panel);
             } else panel.definition = definition;
         }
-        applyPresentation();
     }
 
     void detachPanels() {
@@ -154,9 +154,17 @@ public final class DesktopChromeActivity extends Activity {
         mPanels.clear();
     }
 
-    void setPresentation(boolean presented, boolean edgeHidden, int edgeHeight) {
-        mPresented = presented; mEdgeHidden = edgeHidden; mEdgeHeight = Math.max(1, edgeHeight);
+    void setPresentation(boolean presented, boolean edgeHidden, int edgeHeight, String pointerPanel) {
+        mPresented = presented; mConcealPanels = edgeHidden; mEdgeHeight = Math.max(1, edgeHeight);
+        mPointerPanel = pointerPanel;
         applyPresentation();
+    }
+
+    boolean containsInput(float x, float y) {
+        for (var panel : mPanels.values()) {
+            if (panel.added && panel.containsLocal(x - panel.applied.left, y - panel.applied.top)) return true;
+        }
+        return false;
     }
 
     private void applyPresentation() { for (var panel : mPanels.values()) panel.apply(); }
@@ -173,6 +181,7 @@ public final class DesktopChromeActivity extends Activity {
         final UiDockEffects dock = new UiDockEffects(this, this::updateInputRegion);
         boolean inputRegionApplied;
         boolean added, hiddenTouch, contentPresented, presentationApplied;
+        boolean mEdgeHidden;
 
         NativePanel(DesktopTaskbarHost.Panel value) {
             super(value.view().getContext());
@@ -187,10 +196,21 @@ public final class DesktopChromeActivity extends Activity {
         void apply() {
             var view = definition.view();
             var content = definition.content();
+            boolean pointerReveal = mConcealPanels && definition.id().equals(mPointerPanel);
+            mEdgeHidden = mConcealPanels && !pointerReveal;
             var surface = mEdgeHidden ? definition.paint() : definition.frame();
             var paint = definition.paint();
-            panelInput.set(paint.left - surface.left, paint.top - surface.top, paint.right - surface.left, paint.bottom - surface.top);
-            decoration.backdropInsets(panelInput.left, panelInput.top, surface.right - paint.right, surface.bottom - paint.bottom);
+            var input = bounds(paint);
+            if (pointerReveal) {
+                var output = bounds(definition.output());
+                var connected = PanelGeometry.toEdge(output, bounds(surface), definition.edge());
+                surface = new Rect(connected.left(), connected.top(), connected.right(), connected.bottom());
+                input = PanelGeometry.toEdge(output, input, definition.edge());
+            }
+            decoration.backdropInsets(paint.left - surface.left, paint.top - surface.top,
+                    surface.right - paint.right, surface.bottom - paint.bottom);
+            panelInput.set(input.left() - surface.left, input.top() - surface.top,
+                    input.right() - surface.left, input.bottom() - surface.top);
             var theme = AppearanceStore.current(view.getContext());
             var style = theme.composition().panel(definition.id());
             dock.configure(definition.overflow() == 0 || style == null || mEdgeHidden || !mPresented ? ShellDockEffect.NONE
@@ -247,6 +267,12 @@ public final class DesktopChromeActivity extends Activity {
             inputRegionApplied = true;
             surface.setTouchableRegion(inputRegion);
         }
+        boolean containsLocal(float x, float y) {
+            return inputRegion.contains((int) Math.floor(x), (int) Math.floor(y));
+        }
+        void dispatchEdgeInput(MotionEvent event) {
+            DesktopTaskbarHost.dispatchEdgeInput(mDisplayId, definition, containsLocal(event.getX(), event.getY()), event);
+        }
         void release() { dock.clear(); removeWindow(); decoration.close(); removeAllViews(); UiMotion.cancel(definition.view()); }
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             super.onLayout(changed, l, t, r, b);
@@ -260,7 +286,7 @@ public final class DesktopChromeActivity extends Activity {
             return dock.hover(event) || super.dispatchHoverEvent(event);
         }
         @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-            DesktopTaskbarHost.dispatchEdgeInput(mDisplayId, event);
+            dispatchEdgeInput(event);
             return dock.generic(event) || super.dispatchGenericMotionEvent(event);
         }
         @Override public boolean dispatchDragEvent(android.view.DragEvent event) {
@@ -273,7 +299,7 @@ public final class DesktopChromeActivity extends Activity {
             if (action == MotionEvent.ACTION_DOWN && mEdgeHidden) { hiddenTouch = true; consume = true; }
             // Deliver UP before reveal dismissal can detach the clicked control.
             boolean handled = consume || dock.touch(event) || super.dispatchTouchEvent(event);
-            DesktopTaskbarHost.dispatchEdgeInput(mDisplayId, event);
+            dispatchEdgeInput(event);
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) hiddenTouch = false;
             return handled;
         }

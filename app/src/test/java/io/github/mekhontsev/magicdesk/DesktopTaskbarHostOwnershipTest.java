@@ -14,11 +14,12 @@ public final class DesktopTaskbarHostOwnershipTest {
                 Object mEdgeInputListener;
                 boolean mReleased, mPresented = true, mEdgeHidden;
                 int mEdgeHeight = 1;
+                String mPointerPanel;
                 static final class DesktopChromeActivity {
                     int attached, detached;
                     void attachPanels(List<Object> panels) { attached++; }
                     void detachPanels() { detached++; }
-                    void setPresentation(boolean shown, boolean edge, int height) {}
+                    void setPresentation(boolean shown, boolean edge, int height, String panel) {}
                 }
                 public static void verify() {
                     Fixture oldHost = new Fixture(), replacement = new Fixture();
@@ -42,6 +43,6 @@ public final class DesktopTaskbarHostOwnershipTest {
                     check(activity.detached == 1, "release was not idempotent");
                 }
                 """ + RuntimeSourceFixture.methods(
-                "DesktopTaskbarHost", "release", "currentActivity", "apply"));
+                "DesktopTaskbarHost", "release", "currentActivity", "apply", "updatePresentation"));
     }
 }

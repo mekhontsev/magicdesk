@@ -211,8 +211,12 @@ policy without discarding layout intents or moving the stable viewport.
 panel under the same chrome token. Reveal strips lie on each panel's physical
 output edge and retain only its long-axis span. Reveal hit testing and popup
 interaction-owner checks use the individual rectangles, never their bounding box:
-floating gaps and spaces between panels remain outside native input. Touch reveal
-uses an inward gesture on the edge where it began. Wallpaper fills the physical
+dwelling at an edge reveals only the native panel under the pointer. While that
+panel is revealed, its input spans the gap from its painted edge to the screen
+edge so the pointer can reach its controls. Other gaps stay outside panel input.
+Only direct pointer input can start edge dwell. An outside notification with redacted
+coordinates can dismiss chrome but cannot reveal it or identify a sibling panel.
+Touch reveal uses an inward gesture on the edge where it began. Wallpaper fills the physical
 display independently of shell content padding.
 
 Native backdrop opacity and optional compositor blur are presentation-only.
