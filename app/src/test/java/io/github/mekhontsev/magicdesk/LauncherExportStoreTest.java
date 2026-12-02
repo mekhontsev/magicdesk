@@ -27,6 +27,14 @@ public final class LauncherExportStoreTest {
         assertFalse(json.contains("displayId"));
     }
 
+    @Test public void oneInvalidEntryDoesNotHideOrBlockTheOthers() throws Exception {
+        var valid = store().put(target(), "GIMP", CERT);
+        Files.writeString(temporary.getRoot().toPath().resolve("exports").resolve("a".repeat(32) + ".json"), "{}");
+        assertEquals(java.util.List.of(valid), store().read());
+        var again = store().put(target(), "GIMP 3", CERT);
+        assertEquals(valid.id(), again.id());
+    }
+
     @Test public void profileExecutorAndSourceArePartOfIdentity() throws Exception {
         var a = store().put(target(), "One", CERT);
         var b = store().put(new LauncherExportStore.Target("termux", target().path(), "com.termux", 20601, -1, 1), "Two", CERT);

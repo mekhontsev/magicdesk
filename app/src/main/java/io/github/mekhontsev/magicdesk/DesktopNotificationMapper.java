@@ -150,6 +150,6 @@ final class DesktopNotificationMapper {
         if (value.length() <= maxLength) {
             return value;
         }
-        return value.substring(0, maxLength - 1) + "\u2026";
+        return BoundedText.prefix(value, maxLength - 1) + "\u2026";
     }
 }

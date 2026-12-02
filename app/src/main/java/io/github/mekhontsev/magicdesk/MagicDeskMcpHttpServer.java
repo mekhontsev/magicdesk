@@ -30,6 +30,8 @@ import java.util.function.Supplier;
 /** Bounded authenticated HTTP listener. The runtime, not the listener, owns the backend. */
 final class MagicDeskMcpHttpServer implements Closeable {
     private static final int SOCKET_TIMEOUT_MILLIS = 30_000;
+    /** Bounds a whole request, so trickled bytes cannot hold a worker past one idle timeout each. */
+    private static final long REQUEST_READ_DEADLINE_MILLIS = 60_000;
     private static final int MAX_REQUEST_LINE_BYTES = 8 * 1024;
     private static final int MAX_HEADER_BYTES = 32 * 1024;
     private static final int MAX_BODY_BYTES = 1024 * 1024;
@@ -200,8 +202,8 @@ final class MagicDeskMcpHttpServer implements Closeable {
 
     private void handle(final Socket socket) {
         try (Socket connection = socket;
-                BufferedInputStream input = new BufferedInputStream(
-                        connection.getInputStream());
+                BufferedInputStream input = new BufferedInputStream(new DeadlineInputStream(
+                        connection, System.nanoTime() + REQUEST_READ_DEADLINE_MILLIS * 1_000_000L));
                 BufferedOutputStream output = new BufferedOutputStream(
                         connection.getOutputStream())) {
             connection.setSoTimeout(SOCKET_TIMEOUT_MILLIS);
@@ -512,6 +514,32 @@ final class MagicDeskMcpHttpServer implements Closeable {
             this.requests = requests;
             this.rejected = rejected;
             this.lastError = lastError == null ? "" : lastError;
+        }
+    }
+
+    /** Lowers the socket timeout to the time left before each blocking read of the request. */
+    static final class DeadlineInputStream extends java.io.FilterInputStream {
+        private final Socket mSocket;
+        private final long mDeadline;
+
+        /** {@code deadline} is a {@link System#nanoTime()} value. */
+        DeadlineInputStream(final Socket socket, final long deadline) throws IOException {
+            super(socket.getInputStream());
+            mSocket = socket;
+            mDeadline = deadline;
+        }
+
+        private void beforeRead() throws IOException {
+            final long remaining = (mDeadline - System.nanoTime()) / 1_000_000L;
+            if (remaining <= 0) throw new java.net.SocketTimeoutException("request read deadline");
+            mSocket.setSoTimeout((int) Math.min(SOCKET_TIMEOUT_MILLIS, remaining));
+        }
+
+        @Override public int read() throws IOException { beforeRead(); return super.read(); }
+
+        @Override public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+            beforeRead();
+            return super.read(buffer, offset, length);
         }
     }
 

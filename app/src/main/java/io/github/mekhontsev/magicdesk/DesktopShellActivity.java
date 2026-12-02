@@ -515,6 +515,11 @@ public abstract class DesktopShellActivity extends Activity
     private void onPanelVisibilityChanged(
             final View panel,
             final boolean visible) {
+        // Any dismissal of the switcher (outside click, another panel) ends the Alt+Tab selection;
+        // otherwise a later Tab or Alt release would switch to a task the user can no longer see.
+        if (!visible && mTaskOverviewController != null && mTaskOverviewController.ownsPanel(panel)) {
+            resetAltTabState();
+        }
         if (mStartMenuController == null
                 || !mStartMenuController.ownsPanel(panel)) {
             return;

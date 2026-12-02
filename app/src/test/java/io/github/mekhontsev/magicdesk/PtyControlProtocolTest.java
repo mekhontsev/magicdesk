@@ -32,6 +32,26 @@ public final class PtyControlProtocolTest {
     }
 
     @Test
+    public void inputLargerThanOneFrameIsSplitWithoutLosingBytes() throws Exception {
+        final byte[] data = new byte[PtyControlProtocol.MAX_DATA_BYTES * 2 + 3];
+        for (int i = 0; i < data.length; i++) data[i] = (byte) i;
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PtyControlProtocol.writeData(new DataOutputStream(bytes), data);
+        final var frames = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+        final ByteArrayOutputStream joined = new ByteArrayOutputStream();
+        int count = 0;
+        while (frames.available() > 0) {
+            org.junit.Assert.assertEquals(1, frames.readByte());
+            final int length = frames.readInt();
+            org.junit.Assert.assertTrue(length > 0 && length <= PtyControlProtocol.MAX_DATA_BYTES);
+            joined.write(frames.readNBytes(length));
+            count++;
+        }
+        org.junit.Assert.assertEquals(3, count);
+        assertArrayEquals(data, joined.toByteArray());
+    }
+
+    @Test
     public void resizeFrameCarriesRowsThenColumns() throws Exception {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PtyControlProtocol.writeResize(

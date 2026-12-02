@@ -13,6 +13,8 @@ import java.util.*;
 final class AutomationFileTransfers {
     static final int CHUNK_BYTES = 128 * 1024;
     static final int MAX_TRANSFERS = 16;
+    /** An active transfer with no request for this long is abandoned and may be reclaimed. */
+    static final long ABANDONED_AFTER_MILLIS = 24L * 60 * 60 * 1000;
 
     record FileIdentity(String path, long device, long inode, long size, long modified) {
         JSONObject json() throws JSONException {
@@ -243,10 +245,20 @@ final class AutomationFileTransfers {
                     .sorted(Comparator.comparingLong(p -> p.toFile().lastModified())).toList();
         }
         int count = records.size();
+        final long staleBefore = System.currentTimeMillis() - ABANDONED_AFTER_MILLIS;
         for (Path record : records) {
             if (count < MAX_TRANSFERS) break;
             final String id = record.getFileName().toString().replace(".json", "");
-            if (!load(id).getString("state").equals("active")) { Files.delete(record); count--; }
+            final JSONObject transfer = load(id);
+            final boolean active = transfer.getString("state").equals("active");
+            // Each chunk rewrites the journal, so an old journal means its client is gone.
+            if (active && record.toFile().lastModified() >= staleBefore) continue;
+            if (active && transfer.getBoolean("upload")) {
+                try { mStorage.delete(FileIdentity.parse(transfer.getJSONObject("file"))); }
+                catch (IOException | RuntimeException ignored) { /* The temporary file may already be gone. */ }
+            }
+            Files.delete(record);
+            count--;
         }
         if (count >= MAX_TRANSFERS) throw new IOException("too many active transfers; abort or finish one first");
     }

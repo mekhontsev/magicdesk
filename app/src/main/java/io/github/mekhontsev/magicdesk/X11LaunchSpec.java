@@ -6,11 +6,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.UUID;
 
 /** Private X server environment; execution and Android placement have separate owners. */
 final class X11LaunchSpec {
-    final String id = "x11-" + UUID.randomUUID();
+    final String id = HostedSessionIds.create("x11-");
     final String token;
     final String authorityFile;
     final String serverCommand;

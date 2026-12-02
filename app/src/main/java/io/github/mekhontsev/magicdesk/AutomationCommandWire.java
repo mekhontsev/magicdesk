@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.json.JSONTokener;
 
 /** A single bounded JSON request/response on an inherited local command channel. */
 final class AutomationCommandWire {
@@ -18,12 +17,7 @@ final class AutomationCommandWire {
     private AutomationCommandWire() { }
 
     static JSONObject object(String text) throws JSONException {
-        final JSONTokener tokens = new JSONTokener(text);
-        final Object value = tokens.nextValue();
-        if (!(value instanceof JSONObject object) || tokens.nextClean() != 0) {
-            throw new JSONException("Expected one JSON object");
-        }
-        return object;
+        return BoundedJsonTokener.object(text, BoundedJsonTokener.REQUEST_DEPTH);
     }
 
     static JSONObject read(InputStream input, int limit) throws IOException, JSONException {

@@ -99,6 +99,8 @@ public final class LinuxConnectionActivity extends Activity {
         var row=new RadioButton(this);
         row.setId(View.generateViewId());
         row.setText(label);
+        // The selection decides which session is exposed, so it needs the same overlay filter as Connect.
+        row.setFilterTouchesWhenObscured(true);
         selection.addView(row);
         if (id.equals(model.selected)) selection.check(row.getId());
         row.setOnClickListener(v->{ model.selected=id; render(); });

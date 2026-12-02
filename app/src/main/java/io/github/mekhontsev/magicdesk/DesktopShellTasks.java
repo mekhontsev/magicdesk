@@ -22,7 +22,7 @@ final class DesktopShellTasks implements AutoCloseable {
     }
 
     private static String bounded(String value, int size) {
-        return value.length() <= size ? value : value.substring(0, size);
+        return BoundedText.prefix(value, size);
     }
 
     private boolean maximized(TaskRepository.TaskEntry task) {

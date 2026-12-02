@@ -43,6 +43,21 @@ public final class AutomationFileTransfersTest {
         assertEquals("user changed after commit", Files.readString(files.path(target())));
     }
 
+    @Test public void abandonedActiveTransfersAreReclaimedButRecentOnesAreKept() throws Exception {
+        final java.nio.file.Path journal = temporary.getRoot().toPath().resolve("journal");
+        for (int i = 0; i < AutomationFileTransfers.MAX_TRANSFERS; i++) {
+            transfers().execute("files.upload_begin", begin().put("transferId", "abandoned_" + i + "_1234567890")
+                    .put("path", files.root().resolve("upload-" + i).toString()));
+        }
+        // Recent active transfers are protected: the limit still applies.
+        org.junit.Assert.assertThrows(java.io.IOException.class, () -> transfers().execute("files.upload_begin", begin()));
+        final long old = System.currentTimeMillis() - AutomationFileTransfers.ABANDONED_AFTER_MILLIS - 60_000;
+        try (var records = Files.list(journal)) {
+            records.forEach(record -> record.toFile().setLastModified(old));
+        }
+        assertEquals("active", transfers().execute("files.upload_begin", begin()).getString("state"));
+    }
+
     @Test public void wrongRetryOffsetDigestAndIdReuseAreRejected() throws Exception {
         transfers().execute("files.upload_begin", begin());
         assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.upload_chunk", chunk().put("offset", 1)));

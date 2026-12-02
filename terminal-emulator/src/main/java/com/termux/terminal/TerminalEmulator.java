@@ -2159,7 +2159,10 @@ public final class TerminalEmulator {
                 textParameter = mOSCOrDeviceControlArgs.substring(mOSCArgTokenizerIndex + 1);
                 break;
             } else if (b >= '0' && b <= '9') {
-                if (value > (Integer.MAX_VALUE - (b - '0')) / 10) return;
+                if (value > (Integer.MAX_VALUE - (b - '0')) / 10) {
+                    finishSequenceAndLogError("OSC number overflow");
+                    return;
+                }
                 value = ((value < 0) ? 0 : value * 10) + (b - '0');
             } else {
                 unknownSequence(b);
@@ -2219,6 +2222,11 @@ public final class TerminalEmulator {
                         // We have passed a color index and are now going through color spec.
                     } else if (parsingPairStart < 0 && (b >= '0' && b <= '9')) {
                         colorIndex = ((colorIndex < 0) ? 0 : colorIndex * 10) + (b - '0');
+                        // Stop before the accumulator can wrap back into the valid range.
+                        if (colorIndex > 255) {
+                            unknownSequence(b);
+                            return;
+                        }
                     } else {
                         unknownSequence(b);
                         return;
@@ -2276,21 +2284,17 @@ public final class TerminalEmulator {
                     mColors.reset();
                     mSession.onColorsChanged();
                 } else {
-                    int lastIndex = 0;
-                    for (int charIndex = 0; ; charIndex++) {
-                        boolean endOfInput = charIndex == textParameter.length();
-                        if (endOfInput || textParameter.charAt(charIndex) == ';') {
-                            try {
-                                int colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
-                                mColors.reset(colorToReset);
-                                mSession.onColorsChanged();
-                                if (endOfInput) break;
-                                charIndex++;
-                                lastIndex = charIndex;
-                            } catch (NumberFormatException e) {
-                                // Ignore.
-                            }
+                    // Each ';'-separated index is independent; malformed or out-of-range ones are ignored.
+                    for (String index : textParameter.split(";", -1)) {
+                        final int colorToReset;
+                        try {
+                            colorToReset = Integer.parseInt(index);
+                        } catch (NumberFormatException e) {
+                            continue;
                         }
+                        if (colorToReset < 0 || colorToReset >= TextStyle.NUM_INDEXED_COLORS) continue;
+                        mColors.reset(colorToReset);
+                        mSession.onColorsChanged();
                     }
                 }
                 break;
