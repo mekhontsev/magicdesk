@@ -217,6 +217,21 @@ final class DesktopTaskWatcher {
         });
     }
 
+    void setPhoneTrayVisible(final int displayId, final boolean visible) {
+        final ShellTaskObserverHandle handle = currentHandle();
+        if (handle == null) {
+            return;
+        }
+        // Ordered with other task commands; the latest visibility wins.
+        TaskCommandQueue.execute(() -> {
+            try {
+                handle.setPhoneTrayVisible(displayId, visible);
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "failed to update phone tray visibility", error);
+            }
+        });
+    }
+
     void setDesktopChromeFocusable(final int displayId, final int taskId,
             final boolean focusable, final TaskRepository.ActionCallback callback) {
         final ShellTaskObserverHandle handle = currentHandle();

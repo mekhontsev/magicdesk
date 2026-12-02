@@ -94,6 +94,10 @@ final class ShellTaskObserverHandle implements Closeable {
                 mCallback, displayId, activityToken));
     }
 
+    void setPhoneTrayVisible(final int displayId, final boolean visible) throws IOException {
+        callService(() -> mService.setPhoneTrayVisible(mCallback, displayId, visible));
+    }
+
     void setDesktopChromeFocusable(final int displayId, final int taskId,
             final boolean focusable) throws IOException {
         callService(() -> mService.setDesktopChromeFocusable(

@@ -627,6 +627,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     @Override
+    public void setPhoneTrayVisible(final int displayId, final boolean visible) {
+        mTaskWatcher.setPhoneTrayVisible(displayId, visible);
+    }
+
+    @Override
     public void setDesktopChromeFocusable(final int displayId, final int taskId,
             final boolean focusable, final TaskRepository.ActionCallback callback) {
         mTaskWatcher.setDesktopChromeFocusable(displayId, taskId, focusable, callback);

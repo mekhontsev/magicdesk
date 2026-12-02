@@ -684,6 +684,12 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
+    public void setPhoneTrayVisible(final ITaskObserverCallback callback,
+            final int displayId, final boolean visible) {
+        mTaskObserverManager.setPhoneTrayVisible(callback, displayId, visible);
+    }
+
+    @Override
     public void setDesktopChromeFocusable(final ITaskObserverCallback callback,
             final int displayId, final int taskId, final boolean focusable) {
         mTaskObserverManager.setDesktopChromeFocusable(

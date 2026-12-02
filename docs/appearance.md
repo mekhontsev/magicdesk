@@ -426,6 +426,11 @@ returning to Desktop does not switch images. It is an app-wide phone preference,
 not an appearance field; **Use MagicDesk wallpaper** or choosing a file in Files
 turns it off. Other displays keep the MagicDesk wallpaper.
 
+While the phone Desktop's taskbar is shown, its tray replaces the content of
+Android's status bar: the bar stays transparent and empty, and swiping down from
+the top still opens the notification shade. A fullscreen application that
+conceals the taskbar gets Android's clock and indicators back.
+
 ### AGSL Wallpapers
 
 `resources.shader` selects a single-pass Android `RuntimeShader` wallpaper.

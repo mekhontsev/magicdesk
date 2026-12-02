@@ -2346,6 +2346,11 @@ public abstract class DesktopShellActivity extends Activity
             mTaskbarController.setVisible(visible);
         }
         if (changed) {
+            if (getCurrentDisplayId() == Display.DEFAULT_DISPLAY) {
+                // SystemUI's clock and indicators stand in while fullscreen policy
+                // conceals the tray.
+                MagicDeskRuntime.setPhoneTrayVisible(Display.DEFAULT_DISPLAY, visible);
+            }
             DesktopSelfTestHostObserver.noteTaskbarVisibilityChanged(
                     getCurrentDisplayId(), visible);
             try {

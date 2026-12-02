@@ -166,6 +166,9 @@ interface DesktopTaskRuntime {
     void setDesktopChromeFocusable(int displayId, int taskId,
             boolean focusable, TaskRepository.ActionCallback callback);
 
+    /** Reports whether the phone Desktop's tray is shown, so SystemUI's copy can step aside. */
+    void setPhoneTrayVisible(int displayId, boolean visible);
+
     void disableExternalTaskMigrationProtection();
 
     boolean dismissTransientActivity();
