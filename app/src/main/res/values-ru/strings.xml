@@ -1416,6 +1416,7 @@
     <string name="network_status_offline">Нет подключения к интернету</string>
     <string name="bluetooth_status_on">Bluetooth включён</string>
     <string name="signal_status_none">Нет мобильного сигнала</string>
+    <string name="signal_status_weak">Слабый мобильный сигнал</string>
     <string name="signal_status_level">Мобильный сигнал: %1$d из 4 делений</string>
     <string name="volume_status_muted">Звук отключён</string>
     <string name="volume_status_level">Громкость %1$d%%</string>

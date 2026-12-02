@@ -14,4 +14,10 @@ public final class TaskbarSignalIconTest {
         assertEquals(R.drawable.ic_signal_cellular_4, TaskbarStatusIndicators.signalIcon(4));
         assertEquals(R.drawable.ic_signal_cellular_4, TaskbarStatusIndicators.signalIcon(5));
     }
+
+    @Test public void levelZeroIsWeakWhenACellIsMeasuredAndNoneOtherwise() {
+        assertEquals(R.string.signal_status_none, TaskbarStatusIndicators.signalDescription(false, 0));
+        assertEquals(R.string.signal_status_weak, TaskbarStatusIndicators.signalDescription(true, 0));
+        assertEquals(R.string.signal_status_level, TaskbarStatusIndicators.signalDescription(true, 2));
+    }
 }

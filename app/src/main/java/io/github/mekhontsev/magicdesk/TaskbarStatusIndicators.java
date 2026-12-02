@@ -42,6 +42,7 @@ final class TaskbarStatusIndicators {
     private boolean mBluetoothOn;
     private boolean mCellularPresent;
     private int mSignalLevel;
+    private boolean mSignalMeasured;
     private boolean mSignalRegistered;
     private boolean mRegistered;
 
@@ -57,8 +58,8 @@ final class TaskbarStatusIndicators {
             // Delivered on the main executor supplied at registration.
             // Some firmware omits the telephony feature declarations while its radio serves
             // a SIM, so a reported cell signal is evidence of a cellular radio as well.
-            setSignal(isSimReady() || (strength != null && !strength.getCellSignalStrengths().isEmpty()),
-                    strength == null ? 0 : strength.getLevel());
+            final boolean measured = strength != null && !strength.getCellSignalStrengths().isEmpty();
+            setSignal(isSimReady() || measured, measured, strength == null ? 0 : strength.getLevel());
         }
     }
 
@@ -90,6 +91,15 @@ final class TaskbarStatusIndicators {
             case 3 -> R.drawable.ic_signal_cellular_3;
             default -> R.drawable.ic_signal_cellular_4;
         };
+    }
+
+    /**
+     * Android reports level 0 both without a measured cell and for a measured but very weak
+     * one; only the first means there is no signal.
+     */
+    static int signalDescription(boolean measured, int level) {
+        if (!measured) return R.string.signal_status_none;
+        return level <= 0 ? R.string.signal_status_weak : R.string.signal_status_level;
     }
 
     /** Bluetooth stays out of the tray while off, as in Android's status bar. */
@@ -235,9 +245,10 @@ final class TaskbarStatusIndicators {
         notifyPresenceChanged();
     }
 
-    private void setSignal(boolean cellularPresent, int level) {
+    private void setSignal(boolean cellularPresent, boolean measured, int level) {
         final boolean wasVisible = signalVisible();
         mCellularPresent = cellularPresent;
+        mSignalMeasured = measured;
         mSignalLevel = Math.max(0, Math.min(4, level));
         renderSignal();
         if (wasVisible != signalVisible()) notifyPresenceChanged();
@@ -258,10 +269,8 @@ final class TaskbarStatusIndicators {
     private void renderSignal() {
         if (mSignalButton == null) return;
         UiAppearance.icon(mSignalButton, signalIcon(mSignalLevel),
-                mSignalLevel == 0 ? UiColor.MUTED : UiColor.TEXT);
-        final String description = mSignalLevel == 0
-                ? mContext.getString(R.string.signal_status_none)
-                : mContext.getString(R.string.signal_status_level, mSignalLevel);
+                mSignalMeasured ? UiColor.TEXT : UiColor.MUTED);
+        final String description = mContext.getString(signalDescription(mSignalMeasured, mSignalLevel), mSignalLevel);
         mSignalButton.setContentDescription(description);
         mSignalButton.setTooltipText(description);
     }

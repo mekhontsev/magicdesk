@@ -1404,6 +1404,7 @@
     <string name="network_status_offline">Sem conexão com a internet</string>
     <string name="bluetooth_status_on">Bluetooth ativado</string>
     <string name="signal_status_none">Sem sinal móvel</string>
+    <string name="signal_status_weak">Sinal móvel fraco</string>
     <string name="signal_status_level">Sinal móvel: %1$d de 4 barras</string>
     <string name="volume_status_muted">Volume silenciado</string>
     <string name="volume_status_level">Volume %1$d%%</string>

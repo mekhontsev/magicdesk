@@ -1380,6 +1380,7 @@
     <string name="network_status_offline">インターネットに接続されていません</string>
     <string name="bluetooth_status_on">Bluetooth オン</string>
     <string name="signal_status_none">モバイル信号なし</string>
+    <string name="signal_status_weak">モバイル信号が弱い</string>
     <string name="signal_status_level">モバイル信号：4 本中 %1$d 本</string>
     <string name="volume_status_muted">ミュート中</string>
     <string name="volume_status_level">音量 %1$d%%</string>
