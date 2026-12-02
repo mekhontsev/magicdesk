@@ -694,6 +694,14 @@ public abstract class DesktopShellActivity extends Activity
         refreshDesktopInputFocus(null);
     }
 
+    /** Dark at the screen edge and clear towards the desktop, behind light system bar icons. */
+    private static android.graphics.drawable.Drawable systemBarScrim(final boolean top) {
+        return new android.graphics.drawable.GradientDrawable(
+                top ? android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+                        : android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[] {0x73000000, 0x00000000});
+    }
+
     void refreshDesktopInputFocus(final Runnable completion) {
         if (isActivityUnavailable()) {
             runIfPresent(completion);
@@ -1002,16 +1010,16 @@ public abstract class DesktopShellActivity extends Activity
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         // Android keeps the phone status bar transparent above freeform
-        // tasks. Cover its reserved viewport inset so desktop wallpaper does
-        // not reduce the contrast of the system icons.
+        // tasks. The wallpaper continues under its reserved viewport inset; a
+        // fading scrim keeps the light system icons legible on any wallpaper.
         final View statusBarBackdrop = new View(this);
-        UiAppearance.background(statusBarBackdrop, PANEL);
+        statusBarBackdrop.setBackground(systemBarScrim(true));
         statusBarBackdrop.setImportantForAccessibility(
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         root.addView(statusBarBackdrop, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, 0));
         final View navigationBarBackdrop = new View(this);
-        UiAppearance.background(navigationBarBackdrop, PANEL);
+        navigationBarBackdrop.setBackground(systemBarScrim(false));
         navigationBarBackdrop.setImportantForAccessibility(
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         final FrameLayout.LayoutParams navigationBackdropParams =
