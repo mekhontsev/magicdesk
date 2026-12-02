@@ -15,6 +15,7 @@ final class DesktopTaskDescription {
     private static final class State {
         Identity identity;
         Presentation published;
+        Integer caption;
     }
 
     private DesktopTaskDescription() {
@@ -99,6 +100,10 @@ final class DesktopTaskDescription {
         ShellAppearance.Palette palette = AppearanceStore.resolved(activity).theme().palette();
         int primary = palette.color(UiColor.PANEL);
         int background = palette.color(UiColor.BACKGROUND);
+        int caption = WindowCaptionStyle.appearance(WindowCaptionStyle.get(activity), background);
+        // SYSTEM leaves the caption untouched unless this window was previously integrated.
+        if (state.caption == null ? caption != 0 : state.caption != caption) WindowCaptionStyle.apply(activity, caption);
+        state.caption = caption;
         if (state.published != null && identity.equals(state.published.identity())
                 && primary == state.published.primary() && background == state.published.background()) return;
         Presentation next = new Presentation(identity, primary, background);

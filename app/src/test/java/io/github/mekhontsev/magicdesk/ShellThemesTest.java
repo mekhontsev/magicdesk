@@ -32,7 +32,7 @@ public final class ShellThemesTest {
         try (var paths = Files.list(Path.of("src/main/assets/themes"))) {
             assertEquals(files, paths.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
         }
-        assertEquals(java.util.Set.of("workbench", "material", "cupertino", "glass-dock", "two-panels", "contours"), ids);
+        assertEquals(java.util.Set.of("horizon", "workbench", "material", "cupertino", "glass-dock", "two-panels", "contours"), ids);
     }
 
     @Test public void invalidNamesNeverOpenPathsAndMalformedDocumentsCloseTheirInput() {

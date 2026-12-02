@@ -1830,6 +1830,10 @@ public abstract class DesktopShellActivity extends Activity
         mSystemPanelController.toggle();
     }
 
+    void openNetworkSettings() {
+        mSystemActions.openNetworkSettings();
+    }
+
     void openDeviceSetup() {
         mSystemActions.openDeviceSetup();
     }

@@ -28,7 +28,27 @@ or the [development APK](https://github.com/mekhontsev/magicdesk/releases/downlo
 then open MagicDesk. Phone Control Panel is the starting point for tools,
 display selection and Desktop.
 
+For User consoles and app-owned Linux, **Settings > Limits > Maximum access >
+App only** disables privileged startup on the next app launch.
+
 For shell-backed operations:
+
+Select **Settings > Integrations > Privileged service > ADB Shell**, then exit
+and reopen MagicDesk. Open **Access > Start ADB Shell** in the control panel.
+
+- **Pair this device** opens Android Developer options. With Wi-Fi connected,
+  enable Wireless debugging and use **Pair device with pairing code**. Keep
+  that screen open and enter its six-digit code in the MagicDesk notification.
+  Return to MagicDesk and select **Start on this device**. The next start uses
+  the saved pairing while Wireless debugging is enabled.
+- **Use a computer** displays a command for an Android-authorized ADB
+  computer. Run it within two minutes. The computer may be disconnected once
+  Access shows **shell**.
+
+After exiting MagicDesk, losing its process, or rebooting Android, start the
+service again. Starting it is independent of managed Desktop and the HOME role.
+
+With **Shizuku** selected:
 
 1. Install official [Shizuku](https://github.com/RikkaApps/Shizuku/releases).
 2. Start its server using a method from the
@@ -199,8 +219,17 @@ requirements are checked when launched; unsupported kernels do not disable
 MagicDesk's other tools. Shroot is experimental and not a security sandbox:
 install only trusted images and programs.
 
-Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
-**Shell**, then run:
+The simplest route is **Install Linux** in the control panel (also under
+**Terminal sessions > New session > Shroot environments**). It walks through the
+executor, distribution, desktop and settings, then runs the installer recipe
+bundled with this APK in the background. Its progress page lists completed
+stages and the full log; closing the window does not stop the installation
+while MagicDesk runs. **Retry** continues a retained environment with
+`--resume`; an existing name offers to continue that environment instead of
+replacing it.
+
+To use the terminal instead, open [MagicDesk Console](#open-the-android-shell-console),
+select **User** or **Shell**, then run:
 
 ```sh
 magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh
@@ -263,7 +292,8 @@ Choose one of these entries to run an individual application.
 
 For a whole Linux desktop in one viewer, open **Xfce Desktop** with the `xfce`
 profile, **Weston Desktop** with `weston`, or **Plasma Desktop** with `plasma`
-on Debian or SteamOS. Fedora's `gnome` profile adds
+on Debian, NixOS, SteamOS or Ubuntu 26.04. On Ubuntu 26.04, open
+**Plasma Desktop (x11)**. Fedora's `gnome` profile adds
 **GNOME Shell (development kit)**; it remains experimental and needs a working
 Linux system bus. The `apps` profile does not install a whole desktop, and `none`
 installs console tools only. See the [profile limits](shroot.md#linux-installer).

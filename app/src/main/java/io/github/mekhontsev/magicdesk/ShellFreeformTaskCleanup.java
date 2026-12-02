@@ -18,7 +18,7 @@ final class ShellFreeformTaskCleanup implements Closeable {
 
     private static final String TAG = "MagicDeskTasks";
     private static final String MAGICDESK_PACKAGE =
-            "io.github.mekhontsev.magicdesk";
+            BuildConfig.APPLICATION_ID;
     private static final int WINDOWING_MODE_FREEFORM = 5;
 
     private final Object mService;

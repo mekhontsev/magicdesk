@@ -222,6 +222,11 @@ retains the distinction between policy denial and missing installation/permissio
 `ShellProcessLauncher` starts the same `ShellCommandService` through `su`, or
 through a one-shot `ShellServiceBootstrap` when Shizuku supplies UID 0 and the
 user requested UID 2000. Normal Shizuku UID 2000 binding stays direct.
+With ADB Shell selected, the same launcher prepares a pending handoff after the
+user requests access. The generated command starts the standalone child as
+UID 2000 and reports the launcher's PID receipt through the existing protected
+provider. The receipt is accepted once, only for that ADB command attempt.
+The accepted service can start an independent APK update worker.
 
 The native `magicdesk_service_launcher` establishes the selected identity
 before starting ART; it never changes credentials of an existing multithreaded

@@ -595,6 +595,17 @@ public final class ControlActivity extends Activity
                 }); });
     }
 
+    @Override public void openLinuxInstaller() {
+        ToolApplications.open(this, ToolApplications.intent(this, "linux_install"),
+                ToolLaunchTarget.resolve("phone", 0, java.util.Set.of()), null,
+                error -> { if (error != null) runOnUiThread(() -> {
+                    if (!isActivityUnavailable()) {
+                        mStatus = ShellAccess.usefulMessage(error);
+                        refresh();
+                    }
+                }); });
+    }
+
     @Override public void showScreenPowerOptions() {
         if (!ShellAccess.isReady()) {
             showAccessInfo();
@@ -774,7 +785,8 @@ public final class ControlActivity extends Activity
         }
         try {
             final ShellAccess.Snapshot access = ShellAccess.currentSnapshot();
-            if (!access.backend.usesRoot() && !access.running) {
+            if (access.backend == ShellBackend.ADB
+                    || access.backend == ShellBackend.SHIZUKU && !access.running) {
                 ShellAccess.openManagerOrWebsite(this);
             } else {
                 ShellAccess.requestPermission();

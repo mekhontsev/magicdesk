@@ -47,6 +47,7 @@ final class TaskbarController {
     private final EnumMap<Kind, View> mComponents = new EnumMap<>(Kind.class);
     private final EnumMap<Kind, Integer> mNaturalWidths = new EnumMap<>(Kind.class);
     private TextClock mClock;
+    private final TaskbarStatusIndicators mStatusIndicators;
     private boolean mPhoneActionVisible;
     private Button mStartButton;
     private LinearLayout mPins;
@@ -71,6 +72,7 @@ final class TaskbarController {
         mActivity = activity;
         mUi = ui;
         mInputMethodMenu = new InputMethodMenuController(activity, ui);
+        mStatusIndicators = new TaskbarStatusIndicators(activity);
         mOverflow = new TaskbarOverflowController(
                 activity, ui, this::activate);
     }
@@ -289,6 +291,24 @@ final class TaskbarController {
                 mActivity.getString(R.string.section_quick_controls));
         addButton(taskbar, Kind.QUICK_CONTROLS, mSystemButton);
 
+        final ImageButton network = taskbarButton(R.drawable.ic_network_off, R.string.appearance_network);
+        network.setOnClickListener(view -> mActivity.openNetworkSettings());
+        mActivity.registerAutomationUiElement(network, "taskbar.network", "button",
+                mActivity.getString(R.string.appearance_network));
+        addButton(taskbar, Kind.NETWORK, network);
+        final ImageButton volume = taskbarButton(R.drawable.ic_volume, R.string.appearance_volume);
+        volume.setOnClickListener(view -> mActivity.toggleSystemPanel());
+        volume.setOnGenericMotionListener((view, event) -> {
+            if (event.getAction() != android.view.MotionEvent.ACTION_SCROLL) return false;
+            final float delta = event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL);
+            mStatusIndicators.adjustVolume(delta > 0 ? 1 : delta < 0 ? -1 : 0);
+            return delta != 0;
+        });
+        mActivity.registerAutomationUiElement(volume, "taskbar.volume", "button",
+                mActivity.getString(R.string.appearance_volume));
+        addButton(taskbar, Kind.VOLUME, volume);
+        mStatusIndicators.attach(network, volume);
+
         mBatteryStatus = new TextView(mActivity);
         UiAppearance.text(mBatteryStatus, UiColor.MUTED);
         mBatteryStatus.setTextSize(
@@ -309,8 +329,7 @@ final class TaskbarController {
 
         final TextClock clock = new TextClock(mActivity);
         mClock = clock;
-        clock.setFormat24Hour("HH:mm");
-        clock.setFormat12Hour("HH:mm");
+        applyClockFormat(ShellComposition.Clock.TIME);
         UiAppearance.text(clock, UiColor.TEXT);
         clock.setTextSize(mActivity.isCompactDesktopPreview() ? 12 : 16);
         clock.setSingleLine(true);
@@ -337,8 +356,33 @@ final class TaskbarController {
         applyAppearance();
     }
 
+    /** TextClock picks the 12- or 24-hour pattern from Android's setting; both follow the locale. */
+    private void applyClockFormat(ShellComposition.Clock format) {
+        final java.util.Locale locale = mActivity.getResources().getConfiguration().getLocales().get(0);
+        final boolean stacked = format == ShellComposition.Clock.STACKED;
+        mClock.setSingleLine(!stacked);
+        mClock.setMaxLines(stacked ? 2 : 1);
+        mClock.setLineSpacing(0, stacked ? 0.9f : 1f);
+        mClock.setFormat12Hour(clockPattern(format, locale, false));
+        mClock.setFormat24Hour(clockPattern(format, locale, true));
+    }
+
+    private static String clockPattern(ShellComposition.Clock format, java.util.Locale locale, boolean hours24) {
+        final String time = hours24 ? "Hm" : "hm";
+        if (format == ShellComposition.Clock.STACKED) {
+            return android.text.format.DateFormat.getBestDateTimePattern(locale, time) + "\n"
+                    + android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd");
+        }
+        return android.text.format.DateFormat.getBestDateTimePattern(locale, switch (format) {
+            case TIME -> time;
+            case DATE -> "EEEMMMd";
+            default -> "MMMd" + time;
+        });
+    }
+
     void release() {
         AppearanceStore.unlisten(mAppearanceChanged);
+        mStatusIndicators.release();
         mContentRequests.close();
         mCreated = false;
         mPanels.clear();
@@ -520,10 +564,7 @@ final class TaskbarController {
                     mStartButton.setCompoundDrawablesRelative(above ? null : icon, above ? icon : null, null, null);
                     mStartButton.setCompoundDrawablePadding(item.label().isEmpty() ? 0 : dp(4));
                 }
-                if (item.type() == Kind.CLOCK) {
-                    String format = switch (item.clock()) { case TIME -> "HH:mm"; case DATE -> "EEE, d MMM"; case DATE_TIME -> "d MMM  HH:mm"; };
-                    mClock.setFormat12Hour(format); mClock.setFormat24Hour(format);
-                }
+                if (item.type() == Kind.CLOCK) applyClockFormat(item.clock());
                 if (item.type() == Kind.TASKS && mTasksVertical != axis) {
                     mTasksVertical = axis;
                     mPins.setOrientation(axis ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -696,18 +737,26 @@ final class TaskbarController {
         String layoutLabel = Settings.Global.getString(
                 mActivity.getContentResolver(),
                 DesktopShellActivity.HARDWARE_LAYOUT_LABEL_STATE);
-        if (layoutLabel == null || layoutLabel.isEmpty()) {
-            layoutLabel = "??";
-        }
+        final boolean known = layoutLabel != null && !layoutLabel.isEmpty();
         final String layoutName = Settings.Global.getString(
                 mActivity.getContentResolver(),
                 DesktopShellActivity.HARDWARE_LAYOUT_NAME_STATE);
-        mKeyboardLayout.setText(layoutLabel);
+        if (known) {
+            mKeyboardLayout.setText(layoutLabel);
+        } else {
+            // No hardware layout reported yet: show the keyboard symbol rather than placeholder text.
+            final var symbol = UiAppearance.symbol(mActivity, R.drawable.ic_keyboard, UiColor.TEXT);
+            final int size = dp(20);
+            symbol.setBounds(0, 0, size, size);
+            final var text = new android.text.SpannableString(" ");
+            text.setSpan(new android.text.style.ImageSpan(symbol, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
+                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            mKeyboardLayout.setText(text);
+        }
         final String description = mActivity.getString(
                 R.string.keyboard_layout_description,
-                layoutName == null || layoutName.isEmpty()
-                        ? layoutLabel
-                        : layoutName);
+                layoutName != null && !layoutName.isEmpty() ? layoutName
+                        : known ? layoutLabel : mActivity.getString(R.string.appearance_keyboard_layout));
         mKeyboardLayout.setContentDescription(description);
         mKeyboardLayout.setTooltipText(description);
     }

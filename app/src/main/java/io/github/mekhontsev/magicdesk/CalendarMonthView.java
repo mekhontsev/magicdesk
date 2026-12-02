@@ -70,7 +70,8 @@ final class CalendarMonthView extends LinearLayout {
         render();
     }
     private void render() {
-        mTitle.setText(mMonth.month().format(DateTimeFormatter.ofPattern("LLLL uuuu", mLocale)));
+        mTitle.setText(mMonth.month().format(DateTimeFormatter.ofPattern(
+                android.text.format.DateFormat.getBestDateTimePattern(mLocale, "yMMMM"), mLocale)));
         final LocalDate today = LocalDate.now();
         final var description = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(mLocale);
         for (int i = 0; i < mDays.length; i++) {

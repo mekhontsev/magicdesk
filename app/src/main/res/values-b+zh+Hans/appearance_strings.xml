@@ -14,6 +14,7 @@
     <string name="appearance_color_transparent">透明</string>
     <string name="appearance_title">外观</string>
     <string name="appearance_choose_theme">选择主题</string>
+    <string name="appearance_theme_horizon">地平线</string>
     <string name="appearance_theme_workbench">工作台</string>
     <string name="appearance_theme_glass_dock">玻璃程序坞</string>
     <string name="appearance_theme_two_panels">双面板</string>

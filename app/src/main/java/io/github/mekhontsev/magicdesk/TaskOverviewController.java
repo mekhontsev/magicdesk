@@ -37,10 +37,7 @@ final class TaskOverviewController {
         final LinearLayout panel = new LinearLayout(mActivity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14), dp(14), dp(14), dp(12));
-        panel.setBackground(mUi.rounded(
-                UiColor.PANEL,
-                dp(8),
-                UiColor.ACCENT));
+        panel.setBackground(mUi.popupSurface(12));
         panel.setVisibility(View.GONE);
         panel.setClickable(true);
         panel.setFocusable(true);

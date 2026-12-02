@@ -235,6 +235,14 @@ public final class DeviceSetupActivity extends Activity {
         mSetupView.restoreAction().setEnabled(audit.shellReady);
         mSetupView.restoreAction().setOnClickListener(view -> confirmRestore());
 
+        if (audit.shellState.backend == ShellBackend.ADB && !audit.shellReady) {
+            mSetupView.summary().setText(R.string.setup_status_adb_waiting);
+            UiAppearance.text(mSetupView.summary(), UiColor.ATTENTION);
+            mSetupView.primaryAction().setText(R.string.setup_action_start_adb);
+            mSetupView.primaryAction().setOnClickListener(view -> requestShellPermission());
+            setCloseAction();
+            return;
+        }
         if (audit.shellState.backend.usesRoot() && !audit.shellReady) {
             mSetupView.summary().setText(audit.shellState.error);
             UiAppearance.text(mSetupView.summary(), UiColor.ATTENTION);
@@ -405,7 +413,8 @@ public final class DeviceSetupActivity extends Activity {
 
     private void requestShellPermission() {
         try {
-            ShellAccess.requestPermission();
+            if (ShellBackend.active() == ShellBackend.ADB) ShellAccess.openManagerOrWebsite(this);
+            else ShellAccess.requestPermission();
         } catch (RuntimeException error) {
             Log.w(TAG, "could not request privileged service access", error);
             Toast.makeText(

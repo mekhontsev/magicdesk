@@ -33,7 +33,7 @@ public final class AppearanceStore {
         SystemAppearancePalette.initialize(context, AppearanceStore::changed);
         sPreferences = context.getSharedPreferences("shell-appearance", Context.MODE_PRIVATE);
         WorkspaceAppearance loaded = WorkspaceAppearance.defaults();
-        try { loaded = WorkspaceAppearance.restore(sPreferences.getString("document", "{}"), "{}"); }
+        try { loaded = WorkspaceAppearance.restore(savedOrDefaultDocument(context), "{}"); }
         catch (Exception error) { android.util.Log.w("MagicDeskAppearance", "Invalid saved appearance", error); }
         try { loaded = WorkspaceAppearance.restore(loaded.savedGlobal(), sPreferences.getString("overrides", "{}")); }
         catch (Exception error) { android.util.Log.w("MagicDeskAppearance", "Invalid saved appearance overrides", error); }
@@ -55,10 +55,35 @@ public final class AppearanceStore {
                 }
                 changed();
             } catch (Exception error) {
-                synchronized (AppearanceStore.class) { if (sLoading == pending) sLoading = null; }
                 android.util.Log.w("MagicDeskAppearance", "Could not prepare saved appearance assets", error);
+                if (publishWithoutAssets(pending, before, generation)) changed();
             }
         }, "MagicDeskAppearance").start();
+    }
+
+    /**
+     * Keeps the saved configuration when its images or fonts cannot be prepared. Leaving the defaults
+     * in place would let the next edit persist them and let pruning delete the saved bundle.
+     */
+    private static boolean publishWithoutAssets(WorkspaceAppearance pending, Resolved before, long generation) {
+        synchronized (AppearanceStore.class) {
+            if (sLoading != pending) return false;
+            sLoading = null;
+            if (sPruning || sAssetGeneration != generation || sResolved != before) return false;
+            sResolved = new Resolved(pending, Map.of());
+            return true;
+        }
+    }
+
+    private static String savedOrDefaultDocument(Context context) {
+        final String saved = sPreferences.getString("document", null);
+        if (saved != null) return saved;
+        try {
+            return ShellAppearanceJson.encode(ShellThemes.load(ShellThemes.DEFAULT_ID, context.getAssets()::open)).toString();
+        } catch (Exception error) {
+            android.util.Log.w("MagicDeskAppearance", "Default theme unavailable", error);
+            return "{}";
+        }
     }
 
     public static ShellAppearance current() { return sResolved.state().current(); }

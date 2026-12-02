@@ -4,10 +4,8 @@ package io.github.mekhontsev.magicdesk;
 final class DesktopSelfTestComponents {
     static final String PACKAGE_NAME =
             DesktopHostComponents.PACKAGE_NAME;
-    static final String FIXTURE_CLASS =
-            PACKAGE_NAME + ".DesktopSelfTestActivity";
-    static final String BROWSER_FIXTURE_CLASS =
-            PACKAGE_NAME + ".DesktopSelfTestBrowserActivity";
+    static final String FIXTURE_CLASS = DesktopSelfTestActivity.class.getName();
+    static final String BROWSER_FIXTURE_CLASS = DesktopSelfTestBrowserActivity.class.getName();
     static final String DESKTOP_CLASS =
             DesktopHostComponents.EXTERNAL_HOME_CLASS;
     static final String PHONE_DESKTOP_HOME_CLASS =

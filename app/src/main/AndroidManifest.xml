@@ -71,11 +71,15 @@
         android:resizeableActivity="true"
         android:theme="@style/AppTheme">
         <activity android:name=".LauncherExportActivity" android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/TransparentActivityTheme" />
+        <activity android:name=".WirelessAdbPairingActivity" android:exported="false"
+            android:theme="@style/TransparentActivityTheme" />
+        <receiver android:name=".WirelessAdbPairingActivity$ReplyReceiver"
+            android:exported="false" />
         <activity android:name=".LauncherEntryActivity" android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/TransparentActivityTheme" />
         <activity android:name=".LinuxConnectionActivity" android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@style/TransparentActivityTheme">
             <intent-filter>
                 <action android:name="io.github.mekhontsev.magicdesk.CONNECT_LINUX" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -465,6 +469,16 @@
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.displayviewer"
             android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize" />
+        <activity
+            android:name=".LinuxInstallActivity"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:icon="@drawable/ic_linux_install"
+            android:label="@string/linux_install_title"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.linuxinstall"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".GraphicalSessionsActivity"
             android:exported="true"
