@@ -21,9 +21,29 @@ final class SystemBarInsets {
     static void applyWholeScreen(final Activity activity, final boolean wholeDesktop) {
         final android.view.WindowInsetsController controller = activity.getWindow().getInsetsController();
         if (controller == null) return;
-        if (wholeDesktop && !activity.isInMultiWindowMode()) {
+        final View decor = activity.getWindow().getDecorView();
+        final boolean whole = wholeDesktop && !activity.isInMultiWindowMode();
+        decor.setTag(R.id.whole_screen_desktop, whole);
+        if (whole) {
             controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             controller.hide(WindowInsets.Type.systemBars());
+            if (decor.getTag(R.id.whole_screen_listener) == null) {
+                decor.setTag(R.id.whole_screen_listener, Boolean.TRUE);
+                // The soft keyboard brings the navigation bar back and leaves it showing after it closes;
+                // hide the bars again once the keyboard is gone.
+                decor.setOnApplyWindowInsetsListener((view, insets) -> {
+                    if (Boolean.TRUE.equals(view.getTag(R.id.whole_screen_desktop))
+                            && !insets.isVisible(WindowInsets.Type.ime())
+                            && insets.isVisible(WindowInsets.Type.navigationBars())) {
+                        view.post(() -> {
+                            if (Boolean.TRUE.equals(view.getTag(R.id.whole_screen_desktop))) {
+                                controller.hide(WindowInsets.Type.systemBars());
+                            }
+                        });
+                    }
+                    return view.onApplyWindowInsets(insets);
+                });
+            }
         } else {
             controller.show(WindowInsets.Type.systemBars());
         }
