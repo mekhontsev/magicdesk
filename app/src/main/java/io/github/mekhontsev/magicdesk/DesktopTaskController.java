@@ -59,7 +59,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     private int mDisplayId = -1;
     private int mGeneration;
     private volatile int mTaskWatcherGeneration;
-    private volatile int mFocusingTaskId = -1;
+    private volatile int mPendingWorkspaceFocusId = -1;
+    private int mExpectedLaunchFocusId = -1;
     // Only framework focus events and acknowledged focus requests write this
     // identity. An asynchronous task snapshot may predate either observation.
     private volatile int mObservedFocusedTaskId = -1;
@@ -357,14 +358,14 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                                 || displayId != mDisplayId) {
                             return;
                         }
-                        if (!mWorkspaceQueue.isRunning() && mFocusingTaskId >= 0
-                                && mFocusingTaskId != taskId) {
-                            mFocusingTaskId = -1;
+                        final int pending = pendingTaskFocus(displayId);
+                        if (pending >= 0 && pending != taskId) {
+                            // Intermediate focus cannot undo the concealment
+                            // that the in-flight workspace command requested.
+                            return;
                         }
+                        mExpectedLaunchFocusId = -1;
                         mObservedFocusedTaskId = taskId;
-                        if (!mWorkspaceQueue.isRunning()) {
-                            confirmTrackedFocus(taskId);
-                        }
                         recordFocusEvent(
                                 "focus_observed",
                                 displayId,
@@ -497,7 +498,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         mTaskWatcher.clearConfiguration(mDisplayId);
         mWindowContext = null;
         mDisplayId = -1;
-        mFocusingTaskId = -1;
+        mPendingWorkspaceFocusId = -1;
+        mExpectedLaunchFocusId = -1;
         mObservedFocusedTaskId = -1;
         mLatestTasks = Collections.emptyList();
         synchronized (mTaskbarConcealedTaskIds) {
@@ -563,7 +565,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     @Override
     public int pendingTaskFocus(final int displayId) {
         return mRunning && mTaskWatcherReady && displayId == mDisplayId
-                && mWorkspaceQueue.isRunning() ? mFocusingTaskId : -1;
+                && mWorkspaceQueue.isRunning() ? mPendingWorkspaceFocusId : -1;
     }
 
     private void publishTaskObservation(final TaskRepository.Snapshot snapshot) {
@@ -1055,13 +1057,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 completeActionCallback(completion, false, "desktop host unavailable");
                 return;
             }
-            final int targetTaskId = presentation.physicalOrder.get(
-                    presentation.physicalOrder.size() - 1).intValue();
             sendWorkspaceCommand(
                     DesktopWorkspaceCommand.PRESENT_WORKSPACE,
                     displayId,
                     presentation.physicalOrder,
-                    beginFocusTracking(targetTaskId, result -> {
+                    result -> {
                         if (result.success) {
                             synchronized (mTaskbarConcealedTaskIds) {
                                 mTaskbarConcealedTaskIds.removeAll(
@@ -1074,7 +1074,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                             scheduleRefresh(0);
                         }
                         completeActionCallback(completion, result.success, result.message);
-                    }));
+                    });
         });
     }
 
@@ -1385,15 +1385,12 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 operation,
                 mDisplayId,
                 requestedTaskIds,
-                beginFocusTracking(
-                        focusedTaskId,
-                        result -> {
-                            if (!result.success && restoredConcealedTask) {
-                                concealTaskbarTask(focusedTaskId);
-                            }
-                            completeActionCallback(
-                                    callback, result.success, result.message);
-                        }));
+                result -> {
+                    if (!result.success && restoredConcealedTask) {
+                        concealTaskbarTask(focusedTaskId);
+                    }
+                    completeActionCallback(callback, result.success, result.message);
+                });
     }
 
     static List<Integer> liveTaskOrder(
@@ -1423,7 +1420,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final int taskId,
             final TaskRepository.ActionCallback callback) {
         final int displayId = mDisplayId;
-        mFocusingTaskId = taskId;
+        mExpectedLaunchFocusId = -1;
+        mPendingWorkspaceFocusId = taskId;
         // Requested focus is not observed focus. Keep it pending until the
         // shell confirms both the task order and its actual input window.
         recordFocusEvent(
@@ -1466,8 +1464,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     private void clearTrackedFocus(final int taskId) {
-        if (mFocusingTaskId == taskId) {
-            mFocusingTaskId = -1;
+        if (mPendingWorkspaceFocusId == taskId) {
+            mPendingWorkspaceFocusId = -1;
         }
         if (mObservedFocusedTaskId == taskId) {
             mObservedFocusedTaskId = -1;
@@ -1475,11 +1473,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     private void confirmTrackedFocus(final int taskId) {
-        if (mFocusingTaskId != taskId) {
+        if (mPendingWorkspaceFocusId != taskId) {
             return;
         }
         mObservedFocusedTaskId = taskId;
-        mFocusingTaskId = -1;
+        mPendingWorkspaceFocusId = -1;
     }
 
     private void sendWorkspaceCommand(
@@ -1488,17 +1486,18 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final List<Integer> taskIds,
             final TaskRepository.ActionCallback callback) {
         final int generation = mGeneration;
+        final int focusedTaskId = taskIds.get(taskIds.size() - 1).intValue();
+        final TaskRepository.ActionCallback tracked =
+                beginFocusTracking(focusedTaskId, callback);
         mHandler.post(() -> {
             if (generation != mGeneration) {
                 return;
             }
             if (!isWorkspaceRequestCurrent(displayId, generation)) {
-                completeActionCallback(callback, false,
+                completeActionCallback(tracked, false,
                         "desktop task runtime unavailable");
                 return;
             }
-            final int focusedTaskId = taskIds.get(
-                    taskIds.size() - 1).intValue();
             // Set the host's intended focusability on every platform. This is
             // normal ownership, not the optional stale-focus relayout pulse.
             DesktopRuntimeBridge.prepareTaskFocus(displayId, focusedTaskId);
@@ -1520,7 +1519,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 }
                 recordWorkspaceCommandEvent(command, result);
                 completeActionCallback(
-                        callback, result.success, result.message);
+                        tracked, result.success, result.message);
             });
         });
     }
@@ -2100,7 +2099,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             }
             if (!mWorkspaceQueue.isRunning()
                     && mObservedFocusedTaskId != taskId) {
-                mFocusingTaskId = taskId;
+                mExpectedLaunchFocusId = taskId;
             }
             recordFocusEvent(
                     "launch_focus_expected",
@@ -2182,27 +2181,24 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 hasVisibleAppTask = true;
             }
         }
-        final int focusingTaskId = mFocusingTaskId;
+        final boolean expectingFocus = mPendingWorkspaceFocusId >= 0 || mExpectedLaunchFocusId >= 0;
         if (mDisplayId != Display.DEFAULT_DISPLAY) {
             mPhoneTouchpadReconciler.reconcile(
                     mDisplayId,
                     snapshot.phoneTasks);
         }
-        if (focusingTaskId >= 0) {
+        if (mExpectedLaunchFocusId >= 0) {
             final TaskRepository.TaskEntry focusingTask =
-                    findTask(workspace.tasks, focusingTaskId);
-            if (focusingTask == null) {
-                mFocusingTaskId = -1;
-            } else if (focusingTask.active && !mWorkspaceQueue.isRunning()) {
-                // A TaskInfo active flag is not an input-focus acknowledgement.
-                mFocusingTaskId = -1;
+                    findTask(workspace.tasks, mExpectedLaunchFocusId);
+            if (focusingTask == null || focusingTask.active) {
+                mExpectedLaunchFocusId = -1;
             }
         }
         mDisplayTaskState.publish(visibleTasks, hasVisibleAppTask);
         mWindowTransitions.reconcile(
                 workspace.tasks,
                 visibleTasks,
-                focusingTaskId >= 0);
+                expectingFocus);
     }
 
     private TaskRepository.Snapshot desktopWorkspaceSnapshot(

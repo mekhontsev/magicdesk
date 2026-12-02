@@ -33,10 +33,16 @@ final class DesktopInfrastructureTasks {
     static boolean isTask(final TaskRepository.TaskEntry task) {
         return task != null
                 && BuildConfig.APPLICATION_ID.equals(task.packageName)
-                && (isComponentName(task.componentName)
-                        || isComponentName(task.topActivityName)
-                        || isAuxiliaryHome(task.home, task.displayAreaFeatureId,
-                                task.componentName, task.topActivityName));
+                && (isUiComponentName(task.componentName)
+                        || isUiComponentName(task.topActivityName)
+                        || isStructuralTask(task));
+    }
+
+    static boolean isStructuralTask(final TaskRepository.TaskEntry task) {
+        return isClassName(task.componentName, BACKSTOP)
+                || isClassName(task.topActivityName, BACKSTOP)
+                || isAuxiliaryHome(task.home, task.displayAreaFeatureId,
+                        task.componentName, task.topActivityName);
     }
 
     static boolean isTask(final FrameworkTaskSnapshot task) {

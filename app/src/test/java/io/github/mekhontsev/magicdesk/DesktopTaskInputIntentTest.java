@@ -6,7 +6,7 @@ public final class DesktopTaskInputIntentTest {
     @Test public void pendingIntentIsScopedToTheLiveCommandAndDisplay() throws Exception {
         RuntimeSourceFixture.verify("""
                 boolean mRunning = true, mTaskWatcherReady = true;
-                int mDisplayId = 7, mFocusingTaskId = 42;
+                int mDisplayId = 7, mPendingWorkspaceFocusId = 42, mExpectedLaunchFocusId = 99;
                 static Fixture owner;
                 static class Queue { boolean running; boolean isRunning() { return running; } }
                 final Queue mWorkspaceQueue = new Queue();
@@ -24,9 +24,9 @@ public final class DesktopTaskInputIntentTest {
                     check(taskInputFocusTarget(8, 10) == 10, "intent escaped its display");
                     f.mWorkspaceQueue.running = false;
                     check(taskInputFocusTarget(7, 10) == 10, "completed command masked observation");
-                    f.mWorkspaceQueue.running = true; f.mFocusingTaskId = -1;
+                    f.mWorkspaceQueue.running = true; f.mPendingWorkspaceFocusId = -1;
                     check(taskInputFocusTarget(7, 10) == 10, "unrelated command guessed focus");
-                    f.mFocusingTaskId = 42; f.mTaskWatcherReady = false;
+                    f.mPendingWorkspaceFocusId = 42; f.mTaskWatcherReady = false;
                     check(taskInputFocusTarget(7, 10) == 10, "unavailable watcher retained intent");
                     f.mTaskWatcherReady = true; f.mRunning = false;
                     check(taskInputFocusTarget(7, 10) == 10, "stopped runtime retained intent");

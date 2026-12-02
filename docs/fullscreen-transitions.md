@@ -478,7 +478,10 @@ desktop hosts share this rule, including independent applications and chrome.
 While a workspace focus command awaits its input acknowledgement, its existing
 pending target owns host focusability. Intermediate snapshots and relayout
 callbacks must not restore the preceding target; observed focus resumes after
-the command completes or fails.
+the command completes or fails. A sample reporting only a concealed task or
+structural anchor as focused is not a new input selection. Keep the committed
+host eligibility until a selectable task is observed; interactive chrome still
+owns its own input.
 
 An unsuccessful explicit input-focus commit retains one bounded diagnostic
 snapshot: target/display, InputDispatcher focus identities and the top task

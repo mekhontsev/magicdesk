@@ -45,8 +45,6 @@ final class DesktopTaskSnapshotController {
         }
         final TaskRepository.TaskEntry activeTask =
                 findActiveTask(desktopSnapshot.tasks);
-        final TaskRepository.TaskEntry displayActiveTask =
-                findActiveTask(snapshot.tasks);
         final boolean taskbarVisible = mSystemDialogHold.applySnapshot(
                 DesktopTaskbarVisibilityPolicy.isVisible(
                         mActivity.getCurrentDisplayId()
@@ -61,13 +59,29 @@ final class DesktopTaskSnapshotController {
         mRecentTaskId = activeTask == null ? -1 : activeTask.taskId;
         mActivity.renderTaskbarPins(mActivity.getLauncherApps());
         mActivity.setTaskbarVisible(taskbarVisible);
-        // Command preparation survives intermediate observations until its
-        // input commit. Outside a command, follow focus rather than Z-order.
-        final int inputTarget = MagicDeskRuntime.taskInputFocusTarget(
-                mActivity.getCurrentDisplayId(),
-                displayActiveTask == null ? -1 : displayActiveTask.taskId);
-        mActivity.setDesktopWindowFocusable(
-                inputTarget < 0 || inputTarget == mActivity.getTaskId());
+        syncHostInput(snapshot.tasks);
+    }
+
+    private void syncHostInput(final List<TaskRepository.TaskEntry> tasks) {
+        final int display = mActivity.getCurrentDisplayId();
+        final int host = mActivity.getTaskId();
+        final int pending = MagicDeskRuntime.taskInputFocusTarget(display, -1);
+        if (pending >= 0) {
+            mActivity.setDesktopWindowFocusable(pending == host);
+            return;
+        }
+        boolean hasFocusedTask = false;
+        for (final TaskRepository.TaskEntry task : tasks) {
+            if (task == null || !task.active) continue;
+            hasFocusedTask = true;
+            // A concealed plane may still report its local focus after the
+            // input commit. Neither its child nor its anchor selects the host.
+            if (DesktopInfrastructureTasks.isStructuralTask(task)
+                    || MagicDeskRuntime.isTaskConcealed(display, task.taskId)) continue;
+            mActivity.setDesktopWindowFocusable(task.taskId == host);
+            return;
+        }
+        if (!hasFocusedTask) mActivity.setDesktopWindowFocusable(true);
     }
 
     boolean setSystemDialogVisible(final boolean visible) {
