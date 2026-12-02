@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk.hosted;
 
-import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
@@ -12,11 +11,12 @@ import java.security.MessageDigest;
 
 /** Session-scoped file descriptors opened by the guest, without a host-root path resolver. */
 public final class GuestFileBridge implements Closeable {
-    private final LocalServerSocket listener;
+    private final HostedUnixListener listener;
     private final java.net.ServerSocket loopback;
     private final byte[] token;
     private final Object requests = new Object();
-    private volatile Connection pending, connection;
+    private Connection pending;
+    private volatile Connection connection;
     private volatile boolean closed;
     private final java.util.concurrent.CompletableFuture<Void> ready = new java.util.concurrent.CompletableFuture<>();
     private final java.util.concurrent.atomic.AtomicBoolean offered = new java.util.concurrent.atomic.AtomicBoolean();
@@ -38,9 +38,12 @@ public final class GuestFileBridge implements Closeable {
     private GuestFileBridge(String endpoint, String secret, boolean tcp) throws IOException {
         token = secret.getBytes(StandardCharsets.US_ASCII);
         if (token.length != 64) throw new IOException("Invalid guest file authorization");
-        listener = endpoint.isEmpty() ? null : new LocalServerSocket(endpoint);
+        listener = endpoint.isEmpty() ? null : new HostedUnixListener(endpoint);
         loopback = tcp ? new java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1")) : null;
-        if (listener != null || loopback != null) new Thread(this::accept, "GuestFiles-admission").start();
+        if (listener != null || loopback != null) {
+            try { new Thread(this::accept, "GuestFiles-admission").start(); }
+            catch (RuntimeException | Error failure) { closeListeners(); throw failure; }
+        }
     }
 
     private void accept() {
@@ -53,7 +56,7 @@ public final class GuestFileBridge implements Closeable {
                     if (admit(ParcelFileDescriptor.dup(candidate.getFileDescriptor()))) return;
                 }
             }
-        } catch (IOException ignored) { }
+        } catch (IOException failure) { ready.completeExceptionally(failure); }
         finally { closeListeners(); }
     }
 
@@ -69,27 +72,34 @@ public final class GuestFileBridge implements Closeable {
         Connection candidate;
         try { candidate = new Connection(descriptor, listener != null || loopback != null); }
         catch (IOException error) { HostedSocketAdmission.discard(descriptor); return false; }
+        catch (RuntimeException | Error error) { HostedSocketAdmission.discard(descriptor); throw error; }
         synchronized (this) {
             if (closed || pending != null || connection != null) { disconnect(candidate); return false; }
             pending = candidate;
         }
-        boolean retained = false;
         try {
             // EVENT_WAIT: guest authorization/file reply; socket expiry rejects or disconnects the peer.
             byte[] supplied = candidate.getInputStream().readNBytes(64);
             if (!MessageDigest.isEqual(token, supplied)) return false;
-            synchronized (this) {
-                if (closed) return false;
-                connection = candidate;
+            // The receipt and publication are one protocol step relative to file requests.
+            synchronized (requests) {
+                candidate.getOutputStream().write(0);
+                synchronized (this) {
+                    if (closed) return false;
+                    pending = null;
+                    connection = candidate;
+                }
             }
-            candidate.getOutputStream().write(0);
-            retained = true;
             ready.complete(null);
             return true;
         } catch (IOException ignored) { return false; }
         finally {
-            synchronized (this) { pending = null; if (!retained && connection == candidate) connection = null; }
-            if (!retained) disconnect(candidate);
+            boolean rejected;
+            synchronized (this) {
+                rejected = pending == candidate;
+                if (rejected) pending = null;
+            }
+            if (rejected) disconnect(candidate);
         }
     }
 
@@ -103,12 +113,16 @@ public final class GuestFileBridge implements Closeable {
     public String directory() throws IOException { return request(6, ".", null); }
     public void mkdir(String relative) throws IOException { request(3, relative, null); }
     public void remove(String relative) throws IOException { request(5, relative, null); }
-    public void put(String relative, ParcelFileDescriptor file) throws IOException { request(4, relative, file); }
+    public void put(String relative, ParcelFileDescriptor file) throws IOException {
+        if (file == null) throw new IOException("Missing import source");
+        request(4, relative, file);
+    }
 
     private String request(int operation, String path, ParcelFileDescriptor file) throws IOException {
         byte[] encoded = path.getBytes(StandardCharsets.UTF_8);
         if (encoded.length == 0 || encoded.length > 4096 || path.indexOf('\0') >= 0)
             throw new IOException("Invalid import path");
+        long size = file == null ? 0 : importSize(file.getStatSize());
         synchronized (requests) {
             Connection socket = connection;
             if (closed || socket == null) throw new IOException("File helper is not connected");
@@ -117,8 +131,6 @@ public final class GuestFileBridge implements Closeable {
                 output.writeByte(operation); output.writeInt(encoded.length); output.write(encoded);
                 var input = new java.io.DataInputStream(socket.getInputStream());
                 if (file != null) {
-                    long size = file.getStatSize();
-                    if (size < 0 || size > 128L * 1024 * 1024) throw new IOException("Invalid import size");
                     output.writeLong(size);
                     if (input.readUnsignedByte() != 0) throw new GuestFileException("Cannot create imported file");
                     sendFileBody(output, file, size);
@@ -136,10 +148,9 @@ public final class GuestFileBridge implements Closeable {
         }
     }
 
-    private void sendFile(DataOutputStream output, ParcelFileDescriptor source, long size) throws IOException {
+    private static long importSize(long size) throws IOException {
         if (size < 0 || size > 128L * 1024 * 1024) throw new IOException("Invalid import size");
-        output.writeLong(size);
-        sendFileBody(output, source, size);
+        return size;
     }
 
     private void sendFileBody(DataOutputStream output, ParcelFileDescriptor source, long size) throws IOException {
@@ -172,22 +183,17 @@ public final class GuestFileBridge implements Closeable {
                 var reply = socket.receive();
                 int status = reply.status();
                 ParcelFileDescriptor[] descriptors = reply.descriptors();
-                try {
-                    if (status < 0) throw new IOException("Guest file bridge disconnected");
-                    if (status != 0) throw new GuestFileException("Guest cannot open file (errno " + status + ")");
-                    if (descriptors == null || descriptors.length != 1) throw new IOException("Missing guest file descriptor");
-                    return ParcelFileDescriptor.dup(descriptors[0].getFileDescriptor());
-                } finally {
-                    if (descriptors != null) for (var fd : descriptors) fd.close();
-                }
+                if (status == 0 && descriptors.length == 1) return descriptors[0];
+                for (var fd : descriptors) HostedSocketAdmission.discard(fd);
+                if (status < 0) throw new IOException("Guest file bridge disconnected");
+                if (status != 0) throw new GuestFileException("Guest cannot open file (errno " + status + ")");
+                throw new IOException("Expected one guest file descriptor");
             } catch (GuestFileException error) { throw error; }
             catch (IOException error) { close(); throw error; }
         }
     }
 
-    String importFile(ParcelFileDescriptor source, String name, long size) throws IOException {
-        byte[] encoded = name.getBytes(StandardCharsets.UTF_8);
-        if (encoded.length > 240) throw new IOException("Imported file name is too long");
+    String importFile(ParcelFileDescriptor source, byte[] encoded, long size) throws IOException {
         synchronized (requests) {
             Connection socket = connection;
             if (closed || socket == null) throw new IOException("Guest file bridge is not connected");
@@ -195,7 +201,8 @@ public final class GuestFileBridge implements Closeable {
                 DataOutputStream output = new DataOutputStream(socket.getOutputStream());
                 output.writeByte(2);
                 output.writeInt(encoded.length); output.write(encoded);
-                sendFile(output, source, size);
+                output.writeLong(size);
+                sendFileBody(output, source, size);
                 var response = new java.io.DataInputStream(socket.getInputStream());
                 if (response.readUnsignedByte() != 0) throw new IOException("Guest rejected file import");
                 int length = response.readInt();
@@ -214,15 +221,21 @@ public final class GuestFileBridge implements Closeable {
     }
 
     @Override public void close() {
-        synchronized (this) { closed = true; }
+        Connection authorizing, active;
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            authorizing = pending; pending = null;
+            active = connection; connection = null;
+        }
         ready.completeExceptionally(new IOException("File exchange closed"));
         closeListeners();
-        disconnect(pending);
-        disconnect(connection);
+        disconnect(authorizing);
+        disconnect(active);
     }
 
     private void closeListeners() {
-        if (listener != null) try { listener.close(); } catch (IOException ignored) { }
+        if (listener != null) listener.close();
         if (loopback != null) try { loopback.close(); } catch (IOException ignored) { }
     }
 

@@ -1,6 +1,6 @@
 package io.github.mekhontsev.magicdesk.wayland;
 
-import android.net.LocalServerSocket;
+import io.github.mekhontsev.magicdesk.hosted.HostedUnixListener;
 import android.net.LocalSocket;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,7 +19,7 @@ import java.util.concurrent.CompletionStage;
 
 /** App-owned readiness/lifetime channel; the captured root executor owns the native process. */
 public final class WaylandBroker implements Closeable {
-    private final LocalServerSocket listener;
+    private final HostedUnixListener listener;
     private final String endpoint = "magicdesk-wayland-" + UUID.randomUUID();
     private final byte[] token = new byte[32];
     private final CompletableFuture<String> ready = new CompletableFuture<>();
@@ -31,10 +31,12 @@ public final class WaylandBroker implements Closeable {
 
     public WaylandBroker() throws IOException {
         new SecureRandom().nextBytes(token);
-        listener = new LocalServerSocket(endpoint);
-        // EVENT_WAIT: authenticated broker connection and actual buffer receipt; expiry cancels startup.
-        handler.postDelayed(deadline, 10_000);
-        new Thread(this::accept, "WaylandBroker-admission").start();
+        listener = new HostedUnixListener(endpoint);
+        try {
+            // EVENT_WAIT: authenticated broker connection and actual buffer receipt; expiry cancels startup.
+            if (!handler.postDelayed(deadline, 10_000)) throw new IOException("Wayland broker looper unavailable");
+            new Thread(this::accept, "WaylandBroker-admission").start();
+        } catch (IOException | RuntimeException | Error failure) { finish(failure); throw failure; }
     }
 
     public List<String> arguments(String helper, String socket, int serverUid, String bufferLabel) {
@@ -105,8 +107,7 @@ public final class WaylandBroker implements Closeable {
             closed = true; socket = connection; connection = null;
         }
         handler.removeCallbacks(deadline);
-        try { Os.shutdown(listener.getFileDescriptor(), OsConstants.SHUT_RDWR); } catch (Exception ignored) { }
-        try { listener.close(); } catch (IOException ignored) { }
+        listener.close();
         if (socket != null) {
             try { socket.shutdownInput(); } catch (IOException ignored) { }
             try { socket.shutdownOutput(); } catch (IOException ignored) { }

@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
@@ -79,26 +80,30 @@ public final class HostedFileExchange {
             if (closed) throw new IOException("File exchange closed");
             if (size < 0 || size > MAX_BYTES || size > MAX_STORAGE - used || fileCount >= 128)
                 throw new IOException("File exchange storage is full or source is not seekable");
-            if (name == null || name.isBlank() || name.equals(".") || name.equals("..") || name.length() > 240 ||
+            if (name == null || name.isBlank() || name.equals(".") || name.equals("..") ||
                     name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0)
                 throw new IOException("Invalid imported file name");
+            byte[] encoded = name.getBytes(StandardCharsets.UTF_8);
+            if (encoded.length > 240) throw new IOException("Imported file name is too long");
             if (guest != null) {
-                String uri = guest.importFile(source, name, size);
+                String uri = guest.importFile(source, encoded, size);
                 fileCount++; used += size;
                 return uri;
             }
             if (directory == null) {
-                directory = new File(contentDirectory);
-                Files.createDirectories(directory.toPath());
-                if (shared != null) chmod(directory, 01777);
+                File root = new File(contentDirectory);
+                Files.createDirectories(root.toPath());
+                if (shared != null) chmod(root, 01777);
+                directory = root;
             }
             File container = new File(directory, UUID.randomUUID().toString());
             Files.createDirectory(container.toPath());
-            if (shared != null) chmod(container, 0755);
             File target = new File(container, name);
-            File pending = Files.createTempFile(directory.toPath(), "transfer-", ".partial").toFile();
-            boolean complete = false;
+            File pending = null;
             try {
+                if (shared != null) chmod(container, 0755);
+                String uri = shared == null ? target.toURI().toASCIIString() : shared.guestUri(target.toString());
+                pending = Files.createTempFile(container.toPath(), "transfer-", ".partial").toFile();
                 try (var input = new ParcelFileDescriptor.AutoCloseInputStream(source);
                      var output = Files.newOutputStream(pending.toPath())) {
                     byte[] bytes = new byte[65536];
@@ -111,14 +116,15 @@ public final class HostedFileExchange {
                     }
                     if (copied != size) throw new IOException("Incomplete file transfer");
                 }
+                if (shared != null) chmod(pending, 0644);
                 Files.move(pending.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
-                if (shared != null) chmod(target, 0644);
                 fileCount++;
                 used += size;
-                complete = true;
-                return shared == null ? target.toURI().toASCIIString() : shared.guestUri(target.toString());
-            } finally {
-                if (!complete) { Files.deleteIfExists(pending.toPath()); Files.deleteIfExists(container.toPath()); }
+                return uri;
+            } catch (IOException | RuntimeException | Error failure) {
+                if (pending != null) removeAfterFailure(pending, failure);
+                removeAfterFailure(container, failure);
+                throw failure;
             }
         }
     }
@@ -126,6 +132,11 @@ public final class HostedFileExchange {
     // The launcher owns this private directory and removes it after process exit.
     // Cancellation must not block server shutdown behind an in-flight Binder copy.
     public void close() { closed = true; if (guest != null) guest.close(); }
+
+    private static void removeAfterFailure(File file, Throwable failure) {
+        try { Files.deleteIfExists(file.toPath()); }
+        catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+    }
 
     private static void chmod(File file, int mode) throws IOException {
         try { Os.chmod(file.toString(), mode); }

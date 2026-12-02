@@ -31,7 +31,7 @@ static void read_path(int socket, char path[4097]) {
     assert(!transfer(socket, path, size, 0)); path[size] = 0;
 }
 
-static void terminal_files(void) {
+static void terminal_files(const char *missing) {
     int regular = open("/dev/null", O_RDONLY | O_CLOEXEC);
     assert(regular >= 0);
     assert(take_directory(regular) == NULL && errno == ENOTDIR);
@@ -57,10 +57,26 @@ static void terminal_files(void) {
 
     int sockets[2]; assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
     pid_t child = fork(); assert(child >= 0);
-    if (!child) { close(sockets[0]); _exit(run_worker_mode(sockets[1], getppid(), 1)); }
+    if (!child) {
+        close(sockets[0]); assert(!setenv("TMPDIR", missing, 1));
+        _exit(run_worker_mode(sockets[1], getppid(), 1));
+    }
     close(sockets[1]);
     send_request(sockets[0], 6, ".");
+    unsigned char unavailable;
+    assert(!transfer(sockets[0], &unavailable, 1, 0) && unavailable);
+    assert(!mkdir(missing, 0700));
+    send_request(sockets[0], 6, ".");
     char root[4097]; read_path(sockets[0], root);
+    for (unsigned char op = 3; op <= 5; ++op) {
+        send_request(sockets[0], op, "missing/child");
+        if (op == 4) {
+            unsigned char size[] = {0,0,0,0,0,0,0,1};
+            assert(!transfer(sockets[0], size, sizeof(size), 1));
+        }
+        unsigned char rejected;
+        assert(!transfer(sockets[0], &rejected, 1, 0) && rejected);
+    }
     mutation(sockets[0], 3, "one");
     mutation(sockets[0], 3, "one/folder");
     mutation(sockets[0], 4, "one/folder/a ' file");
@@ -82,6 +98,7 @@ static void terminal_files(void) {
     close(sockets[0]);
     int status; assert(waitpid(child, &status, 0) == child && WIFEXITED(status));
     assert(access(root, F_OK) && errno == ENOENT);
+    assert(!rmdir(missing));
 }
 
 static void loopback_files(void) {
@@ -193,7 +210,7 @@ int main(void) {
     int status; assert(waitpid(worker, &status, 0) == worker && WIFEXITED(status) && !WEXITSTATUS(status));
     assert(access(imported, F_OK) < 0 && errno == ENOENT);
     unlink(fifo); unlink(link); unlink(large); rmdir(directory);
-    terminal_files();
+    terminal_files(directory);
     loopback_files();
     puts("Guest file descriptors: literal paths, symlinks, unlink, nonregular/large rejection and owner loss verified");
 }

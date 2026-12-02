@@ -73,7 +73,6 @@ static int reply(int socket, int fd, int error) {
 
 struct imports {
     char directory[PATH_MAX];
-    char *names[128];
     unsigned count;
     uint64_t bytes;
     int terminal;
@@ -156,6 +155,10 @@ static int path_reply(int socket, const char *path) {
     return transfer(socket, response, sizeof(response), 1) || transfer(socket, (void *)path, length, 1) ? -1 : 0;
 }
 
+static int file_status(int socket, unsigned char status) {
+    return transfer(socket, &status, 1, 1);
+}
+
 static void clear_imports(struct imports *files) {
     if (!*files->directory) return;
     int directory = open(files->directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -167,7 +170,6 @@ static void clear_imports(struct imports *files) {
         }
         closedir(dir);
     }
-    for (unsigned i = 0; i < files->count; ++i) free(files->names[i]);
     rmdir(files->directory);
     if (files->lock_plus_one) { close(files->lock_plus_one - 1); files->lock_plus_one = 0; }
 }
@@ -220,29 +222,25 @@ static int mutate_import(int socket, int operation, char *path, struct imports *
     if (operation == 4 && read_size(socket, &size)) return -1;
     char *leaf = NULL;
     int parent = relative_parent(files, path, &leaf);
-    if (parent < 0) return -1;
+    if (parent < 0) return file_status(socket, EIO);
     int result = -1;
     if (operation == 3) result = mkdirat(parent, leaf, 0700);
     else if (operation == 5) result = remove_tree(parent, leaf);
     else if (operation == 4) {
         int fd = openat(parent, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-        unsigned char admitted = fd < 0 ? EIO : 0;
-        if (transfer(socket, &admitted, 1, 1)) {
+        if (file_status(socket, fd < 0 ? EIO : 0)) {
             if (fd >= 0) { close(fd); unlinkat(parent, leaf, 0); }
             close(parent); return -1;
         }
         if (fd < 0) { close(parent); return 0; }
-        if (fd >= 0) {
-            result = receive_file(socket, fd, size);
-            close(fd);
-            if (result) unlinkat(parent, leaf, 0);
-        }
+        result = receive_file(socket, fd, size);
+        close(fd);
+        if (result) unlinkat(parent, leaf, 0);
     }
     close(parent);
-    unsigned char status = result ? EIO : 0;
     /* A failed upload leaves unread body bytes; disconnect rather than reinterpret them. */
     if (operation == 4 && result) return -1;
-    return transfer(socket, &status, 1, 1);
+    return file_status(socket, result ? EIO : 0);
 }
 
 static int import_file(int socket, const char *name, struct imports *files) {
@@ -251,23 +249,19 @@ static int import_file(int socket, const char *name, struct imports *files) {
     if (!*name || strlen(name) > 240 || strchr(name, '/') || strchr(name, '\\') || !strcmp(name, ".") || !strcmp(name, "..")
             || size > 128ULL*1024*1024 || size > 256ULL*1024*1024-files->bytes || files->count == 128) return -1;
     if (ensure_directory(files)) return -1;
-    char leaf[272], path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/%u", files->directory, files->count);
-    if (mkdir(path, 0700)) return -1;
-    snprintf(leaf, sizeof(leaf), "%u/%s", files->count, name);
-    snprintf(path, sizeof(path), "%s/%s", files->directory, leaf);
+    char container[PATH_MAX], path[PATH_MAX];
+    if (snprintf(container, sizeof(container), "%s/%u", files->directory, files->count) >= (int)sizeof(container)
+            || snprintf(path, sizeof(path), "%s/%s", container, name) >= (int)sizeof(path)
+            || mkdir(container, 0700)) return -1;
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) {
-        snprintf(path, sizeof(path), "%s/%u", files->directory, files->count);
-        rmdir(path); return -1;
+        rmdir(container); return -1;
     }
     int r = receive_file(socket, fd, size);
     close(fd);
-    if (!r && !(files->names[files->count] = strdup(leaf))) r = -1;
     if (r) {
         unlink(path);
-        snprintf(path, sizeof(path), "%s/%u", files->directory, files->count);
-        rmdir(path); return r;
+        rmdir(container); return r;
     }
     files->count++; files->bytes += size;
     return path_reply(socket, path);
@@ -286,7 +280,7 @@ static int serve(int socket, struct imports *files) {
         if (memchr(path, 0, size)) return 1;
         path[size] = 0;
         if (operation == 6) {
-            if (ensure_directory(files) || path_reply(socket, files->directory)) return 1;
+            if (ensure_directory(files) ? file_status(socket, EIO) : path_reply(socket, files->directory)) return 1;
             continue;
         }
         if (operation >= 3 && operation <= 5) {
