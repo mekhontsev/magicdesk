@@ -42,21 +42,28 @@ public final class FolderMountLease implements Closeable {
     public void retire() { for (var listener : listeners) listener.close(); }
     private synchronized void accept(Context app, FolderMounts catalog, FolderMounts.Mount row, ParcelFileDescriptor offered) throws IOException {
         if (closed || clients.size() >= 64) return;
-        var fd = ParcelFileDescriptor.dup(offered.getFileDescriptor());
         var cancel=new android.os.CancellationSignal();
-        clients.put(fd,cancel);
-        new Thread(() -> {
-            try (var session = new FolderFuseSession(new DocumentTree(app.getContentResolver(),row,catalog.available(row),cancel));
-                 var input = new FileInputStream(fd.getFileDescriptor());
-                 var output = new FileOutputStream(fd.getFileDescriptor())) {
-                session.serve(input,output);
-            } catch (IOException | RuntimeException e) {
-                synchronized (this) { if (!closed) android.util.Log.d("AndroidFolders","Folder peer disconnected",e); }
-            } finally {
-                synchronized (this) { clients.remove(fd); }
-                try { fd.close(); } catch (IOException ignored) { }
-            }
-        }, "AndroidFolderFuse").start();
+        var fd = ParcelFileDescriptor.dup(offered.getFileDescriptor());
+        try {
+            clients.put(fd,cancel);
+            new Thread(() -> serve(app, catalog, row, fd, cancel), "AndroidFolderFuse").start();
+        } catch (RuntimeException | Error error) { release(fd); throw error; }
+    }
+
+    private void serve(Context app, FolderMounts catalog, FolderMounts.Mount row, ParcelFileDescriptor fd,
+            android.os.CancellationSignal cancel) {
+        try (var session = new FolderFuseSession(new DocumentTree(app.getContentResolver(),row,catalog.available(row),cancel));
+             var input = new FileInputStream(fd.getFileDescriptor());
+             var output = new FileOutputStream(fd.getFileDescriptor())) {
+            session.serve(input,output);
+        } catch (IOException | RuntimeException e) {
+            synchronized (this) { if (!closed) android.util.Log.d("AndroidFolders","Folder peer disconnected",e); }
+        } finally { release(fd); }
+    }
+
+    private void release(ParcelFileDescriptor fd) {
+        synchronized (this) { clients.remove(fd); }
+        try { fd.close(); } catch (IOException ignored) { }
     }
     @Override public void close() {
         List<android.os.CancellationSignal> cancellations;

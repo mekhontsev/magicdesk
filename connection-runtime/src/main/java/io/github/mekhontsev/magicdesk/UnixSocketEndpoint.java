@@ -18,6 +18,8 @@ public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
     private final int ioTimeoutMillis;
     private final Object state = new Object();
     private final Object handoff = new Object();
+    private final java.util.function.Consumer<UnixSocketEndpoint> retired;
+    private android.net.LocalSocket fileSocket;
     private android.net.LocalServerSocket fileListener;
     private java.nio.file.Path fileDirectory;
     private final IBinder.DeathRecipient died = this::release;
@@ -28,6 +30,12 @@ public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
 
     public UnixSocketEndpoint(String name, int uid, int ioTimeoutMillis, IUnixConnectionReceiver receiver,
             java.nio.file.Path temporaryDirectory) throws IOException {
+        this(name, uid, ioTimeoutMillis, receiver, temporaryDirectory, endpoint -> { });
+    }
+
+    UnixSocketEndpoint(String name, int uid, int ioTimeoutMillis, IUnixConnectionReceiver receiver,
+            java.nio.file.Path temporaryDirectory, java.util.function.Consumer<UnixSocketEndpoint> retired) throws IOException {
+        this.retired = retired;
         this.temporaryDirectory = temporaryDirectory;
         if (ioTimeoutMillis < 0 || ioTimeoutMillis > 60000) throw new IllegalArgumentException("Invalid socket IO bound");
         this.ioTimeoutMillis = ioTimeoutMillis;
@@ -48,35 +56,28 @@ public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
         synchronized (state) {
             if (closed) throw new IllegalStateException("Unix endpoint closed");
             if (fileDirectory != null) return fileDirectory.resolve("socket").toString();
-            java.nio.file.Path directory = null;
             try {
                 java.nio.file.Files.createDirectories(temporaryDirectory);
-                directory = java.nio.file.Files.createTempDirectory(temporaryDirectory, ".md-unix-");
-                Os.chmod(directory.toString(), 0700);
-                String path = directory.resolve("socket").toString();
+                fileDirectory = java.nio.file.Files.createTempDirectory(temporaryDirectory, ".md-unix-");
+                Os.chmod(fileDirectory.toString(), 0700);
+                String path = fileDirectory.resolve("socket").toString();
                 if (path.getBytes(java.nio.charset.StandardCharsets.UTF_8).length >= 108)
                     throw new IOException("Unix endpoint path too long");
-                try (var socket = new android.net.LocalSocket()) {
-                    socket.bind(new android.net.LocalSocketAddress(path, android.net.LocalSocketAddress.Namespace.FILESYSTEM));
-                    var descriptor = Os.dup(socket.getFileDescriptor());
-                    try { fileListener = new android.net.LocalServerSocket(descriptor); }
-                    catch (IOException | RuntimeException error) { Os.close(descriptor); throw error; }
-                }
+                fileSocket = new android.net.LocalSocket();
+                fileSocket.bind(new android.net.LocalSocketAddress(path, android.net.LocalSocketAddress.Namespace.FILESYSTEM));
+                // LocalServerSocket borrows this descriptor; fileSocket owns it until release.
+                fileListener = new LocalServerSocket(fileSocket.getFileDescriptor());
                 // Root may explicitly bind this socket (not its private parent) into a chroot for a guest user.
                 if (clientUid == 0) Os.chmod(path, 0666);
-                fileDirectory = directory;
                 var selected = fileListener;
                 new Thread(() -> accept(selected, clientUid == 0), "MagicDeskUnixFileAdmission").start();
                 return path;
             } catch (IOException | android.system.ErrnoException | RuntimeException error) {
-                if (fileListener != null) try { fileListener.close(); } catch (IOException ignored) { }
-                fileListener = null;
-                fileDirectory = null;
-                if (directory != null) {
-                    try { java.nio.file.Files.deleteIfExists(directory.resolve("socket")); java.nio.file.Files.deleteIfExists(directory); }
-                    catch (IOException ignored) { }
-                }
+                closeFilesystem();
                 throw new IllegalStateException("Cannot create filesystem endpoint", error);
+            } catch (Error error) {
+                closeFilesystem();
+                throw error;
             }
         }
     }
@@ -132,17 +133,30 @@ public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
             closed = true;
             if (pending != null) pending.completeExceptionally(new IOException("Unix endpoint closed"));
         }
-        receiver.asBinder().unlinkToDeath(died, 0);
-        try { Os.shutdown(listener.getFileDescriptor(), OsConstants.SHUT_RDWR); } catch (android.system.ErrnoException ignored) { }
-        try { listener.close(); } catch (IOException ignored) { }
-        if (fileListener != null) {
-            try { Os.shutdown(fileListener.getFileDescriptor(), OsConstants.SHUT_RDWR); }
-            catch (android.system.ErrnoException ignored) { }
-            try { fileListener.close(); } catch (IOException ignored) { }
+        try { receiver.asBinder().unlinkToDeath(died, 0); }
+        finally {
+            closeListener(listener);
+            closeFilesystem();
+            retired.accept(this);
+        }
+    }
+
+    private static void closeListener(LocalServerSocket socket) {
+        try { Os.shutdown(socket.getFileDescriptor(), OsConstants.SHUT_RDWR); }
+        catch (android.system.ErrnoException ignored) { }
+        try { socket.close(); } catch (IOException ignored) { }
+    }
+
+    private void closeFilesystem() {
+        if (fileListener != null) { closeListener(fileListener); fileListener = null; }
+        if (fileSocket != null) {
+            try { fileSocket.close(); } catch (IOException ignored) { }
+            fileSocket = null;
         }
         if (fileDirectory != null) {
             try { java.nio.file.Files.deleteIfExists(fileDirectory.resolve("socket")); java.nio.file.Files.deleteIfExists(fileDirectory); }
             catch (IOException ignored) { }
+            fileDirectory = null;
         }
     }
 }

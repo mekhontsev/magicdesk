@@ -20,31 +20,31 @@ public final class ExecutorSocketEndpoint implements Closeable {
     public ExecutorSocketEndpoint(int uid, int ioTimeoutMillis, Factory factory, Sink sink, Consumer<Throwable> failure) throws IOException {
         byte[] nonce = new byte[32]; new java.security.SecureRandom().nextBytes(nonce);
         name = "magicdesk-" + java.util.HexFormat.of().formatHex(nonce);
-        died = () -> {
-            if (!closed.get()) failure.accept(new IOException("Unix endpoint service died"));
-            close();
-        };
+        died = () -> fail(new IOException("Unix endpoint service died"), failure);
         var receiver = new IUnixConnectionReceiver.Stub() {
             @Override public void accepted(long serial, ParcelFileDescriptor socket) {
                 if (Binder.getCallingUid() != uid) {
                     discard(socket);
                     throw new SecurityException("Wrong socket admission identity");
                 }
+                // An in-process Binder call lends its FD only until accepted() returns.
+                final ParcelFileDescriptor offered;
+                if (endpoint.isDone()) offered = socket;
+                else try (socket) { offered = ParcelFileDescriptor.dup(socket.getFileDescriptor()); }
+                catch (IOException error) { fail(error, failure); return; }
                 endpoint.whenComplete((owner, error) -> {
-                    try (socket) {
+                    try (offered) {
                         if (error != null || closed.get()) return;
-                        sink.accept(socket);
+                        sink.accept(offered);
                         owner.acknowledge(serial);
                     } catch (IOException | RemoteException | RuntimeException problem) {
-                        if (!closed.get()) failure.accept(problem);
-                        close();
+                        fail(problem, failure);
                     }
                 });
             }
             @Override public void failed(String message) {
                 if (Binder.getCallingUid() != uid) throw new SecurityException("Wrong endpoint identity");
-                if (!closed.get()) failure.accept(new IOException(message));
-                close();
+                fail(new IOException(message), failure);
             }
         };
         IUnixEndpoint owner = null;
@@ -57,6 +57,7 @@ public final class ExecutorSocketEndpoint implements Closeable {
             if (owner != null) try { owner.close(); } catch (RemoteException ignored) { }
             throw new IOException("Cannot open executor socket endpoint", error);
         }
+        if (closed.get()) throw new IOException("Executor socket endpoint closed during startup");
     }
 
     String filesystemPath() throws IOException {
@@ -64,12 +65,19 @@ public final class ExecutorSocketEndpoint implements Closeable {
         catch (RemoteException | RuntimeException error) { throw new IOException("Cannot expose Unix endpoint", error); }
     }
 
-    @Override public void close() {
-        if (!closed.compareAndSet(false, true)) return;
+    private void fail(Throwable problem, Consumer<Throwable> failure) {
+        if (retire()) failure.accept(problem);
+    }
+
+    @Override public void close() { retire(); }
+
+    private boolean retire() {
+        if (!closed.compareAndSet(false, true)) return false;
         endpoint.thenAccept(owner -> {
-            owner.asBinder().unlinkToDeath(died, 0);
-            try { owner.close(); } catch (RemoteException ignored) { }
+            try { owner.asBinder().unlinkToDeath(died, 0); }
+            finally { try { owner.close(); } catch (RemoteException ignored) { } }
         });
+        return true;
     }
 
     private static void discard(ParcelFileDescriptor socket) {

@@ -26,8 +26,10 @@ final class LinuxInternetProxy implements Closeable {
     private synchronized void accept(ParcelFileDescriptor offered) throws IOException {
         if (closed || flows.size()>=16) return;
         Flow flow=new Flow(offered);
-        flows.add(flow);
-        new Thread(flow::serve,"Linux web request").start();
+        try {
+            flows.add(flow);
+            new Thread(flow::serve,"Linux web request").start();
+        } catch (RuntimeException | Error error) { flow.finish(); throw error; }
     }
     @Override public void close() {
         Set<Flow> live;
@@ -77,7 +79,11 @@ final class LinuxInternetProxy implements Closeable {
                 } else origin.getOutputStream().write(request.request());
                 origin.getInputStream().transferTo(output);
             } catch (IOException ignored) { /* Cancelled, timed out or peer disconnected. */ }
-            finally { close(); synchronized (LinuxInternetProxy.this) { flows.remove(this); } }
+            finally { finish(); }
+        }
+        private void finish() {
+            close();
+            synchronized (LinuxInternetProxy.this) { flows.remove(this); }
         }
         private Socket connect(PublicWebRequest request) throws IOException {
             var network=networks.getActiveNetwork();

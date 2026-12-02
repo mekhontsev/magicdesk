@@ -31,6 +31,7 @@ public final class ConnectionRuntimeInstrumentation extends Instrumentation {
                 }
                 verifyScope(events);
                 verifyAdmission();
+                EndpointQualification.verify(getTargetContext().getCacheDir().toPath());
                 verifyRoutedAudio();
                 result.putString("result","PASS direct traffic, scoped revocation, peer cleanup, exact handoff, broker rejection and path-independent audio");
                 finish(Activity.RESULT_OK,result);

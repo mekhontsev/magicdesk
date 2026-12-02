@@ -40,4 +40,18 @@ public final class OperationResourcesTest {
         resources.close();
         assertEquals(List.of("done", "client", "server"), order);
     }
+
+    @Test public void brokenCleanupReportsFailuresAfterReleasingEveryOwner() {
+        var resources = new OperationResources();
+        var calls = new AtomicInteger();
+        var first = new IllegalStateException("first");
+        var second = new IllegalStateException("second");
+        resources.reserve().attach(calls::incrementAndGet);
+        resources.reserve().attach(() -> { throw second; });
+        resources.reserve().attach(() -> { throw first; });
+        assertSame(first, assertThrows(IllegalStateException.class, resources::close));
+        assertArrayEquals(new Throwable[]{second}, first.getSuppressed());
+        resources.close();
+        assertEquals(1, calls.get());
+    }
 }

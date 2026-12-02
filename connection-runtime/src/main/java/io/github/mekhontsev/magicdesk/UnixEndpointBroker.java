@@ -38,11 +38,13 @@ public final class UnixEndpointBroker extends IExecutorUnixEndpoints.Stub {
         if (owner==null || closed) throw new IllegalStateException("Endpoint broker is not retained");
         if (endpoints.size()>=64) throw new IllegalStateException("Too many connection endpoints");
         try {
-            var endpoint=new UnixSocketEndpoint(name,uid,timeout,receiver,temporary);
+            var endpoint=new UnixSocketEndpoint(name,uid,timeout,receiver,temporary,this::retire);
             endpoints.add(endpoint);
             return endpoint;
         } catch (java.io.IOException error) { throw new IllegalStateException("Cannot open endpoint",error); }
     }
+
+    private synchronized void retire(UnixSocketEndpoint endpoint) { endpoints.remove(endpoint); }
 
     @Override public void close() { checkOwner(); release(); }
     public void expireUnretained() { release(true); }
@@ -57,8 +59,15 @@ public final class UnixEndpointBroker extends IExecutorUnixEndpoints.Stub {
             closed=true; lifetime=owner; owner=null;
             owned=java.util.List.copyOf(endpoints); endpoints.clear();
         }
-        if (lifetime!=null) lifetime.unlinkToDeath(died,0);
-        for (var endpoint:owned) endpoint.release();
-        ended.run();
+        try {
+            if (lifetime!=null) lifetime.unlinkToDeath(died,0);
+        } finally {
+            try {
+                for (var endpoint:owned) {
+                    try { endpoint.release(); }
+                    catch (RuntimeException error) { android.util.Log.w("UnixEndpointBroker","Cannot release endpoint",error); }
+                }
+            } finally { ended.run(); }
+        }
     }
 }

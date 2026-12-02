@@ -38,8 +38,10 @@ final class ExecutorEndpointBroker implements Closeable {
             slot.attach(commands.start(command, "", "Linux service admission", null, (code, output, error) -> {
                 IOException failure = new IOException("Executor admission exited: " + code, error);
                 ready.completeExceptionally(failure);
-                if (!closed.get()) failed.accept(failure);
-                close();
+                if (closed.compareAndSet(false, true)) {
+                    try { resources.close(); }
+                    finally { failed.accept(failure); }
+                }
             }));
             IExecutorUnixEndpoints broker;
             try {

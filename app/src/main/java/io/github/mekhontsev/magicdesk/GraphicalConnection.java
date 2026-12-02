@@ -42,6 +42,7 @@ final class GraphicalConnection implements Closeable {
 
     @Override public void close() {
         if (!closed.compareAndSet(false,true)) return;
-        resources.close(); ended.run();
+        try { resources.close(); }
+        finally { ended.run(); }
     }
 }

@@ -22,11 +22,20 @@ public final class OperationResources implements Closeable {
     @Override public void close() {
         List<Slot> owned;
         synchronized (this) {
+            if (closed) return;
             closed = true;
             owned = new ArrayList<>(slots);
             slots.clear();
         }
-        for (int i = owned.size() - 1; i >= 0; i--) owned.get(i).close();
+        RuntimeException failure = null;
+        for (int i = owned.size() - 1; i >= 0; i--) {
+            try { owned.get(i).close(); }
+            catch (RuntimeException error) {
+                if (failure == null) failure = error;
+                else if (failure != error) failure.addSuppressed(error);
+            }
+        }
+        if (failure != null) throw failure;
     }
 
     public final class Slot implements Closeable {
