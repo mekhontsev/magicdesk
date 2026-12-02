@@ -222,6 +222,17 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         result = self.run_script('--yes', '--distro', 'alpine', '--locale', 'en_US.UTF-8')
         self.assertIn('fonts=basic', result.stdout)
 
+    def test_gui_setup_disables_the_guest_screen_locker(self):
+        setup = subprocess.run(["sh", str(SCRIPT), "--print-system-setup"], text=True, capture_output=True,
+                               check=True, timeout=15).stdout
+        block = setup[setup.index("/etc/xdg/kscreenlockerrc"):]
+        self.assertIn("Autolock=false", block)
+        self.assertIn("LockOnResume=false", block)
+        # Only GUI profiles with desktop services get it.
+        locker = setup.index("/etc/xdg/kscreenlockerrc")
+        self.assertLess(setup.index('if [ "$gui_services" = yes ]'), locker)
+        self.assertLess(locker, setup.index('# Protocol-specific entries are ours'))
+
     def test_new_install_rejects_keeping_a_missing_gui(self):
         result = self.run_script('--yes', '--distro', 'alpine', '--gui', 'keep', '--gpu', 'turnip')
         self.assertEqual(1, result.returncode)

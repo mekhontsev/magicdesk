@@ -6328,6 +6328,15 @@ if [ "${VLC_PLUGIN_PATH+x}" != x ]; then
 fi
 APPLICATIONS
 
+    # Android owns screen locking. A guest locker (Plasma's kscreenlocker) would ask for a
+    # password the image account does not have; /etc/xdg is a default users can override.
+    mkdir -p /etc/xdg
+    cat > /etc/xdg/kscreenlockerrc <<'LOCKER'
+[Daemon]
+Autolock=false
+LockOnResume=false
+LOCKER
+
 fi
 if [ "$gui" != none ] && [ "$gui" != keep ]; then
     # Protocol-specific entries are ours; distribution/user launchers are never rewritten.
