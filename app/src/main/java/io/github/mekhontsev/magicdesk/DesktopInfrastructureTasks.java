@@ -8,6 +8,8 @@ final class DesktopInfrastructureTasks {
     private static final String CHROME = PACKAGE + ".DesktopChromeActivity";
     private static final String BACKSTOP =
             PACKAGE + ".TaskAreaBackstopActivity";
+    private static final String HOME_PLACEHOLDER =
+            PACKAGE + ".PhoneHomePlaceholderActivity";
 
     private DesktopInfrastructureTasks() {
     }
@@ -22,12 +24,14 @@ final class DesktopInfrastructureTasks {
 
     static boolean isComponent(final ComponentName component) {
         return isUiComponent(component)
-                || isClass(component, BACKSTOP);
+                || isClass(component, BACKSTOP)
+                || isClass(component, HOME_PLACEHOLDER);
     }
 
     static boolean isComponentName(final String componentName) {
         return isUiComponentName(componentName)
-                || isClassName(componentName, BACKSTOP);
+                || isClassName(componentName, BACKSTOP)
+                || isClassName(componentName, HOME_PLACEHOLDER);
     }
 
     static boolean isTask(final TaskRepository.TaskEntry task) {

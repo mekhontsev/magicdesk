@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -143,9 +144,21 @@ public final class DesktopPanelArchitectureTest {
                 "src/main/java/io/github/mekhontsev/magicdesk/ShellDesktopChromeHost.java");
         final String focus = RuntimeSourceFixture.methods("ShellDesktopChromeHost", "setFocusable");
         assertTrue(host.contains("BuildConfig.APPLICATION_ID,\n                    mArea.token());"));
-        assertFalse(host.contains("ACTIVITY_TYPE_HOME"));
+        // The chrome task stays STANDARD. Only the separate phone HOME
+        // placeholder occupies the area's HOME slot, hidden and non-focusable.
+        final String configure = RuntimeSourceFixture.methods("ShellDesktopChromeHost", "configure");
+        final String placeholder = RuntimeSourceFixture.methods("ShellDesktopChromeHost", "occupyHomeRoot");
+        assertFalse(configure.contains("ACTIVITY_TYPE_HOME"));
+        assertTrue(placeholder.contains("FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME"));
+        assertTrue(placeholder.contains("windowing.setFocusable(transaction, rootToken, false)"));
+        assertTrue(placeholder.contains("windowing.setHidden(transaction, rootToken, true)"));
         assertTrue(focus.contains("HiddenTaskApi.getTaskToken(task), focusable"));
-        assertFalse(focus.contains("reorder("));
+        // Releasing focus re-asserts only the chrome task's own top position
+        // inside its area, so Android recomputes the focused application.
+        // Acquiring focus never reorders.
+        assertEquals(1, focus.split("reorder\\(", -1).length - 1);
+        assertTrue(focus.matches("(?s).*if \\(!focusable\\) \\{[^}]*"
+                + "windowing\\.reorder\\(\\s*transaction, HiddenTaskApi\\.getTaskToken\\(task\\), true\\);\\s*}.*"));
         assertFalse(focus.contains("requireRootTaskToken"));
     }
 

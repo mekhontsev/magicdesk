@@ -44,6 +44,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private final ShellTaskActivityModeGuard mTaskActivityModeGuard;
     private final ShellPhoneOverviewRouter mPhoneOverviewRouter;
     private final ShellPhoneDesktopWallpaperPolicy mPhoneWallpaperPolicy;
+    private final ShellPhoneForeignHomePolicy mPhoneForeignHomePolicy;
     private final ShellSecondaryHomeStartPolicy mSecondaryHomeStartPolicy =
             new ShellSecondaryHomeStartPolicy();
     private final ShellActivityStartController mActivityStartController;
@@ -169,6 +170,10 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mPhoneWallpaperPolicy = new ShellPhoneDesktopWallpaperPolicy(
                 mService,
                 error -> callCallback(() -> mCallback.onObserverError(error)));
+        mPhoneForeignHomePolicy = new ShellPhoneForeignHomePolicy(
+                BuildConfig.APPLICATION_ID,
+                () -> { if (activityLauncher != null) activityLauncher.presentPhoneDesktop(); },
+                error -> callCallback(() -> mCallback.onObserverError(error)));
         mActivityStartController = new ShellActivityStartController(
                 mService,
                 error -> callCallback(() -> mCallback.onObserverError(error)),
@@ -177,6 +182,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 mSecondaryHomeStartPolicy,
                 mPhoneOverviewRouter,
                 mPhoneWallpaperPolicy,
+                mPhoneForeignHomePolicy,
                 mMigrationGuard,
                 mTaskActivityModeGuard,
                 mFullscreenTaskArea.launchGuard());
@@ -356,6 +362,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             mPhoneOverviewRouter.stop();
             mSecondaryHomeStartPolicy.configure(Display.INVALID_DISPLAY);
             mPhoneWallpaperPolicy.configure(Display.INVALID_DISPLAY);
+            mPhoneForeignHomePolicy.configure(Display.INVALID_DISPLAY);
             mConfiguredDisplayId = Display.INVALID_DISPLAY;
             mFreeformPolicy.configure(Display.INVALID_DISPLAY);
             clearPendingPostRemovalFocus();
@@ -411,6 +418,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mConfiguredDisplayId = displayId;
         mFreeformPolicy.configure(displayId);
         mPhoneWallpaperPolicy.configure(displayId);
+        mPhoneForeignHomePolicy.configure(displayId);
         clearPendingPostRemovalFocus();
         mFocusController.configure(displayId);
         mSystemDialogTracker.configure(
@@ -1504,6 +1512,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         closeSafely("desktop chrome host", mDesktopChromeHost::close);
         closeSafely("fullscreen task area", mFullscreenTaskArea::close);
         closeSafely("activity start controller", mActivityStartController::close);
+        closeSafely("phone foreign HOME policy", mPhoneForeignHomePolicy::close);
         closeSafely("self-test task stack guard",
                 mSelfTestTaskStackGuard::close);
         if (registered) {
