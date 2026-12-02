@@ -10,9 +10,7 @@ import android.view.Surface;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,8 +55,7 @@ public final class X11Session implements AutoCloseable {
     private final Listener listener;
     private final Map<Integer, Output> outputs = new LinkedHashMap<>();
     private final Map<Integer, Window> windows = new LinkedHashMap<>();
-    private final Object submissions = new Object();
-    private FutureTask<Void> shutdown;
+    private final X11SessionQueue commands;
     private volatile boolean closed;
     private boolean connected;
     private int nextOutputId;
@@ -81,6 +78,7 @@ public final class X11Session implements AutoCloseable {
         this.listener = java.util.Objects.requireNonNull(listener);
         thread.start();
         handler = new Handler(thread.getLooper());
+        commands = new X11SessionQueue(() -> Looper.myLooper() == handler.getLooper(), handler::post, this::destroy);
         dataExchange = new X11DataExchange(handler, callbacks, new X11DataExchange.Listener() {
             @Override public void onOffer(X11DataExchange.Offer offer) { listener.onDataOffer(offer); }
             @Override public void onDragEvent(int operation, int output, boolean accepted) {
@@ -105,7 +103,7 @@ public final class X11Session implements AutoCloseable {
                 return nativeRendererDescription(nativeHandle);
             });
         } catch (RuntimeException e) {
-            thread.quitSafely();
+            try { close(); } catch (RuntimeException cleanup) { e.addSuppressed(cleanup); }
             throw e;
         }
     }
@@ -650,31 +648,26 @@ public final class X11Session implements AutoCloseable {
         output.cursor(cursor);
     }
 
-    @Override public void close() {
-        dataExchange.close();
-        FutureTask<Void> task;
-        synchronized (submissions) {
-            if (closed) return;
-            if (shutdown == null) {
-                shutdown = new FutureTask<>(() -> {
-                    if (shell != null) shell.end("X11 session closed");
-                    cancelInspections();
-                    for (Output output : outputs.values()) {
-                        output.released = true;
-                        output.presentation.invalidate("X11 session closed");
-                    }
-                    outputs.clear();
-                    nativeDestroy(nativeHandle);
-                    nativeHandle = 0;
-                    closed = true;
-                    thread.quitSafely();
-                    return null;
-                });
-                submit(shutdown);
+    @Override public void close() { commands.close(); }
+
+    private void destroy() {
+        try {
+            dataExchange.close();
+            if (shell != null) shell.end("X11 session closed");
+            cancelInspections();
+            for (Output output : outputs.values()) {
+                output.released = true;
+                output.presentation.invalidate("X11 session closed");
             }
-            task = shutdown;
+        } finally {
+            outputs.clear();
+            try { if (nativeHandle != 0) nativeDestroy(nativeHandle); }
+            finally {
+                nativeHandle = 0;
+                closed = true;
+                thread.quitSafely();
+            }
         }
-        await(task);
     }
 
     private <T> T call(Callable<T> action) {
@@ -684,46 +677,11 @@ public final class X11Session implements AutoCloseable {
     // Commands have no resource-release acknowledgement. Keep UI/focus callbacks
     // independent of server progress; Surface changes still use dispatch below.
     private void post(Runnable action) {
-        synchronized (submissions) {
-            if (shutdown == null && !closed) handler.post(action);
-        }
+        commands.post(action);
     }
 
     private <T> T dispatch(Callable<T> action, boolean optional) {
-        FutureTask<T> task;
-        synchronized (submissions) {
-            if (shutdown != null || closed) {
-                if (!optional) throw new IllegalStateException("X11 session is closed");
-                task = null;
-            } else {
-                task = new FutureTask<>(action);
-                submit(task);
-            }
-        }
-        if (task != null) return await(task);
-        // Surface teardown must acknowledge any in-flight renderer shutdown too.
-        close();
-        return null;
-    }
-
-    private void submit(FutureTask<?> task) {
-        if (Looper.myLooper() == handler.getLooper()) task.run();
-        else if (!handler.post(task)) throw new IllegalStateException("X11 session stopped");
-    }
-
-    private static <T> T await(FutureTask<T> task) {
-        boolean interrupted = false;
-        try {
-            // A submitted native operation owns resources until its acknowledgement, even if the caller is interrupted.
-            for (;;) {
-                try { return task.get(); }
-                catch (InterruptedException e) { interrupted = true; }
-            }
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("X11 operation failed", e.getCause());
-        } finally {
-            if (interrupted) Thread.currentThread().interrupt();
-        }
+        return commands.dispatch(action, optional);
     }
 
     private native long nativeCreate(boolean softwareOnly);

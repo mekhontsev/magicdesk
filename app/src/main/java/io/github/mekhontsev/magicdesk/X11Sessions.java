@@ -137,9 +137,10 @@ final class X11Sessions {
             if (session.stopped()) throw new SecurityException("X11 session has ended");
             if ("attach".equals(method)) {
                 if (session.server != null) throw new SecurityException("X11 server is already attached");
-                binder.linkToDeath(session.death, 0);
-                session.server = IX11Server.Stub.asInterface(binder);
-                session.server.retain(session.lifetime);
+                var server = IX11Server.Stub.asInterface(binder);
+                try { session.attachment.attach(binder, () -> server.retain(session.lifetime)); }
+                catch (RemoteException | RuntimeException error) { session.fail(error); throw error; }
+                session.server = server;
                 return;
             }
             if (!"ready".equals(method) || session.server == null
@@ -177,7 +178,8 @@ final class X11Sessions {
         private final IBinder lifetime = new Binder();
         private final List<Listener> listeners = new CopyOnWriteArrayList<>();
         private final Runnable timeout = this::readinessExpired;
-        private final IBinder.DeathRecipient death = () -> fail(new IllegalStateException("X11 server exited"));
+        private final io.github.mekhontsev.magicdesk.hosted.HostedServerAttachment attachment =
+                new io.github.mekhontsev.magicdesk.hosted.HostedServerAttachment(() -> fail(new IllegalStateException("X11 server exited")));
         private IX11Server server;
         private boolean connecting;
         private final OperationResources resources = new OperationResources();
@@ -626,11 +628,13 @@ final class X11Sessions {
             DesktopAutomationEventJournal.record("x11", "session_finished", terminal != State.FAILED,
                     "session=" + id() + " state=" + terminal + " detail=" + message);
             // Revoke admission first: a delayed RUN_COMMAND request must fail before creating X sockets.
-            if (process != null) process.asBinder().unlinkToDeath(death, 0);
+            boolean stopServer = attachment.detach();
             WORK.execute(() -> {
-                resources.close();
-                if (process != null) try { process.stop(); } catch (RemoteException ignored) { }
-                if (connection != null) connection.close();
+                try { resources.close(); }
+                finally {
+                    try { if (stopServer && process != null) process.stop(); } catch (RemoteException ignored) { }
+                    finally { if (connection != null) connection.close(); }
+                }
             });
             changed();
             MagicDeskRuntime.refreshSettings();

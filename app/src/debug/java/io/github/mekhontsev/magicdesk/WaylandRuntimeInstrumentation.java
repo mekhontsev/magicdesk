@@ -92,6 +92,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
     }
 
     private void runRuntime() throws Exception {
+        WaylandStartupQualification.verify();
         if (clientPath == null || !clientPath.startsWith("/")) throw new IOException("An absolute native fixture path is required");
         Context context = getTargetContext();
         var renderer = GraphicalPreferences.renderer(context);

@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk.wayland;
 import io.github.mekhontsev.magicdesk.hosted.FramePresentation;
 import io.github.mekhontsev.magicdesk.hosted.HostedFrame;
 import io.github.mekhontsev.magicdesk.hosted.HostedFramePresenter;
+import io.github.mekhontsev.magicdesk.hosted.HostedServerAttachment;
 import io.github.mekhontsev.magicdesk.hosted.HostedTouchPhase;
 import io.github.mekhontsev.magicdesk.hosted.HostedWindowConstraints;
 import io.github.mekhontsev.magicdesk.hosted.HostedWindowGesture;
@@ -9,7 +10,6 @@ import io.github.mekhontsev.magicdesk.hosted.HostedWindowGesture;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
@@ -77,10 +77,10 @@ public final class WaylandSession implements AutoCloseable {
     private final java.util.Map<Long, Inspection> inspections = new java.util.LinkedHashMap<>();
     private record Inspection(int limit, CompletableFuture<WaylandWindowInspection> result, Runnable timeout) { }
     private volatile ShellBinding shellBinding;
-    private final IBinder.DeathRecipient serverDied = () -> {
+    private final HostedServerAttachment attachment = new HostedServerAttachment(() -> {
         failed(0, "Wayland executor disconnected");
         close();
-    };
+    });
 
     private final IWaylandEvents events = new IWaylandEvents.Stub() {
         @Override public void inspection(long request, long[] nodes) {
@@ -339,11 +339,9 @@ public final class WaylandSession implements AutoCloseable {
         handler = new Handler(thread.getLooper());
         content = new WaylandDataExchange(server, handler, main::post, listener::contentOffer);
         try {
-            server.asBinder().linkToDeath(serverDied, 0);
-            server.retain(events);
+            attachment.attach(server.asBinder(), () -> server.retain(events));
         } catch (RemoteException | RuntimeException error) {
-            server.asBinder().unlinkToDeath(serverDied, 0);
-            thread.quitSafely();
+            close();
             throw error;
         }
     }
@@ -515,7 +513,7 @@ public final class WaylandSession implements AutoCloseable {
             binding = shellBinding;
         }
         if (binding != null) binding.release("Wayland session is closed");
-        server.asBinder().unlinkToDeath(serverDied, 0);
+        boolean stopServer = attachment.detach();
         handler.post(() -> {
             for (var pending : inspections.values()) {
                 handler.removeCallbacks(pending.timeout());
@@ -534,9 +532,10 @@ public final class WaylandSession implements AutoCloseable {
             geometries.clear();
             dependentGeometries.clear();
             windows = List.of();
-            try { server.stop(); } catch (RemoteException ignored) { }
-            thread.quitSafely();
-            main.post(listener::changed);
+            try { if (stopServer) server.stop(); }
+            catch (RemoteException ignored) { }
+            catch (RuntimeException error) { android.util.Log.w("MagicDeskWayland", "Cannot stop server", error); }
+            finally { thread.quitSafely(); main.post(listener::changed); }
         });
     }
 
