@@ -643,6 +643,7 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                     TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER,
                     "MagicDesk fullscreen slot " + slotId);
             mPlaneSeparators.put(plane, separator);
+            mPlaneAnchorTaskIds.put(plane, anchorTaskId);
             final Object populate = windowing.newTransaction();
             windowing.reparent(populate, anchorToken, plane.token(), false);
             windowing.setFocusable(populate, anchorToken, false);
@@ -653,8 +654,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                     displayId,
                     anchorTaskId,
                     plane.featureId());
-            mPlaneAnchorTaskIds.put(
-                    plane, Integer.valueOf(anchorTaskId));
             mLaunchGuard.add(service, displayId, new ShellFullscreenLaunchGuard.Boundary(
                     plane.featureId(), plane.token(), separator.taskId, separatorToken));
             mLaunchGuard.protect();
@@ -666,11 +665,7 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                         service,
                         displayId,
                         Collections.singleton(Integer.valueOf(anchorTaskId)));
-                removeMigratedAnchorTasks(
-                        service,
-                        Collections.singletonMap(
-                                Integer.valueOf(anchorTaskId),
-                                Integer.valueOf(plane.featureId())));
+                removeRetiredAnchors(service, Collections.singletonMap(plane, anchorTaskId));
             } else if (plane != null) {
                 removed = plane.closeIfEmpty(service, displayId);
             } else if (anchorTaskId >= 0) {
@@ -2214,13 +2209,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
     public synchronized void close() {
         final Object service = mService;
         final int displayId = mDisplayId;
-        final Map<Integer, Integer> anchorFeatureIds = new LinkedHashMap<>();
-        for (final Map.Entry<TaskDisplayAreaHandle, Integer> entry
-                : mPlaneAnchorTaskIds.entrySet()) {
-            anchorFeatureIds.put(
-                    entry.getValue(),
-                    Integer.valueOf(entry.getKey().featureId()));
-        }
         for (final Map.Entry<Integer, TaskDisplayAreaHandle> entry
                 : new ArrayList<>(mPlanes.entrySet())) {
             final Integer taskId = entry.getKey();
@@ -2253,12 +2241,7 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                 }
             }
         }
-        // Android migrates standard tasks to the default display when a
-        // display disappears. If that happens before observer cleanup, the
-        // organizer area is already gone but its structural anchor can
-        // survive as an ordinary phone task. Remove only anchors whose task
-        // ids and components still match this owner.
-        removeMigratedAnchorTasks(service, anchorFeatureIds);
+        removeRetiredAnchors(service, mPlaneAnchorTaskIds);
         mLaunchGuard.clear();
         mPlaneSeparators.clear();
         mPlanes.clear();
@@ -2283,39 +2266,39 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
         }
     }
 
-    private static void removeMigratedAnchorTasks(
-            final Object service,
-            final Map<Integer, Integer> anchorFeatureIds) {
-        if (service == null || anchorFeatureIds == null
-                || anchorFeatureIds.isEmpty()) {
-            return;
-        }
+    private static void removeRetiredAnchors(Object service, Map<TaskDisplayAreaHandle, Integer> anchors) {
+        if (service == null || anchors.isEmpty()) return;
+        Map<Integer, TaskDisplayAreaHandle> remaining = new LinkedHashMap<>();
+        anchors.forEach((plane, id) -> remaining.put(id, plane));
         try {
             for (final Object task : HiddenTaskApi.getAllTasks(service)) {
-                final Integer taskId = Integer.valueOf(
-                        HiddenTaskApi.getTaskId(task));
-                final Integer expectedFeatureId = anchorFeatureIds.get(taskId);
-                if (expectedFeatureId == null
-                        || !TaskAreaBackstopActivity.isBackstopComponent(
-                                HiddenTaskApi.getTaskComponent(task))) {
-                    continue;
-                }
-                final int actualFeatureId = HiddenTaskApi.getTaskDisplayAreaFeatureId(task);
-                if (actualFeatureId == expectedFeatureId.intValue()) {
-                    // The owned area is still alive. Removing its structural
-                    // anchor separately would recreate the empty-area crash
-                    // this task exists to prevent.
-                    continue;
-                }
-                if (!TaskControlCommand.removeTask(
-                        service, taskId.intValue())) {
-                    Log.w(TAG, "could not remove migrated fullscreen slot "
-                            + "anchor task=" + taskId);
+                int id = HiddenTaskApi.getTaskId(task);
+                TaskDisplayAreaHandle plane = remaining.remove(id);
+                if (plane == null) continue;
+                int feature = HiddenTaskApi.getTaskDisplayAreaFeatureId(task);
+                if (plane.isClosed() || (feature >= 0 && feature != plane.featureId())) {
+                    removeMatchingAnchor(service, task, id);
                 }
             }
+            // A detached task may exist only in Recents, still reporting the old
+            // area. Absence from running tasks alone does not authorize removal.
+            remaining.values().removeIf(plane -> !plane.isClosed());
+            if (remaining.isEmpty()) return;
+            for (Object recent : HiddenTaskApi.getCallerRecentTasksIncludingExcluded(service)) {
+                int id = HiddenTaskApi.getTaskId(recent);
+                if (remaining.remove(id) != null) removeMatchingAnchor(service, recent, id);
+            }
         } catch (ReflectiveOperationException | RuntimeException error) {
-            Log.w(TAG, "could not remove migrated fullscreen slot anchors="
-                    + anchorFeatureIds.keySet(), error);
+            Log.w(TAG, "could not inspect retired fullscreen anchors=" + anchors.values(), error);
+        }
+    }
+
+    private static void removeMatchingAnchor(Object service, Object task, int id) {
+        if (!TaskAreaBackstopActivity.isBackstopComponent(HiddenTaskApi.getTaskComponent(task))) return;
+        try {
+            if (!TaskControlCommand.removeTask(service, id)) Log.w(TAG, "could not remove fullscreen anchor task=" + id);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "could not remove fullscreen anchor task=" + id, error);
         }
     }
 }

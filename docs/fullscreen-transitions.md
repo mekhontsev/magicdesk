@@ -811,7 +811,10 @@ callback-only. A newly created anchor launches behind the current foreground
 task, so its structural `OPEN` cannot race the application's fullscreen entry
 or steal focus. Session teardown removes all owned planes and anchors; if
 display removal has already migrated an anchor to display 0, ownership is
-verified by both saved task ID and component before that task is removed. A
+verified by both saved task ID and component before that task is removed.
+After confirmed plane deletion, teardown checks Recents (including excluded
+tasks) for owned anchors absent from the running hierarchy. It never removes
+a Recents-only anchor on the assumption that its plane has closed. A
 phone task follows the same standard-workspace restore. An explicit fullscreen
 close hands focus to a surviving fullscreen sibling before removing the old
 task; an ordinary freeform close follows Android's task lifecycle. Its restore

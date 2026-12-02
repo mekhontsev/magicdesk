@@ -73,6 +73,42 @@ public final class ShellFullscreenTaskPlanesTest {
     }
 
     @Test
+    public void teardownRemovesOnlyIdentifiedAnchorsNoLongerNeededByTheirPlane() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static final String TAG = "test";
+                record TaskDisplayAreaHandle(int featureId, boolean isClosed) {}
+                record Task(int id, int feature, boolean anchor) {}
+                static class HiddenTaskApi {
+                    static List<Task> running = List.of(), recents = List.of();
+                    static int recentReads;
+                    static List<Task> getAllTasks(Object service) throws ReflectiveOperationException { return running; }
+                    static List<Task> getCallerRecentTasksIncludingExcluded(Object service) { recentReads++; return recents; }
+                    static int getTaskId(Object task) { return ((Task)task).id; }
+                    static int getTaskDisplayAreaFeatureId(Object task) { return ((Task)task).feature; }
+                    static boolean getTaskComponent(Object task) { return ((Task)task).anchor; }
+                }
+                static class TaskAreaBackstopActivity { static boolean isBackstopComponent(boolean value) { return value; } }
+                static class Log { static void w(String tag,String text,Exception... error) {} }
+                static class TaskControlCommand {
+                    static List<Integer> removed = new ArrayList<>();
+                    static boolean removeTask(Object service,int id) throws ReflectiveOperationException { return removed.add(id); }
+                }
+                public static void verify() {
+                    Map<TaskDisplayAreaHandle,Integer> owned = new LinkedHashMap<>();
+                    for (int id=1; id<=7; id++) owned.put(new TaskDisplayAreaHandle(100+id,id<=3),id);
+                    HiddenTaskApi.running = List.of(new Task(2,102,false),new Task(4,104,true),
+                            new Task(5,1,true),new Task(7,-1,true));
+                    HiddenTaskApi.recents = List.of(new Task(1,101,true),new Task(2,102,true),
+                            new Task(3,103,false),new Task(4,104,true),new Task(6,106,true),new Task(8,108,true));
+                    removeRetiredAnchors(new Object(),owned);
+                    check(TaskControlCommand.removed.equals(List.of(5,1)), "wrong tasks removed: "+TaskControlCommand.removed);
+                    removeRetiredAnchors(new Object(),Map.of(new TaskDisplayAreaHandle(104,false),4));
+                    check(HiddenTaskApi.recentReads==1,"read Recents unnecessarily");
+                }
+                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes","removeRetiredAnchors","removeMatchingAnchor"));
+    }
+
+    @Test
     public void createsAnchorBeforePublishingAnOrganizerPlane() throws Exception {
         final String source = RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "acquirePlane");
         final int launch = source.indexOf(".launchFullscreenTaskBehind(");

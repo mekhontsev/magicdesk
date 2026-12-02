@@ -107,6 +107,10 @@ final class TaskDisplayAreaHandle {
         return mFeatureId;
     }
 
+    synchronized boolean isClosed() {
+        return mClosed;
+    }
+
     synchronized Object surfaceLeash() {
         if (mLeash == null || mLeashReleased) {
             throw new IllegalStateException(

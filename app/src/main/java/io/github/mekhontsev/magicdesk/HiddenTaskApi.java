@@ -126,6 +126,17 @@ final class HiddenTaskApi {
 
     static List<?> getRecentTasks(final Object service)
             throws ReflectiveOperationException {
+        return getRecentTasks(service, 0, 0);
+    }
+
+    static List<?> getCallerRecentTasksIncludingExcluded(Object service)
+            throws ReflectiveOperationException {
+        return getRecentTasks(service, android.app.ActivityManager.RECENT_WITH_EXCLUDED,
+                FrameworkUserApi.userId(android.os.Process.myUserHandle()));
+    }
+
+    private static List<?> getRecentTasks(Object service, int flags, int userId)
+            throws ReflectiveOperationException {
         final Object slice = service.getClass()
                 .getMethod(
                         "getRecentTasks",
@@ -133,7 +144,7 @@ final class HiddenTaskApi {
                         Integer.TYPE,
                         Integer.TYPE)
                 .invoke(service, Integer.valueOf(MAX_TASKS),
-                        Integer.valueOf(0), Integer.valueOf(0));
+                        Integer.valueOf(flags), Integer.valueOf(userId));
         if (slice == null) {
             throw new IllegalStateException("getRecentTasks returned no result");
         }
