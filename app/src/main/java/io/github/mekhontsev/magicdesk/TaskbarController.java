@@ -307,7 +307,20 @@ final class TaskbarController {
         mActivity.registerAutomationUiElement(volume, "taskbar.volume", "button",
                 mActivity.getString(R.string.appearance_volume));
         addButton(taskbar, Kind.VOLUME, volume);
-        mStatusIndicators.attach(network, volume);
+        final ImageButton signal = taskbarButton(R.drawable.ic_signal_cellular_0, R.string.appearance_signal);
+        signal.setOnClickListener(view -> mActivity.openNetworkSettings());
+        mActivity.registerAutomationUiElement(signal, "taskbar.signal", "button",
+                mActivity.getString(R.string.appearance_signal));
+        addButton(taskbar, Kind.SIGNAL, signal);
+        final ImageButton bluetooth = taskbarButton(R.drawable.ic_bluetooth, R.string.appearance_bluetooth);
+        bluetooth.setOnClickListener(view -> mActivity.openBluetoothSettings());
+        mActivity.registerAutomationUiElement(bluetooth, "taskbar.bluetooth", "button",
+                mActivity.getString(R.string.appearance_bluetooth));
+        addButton(taskbar, Kind.BLUETOOTH, bluetooth);
+        mStatusIndicators.attach(network, volume, bluetooth, signal, () -> {
+            applyAppearance();
+            mActivity.onTaskbarContentChanged();
+        });
 
         mBatteryStatus = new TextView(mActivity);
         UiAppearance.text(mBatteryStatus, UiColor.MUTED);
@@ -492,7 +505,9 @@ final class TaskbarController {
         final var metrics = mActivity.getResources().getDisplayMetrics();
         return item.visible(mActivity.isCompactDesktopPreview(), mActivity.getCurrentDisplayId() != Display.DEFAULT_DISPLAY,
                 Math.round(metrics.widthPixels / metrics.density))
-                && (item.type() != Kind.PHONE_SCREEN || mPhoneActionVisible);
+                && (item.type() != Kind.PHONE_SCREEN || mPhoneActionVisible)
+                && (item.type() != Kind.BLUETOOTH || mStatusIndicators.bluetoothVisible())
+                && (item.type() != Kind.SIGNAL || mStatusIndicators.signalVisible());
     }
 
     private int componentLength(ShellComposition.Component item, ShellPanel panel) {

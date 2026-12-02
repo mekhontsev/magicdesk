@@ -1884,6 +1884,10 @@ public abstract class DesktopShellActivity extends Activity
         mSystemActions.openNetworkSettings();
     }
 
+    void openBluetoothSettings() {
+        mSystemActions.openBluetoothSettings();
+    }
+
     void openDeviceSetup() {
         mSystemActions.openDeviceSetup();
     }

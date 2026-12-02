@@ -4,16 +4,25 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.ContentObserver;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.telephony.SignalStrength;
+import android.telephony.SubscriptionManager;
+import android.telephony.TelephonyCallback;
+import android.telephony.TelephonyManager;
 import android.widget.ImageButton;
 
 /**
- * Network and volume tray icons. Both follow platform callbacks (default-network and volume
- * broadcasts); neither polls, and neither owns the settings it opens.
+ * Network, volume, Bluetooth and mobile-signal tray icons. All follow platform callbacks
+ * (default network, volume broadcast, the global Bluetooth setting and the default data
+ * subscription's signal strength); none polls, and none owns the settings it opens.
+ * Bluetooth and signal need no runtime permission: Bluetooth reports on or off, not
+ * connected devices, and signal reports the 0-4 level of the default data SIM.
  */
 final class TaskbarStatusIndicators {
     enum Network { NONE, WIFI, CELLULAR, ETHERNET, OTHER }
@@ -23,10 +32,35 @@ final class TaskbarStatusIndicators {
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final ConnectivityManager mConnectivity;
     private final AudioManager mAudio;
+    private final TelephonyManager mTelephony;
     private ImageButton mNetworkButton;
     private ImageButton mVolumeButton;
+    private ImageButton mBluetoothButton;
+    private ImageButton mSignalButton;
+    private Runnable mPresenceChanged;
     private Network mNetwork = Network.NONE;
+    private boolean mBluetoothOn;
+    private boolean mCellularPresent;
+    private int mSignalLevel;
+    private boolean mSignalRegistered;
     private boolean mRegistered;
+
+    private final ContentObserver mBluetoothObserver = new ContentObserver(mMain) {
+        @Override public void onChange(boolean selfChange) { updateBluetooth(); }
+    };
+
+    private final SignalCallback mSignalCallback = new SignalCallback();
+
+    private final class SignalCallback extends TelephonyCallback
+            implements TelephonyCallback.SignalStrengthsListener {
+        @Override public void onSignalStrengthsChanged(SignalStrength strength) {
+            // Delivered on the main executor supplied at registration.
+            // Some firmware omits the telephony feature declarations while its radio serves
+            // a SIM, so a reported cell signal is evidence of a cellular radio as well.
+            setSignal(isSimReady() || (strength != null && !strength.getCellSignalStrengths().isEmpty()),
+                    strength == null ? 0 : strength.getLevel());
+        }
+    }
 
     private final ConnectivityManager.NetworkCallback mNetworkCallback = new ConnectivityManager.NetworkCallback() {
         @Override public void onCapabilitiesChanged(android.net.Network network, NetworkCapabilities capabilities) {
@@ -44,6 +78,39 @@ final class TaskbarStatusIndicators {
         mContext = context;
         mConnectivity = context.getSystemService(ConnectivityManager.class);
         mAudio = context.getSystemService(AudioManager.class);
+        mTelephony = dataSubscriptionTelephony(context.getSystemService(TelephonyManager.class));
+    }
+
+    /** Signal level descriptions and icons cover Android's 0-4 SignalStrength levels. */
+    static int signalIcon(int level) {
+        return switch (Math.max(0, Math.min(4, level))) {
+            case 0 -> R.drawable.ic_signal_cellular_0;
+            case 1 -> R.drawable.ic_signal_cellular_1;
+            case 2 -> R.drawable.ic_signal_cellular_2;
+            case 3 -> R.drawable.ic_signal_cellular_3;
+            default -> R.drawable.ic_signal_cellular_4;
+        };
+    }
+
+    /** Bluetooth stays out of the tray while off, as in Android's status bar. */
+    boolean bluetoothVisible() {
+        return mBluetoothOn;
+    }
+
+    /** Signal appears only while a cellular radio serves a SIM. */
+    boolean signalVisible() {
+        return mCellularPresent;
+    }
+
+    private static TelephonyManager dataSubscriptionTelephony(TelephonyManager telephony) {
+        if (telephony == null) return null;
+        final int subscription = SubscriptionManager.getDefaultDataSubscriptionId();
+        if (!SubscriptionManager.isValidSubscriptionId(subscription)) return telephony;
+        try {
+            return telephony.createForSubscriptionId(subscription);
+        } catch (UnsupportedOperationException unsupported) {
+            return telephony;
+        }
     }
 
     static Network classify(NetworkCapabilities capabilities) {
@@ -56,9 +123,13 @@ final class TaskbarStatusIndicators {
         return Network.OTHER;
     }
 
-    void attach(ImageButton network, ImageButton volume) {
+    void attach(ImageButton network, ImageButton volume, ImageButton bluetooth,
+            ImageButton signal, Runnable presenceChanged) {
         mNetworkButton = network;
         mVolumeButton = volume;
+        mBluetoothButton = bluetooth;
+        mSignalButton = signal;
+        mPresenceChanged = presenceChanged;
         if (!mRegistered) {
             mRegistered = true;
             if (mConnectivity != null) {
@@ -68,9 +139,23 @@ final class TaskbarStatusIndicators {
             }
             // A protected system broadcast, registered the same way as the Desktop audio panel.
             mContext.registerReceiver(mVolumeReceiver, new IntentFilter(VOLUME_CHANGED_ACTION));
+            mContext.getContentResolver().registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.BLUETOOTH_ON), false, mBluetoothObserver);
+            mBluetoothOn = readBluetoothOn();
+            mCellularPresent = isSimReady();
+            if (mTelephony != null) {
+                try {
+                    mTelephony.registerTelephonyCallback(mContext.getMainExecutor(), mSignalCallback);
+                    mSignalRegistered = true;
+                } catch (SecurityException | IllegalStateException | UnsupportedOperationException unavailable) {
+                    // Without signal callbacks the indicator keeps its last known level.
+                }
+            }
         }
         renderNetwork();
         renderVolume();
+        renderBluetooth();
+        renderSignal();
     }
 
     void release() {
@@ -81,10 +166,18 @@ final class TaskbarStatusIndicators {
                 catch (IllegalArgumentException ignored) { /* Already unregistered by the platform. */ }
             }
             mContext.unregisterReceiver(mVolumeReceiver);
+            mContext.getContentResolver().unregisterContentObserver(mBluetoothObserver);
+            if (mSignalRegistered) {
+                mSignalRegistered = false;
+                mTelephony.unregisterTelephonyCallback(mSignalCallback);
+            }
         }
         mMain.removeCallbacksAndMessages(null);
         mNetworkButton = null;
         mVolumeButton = null;
+        mBluetoothButton = null;
+        mSignalButton = null;
+        mPresenceChanged = null;
     }
 
     /** Wheel and arrow adjustments change media volume without showing Android's volume dialog. */
@@ -118,6 +211,59 @@ final class TaskbarStatusIndicators {
         UiAppearance.icon(mNetworkButton, icon, mNetwork == Network.NONE ? UiColor.MUTED : UiColor.TEXT);
         mNetworkButton.setContentDescription(description);
         mNetworkButton.setTooltipText(description);
+    }
+
+    private boolean readBluetoothOn() {
+        return Settings.Global.getInt(mContext.getContentResolver(), Settings.Global.BLUETOOTH_ON, 0) != 0;
+    }
+
+    private boolean isSimReady() {
+        if (mTelephony == null) return false;
+        try {
+            return mTelephony.getSimState() == TelephonyManager.SIM_STATE_READY;
+        } catch (UnsupportedOperationException undeclared) {
+            // Unknown, not absent: the signal callback can still report a serving radio.
+            return false;
+        }
+    }
+
+    private void updateBluetooth() {
+        final boolean on = readBluetoothOn();
+        if (on == mBluetoothOn) return;
+        mBluetoothOn = on;
+        renderBluetooth();
+        notifyPresenceChanged();
+    }
+
+    private void setSignal(boolean cellularPresent, int level) {
+        final boolean wasVisible = signalVisible();
+        mCellularPresent = cellularPresent;
+        mSignalLevel = Math.max(0, Math.min(4, level));
+        renderSignal();
+        if (wasVisible != signalVisible()) notifyPresenceChanged();
+    }
+
+    private void notifyPresenceChanged() {
+        if (mPresenceChanged != null) mPresenceChanged.run();
+    }
+
+    private void renderBluetooth() {
+        if (mBluetoothButton == null) return;
+        UiAppearance.icon(mBluetoothButton, R.drawable.ic_bluetooth, UiColor.TEXT);
+        final String description = mContext.getString(R.string.bluetooth_status_on);
+        mBluetoothButton.setContentDescription(description);
+        mBluetoothButton.setTooltipText(description);
+    }
+
+    private void renderSignal() {
+        if (mSignalButton == null) return;
+        UiAppearance.icon(mSignalButton, signalIcon(mSignalLevel),
+                mSignalLevel == 0 ? UiColor.MUTED : UiColor.TEXT);
+        final String description = mSignalLevel == 0
+                ? mContext.getString(R.string.signal_status_none)
+                : mContext.getString(R.string.signal_status_level, mSignalLevel);
+        mSignalButton.setContentDescription(description);
+        mSignalButton.setTooltipText(description);
     }
 
     private void renderVolume() {

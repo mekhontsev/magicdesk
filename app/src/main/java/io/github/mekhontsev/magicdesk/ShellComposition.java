@@ -8,7 +8,7 @@ import java.util.Objects;
 public record ShellComposition(List<ShellPanel> panels, Start start) {
     public enum Kind {
         START, TASKS, SHOW_DESKTOP, OPEN_TASKS, NOTIFICATIONS, KEYBOARD_LAYOUT,
-        PHONE_SCREEN, QUICK_CONTROLS, NETWORK, VOLUME, BATTERY, CLOCK, SPACER
+        PHONE_SCREEN, QUICK_CONTROLS, NETWORK, SIGNAL, BLUETOOTH, VOLUME, BATTERY, CLOCK, SPACER
     }
     public enum Visibility { ALWAYS, EXPANDED, EXTERNAL }
     public enum Clock { TIME, DATE, DATE_TIME, STACKED }

@@ -1382,12 +1382,17 @@
     <string name="linux_install_stage_build">Building graphics components</string>
     <string name="linux_install_stage_complete">Finished</string>
     <string name="appearance_network">Network</string>
+    <string name="appearance_signal">Mobile signal</string>
+    <string name="appearance_bluetooth">Bluetooth</string>
     <string name="appearance_volume">Volume</string>
     <string name="network_status_wifi">Wi-Fi connected</string>
     <string name="network_status_cellular">Mobile data</string>
     <string name="network_status_ethernet">Ethernet connected</string>
     <string name="network_status_connected">Connected</string>
     <string name="network_status_offline">No internet connection</string>
+    <string name="bluetooth_status_on">Bluetooth on</string>
+    <string name="signal_status_none">No mobile signal</string>
+    <string name="signal_status_level">Mobile signal: %1$d of 4 bars</string>
     <string name="volume_status_muted">Volume muted</string>
     <string name="volume_status_level">Volume %1$d%%</string>
     <string name="appearance_windows">Windows</string>

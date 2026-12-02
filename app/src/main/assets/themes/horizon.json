@@ -41,6 +41,8 @@
           { "type": "phone_screen", "group": "end", "minViewportDp": 800 },
           { "type": "notifications", "group": "end", "minViewportDp": 480 },
           { "type": "network", "group": "end", "minViewportDp": 640 },
+          { "type": "signal", "group": "end", "minViewportDp": 800 },
+          { "type": "bluetooth", "group": "end", "minViewportDp": 800 },
           { "type": "volume", "group": "end", "minViewportDp": 560 },
           { "type": "battery", "group": "end", "minViewportDp": 640, "battery": "icon" },
           { "type": "quick_controls", "group": "end" },

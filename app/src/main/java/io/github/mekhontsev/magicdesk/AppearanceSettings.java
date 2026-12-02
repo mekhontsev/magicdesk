@@ -764,6 +764,8 @@ final class AppearanceSettings implements AutoCloseable {
             case PHONE_SCREEN -> R.string.tooltip_phone_screen;
             case QUICK_CONTROLS -> R.string.section_quick_controls;
             case NETWORK -> R.string.appearance_network;
+            case SIGNAL -> R.string.appearance_signal;
+            case BLUETOOTH -> R.string.appearance_bluetooth;
             case VOLUME -> R.string.appearance_volume;
             case BATTERY -> R.string.appearance_battery;
             case CLOCK -> R.string.appearance_clock;

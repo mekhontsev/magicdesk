@@ -195,6 +195,17 @@ final class DesktopSystemActionsController {
         }
     }
 
+    void openBluetoothSettings() {
+        mActivity.hideAllPanels();
+        try {
+            mActivity.startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), optionsForCurrentDisplay().toBundle());
+        } catch (RuntimeException error) {
+            mActivity.setErrorStatus("BLUETOOTH-001", "Cannot open Bluetooth settings",
+                    "display=" + mActivity.getCurrentDisplayId(), error);
+        }
+    }
+
     private ActivityOptions optionsForCurrentDisplay() {
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(mActivity.getCurrentDisplayId());

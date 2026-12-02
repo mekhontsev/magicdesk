@@ -1394,12 +1394,17 @@
     <string name="linux_install_stage_build">Compilando componentes gráficos</string>
     <string name="linux_install_stage_complete">Concluído</string>
     <string name="appearance_network">Rede</string>
+    <string name="appearance_signal">Sinal móvel</string>
+    <string name="appearance_bluetooth">Bluetooth</string>
     <string name="appearance_volume">Volume</string>
     <string name="network_status_wifi">Wi-Fi conectado</string>
     <string name="network_status_cellular">Dados móveis</string>
     <string name="network_status_ethernet">Ethernet conectada</string>
     <string name="network_status_connected">Conectado</string>
     <string name="network_status_offline">Sem conexão com a internet</string>
+    <string name="bluetooth_status_on">Bluetooth ativado</string>
+    <string name="signal_status_none">Sem sinal móvel</string>
+    <string name="signal_status_level">Sinal móvel: %1$d de 4 barras</string>
     <string name="volume_status_muted">Volume silenciado</string>
     <string name="volume_status_level">Volume %1$d%%</string>
     <string name="appearance_windows">Janelas</string>

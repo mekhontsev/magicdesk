@@ -1406,12 +1406,17 @@
     <string name="linux_install_stage_build">Сборка графических компонентов</string>
     <string name="linux_install_stage_complete">Готово</string>
     <string name="appearance_network">Сеть</string>
+    <string name="appearance_signal">Мобильный сигнал</string>
+    <string name="appearance_bluetooth">Bluetooth</string>
     <string name="appearance_volume">Громкость</string>
     <string name="network_status_wifi">Подключено к Wi-Fi</string>
     <string name="network_status_cellular">Мобильная передача данных</string>
     <string name="network_status_ethernet">Подключено к Ethernet</string>
     <string name="network_status_connected">Подключено</string>
     <string name="network_status_offline">Нет подключения к интернету</string>
+    <string name="bluetooth_status_on">Bluetooth включён</string>
+    <string name="signal_status_none">Нет мобильного сигнала</string>
+    <string name="signal_status_level">Мобильный сигнал: %1$d из 4 делений</string>
     <string name="volume_status_muted">Звук отключён</string>
     <string name="volume_status_level">Громкость %1$d%%</string>
     <string name="appearance_windows">Окна</string>
