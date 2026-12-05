@@ -63,23 +63,40 @@ final class LauncherExportStore {
     }
 
     List<Entry> read() throws IOException {
-        if (!Files.exists(directory)) return List.of();
+        return scan().entries();
+    }
+
+    private record Inventory(List<Entry> entries, int occupied) {}
+
+    private Inventory scan() throws IOException {
+        if (!Files.exists(directory)) return new Inventory(List.of(), 0);
         var entries = new ArrayList<Entry>();
+        int seen = 0;
         try (var paths = Files.newDirectoryStream(directory, "*.json")) {
             for (Path file : paths) {
                 String name = file.getFileName().toString();
                 if (!name.matches("[0-9a-f]{32}\\.json")) continue;
-                entries.add(get(name.substring(0, 32)));
-                if (entries.size() > LIMIT) throw new IOException("Too many launcher exports");
+                if (++seen > LIMIT) throw new IOException("Too many launcher exports");
+                try {
+                    entries.add(get(name.substring(0, 32)));
+                } catch (IOException invalid) {
+                    // One unreadable entry must not hide or block every other launcher; it still counts
+                    // toward the limit, and opening its launcher reports the problem.
+                }
             }
         }
-        return List.copyOf(entries);
+        return new Inventory(List.copyOf(entries), seen);
     }
 
+    /** Serialized across store instances so two exports of one target cannot both create an identity. */
     Entry put(Target target, String label, String certificate) throws IOException {
-        var entries = read();
-        Entry previous = entries.stream().filter(entry -> entry.target().equals(target)).findFirst().orElse(null);
-        if (previous == null && entries.size() >= LIMIT) throw new IOException("Too many launcher exports");
+        synchronized (LauncherExportStore.class) { return putLocked(target, label, certificate); }
+    }
+
+    private Entry putLocked(Target target, String label, String certificate) throws IOException {
+        Inventory inventory = scan();
+        Entry previous = inventory.entries().stream().filter(entry -> entry.target().equals(target)).findFirst().orElse(null);
+        if (previous == null && inventory.occupied() >= LIMIT) throw new IOException("Too many launcher exports");
         if (previous != null && !previous.certificate().equals(certificate))
             throw new IOException("Launcher signing identity changed; remove the old launcher first");
         var entry = new Entry(previous == null ? UUID.randomUUID().toString().replace("-", "") : previous.id(),

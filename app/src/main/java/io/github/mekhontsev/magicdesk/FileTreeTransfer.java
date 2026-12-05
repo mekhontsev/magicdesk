@@ -61,6 +61,9 @@ final class FileTreeTransfer {
         } catch (FileAlreadyExistsException conflict) {
             throw conflict;
         } catch (IOException directMoveFailure) {
+            // Only a rename that cannot cross the filesystem boundary falls back to copying. Permission,
+            // read-only or missing-file failures would otherwise copy the whole tree, then fail to delete it.
+            if (!requiresCopy(source, directMoveFailure)) throw directMoveFailure;
             try {
                 copyAndDeleteSource(source, target, operation);
             } catch (IOException failure) {
@@ -68,6 +71,15 @@ final class FileTreeTransfer {
                 throw failure;
             }
         }
+    }
+
+    static boolean requiresCopy(Path source, IOException failure) {
+        // The Unix NIO provider reports the nonempty source directory after EXDEV.
+        if (failure instanceof java.nio.file.DirectoryNotEmptyException directory)
+            return source.toString().equals(directory.getFile());
+        final String reason = failure instanceof java.nio.file.FileSystemException system
+                ? system.getReason() : failure.getMessage();
+        return reason != null && reason.toLowerCase(java.util.Locale.ROOT).contains("cross-device");
     }
 
     void copyAndDeleteSource(

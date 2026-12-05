@@ -27,6 +27,25 @@ public final class LauncherExportStoreTest {
         assertFalse(json.contains("displayId"));
     }
 
+    @Test public void oneInvalidEntryDoesNotHideOrBlockTheOthers() throws Exception {
+        var valid = store().put(target(), "GIMP", CERT);
+        Files.writeString(temporary.getRoot().toPath().resolve("exports").resolve("a".repeat(32) + ".json"), "{}");
+        assertEquals(java.util.List.of(valid), store().read());
+        var again = store().put(target(), "GIMP 3", CERT);
+        assertEquals(valid.id(), again.id());
+    }
+
+    @Test public void damagedEntriesConsumeCapacityButDoNotPreventUpdatingAnExistingTarget() throws Exception {
+        var valid = store().put(target(), "GIMP", CERT);
+        var directory = temporary.getRoot().toPath().resolve("exports");
+        for (int i = 1; i < LauncherExportStore.LIMIT; i++)
+            Files.createFile(directory.resolve(String.format(java.util.Locale.ROOT, "%032x.json", i)));
+        assertEquals(valid.id(), store().put(target(), "Renamed", CERT).id());
+        var other = new LauncherExportStore.Target("environment", "/linux", "", -1, 2000, 0);
+        assertThrows(java.io.IOException.class, () -> store().put(other, "New", CERT));
+        assertEquals(1, store().read().size());
+    }
+
     @Test public void profileExecutorAndSourceArePartOfIdentity() throws Exception {
         var a = store().put(target(), "One", CERT);
         var b = store().put(new LauncherExportStore.Target("termux", target().path(), "com.termux", 20601, -1, 1), "Two", CERT);

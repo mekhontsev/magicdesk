@@ -55,6 +55,19 @@ public final class FileTreeTransferTest {
     }
 
     @Test
+    public void onlyCrossFilesystemMoveFailuresFallBackToCopying() {
+        Path source = Path.of("tree");
+        assertTrue(FileTreeTransfer.requiresCopy(source, new java.nio.file.DirectoryNotEmptyException("tree")));
+        assertFalse(FileTreeTransfer.requiresCopy(source, new java.nio.file.DirectoryNotEmptyException("target")));
+        assertTrue(FileTreeTransfer.requiresCopy(source, new java.nio.file.FileSystemException(
+                "a", "b", "Invalid cross-device link")));
+        assertFalse(FileTreeTransfer.requiresCopy(source, new java.nio.file.AccessDeniedException("a")));
+        assertFalse(FileTreeTransfer.requiresCopy(source, new java.nio.file.NoSuchFileException("a")));
+        assertFalse(FileTreeTransfer.requiresCopy(source, new java.nio.file.FileSystemException(
+                "a", "b", "Read-only file system")));
+    }
+
+    @Test
     public void cancellationIsCheckedBeforeCreatingEvenAnEmptyFile() throws Exception {
         final Path source = file("source", "");
         final Path target = files.root().resolve("target");
