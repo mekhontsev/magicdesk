@@ -1044,7 +1044,8 @@
     <string name="task_manager_logs">View application logs</string>
     <string name="task_manager_close">Close window</string>
     <string name="task_manager_force_stop">Force stop</string>
-    <string name="task_manager_force_stop_message">Force stop %1$s and all of its tasks?</string>
+    <string name="task_manager_force_stop_message">Stop all processes of %1$s in this profile?</string>
+    <string name="task_manager_app_changed">The selected application has changed or is no longer available.</string>
     <string name="app_logs_fallback_title">Application Logs</string>
     <string name="app_logs_title">Logs: %1$s</string>
     <string name="app_logs_start">Start log stream</string>

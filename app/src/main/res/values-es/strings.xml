@@ -1049,7 +1049,8 @@
     <string name="task_manager_logs">Ver registros de la aplicación</string>
     <string name="task_manager_close">Cerrar ventana</string>
     <string name="task_manager_force_stop">Forzar detención</string>
-    <string name="task_manager_force_stop_message">¿Forzar detención de %1$s y todas sus tareas?</string>
+    <string name="task_manager_force_stop_message">¿Detener todos los procesos de %1$s en este perfil?</string>
+    <string name="task_manager_app_changed">La aplicación seleccionada ha cambiado o ya no está disponible.</string>
     <string name="app_logs_fallback_title">Registros de la aplicación</string>
     <string name="app_logs_title">Registros: %1$s</string>
     <string name="app_logs_start">Iniciar flujo de registros</string>

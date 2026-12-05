@@ -99,5 +99,23 @@ final class TaskManagerApplications {
         }
         return List.copyOf(result);
     }
+    /** Resolve on demand, never during process sampling. A process name need not name its owner. */
+    static AppIdentity processApplication(Context context, int uid) {
+        if (uid == context.getApplicationInfo().uid || !android.os.Process.isApplicationUid(uid)
+                || !android.os.UserHandle.getUserHandleForUid(uid).equals(FrameworkUserApi.clientUserHandle(context)))
+            return null;
+        final var pm = context.getPackageManager();
+        try {
+            final String[] names = pm.getPackagesForUid(uid);
+            if (names == null || names.length != 1 || !PackageNameValidator.isSafe(names[0])) return null;
+            final var info = pm.getPackageInfo(names[0], 0);
+            // Package visibility can hide siblings sharing this UID.
+            if (info.sharedUserId != null || info.applicationInfo == null || info.applicationInfo.uid != uid)
+                return null;
+            return AppProfile.current(context).application(names[0]);
+        } catch (PackageManager.NameNotFoundException | SecurityException unavailable) {
+            return null;
+        }
+    }
     private TaskManagerApplications() { }
 }

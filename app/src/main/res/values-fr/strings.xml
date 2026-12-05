@@ -1049,7 +1049,8 @@
     <string name="task_manager_logs">Voir les journaux de l\'application</string>
     <string name="task_manager_close">Fermer la fenêtre</string>
     <string name="task_manager_force_stop">Forcer l\'arrêt</string>
-    <string name="task_manager_force_stop_message">Forcer l\'arrêt de %1$s et de toutes ses tâches ?</string>
+    <string name="task_manager_force_stop_message">Arrêter tous les processus de %1$s dans ce profil ?</string>
+    <string name="task_manager_app_changed">L\'application sélectionnée a changé ou n\'est plus disponible.</string>
     <string name="app_logs_fallback_title">Journaux de l\'application</string>
     <string name="app_logs_title">Journaux : %1$s</string>
     <string name="app_logs_start">Démarrer le flux de journaux</string>

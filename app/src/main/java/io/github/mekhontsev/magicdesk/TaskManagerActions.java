@@ -7,6 +7,7 @@ import android.widget.Toast;
 import java.io.IOException;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** UI actions use each resource owner's existing lifecycle, never package-wide substitutes. */
 final class TaskManagerActions {
@@ -48,11 +49,7 @@ final class TaskManagerActions {
             add(menu, R.string.task_manager_logs, () -> BuiltInWindowLauncher.launch(activity,
                     AppLogViewerActivity.createIntent(activity, app.task().packageName, entry.title()),
                     AppLogViewerActivity.launchTarget(), this::result));
-            if (!activity.getPackageName().equals(app.task().packageName))
-                add(menu, R.string.task_manager_force_stop, () -> confirm(R.string.task_manager_force_stop,
-                        activity.getString(R.string.task_manager_force_stop_message, entry.title()),
-                        () -> MagicDeskRuntime.forceStopApplication(AppProfile.current(activity).application(app.task()),
-                                this::taskResult)));
+            addAppStop(menu, () -> AppProfile.current(activity).application(app.task()));
         } else if (entry.target() instanceof TaskManagerApplications.Terminal terminal
                 && !terminal.session().tmuxSessionId.isEmpty()) {
             add(menu, R.string.terminal_detach, () -> confirm(R.string.terminal_detach,
@@ -160,7 +157,33 @@ final class TaskManagerActions {
             add(menu, R.string.task_manager_end_process, () -> signal(process, false));
             add(menu, R.string.task_manager_kill_process, () -> signal(process, true));
         }
+        addAppStop(menu, () -> TaskManagerApplications.processApplication(activity, process.uid));
         menu.show();
+    }
+
+    private void addAppStop(PopupMenu menu, Supplier<AppIdentity> owner) {
+        if (!ShellAccess.isReady()) return;
+        final AppIdentity app = owner.get();
+        if (app == null || activity.getPackageName().equals(app.packageName)) return;
+        add(menu, R.string.action_force_stop, () -> confirm(R.string.action_force_stop,
+                activity.getString(R.string.task_manager_force_stop_message, appStopSubject(app)), () -> {
+                    if (!app.equals(owner.get())) {
+                        result(new IOException(activity.getString(R.string.task_manager_app_changed)));
+                        return;
+                    }
+                    MagicDeskRuntime.forceStopApplication(app, this::taskResult);
+                }));
+    }
+
+    private String appStopSubject(AppIdentity app) {
+        final var packages = activity.getPackageManager();
+        try {
+            final String label = packages.getApplicationInfo(app.packageName, 0).loadLabel(packages).toString();
+            if (!label.isBlank() && !app.packageName.equals(label)) return label + " (" + app.packageName + ")";
+        } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException unavailable) {
+            // The package identity remains explicit even without a visible label.
+        }
+        return app.packageName;
     }
 
     private void signal(SystemProcessSnapshot process, boolean force) {

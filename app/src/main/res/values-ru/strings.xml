@@ -1064,7 +1064,8 @@
     <string name="task_manager_logs">Журнал приложения</string>
     <string name="task_manager_close">Закрыть окно</string>
     <string name="task_manager_force_stop">Остановить принудительно</string>
-    <string name="task_manager_force_stop_message">Принудительно остановить %1$s и все его задачи?</string>
+    <string name="task_manager_force_stop_message">Остановить все процессы приложения %1$s в этом профиле?</string>
+    <string name="task_manager_app_changed">Выбранное приложение изменилось или больше недоступно.</string>
     <string name="app_logs_fallback_title">Журнал приложения</string>
     <string name="app_logs_title">Журнал: %1$s</string>
     <string name="app_logs_start">Начать чтение журнала</string>

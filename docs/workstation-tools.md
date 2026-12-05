@@ -370,6 +370,11 @@ Task Manager provides:
 - explicit package force-stop and identity-checked process TERM/KILL;
 - a lifecycle-bound application log viewer filtered by Android UID.
 
+In **Processes**, **End process** and **Force kill process** signal only the
+selected PID. **Force stop app** stops the entire Android package named in
+the confirmation, even if it has several processes. It is offered only for
+an unambiguous package owner in the current profile, not for shared UIDs.
+
 Application rows can be sorted by name, CPU and memory too. CPU uses 100 percent
 per core for a process/session; RSS can include shared memory. Unknown samples
 are not reported as zero. X11/Wayland session figures cover the server, while client

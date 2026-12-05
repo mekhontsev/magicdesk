@@ -1027,7 +1027,8 @@
     <string name="task_manager_logs">アプリのログを表示</string>
     <string name="task_manager_close">ウィンドウを閉じる</string>
     <string name="task_manager_force_stop">強制停止</string>
-    <string name="task_manager_force_stop_message">%1$s とすべてのタスクを強制停止しますか？</string>
+    <string name="task_manager_force_stop_message">このプロファイルで %1$s のすべてのプロセスを停止しますか？</string>
+    <string name="task_manager_app_changed">選択したアプリは変更されたか、利用できなくなりました。</string>
     <string name="app_logs_fallback_title">アプリのログ</string>
     <string name="app_logs_title">ログ：%1$s</string>
     <string name="app_logs_start">ログストリームを開始</string>
