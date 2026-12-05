@@ -47,15 +47,21 @@ public final class StartPopupLifetimeTest {
                     void onHidden(){retired++;}
                 }
                 Start mStartMenuController = new Start();
+                Start mTaskOverviewController = new Start();
+                int resets;
+                void resetAltTabState(){resets++;}
                 boolean mTaskbarStartHold;
                 void updateTaskbarVisibilityHold(){}
                 public static void verify(){
                     var f = new Fixture(); var start = f.mStartMenuController;
                     f.onPanelVisibilityChanged(start.view,true);
+                    f.onPanelVisibilityChanged(f.mTaskOverviewController.view,true);
                     f.onPanelVisibilityChanged(new View(),false);
-                    check(f.mTaskbarStartHold && start.retired==0,"foreign panel retired Start");
+                    check(f.mTaskbarStartHold && start.retired==0 && f.resets==0,"foreign panel retired a selection");
+                    f.onPanelVisibilityChanged(f.mTaskOverviewController.view,false);
+                    check(f.resets==1 && start.retired==0,"switcher dismissal did not retire only Alt+Tab");
                     f.onPanelVisibilityChanged(start.view,false);
-                    check(!f.mTaskbarStartHold && start.retired==1,"external dismissal retained Start");
+                    check(!f.mTaskbarStartHold && start.retired==1 && f.resets==1,"Start dismissal changed Alt+Tab");
                 }
                 """ + RuntimeSourceFixture.methods("DesktopShellActivity", "onPanelVisibilityChanged"));
     }

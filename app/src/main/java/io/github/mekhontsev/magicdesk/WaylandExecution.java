@@ -10,11 +10,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.LinkedHashMap;
-import java.util.UUID;
 
 /** Selected client identity and an unprivileged compositor, with independent process ownership. */
 final class WaylandExecution {
-    final String id = "wayland-" + UUID.randomUUID();
+    final String id = "wayland-" + java.util.UUID.randomUUID();
     final String token;
     final CommandExecution commands;
     final int serverUid;
@@ -59,18 +58,8 @@ final class WaylandExecution {
         random.nextBytes(secret);
         token = java.util.HexFormat.of().formatHex(secret);
         String parent = commands.termux == null ? context.getCacheDir() + "/w" : commands.home + "/.cache/w";
-        byte[] directoryId = new byte[16];
-        random.nextBytes(directoryId);
-        directory = runtimeDirectory(parent, directoryId, needsBroker());
-    }
-
-    static String runtimeDirectory(String parent, byte[] id, boolean broker) {
-        // Keep the full random identifier while leaving room for the broker socket suffix.
-        String path = parent + "/" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(id);
-        String endpoint = broker ? "/wayland-2147483647" : "/wayland-0";
-        if ((path + endpoint).getBytes(java.nio.charset.StandardCharsets.UTF_8).length >= 108)
-            throw new IllegalArgumentException("Wayland runtime directory exceeds Unix socket path limit");
-        return path;
+        directory = HostedSocketDirectory.checked(HostedSocketDirectory.create(parent, random),
+                needsBroker() ? "/wayland-2147483647" : "/wayland-0");
     }
 
     Closeable startServer(CommandExecution.Completion completion) throws IOException {

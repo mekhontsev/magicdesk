@@ -72,6 +72,30 @@ public final class TmuxSessionProviderTest {
             java.nio.file.Files.deleteIfExists(dir);
         }
     }
+    @Test public void renameEndsOptionsBeforeANameStartingWithADash() throws Exception {
+        var session = new TmuxSessionProvider.Session("$1", "main", 1, 0, 42);
+        assertTrue(TmuxSessionProvider.renameCommand(session, "-x").endsWith("tmux rename-session -t '$1' -- '-x'"));
+        var available = new ProcessBuilder("sh", "-c", "command -v tmux >/dev/null").start();
+        org.junit.Assume.assumeTrue("tmux not installed on build host", available.waitFor() == 0);
+        var dir = java.nio.file.Files.createTempDirectory("md-tmux-rename-");
+        try {
+            var process = new ProcessBuilder("sh", "-c", """
+                    tmux() { command tmux -S "$0" -f /dev/null "$@"; }
+                    tmux new-session -d -s main
+                    tmux rename-session -t main -- -x
+                    tmux list-sessions -F '#{session_name}'
+                    tmux kill-server
+                    """, dir.resolve("server").toString()).redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes()).trim();
+            assertEquals(0, process.waitFor());
+            assertEquals("-x", output);
+        } finally {
+            try (var paths = java.nio.file.Files.walk(dir)) {
+                paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+    }
+
     @Test public void guestDiscoveryUsesClientTtyNotHostPidOrSessionName() {
         var catalog = TmuxSessionProvider.parse("__MAGICDESK_TMUX_AVAILABLE__\n"
                 + "$0\tmain\t1\t1\t1234\nTTY\t/dev/pts/4\t$0\n__MAGICDESK_TMUX_COMPLETE__\n");

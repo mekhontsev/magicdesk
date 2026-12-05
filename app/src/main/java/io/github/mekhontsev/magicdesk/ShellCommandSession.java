@@ -76,7 +76,8 @@ final class ShellCommandSession implements AutoCloseable {
         if (mDirectoryChangePending) shell.append("cd -- ")
                 .append(ShellCommandLine.quote(mWorkingDirectory)).append(" || ").append(status).append("=$?\n");
         shell.append("if [ \"$").append(status).append("\" -eq 0 ]; then\n{\n")
-                .append(command).append('\n').append(status).append("=$?\n}")
+                // The blank line ends a trailing backslash continuation before the status assignment.
+                .append(command).append("\n\n").append(status).append("=$?\n}")
                 .append(redirectStdout ? "\n" : " 2>&1\n").append("fi\n");
         final String completion = "printf '\\n" + mMarker + "%s\\t%s\\n' \"$" + status + "\" \"$PWD\"";
         // Each pipe has its own boundary: a fast stdout drain cannot discard

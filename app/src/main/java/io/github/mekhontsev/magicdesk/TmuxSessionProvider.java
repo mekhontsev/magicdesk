@@ -286,8 +286,13 @@ final class TmuxSessionProvider {
     }
 
     static void rename(Context context, Session session, String name, java.util.function.Consumer<Throwable> callback) {
-        run(context, sessionCommand(session, "tmux rename-session -t " + ShellCommandLine.quote(session.id)
-                + " " + ShellCommandLine.quote(normalizeName(name))), callback);
+        run(context, renameCommand(session, name), callback);
+    }
+
+    static String renameCommand(Session session, String name) {
+        // "--" keeps a permitted leading '-' in the new name from being read as an option.
+        return sessionCommand(session, "tmux rename-session -t " + ShellCommandLine.quote(session.id)
+                + " -- " + ShellCommandLine.quote(normalizeName(name)));
     }
 
     static void end(Context context, Session session, java.util.function.Consumer<Throwable> callback) {
