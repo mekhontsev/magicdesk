@@ -170,6 +170,13 @@ The chrome task permits focus only while a focusable panel or dialog is
 requested; its transparent base window and taskbar remain non-focusable.
 `DesktopPanelWindowController` acquires task focusability before attaching the
 panel and releases it on dismissal, failed attachment, or host teardown.
+Clearing focusability alone does not make Android recompute the focused
+application: the chrome area keeps its preferred focused root, the chrome
+Activity stays the focused application without a focusable window, and the
+next key event ends in an input-dispatch ANR. The release transaction therefore
+also re-asserts the chrome task's existing top position inside its own area.
+That clears the preference and resumes the exposed application without
+changing application order or the area's priority. Acquisition does not reorder.
 Acknowledgements from a closed panel cannot attach a replacement. The existing
 task command queue orders release before a following application launch; no
 worker, polling loop, or UI-thread Binder wait is added. Leaving the task

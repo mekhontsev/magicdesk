@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -135,7 +136,12 @@ public final class DesktopPanelArchitectureTest {
         assertTrue(host.contains("DesktopChromeActivity.createIntent(displayId),\n                    mArea.token());"));
         assertFalse(host.contains("ACTIVITY_TYPE_HOME"));
         assertTrue(focus.contains("HiddenTaskApi.getTaskToken(task), focusable"));
-        assertFalse(focus.contains("reorder("));
+        // Releasing focus re-asserts only the chrome task's own top position
+        // inside its area, so Android recomputes the focused application.
+        // Acquiring focus never reorders.
+        assertEquals(1, focus.split("reorder\\(", -1).length - 1);
+        assertTrue(focus.matches("(?s).*if \\(!focusable\\) \\{[^}]*"
+                + "windowing\\.reorder\\(\\s*transaction, HiddenTaskApi\\.getTaskToken\\(task\\), true\\);\\s*}.*"));
         assertFalse(focus.contains("requireRootTaskToken"));
     }
 
