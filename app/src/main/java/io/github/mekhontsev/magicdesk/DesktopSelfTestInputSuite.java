@@ -434,6 +434,20 @@ final class DesktopSelfTestInputSuite {
                         secondTaskId,
                         secondToken,
                         "1"));
+        check(result, "FOCUS-010", "Return keyboard input to the application after Start closes", () -> {
+            DesktopSelfTestFixtureState.clearText(context);
+            if (!DesktopRuntimeBridge.showStart(displayId)) throw new IOException("Start is unavailable");
+            boolean focused = BoundedStateAwaiter.awaitIo(BoundedStateAwaiter.Reason.INPUT_FOCUS,
+                    STEP_TIMEOUT_MILLIS, POLL_MILLIS, () -> {
+                        var window = TaskInputWindowParser.readWindowSnapshot(
+                                FrameworkInputSnapshotSource.readRemote()).focusedWindow(displayId);
+                        return window != null && window.title.contains("MagicDesk Start");
+                    }, Boolean.TRUE::equals);
+            if (!focused) throw new IOException("Start did not receive input focus");
+            DisplayOperations.sendKeys(displayId, android.view.KeyEvent.KEYCODE_ESCAPE);
+            typeAndVerifyText(context, displayId, secondTaskId, secondToken, "0");
+            return "Start dismissed; input received by task=" + secondTaskId;
+        });
         check(result,
                 "FOCUS-002",
                 "Activate and focus left text window",
