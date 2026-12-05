@@ -384,6 +384,10 @@ extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeDpi)(JNIEnv*, jclass, jlo
     lorieSetScreenDpi(((Connection*)ptr)->native, dpi);
 }
 
+extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeRefreshRate)(JNIEnv*, jclass, jlong ptr, jint hz) {
+    lorieSetScreenRefresh(((Connection*)ptr)->native, hz);
+}
+
 extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeColorScheme)(JNIEnv*, jclass, jlong ptr, jint value) {
     lorieSetScreenColorScheme(((Connection*)ptr)->native, value);
 }

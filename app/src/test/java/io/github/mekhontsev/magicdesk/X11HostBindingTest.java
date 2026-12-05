@@ -86,7 +86,7 @@ public final class X11HostBindingTest {
                     void unlisten(Listener value) { listeners.remove(value); events.add("unlisten"); }
                     void host(int task, long window, boolean focused) { hosts.add(task); }
                     void releaseHost(int task) { hosts.remove(task); events.add("host"); }
-                    void hostDensity(Object host, double scale, boolean focused) {
+                    void hostDensity(Object host, double scale, int display, boolean focused) {
                         check(Math.abs(scale - 1.3) < 0.00001, "host density lost fractional scale");
                         densities.add(host);
                     }

@@ -4,9 +4,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** One logical X screen follows its most recently focused Android host. */
-final class X11Density {
+final class X11ScreenHosts {
     private static final class Host {
         double scale;
+        int displayId;
         long focusOrder;
     }
 
@@ -15,20 +16,25 @@ final class X11Density {
     private long focusOrder;
     private double scale;
 
-    X11Density(double scale) {
+    X11ScreenHosts(double scale) {
         resolve(scale, 100);
         this.scale = scale;
     }
 
-    boolean update(Object host, double scale, boolean focused) {
+    int displayId() { return owner == null ? -1 : owner.displayId; }
+
+    boolean update(Object host, double scale, int displayId, boolean focused) {
         resolve(scale, 100);
+        int previousDisplay = displayId();
         Host state = hosts.computeIfAbsent(host, ignored -> new Host());
         state.scale = scale;
+        state.displayId = displayId;
         if (owner == null || (focused && owner != state)) {
             owner = state;
             state.focusOrder = ++focusOrder;
         }
-        return owner == state && selectScale(scale);
+        if (owner != state) return false;
+        return selectScale(scale) || previousDisplay != displayId;
     }
 
     boolean release(Object host) {
@@ -37,7 +43,8 @@ final class X11Density {
         owner = null;
         for (Host candidate : hosts.values())
             if (owner == null || candidate.focusOrder >= owner.focusOrder) owner = candidate;
-        return owner != null && selectScale(owner.scale);
+        boolean scaleChanged = owner != null && selectScale(owner.scale);
+        return scaleChanged || removed.displayId != displayId();
     }
 
     private boolean selectScale(double next) {

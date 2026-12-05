@@ -12,7 +12,7 @@ public final class HostedUiScaleTest {
         assertEquals(0.25, HostedUiScale.adjust(0.1, 50), 0);
         assertEquals(16, HostedUiScale.adjust(100, 200), 0);
         for (int percent : new int[]{50, 100, 125, 150, 200})
-            assertEquals(Math.round(96 * HostedUiScale.adjust(1.3, percent)), X11Density.resolve(1.3, percent));
+            assertEquals(Math.round(96 * HostedUiScale.adjust(1.3, percent)), X11ScreenHosts.resolve(1.3, percent));
         assertThrows(IllegalArgumentException.class, () -> HostedUiScale.adjust(Double.NaN, 100));
         assertThrows(IllegalArgumentException.class, () -> HostedUiScale.adjust(0, 100));
         assertThrows(IllegalArgumentException.class, () -> HostedUiScale.adjust(1, 49));

@@ -146,7 +146,7 @@ final class X11HostBinding implements X11Sessions.Listener {
 
     void updateDensity() {
         if (!closed && !HostedStartupWindow.temporary(activity)) session.hostDensity(this,
-                HostedUiScale.resolve(activity), activity.hasWindowFocus());
+                HostedUiScale.resolve(activity), activity.getDisplay().getDisplayId(), activity.hasWindowFocus());
     }
 
     void focusChanged(boolean focused) {

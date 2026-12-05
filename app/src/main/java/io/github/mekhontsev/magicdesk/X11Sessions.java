@@ -165,7 +165,8 @@ final class X11Sessions {
         private volatile Application redirect;
         private RecentLaunchScope recentScope;
         private final Map<Integer, Long> hosts = new LinkedHashMap<>();
-        private final X11Density density;
+        private final X11ScreenHosts density;
+        private final X11DisplayRefresh refresh;
         private volatile int scalePercent;
         private final Context context;
         private final X11LaunchSpec launch;
@@ -209,7 +210,8 @@ final class X11Sessions {
             presentation = new HostedWindowPresentation(context, this);
             presentationKey = GraphicalPresentationPreferences.key(execution.commands.scope, desktopFile);
             scalePercent = GraphicalPresentationPreferences.load(context, presentationKey);
-            density = new X11Density(uiScale);
+            density = new X11ScreenHosts(uiScale);
+            refresh = new X11DisplayRefresh(context);
             startupCommand = command;
             startupDirectory = directory;
             launch = execution.spec(density.resolve(scalePercent), application, graphics.fileEnvironment());
@@ -299,8 +301,8 @@ final class X11Sessions {
                 RecentApplications.record(context, recipe.usedAt(System.currentTimeMillis()), recentScope);
         }
         synchronized int dpi() { return density.resolve(scalePercent); }
-        synchronized void hostDensity(Object host, double scale, boolean focused) {
-            if (density.update(host, scale, focused)) publishDensity();
+        synchronized void hostDensity(Object host, double scale, int displayId, boolean focused) {
+            if (density.update(host, scale, displayId, focused)) publishDensity();
         }
         synchronized void releaseDensity(Object host) {
             if (density.release(host)) publishDensity();
@@ -313,7 +315,10 @@ final class X11Sessions {
             changed();
         }
         private void publishDensity() {
-            if (renderer != null && state == State.READY) renderer.setDpi(density.resolve(scalePercent));
+            if (renderer != null && state == State.READY) {
+                renderer.setDpi(density.resolve(scalePercent));
+                refresh.observe(renderer, density.displayId());
+            }
         }
 
         String id() { return launch.id; }
@@ -406,7 +411,7 @@ final class X11Sessions {
             current.closeWindow(id, force);
         }
 
-        X11ShellBinding bindShell(ShellLayoutScope scope, int densityDpi, java.util.function.Consumer<String> ended) {
+        X11ShellBinding bindShell(ShellLayoutScope scope, int displayId, int densityDpi, java.util.function.Consumer<String> ended) {
             X11Session current = renderer;
             if (!ready() || current == null || application) throw new IllegalStateException("Shell components require a ready retained X11 session");
             Object densityOwner = new Object();
@@ -415,7 +420,7 @@ final class X11Sessions {
                 ended.accept(reason);
             });
             // Integrated shell surfaces must match Android logical coordinates exactly.
-            hostDensity(densityOwner, densityDpi / 160.0, true);
+            hostDensity(densityOwner, densityDpi / 160.0, displayId, true);
             return binding;
         }
 
@@ -617,7 +622,7 @@ final class X11Sessions {
                 MAIN.removeCallbacks(windowTimeout);
             }
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
-            MAIN.post(() -> ResourceCleanup.run(() -> LAUNCHES.remove(id()), presentation::close,
+            MAIN.post(() -> ResourceCleanup.run(refresh::close, () -> LAUNCHES.remove(id()), presentation::close,
                     offscreen::close, () -> ResourceCleanup.all(list(), Session::changed, null)));
             // Revoke admission first: a delayed RUN_COMMAND request must fail before creating X sockets.
             boolean stopServer = attachment.detach();

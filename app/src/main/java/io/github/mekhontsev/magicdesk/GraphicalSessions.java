@@ -183,7 +183,8 @@ final class GraphicalSessions {
         public boolean application() { return session.application; }
         public boolean canIntegrateShell() { return !session.application; }
         public AutoCloseable bindShell(DesktopShellActivity host, java.util.function.Consumer<String> ended) {
-            var binding = session.bindShell(host.panels().shellScope(), host.getResources().getDisplayMetrics().densityDpi, ended);
+            var binding = session.bindShell(host.panels().shellScope(), host.getCurrentDisplayId(),
+                    host.getResources().getDisplayMetrics().densityDpi, ended);
             binding.origin(id());
             try {
                 binding.host(host.shellSurfaceHost(surface -> new X11SurfaceOutput(binding.openOutput(surface.id()))),
