@@ -20,13 +20,7 @@ final class ThemeBundleFormat {
             text = StrictUtf8.decode(bytes);
         } catch (CharacterCodingException error) { throw new IOException("theme.json is not UTF-8", error); }
         try {
-            JSONTokener parser = new JSONTokener(text) {
-                private int depth;
-                @Override public Object nextValue() throws JSONException {
-                    if (++depth > 8) throw new JSONException("Theme JSON nesting exceeds limit");
-                    try { return super.nextValue(); } finally { depth--; }
-                }
-            };
+            JSONTokener parser = new BoundedJsonTokener(text, 8);
             new JSONObject(parser);
             if (parser.nextClean() != 0) throw new JSONException("Trailing theme JSON content");
         } catch (JSONException error) { throw new IOException("Invalid theme.json", error); }

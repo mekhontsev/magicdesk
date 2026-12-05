@@ -3,19 +3,13 @@ package io.github.mekhontsev.magicdesk;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.json.JSONTokener;
 
 /** Checks the structural vocabulary published by the catalog; operations own runtime semantics. */
 final class AutomationCommandArguments {
     private AutomationCommandArguments() { }
 
     static JSONObject parseObject(String text) throws JSONException {
-        final JSONTokener tokens = new JSONTokener(text);
-        final Object value = tokens.nextValue();
-        if (!(value instanceof JSONObject object) || tokens.nextClean() != 0) {
-            throw new JSONException("Expected one JSON object");
-        }
-        return object;
+        return BoundedJsonTokener.object(text, BoundedJsonTokener.REQUEST_DEPTH);
     }
 
     static void check(JSONObject schema, JSONObject arguments) throws JSONException {

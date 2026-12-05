@@ -1626,8 +1626,11 @@ shell-writable; arbitrary private application files do not become accessible.
 SHA-256. `files.download_chunk` reads bounded ranges, detecting changed file
 identity, size or modification time. The client must verify the final digest
 and call `files.download_finish`; it can also finish an abandoned download.
-At most 16 active transfers exist. Finished receipts are pruned when needed;
-unfinished uploads require explicit abort. There is no periodic cleanup worker.
+The journal has 16 slots. When admitting a new transfer, it can prune finished
+receipts and reclaim transfers left idle for a day. Successful chunks and resume
+requests renew active transfers. Reclaiming an upload removes only its verified
+temporary file; reclaiming a download never deletes its source. Use explicit
+abort or finish for immediate cleanup. There is no periodic cleanup worker.
 Transfers currently address filesystem paths, not arbitrary content-provider URIs.
 
 `app.update(path, sha256, updateId)` replaces only MagicDesk with a same-signer

@@ -13,6 +13,8 @@ final class AutomationFileTransfers {
     static final int CHUNK_BYTES = 128 * 1024;
     static final int MAX_TRANSFERS = 16;
     private static final int MAX_JOURNAL_BYTES = 16 * 1024;
+    /** An active transfer with no request for this long is abandoned and may be reclaimed. */
+    static final long ABANDONED_AFTER_MILLIS = 24L * 60 * 60 * 1000;
 
     record FileIdentity(String path, long device, long inode, long size, long modified) {
         JSONObject json() throws JSONException {
@@ -62,6 +64,7 @@ final class AutomationFileTransfers {
 
     private final Path mDirectory;
     private final Storage mStorage;
+    private final Map<String, Long> leaseWrites = new HashMap<>();
 
     AutomationFileTransfers(Path directory, Storage storage) {
         mDirectory = directory;
@@ -213,7 +216,17 @@ final class AutomationFileTransfers {
         if (!transfer.getString("state").equals("active")) throw new IllegalArgumentException("transfer is not active");
     }
 
-    private static JSONObject status(JSONObject transfer) throws JSONException {
+    private JSONObject status(JSONObject transfer) throws JSONException, IOException {
+        if ("active".equals(transfer.getString("state"))) {
+            String id = transfer.getString("transferId");
+            long now = System.currentTimeMillis();
+            Long last = leaseWrites.get(id);
+            // Read-only downloads and resumptions also renew the lease, without writing each chunk.
+            if (last == null || now < last || now - last >= 60 * 60 * 1000L) {
+                Files.setLastModifiedTime(journal(id), java.nio.file.attribute.FileTime.fromMillis(now));
+                leaseWrites.put(id, now);
+            }
+        }
         return new JSONObject().put("transferId", transfer.getString("transferId"))
                 .put("path", transfer.getString("path")).put("size", transfer.getLong("size"))
                 .put("sha256", transfer.getString("sha256")).put("offset", transfer.getLong("offset"))
@@ -248,8 +261,11 @@ final class AutomationFileTransfers {
     }
 
     private void save(JSONObject transfer) throws IOException, JSONException {
-        final Path path = journal(transfer.getString("transferId"));
+        final String id = transfer.getString("transferId");
+        final Path path = journal(id);
         PrivateTextJournal.write(path, transfer.toString(), MAX_JOURNAL_BYTES);
+        if ("active".equals(transfer.getString("state"))) leaseWrites.put(id, System.currentTimeMillis());
+        else leaseWrites.remove(id);
     }
 
     private void reserveJournal() throws IOException, JSONException {
@@ -260,10 +276,20 @@ final class AutomationFileTransfers {
                     .sorted(Comparator.comparingLong(p -> p.toFile().lastModified())).toList();
         }
         int count = records.size();
+        final long staleBefore = System.currentTimeMillis() - ABANDONED_AFTER_MILLIS;
         for (Path record : records) {
             if (count < MAX_TRANSFERS) break;
             final String id = record.getFileName().toString().replace(".json", "");
-            if (!load(id).getString("state").equals("active")) { Files.delete(record); count--; }
+            final JSONObject transfer = load(id);
+            final boolean active = transfer.getString("state").equals("active");
+            if (active && record.toFile().lastModified() >= staleBefore) continue;
+            if (active && transfer.getBoolean("upload")) {
+                try { mStorage.delete(FileIdentity.parse(transfer.getJSONObject("file"))); }
+                catch (IOException unavailable) { continue; } // Retain the identity for a later cleanup.
+            }
+            Files.delete(record);
+            leaseWrites.remove(id);
+            count--;
         }
         if (count >= MAX_TRANSFERS) throw new IOException("too many active transfers; abort or finish one first");
     }

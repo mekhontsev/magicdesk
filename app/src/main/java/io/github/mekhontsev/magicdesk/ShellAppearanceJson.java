@@ -34,13 +34,7 @@ final class ShellAppearanceJson {
 
     static ShellAppearance parse(String text) throws JSONException {
         if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw invalid("", "document exceeds 32 KiB");
-        final JSONTokener tokener = new JSONTokener(text) {
-            private int depth;
-            @Override public Object nextValue() throws JSONException {
-                if (++depth > 12) throw new JSONException("Appearance nesting is too deep");
-                try { return super.nextValue(); } finally { depth--; }
-            }
-        };
+        final JSONTokener tokener = new BoundedJsonTokener(text, 12);
         final JSONObject root = new JSONObject(tokener);
         if (tokener.nextClean() != 0) throw invalid("", "trailing JSON content");
         ShellAppearanceSchema.validate(root);

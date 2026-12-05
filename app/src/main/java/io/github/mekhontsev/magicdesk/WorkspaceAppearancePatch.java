@@ -35,13 +35,7 @@ final class WorkspaceAppearancePatch {
         if (text == null || bytes(text) > limit) {
             throw ShellAppearanceSchema.invalid("", "missing JSON object or byte limit exceeded (" + limit + ")");
         }
-        JSONTokener reader = new JSONTokener(text) {
-            private int depth;
-            @Override public Object nextValue() throws JSONException {
-                if (++depth > 16) throw new JSONException("Appearance nesting is too deep");
-                try { return super.nextValue(); } finally { depth--; }
-            }
-        };
+        JSONTokener reader = new BoundedJsonTokener(text, 16);
         JSONObject value = new JSONObject(reader);
         if (reader.nextClean() != 0) throw ShellAppearanceSchema.invalid("", "trailing JSON content");
         return value;

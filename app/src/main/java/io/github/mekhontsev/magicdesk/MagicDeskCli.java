@@ -132,7 +132,7 @@ public final class MagicDeskCli {
 
     private static Object parse(String type, String text) throws JSONException {
         if (type.equals("string")) return text;
-        final JSONTokener tokens = new JSONTokener(text);
+        final JSONTokener tokens = new BoundedJsonTokener(text, BoundedJsonTokener.REQUEST_DEPTH);
         final Object value = tokens.nextValue();
         if (tokens.nextClean() != 0 || !AutomationCommandArguments.matches(type, value)) {
             throw new IllegalArgumentException("Expected " + type + ", got: " + text);
