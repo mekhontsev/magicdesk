@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <dirent.h>
 #include "magicdesk_child_fds.h"
 #include "magicdesk_exec_status.h"
