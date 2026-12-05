@@ -82,7 +82,7 @@ public final class ShellAccess {
 
     static void resume() {
         if (SERVICE_CONNECTION.resume()) {
-            ShellServiceLauncher.current().requestPermission();
+            if (ShellBackend.active() != ShellBackend.ADB) ShellServiceLauncher.current().requestPermission();
             refresh();
         }
     }

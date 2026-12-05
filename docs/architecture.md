@@ -102,8 +102,8 @@ MagicDesk follows these constraints:
 1. Android applications remain real Android tasks.
 2. The firmware's `ShellTaskOrganizer` and native window decorations remain in
    control of move, resize, snap, maximize, minimize, and close.
-3. Runtime system access uses one authorized command service. Shizuku and
-   optional direct root differ only at its startup/connection boundary.
+3. Runtime system access uses one authorized command service. ADB, Shizuku and
+   optional direct root differ at its startup and connection boundary.
 4. Device-specific operations are narrow, reversible, and checked before use.
 5. Background work is event-driven where Android exposes an event source.
 6. Optional kernel code stays outside the main APK.

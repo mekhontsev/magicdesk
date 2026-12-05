@@ -948,9 +948,11 @@ public final class CompatibilityDiagnostics {
     }
 
     static String shellLauncherDetail(final ShellBackend backend, final String selectedManager) {
-        return backend == ShellBackend.SHIZUKU
-                ? "selectedManager=" + selectedManager
-                : "launcher=su (no Shizuku manager)";
+        return switch (backend) {
+            case SHIZUKU -> "selectedManager=" + selectedManager;
+            case ROOT -> "launcher=su (no Shizuku manager)";
+            case ADB -> "launcher=adb shell";
+        };
     }
 
     static String cleanSingleLine(final String value, final int maxLength) {

@@ -19,7 +19,7 @@ boundaries. A missing Desktop capability does not disable an independent tool.
 | Boundary | Identity and authority |
 | --- | --- |
 | Ordinary UI and Android content integration | MagicDesk app UID and its Android permissions |
-| Privileged files, shell, display, task and input operations | One authorized command service, normally shell UID 2000; started through Shizuku or optional `su` |
+| Privileged files, shell, display, task and input operations | One authorized command service, normally shell UID 2000; started through ADB, Shizuku or optional `su` |
 | User commands and PTYs | MagicDesk app UID; the same bundled mksh and native PTY protocol, without privileged-service startup |
 | Termux commands and PTYs | Termux UID, with its external-command configuration and MagicDesk's `RUN_COMMAND` grant |
 | Shroot | Explicit User (MagicDesk app UID) or Shell executor (UID 2000 or 0); no host identity switch or renderer elevation. Per-launch guest users and virtual root govern logical IDs and inode permissions, never host root. Trusted programs retain host authority. Missing kernel capabilities reject only the guest launch; see [Shroot](shroot.md). |
@@ -47,10 +47,21 @@ host is distinct from Android-wide input injection.
 
 ## Shell Service
 
-**Settings > Integrations > Privileged service** selects Shizuku (the default)
-or **Root (su)**. Shizuku uses its official authorization and UserService API;
-direct root asks the installed root manager to start the same service. There
-is no libsu dependency, automatic backend fallback, or root requirement.
+**Settings > Integrations > Privileged service** selects Shizuku (the default),
+**Root (su)**, or **ADB Shell**. Shizuku uses its authorization and UserService
+API. Direct root asks the installed root manager to start the same service.
+ADB Shell starts the same service as UID 2000. Its on-device client discovers
+the local Android wireless debugger and connects over loopback with an
+Android-authorized key stored in Android Keystore. Pairing uses Android's
+one-time code. Alternatively an authorized computer can run the startup
+command. Either route uses the same two-minute, single-use Binder handoff;
+the ADB connection can close afterward. The service follows MagicDesk's
+process lifetime.
+While Wireless debugging remains enabled, the paired key lets code running as
+MagicDesk's app UID, including User-executor guest programs, open a UID 2000
+shell without another prompt. Revoke it through Developer options > Wireless
+debugging > Paired devices or by disabling Wireless debugging.
+There is no libsu dependency, automatic backend fallback, or root requirement.
 
 [Shevery](https://github.com/HmnDev-Tech/shevery) uses the same Shizuku transport,
 not a separate service implementation. Select its package `com.hamondev.shevery`

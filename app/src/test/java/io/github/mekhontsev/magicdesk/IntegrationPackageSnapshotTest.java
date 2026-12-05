@@ -53,6 +53,8 @@ public final class IntegrationPackageSnapshotTest {
     @Test public void rootStartupDoesNotClaimSelectedShizukuPackageAsItsProvider() {
         assertEquals("launcher=su (no Shizuku manager)",
                 CompatibilityDiagnostics.shellLauncherDetail(ShellBackend.ROOT, "com.hamondev.shevery"));
+        assertEquals("launcher=adb shell",
+                CompatibilityDiagnostics.shellLauncherDetail(ShellBackend.ADB, "com.hamondev.shevery"));
         assertEquals("selectedManager=com.hamondev.shevery",
                 CompatibilityDiagnostics.shellLauncherDetail(ShellBackend.SHIZUKU, "com.hamondev.shevery"));
     }

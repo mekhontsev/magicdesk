@@ -28,7 +28,27 @@ or the [development APK](https://github.com/mekhontsev/magicdesk/releases/downlo
 then open MagicDesk. Phone Control Panel is the starting point for tools,
 display selection and Desktop.
 
+For User consoles and app-owned Linux, **Settings > Limits > Maximum access >
+App only** disables privileged startup on the next app launch.
+
 For shell-backed operations:
+
+Select **Settings > Integrations > Privileged service > ADB Shell**, then exit
+and reopen MagicDesk. Open **Access > Start ADB Shell** in the control panel.
+
+- **Pair this device** opens Android Developer options. With Wi-Fi connected,
+  enable Wireless debugging and use **Pair device with pairing code**. Keep
+  that screen open and enter its six-digit code in the MagicDesk notification.
+  Return to MagicDesk and select **Start on this device**. The next start uses
+  the saved pairing while Wireless debugging is enabled.
+- **Use a computer** displays a command for an Android-authorized ADB
+  computer. Run it within two minutes. The computer may be disconnected once
+  Access shows **shell**.
+
+After exiting MagicDesk, losing its process, or rebooting Android, start the
+service again. Starting it is independent of managed Desktop and the HOME role.
+
+With **Shizuku** selected:
 
 1. Install official [Shizuku](https://github.com/RikkaApps/Shizuku/releases).
 2. Start its server using a method from the
