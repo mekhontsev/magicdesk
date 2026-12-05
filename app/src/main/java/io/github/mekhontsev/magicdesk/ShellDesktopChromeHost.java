@@ -103,6 +103,8 @@ final class ShellDesktopChromeHost implements AutoCloseable {
         return mTaskId;
     }
 
+    synchronized int featureId() { return mArea == null ? -1 : mArea.featureId(); }
+
     synchronized boolean ownsRoot(final FrameworkTaskSnapshot task)
             throws ReflectiveOperationException {
         if (mArea == null || task.displayId != mDisplayId

@@ -11,4 +11,6 @@ interface IActivityLaunchCallback {
     void presentHomeFromRecents() = 2;
 
     boolean isPhoneOverviewRoutingActive() = 3;
+
+    boolean presentPhoneHomeForLauncher(int userId, String componentName) = 4;
 }

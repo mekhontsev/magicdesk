@@ -92,7 +92,7 @@ public final class RuntimeHomeLeaseAdmissionTest {
         return """
                 static final String MAGICDESK_PACKAGE="io.github.mekhontsev.magicdesk";
                 static final Object LOCK=new Object();
-                static boolean sPhoneOverviewRoutingActive;
+                static State sNavigationLease;
                 enum Phase { PREPARED, ACTIVE, RELEASING, STARTUP_RELINQUISHED }
                 enum DesktopSessionPolicy { USER, ISOLATED_SELF_TEST }
                 static class DesktopCompatibilityPolicy {
@@ -181,7 +181,7 @@ public final class RuntimeHomeLeaseAdmissionTest {
                 static AndroidHomeSelection resolvePreviousHome(int user, String p) { throw new AssertionError("unexpected branch"); }
                 static void assertRejected(DesktopDisplayTarget target,DesktopSessionPolicy policy,
                         String diagnostic,State original) throws Exception {
-                    boolean previousRouting=sPhoneOverviewRoutingActive;
+                    State previousRouting=sNavigationLease;
                     try {
                         acquire(target,policy);
                         throw new AssertionError("incompatible HOME lease admitted: "+diagnostic);
@@ -189,7 +189,7 @@ public final class RuntimeHomeLeaseAdmissionTest {
                         check(expected.getMessage().contains(diagnostic), "missing admission diagnostic");
                         check(sStorage.state==original && sStorage.writes==0, "original lease was replaced");
                         check(sBackend.calls==0, "rejected admission reached HOME backend");
-                        check(sPhoneOverviewRoutingActive==previousRouting, "rejected admission changed overview routing");
+                        check(sNavigationLease==previousRouting, "rejected admission changed overview routing");
                     }
                 }
                 static AcquireResult acquire(DesktopDisplayTarget target) throws IOException {
@@ -200,6 +200,6 @@ public final class RuntimeHomeLeaseAdmissionTest {
                     return activate(prepare(target, policy, DesktopCompatibilityPolicy.NONE));
                 }
                 """ + RuntimeSourceFixture.methods("DesktopHomeRoleLease", "prepare", "prepareRole", "prepareIndependent", "requireTarget",
-                        "shouldPresentMagicDeskHome", "activate", "claim", "requireHolder");
+                        "shouldPresentMagicDeskHome", "activate", "claim", "requireHolder", "persist", "publishNavigation");
     }
 }

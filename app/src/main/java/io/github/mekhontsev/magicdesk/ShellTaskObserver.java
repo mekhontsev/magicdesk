@@ -51,6 +51,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private final ShellFullscreenTaskArea mFullscreenTaskArea;
     private final ShellDesktopHostLauncher mDesktopHostLauncher;
     private final ShellDesktopChromeHost mDesktopChromeHost;
+    private final ShellPhoneChromeHome mPhoneChromeHome;
     private final ShellDesktopSurfaceOrder mSurfaceOrder =
             new ShellDesktopSurfaceOrder();
     private final ShellSelfTestTaskStackGuard mSelfTestTaskStackGuard;
@@ -120,6 +121,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mFullscreenTaskArea = new ShellFullscreenTaskArea(
                 mDesktopOwnership, mSurfaceOrder);
         mDesktopChromeHost = new ShellDesktopChromeHost(mService, context);
+        mPhoneChromeHome = new ShellPhoneChromeHome(mService, activityLauncher, mDesktopChromeHost::featureId);
         mSelfTestTaskStackGuard = new ShellSelfTestTaskStackGuard(mService);
         mSystemDialogTracker = new ShellSystemDialogTracker(
                 ShellSystemDialogPolicy.create(context.getPackageManager()),
@@ -191,6 +193,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                                     FrameworkTaskSnapshot>
                                     taskSnapshots) {
                         if (!observesDisplay(displayId)) return;
+                        mPhoneChromeHome.observe(taskSnapshots);
                         mProcessFailureTracker.observeTasks(
                                 displayId, taskSnapshots);
                         mDesktopOwnership.observeTasks(displayId, tasks, sampleSequence);
@@ -337,6 +340,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             // observation alive between sessions, but never retain launch
             // interception after the desktop configuration is cleared.
             mPhoneOverviewRouter.stop();
+            mPhoneChromeHome.configure(false);
             mSecondaryHomeStartPolicy.configure(Display.INVALID_DISPLAY);
             mPhoneWallpaperPolicy.configure(Display.INVALID_DISPLAY);
             mConfiguredDisplayId = Display.INVALID_DISPLAY;
@@ -391,6 +395,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mFullscreenTaskArea.configure(displayId);
         mSurfaceOrder.configure(mService, displayId, mDesktopOwnership, homeRole);
         mDesktopChromeHost.configure(displayId);
+        mPhoneChromeHome.configure(homeRole && displayId == Display.DEFAULT_DISPLAY);
         mConfiguredDisplayId = displayId;
         mFreeformPolicy.configure(displayId);
         mPhoneWallpaperPolicy.configure(displayId);
@@ -1177,6 +1182,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     @Override
     public void onTaskRemoved(final int taskId) {
         if (!mClosed) {
+            mPhoneChromeHome.removed(taskId);
             mFocusController.onTaskRemoval(taskId, true);
             rememberDesktopTaskRemoval(taskId);
             synchronized (this) {
@@ -1280,6 +1286,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             final ActivityManager.RunningTaskInfo taskInfo) {
         if (mClosed) return;
         if (taskInfo != null) {
+            mPhoneChromeHome.onFront(taskInfo);
             final int displayId = HiddenTaskApi.getTaskDisplayId(taskInfo);
             mTaskLauncher.onTaskMovedToFront(
                     taskInfo.taskId,
@@ -1294,6 +1301,12 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     }
 
     @Override
+    public void onActivityRestartAttempt(ActivityManager.RunningTaskInfo taskInfo,
+            boolean homeTaskVisible, boolean clearedTask, boolean wasVisible) {
+        if (!mClosed) mPhoneChromeHome.onFront(taskInfo);
+    }
+
+    @Override
     public void onTaskMovedToBack(
             final ActivityManager.RunningTaskInfo taskInfo) {
         signalChange("task-back");
@@ -1304,6 +1317,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             final int taskId,
             final int newDisplayId) {
         if (mClosed) return;
+        if (newDisplayId != Display.DEFAULT_DISPLAY) mPhoneChromeHome.departed(taskId);
         resetDepartedTaskDensity(taskId, newDisplayId);
         mFreeformPolicy.departed(taskId, newDisplayId);
         mFullscreenTaskArea.onTaskDisplayChanged(taskId, newDisplayId);
@@ -1467,6 +1481,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         closeSafely("migration guard", mMigrationGuard::close);
         closeSafely("freeform cleanup", mFreeformCleanup::close);
         closeSafely("framework task observations", mTaskObservations::close);
+        closeSafely("phone chrome HOME", () -> mPhoneChromeHome.configure(false));
         closeSafely("desktop chrome host", mDesktopChromeHost::close);
         closeSafely("fullscreen task area", mFullscreenTaskArea::close);
         closeSafely("activity start controller", mActivityStartController::close);

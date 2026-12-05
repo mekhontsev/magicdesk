@@ -1335,5 +1335,14 @@ final class DesktopTaskWatcher {
                     && DesktopHomeRoleLease
                             .isPhoneOverviewRoutingActive();
         }
+
+        @Override
+        public boolean presentPhoneHomeForLauncher(int userId, String componentName) {
+            if (!mOwner.mListener.isActive(mGeneration)) return false;
+            final DesktopHomeRoleLease.State lease = DesktopHomeRoleLease.navigationLease();
+            final DesktopDisplayTarget target = lease == null ? null
+                    : lease.phoneHomeForLauncher(userId, componentName);
+            return target != null && DesktopSessionController.presentExistingSession(target, lease.policy, null);
+        }
     }
 }

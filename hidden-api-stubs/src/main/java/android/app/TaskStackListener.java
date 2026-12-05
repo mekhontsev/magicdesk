@@ -19,6 +19,10 @@ public abstract class TaskStackListener {
     public void onTaskMovedToFront(final ActivityManager.RunningTaskInfo taskInfo) {
     }
 
+    public void onActivityRestartAttempt(ActivityManager.RunningTaskInfo taskInfo,
+            boolean homeTaskVisible, boolean clearedTask, boolean wasVisible) {
+    }
+
     public void onTaskMovedToBack(final ActivityManager.RunningTaskInfo taskInfo) {
     }
 

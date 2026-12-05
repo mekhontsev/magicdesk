@@ -40,6 +40,36 @@ public final class DesktopHomeRoleLeaseTest {
     }
 
     @Test
+    public void foreignHomeRequiresExactUserComponentAndActivePhoneLease() throws Exception {
+        final DesktopDisplayTarget phone = DesktopDisplayTarget.phone();
+        final String component = LAUNCHER + "/.Launcher";
+        final var lease = acquire(phone).state;
+        assertSame(phone, lease.phoneHomeForLauncher(lease.userId, component));
+        assertNull(lease.phoneHomeForLauncher(lease.userId + 1, component));
+        assertNull(lease.phoneHomeForLauncher(lease.userId, SECONDARY));
+        assertNull(lease.withPhase(DesktopHomeRoleLease.Phase.PREPARED)
+                .phoneHomeForLauncher(lease.userId, component));
+        assertNull(lease.withTargets(lease.targets, 0).phoneHomeForLauncher(lease.userId, component));
+        assertNull(lease.withTargets(List.of(DesktopDisplayTarget.simulated(7)), -1)
+                .phoneHomeForLauncher(lease.userId, component));
+        var independent = new DesktopHomeRoleLease.State(lease.userId, lease.previousHome, "",
+                lease.targets, lease.policy, lease.compatibility, lease.phase, -1, false);
+        assertNull(independent.phoneHomeForLauncher(lease.userId, component));
+    }
+
+    @Test
+    public void chromeHomeRequiresPositivePlacementEvidence() {
+        String launcher = LAUNCHER + "/.Launcher";
+        assertTrue(ShellPhoneChromeHome.matches(42, 42, 0, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 1, 0, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(-1, -1, 0, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 7, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 1, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 2, -1, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 2, 0, launcher, SECONDARY));
+    }
+
+    @Test
     public void stateRetainsCompleteBindingAcrossPhaseChanges() throws Exception {
         final DesktopDisplayTarget original = DesktopDisplayTarget.simulated(7)
                 .withProfile("display:simulated:workspace");

@@ -75,6 +75,14 @@ Phone HOME navigation reveals a hidden taskbar through the UI gateway. Typed
 task-area identity classifies these delegates as infrastructure, not fullscreen apps
 that would cover the desktop or disable the taskbar.
 
+If firmware starts the previous system launcher explicitly in the phone's
+chrome area ([ColorOS reproduction](https://github.com/mekhontsev/magicdesk/issues/42)),
+MagicDesk uses the task's actual display, area, user and HOME
+component to route navigation to the phone workspace. Only that misplaced
+task is kept hidden and non-focusable. Its HOME slot stays occupied; no
+system-wide launch is cancelled. Independent desktops, other profiles and
+launchers in the standard workspace are not redirected.
+
 ## Fullscreen Transactions
 
 ### Planes And Launch Boundaries
