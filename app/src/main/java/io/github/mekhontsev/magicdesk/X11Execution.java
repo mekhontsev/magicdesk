@@ -42,12 +42,7 @@ final class X11Execution {
 
     Closeable startServer(X11LaunchSpec spec, CommandExecution.Completion completion) throws IOException {
         services = LinuxLaunchServices.prepare(context, commands, spec.id, spec.fileEnvironment);
-        try {
-            Closeable server = startServerProcess(spec, (code, output, error) -> {
-                services.close(); completion.complete(code, output, error);
-            });
-            return () -> { try { server.close(); } finally { services.close(); } };
-        } catch (IOException | RuntimeException error) { services.close(); throw error; }
+        return services.start(callback -> startServerProcess(spec, callback), completion);
     }
 
     Closeable startClient(String command, String directory, String name, CommandExecution.Completion completion) {
@@ -58,9 +53,10 @@ final class X11Execution {
         if (commands.termux != null) return commands.start(spec.serverCommand, "", spec.id, spec.stdin, completion);
         String keyboard = HostedKeyboardData.prepare(context, commands, keyboardSource);
         Path directory = Path.of(spec.directory);
-        Files.createDirectories(directory.getParent());
-        Files.createDirectory(directory);
-        try {
+        var environment = new java.util.LinkedHashMap<>(spec.environment);
+        if (commands.uid == 2000 && !spec.fileEnvironment.isEmpty()) environment.put("MAGICDESK_GUEST_FILES_SOCKET", "");
+        environment.put("XKB_CONFIG_ROOT", keyboard);
+        return HostedServerProcess.start(spec.arguments, environment, directory, "X11Server-" + spec.id, () -> {
             Files.write(Path.of(spec.authorityFile), Base64.getDecoder().decode(spec.stdin.trim()));
             // Only an explicitly privileged guest can reach this private app subtree or bind it into its namespace.
             // Once bound, an unprivileged guest user can read the cookie and connect to its session socket.
@@ -68,13 +64,6 @@ final class X11Execution {
             android.system.Os.chmod(spec.authorityFile, 0444);
             Files.createDirectory(directory.resolve("content"));
             android.system.Os.chmod(directory.resolve("content").toString(), 01777);
-            var environment = new java.util.LinkedHashMap<>(spec.environment);
-            if (commands.uid == 2000 && !spec.fileEnvironment.isEmpty()) environment.put("MAGICDESK_GUEST_FILES_SOCKET", "");
-            environment.put("XKB_CONFIG_ROOT", keyboard);
-            return HostedServerProcess.start(spec.arguments, environment, directory, "X11Server-" + spec.id, completion);
-        } catch (IOException | android.system.ErrnoException | RuntimeException error) {
-            FileTreeDeletion.deleteIfExists(directory);
-            throw new IOException("Cannot start the local X11 server", error);
-        }
+        }, completion);
     }
 }

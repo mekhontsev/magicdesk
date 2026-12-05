@@ -38,8 +38,8 @@ final class AutomationCommandRuntime implements AutoCloseable {
     private ServerSocket mServer;
     private String mKey;
     private volatile IBinder mConfiguredShell;
-    private final AutomationCommandLeases mLeases = new AutomationCommandLeases();
-    private final java.util.Map<String, DesktopAutomationConsoleSessions> mLeaseConsoles = new ConcurrentHashMap<>();
+    private final AutomationCommandLeases<DesktopAutomationConsoleSessions> mLeases =
+            new AutomationCommandLeases<>(DesktopAutomationConsoleSessions::closeAll);
     private volatile boolean mClosed;
     private boolean mLocalPrepared;
 
@@ -86,16 +86,12 @@ final class AutomationCommandRuntime implements AutoCloseable {
     private synchronized String endpoint() throws IOException {
         if (mClosed) throw new IOException("MagicDesk command runtime is closed");
         if (mServer == null) {
-            final ServerSocket server = new ServerSocket();
-            try { server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 8); }
-            catch (IOException error) { server.close(); throw error; }
             final byte[] key = new byte[32];
             new SecureRandom().nextBytes(key);
-            mKey = Base64.getUrlEncoder().withoutPadding().encodeToString(key);
-            mServer = server;
-            final Thread acceptor = new Thread(() -> accept(server), "MagicDeskCliAccept");
-            acceptor.setDaemon(true);
-            acceptor.start();
+            final String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(key);
+            mServer = TcpListener.open(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 8, false,
+                    server -> TcpListener.daemon(() -> accept(server), "MagicDeskCliAccept").start());
+            mKey = encoded;
         }
         return mServer.getLocalPort() + ":" + mKey;
     }
@@ -108,10 +104,19 @@ final class AutomationCommandRuntime implements AutoCloseable {
                     if (mClosed) { client.close(); return; }
                     mClients.add(client);
                 }
-                try { mWorkers.execute(() -> handle(client)); }
-                catch (java.util.concurrent.RejectedExecutionException error) {
-                    mClients.remove(client);
-                    client.close();
+                boolean handedOff = false;
+                try {
+                    mWorkers.execute(() -> handle(client));
+                    handedOff = true;
+                } catch (java.util.concurrent.RejectedExecutionException busy) {
+                    // The CLI has no response frame until its handshake has been read.
+                } catch (RuntimeException error) {
+                    if (!mClosed) Log.w("MagicDeskCli", "Could not start command worker", error);
+                } finally {
+                    if (!handedOff) {
+                        mClients.remove(client);
+                        try { client.close(); } catch (IOException ignored) { }
+                    }
                 }
             } catch (IOException error) {
                 if (!mClosed) Log.w("MagicDeskCli", "Command channel stopped", error);
@@ -136,20 +141,17 @@ final class AutomationCommandRuntime implements AutoCloseable {
             final boolean keyMatches = MessageDigest.isEqual(mKey.getBytes(StandardCharsets.UTF_8),
                     request.optString("key").getBytes(StandardCharsets.UTF_8));
             if (mClosed) return;
-            final AutomationCommandLeases.Lease lease = keyMatches ? null : mLeases.acquire(request.optString("key"), client);
-            client.setSoTimeout(0);
+            final var lease = keyMatches ? null : mLeases.acquire(request.optString("key"), client);
             final DesktopAutomationResult result;
             try {
+                client.setSoTimeout(0);
                 if (!BuildConfig.SOURCE_ID.equals(request.optString("build"))) {
                     result = DesktopAutomationResult.failure(DesktopAutomationErrorCode.HOST_UNAVAILABLE,
                             "CLI build differs from the running MagicDesk process; reopen MagicDesk", false);
                 } else if (lease == null) {
                     result = commands.execute(request.getString("name"), request.getJSONObject("arguments"));
                 } else {
-                    lease.requireActive();
-                    var consoles = mLeaseConsoles.get(lease.key);
-                    if (consoles == null) throw new IOException("Command owner closed");
-                    result = commands.execute(request.getString("name"), request.getJSONObject("arguments"), consoles);
+                    result = commands.execute(request.getString("name"), request.getJSONObject("arguments"), lease.requireActive());
                 }
                 AutomationCommandWire.write(client.getOutputStream(), encode(result), AutomationCommandWire.RESPONSE_LIMIT);
             } finally { if (lease != null) lease.release(client); }
@@ -173,8 +175,7 @@ final class AutomationCommandRuntime implements AutoCloseable {
             if (!MessageDigest.isEqual(mKey.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8)))
                 throw new IOException("Invalid command owner");
             var consoles = new DesktopAutomationConsoleSessions(false);
-            var lease = mLeases.create(client, () -> !mClosed, consoles::closeAll);
-            mLeaseConsoles.put(lease.key, consoles);
+            var lease = mLeases.create(client, () -> !mClosed, consoles);
             try {
                 output.writeInt(0);
                 AutomationCliWire.write(output, lease.key);
@@ -185,25 +186,22 @@ final class AutomationCommandRuntime implements AutoCloseable {
                         input.read();
                     } catch (IOException ignored) {
                     } finally {
-                        lease.close(); mLeaseConsoles.remove(lease.key); mClients.remove(client);
+                        try { lease.close(); } finally { mClients.remove(client); }
                     }
                 }, "MagicDeskCliOwner");
                 owner.setDaemon(true); owner.start();
                 return true;
-            } catch (IOException | RuntimeException error) {
-                lease.close(); mLeaseConsoles.remove(lease.key); throw error;
+            } catch (IOException | RuntimeException | Error error) {
+                ResourceCleanup.all(java.util.List.of(lease), owned -> owned.close(), error);
+                throw error;
             }
         }
         if (operation != AutomationCliWire.INVOKE) throw new IOException("Invalid CLI operation");
         var lease = mLeases.acquire(key, client);
         try {
-            final var consoles = mLeaseConsoles.get(lease.key);
-            if (consoles == null) throw new IOException("Command owner closed");
             client.setSoTimeout(120_000);
-            AutomationCliWire.serve(input, output, (name, args) -> {
-                lease.requireActive();
-                return encode(commands.execute(name, args, consoles));
-            });
+            AutomationCliWire.serve(input, output, (name, args) ->
+                    encode(commands.execute(name, args, lease.requireActive())));
         } finally { lease.release(client); }
         return false;
     }
@@ -227,8 +225,6 @@ final class AutomationCommandRuntime implements AutoCloseable {
             }
             mClients.clear();
         }
-        mWorkers.shutdownNow();
-        mLeases.close();
-        commands.close();
+        ResourceCleanup.run(mWorkers::shutdownNow, mLeases::close, commands::close);
     }
 }

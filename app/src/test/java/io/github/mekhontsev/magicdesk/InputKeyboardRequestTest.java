@@ -116,9 +116,10 @@ public final class InputKeyboardRequestTest {
                 static class ShellAccess { static String usefulMessage(Exception error) { return error.getMessage(); } }
                 static class Routing {
                     int display = 7, requests;
-                    boolean fail;
+                    boolean fail, runtimeFailure;
                     int displayId() { return display; }
                     void requestKeyboard() throws IOException {
+                        if (runtimeFailure) throw new IllegalStateException("route closed");
                         if (fail) throw new IOException("rejected");
                         requests++;
                     }
@@ -128,6 +129,7 @@ public final class InputKeyboardRequestTest {
                 Routing mRouting = new Routing();
                 Worker mWorker = new Worker();
                 Handler mHandler = new Handler();
+                Executor mReplies = Runnable::run;
                 boolean isRoutingReady(int display) { return ready && display == 7; }
                 static TaskRepository.ActionResult result;
                 static int replies;
@@ -147,8 +149,11 @@ public final class InputKeyboardRequestTest {
                     f.mTransitioning = false; f.mRouting.fail = true;
                     f.showKeyboard(7, callback); f.mWorker.drain();
                     check(!result.success() && f.ready, "IME failure must not disable pointer routing");
+                    f.mRouting.runtimeFailure = true;
+                    f.showKeyboard(7, callback); f.mWorker.drain();
+                    check(!result.success() && result.message().contains("route closed"), "lost runtime rejection");
                     f.mDestroyed = true; f.showKeyboard(7, callback);
-                    check(!result.success() && f.mWorker.pending == null && replies == 7, "closed runtime accepted");
+                    check(!result.success() && f.mWorker.pending == null && replies == 8, "closed runtime accepted");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayInputSession", "showKeyboard"));
     }

@@ -10,6 +10,7 @@
 #include "android_keycodes.h"
 #include "hosted_window_size.h"
 #include "hosted_resize_rules.h"
+#include "hosted_jni_methods.h"
 
 #define JNI(name) Java_io_github_mekhontsev_magicdesk_x11_##name
 
@@ -36,10 +37,12 @@ void throwState(JNIEnv* env, const char* message) {
 const LorieCallbacks callbacks = {
     .frame = [](void* ptr, uint32_t output, uint32_t window, int width, int height, bool available) {
         auto* c = (Connection*)ptr;
+        if (c->env->ExceptionCheck()) return;
         c->env->CallVoidMethod(c->owner, c->frame, (jint)output, (jint)window, width, height, available ? 1 : 0);
     },
     .disconnected = [](void* ptr) {
         auto* c = (Connection*)ptr;
+        if (c->env->ExceptionCheck()) return;
         c->env->CallVoidMethod(c->owner, c->disconnected);
     },
     .window = [](void* ptr, uint32_t id, const LorieWindowInfo* info) {
@@ -85,7 +88,7 @@ const LorieCallbacks callbacks = {
                 jintArray limits = env->NewIntArray(14);
                 if (limits) {
                     env->SetIntArrayRegion(limits, 0, 14, values);
-                    env->CallVoidMethod(c->owner, c->window, (jint)id, title, icon, (jboolean)info->mapped, (jint)info->role,
+                    if (!env->ExceptionCheck()) env->CallVoidMethod(c->owner, c->window, (jint)id, title, icon, (jboolean)info->mapped, (jint)info->role,
                         management, instance, className, (jint)info->parent, (jint)info->width, (jint)info->height,
                         limits);
                     env->DeleteLocalRef(limits);
@@ -102,6 +105,7 @@ const LorieCallbacks callbacks = {
     },
     .windowsCommitted = [](void* ptr) {
         auto* c = (Connection*)ptr;
+        if (c->env->ExceptionCheck()) return;
         c->env->CallVoidMethod(c->owner, c->windows);
     },
     .data = [](void* ptr, int operation, int channel, uint32_t serial, uint32_t offer,
@@ -122,6 +126,7 @@ const LorieCallbacks callbacks = {
         jbyteArray title = env->NewByteArray(length);
         if (!title) return;
         env->SetByteArrayRegion(title, 0, length, (const jbyte*)node->title);
+        if (env->ExceptionCheck()) { env->DeleteLocalRef(title); return; }
         jobject value = env->NewObject(c->inspectionNodeClass, c->inspectionNodeConstructor,
                 (jint)node->id, (jint)node->parent, (jint)node->transientFor, (jint)node->leader,
                 title, node->x, node->y, node->width, node->height, (jint)node->flags, (jint)node->type);
@@ -157,6 +162,7 @@ const LorieCallbacks callbacks = {
     .shell = [](void* ptr, uint32_t owner, uint32_t window, const LorieShellInfo* info) {
         auto* c = (Connection*)ptr;
         JNIEnv* env = c->env;
+        if (env->ExceptionCheck()) return;
         jintArray values = nullptr;
         if (info) {
             jint fields[23 + LORIE_SHELL_INPUT_LIMIT * 4] = {(jint)info->role, (jint)info->mapped,
@@ -177,11 +183,13 @@ const LorieCallbacks callbacks = {
     },
     .shellState = [](void* ptr, uint32_t owner, bool available) {
         auto* c = (Connection*)ptr;
+        if (c->env->ExceptionCheck()) return;
         c->env->CallVoidMethod(c->owner, c->shellState, (jint)owner, (jboolean)available);
     },
     .family = [](void* ptr, uint32_t output, const LorieFamilyGeometry* info) {
         auto* c = (Connection*)ptr;
         JNIEnv* env = c->env;
+        if (env->ExceptionCheck()) return;
         jint fields[7 + LORIE_SHELL_INPUT_LIMIT * 4] = {info->width, info->height,
             (jint)info->inputComplete, info->paint.left, info->paint.top, info->paint.right, info->paint.bottom};
         for (unsigned i = 0; i < info->inputCount; i++) {
@@ -200,12 +208,14 @@ const LorieCallbacks callbacks = {
         JNIEnv* env = nullptr;
         bool attach = c->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK;
         if (attach && c->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        if (!attach && env->ExceptionCheck()) return;
         env->CallVoidMethod(c->owner, c->presented, (jint)output, (jint)serial, (jboolean)success);
         if (env->ExceptionCheck()) { env->ExceptionDescribe(); env->ExceptionClear(); }
         if (attach) c->vm->DetachCurrentThread();
     },
     .windowGesture = [](void* ptr, uint32_t window, unsigned direction) {
         auto* c = (Connection*)ptr;
+        if (c->env->ExceptionCheck()) return;
         c->env->CallVoidMethod(c->owner, c->windowGesture, (jint)window, (jint)direction);
     }
 };
@@ -238,40 +248,38 @@ extern "C" JNIEXPORT jlong JNICALL JNI(X11Session_nativeCreate)(JNIEnv* env, job
     if (!c) return 0;
     c->env = env;
     c->owner = env->NewGlobalRef(owner);
-    jclass cls = env->GetObjectClass(owner);
-    c->frame = env->GetMethodID(cls, "onNativeFrame", "(IIIII)V");
-    env->GetJavaVM(&c->vm);
-    c->shell = env->GetMethodID(cls, "onNativeShell", "(II[I)V");
-    c->shellState = env->GetMethodID(cls, "onNativeShellState", "(IZ)V");
-    c->family = env->GetMethodID(cls, "onNativeFamily", "(I[I)V");
-    c->presented = env->GetMethodID(cls, "onNativePresented", "(IIZ)V");
-    c->disconnected = env->GetMethodID(cls, "onNativeDisconnected", "()V");
-    c->window = env->GetMethodID(cls, "onNativeWindow", "(I[B[IZILio/github/mekhontsev/magicdesk/x11/X11WindowManagement;[B[BIII[I)V");
-    c->windowRemoved = env->GetMethodID(cls, "onNativeWindowRemoved", "(I)V");
-    c->windows = env->GetMethodID(cls, "onNativeWindowsCommitted", "()V");
-    c->windowGesture = env->GetMethodID(cls, "onNativeWindowGesture", "(II)V");
-    c->data = env->GetMethodID(cls, "onNativeData", "(IIIIIIIILjava/lang/String;I)V");
-    c->inspectionNode = env->GetMethodID(cls, "onNativeInspectionNode", "(ILio/github/mekhontsev/magicdesk/x11/X11WindowInspection$Node;)V");
-    c->inspectionDone = env->GetMethodID(cls, "onNativeInspectionDone", "(IIIIIIIZZ)V");
-    c->cursor = env->GetMethodID(cls, "onNativeCursor", "(IIIIIII[I)V");
-    env->DeleteLocalRef(cls);
-    if (!env->ExceptionCheck()) {
-        jclass management = env->FindClass("io/github/mekhontsev/magicdesk/x11/X11WindowManagement");
-        if (management) {
-            c->managementClass = (jclass)env->NewGlobalRef(management);
-            c->managementConstructor = env->GetMethodID(management, "<init>", "(ZIZZIIIIIZ)V");
-            env->DeleteLocalRef(management);
-        }
+    const HostedJniMethod methods[] = {
+        {"onNativeFrame", "(IIIII)V", &c->frame},
+        {"onNativeShell", "(II[I)V", &c->shell},
+        {"onNativeShellState", "(IZ)V", &c->shellState},
+        {"onNativeFamily", "(I[I)V", &c->family},
+        {"onNativePresented", "(IIZ)V", &c->presented},
+        {"onNativeDisconnected", "()V", &c->disconnected},
+        {"onNativeWindow", "(I[B[IZILio/github/mekhontsev/magicdesk/x11/X11WindowManagement;[B[BIII[I)V", &c->window},
+        {"onNativeWindowRemoved", "(I)V", &c->windowRemoved},
+        {"onNativeWindowsCommitted", "()V", &c->windows},
+        {"onNativeWindowGesture", "(II)V", &c->windowGesture},
+        {"onNativeData", "(IIIIIIIILjava/lang/String;I)V", &c->data},
+        {"onNativeInspectionNode", "(ILio/github/mekhontsev/magicdesk/x11/X11WindowInspection$Node;)V", &c->inspectionNode},
+        {"onNativeInspectionDone", "(IIIIIIIZZ)V", &c->inspectionDone},
+        {"onNativeCursor", "(IIIIIII[I)V", &c->cursor},
+    };
+    auto constructor = [env](const char* name, const char* signature, jclass& global, jmethodID& init) {
+        jclass local = env->FindClass(name);
+        if (!local) return false;
+        global = (jclass)env->NewGlobalRef(local);
+        if (global) init = env->GetMethodID(local, "<init>", signature);
+        env->DeleteLocalRef(local);
+        return init != nullptr;
+    };
+    if (c->owner && env->GetJavaVM(&c->vm) == JNI_OK
+            && hosted_jni_bind(env, owner, methods, sizeof(methods) / sizeof(methods[0]))
+            && constructor("io/github/mekhontsev/magicdesk/x11/X11WindowManagement", "(ZIZZIIIIIZ)V",
+                    c->managementClass, c->managementConstructor)
+            && constructor("io/github/mekhontsev/magicdesk/x11/X11WindowInspection$Node", "(IIII[BIIIIII)V",
+                    c->inspectionNodeClass, c->inspectionNodeConstructor)) {
+        c->native = lorieConnectionCreate(&callbacks, c, magicDeskX11Graphics(softwareOnly));
     }
-    if (!env->ExceptionCheck()) {
-        jclass node = env->FindClass("io/github/mekhontsev/magicdesk/x11/X11WindowInspection$Node");
-        if (node) {
-            c->inspectionNodeClass = (jclass)env->NewGlobalRef(node);
-            c->inspectionNodeConstructor = env->GetMethodID(node, "<init>", "(IIII[BIIIIII)V");
-            env->DeleteLocalRef(node);
-        }
-    }
-    if (!env->ExceptionCheck() && c->owner) c->native = lorieConnectionCreate(&callbacks, c, magicDeskX11Graphics(softwareOnly));
     if (c->native) return (jlong)c;
     if (c->owner) env->DeleteGlobalRef(c->owner);
     if (c->managementClass) env->DeleteGlobalRef(c->managementClass);
@@ -441,13 +449,11 @@ extern "C" JNIEXPORT jboolean JNICALL JNI(X11Server_nativeStart)(JNIEnv* env, jo
         ok = arguments[i] != nullptr;
     }
     if (ok) {
-        env->GetJavaVM(&serverVm);
         server = env->NewGlobalRef(owner);
-        jclass cls = env->GetObjectClass(owner);
-        readyMethod = env->GetMethodID(cls, "onNativeReady", "(Ljava/lang/String;)V");
-        env->DeleteLocalRef(cls);
+        const HostedJniMethod ready = {"onNativeReady", "(Ljava/lang/String;)V", &readyMethod};
         const LorieServerCallbacks host = {.ready = serverReady, .windowSize = serverWindowSize};
-        ok = server && readyMethod && lorieServerStart(count, arguments, &host, nullptr);
+        ok = server && env->GetJavaVM(&serverVm) == JNI_OK && hosted_jni_bind(env, owner, &ready, 1)
+                && lorieServerStart(count, arguments, &host, nullptr);
         if (!ok && server) { env->DeleteGlobalRef(server); server = nullptr; }
     }
     for (int i = 0; i < count; ++i) free(arguments[i]);

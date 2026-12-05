@@ -104,8 +104,6 @@ public final class DesktopWindowingProperties {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IOException("Desktop property command interrupted", error);
-        } finally {
-            process.destroy();
         }
     }
 

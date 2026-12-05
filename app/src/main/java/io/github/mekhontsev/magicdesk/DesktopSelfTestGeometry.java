@@ -5,6 +5,7 @@ import android.view.Surface;
 
 /** Derives deterministic self-test coordinates from the active desktop viewport. */
 final class DesktopSelfTestGeometry {
+    static final int FIXTURE_EDITOR_MARGIN_PX = 48;
     private static final int BASE_DENSITY_DPI = 160;
     private static final int NATIVE_CAPTION_HEIGHT_DP = 40;
     // Keeps all three native caption buttons present on high-density displays.
@@ -114,6 +115,36 @@ final class DesktopSelfTestGeometry {
         final int left = rightAnchored
                 ? Math.max(workArea.left, right - desiredWidth) : base.left;
         return rect(left, base.top, right, base.bottom);
+    }
+
+    /** Returns an exposed part of the editor; do not click through the other window. */
+    Rect exposedEditor(final Rect target, final Rect peer) {
+        final int margin = FIXTURE_EDITOR_MARGIN_PX;
+        final int left = Math.max(workArea.left, target.left + margin);
+        final int top = Math.max(workArea.top, target.top + margin
+                + scaleFrom160Dpi(NATIVE_CAPTION_HEIGHT_DP));
+        final int right = Math.min(workArea.right, target.right - margin);
+        final int bottom = Math.min(workArea.bottom, target.bottom - margin);
+        if (right <= left || bottom <= top) return null;
+        if (peer.right <= left || peer.left >= right
+                || peer.bottom <= top || peer.top >= bottom) {
+            return rect(left, top, right, bottom);
+        }
+        Rect best = null;
+        long bestArea = 0;
+        for (final Rect strip : new Rect[] {
+                rect(left, top, peer.left, bottom),
+                rect(peer.right, top, right, bottom),
+                rect(left, top, right, peer.top),
+                rect(left, peer.bottom, right, bottom)}) {
+            if (!hasArea(strip)) continue;
+            final long area = (long) width(strip) * height(strip);
+            if (area > bestArea) {
+                bestArea = area;
+                best = strip;
+            }
+        }
+        return best;
     }
 
     Rect captionRenderSample(final Rect windowBounds) {
@@ -277,19 +308,16 @@ final class DesktopSelfTestGeometry {
         if (!hasArea(bounds)) {
             return false;
         }
-        final int midpoint = (workArea.left + workArea.right) / 2;
-        final int horizontalTolerance = Math.max(16, width(workArea) / 10);
+        final int half = width(workArea) / 2;
+        final int anchor = workArea.left + (left ? 0 : half);
+        final int expectedWidth = Math.max(minimumWindowWidth,
+                left ? half : width(workArea) - half);
+        final int horizontalTolerance = placementAlignmentTolerance();
         final int verticalTolerance = 4;
-        return Math.abs(bounds.top - workArea.top) <= verticalTolerance
-                && Math.abs(bounds.bottom - workArea.bottom)
-                        <= verticalTolerance
-                && (left
-                ? bounds.left <= workArea.left + horizontalTolerance
-                        && Math.abs(bounds.right - midpoint)
-                                <= horizontalTolerance
-                : bounds.right >= workArea.right - horizontalTolerance
-                        && Math.abs(bounds.left - midpoint)
-                                <= horizontalTolerance);
+        return TaskWindowGeometry.near(bounds.top, workArea.top, verticalTolerance)
+                && TaskWindowGeometry.near(bounds.bottom, workArea.bottom, verticalTolerance)
+                && TaskWindowGeometry.near(bounds.left, anchor, horizontalTolerance)
+                && Math.abs((long) bounds.right - bounds.left - expectedWidth) <= horizontalTolerance;
     }
 
     boolean isNativeSideBySide(final Rect left, final Rect right) {
@@ -297,16 +325,11 @@ final class DesktopSelfTestGeometry {
             return false;
         }
         final int tolerance = placementAlignmentTolerance();
-        final int midpoint = (workArea.left + workArea.right) / 2;
-        final int expectedWidth = Math.max(
-                width(workArea) / 2, minimumWindowWidth);
         return isSnapped(left, true)
                 && isSnapped(right, false)
                 && left.left < right.left
-                && Math.abs(width(left) - expectedWidth) <= tolerance
-                && Math.abs(width(right) - expectedWidth) <= tolerance
-                && Math.abs(left.top - right.top) <= tolerance
-                && Math.abs(left.bottom - right.bottom) <= tolerance;
+                && TaskWindowGeometry.near(left.top, right.top, tolerance)
+                && TaskWindowGeometry.near(left.bottom, right.bottom, tolerance);
     }
 
     int placementAlignmentTolerance() {

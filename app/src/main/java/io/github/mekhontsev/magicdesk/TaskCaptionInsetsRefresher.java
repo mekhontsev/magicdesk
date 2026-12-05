@@ -65,15 +65,7 @@ final class TaskCaptionInsetsRefresher {
                 return Collections.emptyMap();
             }
             final Map<Integer, TaskLocalInsetsSourceParser.CaptionSource> sources =
-                    new HashMap<>();
-            for (final Integer taskId : taskIds) {
-                final TaskLocalInsetsSourceParser.CaptionSource source =
-                        TaskLocalInsetsSourceParser.findCaptionSource(
-                                result.output, taskId.intValue());
-                if (source != null) {
-                    sources.put(taskId, source);
-                }
-            }
+                    TaskLocalInsetsSourceParser.findCaptionSources(result.output, taskIds);
             if (result.truncated && sources.size() < taskIds.size()) {
                 System.err.println(
                         "caption source capture incomplete: window dump truncated");

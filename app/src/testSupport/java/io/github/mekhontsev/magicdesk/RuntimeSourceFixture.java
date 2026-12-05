@@ -65,7 +65,7 @@ final class RuntimeSourceFixture {
             for (final CompilationUnitTree unit : task.parse()) {
                 new TreeScanner<Void, Void>() {
                     @Override public Void visitClass(final ClassTree node, final Void unused) {
-                        return !topLevel || node.getSimpleName().contentEquals(file)
+                        return !topLevel || path.getFileName().toString().equals(node.getSimpleName() + ".java")
                                 ? super.visitClass(node, unused) : null;
                     }
                     @Override public Void visitMethod(final MethodTree method, final Void unused) {
@@ -85,6 +85,16 @@ final class RuntimeSourceFixture {
 
     static String standaloneMethod(final String source) {
         return source.replace("\r\n", "\n").replaceAll("@Override\\s+", "");
+    }
+
+    static void assertOrder(String source, String... markers) {
+        int previous = -1;
+        for (String marker : markers) {
+            int offset = source.indexOf(marker);
+            if (offset < 0) throw new AssertionError("Missing source marker: " + marker);
+            if (offset <= previous) throw new AssertionError("Out-of-order source marker: " + marker);
+            previous = offset;
+        }
     }
 
     static String nestedClass(final String file, final String name) throws IOException {
@@ -115,6 +125,11 @@ final class RuntimeSourceFixture {
 
     static void verify(final String members) throws Exception {
         verify("io.github.mekhontsev.magicdesk", members, new String[0]);
+    }
+
+    static void verifyWithLongArguments(final String members) throws Exception {
+        verify("io.github.mekhontsev.magicdesk", members + "static class AutomationJsonArguments {"
+                + methods("AutomationJsonArguments", "requiredLong", "optionalLong") + "}", "JsonNumbers");
     }
 
     static String finallyBlock(final String file, final String methodName) throws IOException {

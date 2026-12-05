@@ -16,10 +16,8 @@ final class TaskInputWindowParser {
             "(?m)^[ \\t]*FocusedDisplayId:[ \\t]*(-?\\d+)[ \\t]*$");
     private static final Pattern FOCUSED_APPLICATION_PATTERN = Pattern.compile(
             "(?m)^\\s*displayId=(\\d+), name='ActivityRecord\\{[^\\n]*\\st(\\d+)\\}'");
-    private static final Pattern FOCUSED_WINDOW_PATTERN = Pattern.compile(
-            "(?m)^\\s*displayId=(\\d+), name='([^'\\s]+)(?:\\s[^']*)?'");
     private static final Pattern FOCUSED_WINDOW_NAME_PATTERN = Pattern.compile(
-            "(?m)^\\s*displayId=(\\d+), name='([^']+)'$");
+            "(?m)^[ \\t]*displayId=(\\d+), name='([^\\r\\n]+?)'(?:, [^\\r\\n]*)?[ \\t]*$");
     private static final Pattern WINDOW_TASK_PATTERN = Pattern.compile(
             "applicationInfo\\.name=ActivityRecord\\{[^\\n]*\\st(\\d+)(?:\\s|\\})");
     private static final Pattern WINDOW_COMPONENT_PATTERN = Pattern.compile(
@@ -51,100 +49,43 @@ final class TaskInputWindowParser {
 
     static boolean isTaskFocused(
             final String dump, final int displayId, final int taskId) {
-        final WindowSnapshot snapshot = readWindowSnapshot(dump);
-        final FocusedWindow focused = snapshot.focusedWindow(displayId);
-        if (!snapshot.available || taskId < 0
-                || (focused != null && focused.isSystemDialog())) {
-            return false;
-        }
-        final String dispatcher = currentDispatcherState(dump);
-        if (dispatcher.isEmpty()) {
-            return false;
-        }
-        final String applications = section(
-                dispatcher, "FocusedApplications:", "FocusedWindows:");
-        final boolean focusedApplication =
-                findFocusedApplicationTaskId(applications, displayId)
-                        == taskId;
-        final String windows = section(
-                dispatcher, "FocusedWindows:", "FocusRequests:");
-        final int windowTaskId = findFocusedWindowTaskId(
-                dispatcher, windows, displayId);
-        if (windowTaskId >= 0) {
-            return windowTaskId == taskId;
-        }
-        return hasFocusedWindow(windows, displayId) && focusedApplication;
-    }
-
-    static boolean isTaskFocusConsistent(
-            final String dump, final int displayId, final int taskId) {
-        final String dispatcher = currentDispatcherState(dump);
-        if (dispatcher.isEmpty()) {
-            return false;
-        }
-        final int applicationTaskId = findFocusedApplicationTaskId(
-                section(dispatcher,
-                        "FocusedApplications:", "FocusedWindows:"),
-                displayId);
-        final int windowTaskId = findFocusedWindowTaskId(
-                dispatcher,
-                section(dispatcher,
-                        "FocusedWindows:", "FocusRequests:"),
-                displayId);
-        return applicationTaskId == taskId && windowTaskId == taskId;
+        return readWindowSnapshot(dump).isTaskFocused(displayId, taskId);
     }
 
     static int findFocusedTaskId(final String dump, final int displayId) {
-        final String dispatcher = currentDispatcherState(dump);
-        if (dispatcher.isEmpty()) {
-            return -1;
-        }
-        return findFocusedWindowTaskId(
-                dispatcher,
-                section(dispatcher, "FocusedWindows:", "FocusRequests:"),
-                displayId);
+        return readWindowSnapshot(dump).focusedTaskId(displayId);
     }
 
     static int findFocusedDisplayId(final String dump) {
-        if (dump != null && dump.contains(
-                "[MagicDesk: command output truncated]")) {
-            return -1;
-        }
-        final Matcher matcher = FOCUSED_DISPLAY_PATTERN.matcher(
-                currentDispatcherState(dump));
+        return truncated(dump) ? -1 : focusedDisplay(currentDispatcherState(dump));
+    }
+
+    private static int focusedDisplay(final String dispatcher) {
+        final Matcher matcher = FOCUSED_DISPLAY_PATTERN.matcher(dispatcher);
         return matcher.find() ? parseInteger(matcher.group(1), -1) : -1;
     }
 
+    private static boolean truncated(final String dump) {
+        return dump != null && dump.contains("[MagicDesk: command output truncated]");
+    }
+
     static String describeFocus(final String dump, final int displayId) {
-        final String dispatcher = currentDispatcherState(dump);
-        if (dispatcher.isEmpty()) {
-            return "dispatcher=missing, bytes="
-                    + (dump == null ? 0 : dump.length());
-        }
-        final String applications = section(
-                dispatcher, "FocusedApplications:", "FocusedWindows:");
-        final int applicationTaskId =
-                findFocusedApplicationTaskId(applications, displayId);
-        final String windows = section(
-                dispatcher, "FocusedWindows:", "FocusRequests:");
-        return "focusedDisplay=" + findFocusedDisplayId(dump)
-                + ", applicationTask=" + applicationTaskId
-                + ", windowTask=" + findFocusedWindowTaskId(
-                        dispatcher, windows, displayId)
-                + ", focusedWindow=" + hasFocusedWindow(windows, displayId)
-                + ", bytes=" + (dump == null ? 0 : dump.length())
-                + ", truncated=" + (dump != null && dump.contains(
-                        "[MagicDesk: command output truncated]"));
+        return readWindowSnapshot(dump).describeFocus(displayId);
     }
 
     static WindowSnapshot readWindowSnapshot(final String dump) {
-        if (dump != null && dump.contains(
-                "[MagicDesk: command output truncated]")) {
-            return WindowSnapshot.unavailable();
-        }
+        final int length = dump == null ? 0 : dump.length();
+        if (truncated(dump)) return WindowSnapshot.unavailable(length, true);
         final String dispatcher = currentDispatcherState(dump);
-        if (dispatcher.isEmpty()) {
-            return WindowSnapshot.unavailable();
+        if (dispatcher.isEmpty()) return WindowSnapshot.unavailable(length, false);
+
+        final Map<Integer, Integer> applications = new LinkedHashMap<>();
+        final Matcher apps = FOCUSED_APPLICATION_PATTERN.matcher(
+                section(dispatcher, "FocusedApplications:", "FocusedWindows:"));
+        while (apps.find()) {
+            final int display = parseInteger(apps.group(1), -1);
+            final int task = parseInteger(apps.group(2), -1);
+            if (display >= 0 && task >= 0) applications.put(display, task);
         }
         final Map<String, WindowState> windows = new LinkedHashMap<>();
         final List<WindowState> taskWindows = new ArrayList<>();
@@ -154,15 +95,15 @@ final class TaskInputWindowParser {
             if (window == null) {
                 continue;
             }
-            windows.put(windowKey(window.displayId, window.windowId), window);
-            if (window.taskId >= 0
-                    && !window.notVisible
-                    && !window.cloned) {
-                taskWindows.add(window);
+            final String key = windowKey(window.displayId, window.windowId);
+            if (!window.isLive()) {
+                // Remember an ineligible row without letting it replace the actual window.
+                windows.putIfAbsent(key, window);
+                continue;
             }
-            if (window.isErrorDialog()
-                    && !window.notVisible
-                    && !window.cloned) {
+            windows.put(key, window);
+            if (window.taskId >= 0) taskWindows.add(window);
+            if (window.isErrorDialog()) {
                 systemDialogs.add(window);
             }
         }
@@ -180,10 +121,8 @@ final class TaskInputWindowParser {
             }
             final WindowState mapped = windows.get(
                     windowKey(displayId, name.windowId));
-            final int applicationTaskId = findFocusedApplicationTaskId(
-                    section(dispatcher,
-                            "FocusedApplications:", "FocusedWindows:"),
-                    displayId);
+            if (mapped != null && !mapped.isLive()) continue;
+            final int applicationTaskId = applications.getOrDefault(displayId, -1);
             focused.put(Integer.valueOf(displayId), new FocusedWindow(
                     displayId,
                     name.windowId,
@@ -205,11 +144,13 @@ final class TaskInputWindowParser {
                 systemDialogs.add(window);
             }
         }
-        return new WindowSnapshot(focused, taskWindows, systemDialogs, true);
+        return new WindowSnapshot(focused, applications, taskWindows, systemDialogs,
+                focusedDisplay(dispatcher), length, true, false);
     }
 
     static boolean hasVisibleNotificationPanel(
             final String dump, final int displayId) {
+        if (truncated(dump)) return false;
         final String dispatcher = currentDispatcherState(dump);
         if (dispatcher.isEmpty()) {
             return false;
@@ -218,7 +159,7 @@ final class TaskInputWindowParser {
             final WindowState window = parseWindowState(line);
             if (window == null
                     || window.displayId != displayId
-                    || window.notVisible) {
+                    || !window.isLive()) {
                 continue;
             }
             final String title = window.title;
@@ -349,76 +290,6 @@ final class TaskInputWindowParser {
         return displayId + ":" + windowId;
     }
 
-    private static int findFocusedApplicationTaskId(
-            final String applications,
-            final int displayId) {
-        final Matcher matcher =
-                FOCUSED_APPLICATION_PATTERN.matcher(applications);
-        while (matcher.find()) {
-            if (Integer.parseInt(matcher.group(1)) == displayId) {
-                return Integer.parseInt(matcher.group(2));
-            }
-        }
-        return -1;
-    }
-
-    private static int findFocusedWindowTaskId(
-            final String dispatcher,
-            final String windows,
-            final int displayId) {
-        final Matcher windowMatcher = FOCUSED_WINDOW_PATTERN.matcher(windows);
-        while (windowMatcher.find()) {
-            if (Integer.parseInt(windowMatcher.group(1)) != displayId) {
-                continue;
-            }
-            final Integer taskId = findWindowTaskId(
-                    dispatcher, displayId, windowMatcher.group(2));
-            return taskId == null ? -1 : taskId.intValue();
-        }
-        return -1;
-    }
-
-    private static boolean hasFocusedWindow(
-            final String windows,
-            final int displayId) {
-        final Matcher matcher = FOCUSED_WINDOW_PATTERN.matcher(windows);
-        while (matcher.find()) {
-            if (Integer.parseInt(matcher.group(1)) == displayId) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Integer findWindowTaskId(
-            final String dispatcher,
-            final int displayId,
-            final String windowId) {
-        if (windowId == null || windowId.isEmpty()) {
-            return null;
-        }
-        final String nameWithTitle = "name=" + windowId + " ";
-        final String nameWithoutTitle = "name=" + windowId + ",";
-        final String displayMarker = "displayId=" + displayId + ",";
-        for (final String line : dispatcher.split("\\r?\\n")) {
-            if ((!line.contains(nameWithTitle)
-                            && !line.contains(nameWithoutTitle))
-                    || !line.contains(displayMarker)
-                    || !line.contains("applicationInfo.name=ActivityRecord{")) {
-                continue;
-            }
-            final Matcher taskMatcher = WINDOW_TASK_PATTERN.matcher(line);
-            if (taskMatcher.find()) {
-                try {
-                    return Integer.valueOf(taskMatcher.group(1));
-                } catch (NumberFormatException ignored) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
     static String currentDispatcherState(final String dump) {
         if (dump == null || dump.isEmpty()) {
             return "";
@@ -448,7 +319,7 @@ final class TaskInputWindowParser {
     }
 
     private static Entry find(final String dump, final String marker) {
-        if (dump == null || dump.isEmpty()) {
+        if (dump == null || dump.isEmpty() || truncated(dump)) {
             return null;
         }
         final int staleState = dump.indexOf(
@@ -462,8 +333,8 @@ final class TaskInputWindowParser {
             }
             final Integer displayId = integerField(rawLine, "displayId=", ",");
             final Frame frame = frameField(rawLine);
-            if (displayId == null || frame == null) {
-                return null;
+            if (displayId == null || displayId < 0 || frame == null) {
+                continue;
             }
             final Entry entry = new Entry(
                     displayId.intValue(),
@@ -562,30 +433,54 @@ final class TaskInputWindowParser {
 
     static final class WindowSnapshot {
         private final Map<Integer, FocusedWindow> mFocused;
+        private final Map<Integer, Integer> mApplications;
         private final List<WindowState> mTaskWindows;
         private final List<WindowState> mSystemDialogs;
+        final int focusedDisplayId;
+        private final int mLength;
         final boolean available;
+        private final boolean mTruncated;
 
-        WindowSnapshot(
-                final Map<Integer, FocusedWindow> focused,
-                final List<WindowState> taskWindows,
-                final List<WindowState> systemDialogs,
-                final boolean available) {
-            mFocused = Collections.unmodifiableMap(
-                    new LinkedHashMap<>(focused));
-            mTaskWindows = Collections.unmodifiableList(
-                    new ArrayList<>(taskWindows));
-            mSystemDialogs = Collections.unmodifiableList(
-                    new ArrayList<>(systemDialogs));
+        private WindowSnapshot(Map<Integer, FocusedWindow> focused, Map<Integer, Integer> applications,
+                List<WindowState> taskWindows, List<WindowState> systemDialogs,
+                int focusedDisplayId, int length, boolean available, boolean truncated) {
+            mFocused = focused;
+            mApplications = applications;
+            mTaskWindows = taskWindows;
+            mSystemDialogs = Collections.unmodifiableList(systemDialogs);
+            this.focusedDisplayId = focusedDisplayId;
+            mLength = length;
             this.available = available;
+            mTruncated = truncated;
         }
 
         static WindowSnapshot unavailable() {
-            return new WindowSnapshot(
-                    Collections.emptyMap(),
-                    Collections.emptyList(),
-                    Collections.emptyList(),
-                    false);
+            return unavailable(0, false);
+        }
+
+        private static WindowSnapshot unavailable(int length, boolean truncated) {
+            return new WindowSnapshot(Collections.emptyMap(), Collections.emptyMap(),
+                    Collections.emptyList(), Collections.emptyList(), -1, length, false, truncated);
+        }
+
+        boolean isTaskFocused(int displayId, int taskId) {
+            final FocusedWindow window = focusedWindow(displayId);
+            return window != null && taskId >= 0 && !window.isSystemDialog()
+                    && window.effectiveTaskId() == taskId;
+        }
+
+        int focusedTaskId(int displayId) {
+            final FocusedWindow window = focusedWindow(displayId);
+            return window == null || window.isSystemDialog() ? -1 : window.taskId;
+        }
+
+        String describeFocus(int displayId) {
+            final String state = available ? "focusedDisplay=" + focusedDisplayId
+                    + ", applicationTask=" + mApplications.getOrDefault(displayId, -1)
+                    + ", windowTask=" + focusedTaskId(displayId)
+                    + ", focusedWindow=" + (focusedWindow(displayId) != null)
+                    : "dispatcher=unavailable";
+            return state + ", chars=" + mLength + ", truncated=" + mTruncated;
         }
 
         List<FocusedWindow> focusedWindows() {
@@ -609,7 +504,7 @@ final class TaskInputWindowParser {
             }
             for (final WindowState window : mTaskWindows) {
                 if (window.displayId == displayId
-                        && window.taskId == taskId
+                        && window.taskId == taskId && WindowState.KIND_APPLICATION.equals(window.kind)
                         && processPackage.equals(window.packageName)) {
                     return window;
                 }
@@ -650,15 +545,14 @@ final class TaskInputWindowParser {
             return null;
         }
 
-        boolean hasErrorDialogForPackage(final String packageName) {
-            if (packageName == null || packageName.isEmpty()) {
-                return false;
-            }
-            for (final WindowState dialog : mSystemDialogs) {
-                if (dialog.isErrorDialog()
-                        && packageName.equals(dialog.packageName)) {
-                    return true;
-                }
+        boolean hasFocusedErrorDialogForApplication(final String packageName,
+                final java.util.function.IntPredicate ownsUid) {
+            for (final FocusedWindow dialog : mFocused.values()) {
+                if (!dialog.isErrorDialog() || dialog.applicationTaskId < 0
+                        || !dialog.packageName.equals(packageName)) continue;
+                // Android owns the dialog. Its owner UID does not identify the failed app.
+                final WindowState client = processWindow(dialog.displayId, dialog.applicationTaskId, packageName);
+                if (client != null && client.ownerUid >= 0 && ownsUid.test(client.ownerUid)) return true;
             }
             return false;
         }
@@ -703,6 +597,10 @@ final class TaskInputWindowParser {
             this.kind = kind == null ? KIND_UNKNOWN : kind;
             this.notVisible = notVisible;
             this.cloned = cloned;
+        }
+
+        boolean isLive() {
+            return !notVisible && !cloned;
         }
 
         boolean isSystemDialog() {

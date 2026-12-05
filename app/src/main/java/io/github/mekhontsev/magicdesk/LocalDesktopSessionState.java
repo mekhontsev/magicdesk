@@ -4,6 +4,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.io.IOException;
+
 final class LocalDesktopSessionState {
     private static final String PREFERENCES =
             "magicdesk_local_desktop_session";
@@ -14,24 +16,32 @@ final class LocalDesktopSessionState {
     }
 
     @SuppressLint("ApplySharedPref")
-    static void markCleanupPending(final Context context) {
-        // Persist before task mutation so recovery survives an immediate crash.
-        preferences(context).edit()
+    static synchronized void markCleanupPending(final Context context, final boolean recoverPhoneTasks)
+            throws IOException {
+        final SharedPreferences prefs = preferences(context);
+        final boolean pending = prefs.getBoolean(CLEANUP_PENDING, false);
+        final boolean recover = prefs.getBoolean(RECOVER_PHONE_TASKS, false);
+        if (prefs.edit()
                 .putBoolean(CLEANUP_PENDING, true)
-                .putBoolean(RECOVER_PHONE_TASKS, DesktopCompatibilitySettings.current().enabled(
-                        DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY))
-                .commit();
+                .putBoolean(RECOVER_PHONE_TASKS, recoverPhoneTasks)
+                .commit()) return;
+        // Android updates its in-process map even when the disk write fails.
+        final SharedPreferences.Editor restore = prefs.edit();
+        if (pending) restore.putBoolean(CLEANUP_PENDING, true).putBoolean(RECOVER_PHONE_TASKS, recover);
+        else restore.remove(CLEANUP_PENDING).remove(RECOVER_PHONE_TASKS);
+        restore.apply();
+        throw new IOException("Could not save the phone Desktop recovery record");
     }
 
-    static boolean requiresTaskRecovery(final Context context) {
+    static synchronized boolean requiresTaskRecovery(final Context context) {
         return preferences(context).getBoolean(RECOVER_PHONE_TASKS, false);
     }
 
-    static boolean isCleanupPending(final Context context) {
+    static synchronized boolean isCleanupPending(final Context context) {
         return preferences(context).getBoolean(CLEANUP_PENDING, false);
     }
 
-    static void clearCleanupPending(final Context context) {
+    static synchronized void clearCleanupPending(final Context context) {
         preferences(context).edit()
                 .remove(CLEANUP_PENDING)
                 .remove(RECOVER_PHONE_TASKS)

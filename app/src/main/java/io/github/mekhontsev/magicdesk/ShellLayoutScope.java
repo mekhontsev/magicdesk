@@ -10,7 +10,7 @@ import java.util.Objects;
 final class ShellLayoutScope {
     private final ShellLayout mLayout = new ShellLayout();
     private final List<Binding> mBindings = new ArrayList<>();
-    private final List<Runnable> mListeners = new ArrayList<>();
+    private final ShellChangeListeners mListeners = new ShellChangeListeners();
     private long mNextIdentity;
     private ShellBounds mOutput;
     private ShellBounds mContent;
@@ -40,11 +40,15 @@ final class ShellLayoutScope {
         return Map.copyOf(result);
     }
     void listen(final Runnable listener) {
-        if (!mListeners.contains(listener)) mListeners.add(Objects.requireNonNull(listener));
+        mListeners.add(listener);
     }
     void unlisten(final Runnable listener) { mListeners.remove(listener); }
 
     void clear() {
+        clear(null);
+    }
+
+    void clear(Runnable afterRevocation) {
         final var previous = mLayout.snapshot();
         final boolean revoked = !mBindings.isEmpty();
         for (Binding binding : mBindings) {
@@ -53,6 +57,7 @@ final class ShellLayoutScope {
         }
         mBindings.clear();
         mLayout.clear();
+        if (afterRevocation != null) afterRevocation.run();
         publish(previous, revoked);
     }
 
@@ -83,11 +88,7 @@ final class ShellLayoutScope {
     private void publish(final ShellLayout.Snapshot previous, final boolean revoked) {
         final var current = mLayout.snapshot();
         if (!revoked && previous == current) return;
-        for (Runnable listener : List.copyOf(mListeners)) {
-            // A listener can release an owner. Never deliver the superseded state afterward.
-            if (current != mLayout.snapshot()) break;
-            if (mListeners.contains(listener)) listener.run();
-        }
+        mListeners.publish();
     }
 
     final class Binding implements AutoCloseable {

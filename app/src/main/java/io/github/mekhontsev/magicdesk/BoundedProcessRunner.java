@@ -14,6 +14,7 @@ public final class BoundedProcessRunner {
 
     private static final long TERMINATION_GRACE_MILLIS = 500L;
     private static final long OUTPUT_JOIN_MILLIS = 2_000L;
+    private enum Capture { TEXT, BINARY, ATTACHED_STDOUT }
 
     private BoundedProcessRunner() {
     }
@@ -27,7 +28,7 @@ public final class BoundedProcessRunner {
             final long timeoutMillis,
             final int maxOutputBytes) throws IOException, InterruptedException {
         final BinaryResult result = collect(
-                process, timeoutMillis, maxOutputBytes, 0, true);
+                process, timeoutMillis, maxOutputBytes, 0, Capture.TEXT, TERMINATION_GRACE_MILLIS);
         final String output = new String(result.stdout, StandardCharsets.UTF_8);
         return new Result(result.exitCode,
                 result.stdoutTruncated
@@ -41,7 +42,16 @@ public final class BoundedProcessRunner {
             final long timeoutMillis,
             final int maxStdoutBytes,
             final int maxStderrBytes) throws IOException, InterruptedException {
-        return collect(process, timeoutMillis, maxStdoutBytes, maxStderrBytes, false);
+        return collect(process, timeoutMillis, maxStdoutBytes, maxStderrBytes,
+                Capture.BINARY, TERMINATION_GRACE_MILLIS);
+    }
+
+    /** A CLI helper whose progress goes to the caller's stderr and whose lifetime ends with its JVM. */
+    static BinaryResult runAttached(ProcessBuilder command, long timeoutMillis, int maxStdoutBytes,
+            long terminationGraceMillis) throws IOException, InterruptedException {
+        final Process process = command.redirectErrorStream(false).redirectError(ProcessBuilder.Redirect.INHERIT)
+                .redirectInput(ProcessBuilder.Redirect.PIPE).redirectOutput(ProcessBuilder.Redirect.PIPE).start();
+        return collect(process, timeoutMillis, maxStdoutBytes, 0, Capture.ATTACHED_STDOUT, terminationGraceMillis);
     }
 
     private static BinaryResult collect(
@@ -49,26 +59,49 @@ public final class BoundedProcessRunner {
             final long timeoutMillis,
             final int maxStdoutBytes,
             final int maxStderrBytes,
-            final boolean textDiagnostics) throws IOException, InterruptedException {
+            final Capture capture, final long terminationGraceMillis) throws IOException, InterruptedException {
         if (process == null) {
             throw new IOException("process is null");
         }
         final long started = System.nanoTime();
         final long budget = TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMillis));
-        final OutputCollector stdout =
-                new OutputCollector(process.getInputStream(), maxStdoutBytes);
-        final OutputCollector stderr =
-                new OutputCollector(process.getErrorStream(), maxStderrBytes);
-        final Thread outputThread = collectorThread(stdout, "MagicDeskCommandOutput");
-        final Thread errorThread = collectorThread(stderr, "MagicDeskCommandError");
+        InputStream outputPipe = null;
+        InputStream errorPipe = null;
+        Thread outputThread = null;
+        Thread errorThread = null;
+        Thread shutdown = null;
+        Runnable cancel = null;
         try {
-            outputThread.start();
-            errorThread.start();
+            if (capture == Capture.ATTACHED_STDOUT) {
+                // A shutdown hook can race interruption or a command deadline. Only one sends signals.
+                cancel = new Runnable() {
+                    @Override public synchronized void run() {
+                        if (process.isAlive()) terminate(process, terminationGraceMillis);
+                    }
+                };
+                final Thread hook = new Thread(cancel, "MagicDeskCommandShutdown");
+                Runtime.getRuntime().addShutdownHook(hook);
+                shutdown = hook;
+            }
             closeQuietly(process.getOutputStream());
+            outputPipe = process.getInputStream();
+            final OutputCollector stdout = new OutputCollector(outputPipe, maxStdoutBytes);
+            outputThread = collectorThread(stdout, "MagicDeskCommandOutput");
+            final OutputCollector stderr;
+            if (capture == Capture.ATTACHED_STDOUT) {
+                stderr = null;
+            } else {
+                errorPipe = process.getErrorStream();
+                stderr = new OutputCollector(errorPipe, maxStderrBytes);
+                errorThread = collectorThread(stderr, "MagicDeskCommandError");
+                errorThread.start();
+            }
+            outputThread.start();
+            final OutputCollector diagnostics = capture == Capture.TEXT ? stdout : stderr;
             if (!process.waitFor(remaining(started, budget), TimeUnit.NANOSECONDS)) {
                 throw new IOException(
                         "command timed out after " + timeoutMillis + " ms"
-                                + diagnostics(stdout, stderr, textDiagnostics));
+                                + diagnostics(diagnostics));
             }
             // Both collectors share the remaining command budget and the same
             // EOF grace: an inherited pipe must not extend each join separately.
@@ -77,29 +110,31 @@ public final class BoundedProcessRunner {
                     TimeUnit.MILLISECONDS.toNanos(OUTPUT_JOIN_MILLIS));
             join(outputThread, joinStarted, joinBudget);
             join(errorThread, joinStarted, joinBudget);
-            if (outputThread.isAlive() || errorThread.isAlive()) {
+            if (outputThread.isAlive() || (errorThread != null && errorThread.isAlive())) {
                 throw new IOException("command output did not close"
-                        + diagnostics(stdout, stderr, textDiagnostics));
+                        + diagnostics(diagnostics));
             }
-            final IOException readError = stdout.error() != null
-                    ? stdout.error() : stderr.error();
+            Exception readError = stdout.error();
+            if (readError == null && stderr != null) readError = stderr.error();
             if (readError != null) {
                 throw new IOException(
                         "cannot read command output"
-                                + diagnostics(stdout, stderr, textDiagnostics), readError);
+                                + diagnostics(diagnostics), readError);
             }
             return new BinaryResult(process.exitValue(), stdout.snapshot(),
-                    new String(stderr.snapshot(), StandardCharsets.UTF_8),
-                    stdout.truncated(), stderr.truncated());
+                    stderr == null ? "" : new String(stderr.snapshot(), StandardCharsets.UTF_8),
+                    stdout.truncated(), stderr != null && stderr.truncated());
         } finally {
-            if (process.isAlive()) {
-                terminate(process);
+            if (cancel != null) cancel.run();
+            else if (process.isAlive()) terminate(process, terminationGraceMillis);
+            if (shutdown != null) {
+                try { Runtime.getRuntime().removeShutdownHook(shutdown); }
+                catch (IllegalStateException ignored) { /* Shutdown already owns the hook. */ }
             }
-            closeQuietly(process.getInputStream());
-            closeQuietly(process.getErrorStream());
-            closeQuietly(process.getOutputStream());
-            outputThread.interrupt();
-            errorThread.interrupt();
+            closeQuietly(outputPipe);
+            closeQuietly(errorPipe);
+            if (outputThread != null) outputThread.interrupt();
+            if (errorThread != null) errorThread.interrupt();
             final long cleanupStarted = System.nanoTime();
             final long cleanupBudget = TimeUnit.MILLISECONDS.toNanos(OUTPUT_JOIN_MILLIS);
             try {
@@ -124,23 +159,20 @@ public final class BoundedProcessRunner {
     private static void join(final Thread thread, final long started, final long budget)
             throws InterruptedException {
         final long remaining = remaining(started, budget);
-        if (remaining > 0) {
+        if (thread != null && remaining > 0) {
             TimeUnit.NANOSECONDS.timedJoin(thread, remaining);
         }
     }
 
-    private static String diagnostics(
-            final OutputCollector stdout, final OutputCollector stderr,
-            final boolean textDiagnostics) {
-        return outputSuffix(new String(
-                (textDiagnostics ? stdout : stderr).snapshot(), StandardCharsets.UTF_8));
+    private static String diagnostics(final OutputCollector source) {
+        return source == null ? "" : outputSuffix(new String(source.snapshot(), StandardCharsets.UTF_8));
     }
 
-    private static void terminate(final Process process) {
+    private static void terminate(final Process process, final long graceMillis) {
         process.destroy();
         try {
             if (!process.waitFor(
-                    TERMINATION_GRACE_MILLIS, TimeUnit.MILLISECONDS)) {
+                    graceMillis, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly();
                 process.waitFor(TERMINATION_GRACE_MILLIS, TimeUnit.MILLISECONDS);
             }
@@ -151,6 +183,7 @@ public final class BoundedProcessRunner {
     }
 
     private static void closeQuietly(final Closeable stream) {
+        if (stream == null) return;
         try {
             stream.close();
         } catch (IOException ignored) {
@@ -199,7 +232,8 @@ public final class BoundedProcessRunner {
         private final InputStream mInput;
         private final int mLimit;
         private final ByteArrayOutputStream mOutput = new ByteArrayOutputStream();
-        private volatile IOException mError;
+        private Exception mError;
+        private boolean mEof;
         private volatile boolean mTruncated;
 
         OutputCollector(final InputStream input, final int limit) {
@@ -213,6 +247,7 @@ public final class BoundedProcessRunner {
             try {
                 int count;
                 while ((count = mInput.read(buffer)) >= 0) {
+                    if (count == 0) throw new IOException("command pipe made no read progress");
                     synchronized (mOutput) {
                         final int remaining = mLimit - mOutput.size();
                         if (remaining > 0) {
@@ -223,7 +258,8 @@ public final class BoundedProcessRunner {
                         }
                     }
                 }
-            } catch (IOException error) {
+                mEof = true;
+            } catch (IOException | RuntimeException error) {
                 mError = error;
             }
         }
@@ -234,8 +270,9 @@ public final class BoundedProcessRunner {
             }
         }
 
-        IOException error() {
-            return mError;
+        Exception error() {
+            // Only queried after the worker terminates; thread death alone is not EOF.
+            return mEof || mError != null ? mError : new IOException("command pipe ended before EOF");
         }
 
         boolean truncated() {

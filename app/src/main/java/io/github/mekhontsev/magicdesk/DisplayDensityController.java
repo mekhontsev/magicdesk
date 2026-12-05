@@ -11,7 +11,6 @@ import java.util.concurrent.Executors;
 
 final class DisplayDensityController implements AutoCloseable {
     private static final String TAG = "MagicDesk";
-    private static final String WM = "/system/bin/wm";
     private static final Set<String> APPLY_KEYS =
             Collections.synchronizedSet(new HashSet<String>());
     // Density overrides are global display operations and must remain ordered
@@ -42,8 +41,7 @@ final class DisplayDensityController implements AutoCloseable {
                 R.string.status_dpi_applying,
                 Integer.valueOf(dpi),
                 Integer.valueOf(displayId)));
-        runDisplayAction(
-                WM + " density " + dpi + " -d " + displayId,
+        runDisplayAction(displayId, dpi,
                 mActivity.getString(
                         R.string.status_dpi_applied,
                         Integer.valueOf(dpi),
@@ -69,8 +67,7 @@ final class DisplayDensityController implements AutoCloseable {
         mActivity.setStatus(mActivity.getString(
                 R.string.status_dpi_resetting,
                 Integer.valueOf(displayId)));
-        runDisplayAction(
-                WM + " density reset -d " + displayId,
+        runDisplayAction(displayId, DesktopPreferences.SYSTEM_DESKTOP_DPI,
                 mActivity.getString(
                         R.string.status_dpi_reset,
                         Integer.valueOf(displayId)));
@@ -101,7 +98,7 @@ final class DisplayDensityController implements AutoCloseable {
         OPERATIONS.execute(() -> {
             try {
                 final int configuredDpi =
-                        getConfiguredDisplayDensity(displayId);
+                        ShellAccess.readDisplayDensity(displayId);
                 if (configuredDpi == targetDpi) {
                     Log.i(TAG,
                             "External display DPI already configured display="
@@ -113,12 +110,8 @@ final class DisplayDensityController implements AutoCloseable {
                                 R.string.status_dpi_desktop_applying,
                                 Integer.valueOf(targetDpi),
                                 Integer.valueOf(displayId),
-                                Integer.valueOf(configuredDpi > 0
-                                        ? configuredDpi
-                                        : currentDpi))));
-                runCommand(
-                        WM + " density " + targetDpi
-                                + " -d " + displayId);
+                                Integer.valueOf(configuredDpi))));
+                ShellAccess.applyDisplayDensity(displayId, targetDpi);
                 postToActivity(() -> mActivity.setStatus(
                         mActivity.getString(
                                 R.string.status_dpi_desktop_applied,
@@ -144,14 +137,14 @@ final class DisplayDensityController implements AutoCloseable {
     }
 
     private void runDisplayAction(
-            final String command,
+            final int displayId, final int dpi,
             final String successStatus) {
         if (mClosed) {
             return;
         }
         OPERATIONS.execute(() -> {
             try {
-                runCommand(command);
+                ShellAccess.applyDisplayDensity(displayId, dpi);
                 postToActivity(() -> {
                     mActivity.renderApps();
                     mActivity.setStatus(successStatus);
@@ -185,36 +178,4 @@ final class DisplayDensityController implements AutoCloseable {
         mApplyStarted = false;
     }
 
-    private static int getConfiguredDisplayDensity(final int displayId)
-            throws IOException {
-        final String output =
-                runCommand(WM + " density -d " + displayId);
-        int physicalDensity = -1;
-        for (final String line : output.split("\\r?\\n")) {
-            final String trimmed = line.trim();
-            if (trimmed.startsWith("Override density:")) {
-                return parsePositiveInt(trimmed.substring(
-                        "Override density:".length()));
-            }
-            if (trimmed.startsWith("Physical density:")) {
-                physicalDensity = parsePositiveInt(trimmed.substring(
-                        "Physical density:".length()));
-            }
-        }
-        return physicalDensity;
-    }
-
-    private static int parsePositiveInt(final String value) {
-        try {
-            final int parsed = Integer.parseInt(value.trim());
-            return parsed > 0 ? parsed : -1;
-        } catch (NumberFormatException ignored) {
-            return -1;
-        }
-    }
-
-    private static String runCommand(final String command)
-            throws IOException {
-        return ShellAccess.run(command);
-    }
 }

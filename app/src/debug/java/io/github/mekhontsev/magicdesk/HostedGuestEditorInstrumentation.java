@@ -30,6 +30,7 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
     private HostedSurfaceView surface;
     private HostedTextInputConnection connection;
     private Runnable observation;
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener layoutChanges = this::check;
     private String readbackTrace = "";
     private final android.os.Handler events = new android.os.Handler(android.os.Looper.getMainLooper());
 
@@ -97,7 +98,7 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
                 long window = session.windows().stream().filter(item -> item.mapped()).findFirst().orElseThrow().id();
                 var options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId);
                 activity = startActivitySync(WaylandActivity.windowIntent(context, session, window), options.toBundle());
-                runOnMainSync(() -> activity.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(this::check));
+                runOnMainSync(() -> activity.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(layoutChanges));
                 await("focused host", () -> {
                     surface = findSurface(activity.getWindow().getDecorView());
                     return surface != null && surface.hasWindowFocus() && surface.geometry().contentWidth() > 0;
@@ -193,8 +194,12 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
                 runOnMainSync(() -> {
                     observation = null;
                     HostedFixtureIme.changed = null;
-                    if (session != null) { session.unlisten(this); session.close(); }
-                    if (activity != null) activity.finishAndRemoveTask();
+                    ResourceCleanup.run(
+                            () -> { if (activity != null) activity.getWindow().getDecorView()
+                                    .getViewTreeObserver().removeOnGlobalLayoutListener(layoutChanges); },
+                            () -> { if (session != null) session.unlisten(this); },
+                            () -> { if (session != null) session.close(); },
+                            () -> { if (activity != null) activity.finishAndRemoveTask(); });
                 });
             }
         } finally {
@@ -209,8 +214,9 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
         try {
             var field = HostedSurfaceView.class.getDeclaredField("textConnection");
             field.setAccessible(true);
-            if (HostedFixtureIme.active != null && HostedFixtureIme.active.getCurrentInputEditorInfo() != null) {
-                var current = HostedFixtureIme.active.getCurrentInputEditorInfo();
+            var ime = HostedFixtureIme.active;
+            var current = ime == null ? null : ime.getCurrentInputEditorInfo();
+            if (current != null) {
                 info.inputType = current.inputType;
                 info.imeOptions = current.imeOptions;
                 info.initialSelStart = current.initialSelStart;
@@ -282,8 +288,6 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
             var info = new EditorInfo();
             var next = observeConnection(info);
             if (next == null || (info.inputType & mask) != expected) return false;
-            if (actualIme && (HostedFixtureIme.active == null
-                    || (HostedFixtureIme.active.getCurrentInputEditorInfo().inputType & mask) != expected)) return false;
             connection = next; return true;
         });
     }

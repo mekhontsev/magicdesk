@@ -116,6 +116,6 @@ public final class RecentLaunchContractTest {
         assertFalse(builtIn.contains("source.toUri"));
         final String internal = RuntimeSourceFixture.methods("AppTaskController", "launchInternalWindow");
         assertTrue(internal.contains("result.hasObservedTask()"));
-        assertTrue(internal.indexOf("launchIntent(") < internal.indexOf("RecentApplications.recordBuiltIn"));
+        RuntimeSourceFixture.assertOrder(internal, "launchIntent(", "RecentApplications.recordBuiltIn");
     }
 }

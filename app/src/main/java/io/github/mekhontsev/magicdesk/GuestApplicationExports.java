@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
-import android.net.Uri;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,8 +10,6 @@ import org.json.JSONObject;
 
 /** Packages a private runtime and explicitly copies data; it grants no command-service authority. */
 final class GuestApplicationExports {
-    record Prepared(LauncherExportStore.Entry entry, Uri apk, Uri archive) { }
-
     static LauncherExportStore.Target capture(Context context,GuestEnvironmentCatalog.Entry entry) {
         var execution=new CommandExecution(context,entry.backend());
         if (entry.backend()==DesktopExecBackend.TERMUX) throw new IllegalArgumentException("A Shroot environment is required");
@@ -20,7 +17,7 @@ final class GuestApplicationExports {
                 AppProfile.current(context).serialNumber);
     }
 
-    static Prepared prepare(Context context,LauncherExportStore.Target target,OperationResources resources,boolean network) throws Exception {
+    static LauncherExports.Prepared prepare(Context context,LauncherExportStore.Target target,OperationResources resources,boolean network) throws Exception {
         if (!target.source().equals("environment") || !target.termuxPackage().isEmpty())
             throw new IllegalArgumentException("Invalid environment export");
         LauncherExports.requireIdentity(context,target);
@@ -33,10 +30,22 @@ final class GuestApplicationExports {
         var entry=LauncherExports.store(context).put(target,source.name(),identity.fingerprint());
         boolean installed=LauncherExports.installed(context,entry);
         if (installed && !LauncherExports.signedByUs(context,entry)) throw new SecurityException("Installed package has a different signing identity");
-        Uri archive=installed ? null : backup(context,execution,source,resources);
         requireActive(resources);
+        var apk=packageApk(context,execution,source,entry,identity,network,resources);
+        try {
+            requireActive(resources);
+            var archive=installed ? null : backup(context,execution,source,resources);
+            return new LauncherExports.Prepared(entry,apk,archive);
+        } catch (Exception | Error failure) {
+            rollback(apk::discard,failure);
+            throw failure;
+        }
+    }
+
+    private static GeneratedContentProvider.Export packageApk(Context context,CommandExecution execution,
+            GuestEnvironmentCatalog.Entry source,LauncherExportStore.Entry entry,LauncherSigningIdentity identity,
+            boolean network,OperationResources resources) throws Exception {
         Path unsigned=Files.createTempFile(context.getCacheDir().toPath(),"linux-unsigned-",".apk");
-        Path signed=Files.createTempFile(context.getCacheDir().toPath(),"linux-signed-",".apk");
         try {
             var libraries=new LinkedHashMap<String,Path>();
             Path nativeDir=Path.of(context.getApplicationInfo().nativeLibraryDir);
@@ -53,11 +62,22 @@ final class GuestApplicationExports {
                         "MAGICDESK_LINUX_LABEL",source.name()),icon,libraries,config,notices(context),
                         offline==null ? null : offline.readAllBytes(),unsigned);
             }
-            LauncherApk.sign(unsigned,signed,identity.key(),identity.certificate());
             requireActive(resources);
-            Uri apk=GeneratedContentProvider.publish(context,"Linux-application.apk",output -> Files.copy(signed,output));
-            return new Prepared(entry,apk,archive);
-        } finally { Files.deleteIfExists(unsigned); Files.deleteIfExists(signed); }
+            return GeneratedContentProvider.export(context,"Linux-application.apk",output -> {
+                try { LauncherApk.sign(unsigned,output,identity.key(),identity.certificate()); }
+                catch (java.security.GeneralSecurityException e) { throw new IOException("Cannot sign Linux capsule",e); }
+                requireActive(resources);
+                Files.delete(unsigned);
+            });
+        } catch (Exception | Error failure) {
+            rollback(() -> Files.deleteIfExists(unsigned),failure);
+            throw failure;
+        }
+    }
+
+    private static void rollback(java.io.Closeable release,Throwable failure) {
+        try { release.close(); }
+        catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
     }
 
     private static Map<String,byte[]> notices(Context context) throws IOException {
@@ -89,47 +109,47 @@ final class GuestApplicationExports {
     }
 
     private static byte[] icon(Context context,android.graphics.Bitmap logo) throws IOException {
-        var bitmap=android.graphics.Bitmap.createBitmap(192,192,android.graphics.Bitmap.Config.ARGB_8888);
-        try {
-            var canvas=new android.graphics.Canvas(bitmap);
-            if (logo==null) {
-                var drawable=context.getDrawable(R.mipmap.ic_launcher).mutate();
-                drawable.setBounds(0,0,192,192); drawable.draw(canvas);
-            } else {
-                float scale=192f/Math.max(logo.getWidth(),logo.getHeight());
-                float x=(192-logo.getWidth()*scale)/2, y=(192-logo.getHeight()*scale)/2;
-                canvas.drawBitmap(logo,null,new android.graphics.RectF(x,y,192-x,192-y),
-                        new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
-            }
-            var output=new java.io.ByteArrayOutputStream();
-            if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,output)) throw new IOException("Cannot encode Linux icon");
-            return output.toByteArray();
-        } finally { bitmap.recycle(); }
+        return LauncherExportIcon.encode(logo, canvas -> {
+            var drawable=context.getDrawable(R.mipmap.ic_launcher).mutate();
+            drawable.setBounds(0,0,LauncherExportIcon.SIZE,LauncherExportIcon.SIZE);
+            drawable.draw(canvas);
+        });
     }
 
     private static void requireActive(OperationResources resources) throws IOException {
         if (resources.isClosed()) throw new IOException("Export cancelled");
     }
 
-    private static Uri backup(Context context,CommandExecution execution,GuestEnvironmentCatalog.Entry source,OperationResources resources) throws IOException {
+    private static GeneratedContentProvider.Export backup(Context context,CommandExecution execution,GuestEnvironmentCatalog.Entry source,OperationResources resources) throws IOException {
         String file=execution.temporaryDirectory()+"/linux-export-"+java.util.UUID.randomUUID()+".tar.zst";
-        try (var owner=resources.reserve(); var session=execution.session("")) {
-            owner.attach(session::close);
-            requireActive(resources);
-            var result=session.execute(GuestEnvironmentCatalog.command("backup",source.name(),file),null);
-            if (result.exitCode()!=0) throw new IOException(result.stderr().isBlank() ? result.output() : result.stderr());
-            execution.requireCurrent();
-            return GeneratedContentProvider.publishArchive(context,source.name()+".tar.zst",output -> {
-                var copied=session.execute("cat "+ShellCommandLine.quote(file),(bytes,offset,count) -> {
-                    requireActive(resources); output.write(bytes,offset,count);
+        GeneratedContentProvider.Export archive=null;
+        try {
+            try (java.io.Closeable cleanup=() -> removeArchive(execution,file);
+                 var owner=resources.reserve(); var session=execution.session("")) {
+                owner.attach(session::close);
+                requireActive(resources);
+                var result=session.execute(GuestEnvironmentCatalog.command("backup",source.name(),file),null);
+                if (result.exitCode()!=0) throw new IOException(result.stderr().isBlank() ? result.output() : result.stderr());
+                execution.requireCurrent();
+                archive=GeneratedContentProvider.exportArchive(context,source.name()+".tar.zst",output -> {
+                    var copied=session.execute("cat "+ShellCommandLine.quote(file),(bytes,offset,count) -> {
+                        requireActive(resources); output.write(bytes,offset,count);
+                    });
+                    if (copied.exitCode()!=0) throw new IOException(copied.stderr());
+                    requireActive(resources);
                 });
-                if (copied.exitCode()!=0) throw new IOException(copied.stderr());
-            });
-        } finally {
-            try (var cleanup=execution.session("")) {
-                var result=cleanup.execute("rm -f "+ShellCommandLine.quote(file),null);
-                if (result.exitCode()!=0) android.util.Log.w("GuestApplicationExports","Cannot remove owned archive: "+result.stderr());
             }
+            return archive;
+        } catch (IOException | RuntimeException | Error failure) {
+            if (archive!=null) rollback(archive::discard,failure);
+            throw failure;
+        }
+    }
+
+    private static void removeArchive(CommandExecution execution,String file) throws IOException {
+        try (var cleanup=execution.session("")) {
+            var result=cleanup.execute("rm -f "+ShellCommandLine.quote(file),null);
+            if (result.exitCode()!=0) throw new IOException("Cannot remove owned archive: "+result.stderr());
         }
     }
     private GuestApplicationExports() { }

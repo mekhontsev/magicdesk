@@ -40,11 +40,9 @@ public final class DesktopContextMenuControllerTest {
         final String discovery = between(source, "request.submit(cancelled ->",
                 "private void cancelShortcutRequest()");
         assertTrue(source.contains("AndroidDesktopActionDispatcher.createContentScope()"));
-        final int delivery = discovery.indexOf("request.deliver(mActivity::runOnUiThread");
-        assertTrue(delivery > 0);
-        assertTrue(discovery.indexOf("mShortcuts.load(app)") >= 0);
-        assertTrue(discovery.indexOf("mShortcuts.load(app)") < delivery);
-        assertTrue(discovery.indexOf("mActivity.hasDesktopWidgets(app.packageName)") < delivery);
+        final String delivery = "request.deliver(mActivity::runOnUiThread";
+        RuntimeSourceFixture.assertOrder(discovery, "mShortcuts.load(app)", delivery);
+        RuntimeSourceFixture.assertOrder(discovery, "mActivity.hasDesktopWidgets(app.packageName)", delivery);
         assertTrue(discovery.contains("if (request != mShortcutRequest)"));
         assertTrue(discovery.contains("mActivity.isActivityUnavailable() || !panels.isRequested(mMenuRoot)"));
     }
@@ -70,11 +68,9 @@ public final class DesktopContextMenuControllerTest {
         final String source = between(read("DesktopUiGateway.java"),
                 "DesktopActivityLaunchResult invokeAppActionObserved(",
                 "void showTransientStatus(");
-        final int query = source.indexOf("new AppShortcutRepository(activity).loadAll(application, target)");
-        final int ui = source.indexOf("mMainHandler.post(() ->");
-        assertTrue(query > source.indexOf("Looper.myLooper() == Looper.getMainLooper()"));
-        assertTrue(query < ui);
-        assertTrue(source.indexOf("activity.launchShortcut(") > ui);
+        RuntimeSourceFixture.assertOrder(source, "Looper.myLooper() == Looper.getMainLooper()",
+                "new AppShortcutRepository(activity).loadAll(application, target)",
+                "dispatchLaunch(activity, displayId", "activity.launchShortcut(");
     }
 
     @Test
@@ -87,7 +83,7 @@ public final class DesktopContextMenuControllerTest {
                 "AndroidIntegrationGateway.requireShortcutPresentation(presentation);");
         assertTrue(validation >= 0);
         assertTrue(validation < source.indexOf("new AppShortcutRepository(activity).loadAll(application, target)"));
-        assertTrue(validation < source.indexOf("mMainHandler.post(() ->"));
+        assertTrue(validation < source.indexOf("dispatchLaunch(activity, displayId"));
         assertTrue(source.contains("catch (IllegalArgumentException error)"));
         assertTrue(source.contains("return DesktopActivityLaunchResult.failed(error.getMessage());"));
     }
@@ -113,7 +109,7 @@ public final class DesktopContextMenuControllerTest {
                 "private void addCheckableAction(", "private Button addMenuItem(");
         assertTrue(checkable.contains("addMenuItem(button, null, true, false, false"));
         assertTrue(checkable.contains("action.accept(button.isChecked(), () ->"));
-        assertTrue(checkable.indexOf("panels.hide(mMenuRoot)") > checkable.indexOf("action.accept("));
+        RuntimeSourceFixture.assertOrder(checkable, "action.accept(", "panels.hide(mMenuRoot)");
         assertTrue(checkable.contains("button.isShown() && button.getParent() == mPanel"));
         final String runtime = read("MagicDeskRuntimeService.java");
         assertTrue(runtime.contains("mDisplayInput.refreshSettings(settings, completion)"));
@@ -166,7 +162,7 @@ public final class DesktopContextMenuControllerTest {
 
     @Test public void taskbarBackRetainsThePreMenuTask() throws Exception {
         final String taskbar = RuntimeSourceFixture.methods("DesktopContextMenuController", "populateTaskbarMenu");
-        assertTrue(taskbar.indexOf("interactionActiveTask()") < taskbar.indexOf("prepareMenuTitle("));
+        RuntimeSourceFixture.assertOrder(taskbar, "interactionActiveTask()", "prepareMenuTitle(");
         assertTrue(taskbar.contains("mActivity.backToTask(activeTask)"));
         assertTrue(taskbar.contains("DisplaySwitchController.show(mActivity)"));
     }

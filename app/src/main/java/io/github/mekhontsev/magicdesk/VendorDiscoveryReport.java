@@ -5,10 +5,8 @@ import android.content.Context;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 
 /** Explicit, bounded, read-only inventory for onboarding unknown firmware. */
@@ -16,6 +14,7 @@ final class VendorDiscoveryReport {
     private static final String FILE_NAME = "vendor-discovery.txt";
     private static final int MAX_SECTION_CHARS = 20_000;
     private static final int MAX_REPORT_CHARS = 60_000;
+    private static final String TRUNCATED = "\n[report truncated]\n";
 
     private static final String[] PROPERTY_KEYS = {
         "ro.hardware",
@@ -67,28 +66,24 @@ final class VendorDiscoveryReport {
                         + " /vendor/framework -maxdepth 1 -type f 2>/dev/null"
                         + " | /system/bin/sort",
                 MAX_SECTION_CHARS);
-        if (report.length() > MAX_REPORT_CHARS) {
-            report.setLength(BoundedText.prefix(report, MAX_REPORT_CHARS).length());
-            report.append("\n[report truncated]\n");
-        }
-        report.append('\n');
-        return report.toString();
+        return boundedReport(report.append('\n'));
     }
 
-    static void save(final Context context, final String report)
-            throws IOException {
-        try (OutputStreamWriter writer = new OutputStreamWriter(
-                new FileOutputStream(
-                        new File(context.getFilesDir(), FILE_NAME), false),
-                StandardCharsets.UTF_8)) {
-            writer.write(report == null ? "" : report);
-        }
+    static String boundedReport(final CharSequence text) {
+        return text == null ? "" : text.length() <= MAX_REPORT_CHARS ? text.toString()
+                : BoundedText.prefix(text, MAX_REPORT_CHARS - TRUNCATED.length()) + TRUNCATED;
+    }
+
+    static synchronized void save(final File filesDirectory, final String report) throws IOException {
+        // One UTF-16 code unit needs at most three UTF-8 bytes.
+        PrivateTextJournal.write(new File(filesDirectory, FILE_NAME).toPath(),
+                boundedReport(report), 3 * MAX_REPORT_CHARS);
     }
 
     static void appendSaved(
             final StringBuilder report,
-            final Context context) {
-        final File file = new File(context.getFilesDir(), FILE_NAME);
+            final File filesDirectory) {
+        final File file = new File(filesDirectory, FILE_NAME);
         if (!file.isFile()) {
             report.append("## Extended vendor discovery\nNot collected\n\n");
             return;
@@ -103,7 +98,7 @@ final class VendorDiscoveryReport {
                             buffer.length, MAX_REPORT_CHARS + 1 - saved.length()))) >= 0) {
                 saved.append(buffer, 0, read);
             }
-            report.append(BoundedText.prefix(saved, MAX_REPORT_CHARS));
+            report.append(boundedReport(saved));
             if (report.length() > 0
                     && report.charAt(report.length() - 1) != '\n') {
                 report.append('\n');
@@ -121,7 +116,7 @@ final class VendorDiscoveryReport {
             final int maxChars) {
         report.append(label).append(":\n");
         try {
-            final ShellAccess.CommandResult result =
+            final ShellCommandResult result =
                     ShellAccess.executeCommand(command);
             final String output = result.output == null ? "" : result.output;
             report.append(BoundedText.prefix(output, maxChars));

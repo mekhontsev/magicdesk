@@ -55,29 +55,6 @@ final class WindowedAppLauncher {
             final Intent launchIntent,
             final AppLaunchTarget launchTarget,
             final int displayId,
-            final int[] preservedTaskIds,
-            final boolean explicitWindowed,
-            final RelativeWindowBounds preferredBounds,
-            final DesktopTaskInstancePolicy instancePolicy,
-            final TaskReadyCallback taskReadyCallback) throws IOException {
-        return launch(
-                launchIntent,
-                launchTarget,
-                displayId,
-                preservedTaskIds,
-                explicitWindowed,
-                preferredBounds,
-                instancePolicy,
-                -1,
-                null,
-                taskReadyCallback);
-    }
-
-    static LaunchResult launch(
-            final Intent launchIntent,
-            final AppLaunchTarget launchTarget,
-            final int displayId,
-            final int[] preservedTaskIds,
             final boolean explicitWindowed,
             final RelativeWindowBounds preferredBounds,
             final DesktopTaskInstancePolicy instancePolicy,
@@ -100,7 +77,6 @@ final class WindowedAppLauncher {
                 launchTarget,
                 FrameworkUserApi.userId(android.os.Process.myUserHandle()),
                 displayId,
-                preservedTaskIds,
                 explicitWindowed,
                 preferredBounds,
                 instancePolicy,
@@ -120,7 +96,6 @@ final class WindowedAppLauncher {
     static LaunchResult launchShortcut(
             final AppShortcutAction shortcut,
             final int displayId,
-            final int[] preservedTaskIds,
             final boolean explicitWindowed,
             final RelativeWindowBounds preferredBounds,
             final TaskReadyCallback taskReadyCallback) throws IOException {
@@ -135,7 +110,6 @@ final class WindowedAppLauncher {
                 shortcut.taskTarget(),
                 FrameworkUserApi.userId(shortcut.user),
                 displayId,
-                preservedTaskIds,
                 explicitWindowed,
                 preferredBounds,
                 DesktopTaskInstancePolicy.REUSE_EXISTING,
@@ -169,7 +143,6 @@ final class WindowedAppLauncher {
             final PendingIntent pendingIntent,
             final AppLaunchTarget launchTarget,
             final int displayId,
-            final int[] preservedTaskIds,
             final boolean explicitWindowed,
             final RelativeWindowBounds preferredBounds,
             final DesktopTaskInstancePolicy instancePolicy,
@@ -188,7 +161,6 @@ final class WindowedAppLauncher {
                 launchTarget,
                 FrameworkUserApi.userId(pendingIntent.getCreatorUserHandle()),
                 displayId,
-                preservedTaskIds,
                 explicitWindowed,
                 preferredBounds,
                 instancePolicy,
@@ -220,7 +192,6 @@ final class WindowedAppLauncher {
             final AppLaunchTarget launchTarget,
             final int userId,
             final int displayId,
-            final int[] preservedTaskIds,
             final boolean explicitWindowed,
             final RelativeWindowBounds preferredBounds,
             final DesktopTaskInstancePolicy instancePolicy,
@@ -233,24 +204,11 @@ final class WindowedAppLauncher {
             throws IOException {
         final Rect bounds = FloatingWindowController.getWindowBounds(
                 displayId, preferredBounds);
-        final boolean nativeDesktop =
-                !DesktopDisplayDrivers.hasActiveWorkspace(displayId)
-                        && NativeDesktopController.shouldUse();
         final boolean createNew = instancePolicy
                 == DesktopTaskInstancePolicy.CREATE_NEW;
         if (!createNew) {
-            final ExistingTaskController.ReuseResult existing = reuse(
-                    nativeDesktop,
-                    launchTarget,
-                    userId,
-                    displayId,
-                    preservedTaskIds,
-                    false,
-                    explicitWindowed,
-                    bounds,
-                    preferredTaskId,
-                    null,
-                    densityDpi);
+            final ExistingTaskController.ReuseResult existing = ExistingTaskController.reuseWindowed(
+                    userId, launchTarget, displayId, bounds, preferredTaskId, densityDpi);
             if (existing.found) {
                 if (existingTaskLauncher != null) {
                     existingTaskLauncher.launch(
@@ -326,42 +284,4 @@ final class WindowedAppLauncher {
         return kind + (createNew ? "-new-instance"
                 : reused ? "-reuse" : "-new");
     }
-
-    private static ExistingTaskController.ReuseResult reuse(
-            final boolean nativeDesktop,
-            final AppLaunchTarget launchTarget,
-            final int userId,
-            final int displayId,
-            final int[] preservedTaskIds,
-            final boolean waitForTask,
-            final boolean explicitWindowed,
-            final Rect targetBounds,
-            final int preferredTaskId,
-            final WindowedTaskLaunchLease launchLease,
-            final int densityDpi) throws IOException {
-        return nativeDesktop
-                ? ExistingTaskController.reuseNativeDesktopIfExists(
-                        userId,
-                        launchTarget,
-                        displayId,
-                        preservedTaskIds,
-                        waitForTask,
-                        explicitWindowed,
-                        targetBounds,
-                        preferredTaskId,
-                        launchLease,
-                        densityDpi)
-                : ExistingTaskController.reuseFreeformIfExists(
-                        userId,
-                        launchTarget,
-                        displayId,
-                        preservedTaskIds,
-                        waitForTask,
-                        explicitWindowed,
-                        targetBounds,
-                        preferredTaskId,
-                        launchLease,
-                        densityDpi);
-    }
-
 }

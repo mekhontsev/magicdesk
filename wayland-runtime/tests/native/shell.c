@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
-#include "wayland_server.h"
+#define WLR_USE_UNSTABLE
+#include "client_disconnect.h"
 #include "frame_fd.h"
 #include "xdg-shell-client-protocol.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
@@ -404,6 +405,7 @@ static void run_client(const char *socket, bool workspace, bool home, bool defer
         wl_output_destroy(client.monitors[i].output);
     }
     zxdg_output_manager_v1_destroy(client.output_manager);
+    assert(wl_display_roundtrip(client.display) >= 0);
     wl_display_disconnect(client.display);
 }
 
@@ -533,6 +535,7 @@ int main(int argc, char **argv) {
     assert(stage == 3);
     mdw_output_destroy(host.app_output);
     mdw_output_destroy(host.panel_output);
+    dispatch_until_clients_disconnect(host.server);
     mdw_server_destroy(host.server);
     int status;
     assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);

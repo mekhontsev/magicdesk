@@ -73,16 +73,11 @@ final class ShellAppFunctionGateway {
             final ArrayType next;
             if (value instanceof Boolean) {
                 next = ArrayType.BOOLEAN;
-            } else if (value instanceof Byte || value instanceof Short
-                    || value instanceof Integer || value instanceof Long
-                    || value instanceof java.math.BigInteger) {
-                AutomationJsonArguments.longValue(value, "App Function array value");
+            } else if (JsonNumbers.integralType(value)) {
+                JsonNumbers.exactLong(value, "App Function array value");
                 next = ArrayType.LONG;
-            } else if (value instanceof Number) {
-                if (!Double.isFinite(((Number) value).doubleValue())) {
-                    throw new IllegalArgumentException(
-                            "App Function array numbers must be finite");
-                }
+            } else if (value instanceof Number number) {
+                finiteDouble(number);
                 next = ArrayType.DOUBLE;
             } else if (value instanceof String) {
                 next = ArrayType.STRING;
@@ -99,6 +94,12 @@ final class ShellAppFunctionGateway {
             type = next;
         }
         return type;
+    }
+
+    private static double finiteDouble(Number value) {
+        double result = value.doubleValue();
+        if (!Double.isFinite(result)) throw new IllegalArgumentException("App Function numbers must be finite");
+        return result;
     }
 
     static String execute(
@@ -184,7 +185,7 @@ final class ShellAppFunctionGateway {
                 }
                 final JSONObject input = parametersJson == null
                         || parametersJson.trim().isEmpty()
-                        ? new JSONObject() : new JSONObject(parametersJson);
+                        ? new JSONObject() : AutomationCommandArguments.parseObject(parametersJson);
                 final GenericDocument parameters = document(
                         input,
                         input.optString("schemaType", "AppFunctionParameters"),
@@ -240,7 +241,7 @@ final class ShellAppFunctionGateway {
                             ExecuteAppFunctionResponse.PROPERTY_RETURN_VALUE);
                     if (value != null) {
                         try {
-                            data.put("returnValue", new JSONObject(value));
+                            data.put("returnValue", AutomationCommandArguments.parseObject(value));
                         } catch (JSONException ignored) {
                             data.put("returnValue", value);
                         }
@@ -297,10 +298,10 @@ final class ShellAppFunctionGateway {
                 builder.setPropertyString(name, new String[0]);
             } else if (value instanceof Boolean) {
                 builder.setPropertyBoolean(name, (Boolean) value);
-            } else if (value instanceof Integer || value instanceof Long) {
-                builder.setPropertyLong(name, ((Number) value).longValue());
-            } else if (value instanceof Number) {
-                builder.setPropertyDouble(name, ((Number) value).doubleValue());
+            } else if (JsonNumbers.integralType(value)) {
+                builder.setPropertyLong(name, JsonNumbers.exactLong(value, name));
+            } else if (value instanceof Number number) {
+                builder.setPropertyDouble(name, finiteDouble(number));
             } else if (value instanceof String) {
                 builder.setPropertyString(name, boundedString((String) value));
             } else if (value instanceof JSONObject) {
@@ -337,7 +338,7 @@ final class ShellAppFunctionGateway {
             } else if (type == ArrayType.LONG) {
                 final long[] result = new long[values.length()];
                 for (int index = 0; index < result.length; index++) {
-                    result[index] = AutomationJsonArguments.longValue(values.get(index), name);
+                    result[index] = ((Number) values.get(index)).longValue();
                 }
                 builder.setPropertyLong(name, result);
             } else if (type == ArrayType.DOUBLE) {
@@ -441,7 +442,7 @@ final class ShellAppFunctionGateway {
                 }
                 final JSONObject input = searchJson == null
                         || searchJson.trim().isEmpty()
-                        ? new JSONObject() : new JSONObject(searchJson);
+                        ? new JSONObject() : AutomationCommandArguments.parseObject(searchJson);
                 final AppFunctionSearchSpec.Builder builder =
                         new AppFunctionSearchSpec.Builder();
                 final String packageName = input.optString("package", "").trim();

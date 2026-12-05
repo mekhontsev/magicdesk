@@ -29,7 +29,7 @@ final class IntegrationStatusDialogs {
                     try {
                         if (shell) ToolApplications.openSibling(activity, SettingsActivity.childProcessIntent(activity),
                                 error -> { if (error != null) showActionError(activity, error); });
-                        else activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+                        else ExternalActivityNavigation.open(activity, new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
                     } catch (RuntimeException error) { showActionError(activity, error); }
                 }).show();
     }
@@ -154,8 +154,8 @@ final class IntegrationStatusDialogs {
                 R.string.settings_integration_restart_pending, configured));
     }
 
-    static void openAppSettings(Activity activity, String packageName) {
-        activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+    static boolean openAppSettings(Activity activity, String packageName) {
+        return ExternalActivityNavigation.open(activity, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", packageName, null)));
     }
 }

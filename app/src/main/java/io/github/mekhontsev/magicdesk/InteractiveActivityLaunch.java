@@ -98,13 +98,9 @@ final class InteractiveActivityLaunch {
         if (!canLaunchLocally(context, displayId, presentation)) return OwnTaskResult.NEEDS_PLACEMENT;
         final ActivityManager manager = context.getSystemService(ActivityManager.class);
         if (manager == null) return OwnTaskResult.NEEDS_PLACEMENT;
-        for (final ActivityManager.AppTask task : manager.getAppTasks()) {
-            final ActivityManager.RecentTaskInfo info = task.getTaskInfo();
-            if (info.taskId != taskId) continue;
-            if (!BuiltInWindowRegistry.isTaskOnDisplay(taskId, displayId)) return OwnTaskResult.NEEDS_PLACEMENT;
-            task.moveToFront();
-            return OwnTaskResult.SHOWN;
-        }
-        return OwnTaskResult.MISSING;
+        var task = AndroidAppTasks.find(manager, taskId);
+        if (task == null) return OwnTaskResult.MISSING;
+        if (!BuiltInWindowRegistry.isTaskOnDisplay(taskId, displayId)) return OwnTaskResult.NEEDS_PLACEMENT;
+        return AndroidAppTasks.raise(task) ? OwnTaskResult.SHOWN : OwnTaskResult.MISSING;
     }
 }

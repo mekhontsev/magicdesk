@@ -7,6 +7,47 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class ApplicationCatalogTest {
+    @Test public void readyEmptyAndroidCatalogClearsTheDesktopButLoadingRetainsIt() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record AppItem(String name) {}
+                static class R { static class string { static final int status_no_apps=0, status_ready=1; } }
+                static class Catalog {
+                    boolean ready;
+                    List<AppItem> apps = List.of(new AppItem("one"));
+                    Catalog snapshot() { return this; }
+                    Catalog android() { return this; }
+                    boolean ready() { return ready; }
+                    List<AppItem> androidApps(boolean freeform) { return apps; }
+                }
+                Catalog mApplicationCatalog = new Catalog();
+                List<AppItem> mLastApps = List.of(), displayed;
+                boolean isUniversalFreeformEnabled() { return true; }
+                boolean isActivityUnavailable() { return false; }
+                int renders;
+                int getCurrentDisplayId() { return 7; }
+                String getString(int id, Object... args) { return "ready"; }
+                void setStatus(int id) {}
+                void setStatus(String status) {}
+                void renderDesktop(List<AppItem> apps) { displayed=apps; renders++; }
+                public static void verify() {
+                    Fixture host = new Fixture();
+                    var catalog = host.mApplicationCatalog;
+                    catalog.ready = true;
+                    host.onApplicationsChanged();
+                    check(host.displayed == catalog.apps, "initial publication did not paint the desktop");
+                    catalog.ready = false;
+                    catalog.apps = List.of();
+                    host.onApplicationsChanged();
+                    check(host.renders == 1 && host.displayed.size() == 1, "loading erased the desktop");
+                    catalog.ready = true;
+                    host.onApplicationsChanged();
+                    check(host.renders == 2 && host.displayed.isEmpty(), "ready empty catalog left stale icons");
+                    host.onApplicationsChanged();
+                    check(host.renders == 2, "unchanged Android entries triggered another redraw");
+                }
+                """ + RuntimeSourceFixture.methods("DesktopShellActivity", "onApplicationsChanged", "renderCatalogApps"));
+    }
+
     @Test public void mergedCatalogDeduplicatesIdentityNotLabelAndSortsDeterministically() throws Exception {
         RuntimeSourceFixture.verify("""
                 record StartMenuEntry(String label, String stableKey) { }
@@ -30,11 +71,14 @@ public final class ApplicationCatalogTest {
 
     @Test public void coldStartGatesBothGridAndSearchButNotOnTermuxReadiness() throws Exception {
         final String entries = RuntimeSourceFixture.methods("StartMenuContent", "entries");
-        assertTrue(entries.indexOf("!mCatalog.snapshot().android().ready()") < entries.indexOf("mHost.searchEntries"));
+        RuntimeSourceFixture.assertOrder(entries, "!mCatalog.snapshot().android().ready()", "mHost.searchEntries");
         assertFalse(entries.contains("termux().ready()"));
         final String body = RuntimeSourceFixture.methods("StartMenuContent", "renderBody");
-        assertTrue(body.indexOf("!android.ready()") < body.indexOf("renderSearchResults()"));
-        assertTrue(body.contains("R.string.apps_loading"));
+        var snapshot = java.util.regex.Pattern.compile("(\\w+)\\s*=\\s*mCatalog\\.snapshot\\(\\)\\.android\\(\\)")
+                .matcher(body);
+        assertTrue("renderBody must read the Android catalog", snapshot.find());
+        RuntimeSourceFixture.assertOrder(body, snapshot.group(), "!" + snapshot.group(1) + ".ready()",
+                "R.string.apps_loading", "renderSearchResults()");
     }
 
     @Test public void startHostsSubscribeToSharedCatalogInsteadOfOwningDiscovery() throws Exception {
@@ -60,7 +104,7 @@ public final class ApplicationCatalogTest {
         assertFalse(RuntimeSourceFixture.methods("ApplicationCatalog", "inspectTermux").contains("ShellAccess"));
         assertTrue(source("DesktopEntrySource").contains("ApplicationCatalog.loadTermux"));
         final String termux = RuntimeSourceFixture.methods("ApplicationCatalog", "loadTermuxSource");
-        assertTrue(termux.indexOf("inspectTermux()") < termux.indexOf("complete.publish"));
+        RuntimeSourceFixture.assertOrder(termux, "inspectTermux()", "complete.publish");
         assertTrue(termux.contains("!owner.equals(termuxOwner)"));
     }
 

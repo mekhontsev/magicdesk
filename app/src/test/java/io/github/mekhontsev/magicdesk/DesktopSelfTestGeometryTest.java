@@ -28,6 +28,33 @@ public final class DesktopSelfTestGeometryTest {
     }
 
     @Test
+    public void clicksExposedEditorOnEitherSideOfOverlappingWindows() {
+        final DesktopSelfTestGeometry geometry = new DesktopSelfTestGeometry(
+                rect(0, 0, 1216, 2688), rect(0, 277, 1216, 2277), 608);
+        final Rect left = rect(49, 457, 885, 1957);
+        final Rect right = rect(331, 457, 1167, 1957);
+        assertRect(geometry.exposedEditor(left, right), 97, 657, 331, 1909);
+        assertRect(geometry.exposedEditor(right, left), 885, 657, 1119, 1909);
+        assertRect(geometry.exposedEditor(left, rect(0, 910, 1216, 2000)),
+                97, 657, 837, 910);
+        assertNull(geometry.exposedEditor(left, left));
+        assertRect(geometry.exposedEditor(left, rect(950, 0, 1200, 1700)),
+                97, 657, 837, 1909);
+    }
+
+    @Test
+    public void minimumWidthDoesNotMoveTheNativeSnapAnchorOrIgnorePanels() {
+        final DesktopSelfTestGeometry geometry = new DesktopSelfTestGeometry(
+                rect(0, 0, 1216, 2688), rect(0, 277, 1216, 2277), 608)
+                .withObservedWindow(rect(97, 477, 933, 1677));
+        assertTrue(geometry.isNativeSideBySide(rect(0, 277, 836, 2277),
+                rect(608, 277, 1444, 2277)));
+        assertFalse(geometry.isSnapped(rect(0, 146, 836, 2612), true));
+        assertFalse(geometry.isSnapped(rect(0, 277, 1000, 2277), true));
+        assertFalse(geometry.isSnapped(rect(0, 277, 836, 2277), false));
+    }
+
+    @Test
     public void evaluatesSnapAgainstOffsetWorkArea() {
         final DesktopSelfTestGeometry geometry = new DesktopSelfTestGeometry(
                 rect(0, 0, 1200, 2400),
@@ -206,6 +233,13 @@ public final class DesktopSelfTestGeometryTest {
         assertNull(DesktopSelfTestGeometry.toRect(null));
         assertEquals("[10,20][300,400]",
                 DesktopSelfTestGeometry.format(parsed));
+    }
+
+    @Test public void remoteCoordinatesCannotMasqueradeAsASnappedWindow() {
+        Rect area = rect(0, 0, 1000, 800);
+        var geometry = new DesktopSelfTestGeometry(area, area, 160);
+        assertTrue(geometry.isSnapped(rect(0, 0, 500, 800), true));
+        assertFalse(geometry.isSnapped(rect(Integer.MIN_VALUE, 0, Integer.MIN_VALUE + 500, 800), true));
     }
 
     private static Rect rect(

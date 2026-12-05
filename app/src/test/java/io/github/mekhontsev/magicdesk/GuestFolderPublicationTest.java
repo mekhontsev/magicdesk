@@ -32,11 +32,6 @@ public class GuestFolderPublicationTest {
         assertEquals(List.of("Incomplete Linux network settings"),output(cmd,1));
     }
     private static List<String> output(ProcessBuilder cmd,int code) throws Exception {
-        var p=cmd.start();
-        try {
-            assertTrue(p.waitFor(5,java.util.concurrent.TimeUnit.SECONDS));
-            var out=new String(p.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).lines().toList();
-            assertEquals(out.toString(),code,p.exitValue()); return out;
-        } finally { p.destroyForcibly(); }
+        return FixtureCommand.output(cmd, code, 5000).lines().toList();
     }
 }

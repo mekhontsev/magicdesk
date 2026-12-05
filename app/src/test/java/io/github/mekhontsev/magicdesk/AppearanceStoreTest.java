@@ -5,7 +5,14 @@ import org.junit.Test;
 public final class AppearanceStoreTest {
     @Test public void preparationAndPublicationAreAtomicAndNeverHoldTheStoreLockForDecoding() throws Exception {
         RuntimeSourceFixture.verify("""
-                static class Context {}
+                record Context(String scope) {}
+                static class AppearanceScopeBindings {
+                    static String find(Context context) { return context == null ? null : context.scope(); }
+                }
+                static class SystemAppearancePalette {
+                    static int reads;
+                    static ShellAppearance resolve(ShellAppearance value) { reads++; return value; }
+                }
                 static class JSONException extends Exception {}
                 record ShellResources(String name) { String bundle() { return name; } }
                 record ShellAppearance(ShellResources resources) {}
@@ -28,6 +35,8 @@ public final class AppearanceStoreTest {
                 static class WorkspaceAppearance {
                     final String name;
                     WorkspaceAppearance(String name) { this.name = name; }
+                    ShellAppearance current() { return current(name); }
+                    ShellAppearance current(String scope) { return new ShellAppearance(new ShellResources(scope)); }
                     WorkspaceAppearance apply(ShellAppearance value) { return new WorkspaceAppearance(value.resources().name()); }
                     WorkspaceAppearance apply(String scope, String patch) { return new WorkspaceAppearance(patch); }
                     String savedGlobal() { return name; }
@@ -75,6 +84,8 @@ public final class AppearanceStoreTest {
                     static void changed() { notifications++; }
                     @FunctionalInterface private interface Mutation { WorkspaceAppearance apply(WorkspaceAppearance state) throws JSONException; }
                 """ + RuntimeSourceFixture.nestedClass("AppearanceStore", "Resolved")
+                        + RuntimeSourceFixture.nestedClass("AppearanceStore", "ResolvedAppearance")
+                        + RuntimeSourceFixture.topLevelMethods("AppearanceStore", "assets", "presented", "resolved", "current")
                         + RuntimeSourceFixture.methods("AppearanceStore", "change", "prepareAssets", "pruneUnusedBundles") + """
                 }
                 static void prune() {
@@ -96,6 +107,14 @@ public final class AppearanceStoreTest {
                     AppearanceStore.change(state -> new WorkspaceAppearance("preview"), false);
                     check(AppearanceStore.sResolved.state().name.equals("preview"), "preview not published");
                     check(AppearanceStore.sResolved.assets().get(new ShellResources("preview")).name().equals("preview"), "theme and prepared assets differ");
+                    check(AppearanceStore.assets(null).name().equals("preview"), "global prepared asset missing");
+                    var other = new Context("other");
+                    check(AppearanceStore.assets(other) == ThemeAssets.Prepared.EMPTY, "global asset leaked to another scope");
+                    check(SystemAppearancePalette.reads == 0, "asset reads resolved presentation colors");
+                    check(AppearanceStore.presented(other).resources().name().equals("other"), "scoped theme missing");
+                    var pair = AppearanceStore.resolved(null);
+                    check(pair.theme().resources().name().equals(pair.assets().name()), "inconsistent appearance snapshot");
+                    check(SystemAppearancePalette.reads == 2, "expected one palette resolution per presentation");
                     check(AppearanceStore.sPreferences.writes == 0 && AppearanceStore.sStaged.isEmpty(), "preview persisted or left staged resources retained");
                     AppearanceStore.change(state -> state, true);
                     check(AppearanceStore.sPreferences.saved.get("document").equals("preview"), "commit missing global preferences");

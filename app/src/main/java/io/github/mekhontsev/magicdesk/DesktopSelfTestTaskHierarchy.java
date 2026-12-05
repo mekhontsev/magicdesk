@@ -38,13 +38,15 @@ final class DesktopSelfTestTaskHierarchy {
                 }
             }
             try {
+                final int featureId = Integer.parseInt(require(fields, "feature"));
+                if (featureId < 0) throw new IOException("task hierarchy area is unknown: " + line);
                 return new Snapshot(
                         Integer.parseInt(require(fields, "task")),
                         Integer.parseInt(require(fields, "display")),
-                        Integer.parseInt(require(fields, "feature")),
+                        featureId,
                         Integer.parseInt(require(fields, "mode")),
-                        Boolean.parseBoolean(require(fields, "visible")),
-                        Boolean.parseBoolean(require(fields, "focused")));
+                        flag(fields, "visible"),
+                        flag(fields, "focused"));
             } catch (NumberFormatException error) {
                 throw new IOException(
                         "invalid task hierarchy output: " + line, error);
@@ -52,6 +54,15 @@ final class DesktopSelfTestTaskHierarchy {
         }
         throw new IOException("task hierarchy result is missing: "
                 + output.trim());
+    }
+
+    private static boolean flag(final Map<String, String> fields, final String name) throws IOException {
+        final String value = require(fields, name);
+        return switch (value) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IOException("invalid task hierarchy field: " + name + "=" + value);
+        };
     }
 
     private static String require(

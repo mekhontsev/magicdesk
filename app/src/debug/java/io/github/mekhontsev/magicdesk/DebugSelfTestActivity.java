@@ -23,6 +23,13 @@ public final class DebugSelfTestActivity extends Activity {
             finish();
             return;
         }
+        try {
+            RuntimeCapabilities.requireDesktop();
+        } catch (UnsupportedOperationException | IllegalStateException unavailable) {
+            Log.e(TAG, unavailable.getMessage());
+            finish();
+            return;
+        }
         if (runtimeReady()) {
             launchDiagnostics(target);
             return;

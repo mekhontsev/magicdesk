@@ -188,8 +188,9 @@ final class TaskOverviewController {
         if (refreshTerminalProcesses) {
             final List<Integer> taskIds = new ArrayList<>();
             for (final TaskRepository.TaskEntry task : tasks) {
-                taskIds.add(Integer.valueOf(task.taskId));
+                if (TaskTitle.localWindow(mActivity, task)) taskIds.add(task.taskId);
             }
+            if (taskIds.isEmpty()) return;
             ConsoleTerminalRegistry.refreshForegroundProcesses(
                     taskIds,
                     changed -> {

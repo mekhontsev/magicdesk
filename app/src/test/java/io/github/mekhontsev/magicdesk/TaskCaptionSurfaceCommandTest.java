@@ -13,7 +13,7 @@ public final class TaskCaptionSurfaceCommandTest {
         final String dump = ""
                 + "  Layer [42] Caption of Task=101#42\n"
                 + "    invisible reason=nothing to draw\n"
-                + "  Layer [43] Caption of Task=102#43\n"
+                + "Layer [43] Caption of Task=102#43\n"
                 + "    visible reason=buffer=1 frame=2\n"
                 + "  Layer [44 mirrored from 9,] Caption of Task=101#44\n"
                 + "    visible reason=buffer=2 frame=3\n"
@@ -44,6 +44,27 @@ public final class TaskCaptionSurfaceCommandTest {
         assertThrows(IllegalArgumentException.class,
                 () -> TaskCaptionSurfaceCommand.inspect(
                         "  Layer [42] Caption of Task=101#42\n", 101));
+    }
+
+    @Test public void inputAndHierarchyAreNotCompositionEvidence() {
+        final String dump = """
+                Composition list (bottom to top)
+                LayerStack=1
+                  Layer [44 mirrored from 9,] Caption of Task=101#44
+                    invisible reason=no buffer
+                Input list
+                LayerStack=1
+                  Layer [44] Caption of Task=101#44
+                    visible reason=input region
+                Layer Hierarchy
+                  Layer [52] Caption of Task=102#52
+                """;
+        final var states = TaskCaptionSurfaceCommand.inspect(dump, 101, 102);
+        assertEquals(TaskCaptionSurfaceCommand.State.HIDDEN, states.get(101));
+        assertEquals(TaskCaptionSurfaceCommand.State.ABSENT, states.get(102));
+        for (String unknown : java.util.List.of("", "Permission Denial", "Input list\n  Layer [1] ignored")) {
+            assertThrows(IllegalArgumentException.class, () -> TaskCaptionSurfaceCommand.inspect(unknown, 101));
+        }
     }
 
     @Test

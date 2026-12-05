@@ -5,8 +5,14 @@ import java.util.Map;
 
 /** One logical X screen follows its most recently focused Android host. */
 final class X11Density {
-    private final Map<Object, Double> hosts = new LinkedHashMap<>();
-    private Object owner;
+    private static final class Host {
+        double scale;
+        long focusOrder;
+    }
+
+    private final Map<Object, Host> hosts = new LinkedHashMap<>();
+    private Host owner;
+    private long focusOrder;
     private double scale;
 
     X11Density(double scale) {
@@ -14,21 +20,30 @@ final class X11Density {
         this.scale = scale;
     }
 
-    void update(Object host, double scale, boolean focused) {
+    boolean update(Object host, double scale, boolean focused) {
         resolve(scale, 100);
-        hosts.put(host, scale);
-        if (owner == null || focused) owner = host;
-        if (owner == host) this.scale = scale;
+        Host state = hosts.computeIfAbsent(host, ignored -> new Host());
+        state.scale = scale;
+        if (owner == null || (focused && owner != state)) {
+            owner = state;
+            state.focusOrder = ++focusOrder;
+        }
+        return owner == state && selectScale(scale);
     }
 
-    void release(Object host) {
-        hosts.remove(host);
-        if (owner != host) return;
+    boolean release(Object host) {
+        Host removed = hosts.remove(host);
+        if (removed == null || removed != owner) return false;
         owner = null;
-        for (var entry : hosts.entrySet()) {
-            owner = entry.getKey();
-            scale = entry.getValue();
-        }
+        for (Host candidate : hosts.values())
+            if (owner == null || candidate.focusOrder >= owner.focusOrder) owner = candidate;
+        return owner != null && selectScale(owner.scale);
+    }
+
+    private boolean selectScale(double next) {
+        if (scale == next) return false;
+        scale = next;
+        return true;
     }
 
     int resolve(int scalePercent) { return resolve(scale, scalePercent); }

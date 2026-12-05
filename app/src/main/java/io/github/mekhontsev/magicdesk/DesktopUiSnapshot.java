@@ -7,6 +7,8 @@ import java.util.Objects;
 
 /** Immutable state exported by the live desktop host to automation clients. */
 final class DesktopUiSnapshot {
+    enum Element { TASKBAR, START, POPUP, WALLPAPER }
+
     static final DesktopUiSnapshot UNAVAILABLE = new DesktopUiSnapshot(
             false, -1, false, null, false, false, null, "",
             false, false, List.of(), null);

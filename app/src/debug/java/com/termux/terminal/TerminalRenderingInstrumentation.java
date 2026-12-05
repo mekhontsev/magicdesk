@@ -33,7 +33,9 @@ public final class TerminalRenderingInstrumentation extends Instrumentation {
                 checkGeometry(width, width * 2 + 1);
             }
             checkPresentation(family);
+            checkWideSelection(family);
             checkGraphics(family);
+            checkRasterBackends();
             checkSmoothScroll(family);
             checks += TerminalScrollAnimationChecks.verify(family);
             io.github.mekhontsev.magicdesk.GeneratedContentInstrumentationChecks.verify(getTargetContext());
@@ -183,6 +185,28 @@ public final class TerminalRenderingInstrumentation extends Instrumentation {
         }
     }
 
+    private void checkWideSelection(Typeface family) {
+        var renderer = new MagicDeskTerminalRenderer(family, 24);
+        int cw = (int) renderer.cellWidth(), ch = (int) renderer.cellHeight();
+        var terminal = emulator(4, 2, cw, ch);
+        // A blank double-width glyph exposes the cursor/selection color without any text ink.
+        append(terminal, "X\u3000Y\033[1;3H");
+        var frame = TerminalFrame.capture(terminal, 0, 2);
+        require(frame.cursorColumn == 2 && frame.cursorVisible, "cursor not in trailing cell");
+        var bitmap = Bitmap.createBitmap(4 * cw, 2 * ch, Bitmap.Config.ARGB_8888);
+        try {
+            var canvas = new Canvas(bitmap);
+            int x1 = cw + cw / 2, x2 = 2 * cw + cw / 2, y = ch / 2;
+            renderer.draw(canvas, frame, 0, 2, 0, 2, 0, 2, 0, false);
+            require(bitmap.getPixel(x1, y) != Color.BLACK && bitmap.getPixel(x1, y) == bitmap.getPixel(x2, y),
+                    "selection of trailing cell did not cover wide glyph");
+            renderer.draw(canvas, frame, 0, 2, 0, 0, Integer.MIN_VALUE, 0, 0, true);
+            int cursor = frame.colors[TextStyle.COLOR_INDEX_CURSOR];
+            require(bitmap.getPixel(x1, y) == cursor && bitmap.getPixel(x2, y) == cursor,
+                    "cursor on trailing cell disappeared");
+        } finally { bitmap.recycle(); }
+    }
+
     private Bitmap atlas(final Typeface family) {
         final MagicDeskTerminalRenderer renderer = new MagicDeskTerminalRenderer(family, 25.5f);
         final int width = (int) renderer.cellWidth(), height = (int) renderer.cellHeight();
@@ -285,18 +309,15 @@ public final class TerminalRenderingInstrumentation extends Instrumentation {
                 + "\033[2;8H\033_Ga=T,f=24,s=1,v=1,c=2,r=3,C=1;AAD/\033\\");
         final Bitmap baseline = Bitmap.createBitmap(cw * 12, ch * 4, Bitmap.Config.ARGB_8888);
         final Bitmap scrolled = Bitmap.createBitmap(cw * 12 + 4, ch * 3 + 4, Bitmap.Config.ARGB_8888);
+        var pixels = new TerminalPixelComparison();
         try {
             renderer.draw(new Canvas(baseline), TerminalFrame.capture(terminal, 0, terminal.mRows), 0, 4, 0, 0, 1, 3, 1, true);
             for (final int offset : new int[] {0, 1, ch / 2, ch - 1}) {
                 final Canvas canvas = new Canvas(scrolled);
                 canvas.translate(2, 2);
                 renderer.draw(canvas, TerminalFrame.capture(terminal, 0, terminal.mRows), 0, 3, offset, 0, 1, 3, 1, true);
-                for (int y = 0; y < ch * 3; y++) {
-                    for (int x = 0; x < cw * 12; x++) {
-                        require(scrolled.getPixel(x + 2, y + 2) == baseline.getPixel(x, y + offset),
-                                "fractional scroll changed text/graphics/selection at " + x + "," + y + " offset=" + offset);
-                    }
-                }
+                checks += pixels.compare(baseline, 0, offset, scrolled, 2, 2, cw * 12, ch * 3,
+                        "fractional scroll changed text/graphics/selection offset=" + offset);
                 require(ink(scrolled, 0, 0, scrolled.getWidth(), 2) == 0, "content escaped top clip");
                 require(ink(scrolled, 0, ch * 3 + 2, scrolled.getWidth(), scrolled.getHeight()) == 0,
                         "content escaped bottom clip");
@@ -305,6 +326,48 @@ public final class TerminalRenderingInstrumentation extends Instrumentation {
         } finally {
             baseline.recycle();
             scrolled.recycle();
+        }
+    }
+
+    public static void main(String[] args) throws java.io.IOException {
+        new TerminalRenderingInstrumentation().checkRasterBackends();
+        System.out.println("PASS terminal raster backends");
+    }
+
+    private void checkRasterBackends() throws java.io.IOException {
+        for (var factory : new TerminalImage.Factory[]{AndroidTerminalImages.FACTORY, TerminalImage.JAVA_RASTER}) {
+            var terminal = emulator(4, 3, 8, 8);
+            terminal.setImageFactory(factory);
+            append(terminal, "\033_Ga=T,f=24,s=2,v=1,i=42,p=1,c=2,r=1,C=1;/wAAAAD/\033\\"
+                    + "\033_Ga=p,i=42,p=2,U=1,c=2,r=1\033\\");
+            var frame = TerminalFrame.capture(terminal, 0, 3);
+            var images = new AndroidTerminalImages();
+            images.retain(frame.images);
+            var bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
+            try {
+                var canvas = new Canvas(bitmap);
+                images.draw(canvas, frame.images, 2, 0, 8, 8);
+                var cell = new KittyImagePlaceholder();
+                cell.imageId = 42;
+                cell.placementId = 2;
+                for (int x = 0; x < 2; x++) {
+                    cell.column = x;
+                    images.drawPlaceholder(canvas, frame, cell, x, 1, 8, 8);
+                }
+                require(bitmap.getPixel(1, 4) == Color.RED && bitmap.getPixel(14, 4) == Color.BLUE,
+                        "ordinary raster placement");
+                require(bitmap.getPixel(1, 12) == Color.RED && bitmap.getPixel(14, 12) == Color.BLUE,
+                        "virtual placement missing: " + factory.getClass().getName());
+                var png = new java.io.ByteArrayOutputStream();
+                AndroidTerminalImages.writePng(frame.images.get(0).image, png);
+                byte[] bytes = png.toByteArray();
+                var decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                try {
+                    require(decoded.getWidth() == 2 && decoded.getHeight() == 1
+                            && decoded.getPixel(0, 0) == Color.RED && decoded.getPixel(1, 0) == Color.BLUE,
+                            "PNG did not preserve original pixels");
+                } finally { decoded.recycle(); }
+            } finally { bitmap.recycle(); }
         }
     }
 

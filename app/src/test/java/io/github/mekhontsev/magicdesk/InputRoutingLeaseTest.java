@@ -134,6 +134,20 @@ public final class InputRoutingLeaseTest {
         assertEquals("overlay:1", fixture.state.uniqueIds.get("usb"));
     }
 
+    @Test public void repeatedJournalFailureKeepsEveryFailedRouteRetryable() throws Exception {
+        final Fixture fixture = new Fixture();
+        final Set<String> ports = Set.of("one", "two", "three");
+        fixture.lease.reconcile("overlay:1", ports);
+        fixture.failStorage = true;
+        assertSame(fixture.storageFailure, assertThrows(IOException.class, fixture.lease::release));
+        assertTrue(fixture.state.uniqueIds.isEmpty());
+        assertEquals(ports, fixture.lease.ports());
+        assertEquals(ports, fixture.journal.keySet());
+        fixture.failStorage = false;
+        fixture.lease.release();
+        assertTrue(fixture.journal.isEmpty());
+    }
+
     @Test
     public void staticFirmwarePortFailsRatherThanClaimingAnIneffectiveRoute() {
         final Fixture fixture = new Fixture();
@@ -149,6 +163,7 @@ public final class InputRoutingLeaseTest {
         final List<String> calls = new ArrayList<>();
         final InputRoutingLease lease = new InputRoutingLease(this, this);
         boolean failStorage, failAfterWrite;
+        final IOException storageFailure = new IOException("storage unavailable");
         String failPort;
 
         @Override
@@ -186,7 +201,7 @@ public final class InputRoutingLeaseTest {
 
         @Override
         public void write(final Map<String, InputRoutingLease.Entry> entries) throws IOException {
-            if (failStorage) throw new IOException("storage unavailable");
+            if (failStorage) throw storageFailure;
             journal.clear();
             journal.putAll(entries);
         }

@@ -95,8 +95,13 @@ public final class ShellAccess {
         if (listener == null) {
             return;
         }
-        STATE_LISTENERS.add(listener);
-        listener.onShellStateChanged(sSnapshot);
+        boolean added = STATE_LISTENERS.add(listener);
+        try {
+            listener.onShellStateChanged(sSnapshot);
+        } catch (RuntimeException | Error failure) {
+            if (added) STATE_LISTENERS.remove(listener);
+            throw failure;
+        }
     }
 
     static void removeStateListener(final StateListener listener) {
@@ -127,12 +132,7 @@ public final class ShellAccess {
     }
 
     public static String run(final String command) throws IOException {
-        final CommandResult result = executeCommand(command);
-        if (result.exitCode != 0) {
-            throw new IOException("Shell command failed " + result.exitCode + ": "
-                    + result.output.trim());
-        }
-        return result.output;
+        return executeCommand(command).successfulOutput();
     }
 
     static int launchDesktopHost(
@@ -150,6 +150,24 @@ public final class ShellAccess {
             throw new IOException(
                     "desktop host launch failed: " + usefulMessage(error),
                     error);
+        }
+    }
+
+    static int readDisplayDensity(int displayId) throws IOException {
+        try {
+            return requireService().readDisplayDensity(displayId);
+        } catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("display density read failed: " + usefulMessage(error), error);
+        }
+    }
+
+    static void applyDisplayDensity(int displayId, int dpi) throws IOException {
+        try {
+            requireService().applyDisplayDensity(displayId, dpi);
+        } catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("display density change failed: " + usefulMessage(error), error);
         }
     }
 
@@ -173,32 +191,27 @@ public final class ShellAccess {
         }
     }
 
-    public static CommandResult executeCommand(final String command) throws IOException {
-        final String encoded;
+    public static ShellCommandResult executeCommand(final String command) throws IOException {
         try {
-            encoded = requireCommandService().execute(command);
+            final ShellCommandResult result = requireCommandService().execute(command);
+            if (result == null) throw new IOException("Shell command service returned no result");
+            return result;
         } catch (RemoteException | RuntimeException error) {
             handleServiceFailure(error);
             throw new IOException("Shell command service failed: "
                     + usefulMessage(error), error);
         }
-        return parseCommandResult(encoded);
     }
 
-    static CommandResult parseCommandResult(final String encoded)
-            throws IOException {
-        final int separator = encoded == null ? -1 : encoded.indexOf('\n');
-        if (separator <= 0) {
-            throw new IOException("invalid response from Shell command service");
-        }
-        final int exitCode;
+    static String readInputSnapshot() throws IOException {
         try {
-            exitCode = Integer.parseInt(encoded.substring(0, separator));
-        } catch (NumberFormatException error) {
-            throw new IOException("invalid Shell command exit code", error);
+            final BinderPayload snapshot = requireService().readInputSnapshot();
+            if (snapshot == null) throw new IOException("input snapshot unavailable");
+            return snapshot.text();
+        } catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("input snapshot failed: " + usefulMessage(error), error);
         }
-        final String output = encoded.substring(separator + 1);
-        return new CommandResult(exitCode, output);
     }
 
     static String probeCapabilities() throws IOException {
@@ -333,6 +346,7 @@ public final class ShellAccess {
     static void releaseDesktopTasks(final int displayId, final int[] taskIds) throws IOException {
         try { requireService().releaseDesktopTasks(displayId, taskIds); }
         catch (android.os.RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
             throw new IOException("could not release desktop tasks: " + usefulMessage(error), error);
         }
     }
@@ -448,6 +462,11 @@ public final class ShellAccess {
         }
     }
 
+    static int captureDisplayPixel(final DisplayCaptureSource source, final int x, final int y)
+            throws IOException {
+        return captureDisplayPixels(source, new int[]{x}, new int[]{y})[0];
+    }
+
     static int[] captureDisplayPixels(
             final DisplayCaptureSource source,
             final int[] xCoordinates,
@@ -475,27 +494,15 @@ public final class ShellAccess {
         }
     }
 
-    static String updateHardwareKeyboardLayout(final String mode)
-            throws IOException {
-        return updateHardwareKeyboardLayout(mode, null);
-    }
-
-    static String updateHardwareKeyboardLayout(final String mode, final String descriptor)
+    static HardwareKeyboardLayouts.Selection updateHardwareKeyboardLayout(final String mode, final String descriptor)
             throws IOException {
         try {
-            return requireService().updateHardwareKeyboardLayout(mode, descriptor);
+            return HardwareKeyboardLayouts.Selection.fromJson(requireService().updateHardwareKeyboardLayout(mode, descriptor));
         } catch (RemoteException error) {
             handleServiceFailure(error);
-            throw new IOException(
-                    "Shell keyboard layout update failed: "
-                            + usefulMessage(error),
-                    error);
-        } catch (RuntimeException error) {
-            handleServiceFailure(error);
-            throw new IOException(
-                    "Shell keyboard layout update failed: "
-                            + usefulMessage(error),
-                    error);
+            throw new IOException("Shell keyboard layout update failed: " + usefulMessage(error), error);
+        } catch (org.json.JSONException | RuntimeException error) {
+            throw new IOException("Shell keyboard layout update failed: " + usefulMessage(error), error);
         }
     }
 
@@ -587,9 +594,9 @@ public final class ShellAccess {
 
     static DesktopFileInfo[] listDesktopFiles() throws IOException {
         try {
-            final DesktopFileInfo[] files =
-                    requireService().listDesktopFiles();
-            return files == null ? new DesktopFileInfo[0] : files;
+            final DesktopFileInventory inventory = requireService().listDesktopFiles();
+            if (inventory == null) throw new IOException("Shell returned no desktop directory listing");
+            return inventory.files;
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw new IOException(
@@ -770,9 +777,10 @@ public final class ShellAccess {
         }
     }
 
-    static IUnixEndpoint openUnixEndpoint(String name, int expectedUid, int ioTimeoutMillis, IUnixConnectionReceiver receiver) throws IOException {
+    static IUnixEndpoint openExecutorEndpoint(String name, int executorUid, int ioTimeoutMillis, IUnixConnectionReceiver receiver) throws IOException {
         try {
-            var endpoint = requireService().openUnixEndpoint(name, expectedUid, ioTimeoutMillis, receiver);
+            var endpoint = SERVICE_CONNECTION.requireConnectedUid(executorUid)
+                    .openUnixEndpoint(name, executorUid, ioTimeoutMillis, receiver);
             if (endpoint == null) throw new IOException("Shell service returned no Unix endpoint");
             return endpoint;
         } catch (RemoteException error) {
@@ -806,13 +814,14 @@ public final class ShellAccess {
         if (info == null) {
             throw new IOException("missing file grant");
         }
+        return openVerifiedShellFile(info.absolutePath, mode, info.deviceId, info.inode, info.symbolicLink);
+    }
+
+    static ParcelFileDescriptor openVerifiedShellFile(String path, String mode, long device, long inode,
+            boolean followLink) throws IOException {
         try {
             final ParcelFileDescriptor descriptor = requireService()
-                    .openVerifiedShellFile(
-                            info.absolutePath,
-                            mode,
-                            info.deviceId,
-                            info.inode);
+                    .openVerifiedShellFile(path, mode, device, inode, followLink);
             if (descriptor == null) {
                 throw new IOException(
                         "Shell command service returned no verified file");
@@ -851,11 +860,10 @@ public final class ShellAccess {
         return new ShellFileCreation(requireService(), parentPath, name);
     }
 
-    static ShellFileInfo publishVerifiedShellFile(final ShellFileInfo file,
+    static ShellFileInfo publishVerifiedShellFile(final String path, final long device, final long inode,
             final String target, final boolean overwrite) throws IOException {
         try {
-            return requireService().publishVerifiedShellFile(file.absolutePath,
-                    file.deviceId, file.inode, target, overwrite);
+            return requireService().publishVerifiedShellFile(path, device, inode, target, overwrite);
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw shellFileFailure("file publish", error);
@@ -864,9 +872,9 @@ public final class ShellAccess {
         }
     }
 
-    static String prepareMagicDeskUpdate(ShellFileInfo apk, String sha256, int userId) throws IOException {
+    static StagedAppUpdate prepareMagicDeskUpdate(ParcelFileDescriptor apk, String sha256, int userId) throws IOException {
         try {
-            return requireService().prepareMagicDeskUpdate(apk.absolutePath, apk.deviceId, apk.inode, sha256, userId);
+            return requireService().prepareMagicDeskUpdate(apk, sha256, userId);
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw shellFileFailure("app update", error);
@@ -938,7 +946,7 @@ public final class ShellAccess {
         }
     }
 
-    static ShellDirectoryObserverHandle openShellDirectoryObserver(
+    static ShellObserverRegistration openShellDirectoryObserver(
             final String absolutePath,
             final IShellDirectoryObserverCallback callback,
             final Runnable disconnected) throws IOException {
@@ -946,18 +954,14 @@ public final class ShellAccess {
             throw new IOException("missing directory observer callback");
         }
         final IShellCommandService service = requireService();
-        final ShellDirectoryObserverHandle handle =
-                new ShellDirectoryObserverHandle(
-                        service, absolutePath, callback, disconnected);
         try {
-            handle.start();
-            return handle;
+            return ShellObserverRegistration.open(service.asBinder(),
+                    () -> service.startShellDirectoryObserver(absolutePath, callback),
+                    () -> service.stopShellDirectoryObserver(callback), disconnected);
         } catch (RemoteException error) {
-            handle.closeAfterStartFailure();
             handleServiceFailure(error);
             throw shellFileFailure("directory observer", error);
         } catch (RuntimeException error) {
-            handle.closeAfterStartFailure();
             throw shellFileFailure("directory observer", error);
         }
     }
@@ -994,28 +998,24 @@ public final class ShellAccess {
                 error);
     }
 
-    static ShellDesktopFolderHandle openDesktopFolderObserver(
+    static ShellObserverRegistration openDesktopFolderObserver(
             final IDesktopFolderObserverCallback callback,
             final Runnable disconnected) throws IOException {
         if (callback == null) {
             throw new IOException("missing desktop folder callback");
         }
         final IShellCommandService service = requireService();
-        final ShellDesktopFolderHandle handle =
-                new ShellDesktopFolderHandle(
-                        service, callback, disconnected);
         try {
-            handle.start();
-            return handle;
+            return ShellObserverRegistration.open(service.asBinder(),
+                    () -> service.startDesktopFolderObserver(callback),
+                    () -> service.stopDesktopFolderObserver(callback), disconnected);
         } catch (RemoteException error) {
-            handle.closeAfterStartFailure();
             handleServiceFailure(error);
             throw new IOException(
                     "Shell desktop folder observer failed: "
                             + usefulMessage(error),
                     error);
         } catch (RuntimeException error) {
-            handle.closeAfterStartFailure();
             throw new IOException(
                     "Shell desktop folder observer failed: "
                             + usefulMessage(error),
@@ -1025,7 +1025,8 @@ public final class ShellAccess {
 
     static String readDesktopState() throws IOException {
         try {
-            return requireService().readDesktopState();
+            final BinderPayload state = requireService().readDesktopState();
+            return state == null ? null : state.text();
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw new IOException(
@@ -1069,10 +1070,7 @@ public final class ShellAccess {
             final int displayId,
             final int limit) throws IOException {
         try {
-            final FrameworkTaskSnapshot[] snapshots =
-                    requireService().readTaskSnapshots(displayId, limit);
-            return snapshots == null
-                    ? new FrameworkTaskSnapshot[0] : snapshots;
+            return requireTasks(requireService().readTaskSnapshots(displayId, limit));
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw new IOException(
@@ -1087,15 +1085,34 @@ public final class ShellAccess {
         }
     }
 
+    static FrameworkTaskSnapshot[] readTaskInventory(int displayId) throws IOException {
+        try {
+            return requireTasks(requireService().readTaskInventory(displayId));
+        } catch (RemoteException | RuntimeException error) {
+            if (error instanceof RemoteException) handleServiceFailure(error);
+            throw new IOException("Could not read framework task inventory: " + usefulMessage(error), error);
+        }
+    }
+
+    private static FrameworkTaskSnapshot[] requireTasks(FrameworkTaskInventory inventory) throws IOException {
+        if (inventory == null) throw new IOException("Missing framework task inventory");
+        return inventory.tasks;
+    }
+
+    static FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) throws IOException {
+        try {
+            return requireService().findLiveTask(displayId, taskId);
+        } catch (RemoteException | RuntimeException error) {
+            if (error instanceof RemoteException) handleServiceFailure(error);
+            throw new IOException("Could not resolve framework task: " + usefulMessage(error), error);
+        }
+    }
+
     static FrameworkTaskSnapshot[] readDiagnosticTaskSnapshots(
             final int displayId,
             final int limit) throws IOException {
         try {
-            final FrameworkTaskSnapshot[] snapshots =
-                    requireService().readDiagnosticTaskSnapshots(
-                            displayId, limit);
-            return snapshots == null
-                    ? new FrameworkTaskSnapshot[0] : snapshots;
+            return requireTasks(requireService().readDiagnosticTaskSnapshots(displayId, limit));
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw new IOException(
@@ -1139,7 +1156,7 @@ public final class ShellAccess {
     static void writeDesktopState(final String encodedState)
             throws IOException {
         try {
-            requireService().writeDesktopState(encodedState);
+            requireService().writeDesktopState(BinderPayload.fromText(encodedState));
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw new IOException(
@@ -1231,28 +1248,13 @@ public final class ShellAccess {
         }
     }
 
-    static String getSelectedFileHandler(
-            final String mimeType, final String dataUri) throws IOException {
-        try {
-            return requireService().getSelectedFileHandler(
-                    mimeType, dataUri);
-        } catch (RemoteException error) {
-            handleServiceFailure(error);
-            throw new IOException(
-                    "Shell selected-handler lookup failed: "
-                            + usefulMessage(error),
-                    error);
-        } catch (RuntimeException error) {
-            throw new IOException(
-                    "Shell selected-handler lookup failed: "
-                            + usefulMessage(error),
-                    error);
-        }
-    }
-
     static ShellStreamHandle openOwnedStream(final String command)
             throws IOException {
-        return openStream(command, false);
+        return openStream(command, false, null);
+    }
+
+    static ShellStreamHandle openOwnedStream(String command, int executorUid) throws IOException {
+        return openStream(command, false, SERVICE_CONNECTION.requireConnectedUid(executorUid));
     }
 
     static ShellPtyHandle openPty(
@@ -1292,7 +1294,7 @@ public final class ShellAccess {
 
     public static ShellStreamHandle openHeartbeatStream(final String command)
             throws IOException {
-        return openStream(command, true);
+        return openStream(command, true, null);
     }
 
     static ShellTaskObserverHandle openTaskObserver(
@@ -1304,20 +1306,15 @@ public final class ShellAccess {
             throw new IOException("missing task observer callbacks");
         }
         final IShellCommandService service = requireService();
-        final ShellTaskObserverHandle handle = new ShellTaskObserverHandle(
-                service, callback, activityLauncher, disconnected);
         try {
-            handle.start(displayId);
-            return handle;
+            return ShellTaskObserverHandle.open(service, displayId, callback, activityLauncher, disconnected);
         } catch (RemoteException error) {
-            handle.closeAfterStartFailure();
             handleServiceFailure(error);
             throw new IOException(
                     "Shell task observer failed: "
                             + usefulMessage(error),
                     error);
         } catch (RuntimeException error) {
-            handle.closeAfterStartFailure();
             throw new IOException(
                     "Shell task observer failed: "
                             + usefulMessage(error),
@@ -1329,7 +1326,16 @@ public final class ShellAccess {
 
     static DesktopDisplayInfo[] listDesktopDisplays() throws IOException {
         try {
-            return requireService().listDesktopDisplays();
+            final DesktopDisplayInfo[] displays = requireService().listDesktopDisplays();
+            boolean hasDefault = false;
+            if (displays != null) {
+                for (final DesktopDisplayInfo display : displays) {
+                    if (display == null) throw new IOException("incomplete display catalog");
+                    if (display.isDefaultDisplay()) hasDefault = true;
+                }
+            }
+            if (!hasDefault) throw new IOException("default display missing from display catalog");
+            return displays;
         } catch (RemoteException | RuntimeException error) {
             handleServiceFailure(error);
             throw new IOException("display catalog read failed: " + usefulMessage(error), error);
@@ -1490,6 +1496,7 @@ public final class ShellAccess {
         try {
             return java.util.Set.of(requireService().getOwnedInputPorts());
         } catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
             throw new IOException("cannot read input routing ownership", error);
         }
     }
@@ -1498,6 +1505,7 @@ public final class ShellAccess {
         try {
             return requireService().getRoutedKeyboardDeviceIds(displayId);
         } catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
             throw new IOException("cannot observe routed keyboards", error);
         }
     }
@@ -1543,14 +1551,14 @@ public final class ShellAccess {
 
     private static ShellStreamHandle openStream(
             final String command,
-            final boolean heartbeatEnabled) throws IOException {
+            final boolean heartbeatEnabled, final IShellCommandService captured) throws IOException {
         if (command == null || command.isEmpty()) {
             throw new IOException("empty Shell stream command");
         }
         final long requestId = NEXT_STREAM_ID.incrementAndGet();
         final IBinder ownerToken = new Binder();
         try {
-            final IShellCommandService service = requireCommandService();
+            final IShellCommandService service = prepareCommandService(captured != null ? captured : requireService());
             final ParcelFileDescriptor descriptor;
             if (heartbeatEnabled) {
                 descriptor = service.openHeartbeatStream(
@@ -1600,7 +1608,10 @@ public final class ShellAccess {
     }
 
     private static IShellCommandService requireCommandService() throws IOException, RemoteException {
-        final IShellCommandService service = requireService();
+        return prepareCommandService(requireService());
+    }
+
+    private static IShellCommandService prepareCommandService(IShellCommandService service) throws IOException, RemoteException {
         AutomationCommandRuntime.get(MagicDeskApplication.applicationContext()).prepareShell(service);
         return service;
     }
@@ -1620,15 +1631,12 @@ public final class ShellAccess {
     }
 
     static boolean isServiceTransportFailure(final Throwable error) {
-        return error instanceof RemoteException;
+        return error instanceof RemoteException
+                && !(error instanceof android.os.TransactionTooLargeException);
     }
 
     private static void handleServiceFailure(final Throwable error) {
-        if (!isServiceTransportFailure(error)) {
-            return;
-        }
-        clearService();
-        refresh();
+        if (isServiceTransportFailure(error) && SERVICE_CONNECTION.clearIfDead()) refresh();
     }
 
     private static Snapshot publish(final Snapshot snapshot) {
@@ -1668,16 +1676,6 @@ public final class ShellAccess {
                 ? error.getClass().getSimpleName() : message;
     }
 
-    public static final class CommandResult {
-        public final int exitCode;
-        public final String output;
-
-        public CommandResult(final int exitCode, final String output) {
-            this.exitCode = exitCode;
-            this.output = output == null ? "" : output;
-        }
-    }
-
     static final class Snapshot {
         final ShellBackend backend;
         final boolean installed;
@@ -1715,6 +1713,8 @@ public final class ShellAccess {
                     && isSupportedServiceUid(uid)
                     && error.isEmpty();
         }
+
+        int readyUidOr(int unavailable) { return isReady() ? uid : unavailable; }
 
         String accessLabel() {
             return !isReady() ? "none" : uid == ROOT_UID ? "root" : "shell";

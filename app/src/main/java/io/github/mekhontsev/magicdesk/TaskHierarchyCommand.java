@@ -42,12 +42,6 @@ public final class TaskHierarchyCommand {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 }

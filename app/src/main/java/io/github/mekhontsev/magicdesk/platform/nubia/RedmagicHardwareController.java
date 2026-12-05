@@ -19,6 +19,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 final class RedmagicHardwareController {
     enum FanMode {
@@ -64,6 +65,11 @@ final class RedmagicHardwareController {
             "baseline_vendor_pump_namespace";
     private static final String ABSENT_SETTING = "__magicdesk_absent__";
     private static final long POLL_SECONDS = 4;
+    // Positional arguments are thermal zone directories. Use only shell builtins per sensor.
+    static final String READ_THERMAL_ZONES = "for z do t= v=; "
+            + "{ IFS= read -r t || [ -n \"$t\" ]; } < \"$z/type\" || continue; "
+            + "{ IFS= read -r v || [ -n \"$v\" ]; } < \"$z/temp\" || continue; "
+            + "printf 'thermal=%s|%s\\n' \"$t\" \"$v\"; done 2>/dev/null";
 
     private static final String VENDOR_FAN_MANUAL =
             RedmagicHardwareSettings.FAN_MANUAL;
@@ -82,10 +88,7 @@ final class RedmagicHardwareController {
     private static final Object CONTROL_LOCK = new Object();
     private static final Set<Listener> LISTENERS =
             new CopyOnWriteArraySet<>();
-    private static final Set<Listener> MONITORING_LISTENERS =
-            new CopyOnWriteArraySet<>();
-
-    private static ScheduledExecutorService sExecutor;
+    private static volatile ScheduledExecutorService sExecutor;
     private static ScheduledFuture<?> sPollTask;
     private static SharedPreferences sPreferences;
     private static volatile RedmagicHardwareSnapshot sSnapshot =
@@ -149,26 +152,25 @@ final class RedmagicHardwareController {
             return;
         }
         executor.execute(() -> {
-            synchronized (CONTROL_LOCK) {
-                if (sPreferences != null && canControlHardware()
-                        && hasOwnedState()
-                        && !restoreBaselineIfOwned()) {
-                    Log.w(TAG, "hardware state remains owned after runtime stop");
+            try {
+                synchronized (CONTROL_LOCK) {
+                    if (!restoreBaselineIfOwned()) Log.w(TAG, "hardware state remains owned after runtime stop");
                 }
-            }
-            synchronized (RedmagicHardwareController.class) {
-                if (sExecutor == executor) {
-                    sExecutor = null;
-                    clearStoppedState();
-                    sStopping = false;
-                    if (sRequestedPreferences != null
-                            && ShellAccess.isReady()) {
-                        startRequestedContextLocked();
-                    }
-                }
+            } catch (RuntimeException error) {
+                Log.w(TAG, "hardware restoration failed at runtime stop", error);
+            } finally {
+                finishStop(executor);
             }
         });
         executor.shutdown();
+    }
+
+    private static synchronized void finishStop(ScheduledExecutorService executor) {
+        if (sExecutor != executor) return;
+        sExecutor = null;
+        clearStoppedState();
+        sStopping = false;
+        if (sRequestedPreferences != null && ShellAccess.isReady()) startRequestedContextLocked();
     }
 
     private static void clearStoppedState() {
@@ -179,36 +181,18 @@ final class RedmagicHardwareController {
         sPreferences = null;
     }
 
-    static void addListener(final Listener listener) {
-        if (listener == null) {
-            return;
+    static synchronized void addListener(final Listener listener) {
+        if (!LISTENERS.add(listener)) return;
+        try {
+            updatePollingLocked(0L);
+        } catch (RuntimeException | Error failure) {
+            LISTENERS.remove(listener);
+            throw failure;
         }
-        LISTENERS.add(listener);
-        MAIN.post(() -> {
-            if (LISTENERS.contains(listener)) {
-                listener.onHardwareStateChanged(sSnapshot);
-            }
-        });
     }
 
-    static void removeListener(final Listener listener) {
-        setMonitoringEnabled(listener, false);
-        LISTENERS.remove(listener);
-    }
-
-    static synchronized void setMonitoringEnabled(
-            final Listener listener,
-            final boolean enabled) {
-        if (listener == null) {
-            return;
-        }
-        final boolean changed = enabled
-                ? MONITORING_LISTENERS.add(listener)
-                : MONITORING_LISTENERS.remove(listener);
-        if (!changed) {
-            return;
-        }
-        updatePollingLocked(enabled ? 0L : POLL_SECONDS);
+    static synchronized void removeListener(final Listener listener) {
+        if (LISTENERS.remove(listener) && LISTENERS.isEmpty()) cancelPollingLocked();
     }
 
     static RedmagicHardwareSnapshot snapshot() {
@@ -224,61 +208,42 @@ final class RedmagicHardwareController {
     }
 
     static void setFanMode(final FanMode mode, final ResultCallback callback) {
-        final ScheduledExecutorService executor = sExecutor;
-        if (executor == null || executor.isShutdown() || sStopping || mode == null
-                || !canControlHardware()) {
-            complete(callback, false);
-            return;
-        }
-        try {
-            executor.execute(() -> {
-                final boolean success;
-                synchronized (CONTROL_LOCK) {
-                    success = !sStopping && applyFanMode(mode);
-                }
-                complete(callback, success);
-            });
-        } catch (RejectedExecutionException error) {
-            complete(callback, false);
-        }
+        submitControl(() -> mode != null && canControlHardware() && applyVendorFanMode(mode), callback);
     }
 
     static void setPumpMode(final PumpMode mode, final ResultCallback callback) {
-        final ScheduledExecutorService executor = sExecutor;
-        if (executor == null || executor.isShutdown() || sStopping || mode == null
-                || !canControlHardware()) {
-            complete(callback, false);
-            return;
-        }
-        try {
-            executor.execute(() -> {
-                final boolean success;
-                synchronized (CONTROL_LOCK) {
-                    success = !sStopping && applyPumpMode(mode);
-                }
-                complete(callback, success);
-            });
-        } catch (RejectedExecutionException error) {
-            complete(callback, false);
-        }
+        submitControl(() -> mode != null && canControlHardware() && applyVendorPumpMode(mode), callback);
     }
 
     static void restoreChangedState(final ResultCallback callback) {
-        final ScheduledExecutorService executor = sExecutor;
-        if (executor == null || executor.isShutdown() || sStopping) {
+        if (sExecutor == null && !sStopping) {
             complete(callback, true);
+            return;
+        }
+        submitControl(() -> {
+            if (!restoreBaselineIfOwned()) return false;
+            sFanMode = FanMode.SYSTEM;
+            sPumpMode = PumpMode.SYSTEM;
+            pollInternal();
+            return true;
+        }, callback);
+    }
+
+    private static void submitControl(final BooleanSupplier operation, final ResultCallback callback) {
+        final ScheduledExecutorService executor = sExecutor;
+        if (executor == null || sStopping) {
+            complete(callback, false);
             return;
         }
         try {
             executor.execute(() -> {
-                final boolean success;
-                synchronized (CONTROL_LOCK) {
-                    success = restoreBaselineIfOwned();
-                }
-                if (success) {
-                    sFanMode = FanMode.SYSTEM;
-                    sPumpMode = PumpMode.SYSTEM;
-                    pollInternal();
+                boolean success = false;
+                try {
+                    synchronized (CONTROL_LOCK) {
+                        success = !sStopping && operation.getAsBoolean();
+                    }
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "hardware control failed", error);
                 }
                 complete(callback, success);
             });
@@ -305,7 +270,7 @@ final class RedmagicHardwareController {
 
     private static void updatePollingLocked(final long initialDelaySeconds) {
         if (sExecutor == null || sExecutor.isShutdown()
-                || MONITORING_LISTENERS.isEmpty()) {
+                || LISTENERS.isEmpty() || sStopping) {
             cancelPollingLocked();
             return;
         }
@@ -324,14 +289,6 @@ final class RedmagicHardwareController {
             sPollTask.cancel(false);
             sPollTask = null;
         }
-    }
-
-    private static boolean applyFanMode(final FanMode mode) {
-        return applyVendorFanMode(mode);
-    }
-
-    private static boolean applyPumpMode(final PumpMode mode) {
-        return applyVendorPumpMode(mode);
     }
 
     private static boolean applyVendorFanMode(final FanMode mode) {
@@ -420,17 +377,11 @@ final class RedmagicHardwareController {
         if (!ShellAccess.isReady()) {
             return RedmagicHardwareSnapshot.UNAVAILABLE;
         }
-        String monitoringCommand =
-                "for z in /sys/class/thermal/thermal_zone*; do "
-                + "[ -r \"$z/type\" ] && [ -r \"$z/temp\" ] || continue; "
-                + "t=$(tr -d '\\r\\n' < \"$z/type\"); "
-                + "v=$(tr -d '\\r\\n' < \"$z/temp\"); "
-                + "printf 'thermal=%s|%s\\n' \"$t\" \"$v\"; done";
-        monitoringCommand += vendorMonitoringCommand();
         try {
             return RedmagicHardwareSnapshot.parse(
-                    ShellAccess.run(monitoringCommand));
-        } catch (IOException error) {
+                    ShellAccess.run("set -- /sys/class/thermal/thermal_zone*; " + READ_THERMAL_ZONES
+                            + vendorMonitoringCommand()));
+        } catch (IOException | RuntimeException error) {
             Log.w(TAG, "Shell thermal read failed", error);
             CompatibilityDiagnostics.record(
                     "REDMAGIC-HW-MONITOR-001",
@@ -514,10 +465,9 @@ final class RedmagicHardwareController {
     }
 
     private static boolean restoreBaselineIfOwned() {
-        final boolean vendorFan = !ShellAccess.isReady()
-                || restoreVendorFanState();
-        final boolean vendorPump = !ShellAccess.isReady()
-                || restoreVendorPumpState();
+        if (!ShellAccess.isReady()) return !hasOwnedState();
+        final boolean vendorFan = restoreVendorFanState();
+        final boolean vendorPump = restoreVendorPumpState();
         return vendorFan && vendorPump;
     }
 
@@ -607,11 +557,8 @@ final class RedmagicHardwareController {
 
     private static boolean hasOwnedState() {
         final SharedPreferences preferences = preferences();
-        return ShellAccess.isReady()
-                && (preferences.getBoolean(
-                                OWNER_VENDOR_FAN_ACTIVE, false)
-                        || preferences.getBoolean(
-                                OWNER_VENDOR_PUMP_ACTIVE, false));
+        return preferences.getBoolean(OWNER_VENDOR_FAN_ACTIVE, false)
+                || preferences.getBoolean(OWNER_VENDOR_PUMP_ACTIVE, false);
     }
 
     private static boolean canControlHardware() {
@@ -750,8 +697,10 @@ final class RedmagicHardwareController {
     }
 
     private static void notifyListeners() {
+        if (LISTENERS.isEmpty()) return;
         final RedmagicHardwareSnapshot snapshot = sSnapshot;
         MAIN.post(() -> {
+            if (sSnapshot != snapshot) return;
             for (final Listener listener : LISTENERS) {
                 listener.onHardwareStateChanged(snapshot);
             }

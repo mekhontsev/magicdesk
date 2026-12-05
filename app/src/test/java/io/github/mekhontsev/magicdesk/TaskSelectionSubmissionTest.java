@@ -18,9 +18,11 @@ public final class TaskSelectionSubmissionTest {
                     if (task == missing) throw new IllegalStateException("task missing");
                     return task;
                 }
-                static Object requireTaskToken(Object service, int display, int task) {
-                    return requireTask(service, display, task);
+                record DisplayTasks(Object service, int display) {
+                    Object require(int task) { return requireTask(service, display, task); }
+                    Object token(int task) { return require(task); }
                 }
+                static Object getTaskToken(Object task) { return task; }
                 static int getTaskWindowingMode(Object task) { return targetMode; }
             }
             static class FrameworkRuntime {
@@ -52,7 +54,6 @@ public final class TaskSelectionSubmissionTest {
                     atomics++; submitted = (Tx)tx; calls.add("atomic");
                 }
             }
-            static int parseInt(String value, String label) { return Integer.parseInt(value); }
             static void assertFreeform() {
                 check(selections == 1 && atomics == 0,
                         "freeform selection bypassed native surface assignment: " + calls);
@@ -63,9 +64,10 @@ public final class TaskSelectionSubmissionTest {
 
     private static void verifyFocus(String body) throws Exception {
         RuntimeSourceFixture.verify(SUPPORT
+                + "static class TaskWindowArguments {"
+                + RuntimeSourceFixture.methods("TaskWindowArguments", "id") + "}"
                 + RuntimeSourceFixture.methods("TaskWindowingCommand", "focus", "focusTasks",
-                        "addFocusTasks", "focusTasksWithinCurrentParent", "addFocusTasksWithinCurrentParent",
-                        "applyFocusTransaction", "addFocusOperations")
+                        "focusTasksWithinCurrentParent", "addFocusOperations")
                 + "public static void verify() throws Exception {" + body + "}");
     }
 
@@ -78,6 +80,12 @@ public final class TaskSelectionSubmissionTest {
 
     @Test public void commandLineFocusUsesTheSameSurfaceCommit() throws Exception {
         verifyFocus("""
+                try {
+                    focus(4, new String[]{"focus", "4", "17", "-1"});
+                    throw new AssertionError("invalid task id accepted");
+                } catch (IllegalArgumentException expected) {
+                    check(selections == 0 && atomics == 0, "invalid stack reached submission");
+                }
                 focus(4, new String[]{"focus", "4", "17", "42"});
                 assertFreeform();
                 """);
@@ -142,7 +150,7 @@ public final class TaskSelectionSubmissionTest {
                 }
                 final Map<Integer, TaskDisplayAreaHandle> mPlanes = new LinkedHashMap<>();
                 final List<Integer> mPlaneOrder = new ArrayList<>();
-                void requirePlaneAnchor(Object service, int display, TaskDisplayAreaHandle plane) { }
+                void requirePlaneAnchor(HiddenTaskApi.DisplayTasks tasks, TaskDisplayAreaHandle plane) { }
                 """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes",
                         "applyPlaneExitFocus", "addPlaneExitFocusOperations")
                 + "public static void verify() throws Exception {"

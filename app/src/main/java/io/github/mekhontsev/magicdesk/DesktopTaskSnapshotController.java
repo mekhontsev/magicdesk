@@ -26,20 +26,26 @@ final class DesktopTaskSnapshotController {
 
     TaskRepository.Snapshot setSnapshot(
             final TaskRepository.Snapshot snapshot) {
-        mSnapshot = selectDesktopTaskSnapshot(snapshot);
-        mActivity.publishShellTasks(mSnapshot);
+        publishSnapshot(selectDesktopTaskSnapshot(snapshot));
         return mSnapshot;
+    }
+
+    private void publishSnapshot(final TaskRepository.Snapshot snapshot) {
+        mSnapshot = snapshot;
+        mActivity.publishShellTasks(snapshot);
     }
 
     void sync(final TaskRepository.Snapshot snapshot) {
         if (snapshot == null) {
             return;
         }
-        final TaskRepository.Snapshot desktopSnapshot =
-                selectDesktopTaskSnapshot(snapshot);
-        mActivity.publishShellTasks(desktopSnapshot);
+        sync(snapshot, selectDesktopTaskSnapshot(snapshot));
+    }
+
+    void sync(final TaskRepository.Snapshot snapshot, final TaskRepository.Snapshot desktopSnapshot) {
+        publishSnapshot(desktopSnapshot);
+        if (mSnapshot != desktopSnapshot) return;
         if (!desktopSnapshot.available) {
-            mSnapshot = desktopSnapshot;
             mActivity.renderTaskbarPins(mActivity.getLauncherApps());
             return;
         }
@@ -51,7 +57,6 @@ final class DesktopTaskSnapshotController {
                                 == android.view.Display.DEFAULT_DISPLAY,
                         DesktopWorkspaceScene.resolve(snapshot.tasks),
                         mActivity.isTaskbarVisible()));
-        mSnapshot = desktopSnapshot;
         if (activeTask != null
                 && isTaskbarTask(activeTask) && activeTask.taskId != mRecentTaskId) {
             RecentApplications.recordTask(mActivity, activeTask, mActivity.getLauncherApps());
@@ -141,10 +146,10 @@ final class DesktopTaskSnapshotController {
             if (current != null && current.available) {
                 sync(current);
             } else {
-                mSnapshot = current == null
+                publishSnapshot(current == null
                         ? new TaskRepository.Snapshot(Collections.emptyList(),
                                 false, "desktop task observation unavailable")
-                        : current;
+                        : current);
                 mActivity.renderTaskbarPins(mActivity.getLauncherApps());
             }
             mActivity.updateDesktopControls();

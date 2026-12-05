@@ -9,6 +9,32 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class CompatibilityDiagnosticsTest {
+    @Test public void manualInputDoesNotRequireDesktopShortcuts() {
+        StringBuilder report = new StringBuilder();
+        CompatibilityDiagnostics.appendShortcutCheck(report, 1, false, false);
+        assertTrue(report.toString().startsWith("PASS [SHORTCUTS-001]"));
+        assertTrue(report.toString().contains("display control without Desktop"));
+        report.setLength(0);
+        CompatibilityDiagnostics.appendShortcutCheck(report, 1, true, false);
+        assertTrue(report.toString().startsWith("WARN [SHORTCUTS-001]"));
+        report.setLength(0);
+        CompatibilityDiagnostics.appendShortcutCheck(report, 1, true, true);
+        assertTrue(report.toString().startsWith("PASS [SHORTCUTS-001]"));
+    }
+
+    @Test public void backendOnlyPassesForAnAdvertisedEntryWithItsPrerequisites() {
+        for (boolean allowed : new boolean[] {false, true})
+            for (boolean shell : new boolean[] {false, true})
+                for (boolean setup : new boolean[] {false, true})
+                    for (boolean entry : new boolean[] {false, true}) {
+                        StringBuilder line = new StringBuilder();
+                        CompatibilityDiagnostics.appendTransitionBackend(line, allowed, shell, setup,
+                                FrameworkDesktopShellApi.fromHelp(entry ? "desktopmode moveTaskToDesk <taskId>" : null));
+                        String expected = !allowed || !shell || !setup ? "WARN" : entry ? "PASS" : "INFO";
+                        assertTrue(line.toString(), line.toString().startsWith(expected + " [NATIVE-DESKTOP-001]"));
+                    }
+    }
+
     @Test
     public void optionalWindowingPropertiesPreserveRawValuesWithoutClaimingSupport() {
         for (final String value : new String[] {"", "true", "false"}) {

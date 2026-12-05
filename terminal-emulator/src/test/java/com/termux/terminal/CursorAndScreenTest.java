@@ -108,6 +108,45 @@ public class CursorAndScreenTest extends TerminalTestCase {
 		enterString("\033[?6h\033[`").assertCursorAt(0, 1).enterString("\033[22`").assertCursorAt(0, 2);
 	}
 
+	public void testAbsoluteCursorAddressesOnlyTheRequestedAxis() {
+		withTerminalSized(12, 9).enterString("\033[?69h\033[3;9s\033[3;7r\033[?6h\033[2;2H");
+		enterString("\033[3`").assertCursorAt(3, 4);
+		enterString("\033[2G").assertCursorAt(3, 3);
+		enterString("\033[3d").assertCursorAt(4, 3);
+		enterString("\033[?6l").assertCursorAt(0, 0);
+	}
+
+	public void testRelativeCursorDoesNotAddTheOriginAgain() {
+		withTerminalSized(12, 9).enterString("\033[?69h\033[3;9s\033[3;7r\033[?6h\033[2;2H");
+		enterString("\033[e").assertCursorAt(4, 3);
+		enterString("\033[E").assertCursorAt(5, 2);
+		enterString("\033[F").assertCursorAt(4, 2);
+		enterString("\033[99A").assertCursorAt(2, 2);
+		enterString("\033[99B").assertCursorAt(6, 2);
+	}
+
+	public void testResetOriginAllowsRelativeMotionAcrossVerticalMargins() {
+		withTerminalSized(12, 9).enterString("\033[3;7r\033[?6h\033[99e").assertCursorAt(6, 0);
+		enterString("\033[?6l").assertCursorAt(0, 0);
+		enterString("\033[7;3H\033[e").assertCursorAt(7, 2);
+	}
+
+	public void testPositionReportUsesTheSameOriginAsCursorAddressing() {
+		withTerminalSized(12, 9).enterString("\033[?69h\033[3;9s\033[3;7r\033[?6h\033[2;3H");
+		assertEnteringStringGivesResponse("\033[6n", "\033[2;3R");
+		assertEnteringStringGivesResponse("\033[?6n", "\033[?2;3;1R");
+	}
+
+	public void testForwardTabsStopOnTheLastCellNotPastIt() {
+		withTerminalSized(12, 6).enterString("\033[?69h\033[3;7s\033[?6h");
+		enterString("\t").assertCursorAt(0, 6);
+		enterString("\033[H\033[I").assertCursorAt(0, 6);
+	}
+
+	public void testLowerLeftCornerUsesRowThenColumn() {
+		withTerminalSized(12, 6).enterString("\033F").assertCursorAt(5, 0);
+	}
+
 	public void testCursorForward() {
 		// "${CSI}${N:=1}C" moves cursor forward N columns:
 		withTerminalSized(6, 2).enterString("A\033[CB\033[2CC").assertLinesAre("A B  C", "      ");

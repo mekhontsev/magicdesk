@@ -1,11 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.animation.ValueAnimator;
-import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
-import android.database.ContentObserver;
 import android.graphics.Matrix;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.BitmapDrawable;
@@ -39,21 +35,10 @@ final class WallpaperView extends FrameLayout {
     private Consumer<Throwable> failure = error -> { };
     private Consumer<String> state = value -> { };
     private int generation, playbackGeneration;
-    private boolean attached, preparing, failed, closed;
+    private boolean preparing, failed, closed;
     private int outputWidth, outputHeight;
     private ShellResources.WallpaperFit fit = ShellResources.WallpaperFit.COVER;
-    private final Runnable appearanceChanged = this::appearanceChanged;
-    private final ContentObserver animations = new ContentObserver(main) {
-        @Override public void onChange(boolean selfChange) { refresh(); }
-    };
-    private final BroadcastReceiver powerChanged = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { refresh(); }
-    };
-    private final DisplayManager.DisplayListener displayChanged = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int id) { refresh(); }
-        @Override public void onDisplayRemoved(int id) { refresh(); }
-        @Override public void onDisplayChanged(int id) { refresh(); }
-    };
+    private final UiSubscriptions subscriptions = new UiSubscriptions();
 
     WallpaperView(Context context, Executor decoder) {
         super(context);
@@ -69,6 +54,7 @@ final class WallpaperView extends FrameLayout {
 
     void show(WallpaperAsset value, int width, int height, Runnable rendered,
             Consumer<String> state, Consumer<Throwable> failure) {
+        if (closed) return;
         endPlayback();
         asset = value; outputWidth = width; outputHeight = height;
         fit = AppearanceStore.current(getContext()).resources().fit();
@@ -110,12 +96,12 @@ final class WallpaperView extends FrameLayout {
     }
 
     private boolean shouldPlay() {
+        if (closed || failed || !subscriptions.isActive() || asset == null || asset.kind() == WallpaperAsset.Kind.IMAGE
+                || (asset.kind() == WallpaperAsset.Kind.SHADER && !isHardwareAccelerated())) return false;
         Display display = getDisplay();
         var motion = AppearanceStore.current(getContext()).motion();
-        return !closed && !failed && asset != null && asset.kind() != WallpaperAsset.Kind.IMAGE
-                && (asset.kind() != WallpaperAsset.Kind.SHADER || isHardwareAccelerated())
-                && WallpaperPolicy.animate(motion.wallpaper(), motion.reduced(), ValueAnimator.areAnimatorsEnabled(),
-                        power != null && power.isPowerSaveMode(), attached && isShown() && getWindowVisibility() == VISIBLE,
+        return WallpaperPolicy.animate(motion.wallpaper(), motion.reduced(), ValueAnimator.areAnimatorsEnabled(),
+                        power != null && power.isPowerSaveMode(), isShown() && getWindowVisibility() == VISIBLE,
                         display != null && display.getState() == Display.STATE_ON);
     }
 
@@ -140,42 +126,59 @@ final class WallpaperView extends FrameLayout {
             prepareShader(token, selected, width, height);
             return;
         }
-        decoder.execute(() -> {
-            try {
-                AnimatedImageDrawable animation = selected.animation(width, height);
-                main.post(() -> {
-                    if (token != playbackGeneration || !shouldPlay()) { animation.stop(); animation.setCallback(null); return; }
-                    preparing = false;
-                    playback = () -> { animation.stop(); animation.clearAnimationCallbacks(); animation.setCallback(null); };
-                    setImage(animation);
-                    animation.start();
-                    state.accept("playing");
-                });
-            } catch (Exception error) { main.post(() -> failed(token, error)); }
+        decode(token, () -> {
+            final AnimatedImageDrawable animation = selected.animation(width, height);
+            return () -> {
+                if (!acceptPlayback(token)) { animation.stop(); animation.setCallback(null); return; }
+                preparing = false;
+                playback = () -> { animation.stop(); animation.clearAnimationCallbacks(); animation.setCallback(null); };
+                setImage(animation);
+                animation.start();
+                state.accept("playing");
+            };
         });
     }
 
     private void prepareShader(int token, WallpaperAsset selected, int width, int height) {
-        decoder.execute(() -> {
-            try {
-                var shader = selected.shader().createShader(width, height);
-                main.post(() -> {
-                    if (token != playbackGeneration || !shouldPlay()) return;
-                    ShaderWallpaperDrawable drawable = new ShaderWallpaperDrawable(shader, width, height,
-                            selected.shader().spec.fps(), selected.shader().spec.fallbackColor(),
-                            selected.shader().spec.signals().isEmpty() ? null : new ShaderSignalBindings(
-                                    selected.shader().spec.signals(), requested -> AppearanceSignalSources.acquire(getContext(), requested)),
-                            error -> main.post(() -> failed(token, error)));
-                    preparing = false;
-                    playback = drawable::close;
-                    setImage(drawable);
-                    drawable.start();
-                    image.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> {
-                        if (token == playbackGeneration && shouldPlay()) state.accept("playing");
-                    }));
-                });
-            } catch (Exception error) { main.post(() -> failed(token, error)); }
+        decode(token, () -> {
+            var shader = selected.shader().createShader(width, height);
+            return () -> {
+                if (!acceptPlayback(token)) return;
+                ShaderWallpaperDrawable drawable = new ShaderWallpaperDrawable(shader, width, height,
+                        selected.shader().spec.fps(), selected.shader().spec.fallbackColor(),
+                        selected.shader().spec.signals().isEmpty() ? null : new ShaderSignalBindings(
+                                selected.shader().spec.signals(), requested -> AppearanceSignalSources.acquire(getContext(), requested)),
+                        error -> main.post(() -> failed(token, error)));
+                preparing = false;
+                playback = drawable::close;
+                setImage(drawable);
+                drawable.start();
+                image.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> {
+                    if (token == playbackGeneration && shouldPlay()) state.accept("playing");
+                }));
+            };
         });
+    }
+
+    private void decode(int token, java.util.concurrent.Callable<Runnable> prepare) {
+        try {
+            decoder.execute(() -> {
+                final Runnable attach;
+                try { attach = prepare.call(); }
+                catch (Exception error) { main.post(() -> failed(token, error)); return; }
+                main.post(() -> {
+                    try { attach.run(); }
+                    catch (RuntimeException error) { failed(token, error); }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) { failed(token, error); }
+    }
+
+    private boolean acceptPlayback(int token) {
+        if (token != playbackGeneration) return false;
+        if (shouldPlay()) return true;
+        endPlayback();
+        return false;
     }
 
     private void failed(int token, Throwable error) {
@@ -197,28 +200,42 @@ final class WallpaperView extends FrameLayout {
     }
 
     void close() {
+        if (closed) return;
         closed = true; ++generation;
-        endPlayback();
-        asset = null; image.setImageDrawable(null);
-        state = value -> { }; failure = error -> { };
+        ResourceCleanup.run(subscriptions::stop, this::endPlayback, () -> {
+            asset = null;
+            state = value -> { }; failure = error -> { };
+            image.setImageDrawable(null);
+        });
     }
 
     @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow(); attached = true;
-        AppearanceStore.listen(appearanceChanged);
-        getContext().getContentResolver().registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animations);
-        getContext().registerReceiver(powerChanged, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), Context.RECEIVER_NOT_EXPORTED);
-        displays.registerDisplayListener(displayChanged, main);
-        appearanceChanged();
+        super.onAttachedToWindow();
+        if (closed) return;
+        subscriptions.start(scope -> {
+            final Runnable appearance = () -> { if (scope.isActive()) appearanceChanged(); };
+            scope.acquire(() -> AppearanceStore.listen(appearance), () -> AppearanceStore.unlisten(appearance));
+            scope.observe(getContext().getContentResolver(), this::refresh,
+                    Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE));
+            scope.receive(getContext(), PowerManager.ACTION_POWER_SAVE_MODE_CHANGED, intent -> refresh());
+            final var listener = new DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int id) { changed(id); }
+                @Override public void onDisplayRemoved(int id) { changed(id); }
+                @Override public void onDisplayChanged(int id) { changed(id); }
+                private void changed(int id) {
+                    if (!scope.isActive()) return;
+                    Display output = getDisplay();
+                    if (output == null || output.getDisplayId() == id) refresh();
+                }
+            };
+            if (displays != null) scope.acquire(() -> displays.registerDisplayListener(listener, main),
+                    () -> displays.unregisterDisplayListener(listener));
+            appearance.run();
+        });
     }
 
     @Override protected void onDetachedFromWindow() {
-        attached = false; endPlayback();
-        AppearanceStore.unlisten(appearanceChanged);
-        getContext().getContentResolver().unregisterContentObserver(animations);
-        getContext().unregisterReceiver(powerChanged);
-        displays.unregisterDisplayListener(displayChanged);
-        super.onDetachedFromWindow();
+        ResourceCleanup.run(subscriptions::stop, this::endPlayback, super::onDetachedFromWindow);
     }
     @Override protected void onWindowVisibilityChanged(int visibility) { super.onWindowVisibilityChanged(visibility); refresh(); }
     @Override protected void onVisibilityChanged(View changed, int visibility) { super.onVisibilityChanged(changed, visibility); refresh(); }

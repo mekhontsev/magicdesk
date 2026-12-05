@@ -100,13 +100,29 @@ public final class DesktopSelfTestLiveFixtureCleanupTest {
                 """);
     }
 
+    @Test public void closeFailureDoesNotSkipAnotherOwnedFixtureOrTouchForeignTasks() throws Exception {
+        verify("""
+                deniedTaskId = 42; closeSuccess = false;
+                tasks.add(new TaskRepository.TaskEntry(43, 4, "fullscreen", true));
+                tasks.add(new TaskRepository.TaskEntry(44, 0, "freeform", false));
+                try { removeFixtureTasks(); throw new AssertionError("failures lost"); }
+                catch (IOException rejected) {
+                    check(rejected.getCause() instanceof SecurityException, "first cause lost");
+                    check(rejected.getSuppressed().length == 1
+                            && rejected.getSuppressed()[0].getMessage().contains("rejected"), "second failure lost");
+                }
+                check(events.equals(List.of("close:42", "close:43", "ack:43")), "wrong close attempts: " + events);
+                """);
+    }
+
     private static void verify(final String scenario) throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final List<String> events = new ArrayList<>(), rawCommands = new ArrayList<>();
                 static final List<TaskRepository.TaskEntry> tasks = new ArrayList<>();
                 static boolean snapshotAvailable = true, closeSuccess = true, deliverAcknowledgement = true;
                 static boolean taskRemains, loseShellOnAcknowledgement, interruptAcknowledgement;
                 static Runnable pendingAcknowledgement;
+                static int deniedTaskId = -1;
                 static final long STEP_TIMEOUT_MILLIS = 1000;
                 static class Display { static final int DEFAULT_DISPLAY = 0; }
                 static class DesktopRuntimeBridge {
@@ -138,6 +154,7 @@ public final class DesktopSelfTestLiveFixtureCleanupTest {
                 static class MagicDeskRuntime {
                     static void closeTask(TaskRepository.TaskEntry task, TaskRepository.ActionCallback callback) {
                         events.add("close:" + task.taskId);
+                        if (task.taskId == deniedTaskId) throw new SecurityException("fixture denied");
                         pendingAcknowledgement = () -> {
                             events.add("ack:" + task.taskId);
                             if (loseShellOnAcknowledgement) ShellAccess.ready = false;
@@ -191,6 +208,7 @@ public final class DesktopSelfTestLiveFixtureCleanupTest {
                 public static void verify() throws IOException {
                     tasks.add(new TaskRepository.TaskEntry(42, 0, "freeform", true));
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods("DesktopSelfTestCleanup",
-                "removeFixtureTasks", "removeFixtureTasksExcept", "closeFixture", "captureFixtureTaskIds", "requiresPhoneDesktopExitBeforeRemoval", "requireShell"));
+                "removeFixtureTasks", "removeFixtureTasksExcept", "removeFixtureTask", "closeFixture",
+                "captureFixtureTaskIds", "requiresPhoneDesktopExitBeforeRemoval", "requireShell"), "ResourceCleanup");
     }
 }

@@ -42,6 +42,7 @@ public final class NubiaSceneCallbackProbeCommand {
                     TRANSACTION_REGISTER_CALLBACK,
                     callback,
                     true);
+            // EVENT_WAIT: the registered listener must receive the initial task state or the probe fails.
             if (!callbackReceived.await(3, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("initial task callback timed out");
             }

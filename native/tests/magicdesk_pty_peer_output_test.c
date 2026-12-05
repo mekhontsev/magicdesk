@@ -53,10 +53,10 @@ int main(void) {
 
     unsigned char large[MAX_PEER_OUTPUT];
     memset(large, 'x', sizeof(large));
-    const int64_t before = monotonic_millis();
+    const int64_t before = md_monotonic_millis();
     assert(emit_peer_output(child, owner.start_ticks, tty, large, sizeof(large), &written) == ETIMEDOUT);
     assert(written > 0 && written < sizeof(large));
-    assert(monotonic_millis() - before < PEER_OUTPUT_TIMEOUT_MILLIS + 1000);
+    assert(md_monotonic_millis() - before < PEER_OUTPUT_TIMEOUT_MILLIS + 1000);
     close(lifetime[1]);
     int status;
     assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);

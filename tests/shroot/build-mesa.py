@@ -8,6 +8,29 @@ import subprocess
 import json
 import hashlib
 import shutil
+import os
+import tempfile
+
+
+def source_generation(root):
+    """Detect changes to the private copy's inputs without rereading Mesa file contents."""
+    digest = hashlib.sha256()
+    def visit(directory):
+        with os.scandir(directory) as entries:
+            for entry in sorted(entries, key=lambda child: child.name):
+                if entry.name == '.git':
+                    continue
+                path = Path(entry.path)
+                st = entry.stat(follow_symlinks=False)
+                digest.update(os.fsencode(path.relative_to(root)) + b'\0')
+                digest.update(f'{st.st_mode}:{st.st_size}:{st.st_ino}:{st.st_ctime_ns}\n'.encode())
+                if entry.is_symlink():
+                    if path.readlink().is_absolute() or not path.resolve().is_relative_to(root):
+                        raise ValueError(f'Patched sources require self-contained relative symlinks: {path}')
+                elif entry.is_dir(follow_symlinks=False):
+                    visit(path)
+    visit(root)
+    return digest.hexdigest()
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -19,26 +42,44 @@ parser.add_argument("--wayland-zink", action="store_true",
                     help="Apply the explicit Mesa 26.2.3 non-DRM EGL test patch to a private source copy")
 args = parser.parse_args()
 source, root, output = (p.resolve() for p in (args.source, args.sysroot, args.output))
-output.mkdir(parents=True, exist_ok=True)
 origin = source
 patch_id = None
+build = output / "build"
+configuration = output / "configuration.json"
 if args.wayland_zink:
+    if output.is_relative_to(origin) or origin.is_relative_to(output / "patched-source"):
+        parser.error("Patched source and build output must not overlap the source tree")
     if args.driver != "zink" or (source / "VERSION").read_text().strip() != "26.2.3":
         parser.error("--wayland-zink requires the Zink driver and Mesa 26.2.3")
     installer = source_root() / "scripts/install_linux.sh"
     patch = subprocess.check_output(["sh", str(installer), "--print-mesa-patch"])
     patch_id = hashlib.sha256(patch).hexdigest()
     source = output / "patched-source"
-    receipt = output / "source-patch.json"
-    identity = {"source": str(origin), "patch": str(installer), "sha256": patch_id}
+identity = {"source": str(source), "sysroot": str(root), "sourceOrigin": str(origin),
+            "patchSha256": patch_id, "driver": args.driver}
+if (build / "build.ninja").exists():
+    saved = json.loads(configuration.read_text()) if configuration.exists() else {}
+    if any(saved.get(key) != value for key, value in identity.items()):
+        parser.error("Configured Meson build belongs to different inputs; choose a new output directory")
+output.mkdir(parents=True, exist_ok=True)
+if args.wayland_zink:
+    stamp = ".shroot-source-patch.json"
+    snapshot = {"origin": str(origin), "generation": source_generation(origin), "patchSha256": patch_id}
     if source.exists():
-        if not receipt.exists() or json.loads(receipt.read_text()) != identity:
+        receipt = source / stamp
+        if not receipt.is_file() or json.loads(receipt.read_text()) != snapshot:
             parser.error("Patched source identity differs; choose a new output directory")
     else:
-        shutil.copytree(origin, source)
-        subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-d", str(source)],
-                       input=patch, check=True)
-        receipt.write_text(json.dumps(identity, indent=2) + "\n")
+        with tempfile.TemporaryDirectory(dir=output, prefix=".mesa-source-") as temporary:
+            stage = Path(temporary) / "source"
+            shutil.copytree(origin, stage, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            if source_generation(origin) != snapshot["generation"]:
+                parser.error("Source changed while preparing the patch; retry with stable sources")
+            subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-d", str(stage)],
+                           input=patch, check=True)
+            with (stage / stamp).open("x") as receipt:
+                json.dump(snapshot, receipt)
+            stage.rename(source)
 common = ["--target=aarch64-linux-gnu", "--sysroot=" + str(root),
           "--gcc-toolchain=" + str(root / "usr")]
 cross = output / "linux-aarch64.ini"
@@ -56,7 +97,6 @@ cross.write_text("\n".join([
     "cpp_args = " + repr(["-isystem", str(root / "usr/include/aarch64-linux-gnu")]),
     "",
 ]))
-build = output / "build"
 options = ["--wrap-mode=nodownload", "-Dplatforms=x11,wayland", "-Dllvm=disabled",
            "-Dxmlconfig=disabled", "-Dbuild-tests=false", "-Dgallium-rusticl=false"]
 if args.driver == "turnip":
@@ -72,9 +112,7 @@ if not (build / "build.ninja").exists():
     subprocess.run(["meson", "setup", str(build), str(source), "--cross-file", str(cross), *options], check=True)
 else:
     subprocess.run(["meson", "setup", "--reconfigure", str(build), str(source), *options], check=True)
-(output / "configuration.json").write_text(json.dumps({"source": str(source), "sysroot": str(root),
-    "sourceOrigin": str(origin), "patchSha256": patch_id,
-    "driver": args.driver, "options": options}, indent=2) + "\n")
+configuration.write_text(json.dumps({**identity, "options": options}, indent=2) + "\n")
 subprocess.run(["ninja", "-C", str(build), "-j2", *targets], check=True)
 if args.driver == "zink":
     subprocess.run(["meson", "install", "-C", str(build), "--no-rebuild", "--destdir", str(output / "install")], check=True)

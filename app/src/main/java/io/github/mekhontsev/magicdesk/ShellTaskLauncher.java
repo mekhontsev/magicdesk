@@ -113,7 +113,7 @@ final class ShellTaskLauncher {
                 FrameworkUserApi.userId(android.os.Process.myUserHandle()),
                 mPackageManager, intent.getComponent());
         try (ShellActivityLaunchScope scope = ShellActivityLaunchScope.begin(identity, displayId)) {
-            TaskDisplayAreaLaunchCommand.launchTaskAction(mService, displayId, taskId, intent);
+            TaskDisplayAreaLaunchCommand.launchTaskAction(mService, displayId, taskId, identity, intent);
             scope.requireAdmitted();
         }
     }
@@ -352,23 +352,17 @@ final class ShellTaskLauncher {
             final PendingIntent pendingIntent,
             final boolean creatorAuthorized)
             throws ReflectiveOperationException {
-        final Object task = HiddenTaskApi.findTask(mService, displayId, taskId);
-        if (task == null || !identity.matchesPackage(
-                HiddenTaskApi.getTaskPackage(task))) {
-            throw new IllegalArgumentException(
-                    "pending Activity task is unavailable or belongs"
-                            + " to another app");
-        }
         try (ShellActivityLaunchScope scope = ShellActivityLaunchScope.begin(identity, displayId)) {
             if (creatorAuthorized) {
                 TaskDisplayAreaLaunchCommand
                         .launchCreatorAuthorizedPendingIntentTaskAction(
-                                displayId, taskId, task, pendingIntent);
+                                mService, displayId, taskId, identity, pendingIntent);
             } else {
                 TaskDisplayAreaLaunchCommand.launchPendingIntentTaskAction(
+                        mService,
                         displayId,
                         taskId,
-                        task,
+                        identity,
                         pendingIntent,
                         mActivityLauncher);
             }
@@ -450,16 +444,14 @@ final class ShellTaskLauncher {
             final TaskStarter starter) throws ReflectiveOperationException {
         final PendingLaunch pending = beginLaunch(
                 identity, displayId, bounds, windowingMode);
-        int launchedTaskId = -1;
         try {
+            if (mListener != null) mListener.onTaskLaunchStarting(identity, windowingMode);
             final int taskId;
             try (ShellActivityLaunchScope scope = ShellActivityLaunchScope.begin(identity, displayId)) {
                 pending.mScope = scope;
                 taskId = starter.start(pending);
                 scope.requireAdmitted();
             }
-            launchedTaskId = taskId;
-            pending.complete(taskId, observedComponent(displayId, taskId));
             if (stagedReveal) {
                 // A new task has no stable token until the start callback.
                 ShellPreparedTaskTransition.revealFreeform(
@@ -471,11 +463,9 @@ final class ShellTaskLauncher {
             }
             // WindowManager may adjust bounds for minimum-size constraints,
             // but the requested mode is part of the launch contract.
-            TaskDisplayAreaLaunchCommand.waitForTaskWindowingMode(
-                    mService, displayId, taskId, windowingMode);
             final FrameworkTaskSnapshot snapshot =
-                    FrameworkTaskSnapshotSource.findTask(
-                            mService, displayId, taskId);
+                    TaskDisplayAreaLaunchCommand.waitForTaskWindowingMode(
+                            mService, displayId, taskId, windowingMode);
             // A relay may already have replaced the top Activity. Launch
             // identity accepts its root transport while this check still owns
             // the complete task contract and any safe rollback.
@@ -489,11 +479,7 @@ final class ShellTaskLauncher {
             }
             return taskId;
         } catch (ReflectiveOperationException | RuntimeException error) {
-            rollbackFailedLaunch(
-                    pending,
-                    launchedTaskId >= 0
-                            ? launchedTaskId : pending.observedTaskId(),
-                    error);
+            rollbackFailedLaunch(pending, error);
             throw error;
         } finally {
             finishLaunch(pending);
@@ -514,20 +500,15 @@ final class ShellTaskLauncher {
                 bounds,
                 windowingMode);
         mPendingLaunch = pending;
-        if (mListener != null) {
-            mListener.onTaskLaunchStarting(identity, windowingMode);
-        }
         return pending;
     }
 
     private void finishLaunch(final PendingLaunch pending) {
+        mPendingLaunch = null;
         if (mListener != null) {
             mListener.onTaskLaunchFinished(
                     pending.mActivityIdentity,
                     pending.mWindowingMode);
-        }
-        if (mPendingLaunch == pending) {
-            mPendingLaunch = null;
         }
     }
 
@@ -539,7 +520,7 @@ final class ShellTaskLauncher {
             final PendingIntent pendingIntent,
             final String expectedPackage,
             final ComponentName expectedComponent) {
-        if (expectedPackage == null || expectedPackage.isEmpty()
+        if (pendingIntent == null || expectedPackage == null || expectedPackage.isEmpty()
                 || (expectedComponent != null
                         && !expectedPackage.equals(
                                 expectedComponent.getPackageName()))) {
@@ -552,18 +533,6 @@ final class ShellTaskLauncher {
                 ? LaunchActivityIdentity.packageScoped(userId, expectedPackage, null)
                 : LaunchActivityIdentity.resolve(
                         userId, mPackageManager, expectedComponent);
-    }
-
-    private ComponentName observedComponent(
-            final int displayId,
-            final int taskId) throws ReflectiveOperationException {
-        final FrameworkTaskSnapshot task = FrameworkTaskSnapshotSource.findTask(
-                mService, displayId, taskId);
-        if (task == null) {
-            return null;
-        }
-        return task.topComponent == null
-                ? task.rootComponent : task.topComponent;
     }
 
     static String launchTopologyViolation(
@@ -616,15 +585,16 @@ final class ShellTaskLauncher {
 
     private void rollbackFailedLaunch(
             final PendingLaunch pending,
-            final int taskId,
             final Throwable launchError) {
-        if (pending.identified(taskId)) {
-            mOwnership.forget(taskId);
-        }
+        final int taskId = pending.mIdentifiedTaskId;
+        if (taskId < 0) return;
+        mOwnership.forget(taskId);
         if (!pending.canRemove(taskId)) {
             return;
         }
         try {
+            if (!pending.matchesTarget(FrameworkTaskSnapshotSource.findTask(
+                    mService, pending.mDisplayId, taskId))) return;
             if (!TaskControlCommand.removeTask(mService, taskId)) {
                 launchError.addSuppressed(new IllegalStateException(
                         "could not remove rejected fresh task=" + taskId));
@@ -641,9 +611,9 @@ final class ShellTaskLauncher {
         private final Rect mBounds;
         private ShellActivityLaunchScope mScope;
         private final int mWindowingMode;
-        private int mObservedTaskId = -1;
+        // Binder callbacks carry a component, but no profile or confirmed display.
+        private final Set<Integer> mTaskHints = new HashSet<>();
         private int mIdentifiedTaskId = -1;
-        private boolean mIdentified;
         private boolean mPrepared;
         private Set<Integer> mTargetDisplayTaskIds = Collections.emptySet();
         private Set<Integer> mExistingTaskIds = Collections.emptySet();
@@ -664,41 +634,25 @@ final class ShellTaskLauncher {
             final int taskId,
             final ComponentName componentName,
             final boolean created) {
-            final boolean matches = mActivityIdentity.matches(componentName);
-            if (mPrepared && created) {
+            if (!mPrepared || !TaskDisplayAreaLaunchCommand.isFreshTaskId(
+                    taskId, mTargetDisplayTaskIds)) return;
+            if (created) {
                 mCreatedTaskIds.add(Integer.valueOf(taskId));
             }
-            if (mPrepared
-                    && mObservedTaskId < 0
-                    && !mTargetDisplayTaskIds.contains(Integer.valueOf(taskId))
-                    && matches) {
-                mObservedTaskId = taskId;
+            if (mActivityIdentity.matches(componentName) && mTaskHints.add(taskId)) {
                 notifyAll();
-                identify(taskId, componentName);
             }
         }
 
-        synchronized void complete(
-                final int taskId,
-                final ComponentName componentName) {
-            if (!mPrepared) {
-                throw new IllegalStateException(
-                        "launch task source was not prepared");
-            }
-            if (mTargetDisplayTaskIds.contains(Integer.valueOf(taskId))) {
-                throw new IllegalStateException(
-                        "launch returned a task already present on target"
-                                + " display: task=" + taskId);
-            }
-            if (mObservedTaskId < 0) {
-                mObservedTaskId = taskId;
-                notifyAll();
-                identify(taskId, componentName);
-            } else if (mObservedTaskId != taskId) {
-                throw new IllegalStateException(
-                        "created task does not match launched task: observed="
-                                + mObservedTaskId + ", launched=" + taskId);
-            }
+        boolean matchesTarget(final FrameworkTaskSnapshot task) {
+            return task != null && task.displayId == mDisplayId
+                    && task.activityType == FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD
+                    && mActivityIdentity.matchesTask(task);
+        }
+
+        @Override
+        public synchronized boolean acceptsTask(final FrameworkTaskSnapshot task) {
+            return matchesTarget(task) && (mTaskHints.isEmpty() || mTaskHints.contains(task.taskId));
         }
 
         @Override
@@ -708,20 +662,18 @@ final class ShellTaskLauncher {
                 throw new IllegalArgumentException(
                         "pre-launch task baseline is required");
             }
-            if (mObservedTaskId >= 0) {
-                throw new IllegalStateException(
-                        "task was observed before launch preparation");
-            }
+            if (mPrepared) throw new IllegalStateException("launch baseline already captured");
             mTargetDisplayTaskIds = baseline.targetDisplayTaskIds;
             mExistingTaskIds = baseline.allTaskIds;
             mPrepared = true;
         }
 
         @Override
-        public synchronized int awaitTaskId(final long timeoutMillis) {
+        public synchronized void awaitTaskHint(final long timeoutMillis) {
             mScope.requireAdmitted();
-            if (mObservedTaskId < 0) {
+            if (mTaskHints.isEmpty()) {
                 try {
+                    // EVENT_WAIT: a task callback wakes the launch; timeout uses typed state alone.
                     EventDrivenWaits.await(
                             this,
                             EventDrivenWaits.Reason.TASK_CREATION,
@@ -730,15 +682,12 @@ final class ShellTaskLauncher {
                     Thread.currentThread().interrupt();
                 }
             }
-            return mObservedTaskId;
         }
 
-        synchronized int observedTaskId() {
-            return mObservedTaskId;
-        }
-
-        synchronized boolean identified(final int taskId) {
-            return mIdentified && mIdentifiedTaskId == taskId;
+        @Override
+        public synchronized int singleTaskHint() {
+            mScope.requireAdmitted();
+            return mTaskHints.size() == 1 ? mTaskHints.iterator().next() : -1;
         }
 
         synchronized boolean canRemove(final int taskId) {
@@ -746,16 +695,16 @@ final class ShellTaskLauncher {
                     taskId, mExistingTaskIds, mCreatedTaskIds);
         }
 
-        private void identify(
-                final int taskId,
-                final ComponentName observedComponent) {
-            if (mIdentified) {
-                return;
-            }
-            mIdentified = true;
+        @Override
+        public void onTaskReady(final FrameworkTaskSnapshot task) {
+            mScope.requireAdmitted();
+            final int taskId = task.taskId;
             mIdentifiedTaskId = taskId;
             mOwnership.markDesktop(taskId);
             if (mListener != null) {
+                final ComponentName observedComponent =
+                        mActivityIdentity.matches(task.topComponent)
+                                ? task.topComponent : task.rootComponent;
                 mListener.onTaskIdentified(
                         taskId,
                         observedComponent == null

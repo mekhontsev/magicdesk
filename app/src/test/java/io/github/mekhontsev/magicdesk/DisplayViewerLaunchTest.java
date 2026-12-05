@@ -22,7 +22,7 @@ public final class DisplayViewerLaunchTest {
     }
 
     @Test public void attachmentUsesIndependentPlacementAndReusesItsViewer() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static class Context { }
                 static class BuiltInWindowLauncher { interface Callback { void onComplete(Throwable error); } }
                 static class DesktopDisplayInfo {
@@ -31,17 +31,17 @@ public final class DisplayViewerLaunchTest {
                     void requirePresentationOutput(DesktopDisplayInfo output) { }
                 }
                 static class DesktopDisplayCatalog {
-                    static DesktopDisplayInfo require(int id, String uniqueId) {
-                        DesktopDisplayInfo display = new DesktopDisplayInfo(id);
-                        if (uniqueId != null && !display.uniqueId.equals(uniqueId)) {
-                            throw new IllegalStateException("stale output");
-                        }
-                        return display;
+                    static int reads;
+                    static DesktopDisplayInfo[] read() {
+                        reads++;
+                        return java.util.stream.IntStream.of(0,3,8,9,10)
+                            .mapToObj(DesktopDisplayInfo::new).toArray(DesktopDisplayInfo[]::new);
                     }
+                """ + RuntimeSourceFixture.methods("DesktopDisplayCatalog", "require") + """
                 }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> desktops = Set.of();
-                    static Set<Integer> workspaceDisplayIds() { return desktops; }
+                    static boolean hasWorkspace(int id) { return desktops.contains(id); }
                 }
                 static class Listener {
                     int shows;
@@ -68,9 +68,6 @@ public final class DisplayViewerLaunchTest {
                 static Session forOutput(int outputId) {
                     return SESSIONS.values().stream().filter(s -> s.outputAttachment && s.output.id == outputId)
                             .findFirst().orElse(null);
-                }
-                static DesktopDisplayInfo requireSource(int id, String uniqueId) {
-                    return DesktopDisplayCatalog.require(id, uniqueId);
                 }
                 static void validate(DesktopDisplayInfo source, DesktopDisplayInfo output, boolean attachment) {
                     check(source.id != output.id, "cannot view itself");
@@ -107,7 +104,7 @@ public final class DisplayViewerLaunchTest {
                                 "output Viewer inherited Desktop ownership from its output");
                         check(target.displayId == session.output.id && uniqueId.equals(session.output.uniqueId),
                                 "Viewer launched on the wrong output identity");
-                        target.requireCurrent(DesktopRuntimeBridge.desktops);
+                        target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
                         opens++;
                         callback.onComplete(failLaunch ? new IllegalStateException("launch failed") : null);
                     }
@@ -120,8 +117,10 @@ public final class DisplayViewerLaunchTest {
                                 SESSIONS.clear();
                                 List<Throwable> results = new ArrayList<>();
                                 int before = ToolApplications.opens;
+                                int reads = DesktopDisplayCatalog.reads;
                                 openViewer(new Context(), ToolLaunchTarget.resolve("display", output, desktops),
                                         null, 8, true, fullscreen, results::add);
+                                check(DesktopDisplayCatalog.reads == reads+1,"split catalog for initial attachment");
                                 var session = forOutput(output);
                                 check(session != null && session.fullscreen == fullscreen,
                                         "Viewer controls did not match the command");
@@ -176,7 +175,9 @@ public final class DisplayViewerLaunchTest {
                         for (boolean immersive : new boolean[] {false, true}) {
                             results.clear();
                             int count = SESSIONS.size();
+                            int reads = DesktopDisplayCatalog.reads;
                             openViewer(new Context(), target, "display:0", 8, false, immersive, results::add);
+                            check(DesktopDisplayCatalog.reads == reads+1,"split catalog for mirror");
                             check(results.isEmpty() && SESSIONS.size() == count + 1,
                                     "mirror launch failed or completed before Surface attachment");
                             Session mirror = new ArrayList<>(SESSIONS.values()).get(count);
@@ -224,8 +225,7 @@ public final class DisplayViewerLaunchTest {
                     catch (IllegalArgumentException expected) { }
                 }
                 """ + RuntimeSourceFixture.nestedClass("DisplayPresentations", "AttachmentExpectation")
-                + "static " + RuntimeSourceFixture.nestedClass("ToolLaunchTarget", "ToolLaunchTarget")
                 + RuntimeSourceFixture.methods("DisplayPresentations", "attach", "attachForDesktop", "launchViewer",
-                        "openViewer", "mirror"));
+                        "openViewer", "mirror"), "ToolLaunchTarget");
     }
 }

@@ -25,6 +25,25 @@ public class TerminalRowTest extends TestCase {
 
 	private TerminalRow row;
 
+	public void testCopyClippedWideGlyphsCopiesOnlyRequestedCells() {
+		TerminalRow source = new TerminalRow(5, TextStyle.NORMAL);
+		source.setChar(0, ONE_JAVA_CHAR_DISPLAY_WIDTH_TWO_1, 2);
+		source.setChar(0, DIARESIS_CODEPOINT, 2);
+		source.setChar(2, 'X', 4);
+		source.setChar(3, ONE_JAVA_CHAR_DISPLAY_WIDTH_TWO_2, 6);
+		row.setChar(3, 'Y', 8);
+		row.copyInterval(source, 1, 4, 1);
+		assertLineStartsWith(' ', ' ', 'X', ' ', ' ');
+		assertEquals(6L, row.getStyle(3));
+	}
+
+	public void testOverwritingTwoCellsAlsoRemovesSecondCellsCombiningMarks() {
+		row.setChar(1, 'b', 0);
+		row.setChar(1, DIARESIS_CODEPOINT, 0);
+		row.setChar(0, TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_1, 0);
+		assertLineStartsWith(TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_1, ' ');
+	}
+
 	@Override
 	protected void setUp() throws Exception {
 		super.setUp();
@@ -49,6 +68,41 @@ public class TerminalRowTest extends TestCase {
 			int actual = row.findStartOfColumn(i);
 			assertEquals("At index=" + i, expected, actual);
 		}
+	}
+
+	public void testSequentialGlyphSpansMatchColumnLookup() {
+		row.setChar(1, TWO_JAVA_CHARS_DISPLAY_WIDTH_ONE_1, 0);
+		row.setChar(1, DIARESIS_CODEPOINT, 0);
+		row.setChar(2, TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_1, 0);
+		row.setChar(3, 0x1D185, 0);
+		row.setChar(COLUMNS - 1, DIARESIS_CODEPOINT, 0);
+		int column = 0, index = 0;
+		while (column < COLUMNS) {
+			int cp = Character.codePointAt(row.mText, index, row.getSpaceUsed());
+			int width = row.glyphWidth(cp);
+			for (int c = column; c < column + width; c++) assertEquals(index, row.findStartOfColumn(c));
+			column += width;
+			index = row.nextGlyphIndex(index, cp);
+			assertEquals(row.findStartOfColumn(column), index);
+		}
+		assertEquals(row.getSpaceUsed(), index);
+	}
+
+	public void testRangeEqualityIncludesClippedGlyphAndOnlySelectedCellMetadata() {
+		row.setChar(3, TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_1, 7);
+		row.setChar(4, DIARESIS_CODEPOINT, 7);
+		TerminalRow other = row.snapshot();
+		assertTrue(row.sameCells(other, 4, 5));
+		other.setImagePlacementId(3, 9);
+		assertTrue(row.sameCells(other, 4, 5));
+		assertFalse(row.sameCells(other, 3, 4));
+		other.setChar(4, DIARESIS_CODEPOINT, 7);
+		assertFalse(row.sameCells(other, 4, 5));
+		assertTrue(row.sameCells(other, 0, 3));
+		TerminalRow shifted = new TerminalRow(COLUMNS, 7);
+		shifted.setChar(4, TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_1, 7);
+		shifted.setChar(4, DIARESIS_CODEPOINT, 7);
+		assertFalse(row.sameCells(shifted, 4, 5));
 	}
 
 	public void testSimpleDiaresis() {
@@ -424,9 +478,26 @@ public class TerminalRowTest extends TestCase {
 		row.setChar(COLUMNS - 1, 'ö', 0);
 		assertEquals('Z', row.mText[row.findStartOfColumn(COLUMNS - 2)]);
 		assertEquals('ö', row.mText[row.findStartOfColumn(COLUMNS - 1)]);
-		// line.setChar(COLUMNS - 1, ONE_JAVA_CHAR_DISPLAY_WIDTH_TWO_1);
-		// assertEquals('Z', line.mText[line.findStartOfColumn(COLUMNS - 2)]);
-		// assertEquals(' ', line.mText[line.findStartOfColumn(COLUMNS - 1)]);
+		TerminalHyperlink link = new TerminalHyperlink("https://example.org", "");
+		row.setChar(COLUMNS - 1, 'Z', 7, link);
+		row.setImagePlacementId(COLUMNS - 1, 42);
+		try {
+			row.setChar(COLUMNS - 1, TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_1, 9);
+			fail("wide glyph did not fit");
+		} catch (IllegalArgumentException expected) {
+			assertEquals(COLUMNS, row.getSpaceUsed());
+			assertEquals('Z', row.mText[row.findStartOfColumn(COLUMNS - 1)]);
+			assertEquals(7L, row.getStyle(COLUMNS - 1));
+			assertSame(link, row.getHyperlink(COLUMNS - 1));
+			assertEquals(42, row.imagePlacementId(COLUMNS - 1));
+		}
+	}
+
+	public void testTextLengthDoesNotOverflowAtShortBoundary() {
+		TerminalRow longRow = new TerminalRow(32767, TextStyle.NORMAL);
+		longRow.setChar(0, TWO_JAVA_CHARS_DISPLAY_WIDTH_ONE_1, 0);
+		assertEquals(32768, longRow.getSpaceUsed());
+		assertEquals(32768, longRow.findStartOfColumn(32767));
 	}
 
 }

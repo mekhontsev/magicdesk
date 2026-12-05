@@ -14,6 +14,14 @@ final class DesktopSessionRegistry {
                 : DesktopSessionSnapshot.of(workspace.snapshot(), workspace.policy);
     }
 
+    boolean hasWorkspaces() {
+        return !mWorkspaces.isEmpty();
+    }
+
+    java.util.Set<Integer> displayIds() {
+        return java.util.Set.copyOf(mWorkspaces.keySet());
+    }
+
     List<DesktopSessionSnapshot> snapshots() {
         return mWorkspaces.values().stream().filter(workspace -> !workspace.isClosed())
                 .map(workspace -> DesktopSessionSnapshot.of(workspace.snapshot(), workspace.policy)).toList();
@@ -31,19 +39,28 @@ final class DesktopSessionRegistry {
     void noteTarget(final DesktopDisplayTarget target, final DesktopSessionPolicy requestedPolicy) {
         if (target == null) { return; }
         final DesktopSessionPolicy policy = requestedPolicy == null ? DesktopSessionPolicy.USER : requestedPolicy;
+        if (admit(target, policy) == null) {
+            throw new IllegalStateException("conflicting Desktop workspace or session policy: display="
+                    + target.workspaceDisplayId + " policy=" + policy);
+        }
+    }
+
+    private DesktopWorkspaceRuntime admit(final DesktopDisplayTarget target, final DesktopSessionPolicy policy) {
         DesktopWorkspaceRuntime workspace = workspace(target.workspaceDisplayId);
         if (workspace == null) {
             if (!mWorkspaces.isEmpty() && (policy == DesktopSessionPolicy.ISOLATED_SELF_TEST
                     || mWorkspaces.values().stream().anyMatch(value -> value.policy != policy))) {
-                throw new IllegalStateException("isolated sessions cannot share Desktop ownership");
+                return null;
             }
             workspace = new DesktopWorkspaceRuntime(target, policy);
             mWorkspaces.put(target.workspaceDisplayId, workspace);
         } else if (workspace.policy != policy
                 || workspace.snapshot().target != null && !workspace.snapshot().target.sameBinding(target)) {
-            throw new IllegalStateException("workspace binding or policy changed without closing it");
+            return null;
+        } else if (workspace.snapshot().target != target) {
+            workspace.update(workspace.snapshot().withTarget(target));
         }
-        workspace.update(workspace.snapshot().withTarget(target));
+        return workspace;
     }
 
     void clearTarget(final DesktopDisplayTarget target) {
@@ -56,6 +73,7 @@ final class DesktopSessionRegistry {
 
     boolean registerHost(final int displayId, final int taskId,
             final DesktopDisplayTarget target, final DesktopSessionPolicy requestedPolicy) {
+        if (taskId < 0 || displayId < 0) return false;
         final DesktopSessionSnapshot current = snapshot(displayId);
         final DesktopSessionPolicy policy = requestedPolicy == null ? DesktopSessionPolicy.USER : requestedPolicy;
         if (current.hasHost()) {
@@ -63,10 +81,9 @@ final class DesktopSessionRegistry {
                     && target.sameBinding(current.target()) && current.policy() == policy;
         }
         final DesktopDisplayTarget admitted = target == null ? current.target() : target;
-        if (admitted == null || !admitted.ownsWorkspace(displayId)
-                || current.target() != null && !current.target().sameBinding(admitted)) { return false; }
-        noteTarget(admitted, policy);
-        final DesktopWorkspaceRuntime workspace = workspace(displayId);
+        if (admitted == null || !admitted.ownsWorkspace(displayId)) return false;
+        final DesktopWorkspaceRuntime workspace = admit(admitted, policy);
+        if (workspace == null) return false;
         workspace.update(workspace.snapshot().registerHost(displayId, taskId));
         return true;
     }

@@ -67,9 +67,12 @@ static uint32_t now_ms(void) {
     struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
 }
-static void drag_event(struct MdwContent *c, MdwOutput *output, bool finished, bool accepted) {
+static void settle_drag_endpoint(struct MdwContent *c, MdwOutput **endpoint, bool accepted) {
+    MdwOutput *output = *endpoint;
+    *endpoint = NULL; // Grab cancellation and source destruction can run synchronously.
     if (!c->closing && output && c->server->events.drag_event)
-        c->server->events.drag_event(c->server->events.context, output, c->drag_id, finished, accepted);
+        c->server->events.drag_event(c->server->events.context, output, c->drag_id,
+            endpoint == &c->target, accepted);
 }
 static void clear_drag_deadline(struct MdwContent *c) {
     if (c->drag_deadline) wl_event_source_remove(c->drag_deadline);
@@ -78,8 +81,8 @@ static void clear_drag_deadline(struct MdwContent *c) {
 }
 static int drag_expired(void *data) {
     struct MdwContent *c = data;
-    drag_event(c, c->target, true, false);
-    drag_event(c, c->origin, false, false);
+    settle_drag_endpoint(c, &c->target, false);
+    settle_drag_endpoint(c, &c->origin, false);
     cancel_drag(c, true);
     return 0;
 }
@@ -89,8 +92,8 @@ static void drag_destroyed(struct wl_listener *listener, void *data) {
     wl_list_remove(&c->drag_destroy.link); wl_list_remove(&c->drag_drop.link);
     c->drag = NULL;
     if (!c->delivered) {
-        drag_event(c, c->target, true, false);
-        drag_event(c, c->origin, false, false);
+        settle_drag_endpoint(c, &c->target, false);
+        settle_drag_endpoint(c, &c->origin, false);
         clear_drag_deadline(c);
         c->bridged = c->drop_pending = false; c->origin = c->target = NULL;
     }
@@ -101,8 +104,8 @@ static void drag_dropped(struct wl_listener *listener, void *data) {
     c->delivered = true; c->drop_pending = false;
     if (!c->external) {
         // The existing guest source/offer owns the transfer; Android must not deliver a second copy.
-        drag_event(c, c->target, true, true);
-        if (!c->bridged) drag_event(c, c->origin, false, false);
+        settle_drag_endpoint(c, &c->target, true);
+        if (!c->bridged) settle_drag_endpoint(c, &c->origin, false);
         clear_drag_deadline(c);
     }
 }
@@ -242,8 +245,8 @@ static void host_destroy(struct wlr_data_source *base) {
     struct MdwContent *c = s->content;
     if (c->pending_drag == base) c->pending_drag = NULL;
     if (s->channel == MDW_CONTENT_DRAG && c->external && c->drag_id == s->id) {
-        drag_event(c, c->target, true, false);
-        clear_drag_deadline(c); c->target = NULL; c->bridged = false;
+        settle_drag_endpoint(c, &c->target, false);
+        clear_drag_deadline(c); c->bridged = false;
     }
     free(s);
 }
@@ -274,8 +277,8 @@ static void host_finished(struct wlr_data_source *base) {
     struct HostSource *s = wl_container_of(base, s, base);
     struct MdwContent *c = s->content;
     if (c->external && c->drag_id == s->id) {
-        drag_event(c, c->target, true, true);
-        clear_drag_deadline(c); c->target = NULL; c->bridged = false;
+        settle_drag_endpoint(c, &c->target, true);
+        clear_drag_deadline(c); c->bridged = false;
     }
 }
 static const struct wlr_data_source_impl host_impl = {
@@ -386,6 +389,7 @@ void mdw_content_drag(MdwServer *server, MdwOutput *output, MdwDragAction action
             struct HostSource *source = wl_container_of(c->pending_drag, source, base);
             if (source->id != id) return;
             c->external = c->bridged = true;
+            c->delivered = false;
             c->drag_id = id; c->origin = NULL;
         } else if (c->drag_id != id || !c->bridged || c->delivered) return;
         c->target = output;
@@ -413,7 +417,7 @@ void mdw_content_drag(MdwServer *server, MdwOutput *output, MdwDragAction action
         }
     } else if (action == MDW_DRAG_DROP) {
         if (c->target != output || c->drag_id != id || c->delivered) return;
-        if (!c->drag) { drag_event(c, output, true, false); cancel_drag(c, true); return; }
+        if (!c->drag) { settle_drag_endpoint(c, &c->target, false); cancel_drag(c, true); return; }
         c->drop_pending = true;
         maybe_drop(c);
     } else if (action == MDW_DRAG_ABORT && c->external && c->drag_id == id && !c->delivered) {

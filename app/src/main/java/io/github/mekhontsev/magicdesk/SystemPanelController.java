@@ -36,12 +36,12 @@ final class SystemPanelController {
                 new View.OnAttachStateChangeListener() {
                     @Override
                     public void onViewAttachedToWindow(final View view) {
-                        mActivity.setHardwarePanelVisible(true);
+                        mActivity.setQuickControlsVisible(true);
                     }
 
                     @Override
                     public void onViewDetachedFromWindow(final View view) {
-                        mActivity.setHardwarePanelVisible(false);
+                        mActivity.setQuickControlsVisible(false);
                     }
                 });
         mPanel = panel;

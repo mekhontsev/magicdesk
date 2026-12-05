@@ -12,6 +12,66 @@ import java.util.HashSet;
 import java.util.Set;
 
 public final class AutomationCommandCatalogTest {
+    private static void invalid(String command, String json) throws Exception {
+        JSONObject args = new JSONObject(json);
+        org.junit.Assert.assertThrows(command + ": " + json, IllegalArgumentException.class,
+                () -> AutomationCommandCatalog.check(command, args));
+    }
+
+    @Test public void validatesNestedShapesBeforeDispatch() throws Exception {
+        invalid("sample_pixels", "{points:[{x:0,y:'1'}]}");
+        invalid("sample_pixels", "{points:[{x:1}]}");
+        invalid("sample_pixels", "{points:[{x:1,y:1,other:2}]}");
+        invalid("graphics.start", "{protocol:x11,backend:app,name:demo,offscreen:{width:0,height:32}}");
+        invalid("linux.launch", "{sessionId:a,argv:['true'],environment:{LEVEL:2}}");
+        invalid("ui.inspect", "{displayId:0,selector:{}}");
+        AutomationCommandCatalog.check("sample_pixels", new JSONObject("{points:[{x:1,y:0}]}"));
+        AutomationCommandCatalog.check("linux.launch", new JSONObject("{sessionId:a,argv:['true'],environment:{LEVEL:'2'}}"));
+        AutomationCommandCatalog.check("appearance.validate", new JSONObject("{document:{theme:{custom:[1,true]}}}"));
+    }
+
+    @Test public void validatesDeclaredSelectionRulesBeforeDispatch() throws Exception {
+        invalid("open_file", "{}");
+        invalid("open_file", "{path:'/dummy',uri:'content://unused'}");
+        invalid("capture_screenshot", "{taskId:1,displayId:0}");
+        invalid("sample_pixels", "{windowId:0,points:[]}");
+        invalid("capture_screenshot", "{taskId:1,graphicsSessionId:a}");
+        invalid("input.key_chord", "{keys:[A]}");
+        invalid("share", "{}");
+        AutomationCommandCatalog.check("capture_screenshot", new JSONObject());
+        AutomationCommandCatalog.check("input.key_chord", new JSONObject("{graphicsSessionId:a,windowId:0,keys:[A]}"));
+        AutomationCommandCatalog.check("share", new JSONObject("{text:a,files:['/file']}"));
+    }
+
+    @Test public void optionalRoutingDoesNotMakeAmbiguousRoutesValid() throws Exception {
+        invalid("console.execute", "{sessionId:s,command:pwd,stdout:{}}");
+        invalid("console.execute", "{sessionId:s,command:pwd,stdout:{terminalId:t,tmuxTarget:p}}");
+        invalid("console.open", "{backend:app,linuxSessionId:s}");
+        invalid("terminal.emit", "{terminalId:t,text:a,dataBase64:b}");
+        invalid("tmux.emit", "{target:p}");
+        invalid("dbus.release", "{sessionId:s,fd:a,subscriptionId:b}");
+        AutomationCommandCatalog.check("console.execute", new JSONObject("{sessionId:s,command:pwd}"));
+        AutomationCommandCatalog.check("console.execute", new JSONObject("{sessionId:s,command:pwd,stdout:{terminalId:t}}"));
+        AutomationCommandCatalog.check("dbus.call", new JSONObject(
+                "{sessionId:s,destination:d,path:'/',interface:i,member:m,arguments:[{type:v,value:{type:s,value:payload}}]}"));
+        assertTrue(AutomationCommandCatalog.describe("guest.start").getJSONObject("annotations").getBoolean("destructiveHint"));
+    }
+
+    @Test public void publishedAndCallerOwnedSchemasCannotMutateCommandValidation() throws Exception {
+        final String name = "guest.inspect";
+        final JSONArray catalog = AutomationCommandCatalog.create();
+        for (var schema : new JSONObject[] {tool(catalog, name).getJSONObject("inputSchema"),
+                AutomationCommandCatalog.describe(name).getJSONObject("inputSchema"),
+                AutomationCommandCatalog.inputSchema(name)}) {
+            schema.getJSONArray("required").remove(0);
+            schema.getJSONObject("properties").getJSONObject("name").put("type", "boolean");
+        }
+        AutomationCommandCatalog.check(name, new JSONObject().put("name", "work"));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class,
+                () -> AutomationCommandCatalog.check(name, new JSONObject()));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class,
+                () -> AutomationCommandCatalog.check(name, new JSONObject().put("name", true)));
+    }
     @Test public void appearanceScopesAndAssetFileBoundariesAreDiscoverable() throws Exception {
         var tools = AutomationCommandCatalog.create();
         var themes = tool(tools, "appearance.themes");
@@ -238,8 +298,6 @@ public final class AutomationCommandCatalogTest {
             throws Exception {
         final JSONArray publicTools = AutomationCommandCatalog.create();
         final Set<String> publicNames = names(publicTools);
-        final Set<String> developerNames = names(
-                AutomationCommandCatalog.create());
 
         assertTrue(publicNames.contains("query_intent_handlers"));
         assertTrue(publicNames.contains("launch_intent"));
@@ -258,8 +316,6 @@ public final class AutomationCommandCatalogTest {
 
         assertTrue(publicNames.contains("send_broadcast"));
         assertTrue(publicNames.contains("start_service"));
-        assertTrue(developerNames.contains("send_broadcast"));
-        assertTrue(developerNames.contains("start_service"));
 
         final JSONObject intentProperties = tool(
                 publicTools, "launch_intent")
@@ -410,8 +466,17 @@ public final class AutomationCommandCatalogTest {
                         .getJSONObject("scalePercent").getInt("maximum"));
         assertTrue(output.has("mode"));
         assertTrue(output.has("scalePercent"));
-        assertTrue(output.has("displayDensityDpi"));
-        assertTrue(output.has("expectedDensityDpi"));
+        for (String command : new String[]{"get_app_presentation", "set_app_presentation", "reset_app_presentation"}) {
+            final JSONObject fields = dataProperties(tools, command);
+            assertFalse(fields.has("activeDisplayId"));
+            final JSONObject displays = fields.getJSONObject("displays");
+            assertEquals("array", displays.getString("type"));
+            final JSONObject item = displays.getJSONObject("items");
+            for (String key : new String[]{"displayId", "displayDensityDpi", "expectedDensityDpi", "overrideDensityDpi"}) {
+                assertEquals("integer", item.getJSONObject("properties").getJSONObject(key).getString("type"));
+                assertTrue(contains(item.getJSONArray("required"), key));
+            }
+        }
         assertTrue(contains(builtins, "app_profiles"));
     }
 

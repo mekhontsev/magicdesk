@@ -52,9 +52,10 @@ final class X11ContentExchange implements HostedContentBackend, X11Sessions.List
         if (offer.channel() == X11DataExchange.CLIPBOARD) listener.clipboardOffered(() -> transfer.receive(offer));
         else if (offer.output() == output.id()) listener.dragOffered(new Outgoing(offer));
     }
-    @Override public void onDragEvent(int operation, int outputId, boolean accepted) {
+    @Override public void onDragEvent(int operation, int outputId, int offer, boolean accepted) {
         if (listener == null || outputId != output.id()) return;
-        if (operation == X11DataExchange.FINISH && incoming != null) listener.dropFinished(incoming, accepted);
+        if (operation == X11DataExchange.FINISH && incoming != null && incoming.active && incoming.offer == offer)
+            listener.dropFinished(incoming, accepted);
         else if (operation == X11DataExchange.CANCEL) listener.dragCancelled();
     }
 
@@ -102,16 +103,17 @@ final class X11ContentExchange implements HostedContentBackend, X11Sessions.List
         }
         private void begin() {
             offer = local == null ? exchange.publish(X11DataExchange.DRAG, source) : local.offer.id();
-            drag(X11DataExchange.ENTER, offer, 0, 0, local != null);
             active = true;
+            drag(X11DataExchange.ENTER, offer, 0, 0, local != null);
         }
         @Override public void move(float x, float y) {
             this.x = x; this.y = y;
             if (active) drag(X11DataExchange.MOVE, offer, x, y, false);
         }
         @Override public void leave() {
-            if (active) drag(X11DataExchange.LEAVE, offer, 0, 0, false);
+            if (!active) return;
             active = false;
+            drag(X11DataExchange.LEAVE, offer, 0, 0, false);
         }
         @Override public void drop() {
             if (!active) {
@@ -121,8 +123,8 @@ final class X11ContentExchange implements HostedContentBackend, X11Sessions.List
             drag(X11DataExchange.DROP, offer, 0, 0, false);
         }
         @Override public void close() {
-            leave();
             if (incoming == this) incoming = null;
+            leave();
         }
     }
 
@@ -131,9 +133,9 @@ final class X11ContentExchange implements HostedContentBackend, X11Sessions.List
     }
 
     @Override public void close() {
-        focus(false);
-        session.unlisten(this);
-        incoming = null;
         listener = null;
+        session.unlisten(this);
+        try { if (incoming != null) incoming.close(); }
+        finally { focus(false); }
     }
 }

@@ -19,6 +19,10 @@ import java.util.List;
 
 /** Filesystem transfer mechanics; Binder ownership and UI progress stay in ShellFileSystem. */
 final class FileTreeTransfer {
+    interface Source {
+        InputStream open(Path path) throws IOException;
+    }
+
     interface Progress {
         void checkCancelled() throws IOException;
 
@@ -28,10 +32,13 @@ final class FileTreeTransfer {
     private static final LinkOption[] NO_FOLLOW = {LinkOption.NOFOLLOW_LINKS};
     private static final int COPY_BUFFER_SIZE = 64 * 1024;
 
-    private FileTreeTransfer() {
+    private final Source inputFiles;
+
+    FileTreeTransfer(Source inputFiles) {
+        this.inputFiles = inputFiles;
     }
 
-    static void transfer(
+    void transfer(
             final Path source,
             final Path target,
             final boolean move,
@@ -40,11 +47,11 @@ final class FileTreeTransfer {
         if (move) {
             moveTree(source, target, progress);
         } else {
-            copyTree(source, target, progress);
+            copyTree(source, target, progress, false);
         }
     }
 
-    private static void moveTree(
+    private void moveTree(
             final Path source,
             final Path target,
             final Progress operation) throws IOException {
@@ -63,11 +70,15 @@ final class FileTreeTransfer {
         }
     }
 
-    static void copyAndDeleteSource(
+    void copyAndDeleteSource(
             final Path source, final Path target, final Progress operation) throws IOException {
-        copyTree(source, target, operation);
+        List<CreatedEntry> copied = copyTree(source, target, operation, true);
         try {
-            FileTreeDeletion.delete(source, operation::checkCancelled);
+            // Never enumerate the source again: new children do not belong to this move.
+            for (int i = copied.size() - 1; i >= 0; --i) {
+                operation.checkCancelled();
+                copied.get(i).removeCopiedSource();
+            }
         } catch (IOException failure) {
             // The destination is now complete. Failure or cancellation during
             // source deletion must never roll back the surviving copy.
@@ -76,15 +87,16 @@ final class FileTreeTransfer {
         }
     }
 
-    private static void copyTree(
+    private List<CreatedEntry> copyTree(
             final Path source,
             final Path target,
-            final Progress operation) throws IOException {
+            final Progress operation, boolean move) throws IOException {
         operation.checkCancelled();
         final List<CreatedEntry> created = new ArrayList<>();
         try {
-            copyTree(source, target, operation, created);
+            copyTree(source, target, operation, created, move);
             operation.checkCancelled();
+            return created;
         } catch (IOException | RuntimeException failure) {
             // Roll back only entries created by this copy, never the whole
             // target path: another process may have created or replaced it.
@@ -105,22 +117,15 @@ final class FileTreeTransfer {
         }
     }
 
-    private static void copyTree(
+    private void copyTree(
             final Path source,
             final Path target,
             final Progress operation,
-            final List<CreatedEntry> created) throws IOException {
-        if (Files.isSymbolicLink(source)) {
-            Files.createSymbolicLink(target, Files.readSymbolicLink(source));
-            recordCreated(target, null, created);
-            return;
-        }
-        if (!Files.isDirectory(source, NO_FOLLOW)) {
-            copyFile(source, target, operation, null, created);
-            return;
-        }
+            final List<CreatedEntry> created, boolean move) throws IOException {
         final Deque<CreatedEntry> parents = new ArrayDeque<>();
         Files.walkFileTree(source, new SimpleFileVisitor<>() {
+            private byte[] buffer;
+
             @Override
             public FileVisitResult preVisitDirectory(
                     final Path directory,
@@ -129,7 +134,7 @@ final class FileTreeTransfer {
                 final Path relative = source.relativize(directory);
                 final Path copy = target.resolve(relative);
                 Files.createDirectory(copy);
-                parents.addLast(recordCreated(copy, parents.peekLast(), created));
+                parents.addLast(recordCreated(copy, parents.peekLast(), created, directory, move ? attributes : null));
                 return FileVisitResult.CONTINUE;
             }
 
@@ -142,9 +147,12 @@ final class FileTreeTransfer {
                 if (attributes.isSymbolicLink()) {
                     Files.createSymbolicLink(
                             copy, Files.readSymbolicLink(file));
-                    recordCreated(copy, parents.peekLast(), created);
+                    recordCreated(copy, parents.peekLast(), created, file, move ? attributes : null);
+                } else if (attributes.isRegularFile()) {
+                    if (buffer == null) buffer = new byte[COPY_BUFFER_SIZE];
+                    copyFile(file, copy, operation, parents.peekLast(), created, attributes, move, buffer);
                 } else {
-                    copyFile(file, copy, operation, parents.peekLast(), created);
+                    throw new IOException("Cannot copy a special file: " + file);
                 }
                 return FileVisitResult.CONTINUE;
             }
@@ -161,18 +169,18 @@ final class FileTreeTransfer {
         });
     }
 
-    private static void copyFile(
+    private void copyFile(
             final Path source,
             final Path target,
             final Progress operation,
             final CreatedEntry parent,
-            final List<CreatedEntry> created) throws IOException {
+            final List<CreatedEntry> created, BasicFileAttributes attributes, boolean move,
+            byte[] buffer) throws IOException {
         final CreatedEntry entry;
-        try (InputStream input = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS);
+        try (InputStream input = inputFiles.open(source);
                 OutputStream output = Files.newOutputStream(
                         target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-            entry = recordCreated(target, parent, created);
-            final byte[] buffer = new byte[COPY_BUFFER_SIZE];
+            entry = recordCreated(target, parent, created, source, move ? attributes : null);
             int count;
             while ((count = input.read(buffer)) >= 0) {
                 operation.checkCancelled();
@@ -184,8 +192,8 @@ final class FileTreeTransfer {
         // a cross-filesystem move must retain its source in this case.
         entry.verifyIdentity();
         try {
-            Files.setLastModifiedTime(
-                    target, Files.getLastModifiedTime(source, NO_FOLLOW));
+            Files.getFileAttributeView(target, java.nio.file.attribute.BasicFileAttributeView.class, NO_FOLLOW)
+                    .setTimes(attributes.lastModifiedTime(), null, null);
         } catch (IOException ignored) {
             // Content is more important than optional timestamp preservation.
         }
@@ -194,10 +202,10 @@ final class FileTreeTransfer {
     private static CreatedEntry recordCreated(
             final Path path,
             final CreatedEntry parent,
-            final List<CreatedEntry> created) throws IOException {
+            final List<CreatedEntry> created, Path source, BasicFileAttributes original) throws IOException {
         final Object key = Files.readAttributes(
                 path, BasicFileAttributes.class, NO_FOLLOW).fileKey();
-        final CreatedEntry entry = new CreatedEntry(path, key, parent);
+        final CreatedEntry entry = new CreatedEntry(path, key, parent, original == null ? null : source, original);
         created.add(entry);
         return entry;
     }
@@ -206,11 +214,29 @@ final class FileTreeTransfer {
         final Path path;
         final Object key;
         final CreatedEntry parent;
+        final Path source;
+        final BasicFileAttributes original;
 
-        CreatedEntry(final Path path, final Object key, final CreatedEntry parent) {
+        CreatedEntry(final Path path, final Object key, final CreatedEntry parent, Path source, BasicFileAttributes original) {
             this.path = path;
             this.key = key;
             this.parent = parent;
+            this.source = source;
+            this.original = original;
+        }
+
+        void removeCopiedSource() throws IOException {
+            verifyIdentity();
+            for (CreatedEntry entry = this; entry != null; entry = entry.parent) {
+                var now = Files.readAttributes(entry.source, BasicFileAttributes.class, NO_FOLLOW);
+                var before = entry.original;
+                if (before.fileKey() == null || !before.fileKey().equals(now.fileKey())
+                        || !before.isDirectory() && (before.size() != now.size()
+                                || !before.lastModifiedTime().equals(now.lastModifiedTime()))) {
+                    throw new IOException("Move source changed: " + entry.source);
+                }
+            }
+            Files.delete(source);
         }
 
         void verifyIdentity() throws IOException {

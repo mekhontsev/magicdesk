@@ -5,6 +5,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -20,9 +24,9 @@ public final class AppFunctionRequestQueueTest {
         final var cancelled = new AtomicInteger();
         final var actions = new AtomicInteger();
         try (var requests = new AppFunctionRequestQueue(executor)) {
-            final var request = requests.create(actions::incrementAndGet, cancelled::incrementAndGet);
+            final var request = requests.create(actions::incrementAndGet, countCancellation(cancelled));
             assertTrue(request.cancel(true));
-            requests.execute(request);
+            request.submit();
             request.cancel(true);
             assertEquals(1, cancelled.get());
             assertEquals(0, actions.get());
@@ -46,8 +50,8 @@ public final class AppFunctionRequestQueueTest {
                 interrupted.countDown();
                 Thread.currentThread().interrupt();
             }
-        }, cancelled::incrementAndGet);
-        final Thread submitter = new Thread(() -> requests.execute(request));
+        }, countCancellation(cancelled));
+        final Thread submitter = new Thread(request::submit);
         submitter.start();
         try {
             assertTrue(started.await(1, TimeUnit.SECONDS));
@@ -71,8 +75,8 @@ public final class AppFunctionRequestQueueTest {
         final var requests = new AppFunctionRequestQueue(executor);
         final var actions = new AtomicInteger();
         final var next = new java.util.concurrent.atomic.AtomicReference<Runnable>();
-        requests.create(() -> { }, () -> next.get().run());
-        final var queued = requests.create(actions::incrementAndGet, () -> { });
+        requests.create(() -> { }, error -> next.get().run());
+        final var queued = requests.create(actions::incrementAndGet, error -> { });
         next.set(queued);
         requests.close();
         assertTrue(queued.isCancelled());
@@ -94,26 +98,26 @@ public final class AppFunctionRequestQueueTest {
             } catch (InterruptedException expected) {
                 Thread.currentThread().interrupt();
             }
-        }, cancelled::incrementAndGet);
+        }, countCancellation(cancelled));
         try {
-            requests.execute(running);
+            running.submit();
             assertTrue(started.await(1, TimeUnit.SECONDS));
             final var queued = requests.create(queuedActions::incrementAndGet,
-                    cancelled::incrementAndGet);
-            requests.execute(queued);
+                    countCancellation(cancelled));
+            queued.submit();
             final var notSubmitted = requests.create(queuedActions::incrementAndGet,
-                    cancelled::incrementAndGet);
+                    countCancellation(cancelled));
             requests.close();
             assertTrue(running.isCancelled());
             assertTrue(queued.isCancelled());
             assertTrue(notSubmitted.isCancelled());
             assertEquals(3, cancelled.get());
             assertEquals(0, requests.pendingCount());
-            requests.execute(notSubmitted);
+            notSubmitted.submit();
             assertEquals(0, queuedActions.get());
             final var afterClose = requests.create(queuedActions::incrementAndGet,
-                    cancelled::incrementAndGet);
-            requests.execute(afterClose);
+                    countCancellation(cancelled));
+            afterClose.submit();
             assertTrue(afterClose.isCancelled());
             assertEquals(4, cancelled.get());
         } finally {
@@ -127,10 +131,10 @@ public final class AppFunctionRequestQueueTest {
         final var executor = Executors.newSingleThreadExecutor();
         final var cancelled = new AtomicInteger();
         try (var requests = new AppFunctionRequestQueue(executor)) {
-            final var broken = requests.create(() -> { }, () -> {
+            final var broken = requests.create(() -> { }, error -> {
                 throw new IllegalStateException("client disconnected");
             });
-            final var queued = requests.create(() -> { }, cancelled::incrementAndGet);
+            final var queued = requests.create(() -> { }, countCancellation(cancelled));
             requests.close();
             assertTrue(broken.isCancelled());
             assertTrue(queued.isCancelled());
@@ -140,10 +144,13 @@ public final class AppFunctionRequestQueueTest {
         final var stopped = Executors.newSingleThreadExecutor();
         stopped.shutdownNow();
         try (var requests = new AppFunctionRequestQueue(stopped)) {
-            final var rejected = requests.create(() -> { }, cancelled::incrementAndGet);
-            requests.execute(rejected);
-            assertTrue(rejected.isCancelled());
-            assertEquals(2, cancelled.get());
+            final var reason = new AtomicReference<Throwable>();
+            final var rejected = requests.create(() -> { }, reason::set);
+            rejected.submit();
+            assertTrue(rejected.isDone());
+            assertFalse(rejected.isCancelled());
+            assertTrue(reason.get() instanceof RejectedExecutionException);
+            assertEquals(1, cancelled.get());
             assertEquals(0, requests.pendingCount());
         }
     }
@@ -153,7 +160,7 @@ public final class AppFunctionRequestQueueTest {
         final var executor = Executors.newSingleThreadExecutor();
         final var cancelled = new AtomicInteger();
         final var requests = new AppFunctionRequestQueue(executor);
-        final var request = requests.create(() -> { }, cancelled::incrementAndGet);
+        final var request = requests.create(() -> { }, countCancellation(cancelled));
         // Running directly makes done() completion deterministic without waiting on a timer.
         request.run();
         assertEquals(0, requests.pendingCount());
@@ -161,6 +168,28 @@ public final class AppFunctionRequestQueueTest {
         assertFalse(request.isCancelled());
         assertEquals(0, cancelled.get());
         assertTrue(executor.awaitTermination(1, TimeUnit.SECONDS));
+    }
+
+    private static Consumer<Throwable> countCancellation(AtomicInteger counter) {
+        return failure -> {
+            assertTrue(failure instanceof CancellationException);
+            counter.incrementAndGet();
+        };
+    }
+
+    @Test public void workerCreationFailureIsReportedOnceWithoutRetainingRequest() {
+        var denied = new SecurityException("worker unavailable");
+        var executor = Executors.newSingleThreadExecutor(action -> { throw denied; });
+        try (var requests = new AppFunctionRequestQueue(executor)) {
+            var reasons = new java.util.ArrayList<Throwable>();
+            var request = requests.create(() -> { throw new AssertionError("not admitted"); }, reasons::add);
+            request.submit();
+            request.submit();
+            assertFalse(request.cancel(true));
+            assertTrue(request.isDone());
+            assertEquals(0, requests.pendingCount());
+            assertEquals(List.of(denied), reasons);
+        }
     }
 
     private static final class HoldingExecutor extends AbstractExecutorService {

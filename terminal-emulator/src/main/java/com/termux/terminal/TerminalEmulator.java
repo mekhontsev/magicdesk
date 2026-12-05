@@ -1,6 +1,6 @@
 package com.termux.terminal;
 
-import android.util.Base64;
+import java.util.Base64;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -34,8 +34,8 @@ public final class TerminalEmulator {
 
     public static final int MOUSE_LEFT_BUTTON = 0;
 
-    /** Mouse moving while having left mouse button pressed. */
-    public static final int MOUSE_LEFT_BUTTON_MOVED = 32;
+    /** Motion bit added to the pressed button in xterm mouse reports. */
+    public static final int MOUSE_MOTION = 32;
     public static final int MOUSE_WHEELUP_BUTTON = 64;
     public static final int MOUSE_WHEELDOWN_BUTTON = 65;
 
@@ -173,6 +173,7 @@ public final class TerminalEmulator {
 
     /** The normal screen buffer. Stores the characters that appear on the screen of the emulated terminal. */
     private final TerminalBuffer mMainBuffer;
+    private final int mTranscriptCapacity;
     private final TerminalCommandHistory mCommands;
     private TerminalHyperlink mHyperlink;
     /**
@@ -192,6 +193,7 @@ public final class TerminalEmulator {
 
     /** Keeps track of the current argument of the current escape sequence. Ranges from 0 to MAX_ESCAPE_PARAMETERS-1. */
     private int mArgIndex;
+    private boolean mIgnoringExcessArgs;
     /** Holds the arguments of the current escape sequence. */
     private final int[] mArgs = new int[MAX_ESCAPE_PARAMETERS];
     /** Holds the bit flags which arguments are sub parameters (after a colon) - bit N is set if <code>mArgs[N]</code> is a sub parameter. */
@@ -306,11 +308,9 @@ public final class TerminalEmulator {
         mScreen.cellChangeListener = null;
         try {
             if (history) {
-                for (int i = 0; i < Math.abs(rows); i++) scrollDownOneLineWithoutPresentationReset();
+                for (int i = 0; i < count; i++) scrollDownOneLineWithoutPresentationReset();
             } else {
-                mScreen.moveLines(left, rows > 0 ? top : top + count, right - left,
-                        bottom - top - count, rows > 0 ? top + count : top);
-                blockClear(left, rows > 0 ? top : bottom - count, right - left, count);
+                mScreen.scrollLines(left, top, right, bottom, Integer.signum(rows) * count, getStyle());
             }
         } finally {
             mScreen.cellChangeListener = mScrollListener == null ? null : mScrollListener::onCellsChanged;
@@ -389,7 +389,8 @@ public final class TerminalEmulator {
     public TerminalEmulator(TerminalOutput session, int columns, int rows, int cellWidthPixels, int cellHeightPixels, Integer transcriptRows, TerminalSessionClient client) {
         mSession = session;
         mKitty = new KittyGraphicsDecoder(this, session, mGraphics);
-        mScreen = mMainBuffer = new TerminalBuffer(columns, getTerminalTranscriptRows(transcriptRows), rows);
+        mTranscriptCapacity = getTerminalTranscriptRows(transcriptRows);
+        mScreen = mMainBuffer = new TerminalBuffer(columns, mTranscriptCapacity, rows);
         mCommands = new TerminalCommandHistory(mMainBuffer);
         mAltBuffer = new TerminalBuffer(columns, rows, rows);
         mMainBuffer.graphics = mAltBuffer.graphics = mGraphics;
@@ -451,10 +452,10 @@ public final class TerminalEmulator {
         if (row < 1) row = 1;
         if (row > mRows) row = mRows;
 
-        if (mouseButton == MOUSE_LEFT_BUTTON_MOVED && !isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT)) {
+        if ((mouseButton & MOUSE_MOTION) != 0 && !isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT)) {
             // Do not send tracking.
         } else if (isDecsetInternalBitSet(DECSET_BIT_MOUSE_PROTOCOL_SGR)) {
-            mSession.write(String.format("\033[<%d;%d;%d" + (pressed ? 'M' : 'm'), mouseButton, column, row));
+            mSession.write("\033[<" + mouseButton + ";" + column + ";" + row + (pressed ? 'M' : 'm'));
         } else {
             mouseButton = pressed ? mouseButton : 3; // 3 for release of all buttons.
             // Clip to screen, and clip to the limits of 8-bit data.
@@ -499,7 +500,7 @@ public final class TerminalEmulator {
 
     private void resizeScreen() {
         final int[] cursor = {mCursorCol, mCursorRow};
-        int newTotalRows = (mScreen == mAltBuffer) ? mRows : mMainBuffer.mTotalRows;
+        int newTotalRows = (mScreen == mAltBuffer) ? mRows : mTranscriptCapacity;
         mScreen.resize(mColumns, mRows, newTotalRows, cursor, getStyle(), isAlternateBufferActive());
         mCursorCol = cursor[0];
         mCursorRow = cursor[1];
@@ -687,7 +688,7 @@ public final class TerminalEmulator {
                 //       printf "\033[41m\t\r\033[42m\tXX\033[0m\n"
                 // the first cells are created with a red background, but when tabbing over
                 // them again with a green background they are not overwritten.
-                mCursorCol = nextTabStop(1);
+                setCursorCol(tabStop(1));
                 break;
             case 10: // Line feed (LF, \n).
             case 11: // Vertical tab (VT, \v).
@@ -820,13 +821,13 @@ public final class TerminalEmulator {
                             case 't': // "${CSI}${TOP}${LEFT}${BOTTOM}${RIGHT}${ATTRIBUTES}$t"
                                 // Reverse attributes in rectangular area (DECRARA - http://www.vt100.net/docs/vt510-rm/DECRARA).
                                 boolean reverse = b == 't';
-                                // FIXME: "coordinates of the rectangular area are affected by the setting of origin mode (DECOM)".
-                                int top = Math.min(getArg(0, 1, true) - 1, effectiveBottomMargin) + effectiveTopMargin;
-                                int left = Math.min(getArg(1, 1, true) - 1, effectiveRightMargin) + effectiveLeftMargin;
-                                int bottom = Math.min(getArg(2, mRows, true) + 1, effectiveBottomMargin - 1) + effectiveTopMargin;
-                                int right = Math.min(getArg(3, mColumns, true) + 1, effectiveRightMargin - 1) + effectiveLeftMargin;
+                                int top = Math.min(effectiveTopMargin + getArg(0, 1, true) - 1, effectiveBottomMargin);
+                                int left = Math.min(effectiveLeftMargin + getArg(1, 1, true) - 1, effectiveRightMargin);
+                                int bottom = Math.min(effectiveTopMargin + getArg(2, mRows, true), effectiveBottomMargin);
+                                int right = Math.min(effectiveLeftMargin + getArg(3, mColumns, true), effectiveRightMargin);
+                                boolean rectangular = isDecsetInternalBitSet(DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE);
+                                if (top >= bottom || (rectangular || top + 1 == bottom) && left >= right) break;
                                 if (mArgIndex >= 4) {
-                                    if (mArgIndex >= mArgs.length) mArgIndex = mArgs.length - 1;
                                     for (int i = 4; i <= mArgIndex; i++) {
                                         int bits = 0;
                                         boolean setOrClear = true; // True if setting, false if clearing.
@@ -868,7 +869,7 @@ public final class TerminalEmulator {
                                         if (reverse && !setOrClear) {
                                             // Reverse attributes in rectangular area ignores non-(1,4,5,7) bits.
                                         } else {
-                                            mScreen.setOrClearEffect(bits, setOrClear, reverse, isDecsetInternalBitSet(DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE),
+                                            mScreen.setOrClearEffect(bits, setOrClear, reverse, rectangular,
                                                 effectiveLeftMargin, effectiveRightMargin, top, left, bottom, right);
                                         }
                                     }
@@ -898,17 +899,8 @@ public final class TerminalEmulator {
                         }
                         break;
                     case ESC_CSI_SINGLE_QUOTE:
-                        if (b == '}') { // Insert Ps Column(s) (default = 1) (DECIC), VT420 and up.
-                            int columnsAfterCursor = mRightMargin - mCursorCol;
-                            int columnsToInsert = Math.min(getArg0(1), columnsAfterCursor);
-                            int columnsToMove = columnsAfterCursor - columnsToInsert;
-                            mScreen.blockCopy(mCursorCol, 0, columnsToMove, mRows, mCursorCol + columnsToInsert, 0);
-                            blockClear(mCursorCol, 0, columnsToInsert, mRows);
-                        } else if (b == '~') { // Delete Ps Column(s) (default = 1) (DECDC), VT420 and up.
-                            int columnsAfterCursor = mRightMargin - mCursorCol;
-                            int columnsToDelete = Math.min(getArg0(1), columnsAfterCursor);
-                            int columnsToMove = columnsAfterCursor - columnsToDelete;
-                            mScreen.blockCopy(mCursorCol + columnsToDelete, 0, columnsToMove, mRows, mCursorCol, 0);
+                        if (b == '}' || b == '~') { // DECIC and DECDC.
+                            shiftColumns(mTopMargin, mBottomMargin, b == '}');
                         } else {
                             unknownSequence(b);
                         }
@@ -1164,10 +1156,15 @@ public final class TerminalEmulator {
         else setCursorRow(Math.min(mRows - 1, mCursorRow + rows));
     }
 
-    private int nextTabStop(int numTabs) {
-        for (int i = mCursorCol + 1; i < mColumns; i++)
-            if (mTabStop[i] && --numTabs == 0) return Math.min(i, mRightMargin);
-        return mRightMargin - 1;
+    private int tabStop(int count) {
+        int step = count > 0 ? 1 : -1;
+        int edge = step > 0 ? (mCursorCol < mRightMargin ? mRightMargin : mColumns) - 1
+                            : (mCursorCol >= mLeftMargin ? mLeftMargin : 0);
+        for (int col = mCursorCol; col != edge; ) {
+            col += step;
+            if (mTabStop[col] && (count -= step) == 0) return col;
+        }
+        return edge;
     }
 
     /**
@@ -1245,7 +1242,9 @@ public final class TerminalEmulator {
                 }
                 long style = getStyle();
                 for (int row = startRow; row < endRow; row++) {
-                    for (int col = startCol; col < endCol; col++) {
+                    final int first = row == startRow ? startCol : 0;
+                    final int limit = row == endRow - 1 ? endCol : mColumns;
+                    for (int col = first; col < limit; col++) {
                         if ((TextStyle.decodeEffect(mScreen.getStyleAt(row, col)) & TextStyle.CHARACTER_ATTRIBUTE_PROTECTED) == 0)
                             mScreen.setChar(col, row, fillChar, style);
                     }
@@ -1253,7 +1252,6 @@ public final class TerminalEmulator {
                 break;
             case 'h':
             case 'l':
-                if (mArgIndex >= mArgs.length) mArgIndex = mArgs.length - 1;
                 for (int i = 0; i <= mArgIndex; i++)
                     doDecSetOrReset(b == 'h', mArgs[i]);
                 break;
@@ -1261,7 +1259,7 @@ public final class TerminalEmulator {
                 switch (getArg0(-1)) {
                     case 6:
                         // Extended Cursor Position (DECXCPR - http://www.vt100.net/docs/vt510-rm/DECXCPR). Page=1.
-                        mSession.write(String.format(Locale.US, "\033[?%d;%d;1R", mCursorRow + 1, mCursorCol + 1));
+                        reportCursorPosition(true);
                         break;
                     case 996:
                         reportColorScheme();
@@ -1273,7 +1271,6 @@ public final class TerminalEmulator {
                 break;
             case 'r':
             case 's':
-                if (mArgIndex >= mArgs.length) mArgIndex = mArgs.length - 1;
                 for (int i = 0; i <= mArgIndex; i++) {
                     int externalBit = mArgs[i];
                     int internalBit = mapDecSetBitToInternalBit(externalBit);
@@ -1327,7 +1324,7 @@ public final class TerminalEmulator {
             case 5: // Reverse video. No action.
                 break;
             case 6: // Set: Origin Mode. Reset: Normal Cursor Mode. Ansi name: DECOM.
-                if (setting) setCursorPosition(0, 0);
+                setCursorPosition(0, 0);
                 break;
             case 7: // Wrap-around bit, not specific action.
             case 8: // Auto-repeat Keys (DECARM). Do not implement.
@@ -1487,6 +1484,7 @@ public final class TerminalEmulator {
     private void startEscapeSequence() {
         mEscapeState = ESC;
         mArgIndex = 0;
+        mIgnoringExcessArgs = false;
         Arrays.fill(mArgs, -1);
         mArgsSubParamsBitSet = 0;
     }
@@ -1574,7 +1572,7 @@ public final class TerminalEmulator {
                 doLinefeed();
                 break;
             case 'F': // Cursor to lower-left corner of screen
-                setCursorRowCol(0, mBottomMargin - 1);
+                setCursorPosition(0, mRows - 1);
                 break;
             case 'H': // Tab set
                 mTabStop[mCursorCol] = true;
@@ -1664,21 +1662,16 @@ public final class TerminalEmulator {
             case '*':
                 continueSequence(ESC_CSI_ARGS_ASTERIX);
                 break;
-            case '@': {
-                // "CSI{n}@" - Insert ${n} space characters (ICH) - http://www.vt100.net/docs/vt510-rm/ICH.
-                mAboutToAutoWrap = false;
-                int columnsAfterCursor = mColumns - mCursorCol;
-                int spacesToInsert = Math.min(getArg0(1), columnsAfterCursor);
-                int charsToMove = columnsAfterCursor - spacesToInsert;
-                mScreen.blockCopy(mCursorCol, mCursorRow, charsToMove, 1, mCursorCol + spacesToInsert, mCursorRow);
-                blockClear(mCursorCol, mCursorRow, spacesToInsert);
-            }
-            break;
+            case '@': // ICH
+            case 'P': // DCH
+                shiftColumns(mCursorRow, mCursorRow + 1, b == '@');
+                break;
             case 'A': // "CSI${n}A" - Cursor up (CUU) ${n} rows.
-                setCursorRow(Math.max(0, mCursorRow - getArg0(1)));
+                moveCursorRows(-getArg0(1));
                 break;
             case 'B': // "CSI${n}B" - Cursor down (CUD) ${n} rows.
-                setCursorRow(Math.min(mRows - 1, mCursorRow + getArg0(1)));
+            case 'e': // Vertical Position Relative (VPR).
+                moveCursorRows(getArg0(1));
                 break;
             case 'C': // "CSI${n}C" - Cursor forward (CUF).
             case 'a': // "CSI${n}a" - Horizontal position relative (HPR). From ISO-6428/ECMA-48.
@@ -1688,20 +1681,20 @@ public final class TerminalEmulator {
                 setCursorCol(Math.max(mLeftMargin, mCursorCol - getArg0(1)));
                 break;
             case 'E': // "CSI{n}E - Cursor Next Line (CNL). From ISO-6428/ECMA-48.
-                setCursorPosition(0, mCursorRow + getArg0(1));
-                break;
             case 'F': // "CSI{n}F - Cursor Previous Line (CPL). From ISO-6428/ECMA-48.
-                setCursorPosition(0, mCursorRow - getArg0(1));
+                moveCursorRows(b == 'E' ? getArg0(1) : -getArg0(1));
+                setCursorCol(originColumn());
                 break;
             case 'G': // "CSI${n}G" - Cursor horizontal absolute (CHA) to column ${n}.
-                setCursorCol(Math.min(Math.max(1, getArg0(1)), mColumns) - 1);
+            case '`': // Horizontal position absolute (HPA).
+                setCursorCol(addressedColumn(getArg0(1) - 1));
                 break;
             case 'H': // "${CSI}${ROW};${COLUMN}H" - Cursor position (CUP).
             case 'f': // "${CSI}${ROW};${COLUMN}f" - Horizontal and Vertical Position (HVP).
                 setCursorPosition(getArg1(1) - 1, getArg0(1) - 1);
                 break;
             case 'I': // Cursor Horizontal Forward Tabulation (CHT). Move the active position n tabs forward.
-                setCursorCol(nextTabStop(getArg0(1)));
+                setCursorCol(tabStop(getArg0(1)));
                 break;
             case 'J': // "${CSI}${0,1,2,3}J" - Erase in Display (ED)
                 // ED ignores the scrolling margins.
@@ -1745,38 +1738,14 @@ public final class TerminalEmulator {
                 }
                 mAboutToAutoWrap = false;
                 break;
-            case 'L': // "${CSI}{N}L" - insert ${N} lines (IL).
-            {
-                if (mCursorRow < mTopMargin || mCursorRow >= mBottomMargin) break;
-                int linesAfterCursor = mBottomMargin - mCursorRow;
-                int linesToInsert = Math.min(getArg0(1), linesAfterCursor);
-                scrollRegion(0, mCursorRow, mColumns, mBottomMargin, linesToInsert, false);
-            }
-            break;
-            case 'M': // "${CSI}${N}M" - delete N lines (DL).
-            {
-                if (mCursorRow < mTopMargin || mCursorRow >= mBottomMargin) break;
-                mAboutToAutoWrap = false;
-                int linesAfterCursor = mBottomMargin - mCursorRow;
-                int linesToDelete = Math.min(getArg0(1), linesAfterCursor);
-                scrollRegion(0, mCursorRow, mColumns, mBottomMargin, -linesToDelete, false);
-            }
-            break;
-            case 'P': // "${CSI}{N}P" - delete ${N} characters (DCH).
-            {
-                // http://www.vt100.net/docs/vt510-rm/DCH: "If ${N} is greater than the number of characters between the
-                // cursor and the right margin, then DCH only deletes the remaining characters.
-                // As characters are deleted, the remaining characters between the cursor and right margin move to the left.
-                // Character attributes move with the characters. The terminal adds blank spaces with no visual character
-                // attributes at the right margin. DCH has no effect outside the scrolling margins."
-                mAboutToAutoWrap = false;
-                int cellsAfterCursor = mColumns - mCursorCol;
-                int cellsToDelete = Math.min(getArg0(1), cellsAfterCursor);
-                int cellsToMove = cellsAfterCursor - cellsToDelete;
-                mScreen.blockCopy(mCursorCol + cellsToDelete, mCursorRow, cellsToMove, 1, mCursorCol, mCursorRow);
-                blockClear(mCursorCol + cellsToMove, mCursorRow, cellsToDelete);
-            }
-            break;
+            case 'L': // IL
+            case 'M': // DL
+                if (cursorInsideScrollRegion()) {
+                    mAboutToAutoWrap = false;
+                    scrollRegion(mLeftMargin, mCursorRow, mRightMargin, mBottomMargin,
+                            b == 'L' ? getArg0(1) : -getArg0(1), false);
+                }
+                break;
             case 'S': { // "${CSI}${N}S" - scroll up ${N} lines (default = 1) (SU).
                 final int linesToScroll = getArg0(1);
                 scrollRegion(mLeftMargin, mTopMargin, mRightMargin, mBottomMargin, -linesToScroll, true);
@@ -1802,16 +1771,7 @@ public final class TerminalEmulator {
                 mScreen.blockSet(mCursorCol, mCursorRow, Math.min(getArg0(1), mColumns - mCursorCol), 1, ' ', getStyle());
                 break;
             case 'Z': // Cursor Backward Tabulation (CBT). Move the active position n tabs backward.
-                int numberOfTabs = getArg0(1);
-                int newCol = mLeftMargin;
-                for (int i = mCursorCol - 1; i >= 0; i--)
-                    if (mTabStop[i]) {
-                        if (--numberOfTabs == 0) {
-                            newCol = Math.max(i, mLeftMargin);
-                            break;
-                        }
-                    }
-                mCursorCol = newCol;
+                setCursorCol(tabStop(-getArg0(1)));
                 break;
             case '?': // Esc [ ? -- start of a private parameter byte
                 continueSequence(ESC_CSI_QUESTIONMARK);
@@ -1822,9 +1782,6 @@ public final class TerminalEmulator {
             case '<': // "Esc [ <" -- start of a private parameter byte
             case '=': // "Esc [ =" -- start of a private parameter byte
                 continueSequence(ESC_CSI_UNSUPPORTED_PARAMETER_BYTE);
-                break;
-            case '`': // Horizontal position absolute (HPA - http://www.vt100.net/docs/vt510-rm/HPA).
-                setCursorColRespectingOriginMode(getArg0(1) - 1);
                 break;
             case 'b': // Repeat the preceding graphic character Ps times (REP).
                 if (mLastEmittedCodePoint == -1) break;
@@ -1838,10 +1795,7 @@ public final class TerminalEmulator {
                 if (getArg0(0) == 0) mSession.write("\033[?64;1;2;4;6;9;15;18;21;22c");
                 break;
             case 'd': // ESC [ Pn d - Vert Position Absolute
-                setCursorRow(Math.min(Math.max(1, getArg0(1)), mRows) - 1);
-                break;
-            case 'e': // Vertical Position Relative (VPR). From ISO-6429 (ECMA-48).
-                setCursorPosition(mCursorCol, mCursorRow + getArg0(1));
+                setCursorRow(addressedRow(getArg0(1) - 1));
                 break;
             // case 'f': "${CSI}${ROW};${COLUMN}f" - Horizontal and Vertical Position (HVP). Grouped with case 'H'.
             case 'g': // Clear tab stop
@@ -1879,7 +1833,7 @@ public final class TerminalEmulator {
                     case 6: // Cursor position report (CPR):
                         // Answer is ESC [ y ; x R, where x,y is
                         // the cursor location.
-                        mSession.write(String.format(Locale.US, "\033[%d;%dR", mCursorRow + 1, mCursorCol + 1));
+                        reportCursorPosition(false);
                         break;
                     default:
                         break;
@@ -1972,7 +1926,6 @@ public final class TerminalEmulator {
 
     /** Select Graphic Rendition (SGR) - see http://en.wikipedia.org/wiki/ANSI_escape_code#graphics. */
     private void selectGraphicRendition() {
-        if (mArgIndex >= mArgs.length) mArgIndex = mArgs.length - 1;
         for (int i = 0; i <= mArgIndex; i++) {
             // Skip leading sub parameters:
             if ((mArgsSubParamsBitSet & (1 << i)) != 0) {
@@ -2159,7 +2112,10 @@ public final class TerminalEmulator {
                 textParameter = mOSCOrDeviceControlArgs.substring(mOSCArgTokenizerIndex + 1);
                 break;
             } else if (b >= '0' && b <= '9') {
-                if (value > (Integer.MAX_VALUE - (b - '0')) / 10) return;
+                if (value > (Integer.MAX_VALUE - (b - '0')) / 10) {
+                    finishSequence();
+                    return;
+                }
                 value = ((value < 0) ? 0 : value * 10) + (b - '0');
             } else {
                 unknownSequence(b);
@@ -2189,116 +2145,27 @@ public final class TerminalEmulator {
                 }
                 break;
             case 4:
-                // P s = 4 ; c ; spec → Change Color Number c to the color specified by spec. This can be a name or RGB
-                // specification as per XParseColor. Any number of c name pairs may be given. The color numbers correspond
-                // to the ANSI colors 0-7, their bright versions 8-15, and if supported, the remainder of the 88-color or
-                // 256-color table.
-                // If a "?" is given rather than a name or RGB specification, xterm replies with a control sequence of the
-                // same form which can be used to set the corresponding color. Because more than one pair of color number
-                // and specification can be given in one control sequence, xterm can make more than one reply.
-                int colorIndex = -1;
-                int parsingPairStart = -1;
-                for (int i = 0; ; i++) {
-                    boolean endOfInput = i == textParameter.length();
-                    char b = endOfInput ? ';' : textParameter.charAt(i);
-                    if (b == ';') {
-                        if (parsingPairStart < 0) {
-                            parsingPairStart = i + 1;
-                        } else {
-                            if (colorIndex < 0 || colorIndex > 255) {
-                                unknownSequence(b);
-                                return;
-                            } else {
-                                mColors.tryParseColor(colorIndex, textParameter.substring(parsingPairStart, i));
-                                mSession.onColorsChanged();
-                                colorIndex = -1;
-                                parsingPairStart = -1;
-                            }
-                        }
-                    } else if (parsingPairStart >= 0) {
-                        // We have passed a color index and are now going through color spec.
-                    } else if (parsingPairStart < 0 && (b >= '0' && b <= '9')) {
-                        colorIndex = ((colorIndex < 0) ? 0 : colorIndex * 10) + (b - '0');
-                    } else {
-                        unknownSequence(b);
-                        return;
-                    }
-                    if (endOfInput) break;
-                }
-                break;
-            case 10: // Set foreground color.
-            case 11: // Set background color.
-            case 12: // Set cursor color.
-                int specialIndex = TextStyle.COLOR_INDEX_FOREGROUND + (value - 10);
-                int lastSemiIndex = 0;
-                for (int charIndex = 0; ; charIndex++) {
-                    boolean endOfInput = charIndex == textParameter.length();
-                    if (endOfInput || textParameter.charAt(charIndex) == ';') {
-                        try {
-                            String colorSpec = textParameter.substring(lastSemiIndex, charIndex);
-                            if ("?".equals(colorSpec)) {
-                                // Report current color in the same format xterm and gnome-terminal does.
-                                int rgb = mColors.mCurrentColors[specialIndex];
-                                int r = (65535 * ((rgb & 0x00FF0000) >> 16)) / 255;
-                                int g = (65535 * ((rgb & 0x0000FF00) >> 8)) / 255;
-                                int b = (65535 * ((rgb & 0x000000FF))) / 255;
-                                mSession.write("\033]" + value + ";rgb:" + String.format(Locale.US, "%04x", r) + "/" + String.format(Locale.US, "%04x", g) + "/"
-                                    + String.format(Locale.US, "%04x", b) + bellOrStringTerminator);
-                            } else {
-                                mColors.tryParseColor(specialIndex, colorSpec);
-                                mSession.onColorsChanged();
-                            }
-                            specialIndex++;
-                            if (endOfInput || (specialIndex > TextStyle.COLOR_INDEX_CURSOR) || ++charIndex >= textParameter.length())
-                                break;
-                            lastSemiIndex = charIndex;
-                        } catch (NumberFormatException e) {
-                            // Ignore.
-                        }
-                    }
-                }
-                break;
-            case 52: // Manipulate Selection Data. Skip the optional first selection parameter(s).
-                int startIndex = textParameter.indexOf(";") + 1;
-                try {
-                    String clipboardText = new String(Base64.decode(textParameter.substring(startIndex), 0), StandardCharsets.UTF_8);
-                    mSession.onCopyTextToClipboard(clipboardText);
-                } catch (Exception e) {
-                    Logger.logError(mClient, LOG_TAG, "OSC Manipulate selection, invalid string '" + textParameter + "");
-                }
-                break;
+            case 10:
+            case 11:
+            case 12:
             case 104:
-                // "104;$c" → Reset Color Number $c. It is reset to the color specified by the corresponding X
-                // resource. Any number of c parameters may be given. These parameters correspond to the ANSI colors 0-7,
-                // their bright versions 8-15, and if supported, the remainder of the 88-color or 256-color table. If no
-                // parameters are given, the entire table will be reset.
-                if (textParameter.isEmpty()) {
-                    mColors.reset();
-                    mSession.onColorsChanged();
-                } else {
-                    int lastIndex = 0;
-                    for (int charIndex = 0; ; charIndex++) {
-                        boolean endOfInput = charIndex == textParameter.length();
-                        if (endOfInput || textParameter.charAt(charIndex) == ';') {
-                            try {
-                                int colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
-                                mColors.reset(colorToReset);
-                                mSession.onColorsChanged();
-                                if (endOfInput) break;
-                                charIndex++;
-                                lastIndex = charIndex;
-                            } catch (NumberFormatException e) {
-                                // Ignore.
-                            }
-                        }
-                    }
-                }
+            case 110:
+            case 111:
+            case 112:
+                TerminalPaletteControl.apply(value, textParameter, bellOrStringTerminator, mColors, mSession);
                 break;
-            case 110: // Reset foreground color.
-            case 111: // Reset background color.
-            case 112: // Reset cursor color.
-                mColors.reset(TextStyle.COLOR_INDEX_FOREGROUND + (value - 110));
-                mSession.onColorsChanged();
+            case 52:
+                int separator = textParameter.indexOf(';');
+                if (separator < 0) break;
+                String data = textParameter.substring(separator + 1);
+                if ("?".equals(data)) break; // Clipboard queries are not supported.
+                byte[] decoded;
+                try {
+                    decoded = Base64.getDecoder().decode(BASE64_WHITESPACE.matcher(data).replaceAll(""));
+                } catch (IllegalArgumentException invalidData) {
+                    break;
+                }
+                mSession.onCopyTextToClipboard(new String(decoded, StandardCharsets.UTF_8));
                 break;
             case 119: // Reset highlight color.
                 break;
@@ -2348,14 +2215,46 @@ public final class TerminalEmulator {
      * {@link #setCursorRowCol(int, int)} for absolute pos.
      */
     private void setCursorPosition(int x, int y) {
-        boolean originMode = isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE);
-        int effectiveTopMargin = originMode ? mTopMargin : 0;
-        int effectiveBottomMargin = originMode ? mBottomMargin : mRows;
-        int effectiveLeftMargin = originMode ? mLeftMargin : 0;
-        int effectiveRightMargin = originMode ? mRightMargin : mColumns;
-        int newRow = Math.max(effectiveTopMargin, Math.min(effectiveTopMargin + y, effectiveBottomMargin - 1));
-        int newCol = Math.max(effectiveLeftMargin, Math.min(effectiveLeftMargin + x, effectiveRightMargin - 1));
-        setCursorRowCol(newRow, newCol);
+        setCursorCol(addressedColumn(x));
+        setCursorRow(addressedRow(y));
+    }
+
+    private int originRow() { return isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mTopMargin : 0; }
+    private int originColumn() { return isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mLeftMargin : 0; }
+
+    private int addressedRow(int row) {
+        int end = isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mBottomMargin : mRows;
+        return Math.min(originRow() + Math.max(0, row), end - 1);
+    }
+
+    private int addressedColumn(int col) {
+        int end = isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mRightMargin : mColumns;
+        return Math.min(originColumn() + Math.max(0, col), end - 1);
+    }
+
+    private void moveCursorRows(int delta) {
+        setCursorRow(addressedRow(mCursorRow - originRow() + delta));
+    }
+
+    private void reportCursorPosition(boolean extended) {
+        mSession.write(String.format(Locale.US, extended ? "\033[?%d;%d;1R" : "\033[%d;%dR",
+                mCursorRow - originRow() + 1, mCursorCol - originColumn() + 1));
+    }
+
+    private boolean cursorInsideScrollRegion() {
+        return mCursorRow >= mTopMargin && mCursorRow < mBottomMargin
+                && mCursorCol >= mLeftMargin && mCursorCol < mRightMargin;
+    }
+
+    private void shiftColumns(int top, int bottom, boolean insert) {
+        if (!cursorInsideScrollRegion()) return;
+        mAboutToAutoWrap = false;
+        int count = Math.min(getArg0(1), mRightMargin - mCursorCol);
+        int width = mRightMargin - mCursorCol - count;
+        mScreen.blockCopy(insert ? mCursorCol : mCursorCol + count, top, width, bottom - top,
+                insert ? mCursorCol + count : mCursorCol, top);
+        mScreen.blockSet(insert ? mCursorCol : mRightMargin - count, top, count, bottom - top,
+                ' ', TextStyle.encode(mForeColor, mBackColor, 0));
     }
 
     private void scrollDownOneLine() {
@@ -2365,15 +2264,12 @@ public final class TerminalEmulator {
     }
 
     private void scrollDownOneLineWithoutPresentationReset() {
-        mScrollCounter++;
         long currentStyle = getStyle();
         if (mLeftMargin != 0 || mRightMargin != mColumns) {
-            // Horizontal margin: Do not put anything into scroll history, just non-margin part of screen up.
-            mScreen.moveLines(mLeftMargin, mTopMargin + 1, mRightMargin - mLeftMargin, mBottomMargin - mTopMargin - 1, mTopMargin);
-            // .. and blank bottom row between margins:
-            mScreen.blockSet(mLeftMargin, mBottomMargin - 1, mRightMargin - mLeftMargin, 1, ' ', currentStyle);
+            mScreen.scrollLines(mLeftMargin, mTopMargin, mRightMargin, mBottomMargin, -1, currentStyle);
         } else {
             mScreen.scrollDownOneLine(mTopMargin, mBottomMargin, currentStyle);
+            mScrollCounter++;
         }
     }
 
@@ -2398,7 +2294,7 @@ public final class TerminalEmulator {
      * */
     private void parseArg(int b) {
         if (b >= '0' && b <= '9') {
-            if (mArgIndex < mArgs.length) {
+            if (!mIgnoringExcessArgs) {
                 int oldValue = mArgs[mArgIndex];
                 int thisDigit = b - '0';
                 int value;
@@ -2419,7 +2315,7 @@ public final class TerminalEmulator {
                     mArgsSubParamsBitSet |= 1 << mArgIndex;
                 }
             } else {
-                logError("Too many parameters when in state: " + mEscapeState);
+                mIgnoringExcessArgs = true;
             }
             continueSequence(mEscapeState);
         } else {
@@ -2474,7 +2370,6 @@ public final class TerminalEmulator {
             buf.append(", escapeState=");
             buf.append(mEscapeState);
             boolean firstArg = true;
-            if (mArgIndex >= mArgs.length) mArgIndex = mArgs.length - 1;
             for (int i = 0; i <= mArgIndex; i++) {
                 int value = mArgs[i];
                 if (value >= 0) {
@@ -2670,11 +2565,6 @@ public final class TerminalEmulator {
         mAboutToAutoWrap = false;
     }
 
-    /** Set the cursor mode, but limit it to margins if {@link #DECSET_BIT_ORIGIN_MODE} is enabled. */
-    private void setCursorColRespectingOriginMode(int col) {
-        setCursorPosition(col, mCursorRow);
-    }
-
     /** TODO: Better name, distinguished from {@link #setCursorPosition(int, int)} by not regarding origin mode. */
     private void setCursorRowCol(int row, int col) {
         mCursorRow = Math.max(0, Math.min(row, mRows - 1));
@@ -2705,6 +2595,7 @@ public final class TerminalEmulator {
         mSession.onProgressChanged(0, -1);
         setCursorStyle();
         mArgIndex = 0;
+        mIgnoringExcessArgs = false;
         mContinueSequence = false;
         mEscapeState = ESC_NONE;
         mInsertMode = false;
@@ -2758,18 +2649,14 @@ public final class TerminalEmulator {
         return isDecsetInternalBitSet(DECSET_BIT_BRACKETED_PASTE_MODE);
     }
 
-    /** If DECSET 2004 is set, prefix paste with "\033[200~" and suffix with "\033[201~". */
-    public void paste(String text) {
-        // First: Always remove escape key and C1 control characters [0x80,0x9F]:
-        text = text.replaceAll("(\u001B|[\u0080-\u009F])", "");
-        // Second: Replace all newlines (\n) or CRLF (\r\n) with carriage returns (\r).
-        text = text.replaceAll("\r?\n", "\r");
+    private static final java.util.regex.Pattern BASE64_WHITESPACE = java.util.regex.Pattern.compile("[ \\t\\r\\n]+");
+    private static final java.util.regex.Pattern PASTE_CONTROLS = java.util.regex.Pattern.compile("[\u001b\u0080-\u009f]");
 
-        // Then: Implement bracketed paste mode if enabled:
-        boolean bracketed = isBracketedPasteEnabled();
-        if (bracketed) mSession.write("\033[200~");
-        mSession.write(text);
-        if (bracketed) mSession.write("\033[201~");
+    /** If DECSET 2004 is set, send the delimiters and body as one input operation. */
+    public void paste(String text) {
+        text = PASTE_CONTROLS.matcher(text).replaceAll("");
+        if (text.indexOf('\n') >= 0) text = text.replace("\r\n", "\n").replace('\n', '\r');
+        mSession.write(isBracketedPasteEnabled() ? "\033[200~" + text + "\033[201~" : text);
     }
 
     /** http://www.vt100.net/docs/vt510-rm/DECSC */

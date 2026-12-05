@@ -14,6 +14,10 @@ import org.json.JSONException;
 /** App-private global defaults and explicit stable workspace overrides; no Desktop dependency. */
 public final class AppearanceStore {
     private record Resolved(WorkspaceAppearance state, Map<ShellResources, ThemeAssets.Prepared> assets) {
+        ShellAppearance theme(Context context) {
+            String scope = AppearanceScopeBindings.find(context);
+            return scope == null ? state.current() : state.current(scope);
+        }
         ThemeAssets.Prepared assets(ShellAppearance appearance) {
             return assets.getOrDefault(appearance.resources(), ThemeAssets.Prepared.EMPTY);
         }
@@ -63,19 +67,18 @@ public final class AppearanceStore {
 
     public static ShellAppearance current() { return sResolved.state().current(); }
     public static ShellAppearance current(String scope) { return sResolved.state().current(scope); }
-    public static ShellAppearance current(Context context) {
-        String scope = AppearanceScopeBindings.find(context);
-        WorkspaceAppearance state = sResolved.state();
-        return scope == null ? state.current() : state.current(scope);
-    }
+    public static ShellAppearance current(Context context) { return sResolved.theme(context); }
+    static ShellAppearance presented(Context context) { return SystemAppearancePalette.resolve(current(context)); }
     static ResolvedAppearance resolved(Context context) {
-        String scope = AppearanceScopeBindings.find(context);
         Resolved resolved = sResolved;
-        ShellAppearance theme = scope == null ? resolved.state().current() : resolved.state().current(scope);
+        ShellAppearance theme = resolved.theme(context);
         return new ResolvedAppearance(SystemAppearancePalette.resolve(theme), resolved.assets(theme));
     }
     /** Already-decoded, immutable resources for the same atomically published scoped appearance. */
-    public static ThemeAssets.Prepared assets(Context context) { return resolved(context).assets(); }
+    public static ThemeAssets.Prepared assets(Context context) {
+        Resolved resolved = sResolved;
+        return resolved.assets(resolved.theme(context));
+    }
 
     /** Bind the host's stable profile/workspace identity, never its transient Android display ID. */
     public static void bindScope(Context context, String scope) {
@@ -93,36 +96,40 @@ public final class AppearanceStore {
     public static String scope(Context context) { return AppearanceScopeBindings.find(context); }
     public static void listen(Runnable listener) { LISTENERS.addIfAbsent(listener); }
     public static void unlisten(Runnable listener) { LISTENERS.remove(listener); }
-    public static AppearanceTransaction.Snapshot snapshot() { return sResolved.state().snapshot(); }
+    public static WorkspaceAppearance.GlobalSnapshot snapshot() { return sResolved.state().snapshot(); }
     public static WorkspaceAppearance.Snapshot snapshot(String scope) { return sResolved.state().snapshot(scope); }
 
-    /** Saved overrides, preview-only scopes, and live bindings; listing never persists a scope. */
-    public static List<String> listScopes() {
-        var scopes = new java.util.TreeSet<>(sResolved.state().listScopes());
+    static WorkspaceAppearance state() { return sResolved.state(); }
+    /** Saved and preview-only scopes of this publication, plus live bindings. */
+    static List<String> listScopes(WorkspaceAppearance state) {
+        var scopes = new java.util.TreeSet<>(state.listScopes());
         scopes.addAll(AppearanceScopeBindings.scopes());
         return List.copyOf(scopes);
     }
-    public static String preview(ShellAppearance value) {
-        return change(state -> state.preview(value), false).snapshot().previewId();
+    public static WorkspaceAppearance preview(ShellAppearance value) {
+        return change(state -> state.preview(value), false);
     }
-    public static String preview(ShellAppearance value, long expectedRevision) {
-        return change(state -> state.preview(value, expectedRevision), false).snapshot().previewId();
+    public static WorkspaceAppearance preview(ShellAppearance value, long expectedRevision) {
+        return change(state -> state.preview(value, expectedRevision), false);
     }
-    public static String preview(String scope, String patchJson) {
-        return change(state -> state.preview(scope, patchJson), false).snapshot(scope).previewId();
+    public static WorkspaceAppearance preview(String scope, String patchJson) {
+        return change(state -> state.preview(scope, patchJson), false);
     }
-    public static String preview(String scope, String patchJson, long expectedRevision) {
-        return change(state -> state.preview(scope, patchJson, expectedRevision), false).snapshot(scope).previewId();
+    public static WorkspaceAppearance preview(String scope, String patchJson, long expectedRevision) {
+        return change(state -> state.preview(scope, patchJson, expectedRevision), false);
     }
-    public static void cancel(String id) { change(state -> state.cancel(id), false); }
-    public static void cancel(String scope, String id) { change(state -> state.cancel(scope, id), false); }
-    public static void confirm(String id) { change(state -> state.confirm(id), true); }
-    public static void confirm(String scope, String id) { change(state -> state.confirm(scope, id), true); }
-    public static void apply(ShellAppearance value) { change(state -> state.apply(value), true); }
+    public static WorkspaceAppearance cancel(String id) { return change(state -> state.cancel(id), false); }
+    public static WorkspaceAppearance cancel(String scope, String id) { return change(state -> state.cancel(scope, id), false); }
+    public static WorkspaceAppearance confirm(String id) { return change(state -> state.confirm(id), true); }
+    public static WorkspaceAppearance confirm(String scope, String id) { return change(state -> state.confirm(scope, id), true); }
+    public static WorkspaceAppearance apply(ShellAppearance value) { return change(state -> state.apply(value), true); }
 
     /** Replace this scope's patch; omitted fields inherit global defaults, not the previous patch. */
-    public static void apply(String scope, String patchJson) { change(state -> state.apply(scope, patchJson), true); }
-    public static void removeOverride(String scope) { change(state -> state.removeOverride(scope), true); }
+    public static WorkspaceAppearance apply(String scope, String patchJson) { return change(state -> state.apply(scope, patchJson), true); }
+    public static WorkspaceAppearance removeOverride(String scope) { return change(state -> state.removeOverride(scope), true); }
+    static WorkspaceAppearance applyPreset(String scope, ShellAppearance preset) {
+        return change(state -> state.applyPreset(scope, preset), true);
+    }
 
     /** Explicit worker-only cleanup. Live, committed, preview and staged bundle references are retained. */
     public static java.util.Set<String> pruneUnusedBundles() throws IOException {
@@ -211,6 +218,6 @@ public final class AppearanceStore {
     }
     private static void publish() {
         UiAppearance.refresh();
-        for (Runnable listener : LISTENERS) listener.run();
+        LISTENERS.forEach(ObserverDelivery::notify);
     }
 }

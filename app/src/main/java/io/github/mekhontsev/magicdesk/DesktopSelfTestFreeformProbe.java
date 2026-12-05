@@ -40,8 +40,7 @@ final class DesktopSelfTestFreeformProbe {
                         TaskDisplayAreaLaunchCommand.class.getName(),
                         "app " + displayId + " "
                                 + ShellCommandLine.quote(intent.toUri(Intent.URI_INTENT_SCHEME))
-                                + " " + bounds.left + " " + bounds.top
-                                + " " + bounds.right + " " + bounds.bottom)));
+                                + " " + TaskWindowArguments.bounds(bounds))));
             });
             require(result, "FREEFORM-INDEPENDENT-003", "Render independent freeform window", () -> {
                 DesktopSelfTestFixtureState.awaitFirstFrame(context, token, displayId);

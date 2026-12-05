@@ -94,8 +94,10 @@ bool mdw_server_toplevel(MdwServer *server, uint64_t id, const char *title, cons
         wl_list_insert(server->foreign_windows.prev, &item->link);
         wlr_foreign_toplevel_handle_v1_output_enter(item->handle, server->shell_output);
     }
-    wlr_foreign_toplevel_handle_v1_set_title(item->handle, title);
-    wlr_foreign_toplevel_handle_v1_set_app_id(item->handle, app_id);
+    if (!item->handle->title || strcmp(item->handle->title, title))
+        wlr_foreign_toplevel_handle_v1_set_title(item->handle, title);
+    if (!item->handle->app_id || strcmp(item->handle->app_id, app_id))
+        wlr_foreign_toplevel_handle_v1_set_app_id(item->handle, app_id);
     wlr_foreign_toplevel_handle_v1_set_activated(item->handle, active);
     wlr_foreign_toplevel_handle_v1_set_maximized(item->handle, maximized);
     wlr_foreign_toplevel_handle_v1_set_fullscreen(item->handle, fullscreen_state);

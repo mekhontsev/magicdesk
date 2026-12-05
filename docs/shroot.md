@@ -34,8 +34,8 @@ labels them accordingly; MagicDesk does not silently switch identity.
 In the selected **MagicDesk Console**, outside Linux:
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh
-sh ~/install_linux.sh
+magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh &&
+    sh ~/install_linux.sh
 ```
 
 Download first rather than piping the script into `sh`: the installer reads

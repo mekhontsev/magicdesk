@@ -13,7 +13,7 @@ public final class GuestEnvironmentMain {
             if (checkDns(command)) return;
             Path root = Path.of(arguments[1]).toAbsolutePath().normalize();
             var paths = new RuntimeDataPaths(Path.of(java.util.Objects.requireNonNull(System.getenv("HOME"))));
-            var images = new GuestImageTool(Path.of(arguments[0]), paths.temporary());
+            var images = new GuestImageTool(Path.of(arguments[0]));
             GuestLibraryLocation.prepare(root, paths, android.system.Os.getuid(), images);
             var library = new GuestEnvironmentLibrary(root, root.equals(paths.linux()), images, System.err::println);
             execute(library, command);
@@ -88,7 +88,7 @@ public final class GuestEnvironmentMain {
         } else if (command.equals("list") && arguments.length == 2 && arguments[1].equals("--json")) {
             System.out.println(library.catalog());
         } else if (command.equals("applications") && arguments.length == 1) {
-            System.out.println(library.applications());
+            library.writeApplications(System.out);
         } else if (command.equals("icons")) {
             System.out.println(library.icons(java.util.Arrays.asList(arguments).subList(1, arguments.length)));
         } else if (command.equals("dns") && (arguments.length == 3

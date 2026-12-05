@@ -445,6 +445,12 @@ final class DesktopContextMenuController {
         registerTarget(view, ContextTarget.startApp(app, destination, presentation, removeRecent));
     }
 
+    void unregisterTarget(View view) {
+        if (mTargets.remove(view) == null) return;
+        if (mHoveredTargetView == view) mHoveredTargetView = null;
+        view.setOnHoverListener(null);
+    }
+
     private void showTargetMenu(
             final float x,
             final float y,
@@ -553,7 +559,7 @@ final class DesktopContextMenuController {
                 },
                 mActivity::hideAllPanels);
         final var shortcut = file.applicationShortcut();
-        final String sourcePath = ShellDesktopDirectory.ABSOLUTE_PATH + "/" + file.relativePath;
+        final String sourcePath = ProfileSharedStorage.app().desktop + "/" + file.relativePath;
         if (GraphicalScaleDialog.supports(shortcut, sourcePath)) {
             FileItemContextMenu.addAction(mPanel, mUi, R.string.app_presentation_scale,
                     UiColor.SURFACE, true, mActivity::hideAllPanels,
@@ -713,15 +719,7 @@ final class DesktopContextMenuController {
                 R.string.action_window,
                 view -> showWindowMenu(state));
 
-        if (BuiltInDesktopAppCatalog.isPinnable(state.app.launchTarget)) {
-            final boolean pinned = mActivity.getPinnedApps()
-                    .contains(state.app.packageName);
-            addAction(
-                    pinned ? R.string.action_unpin : R.string.action_pin,
-                    UiColor.SURFACE,
-                    true,
-                    view -> mActivity.togglePinned(state.app));
-        }
+        addPinAction(state.app);
         if (state.desktopFile != null) {
             addAction(
                     R.string.action_rename,
@@ -776,6 +774,14 @@ final class DesktopContextMenuController {
                 view -> mActivity.confirmForceStop(stop));
         addNewWindowOption(state);
         positionAndShow(state.x, state.y);
+    }
+
+    private void addPinAction(final AppItem app) {
+        if (DesktopPreferences.canPin(app.reference)) {
+            final boolean pinned = DesktopPreferences.isPinned(app.reference);
+            addAction(pinned ? R.string.action_unpin : R.string.action_pin,
+                    UiColor.SURFACE, true, view -> mActivity.setPinned(app, !pinned));
+        }
     }
 
     private void showAppActionsMenu(final AppMenuState state) {
@@ -1191,7 +1197,7 @@ final class DesktopContextMenuController {
                     "PANEL-001",
                     mActivity.getString(
                             R.string.status_desktop_panel_unavailable));
-        } else if (panels.isTopPanelFocusable()) {
+        } else if (panels.requestsKeyboardFor(mMenuRoot)) {
             mMenuNavigator.activate(mMenuRoot);
         }
     }

@@ -70,4 +70,23 @@ public final class FileOperationClipboardTest {
         FileOperationClipboard.markSystemPublished(currentGeneration);
         assertTrue(FileOperationClipboard.snapshot().systemPublished);
     }
+
+    @Test public void pasteAvailabilityReconcilesExactlyOneMetadataObservation() {
+        var source = FileOperationClipboard.set(java.util.List.of("/work"), FileOperationClipboard.Mode.MOVE);
+        try {
+            assertTrue(FileClipboardInterop.canPaste(() -> { throw new AssertionError("unpublished file read Android clipboard"); }));
+            FileOperationClipboard.markSystemPublished(source.generation);
+            var denied = new AndroidClipboardGateway.Metadata(AndroidClipboardGateway.Access.DENIED, 0,
+                    java.util.List.of(), false, "", -1, "no focus");
+            assertTrue(FileClipboardInterop.canPaste(() -> denied));
+            assertTrue(FileOperationClipboard.snapshot().isMove());
+            var reads = new java.util.concurrent.atomic.AtomicInteger();
+            assertTrue(FileClipboardInterop.canPaste(() -> {
+                assertEquals(1, reads.incrementAndGet());
+                return new AndroidClipboardGateway.Metadata(AndroidClipboardGateway.Access.AVAILABLE, -1,
+                        java.util.List.of("text/plain"), false, "", -1, "");
+            }));
+            assertTrue(FileOperationClipboard.snapshot().isEmpty());
+        } finally { FileOperationClipboard.clearIfGeneration(source.generation); }
+    }
 }

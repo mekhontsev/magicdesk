@@ -24,6 +24,8 @@ final class DesktopSelfTestLauncher {
     private DisplayManager mDisplayManager;
     private DisplayManager.DisplayListener mWirelessListener;
     private boolean mWirelessProbePending;
+    private boolean mWirelessProbeDirty;
+    private boolean mWirelessPickerRequested;
     private boolean mFinishingPreparation;
 
     private DesktopSelfTestLauncher(final Activity activity, final long runId,
@@ -100,19 +102,26 @@ final class DesktopSelfTestLauncher {
     }
 
     private void probeExternal() {
+        if (mDisplayKind == DesktopDisplayOutput.Kind.WIRELESS) {
+            awaitWireless();
+            return;
+        }
         new Thread(() -> {
-            final int wired = ExternalDisplayController.findExternalDisplayId();
-            final int wireless = ExternalDisplayController.findWirelessDisplayId();
+            final int wired;
+            try {
+                wired = ExternalDisplayController.findExternalDisplayId();
+            } catch (java.io.IOException error) {
+                MAIN.post(() -> finishPreparation(false, error.getMessage()));
+                return;
+            }
             MAIN.post(() -> {
                 if (!preparing()) {
                     return;
                 }
-                if (mDisplayKind != DesktopDisplayOutput.Kind.WIRELESS && wired > 0) {
+                if (wired > 0) {
                     run(DesktopDisplayTarget.wired(wired));
                 } else if (mDisplayKind == DesktopDisplayOutput.Kind.WIRED) {
                     finishPreparation(false, "connected wired display is unavailable");
-                } else if (wireless > 0) {
-                    showWireless(wireless);
                 } else {
                     awaitWireless();
                 }
@@ -121,37 +130,60 @@ final class DesktopSelfTestLauncher {
     }
 
     private void awaitWireless() {
-        final Activity activity = mActivity.get();
         mDisplayManager = mContext.getSystemService(DisplayManager.class);
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()
-                || mDisplayManager == null) {
-            finishPreparation(false, "wireless connection UI is unavailable");
+        if (mDisplayManager == null) {
+            finishPreparation(false, "display service is unavailable");
             return;
         }
         mWirelessListener = new DisplayManager.DisplayListener() {
             @Override public void onDisplayAdded(final int id) { probeWireless(); }
             @Override public void onDisplayChanged(final int id) { probeWireless(); }
-            @Override public void onDisplayRemoved(final int id) { }
+            @Override public void onDisplayRemoved(final int id) { probeWireless(); }
         };
         mDisplayManager.registerDisplayListener(mWirelessListener, MAIN);
         DesktopSelfTestRunState.stage(
                 mRunId, "PREPARE", "Waiting for a wireless display");
-        if (!PlatformDrivers.current().projection().openWirelessConnectionUi(activity)) {
-            finishPreparation(false, "external display is unavailable");
-        }
+        probeWireless();
     }
 
     private void probeWireless() {
-        if (!preparing() || mWirelessListener == null || mWirelessProbePending) {
+        if (!preparing() || mWirelessListener == null) {
+            return;
+        }
+        if (mWirelessProbePending) {
+            mWirelessProbeDirty = true;
             return;
         }
         mWirelessProbePending = true;
         new Thread(() -> {
-            final int displayId = ExternalDisplayController.findWirelessDisplayId();
+            final int displayId;
+            try {
+                displayId = ExternalDisplayController.findWirelessDisplayId();
+            } catch (java.io.IOException error) {
+                MAIN.post(() -> {
+                    mWirelessProbePending = false;
+                    if (preparing() && mWirelessListener != null) finishPreparation(false, error.getMessage());
+                });
+                return;
+            }
             MAIN.post(() -> {
                 mWirelessProbePending = false;
-                if (preparing() && mWirelessListener != null && displayId > 0) {
+                if (!preparing() || mWirelessListener == null) {
+                    return;
+                }
+                // A callback invalidated this in-flight snapshot. Resample once for the burst.
+                if (mWirelessProbeDirty) {
+                    mWirelessProbeDirty = false;
+                    probeWireless();
+                } else if (displayId > 0) {
                     showWireless(displayId);
+                } else if (!mWirelessPickerRequested) {
+                    mWirelessPickerRequested = true;
+                    final Activity activity = mActivity.get();
+                    if (activity == null || activity.isFinishing() || activity.isDestroyed()
+                            || !PlatformDrivers.current().projection().openWirelessConnectionUi(activity)) {
+                        finishPreparation(false, "wireless connection UI is unavailable");
+                    }
                 }
             });
         }, "MagicDeskSelfTestWirelessProbe").start();
@@ -192,7 +224,6 @@ final class DesktopSelfTestLauncher {
             return;
         }
         mFinishingPreparation = true;
-        stopWirelessObservation();
         completePreparation(cancelled, detail);
     }
 

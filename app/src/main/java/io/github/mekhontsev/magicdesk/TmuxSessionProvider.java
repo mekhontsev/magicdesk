@@ -106,13 +106,15 @@ final class TmuxSessionProvider {
                                             : result.usefulMessage()));
                             return;
                         }
+                        final Snapshot snapshot;
                         try {
-                            var snapshot = parse(result.stdout);
+                            snapshot = parse(result.stdout);
                             reconcileFiles(endpoint, snapshot);
-                            callback.onResult(snapshot, null);
                         } catch (IllegalArgumentException parseError) {
                             callback.onResult(null, parseError);
+                            return;
                         }
+                        callback.onResult(snapshot, null);
                     });
         } catch (RuntimeException error) {
             callback.onResult(null, error);
@@ -132,6 +134,7 @@ final class TmuxSessionProvider {
             complete.countDown();
         });
         try {
+            // EVENT_WAIT: Termux delivers the listing or the caller receives a query timeout.
             if (!complete.await(
                     RESULT_TIMEOUT_MILLIS + 1_000L,
                     TimeUnit.MILLISECONDS)) {
@@ -231,7 +234,18 @@ final class TmuxSessionProvider {
                 + ShellCommandLine.quote(normalized);
     }
 
-    interface SessionCallback { void onResult(Session session, Throwable error); }
+    record Selection(Session session, Snapshot snapshot) {}
+    interface SessionCallback { void onResult(Selection selection, Throwable error); }
+
+    static void resolve(Context context, Session selected, SessionCallback callback) {
+        list(context, (snapshot, error) -> {
+            if (error != null) { callback.onResult(null, error); return; }
+            final Session live = snapshot.findSame(selected);
+            if (live == null) {
+                callback.onResult(null, new IOException(snapshot.available ? "tmux session no longer exists" : snapshot.detail));
+            } else callback.onResult(new Selection(live, snapshot), null);
+        });
+    }
 
     static void prepare(Context context, String id, String name, SessionCallback callback) {
         if ((id == null) == (name == null)) throw new IllegalArgumentException("choose a tmux id or name");
@@ -243,26 +257,27 @@ final class TmuxSessionProvider {
                 return;
             }
             final Session existing = id == null ? snapshot.findName(normalized) : snapshot.find(id);
-            if (existing != null) { callback.onResult(existing, null); return; }
+            if (existing != null) { callback.onResult(new Selection(existing, snapshot), null); return; }
             if (id != null) { callback.onResult(null, new IOException("tmux session no longer exists")); return; }
             run(context, createCommand(normalized), failure -> {
                 if (failure != null) { callback.onResult(null, failure); return; }
                 list(context, (created, queryError) -> {
                     final Session session = created == null ? null : created.findName(normalized);
-                    callback.onResult(session, queryError != null ? queryError : session == null
-                            ? new IOException("created tmux session was not found") : null);
+                    if (queryError != null || session == null) callback.onResult(null, queryError != null
+                            ? queryError : new IOException("created tmux session was not found"));
+                    else callback.onResult(new Selection(session, created), null);
                 });
             });
         });
     }
 
-    static Session prepareBlocking(Context context, String id, String name) throws IOException {
+    static Selection prepareBlocking(Context context, String id, String name) throws IOException {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IOException("tmux preparation cannot block UI");
-        final java.util.concurrent.CompletableFuture<Session> result = new java.util.concurrent.CompletableFuture<>();
+        final java.util.concurrent.CompletableFuture<Selection> result = new java.util.concurrent.CompletableFuture<>();
         prepare(context, id, name, (session, error) -> {
             if (error == null) result.complete(session); else result.completeExceptionally(error);
         });
-        // Wait for the bounded query/create/query protocol, not for terminal output.
+        // EVENT_WAIT: bounded query/create/query completion; expiry fails this preparation.
         try { return result.get(3 * RESULT_TIMEOUT_MILLIS + 1_000L, TimeUnit.MILLISECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IOException("tmux preparation interrupted", error); }
         catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
@@ -372,6 +387,11 @@ final class TmuxSessionProvider {
         Session findName(String name) {
             for (Session session : sessions) if (session.name.equals(name)) return session;
             return null;
+        }
+
+        Session findSame(Session selected) {
+            Session live = find(selected.id);
+            return live != null && live.createdSeconds == selected.createdSeconds ? live : null;
         }
 
         Session find(final String sessionId) {

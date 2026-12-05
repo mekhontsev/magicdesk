@@ -104,11 +104,12 @@ final class DesktopAutomationController {
                     if (result.success) { result.data.put("accepted", true).put("displayId", inputDisplay); }
                     break;
                 case MOVE_TASK:
-                    final TaskRepository.TaskEntry moving = findTask(requiredInt(args, "taskId"));
+                    final int movingId = requiredInt(args, "taskId");
                     final ToolLaunchTarget moveTarget = mAndroid.launchTarget(args);
                     final DesktopLaunchPresentation movePresentation = AndroidIntegrationRequest.parsePresentation(
                             args, DesktopTaskInstancePolicy.REUSE_EXISTING);
-                    result = moving == null ? taskNotFound(requiredInt(args, "taskId"))
+                    final TaskRepository.TaskEntry moving = findActionTask(movingId);
+                    result = moving == null ? taskNotFound(movingId)
                             : awaitTaskAction(callback -> ApplicationTaskPlacement.place(moving,
                                     moveTarget, optionalString(args, "uniqueId", null), movePresentation,
                                     callback));
@@ -306,7 +307,7 @@ final class DesktopAutomationController {
                 1L,
                 Math.min(
                         MAX_WAIT_MILLIS,
-                        args.optLong("timeoutMillis", 10_000L)));
+                        AutomationJsonArguments.optionalLong(args, "timeoutMillis", 10_000L)));
         final long deadline = SystemClock.uptimeMillis() + timeoutMillis;
         long observedEventId = DesktopAutomationEventJournal.latestId();
         JSONObject observation = new JSONObject();
@@ -374,7 +375,7 @@ final class DesktopAutomationController {
     }
 
     private DesktopAutomationResult startDesktop(final String rawTarget)
-            throws JSONException {
+            throws JSONException, IOException {
         RuntimeCapabilities.requireDesktop();
         if (!ShellAccess.isReady()) {
             return DesktopAutomationResult.failure(
@@ -578,7 +579,7 @@ final class DesktopAutomationController {
         if (!placement.desktop) {
             return mAndroid.launchApplication(application, target, presentation, placement);
         }
-        placement.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+        placement.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
         final DesktopActivityLaunchResult result =
                 DesktopRuntimeBridge.launchApplicationObserved(
                         application, target,
@@ -761,8 +762,8 @@ final class DesktopAutomationController {
     }
 
     private DesktopAutomationResult focusTask(final int taskId)
-            throws InterruptedException {
-        final TaskRepository.TaskEntry task = findTask(taskId);
+            throws IOException, InterruptedException {
+        final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
         }
@@ -810,8 +811,8 @@ final class DesktopAutomationController {
     }
 
     private DesktopAutomationResult closeTask(final int taskId)
-            throws InterruptedException {
-        final TaskRepository.TaskEntry task = findTask(taskId);
+            throws IOException, InterruptedException {
+        final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
         }
@@ -820,13 +821,13 @@ final class DesktopAutomationController {
     }
 
     private DesktopAutomationResult forceStopApp(final JSONObject args)
-            throws InterruptedException, JSONException {
+            throws IOException, InterruptedException, JSONException {
         if (args.has("taskId") == args.has("appIdentity")) {
             throw new IllegalArgumentException("Specify exactly one of taskId or appIdentity");
         }
         if (args.has("taskId")) {
             final int taskId = requiredInt(args, "taskId");
-            final TaskRepository.TaskEntry task = findTask(taskId);
+            final TaskRepository.TaskEntry task = findActionTask(taskId);
             if (task == null) return taskNotFound(taskId);
             return awaitTaskAction(callback -> MagicDeskRuntime.forceStopTaskApplication(task, callback));
         }
@@ -838,7 +839,7 @@ final class DesktopAutomationController {
     private DesktopAutomationResult setRawWindowMode(final JSONObject args)
             throws IOException, JSONException, InterruptedException {
         final int taskId = requiredInt(args, "taskId");
-        final TaskRepository.TaskEntry task = findTask(taskId);
+        final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
         }
@@ -871,7 +872,7 @@ final class DesktopAutomationController {
     private DesktopAutomationResult setWindowBounds(final JSONObject args)
             throws IOException, JSONException, InterruptedException {
         final int taskId = requiredInt(args, "taskId");
-        final TaskRepository.TaskEntry task = findTask(taskId);
+        final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
         }
@@ -894,9 +895,9 @@ final class DesktopAutomationController {
     }
 
     private DesktopAutomationResult arrangeTask(final JSONObject args)
-            throws JSONException {
+            throws IOException, JSONException {
         final int taskId = requiredInt(args, "taskId");
-        final TaskRepository.TaskEntry task = findTask(taskId);
+        final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
         }
@@ -932,6 +933,11 @@ final class DesktopAutomationController {
                 throw new IllegalArgumentException(
                         "arrangement must be left, right, top_left, top_right, "
                                 + "bottom_left, bottom_right, maximize, or restore");
+        }
+        if (!DesktopManagedTaskPolicy.acceptsWindowAction(task, shortcut)) {
+            return DesktopAutomationResult.failure(DesktopAutomationErrorCode.ACTION_FAILED,
+                    "Task " + taskId + " does not support " + arrangement
+                            + " in windowing mode " + task.windowingMode, false);
         }
         if (!MagicDeskRuntime.arrangeTask(task.displayId, taskId, shortcut)) {
             return DesktopAutomationResult.failure(
@@ -1224,11 +1230,12 @@ final class DesktopAutomationController {
             case "input_ready": {
                 final int expected = requiredInt(args, "displayId");
                 final int ready = MagicDeskRuntime.readyInputDisplayId();
+                final boolean transitioning = MagicDeskRuntime.inputTransitioning();
+                final String error = MagicDeskRuntime.inputError();
                 return observation.put("displayId", ready)
-                        .put("transitioning", MagicDeskRuntime.inputTransitioning())
-                        .put("error", MagicDeskRuntime.inputError())
-                        .put("matched", ready == expected && !MagicDeskRuntime.inputTransitioning()
-                                && MagicDeskRuntime.inputError().isEmpty());
+                        .put("transitioning", transitioning)
+                        .put("error", error)
+                        .put("matched", ready == expected && !transitioning && error.isEmpty());
             }
             case "display_present":
             case "display_absent": {
@@ -1283,7 +1290,7 @@ final class DesktopAutomationController {
                         windows.health(task);
                 final DesktopProcessHealthRegistry.Failure failure =
                         task == null
-                                ? DesktopProcessHealthRegistry.find(taskId)
+                                ? DesktopProcessHealthRegistry.find(taskId, waitDisplayId(args))
                                 : health.failure;
                 final boolean matched;
                 if ("app_ready".equals(condition)) {
@@ -1315,59 +1322,46 @@ final class DesktopAutomationController {
                 if (snapshot == null) {
                     return observation.put("matched", false);
                 }
-                final int displayId = optionalDisplayId(args);
+                final Integer displayId = waitDisplayId(args);
                 final DesktopWindowObservation windows =
                         DesktopWindowObservation.capture();
                 return observation
                         .put("matched", windows.available()
                                 && windows.hasBlockingSystemDialog(
-                                        Integer.valueOf(displayId),
+                                        displayId,
                                         taskId,
                                         packageName,
                                         snapshot))
-                        .put("displayId", displayId)
+                        .put("displayId", displayId == null ? JSONObject.NULL : displayId)
                         .put("windowState", windows.toJson());
             }
             case "pointer_ready": {
-                final int displayId = args.optInt("displayId", MagicDeskRuntime.inputDisplayId());
+                final int inputDisplayId = MagicDeskRuntime.inputDisplayId();
+                final int displayId = AutomationJsonArguments.optionalInt(args, "displayId", inputDisplayId);
                 return observation.put("displayId", displayId).put("matched",
-                        displayId >= 0 && displayId == MagicDeskRuntime.inputDisplayId()
-                                && MagicDeskRuntime.isPointerTransportReady());
+                        MagicDeskRuntime.isPointerTransportReady(displayId));
             }
+            case "taskbar_visible":
+            case "wallpaper_rendered":
             case "ui_visible": {
-                final String element = requiredString(args, "element")
-                        .toLowerCase(Locale.ROOT);
+                final String element = switch (condition) {
+                    case "taskbar_visible" -> "taskbar";
+                    case "wallpaper_rendered" -> "wallpaper";
+                    default -> requiredString(args, "element").toLowerCase(Locale.ROOT);
+                };
+                final boolean expected = condition.equals("wallpaper_rendered") || args.optBoolean("visible", true);
+                observation.put("element", element);
                 if ("touchpad".equals(element) || "control_panel".equals(element)) {
+                    if (args.has("displayId") && requiredInt(args, "displayId") != Display.DEFAULT_DISPLAY)
+                        throw new IllegalArgumentException(element + " is observed on the phone display");
                     final boolean visible = "touchpad".equals(element)
                             ? PhoneTouchpadController.isVisible() : ControlActivity.isControlPanelVisible();
-                    return observation.put("matched", visible == args.optBoolean("visible", true))
-                            .put("displayId", Display.DEFAULT_DISPLAY).put("element", element);
+                    return visibilityObservation(observation, Display.DEFAULT_DISPLAY, visible, expected);
                 }
                 final int displayId = optionalDisplayId(args);
-                final DesktopUiSnapshot ui = DesktopRuntimeBridge
-                        .getAutomationUiSnapshot(displayId);
-                final boolean visible;
-                switch (element) {
-                    case "taskbar":
-                        visible = ui.taskbarVisible;
-                        break;
-                    case "start":
-                        visible = ui.startVisible;
-                        break;
-                    case "popup":
-                        visible = ui.popupVisible;
-                        break;
-                    case "wallpaper":
-                        visible = ui.wallpaperRendered;
-                        break;
-                    default:
-                        throw new IllegalArgumentException(
-                                "unknown UI element");
-                }
-                return observation.put("matched", visible == args.optBoolean("visible", true))
-                        .put("displayId", displayId)
-                        .put("element", element)
-                        .put("uiAvailable", ui.available);
+                final var part = DesktopUiSnapshot.Element.valueOf(element.toUpperCase(Locale.ROOT));
+                return visibilityObservation(observation, displayId,
+                        DesktopRuntimeBridge.automationUiVisible(displayId, part), expected);
             }
             case "ui_element_state": {
                 final int displayId = optionalDisplayId(args);
@@ -1416,39 +1410,13 @@ final class DesktopAutomationController {
                         args.optBoolean("visible", true);
                 final String expectedTitle = optionalString(
                         args, "popupTitle", "");
-                boolean matched = ui.available
-                        && ui.popupVisible == expectedVisible;
-                if (expectedVisible && !expectedTitle.isEmpty()) {
-                    matched = matched && expectedTitle.equals(ui.popupTitle);
-                }
+                visibilityObservation(observation, displayId, ui.available ? ui.popupVisible : null, expectedVisible);
+                if (expectedVisible && !expectedTitle.isEmpty() && !expectedTitle.equals(ui.popupTitle))
+                    observation.put("matched", false);
                 return observation
-                        .put("matched", matched)
-                        .put("displayId", displayId)
-                        .put("uiAvailable", ui.available)
-                        .put("expectedVisible", expectedVisible)
                         .put("expectedTitle", expectedTitle)
-                        .put("visible", ui.popupVisible)
-                        .put("title", ui.popupTitle)
-                        .put("bounds", rectJson(ui.popupBounds));
-            }
-            case "taskbar_visible": {
-                final int displayId = optionalDisplayId(args);
-                final boolean expectedVisible =
-                        args.optBoolean("visible", true);
-                final boolean visible = DesktopRuntimeBridge
-                        .isTaskbarVisibleOnDisplay(displayId);
-                return observation
-                        .put("matched", visible == expectedVisible)
-                        .put("displayId", displayId)
-                        .put("expectedVisible", expectedVisible)
-                        .put("visible", visible);
-            }
-            case "wallpaper_rendered": {
-                final int displayId = optionalDisplayId(args);
-                return observation
-                        .put("matched", DesktopRuntimeBridge
-                                .isDesktopWallpaperRendered(displayId))
-                        .put("displayId", displayId);
+                        .put("title", ui.available ? ui.popupTitle : JSONObject.NULL)
+                        .put("bounds", ui.available ? rectJson(ui.popupBounds) : JSONObject.NULL);
             }
             case "self_test_finished": {
                 final long runId = requiredLong(args, "runId");
@@ -1465,6 +1433,13 @@ final class DesktopAutomationController {
             default:
                 throw new IllegalArgumentException("unknown wait condition");
         }
+    }
+
+    static JSONObject visibilityObservation(JSONObject observation, int displayId, Boolean visible,
+            boolean expected) throws JSONException {
+        return observation.put("displayId", displayId).put("uiAvailable", visible != null)
+                .put("expectedVisible", expected).put("visible", visible == null ? JSONObject.NULL : visible)
+                .put("matched", visible != null && visible == expected);
     }
 
     static JSONObject selfTestCompletion(final long runId,
@@ -1490,16 +1465,13 @@ final class DesktopAutomationController {
             final JSONObject args, final JSONObject observation)
             throws JSONException {
         final String condition = requiredString(args, "condition");
-        final Integer displayId = args.has("displayId") ? requiredInt(args, "displayId") : null;
-        if (displayId != null && displayId < 0) {
-            throw new IllegalArgumentException("displayId must be nonnegative");
-        }
+        final Integer displayId = waitDisplayId(args);
         final java.util.Map<Integer, TaskRepository.TaskEntry> observed = new java.util.LinkedHashMap<>();
         boolean available = false;
         boolean unknownWorkspace = false;
-        final boolean selectedWorkspace = displayId != null
-                && DesktopRuntimeBridge.workspaceDisplayIds().contains(displayId);
-        for (final int id : DesktopRuntimeBridge.workspaceDisplayIds()) {
+        final var workspaceIds = DesktopRuntimeBridge.workspaceDisplayIds();
+        final boolean selectedWorkspace = displayId != null && workspaceIds.contains(displayId);
+        for (final int id : workspaceIds) {
             if (selectedWorkspace && id != displayId) { continue; }
             final TaskRepository.Snapshot raw = MagicDeskRuntime.observedTaskSnapshot(id);
             unknownWorkspace |= raw == null || !raw.available;
@@ -1535,6 +1507,13 @@ final class DesktopAutomationController {
             observation.put("requestedDisplayId", displayId.intValue());
         }
         return snapshot;
+    }
+
+    private static Integer waitDisplayId(final JSONObject args) {
+        if (!args.has("displayId")) return null;
+        final int id = requiredInt(args, "displayId");
+        if (id < 0) throw new IllegalArgumentException("displayId must be nonnegative");
+        return id;
     }
 
     static TaskRepository.Snapshot selectObservedTasks(
@@ -1579,9 +1558,9 @@ final class DesktopAutomationController {
         } else if ("task_focused".equals(condition)) {
             matched = task != null && task.active;
         } else if ("task_bounds".equals(condition)) {
-            final Rect expected = readWaitBounds(requiredObject(args, "bounds"));
-            final int tolerance = Math.max(0, args.optInt("tolerance", 0));
-            matched = task != null && boundsMatch(task.bounds, expected, tolerance);
+            final Rect expected = readExplicitBounds(requiredObject(args, "bounds"));
+            final int tolerance = Math.max(0, AutomationJsonArguments.optionalInt(args, "tolerance", 0));
+            matched = task != null && TaskWindowGeometry.boundsMatch(task.bounds, expected, tolerance);
             observation.put("expectedBounds", rectJson(expected)).put("tolerance", tolerance);
         }
         observation.put("matched", matched);
@@ -1595,8 +1574,9 @@ final class DesktopAutomationController {
         return observation;
     }
 
-    private TaskRepository.TaskEntry findTask(final int taskId) {
+    private static TaskRepository.TaskEntry findActionTask(final int taskId) throws IOException {
         final TaskRepository.Snapshot snapshot = TaskRepository.loadAllNow();
+        if (!snapshot.available) throw new IOException("Task inventory unavailable: " + snapshot.error);
         return findTask(snapshot, taskId);
     }
 
@@ -1613,7 +1593,7 @@ final class DesktopAutomationController {
         return null;
     }
 
-    private static Rect readWaitBounds(final JSONObject json) {
+    private static Rect readExplicitBounds(final JSONObject json) {
         final Rect bounds = new Rect(
                 requiredInt(json, "left"),
                 requiredInt(json, "top"),
@@ -1623,17 +1603,6 @@ final class DesktopAutomationController {
             throw new IllegalArgumentException("invalid bounds");
         }
         return bounds;
-    }
-
-    private static boolean boundsMatch(
-            final Rect actual,
-            final Rect expected,
-            final int tolerance) {
-        return actual != null
-                && Math.abs(actual.left - expected.left) <= tolerance
-                && Math.abs(actual.top - expected.top) <= tolerance
-                && Math.abs(actual.right - expected.right) <= tolerance
-                && Math.abs(actual.bottom - expected.bottom) <= tolerance;
     }
 
     private static JSONObject rectJson(final Rect bounds)
@@ -1729,15 +1698,7 @@ final class DesktopAutomationController {
         if (json == null) {
             return FloatingWindowController.getDefaultWindowBounds(displayId);
         }
-        final Rect bounds = new Rect(
-                requiredInt(json, "left"),
-                requiredInt(json, "top"),
-                requiredInt(json, "right"),
-                requiredInt(json, "bottom"));
-        if (!TaskRepository.hasExplicitBounds(bounds)) {
-            throw new IllegalArgumentException("invalid bounds");
-        }
-        return bounds;
+        return readExplicitBounds(json);
     }
 
 

@@ -23,7 +23,7 @@ final class TaskManagerApplications {
         final var profile = AppProfile.current(context);
         final var visible = tasks.stream().filter(t -> t.taskId != ownTask && profile.owns(t.userId)
                 && DesktopManagedTaskPolicy.isControllableApplicationTask(t)).toList();
-        final var processes = new ProcessCatalog(monitor.processes());
+        final var processes = monitor.catalog();
         final int shellUid = ShellAccess.currentSnapshot().uid;
         final var result = new ArrayList<Entry>();
         final Set<Integer> claimed = new HashSet<>();

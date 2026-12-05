@@ -45,11 +45,14 @@ public final class XrResolutionFixTest {
         assertArrayEquals(bytes, Files.readAllBytes(second.toPath()));
         final String firstCommand = XrResolutionFix.loadCommand(first);
         assertNotEquals(firstCommand, XrResolutionFix.loadCommand(second));
-        assertTrue(firstCommand.contains("/data/local/tmp/magicdesk-" + first.getName()));
+        assertFalse(firstCommand.contains("/data/local/tmp"));
+        assertTrue(firstCommand.contains("umask 077;"));
+        assertTrue(firstCommand.contains("mktemp -d /data/local/magicdesk-xr."));
         assertTrue(firstCommand.contains(" EXIT; trap 'exit 1' HUP INT TERM; "));
-        assertTrue(firstCommand.indexOf("INVALID_MODULE:") < firstCommand.indexOf("trap "));
-        assertTrue(firstCommand.indexOf("trap ") < firstCommand.indexOf("/system/bin/cp "));
-        assertTrue(firstCommand.contains("ERROR:chmod_failed"));
+        int copy = firstCommand.indexOf("/system/bin/cp ");
+        int verify = firstCommand.indexOf("/system/bin/sha256sum \"$stage/module.ko\"");
+        int load = firstCommand.indexOf("/system/bin/insmod \"$stage/module.ko\"");
+        assertTrue(firstCommand.indexOf("trap ") < copy && copy < verify && verify < load);
     }
 
     @Test
@@ -60,6 +63,38 @@ public final class XrResolutionFixTest {
                 new ProcessBuilder("sh", "-n", "-c", command)
                         .redirectErrorStream(true).start(), 1000, 1024);
         assertEquals(result.output, 0, result.exitCode);
+    }
+
+    @Test
+    public void privateStagingRejectsBadHashAndCleansUpAfterEitherOutcome() throws Exception {
+        final var source = temporary.newFile("test module").toPath();
+        final byte[] bundled = Files.readAllBytes(java.nio.file.Path.of("src/main/res/raw/dp_mode_reset.ko"));
+        final var parent = temporary.newFolder("private").toPath();
+        final String command = XrResolutionFix.loadCommand(source.toFile());
+        final String staging = command.substring(command.indexOf("umask 077;"))
+                .replace("/system/bin/insmod", "rejectLoad")
+                .replace("/system/bin/stat -c '%u:%a' /data/local", "printf '%s' \"$OWNER_MODE\"")
+                .replace("/data/local/magicdesk-xr.", "\"$STAGING_PARENT\"/magicdesk-xr.")
+                .replace("/system/bin/", "");
+        for (String mode : new String[]{"0:751", "2000:751", "0:777"}) {
+            for (boolean valid : new boolean[]{false, true}) {
+                final byte[] data = valid ? bundled : "inert fixture".getBytes(StandardCharsets.UTF_8);
+                Files.write(source, data);
+                final String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+                final ProcessBuilder shell = new ProcessBuilder("sh", "-c",
+                        "rejectLoad() { sum=$(sha256sum \"$1\"); printf 'dry:%s' \"${sum%% *}\"; return 1; }; "
+                                + staging);
+                shell.environment().put("OWNER_MODE", mode);
+                shell.environment().put("STAGING_PARENT", parent.toString());
+                final var result = BoundedProcessRunner.run(
+                        shell.redirectErrorStream(true).start(), 3000, 2048);
+                assertEquals(result.output, 0, result.exitCode);
+                assertEquals(!mode.equals("0:751") ? "ERROR:unsafe_staging_parent"
+                        : valid ? "ERROR:insmod_failed:dry:" + hash : "INVALID_MODULE:" + hash,
+                        result.output.trim());
+                try (var files = Files.list(parent)) { assertEquals(0, files.count()); }
+            }
+        }
     }
 
     @Test

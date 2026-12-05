@@ -102,13 +102,12 @@ final class DesktopAutomationUiRegistry {
         for (final Map.Entry<View, Entry> registered : mEntries.entrySet()) {
             final View view = registered.getKey();
             final Entry entry = registered.getValue();
-            if (view == null || entry == null || !view.isAttachedToWindow()) {
+            if (view == null || entry == null || !matches(entry, normalizedQuery) || !view.isAttachedToWindow()) {
                 continue;
             }
             final JSONObject element = elementJson(view, entry);
             final boolean visible = element.getBoolean("visible");
-            if ((!includeHidden && !visible)
-                    || !matches(entry, normalizedQuery)) {
+            if (!includeHidden && !visible) {
                 continue;
             }
             final JSONObject previous = byId.get(entry.id);
@@ -129,36 +128,34 @@ final class DesktopAutomationUiRegistry {
             final String rawAction) throws JSONException {
         final String id = clean(elementId);
         final String action = clean(rawAction).toLowerCase(Locale.ROOT);
-        View hiddenMatch = null;
-        Entry hiddenEntry = null;
+        JSONObject hiddenMatch = null;
         for (final Map.Entry<View, Entry> registered : mEntries.entrySet()) {
             final View view = registered.getKey();
             final Entry entry = registered.getValue();
             if (view == null || entry == null
-                    || !view.isAttachedToWindow()
-                    || !entry.id.equals(id)) {
+                    || !entry.id.equals(id)
+                    || !view.isAttachedToWindow()) {
                 continue;
             }
-            if (elementJson(view, entry).getBoolean("visible")) {
-                return invoke(view, entry, action);
+            final JSONObject element = elementJson(view, entry);
+            if (element.getBoolean("visible")) {
+                return invoke(view, element, action);
             }
-            hiddenMatch = view;
-            hiddenEntry = entry;
+            hiddenMatch = element;
         }
         if (hiddenMatch != null) {
             return new ActionResult(
                     false,
                     "UI element is not visible",
-                    elementJson(hiddenMatch, hiddenEntry));
+                    hiddenMatch);
         }
         return new ActionResult(false, "UI element not found", null);
     }
 
     private static ActionResult invoke(
             final View view,
-            final Entry entry,
-            final String action) throws JSONException {
-        final JSONObject before = elementJson(view, entry);
+            final JSONObject before,
+            final String action) {
         if (!view.isEnabled()) {
             return new ActionResult(false, "UI element is disabled", before);
         }

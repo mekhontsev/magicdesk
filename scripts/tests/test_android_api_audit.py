@@ -14,6 +14,17 @@ spec.loader.exec_module(audit)
 
 
 class ApiAuditTest(unittest.TestCase):
+    def test_incomplete_new_model_cannot_fall_back_to_previous_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, old = root / "new", root / "old"
+            source.mkdir()
+            old.mkdir()
+            (old / "module.xml").write_text('<module dir="." bootClassPath="/sdk/platforms/34/android.jar"/>')
+            (old / "debug.xml").write_text('<variant mergedManifest="old-manifest.xml"/>')
+            with self.assertRaises(FileExistsError):
+                audit.prepare_model(source, old, 30)
+
     def run_report(self, xml, returncode):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -25,7 +36,9 @@ class ApiAuditTest(unittest.TestCase):
                 if "--lint-model" in command:
                     self.assertFalse(report.exists(), "stale report survived")
                     if xml is not None:
-                        report.write_text(xml)
+                        Path(command[command.index("--xml") + 1]).write_text(xml)
+                    else:
+                        report.write_text('<issues/>')  # Another run published its report.
                     return audit.subprocess.CompletedProcess(command, returncode)
                 return audit.subprocess.CompletedProcess(command, 0)
 

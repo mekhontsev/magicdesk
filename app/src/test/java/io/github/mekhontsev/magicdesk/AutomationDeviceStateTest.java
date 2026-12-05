@@ -17,7 +17,9 @@ public final class AutomationDeviceStateTest {
         final var ready = new AutomationDeviceState(true, false, false, 35, RuntimeLimits.DEFAULT);
         assertNull(ready.phoneUiUnavailableReason());
         assertTrue(ready.toJson(true).getBoolean("selfTestReady"));
+        assertTrue(ready.toJson(true).isNull("selfTestUnavailableReason"));
         assertFalse(ready.toJson(false).getBoolean("selfTestReady"));
+        assertEquals("Privileged service is not ready", ready.toJson(false).getString("selfTestUnavailableReason"));
         assertEquals("check_privileged_service", ready.toJson(false)
                 .getJSONArray("requiredActions").getString(0));
         assertNotNull(new AutomationDeviceState(false, false, false, 35, RuntimeLimits.DEFAULT).phoneUiUnavailableReason());
@@ -38,6 +40,7 @@ public final class AutomationDeviceStateTest {
         assertNotNull(ready.selfTestUnavailableReason());
         assertFalse(ready.toJson(true).getBoolean("selfTestReady"));
         assertEquals(ready.selfTestUnavailableReason(), ready.toJson(true).getString("selfTestUnavailableReason"));
+        assertEquals(ready.selfTestUnavailableReason(), ready.toJson(false).getString("selfTestUnavailableReason"));
         assertEquals(0, ready.toJson(true).getJSONArray("requiredActions").length());
     }
 }

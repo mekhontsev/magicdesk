@@ -311,7 +311,7 @@ public final class RuntimeWindowHandoffRegressionTest {
                         if (failure!=null) throw failure;
                         ready.thenAccept(c::onComplete);
                     }
-                    static Set<Integer> workspaceDisplayIds() { return MagicDeskRuntime.active < 0 ? Set.of() : Set.of(MagicDeskRuntime.active); }
+                    static ToolLaunchTarget resolveToolTarget(String mode, int id) { return ToolLaunchTarget.resolve(mode, id, DesktopRuntimeBridge::hasWorkspace, () -> { throw new AssertionError("global lookup for explicit display"); }); }
                     static boolean hasWorkspaces() { return MagicDeskRuntime.active >= 0; }
                     static boolean hasWorkspace(int id) { return MagicDeskRuntime.active == id; }
                 }

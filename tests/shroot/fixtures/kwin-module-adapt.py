@@ -169,5 +169,7 @@ report = dict(passed=True, stockSha256=stock_hash, functions=selected,
               protectedEntries=protected_entries,
               moduleBytes=(output / 'libmd-kwin-module.so').stat().st_size,
               qpaBytes=(plugins / 'libmd-kwin-qpa.so').stat().st_size)
-(root / 'adapt-result.json').write_text(json.dumps(report, indent=2) + '\n')
+receipt = root / 'adapt-result.tmp'
+receipt.write_text(json.dumps(report, indent=2) + '\n')
+receipt.replace(root / 'adapt-result.json')
 print(json.dumps({k: v for k, v in report.items() if k != 'functions'}))

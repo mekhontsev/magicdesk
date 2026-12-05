@@ -75,6 +75,35 @@ public final class UserInteractionRegistryTest {
         } finally { Thread.interrupted(); }
     }
 
+    @Test public void admittedWaiterReceivesAnswerEvenWhenHistoryIsEvicted() throws Exception {
+        final var registry = new UserInteractionRegistry();
+        final var request = prompt();
+        final String id = registry.begin(request);
+        final var result = new java.util.concurrent.FutureTask<>(() -> registry.result(id, 30000));
+        final var waiter = new Thread(result);
+        waiter.start();
+        try {
+            // Admit the observation before manufacturing the eviction; no fixed sleep.
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (waiter.getState() != Thread.State.TIMED_WAITING) {
+                if (result.isDone() || System.nanoTime() >= deadline) fail("observer did not enter timed wait");
+                Thread.yield();
+            }
+            synchronized (registry) {
+                registry.complete(id, "completed", new JSONObject().put("text", "answer"), "");
+                for (int i = 0; i < 64; i++) {
+                    registry.complete(registry.begin(request), "cancelled", null, "");
+                }
+                assertEquals("not_found", registry.result(id, 0).getString("state"));
+            }
+            assertEquals("answer", result.get(5, TimeUnit.SECONDS).getJSONObject("result").getString("text"));
+        } finally {
+            result.cancel(true);
+            waiter.join(5000);
+            assertFalse(waiter.isAlive());
+        }
+    }
+
     @Test public void retentionNeverEvictsPendingAndRejectsExcessOutstandingRequests() throws Exception {
         final var registry = new UserInteractionRegistry();
         final String live = registry.begin(prompt());
@@ -111,10 +140,10 @@ public final class UserInteractionRegistryTest {
 
     @Test public void allCommandsHaveOneCatalogAndContentPermission() throws Exception {
         for (String name : Set.of("dialog.show", "notification.post", "interaction.result", "interaction.close")) {
-            assertEquals(name, AutomationCommandArguments.command(name).getString("name"));
+            assertEquals(name, AutomationCommandCatalog.describe(name).getString("name"));
             assertFalse(new McpAccessPolicy(Set.of("control")).allows(name));
             assertTrue(new McpAccessPolicy(Set.of("content")).allows(name));
-            final JSONObject schema = AutomationCommandArguments.command(name).getJSONObject("outputSchema");
+            final JSONObject schema = AutomationCommandCatalog.describe(name).getJSONObject("outputSchema");
             assertTrue(schema.getJSONObject("properties").getJSONObject("data")
                     .getJSONObject("properties").has("state"));
         }

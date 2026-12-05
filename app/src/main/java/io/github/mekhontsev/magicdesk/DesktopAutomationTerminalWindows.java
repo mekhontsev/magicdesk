@@ -22,24 +22,21 @@ final class DesktopAutomationTerminalWindows {
                     ? new JSONObject() : arguments;
             final DesktopExecBackend backend = DesktopExecBackend.parse(
                     args.optString("backend", "shell"));
+            final var context = MagicDeskApplication.applicationContext();
+            String directory = DesktopExecWorkingDirectory.normalize(args.optString("directory", ""));
             if (backend == DesktopExecBackend.SHELL) {
                 requireShell();
             } else if (backend == DesktopExecBackend.TERMUX) {
-                final var endpoint = TermuxIntegration.inspect(MagicDeskApplication.applicationContext());
+                final var endpoint = TermuxIntegration.inspect(context);
                 if (!endpoint.available()) {
                     return DesktopAutomationResult.failure(endpoint.canRequestPermission()
                                     ? DesktopAutomationErrorCode.PERMISSION_REQUIRED
                                     : DesktopAutomationErrorCode.HOST_UNAVAILABLE,
                             endpoint.packageName + ": " + endpoint.error, false);
                 }
+                if (directory.isEmpty()) directory = endpoint.homeDirectory;
             }
-            final String directory = DesktopExecWorkingDirectory.normalize(
-                    args.optString(
-                            "directory",
-                            backend.home(MagicDeskApplication.applicationContext())));
-            final String resolvedDirectory = directory.isEmpty()
-                    ? backend.home(MagicDeskApplication.applicationContext())
-                    : directory;
+            final String resolvedDirectory = directory.isEmpty() ? backend.home(context) : directory;
             final String command = DesktopExecCommand.normalize(
                     args.optString("command", ""));
             if (backend == DesktopExecBackend.SHELL) {
@@ -53,7 +50,7 @@ final class DesktopAutomationTerminalWindows {
             final String terminalId = ConsoleTerminalRegistry.nextId();
             final var intent = CommandConsoleActivity.withTerminalId(
                     CommandConsoleActivity.createPreparedCommandIntent(
-                            MagicDeskApplication.applicationContext(), command, resolvedDirectory, backend),
+                            context, command, resolvedDirectory, backend),
                     terminalId);
             final DesktopAutomationResult launch = AutomationToolWindows.open(intent, args);
             if (!launch.success) {
@@ -88,9 +85,8 @@ final class DesktopAutomationTerminalWindows {
         } catch (JSONException | RuntimeException error) { return unavailable(error); }
     }
 
-    DesktopAutomationResult openTmux(JSONObject args, TmuxSessionProvider.Session session,
-            TmuxSessionProvider.Snapshot snapshot) throws JSONException {
-        final var intent = TerminalSessions.tmuxIntent(MagicDeskApplication.applicationContext(), session, snapshot);
+    DesktopAutomationResult openTmux(JSONObject args, TmuxSessionProvider.Selection selected) throws JSONException {
+        final var intent = TerminalSessions.tmuxIntent(MagicDeskApplication.applicationContext(), selected);
         return openSession(intent, args);
     }
 
@@ -186,8 +182,8 @@ final class DesktopAutomationTerminalWindows {
             }
             final int maxChars = Math.max(1, Math.min(
                     MAX_READ_CHARS,
-                    args.optInt("maxChars", DEFAULT_READ_CHARS)));
-            final long commandId = args.optLong("commandId", -1);
+                    AutomationJsonArguments.optionalInt(args, "maxChars", DEFAULT_READ_CHARS)));
+            final long commandId = AutomationJsonArguments.optionalLong(args, "commandId", -1);
             if (scope.equals("command") && commandId <= 0) {
                 throw new IllegalArgumentException("command scope requires a positive commandId from terminal.status");
             }

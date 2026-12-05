@@ -14,7 +14,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.concurrent.Executors;
-import java.util.concurrent.FutureTask;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -61,13 +61,16 @@ public final class MagicDeskAppFunctionService
             return;
         }
         final AtomicBoolean delivered = new AtomicBoolean();
-        final FutureTask<Void> future = requests.create(
+        final var future = requests.create(
                 () -> execute(request, cancellationSignal, delivered, callback),
-                () -> deliverError(delivered, callback,
-                        AppFunctionException.ERROR_CANCELLED,
-                        "App Function cancelled or service stopped"));
+                failure -> {
+                    final boolean cancelled = failure instanceof CancellationException;
+                    deliverError(delivered, callback, cancelled ? AppFunctionException.ERROR_CANCELLED
+                            : AppFunctionException.ERROR_APP_UNKNOWN_ERROR,
+                            cancelled ? "App Function cancelled or service stopped" : usefulMessage(failure));
+                });
         cancellationSignal.setOnCancelListener(() -> future.cancel(true));
-        requests.execute(future);
+        future.submit();
     }
 
     private void execute(
@@ -122,9 +125,7 @@ public final class MagicDeskAppFunctionService
                             "open_settings", displayArguments(parameters), false);
                     break;
                 case MagicDeskAppFunctionCatalog.INVOKE_ANDROID_ACTION:
-                    final JSONObject actionParameters = new JSONObject(
-                            optionalString(
-                                    parameters, "parametersJson", "{}"));
+                    final JSONObject actionParameters = objectArgument(parameters, "parametersJson");
                     actionParameters.put(
                             "actionId",
                             requiredString(parameters, "actionId"));
@@ -138,9 +139,7 @@ public final class MagicDeskAppFunctionService
                             "list_android_actions", new JSONObject(), false);
                     break;
                 case MagicDeskAppFunctionCatalog.GET_ANDROID_ACTIVITY_RESULT:
-                    final JSONObject resultOptions = new JSONObject(
-                            optionalString(
-                                    parameters, "optionsJson", "{}"));
+                    final JSONObject resultOptions = objectArgument(parameters, "optionsJson");
                     resultOptions.put(
                             "requestId",
                             requiredString(parameters, "requestId"));
@@ -189,12 +188,12 @@ public final class MagicDeskAppFunctionService
         }
     }
 
-    private static JSONObject displayArguments(final GenericDocument parameters)
+    static JSONObject displayArguments(final GenericDocument parameters)
             throws org.json.JSONException {
         final JSONObject result = new JSONObject();
-        final long[] values = parameters == null ? null : parameters.getPropertyLongArray("displayId");
-        if (values != null) {
-            if (values.length != 1 || values[0] < 0 || values[0] > Integer.MAX_VALUE) {
+        final Object value = parameters == null ? null : parameters.getProperty("displayId");
+        if (value != null) {
+            if (!(value instanceof long[] values) || values.length != 1 || values[0] < 0 || values[0] > Integer.MAX_VALUE) {
                 throw new IllegalArgumentException("displayId must be a nonnegative integer");
             }
             result.put("displayId", (int) values[0]);
@@ -204,22 +203,31 @@ public final class MagicDeskAppFunctionService
 
     private static String requiredString(
             final GenericDocument parameters, final String name) {
-        final String value = parameters == null
-                ? null : parameters.getPropertyString(name);
-        if (value == null || value.trim().isEmpty()) {
+        final String value = optionalString(parameters, name, null);
+        if (value == null) {
             throw new IllegalArgumentException(name + " is required");
         }
-        return value.trim();
+        return value;
+    }
+
+    static JSONObject objectArgument(GenericDocument parameters, String name) {
+        String text = optionalString(parameters, name, null);
+        if (text == null) return new JSONObject();
+        try { return AutomationCommandArguments.parseObject(text); }
+        catch (JSONException error) { throw new IllegalArgumentException(name + " must contain one JSON object", error); }
     }
 
     private static String optionalString(
             final GenericDocument parameters,
             final String name,
             final String defaultValue) {
-        final String value = parameters == null
-                ? null : parameters.getPropertyString(name);
-        return value == null || value.trim().isEmpty()
-                ? defaultValue : value.trim();
+        final Object value = parameters == null ? null : parameters.getProperty(name);
+        if (value == null) return defaultValue;
+        if (!(value instanceof String[] strings) || strings.length != 1 || strings[0] == null) {
+            throw new IllegalArgumentException(name + " must be one string");
+        }
+        final String text = strings[0].trim();
+        return text.isEmpty() ? defaultValue : text;
     }
 
     private static void deliverError(

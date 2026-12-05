@@ -51,27 +51,24 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
             final Object service,
             final int displayId,
             final int[] taskIds) throws ReflectiveOperationException {
-        if (displayId != mDisplayId) {
-            return ShellFullscreenTaskArea.FocusResult.NOT_HANDLED;
-        }
         if (taskIds == null || taskIds.length == 0) {
-            return ShellFullscreenTaskArea.FocusResult.NOT_HANDLED;
+            throw new IllegalArgumentException("missing tasks to focus");
         }
         final int targetTaskId = taskIds[taskIds.length - 1];
-        final Object targetTask = HiddenTaskApi.requireTask(
-                service, displayId, targetTaskId);
-        if (!mOwnership.isDesktopHostTask(targetTaskId)
-                && !mOwnership.isDesktopTask(targetTask)) {
-            return ShellFullscreenTaskArea.FocusResult.NOT_HANDLED;
+        final var tasks = new HiddenTaskApi.DisplayTasks(service, displayId);
+        final int[] desktopTaskIds = displayId == mDisplayId
+                ? desktopFocusTasks(tasks, taskIds) : new int[0];
+        if (desktopTaskIds.length == 0 || desktopTaskIds[desktopTaskIds.length - 1] != targetTaskId) {
+            throw new IllegalStateException("task " + targetTaskId + " is outside the desktop workspace");
         }
-        final int[] desktopTaskIds = desktopFocusTasks(
-                service, displayId, taskIds);
-        if (desktopTaskIds.length == 0) {
-            return ShellFullscreenTaskArea.FocusResult.NOT_HANDLED;
-        }
-        // Once the owner attempts execution, failure cannot authorize raw focus.
-        return mPlanes.focusStack(
-                service, displayId, desktopTaskIds, mOwnership);
+        final FocusResult result = mPlanes.focusStack(
+                service, displayId, desktopTaskIds, mOwnership, tasks);
+        if (result != FocusResult.NOT_HANDLED) return result;
+        // No plane to order. Raw focus must use the same admitted workspace members.
+        final boolean freeform = HiddenTaskApi.getTaskWindowingMode(tasks.require(targetTaskId))
+                == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM;
+        TaskWindowingCommand.focusTasks(service, displayId, freeform ? desktopTaskIds : new int[]{targetTaskId});
+        return FocusResult.WORKSPACE_FOREGROUND;
     }
 
     ShellActivityStartController.Listener launchGuard() {
@@ -83,14 +80,12 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
     }
 
     synchronized boolean ownsFocusTarget(
-            final Object service,
-            final int displayId,
-            final int taskId) throws ReflectiveOperationException {
+            final int displayId, final int taskId,
+            final HiddenTaskApi.DisplayTasks tasks) throws ReflectiveOperationException {
         if (displayId != mDisplayId || taskId < 0) {
             return false;
         }
-        final Object task = HiddenTaskApi.requireTask(
-                service, displayId, taskId);
+        final Object task = tasks.require(taskId);
         return mOwnership.isDesktopHostTask(taskId)
                 || mOwnership.isDesktopTask(task);
     }
@@ -299,13 +294,11 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
     }
 
     int[] desktopFocusTasks(
-            final Object service,
-            final int displayId,
+            final HiddenTaskApi.DisplayTasks tasks,
             final int[] taskIds) throws ReflectiveOperationException {
         final List<Integer> output = new ArrayList<>();
         for (final int taskId : taskIds) {
-            final Object task = HiddenTaskApi.requireTask(
-                    service, displayId, taskId);
+            final Object task = tasks.require(taskId);
             if (mOwnership.isDesktopHostTask(taskId)
                     || mOwnership.isDesktopTask(task)) {
                 output.add(Integer.valueOf(taskId));

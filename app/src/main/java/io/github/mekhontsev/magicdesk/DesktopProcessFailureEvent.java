@@ -29,8 +29,7 @@ public final class DesktopProcessFailureEvent implements Parcelable {
     }
 
     String packageName() {
-        int separator = processName.indexOf(':');
-        return separator < 0 ? processName : processName.substring(0, separator);
+        return DesktopProcessFailure.packageFromProcessName(processName);
     }
 
     String technicalDetail(String version) {
@@ -53,17 +52,36 @@ public final class DesktopProcessFailureEvent implements Parcelable {
     private static String indent(String text) { return text.replace("\n", "\n "); }
 
     static String bounded(String text, int limit) {
+        if (limit < 0) throw new IllegalArgumentException("negative text limit");
         if (text == null) return "";
-        String clean = text.replace("\u0000", "").replace("\r\n", "\n").replace('\r', '\n');
-        if (clean.length() <= limit) return clean;
-        int end = Character.isHighSurrogate(clean.charAt(limit - 1)) ? limit - 1 : limit;
-        return clean.substring(0, end) + "\n[truncated]";
+        if (text.length() <= limit && text.indexOf('\0') < 0 && text.indexOf('\r') < 0) return text;
+        StringBuilder clean = new StringBuilder(Math.min(limit, text.length()));
+        boolean previousCr = false;
+        for (int index = 0; index < text.length(); index++) {
+            char c = text.charAt(index);
+            if (c == '\0') continue;
+            boolean skipLf = previousCr && c == '\n';
+            previousCr = c == '\r';
+            if (skipLf) continue;
+            clean.append(previousCr ? '\n' : c);
+            if (clean.length() > limit) return BoundedText.prefix(clean, limit) + "\n[truncated]";
+        }
+        return clean.toString();
     }
 
     private DesktopProcessFailureEvent(Parcel source) {
-        this(source.readInt(), source.readString(), source.readInt(), source.readInt(),
-                source.readInt(), source.readInt(), source.readInt(), source.readString(),
-                source.readString(), source.readString(), source.readString());
+        // The paired shell observer already captured bounded evidence, including truncation markers.
+        type = source.readInt();
+        processName = source.readString();
+        pid = source.readInt();
+        taskId = source.readInt();
+        userId = source.readInt();
+        displayId = source.readInt();
+        windowingMode = source.readInt();
+        topActivity = source.readString();
+        reason = source.readString();
+        message = source.readString();
+        stackTrace = source.readString();
     }
 
     @Override public int describeContents() { return 0; }

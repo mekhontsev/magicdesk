@@ -3,6 +3,7 @@ package io.github.mekhontsev.magicdesk;
 /** Owns transient input and windowing state for one window launch operation. */
 final class WindowedTaskLaunchLease implements AutoCloseable {
     private final boolean mRestoreTouchpad;
+    private final java.io.Closeable mTouchpadScope;
     private final int mDisplayId;
     private int mStartupTaskId = -1;
     private boolean mClosed;
@@ -10,9 +11,7 @@ final class WindowedTaskLaunchLease implements AutoCloseable {
     private WindowedTaskLaunchLease(final int displayId, final boolean restoreTouchpad) {
         mDisplayId = displayId;
         mRestoreTouchpad = restoreTouchpad;
-        if (restoreTouchpad) {
-            MagicDeskRuntime.expectTouchpadDisplacement();
-        }
+        mTouchpadScope = restoreTouchpad ? MagicDeskRuntime.preservePhoneTouchpad(displayId) : null;
     }
 
     static WindowedTaskLaunchLease acquire(final int displayId) {
@@ -43,9 +42,11 @@ final class WindowedTaskLaunchLease implements AutoCloseable {
             return;
         }
         mClosed = true;
-        if (mRestoreTouchpad && MagicDeskRuntime.inputDisplayId() == mDisplayId) {
-            MagicDeskRuntime.finishTouchpadPreservation();
-            DesktopOperations.restoreTouchpadIfMissing();
+        try {
+            if (mTouchpadScope != null) mTouchpadScope.close();
+        } catch (java.io.IOException error) {
+            android.util.Log.w("MagicDeskTouchpad", "failed to release task observer preservation", error);
         }
+        if (mRestoreTouchpad) DesktopOperations.restoreTouchpadIfMissing(mDisplayId);
     }
 }

@@ -54,13 +54,8 @@
     <string name="graphics_shell_separate">独立</string>
     <string name="graphics_shell_display">桌面 [%1$d]</string>
     <string name="graphics_force_stop_client">断开此客户端而不保存？共用此连接的所有窗口都将关闭。</string>
-    <string name="x11_windows">X11 窗口</string>
     <string name="x11_waiting_application">正在等待应用窗口…</string>
-    <string name="x11_permission_required">请授予 Termux RUN_COMMAND 权限，然后重新打开应用。</string>
-    <string name="x11_sessions">X11 会话</string>
     <string name="x11_open_session">打开 X11 桌面</string>
-    <string name="x11_new_session">新建 X11 会话</string>
-    <string name="x11_stop_session">停止 X11 会话？</string>
     <string name="x11_stop_session_action">停止 X11 会话</string>
     <string name="x11_run_command">执行命令</string>
     <string name="x11_no_session">未选择 X11 会话</string>
@@ -108,18 +103,14 @@
     <string name="settings_integration_package_invalid">请输入有效的应用包名</string>
     <string name="settings_integration_missing_manager">无法打开所选 Shizuku 管理器：%1$s</string>
     <string name="notification_tools_ready">工具可用</string>
-    <string name="control_section_tools">应用</string>
-    <string name="display_running_apps">正在运行的应用</string>
     <string name="display_show_task">在显示器 %1$d 上显示（任务 %2$d）</string>
     <string name="display_move_task">从显示器 %1$d 移动（任务 %2$d）</string>
-    <string name="display_no_tasks">没有正在运行的应用</string>
     <string name="display_control">控制此显示器</string>
     <string name="display_input_setup">外接显示器输入</string>
     <string name="display_input_setup_enable">启用系统选项</string>
     <string name="display_input_setup_confirm">Android 14 只使用一个系统指针显示器。请启用外接显示器的系统桌面模式，以便在外接屏幕上显示指针。此选项会改变所有外接显示器的 Android 策略，而不仅限于 MagicDesk。\n\n启用后，可能需要断开并重新连接屏幕，然后再次选择“控制此显示器”。连接多个显示器时，由 Android 选择指针目标。\n\n可在设置中关闭此选项。此操作不会启动 MagicDesk 桌面。</string>
     <string name="display_release_input">释放输入</string>
     <string name="display_input_active">输入已连接</string>
-    <string name="display_input_starting">正在连接输入…</string>
     <string name="terminal_sessions">终端会话</string>
     <string name="terminal_end_session">结束会话</string>
     <string name="terminal_no_sessions">无终端会话</string>
@@ -174,7 +165,6 @@
     <string name="action_pin">固定到任务栏</string>
     <string name="action_unpin">从任务栏取消固定</string>
     <string name="action_close_window">关闭窗口</string>
-    <string name="action_new_window">新建窗口</string>
     <string name="action_force_stop">强行停止应用</string>
     <string name="action_app_widgets">小组件</string>
     <string name="action_app_info">应用信息</string>
@@ -227,7 +217,7 @@
     <string-array name="command_app_linux_methods">
         <item>PRoot (proot-distro)</item>
         <item>自定义脚本（chroot 或其他）</item>
-        <item>Shroot（实验性）</item>
+        <item>Shroot</item>
     </string-array>
     <string name="command_app_guest_store">已准备的客体存储（宿主路径）</string>
     <string name="command_app_guest_directory">Linux 内的工作目录</string>
@@ -251,7 +241,6 @@
     <string name="delete_shortcut_failed">无法完成快捷方式删除：%1$s</string>
     <string name="command_app_command_required">请输入命令</string>
     <string name="command_app_directory_invalid">请输入目录的绝对路径</string>
-    <string name="command_app_mime_invalid">请输入有效的 MIME 类型，用分号分隔</string>
     <string-array name="command_app_backends">
         <item>Shell</item>
         <item>Termux</item>
@@ -435,14 +424,10 @@
     <string name="action_phone_screen_on">唤醒手机屏幕</string>
     <string name="action_close_desktop">关闭桌面</string>
     <string name="phone_recent_unavailable">最近使用的应用不可用：%1$s</string>
-    <string name="action_start_external_desktop">启动外接桌面</string>
     <string name="action_connect_wireless_display">无线</string>
-    <string name="action_show_external_desktop">显示外接桌面</string>
     <string name="external_display_resolution">分辨率与刷新率</string>
-    <string name="external_display_no_modes">无可用模式</string>
     <string name="external_display_system_native">系统 / 原生</string>
     <string name="external_display_current_mode">当前：%1$s</string>
-    <string name="action_desktop_this_screen">在此打开桌面</string>
     <string name="action_open_touchpad">打开触控板</string>
     <string name="action_open_control_panel">手机控制面板</string>
     <string name="action_dpi_default">应用建议的显示器 DPI</string>
@@ -601,13 +586,9 @@
     <string name="status_phone_screen_on">手机屏幕已开启</string>
     <string name="status_phone_screen_failed">手机屏幕控制失败</string>
     <string name="status_desktop_starting">正在启动外接桌面…</string>
-    <string name="status_external_display_checking">正在检查外接显示器…</string>
     <string name="status_external_display_unavailable">未检测到外接显示器</string>
     <string name="status_wireless_display_connecting">请选择无线显示器…</string>
-    <string name="status_wireless_desktop_starting">正在启动无线桌面…</string>
-    <string name="status_desktop_opening">正在此处打开桌面…</string>
     <string name="status_desktop_present_failed">无法返回桌面</string>
-    <string name="status_close_current_desktop_first">请先关闭当前桌面</string>
     <string name="status_desktop_closing">正在关闭桌面…</string>
     <string name="status_close_desktop_failed">无法关闭外接桌面</string>
     <string name="status_touchpad_opening">正在打开触控板…</string>
@@ -707,7 +688,6 @@
     <string name="control_app_settings">应用设置</string>
     <string name="control_open_termux">打开 Termux</string>
     <string name="access_restart_required">请退出并重新打开 MagicDesk 以应用启动设置。</string>
-    <string name="control_external_display_status">输出：%1$s</string>
     <string name="search_apps_hint">搜索应用、文件和操作</string>
     <string name="search_phone_apps_hint">搜索应用</string>
     <string name="search_no_results">未找到匹配结果</string>
@@ -927,13 +907,13 @@
     <string name="setup_choose_display_target">桌面显示器</string>
     <string name="setup_status_checking">正在检查设备…</string>
     <string name="setup_status_unsupported">此 Android 平台无法运行托管桌面。</string>
-    <string name="setup_status_configuration_required">启动 MagicDesk 前需要配置系统。</string>
+    <string name="setup_status_configuration_required">托管桌面需要额外的系统配置。</string>
     <string name="setup_status_reboot_required">请重启 Android 以启用新的窗口配置。</string>
     <string name="setup_status_shizuku_not_installed">请连续点按版本号七次以启用开发者选项，然后安装并启动官方 Shizuku 应用。</string>
     <string name="setup_status_shizuku_stopped">请启用开发者选项和无线调试，然后启动 Shizuku。</string>
     <string name="setup_status_shizuku_permission">请在 Shizuku 中授权 MagicDesk。若 Shizuku 服务器通过 ADB 或无线调试启动，授予的是 Android shell 权限，而非 root。</string>
     <string name="setup_status_shell_failed">特权服务访问失败：%1$s</string>
-    <string name="setup_status_ready">MagicDesk 已准备就绪。</string>
+    <string name="setup_status_ready">桌面设置已完成。</string>
     <string name="setup_status_external_unavailable">未找到活动的外接桌面显示器；将在当前显示器打开。</string>
     <string name="setup_status_applying">正在应用系统配置…</string>
     <string name="setup_status_restoring">正在恢复平台默认值…</string>
@@ -942,7 +922,7 @@
     <string name="setup_action_configure">准备设备</string>
     <string name="setup_action_reboot_now">重启手机</string>
     <string name="setup_action_later">稍后</string>
-    <string name="setup_action_continue">启动 MagicDesk</string>
+    <string name="setup_action_continue">继续</string>
     <string name="setup_action_get_shizuku">获取官方 Shizuku</string>
     <string name="setup_action_open_shizuku">打开 Shizuku</string>
     <string name="setup_action_allow_shizuku">通过 Shizuku 授权</string>
@@ -957,7 +937,7 @@
     <string name="setup_error_title">设备配置失败</string>
     <string name="setup_error_with_code">%1$s\n\n错误代码：%2$s。请打开诊断并将报告附到问题反馈中。</string>
     <string name="diagnostics_title">兼容性诊断</string>
-    <string name="diagnostics_description">分享前请检查此报告。报告兼容性问题时请附上完整文本。</string>
+    <string name="diagnostics_description">分享前请检查报告。报告兼容性问题时，请附上 ZIP 文件。</string>
     <string name="diagnostics_collecting">正在检查固件功能和最近的 MagicDesk 错误…</string>
     <string name="diagnostics_report_failed">兼容性报告收集失败：%1$s</string>
     <string name="diagnostics_ready">报告已就绪</string>
@@ -1018,7 +998,6 @@
     <string name="console_terminal_starting">正在启动终端…</string>
     <string name="console_shell_termux">Termux</string>
     <string name="console_termux_title">Termux 控制台</string>
-    <string name="console_termux_unavailable">未安装 Termux</string>
     <string name="console_termux_permission_required">需要运行命令权限</string>
     <string name="console_termux_autolaunch_blocked">固件阻止了 Termux。请允许 Termux 自启动或后台活动，然后重新打开此窗口。</string>
     <string name="console_tmux_loading">正在加载 tmux 会话…</string>
@@ -1041,7 +1020,6 @@
     <string name="graphics_renderer_software">软件</string>
     <string name="settings_console_font_size">默认字号</string>
     <string name="console_copy_failed">剪贴板不可用</string>
-    <string name="console_open_working_directory">在文件中打开当前目录</string>
     <string name="console_path_unavailable">路径不可用：%1$s</string>
     <string name="console_files_failed">文件管理器无法打开此路径：%1$s</string>
     <string name="task_manager_title">任务管理器</string>
@@ -1064,7 +1042,6 @@
     <string name="self_test_phone_guard_stopping_message">正在清理测试环境</string>
     <string name="display_selector">显示器</string>
     <string name="display_start">启动桌面</string>
-    <string name="desktop_android_requirement">桌面需要 Android 15+</string>
     <string name="display_show">显示桌面</string>
     <string name="display_desktop_active">桌面运行中</string>
     <string name="display_create">创建显示器</string>
@@ -1074,7 +1051,6 @@
     <string name="display_width">宽度</string>
     <string name="display_height">高度</string>
     <string name="display_scale">缩放（%）</string>
-    <string name="display_no_direct_desktop">不直接承载桌面</string>
     <string name="display_invalid_parameters">尺寸：320–8192，最多 3200 万像素。缩放：50–400%。</string>
     <string name="display_creating">正在创建显示器…</string>
     <string name="display_created">显示器已就绪</string>
@@ -1095,7 +1071,6 @@
     <string name="console_output_expired">输出已不在终端缓冲区中</string>
     <string name="console_progress">进度状态 %1$d，百分之 %2$d</string>
     <string name="appearance_composition">布局</string>
-    <string name="appearance_components">面板组件</string>
     <string name="appearance_scope">作用范围</string>
     <string name="appearance_global">全局默认值</string>
     <string name="appearance_workspace">当前工作区</string>

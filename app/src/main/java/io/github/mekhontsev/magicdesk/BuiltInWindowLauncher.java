@@ -24,8 +24,7 @@ final class BuiltInWindowLauncher {
             final Callback callback) {
         final int displayId = activity.getDisplay() == null
                 ? 0 : activity.getDisplay().getDisplayId();
-        launch(activity, intent, target, ToolLaunchTarget.resolve("auto", displayId,
-                DesktopRuntimeBridge.workspaceDisplayIds()), null, callback);
+        launch(activity, intent, target, DesktopRuntimeBridge.resolveToolTarget("auto", displayId), null, callback);
     }
 
     static void launch(final Context context, final Intent source,
@@ -89,7 +88,7 @@ final class BuiltInWindowLauncher {
             try {
                 // Check again on the command queue: a session or display may have
                 // changed between a UI selection and execution.
-                placement.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+                placement.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
                 InteractiveActivityLaunch.requireDestination(context, displayId, uniqueId);
                 if (!placement.desktop) {
                     OrdinaryActivityLaunch.launch(context, intent,

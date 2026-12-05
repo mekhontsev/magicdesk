@@ -112,7 +112,6 @@ public class LauncherHomeActivity extends FullscreenStartActivity {
     }
 
     @Override protected void onStop() {
-        cancelPendingStart();
-        super.onStop();
+        ResourceCleanup.run(this::cancelPendingStart, super::onStop);
     }
 }

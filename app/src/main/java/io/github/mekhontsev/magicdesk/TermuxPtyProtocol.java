@@ -3,16 +3,13 @@ package io.github.mekhontsev.magicdesk;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.Socket;
-import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 /** Framing sent from the Termux-hosted PTY bridge to MagicDesk. */
 final class TermuxPtyProtocol {
-    static final int FRAME_HELLO = 17;
+    static final int FRAME_HELLO = PtyBridgeHello.TYPE;
     static final int FRAME_OUTPUT = 18;
     static final int FRAME_CWD = 19;
     static final int FRAME_FOREGROUND_PROCESS = 20;
@@ -24,48 +21,11 @@ final class TermuxPtyProtocol {
     private TermuxPtyProtocol() {
     }
 
-    static Hello readHello(
-            final Socket socket, final String expectedToken, final int timeoutMillis)
-            throws IOException {
-        return readHello(socket, expectedToken, timeoutMillis, System::nanoTime);
-    }
-
-    static Hello readHello(
+    static String readIdentity(
             final Socket socket, final String expectedToken, final int timeoutMillis,
             final LongSupplier nanoTime) throws IOException {
-        final long deadline = nanoTime.getAsLong()
-                + TimeUnit.MILLISECONDS.toNanos(Math.max(1, timeoutMillis));
-        final InputStream input = socket.getInputStream();
-        final byte[] header = new byte[5];
-        readBeforeDeadline(socket, input, header, deadline, nanoTime);
-        final long length = decodeUnsignedInt(header, 1);
-        if (header[0] != FRAME_HELLO || length < 1 || length > MAX_HELLO_BYTES) {
-            throw new IOException("invalid Termux PTY handshake frame");
-        }
-        final byte[] payload = new byte[(int) length];
-        readBeforeDeadline(socket, input, payload, deadline, nanoTime);
-        return parseHello(new Frame(FRAME_HELLO, payload), expectedToken);
-    }
-
-    private static void readBeforeDeadline(
-            final Socket socket, final InputStream input, final byte[] bytes,
-            final long deadline, final LongSupplier nanoTime) throws IOException {
-        int offset = 0;
-        while (offset < bytes.length) {
-            final long remaining = deadline - nanoTime.getAsLong();
-            if (remaining <= 0L) {
-                throw new SocketTimeoutException("Termux PTY handshake timed out");
-            }
-            // SO_TIMEOUT bounds one read only. Recompute its budget so a peer
-            // sending partial frames cannot extend the authentication deadline.
-            socket.setSoTimeout((int) Math.max(1L, Math.min(Integer.MAX_VALUE,
-                    TimeUnit.NANOSECONDS.toMillis(remaining))));
-            final int count = input.read(bytes, offset, bytes.length - offset);
-            if (count < 0) {
-                throw new EOFException("incomplete Termux PTY handshake");
-            }
-            offset += count;
-        }
+        byte[] payload = PtyBridgeHello.payload(PtyBridgeHello.socket(socket, timeoutMillis, nanoTime), 1, MAX_HELLO_BYTES);
+        return authenticatedIdentity(payload, expectedToken);
     }
 
     static Frame readFrame(final DataInputStream input) throws IOException {
@@ -84,20 +44,17 @@ final class TermuxPtyProtocol {
         return new Frame(type, payload);
     }
 
-    static Hello parseHello(final Frame frame, final String expectedToken)
+    static String authenticatedIdentity(final byte[] payload, final String expectedToken)
             throws IOException {
-        if (frame == null || frame.type != FRAME_HELLO) {
-            throw new IOException("missing Termux PTY handshake");
-        }
         final String value = new String(
-                frame.payload, StandardCharsets.US_ASCII);
+                payload, StandardCharsets.US_ASCII);
         final int separator = value.indexOf(' ');
         if (separator < 1
                 || !constantTimeEquals(
                         value.substring(0, separator), expectedToken)) {
             throw new IOException("invalid Termux PTY handshake");
         }
-        return new Hello(PtyEndpoint.parse(value.substring(separator + 1)));
+        return value.substring(separator + 1);
     }
 
     static TerminalProcessInfo parseForegroundProcess(final Frame frame)
@@ -166,13 +123,4 @@ final class TermuxPtyProtocol {
         }
     }
 
-    static final class Hello {
-        final long processId;
-        final PtyEndpoint endpoint;
-
-        Hello(final PtyEndpoint endpoint) {
-            this.endpoint = endpoint;
-            this.processId = endpoint.processId();
-        }
-    }
 }

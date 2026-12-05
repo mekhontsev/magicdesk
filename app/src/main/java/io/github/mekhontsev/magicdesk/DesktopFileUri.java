@@ -2,9 +2,8 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
 import android.net.Uri;
-import android.util.Base64;
-
-import java.nio.charset.StandardCharsets;
+import java.nio.charset.CharacterCodingException;
+import java.util.Base64;
 
 final class DesktopFileUri {
     private static final String PATH_FILES = "files";
@@ -31,18 +30,17 @@ final class DesktopFileUri {
         if (segments.size() != 2 || !PATH_FILES.equals(segments.get(0))) {
             throw new IllegalArgumentException("invalid desktop file URI");
         }
+        return decode(segments.get(1));
+    }
+
+    static String decode(final String token) {
         try {
-            final String path = new String(
-                    Base64.decode(
-                            segments.get(1),
-                            Base64.URL_SAFE | Base64.NO_WRAP
-                                    | Base64.NO_PADDING),
-                    StandardCharsets.UTF_8);
+            final String path = StrictUtf8.decode(Base64.getUrlDecoder().decode(token));
             if (path.length() == 0) {
                 throw new IllegalArgumentException("empty desktop file path");
             }
             return path;
-        } catch (IllegalArgumentException error) {
+        } catch (IllegalArgumentException | CharacterCodingException error) {
             throw new IllegalArgumentException(
                     "invalid desktop file URI", error);
         }
@@ -52,12 +50,10 @@ final class DesktopFileUri {
         return context.getPackageName() + ".desktop-files";
     }
 
-    private static String encode(final String value) {
+    static String encode(final String value) {
         if (value == null || value.length() == 0) {
             throw new IllegalArgumentException("missing desktop file path");
         }
-        return Base64.encodeToString(
-                value.getBytes(StandardCharsets.UTF_8),
-                Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(StrictUtf8.encode(value));
     }
 }

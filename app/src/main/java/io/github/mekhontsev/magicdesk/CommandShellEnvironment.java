@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -34,34 +33,19 @@ final class CommandShellEnvironment {
         }
         final String shell = AndroidShell.path(libraries);
         AndroidShell.installAliases(directory, shell);
-        install(directory.resolve("magicdesk"), AndroidShell.script(shell, BODY));
-        install(directory.resolve("magicdesk-connect"), AndroidShell.script(shell, CONNECT_BODY));
-        install(directory.resolve(GuestLaunchPlan.TOOL), AndroidShell.script(shell, GuestRuntimeCommand.BODY));
+        ShellScriptFile.install(directory.resolve("magicdesk"), AndroidShell.script(shell, BODY), !interpreted);
+        ShellScriptFile.install(directory.resolve("magicdesk-connect"), AndroidShell.script(shell, CONNECT_BODY), !interpreted);
+        ShellScriptFile.install(directory.resolve(GuestLaunchPlan.TOOL), AndroidShell.script(shell, GuestRuntimeCommand.BODY), !interpreted);
         if (interpreted) {
             Path functions = directory.resolve("functions");
             Files.createDirectories(functions);
             for (String name : new String[]{"magicdesk", "magicdesk-connect", GuestLaunchPlan.TOOL}) {
-                Files.setPosixFilePermissions(directory.resolve(name),
-                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-                install(functions.resolve(name), name + "() { \"$MAGICDESK_ANDROID_SHELL\" \"$MAGICDESK_TOOLS/"
-                        + name + "\" \"$@\"; }\n");
+                ShellScriptFile.install(functions.resolve(name), name + "() { \"$MAGICDESK_ANDROID_SHELL\" \"$MAGICDESK_TOOLS/"
+                        + name + "\" \"$@\"; }\n", true);
             }
         }
         Files.deleteIfExists(directory.resolve("magicdesk-guest"));
         sValues = new Values(endpoint, apk, libraries, interpreted ? directory.resolve("functions").toString() : null);
-    }
-
-    private static void install(Path script, String contents) throws IOException {
-        final Path directory = script.getParent();
-        final Path temporary = Files.createTempFile(directory, ".magicdesk-", ".tmp");
-        try {
-            Files.write(temporary, contents.getBytes(StandardCharsets.UTF_8));
-            android.system.Os.chmod(temporary.toString(), 0700);
-            Files.move(temporary, script, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (android.system.ErrnoException error) {
-            throw new IOException("Cannot install CLI entry point", error);
-        } finally { Files.deleteIfExists(temporary); }
     }
 
     static void apply(Map<String, String> environment) {
@@ -91,17 +75,26 @@ final class CommandShellEnvironment {
                 + "export MAGICDESK_COMMAND_CLIENT=" + ShellCommandLine.quote(libraries + "/libmagicdesk_command_client.so") + "\n"
                 + "export MAGICDESK_COMMAND_BRIDGE=" + ShellCommandLine.quote(libraries + "/libmagicdesk_command_bridge.so") + "\n"
                 + "export " + APK_ENV + "=" + ShellCommandLine.quote(apk) + "\n"
-                + "md_bin=\"${HOME:?}/.local/libexec/magicdesk\"\n"
-                + "mkdir -p \"$md_bin\"\n"
-                + "md_script=" + ShellCommandLine.quote(AndroidShell.script(AndroidShell.path(libraries), BODY)) + "\n"
-                + "if [ ! -f \"$md_bin/magicdesk\" ] || [ \"$(cat \"$md_bin/magicdesk\")\" != \"${md_script%?}\" ]; then\n"
-                + "  md_tmp=\"$md_bin/.magicdesk.$$\"\n"
-                + "  printf '%s' \"$md_script\" > \"$md_tmp\" && chmod 700 \"$md_tmp\" && mv -f \"$md_tmp\" \"$md_bin/magicdesk\" || exit 1\n"
-                + "fi\n"
-                + "md_connect=" + ShellCommandLine.quote(AndroidShell.script(AndroidShell.path(libraries), CONNECT_BODY)) + "\n"
-                + "md_tmp=\"$md_bin/.connect.$$\"\n"
-                + "printf '%s' \"$md_connect\" > \"$md_tmp\" && chmod 700 \"$md_tmp\" && mv -f \"$md_tmp\" \"$md_bin/magicdesk-connect\" || exit 1\n"
-                + "export PATH=\"$md_bin:$PATH\"\n";
+                + """
+                (
+                  bin="${HOME:?}/.local/libexec/magicdesk"
+                  [[ -d $bin ]] || mkdir -p -- "$bin" || exit 1
+                  tmp=
+                  trap '[[ -z $tmp ]] || rm -f -- "$tmp"' EXIT
+                  install_wrapper() {
+                    local target="$bin/$1" current LC_ALL=C
+                    # EOF before size+1 with no NUL: compare exact bytes, including trailing newlines.
+                    if [[ -f $target && ! -L $target && -x $target ]] &&
+                       ! IFS= read -r -d '' -n "$((${#2} + 1))" current < "$target" &&
+                       [[ $current == "$2" ]]; then return 0; fi
+                    tmp=$(mktemp -- "$bin/.command.XXXXXXXX") || return 1
+                    printf '%s' "$2" > "$tmp" && chmod 700 "$tmp" && mv -fT -- "$tmp" "$target" || return 1
+                    tmp=
+                  }
+                """
+                + "  install_wrapper magicdesk " + ShellCommandLine.quote(AndroidShell.script(AndroidShell.path(libraries), BODY)) + " || exit 1\n"
+                + "  install_wrapper magicdesk-connect " + ShellCommandLine.quote(AndroidShell.script(AndroidShell.path(libraries), CONNECT_BODY)) + "\n"
+                + ") || exit 1\nexport PATH=\"${HOME:?}/.local/libexec/magicdesk:$PATH\"\n";
     }
 
     private record Values(String endpoint, String apk, String libraries, String functions) { }

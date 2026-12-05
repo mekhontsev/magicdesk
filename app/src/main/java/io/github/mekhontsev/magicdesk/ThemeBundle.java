@@ -38,6 +38,10 @@ public final class ThemeBundle {
     public Map<String, Entry> entries() { return entries; }
 
     public Entry require(String path, Kind kind) throws IOException {
+        return require(entries, path, kind);
+    }
+
+    static Entry require(Map<String, Entry> entries, String path, Kind kind) throws IOException {
         Entry entry = entries.get(path);
         if (entry == null || entry.kind() != kind) {
             throw new IOException("Missing or wrong-kind theme asset: " + path);

@@ -45,15 +45,7 @@ public final class AndroidActivityRelayActivity extends Activity {
                         "Activity relay request is unavailable");
             }
             final AndroidActivityRelayStore.Request request = claim.request;
-            final Intent target = request.chooser
-                    ? Intent.createChooser(
-                            request.target,
-                            request.chooserTitle.isEmpty()
-                                    ? null : request.chooserTitle)
-                    : new Intent(request.target);
-            target.removeFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_NEW_DOCUMENT
-                    | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+            final Intent target = request.launchIntent();
             if (resultId == null || resultId.isEmpty()) {
                 startActivity(target);
                 finish();

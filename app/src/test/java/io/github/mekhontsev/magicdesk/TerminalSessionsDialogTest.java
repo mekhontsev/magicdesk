@@ -15,14 +15,12 @@ public final class TerminalSessionsDialogTest {
                 static class Activity { Display display; Display getDisplay(){return display;} }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> workspaces=Set.of();
-                    static Set<Integer> workspaceDisplayIds(){return workspaces;}
-                }
-                record ToolLaunchTarget(int displayId, boolean desktop) {
-                    static ToolLaunchTarget resolve(String placement, int display, Set<Integer> workspaces) {
+                    static ToolLaunchTarget resolveToolTarget(String placement, int display) {
                         check(placement.equals("auto"),"forced Desktop placement");
                         return new ToolLaunchTarget(display,workspaces.contains(display));
                     }
                 }
+                record ToolLaunchTarget(int displayId, boolean desktop) { }
                 public static void verify() {
                     var activity=new Activity();
                     check(currentTarget(activity).displayId()==0,"missing display did not fall back to phone");

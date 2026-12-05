@@ -739,16 +739,70 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
             self.assertEqual(original, source.read_text())
             self.assertEqual('fs.aio-max-nr = 4096\n', administrator.read_text())
 
+    @staticmethod
+    def config_publisher(payload):
+        start = payload.index('publish_config() (')
+        return payload[start:payload.index('\n)\n', start) + 3]
+
+    def test_config_publication_preserves_destination_on_failure(self):
+        setup = self.run_script('--print-system-setup').stdout
+        command = self.config_publisher(setup) + '\npublish_config "$@"'
+        work = self.directory / 'settings with spaces'
+        work.mkdir()
+        dest = work / 'guest.conf'
+        draft = work / 'guest.conf.new'
+        draft.write_text('draft')
+        dest.write_text('original')
+        dest.chmod(0o750)
+        inode = dest.stat().st_ino
+        for args, status in ((['preserve', '-', 'sh', '-c', 'printf partial; exit 23'], 23),
+                             (['preserve', 'sh', 'printf', 'if'], None),
+                             (['preserve', '-', 'printf', 'original'], 0),
+                             (['preserve', 'sh', 'printf', ':'], 0)):
+            result = subprocess.run(['sh', '-eu', '-c', command, 'sh', str(dest), *args],
+                                    capture_output=True, text=True, timeout=5)
+            if status is None:
+                self.assertNotEqual(0, result.returncode)
+            else:
+                self.assertEqual(status, result.returncode, result.stderr)
+            changed = args[-1] == ':'
+            self.assertEqual(':' if changed else 'original', dest.read_text())
+            self.assertEqual(not changed, inode == dest.stat().st_ino)
+            self.assertEqual(0o750, dest.stat().st_mode & 0o777)
+            self.assertEqual('draft', draft.read_text())
+            self.assertEqual({dest, draft}, set(work.iterdir()))
+        dest.unlink()
+        dest.mkdir()
+        result = subprocess.run(['sh', '-c', command, 'sh', str(dest), '644', '-', 'printf', ':'],
+                                capture_output=True, timeout=5)
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([], list(dest.iterdir()))
+        self.assertEqual({dest, draft}, set(work.iterdir()))
+
+    def test_preserve_publication_never_replaces_an_administrator_symlink(self):
+        command = self.config_publisher(self.run_script('--print-system-setup').stdout)
+        target = self.directory / 'managed.conf'
+        target.write_text('original')
+        dest = self.directory / 'guest.conf'
+        dest.symlink_to(target.name)
+        for content, unchanged in [('original', True), ('changed', False)]:
+            result = subprocess.run(['sh', '-ec', command + '\npublish_config "$1" preserve - printf %s "$2"',
+                                     'fixture', str(dest), content], capture_output=True, text=True, timeout=5)
+            self.assertEqual(unchanged, result.returncode == 0, result.stderr)
+            self.assertTrue(dest.is_symlink())
+            self.assertEqual('original', target.read_text())
+            self.assertFalse(list(self.directory.glob('guest.conf.*')))
+
     def test_arch_mirror_fallback_preserves_custom_lists_and_is_idempotent(self):
         setup = self.run_script('--print-system-setup').stdout
         start = setup.index('arch_mirror_fallback() {')
-        function = setup[start:setup.index('\ngui=$1', start)]
+        function = self.config_publisher(setup) + setup[start:setup.index('\ngui=$1', start)]
         default = 'Server = http://mirror.archlinuxarm.org/$arch/$repo\n'
         fallback = 'Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\n'
         mirrorlist = self.directory / 'mirrorlist'
         minimal_bin = self.directory / 'mirror-tools'
         minimal_bin.mkdir()
-        for program in ('awk', 'mv'):
+        for program in ('awk', 'mktemp', 'cmp', 'chown', 'chmod', 'mv', 'rm'):
             (minimal_bin / program).symlink_to(shutil.which(program))
         for original, expected in (
                 ('# Official mirrors\n' + default, '# Official mirrors\n' + fallback + default),
@@ -766,6 +820,15 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
                                          text=True, timeout=5, env={**os.environ, 'PATH': str(minimal_bin)})
                 self.assertEqual(0, checked.returncode, checked.stderr)
                 self.assertEqual(expected, mirrorlist.read_text())
+        managed = self.directory / 'managed-list'
+        managed.write_text(default)
+        mirrorlist.unlink()
+        mirrorlist.symlink_to(managed.name)
+        linked = subprocess.run(['sh', '-eu', '-c', function + '\narch_mirror_fallback "$1"',
+                                 'fixture', str(mirrorlist)], capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, linked.returncode, linked.stderr)
+        self.assertTrue(mirrorlist.is_symlink())
+        self.assertEqual(default, managed.read_text())
 
     def test_gui_installs_gl_dispatch_libraries_with_mesa_drivers(self):
         result = self.run_script('--yes', '--gui', 'apps')
@@ -1053,13 +1116,15 @@ packages ninja meson pkgconf
         original = 'HOOKS=(base autodetect custom fsck)\nMODULES=(btrfs)\n'
         config.write_text(original)
         config.chmod(0o640)
+        unrelated = config.with_suffix('.conf.magicdesk-new')
+        unrelated.write_text('administrator draft')
         prepare()
         once = config.read_text()
         self.assertTrue(once.startswith(original))
         self.assertEqual(0o640, config.stat().st_mode & 0o777)
         prepare()
         self.assertEqual(once, config.read_text())
-        self.assertFalse(config.with_suffix('.conf.magicdesk-new').exists())
+        self.assertEqual('administrator draft', unrelated.read_text())
         hook = root / 'etc/pacman.d/hooks/80-magicdesk-initramfs-config.hook'
         self.assertIn('Target = etc/mkinitcpio.conf', hook.read_text())
         self.assertIn('When = PostTransaction', hook.read_text())
@@ -1096,10 +1161,22 @@ packages ninja meson pkgconf
         service.parent.mkdir(parents=True)
         service.write_text('#!/bin/sh\nmodprobe -q loop || exit 1\nexec printf daemon-ok\n')
         service.chmod(0o750)
+        unrelated = service.with_name('run.magicdesk-new')
+        unrelated.write_text('administrator draft')
         alternate = root / 'etc/runit/sv/example/run'
         alternate.parent.mkdir(parents=True)
         alternate.write_text(service.read_text())
         alternate.chmod(0o750)
+        foreign = root / 'etc/sv/python/run'
+        foreign.parent.mkdir(parents=True)
+        foreign.write_text('#!/usr/bin/python3\nprint("service")\n')
+        foreign.chmod(0o750)
+        foreign_inode = foreign.stat().st_ino
+        linked = root / 'etc/sv/linked/run'
+        linked.parent.mkdir(parents=True)
+        shared = linked.parent.parent / 'managed-elsewhere'
+        shared.write_text(service.read_text())
+        linked.symlink_to('../managed-elsewhere')
         hardware = root / 'usr/lib/rc/sv.d/hwclock'
         hardware.parent.mkdir(parents=True)
         hardware.write_text('#!/bin/bash\noptions=(--utc --noadjfile)\nprintf "hardware:%s" "${options[0]}"\n')
@@ -1114,8 +1191,13 @@ packages ninja meson pkgconf
         for _ in range(2):
             subprocess.run(['sh', '-eu', '-c', fragment], check=True, timeout=5)
         self.assertEqual(1, service.read_text().count('# MagicDesk container module policy'))
+        self.assertEqual('administrator draft', unrelated.read_text())
         self.assertEqual(0o750, service.stat().st_mode & 0o777)
         self.assertEqual(service.read_text(), alternate.read_text())
+        self.assertEqual(foreign_inode, foreign.stat().st_ino)
+        self.assertEqual('#!/usr/bin/python3\nprint("service")\n', foreign.read_text())
+        self.assertEqual('../managed-elsewhere', os.readlink(linked))
+        self.assertNotIn('# MagicDesk', shared.read_text())
         self.assertEqual(0o750, alternate.stat().st_mode & 0o777)
         self.assertEqual(1, hardware.read_text().count('# MagicDesk host hardware policy'))
         self.assertEqual(0o750, hardware.stat().st_mode & 0o777)
@@ -1490,6 +1572,8 @@ packages ninja meson pkgconf
                 release.write_text('ID=' + distro + '\n')
                 profile.parent.mkdir(exist_ok=True)
                 profile.write_text('original profile\n')
+                draft = profile.with_name(profile.name + '.new')
+                draft.write_text('draft')
                 selection = root / 'shroot/render-node'
                 selection.parent.mkdir(exist_ok=True)
                 selection.write_text('turnip\n')
@@ -1508,7 +1592,8 @@ packages ninja meson pkgconf
                     self.assertIn('GALLIUM_DRIVER=' + ('zink' if distro == 'steamos' else 'llvmpipe'),
                                   profile.read_text())
                 self.assertEqual(distro == 'steamos', 'vulkan-swrast llvm17-libs' in package_log.read_text())
-                self.assertFalse(profile.with_name(profile.name + '.new').exists())
+                self.assertEqual('draft', draft.read_text())
+                self.assertEqual({profile, draft}, set(profile.parent.iterdir()))
 
     def test_mixer_dependencies_refresh_for_existing_desktops(self):
         self.assertEqual(0, self.run_script('--yes').returncode)
@@ -1970,7 +2055,7 @@ packages ninja meson pkgconf
         self.assertIn("27f2205f06d58f1d1f480d2a94ae24022c2f95b9c1fdc5a549f8e143713fce12", kwin)
         self.assertIn('patch --batch --forward --fuzz=0', kwin)
         self.assertIn('mv "$work/stage$prefix" "$prefix"', kwin)
-        self.assertIn('mv "$candidate" /etc/magicdesk/plasma-kwin.sh', kwin)
+        self.assertIn('publish_config /etc/magicdesk/plasma-kwin.sh', kwin)
         self.assertIn('-DCMAKE_AUTOGEN_PARALLEL="$jobs"', kwin)
         self.assertIn('[ -n "${MAGICDESK_MESA_PREFIX:-}" ] || exit 0', kwin)
         self.assertNotIn("version=6.3.6", gpu)
@@ -2245,20 +2330,23 @@ sys.exit(int(os.environ['BUILD_STATUS']))
 """)
         stub.chmod(0o755)
         canonical = self.directory / 'magicdesk-settings.json'
-        candidate = self.directory / 'magicdesk-settings.json.new'
+        allocation = setup[setup.index('settings=$(mktemp'):setup.index('nix-instantiate --eval')]
+        draft = self.directory / 'magicdesk-settings.json.new'
+        draft.write_text('draft')
         for previous in ('', 'last good'):
             canonical.unlink(missing_ok=True)
             if previous:
                 canonical.write_text(previous)
             for status in (23, 0):
                 with self.subTest(previous=previous, status=status):
-                    candidate.write_text('candidate')
-                    result = subprocess.run(['sh', '-ec', 'jobs=3\n' + rebuild], cwd=self.directory,
+                    result = subprocess.run(['sh', '-ec', allocation + 'printf candidate > "$settings"\njobs=3\n' + rebuild], cwd=self.directory,
                                             env=dict(self.environment, PREVIOUS=previous, BUILD_STATUS=str(status)),
                                             capture_output=True, text=True, timeout=5)
                     self.assertEqual(status, result.returncode, result.stderr)
                     self.assertEqual(previous if status else 'candidate',
                                      canonical.read_text() if canonical.exists() else '')
+                    self.assertEqual('draft', draft.read_text())
+                    self.assertEqual([draft], list(self.directory.glob('magicdesk-settings.json.*')))
 
     def test_apt_service_policy_is_scoped_and_preserves_existing_policy(self):
         setup = self.run_script('--print-system-setup').stdout
@@ -2749,7 +2837,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
                 self.assertIn(self.run_script("--print-mesa-patch").stdout, payload.read_text())
                 self.assertIn("--fuzz=0", payload.read_text())
                 self.assertLess(payload.read_text().index("vulkaninfo --summary"),
-                                payload.read_text().index('mv -f "$candidate" "$profile"'))
+                                payload.read_text().index('mv -fT -- "$candidate" "$profile"'))
 
     def test_all_distributions_share_gpu_patch_and_publishers(self):
         expected = self.run_script('--print-graphics-setup').stdout
@@ -2914,7 +3002,8 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         result = self.run_script("--yes", "--name", "debian", "--resume", "--gpu", "turnip")
         self.assertEqual(0, result.returncode, result.stderr)
         payload = Path(str(self.payload) + ".gpu").read_text()
-        recipe = payload[payload.index("reset_profile() {"):]
+        cleanup = payload[payload.index('candidate=\n'):payload.index('mkdir -p /usr/local/libexec /usr/local/bin /etc/magicdesk', payload.index('candidate=\n'))]
+        recipe = self.config_publisher(payload) + 'package_cleanup() { :; }\n' + cleanup + payload[payload.index("reset_profile() {"):]
         # Keep profile activation tests confined to their temporary filesystem.
         (self.directory / 'etc-magicdesk').mkdir(exist_ok=True)
         return recipe.replace('/etc/shroot', str(self.directory / 'etc-shroot')) \
@@ -3079,6 +3168,9 @@ sys.exit(int(os.environ['BUILD_STATUS']))
             other = path.with_name('distribution.json')
             other.write_text('distribution')
             others.append(other)
+            draft = path.with_name(path.name + '.new')
+            draft.write_text('distribution')
+            others.append(draft)
         profile = self.directory / "software.sh"
         environment = dict(self.environment, gpu="software", ID="debian",
                            candidate=str(profile) + ".new", profile=str(profile))
@@ -3190,7 +3282,9 @@ sys.exit(int(os.environ['BUILD_STATUS']))
             selector.register(master, selectors.EVENT_READ)
             # EVENT_WAIT: PTY output/EOF; timeout detects a question/input deadlock.
             while True:
-                self.assertTrue(selector.select(max(0, deadline - time.monotonic())), "Installer PTY stalled")
+                remaining = deadline - time.monotonic()
+                self.assertGreater(remaining, 0, "Installer PTY stalled")
+                self.assertTrue(selector.select(remaining), "Installer PTY stalled")
                 try:
                     data = os.read(master, 4096)
                 except OSError as error:

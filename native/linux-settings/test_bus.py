@@ -10,6 +10,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import uuid
@@ -70,16 +71,18 @@ class Reader:
         return sig, self.text()
 
 
+def read_exact(peer, size):
+    result = bytearray()
+    while len(result) < size:
+        data = peer.recv(size - len(result))
+        if not data:
+            raise EOFError("Agent closed")
+        result.extend(data)
+    return bytes(result)
+
+
 def receive(peer):
-    def read(n):
-        result = b""
-        while len(result) < n:
-            data = peer.recv(n - len(result))
-            if not data:
-                raise EOFError("Agent closed")
-            result += data
-        return result
-    r = Reader(read(struct.unpack(">I", read(4))[0]))
+    r = Reader(read_exact(peer, struct.unpack(">I", read_exact(peer, 4))[0]))
     result = dict(id=r.number(), kind=r.number(), bus=r.number())
     for key in ("sender", "path", "interface", "member", "error", "detail"):
         result[key] = r.text()
@@ -89,7 +92,7 @@ def receive(peer):
 
 
 @contextlib.contextmanager
-def agent():
+def agent(*, block_term=False):
     endpoint = "md-bus-test-" + uuid.uuid4().hex
     token = "ab" * 32
     server = socket.socket(socket.AF_UNIX)
@@ -98,20 +101,19 @@ def agent():
     server.settimeout(5)
     env = dict(os.environ, MAGICDESK_AUTOMATION_SOCKET=endpoint, MAGICDESK_AUTOMATION_TOKEN=token)
     env.pop("DBUS_SESSION_BUS_ADDRESS", None)
-    process = subprocess.Popen(["dbus-run-session", "--", str(HELPER), "--automation",
+    prefix = [sys.executable, "-c", "import os,signal,sys;signal.pthread_sigmask("
+              "signal.SIG_BLOCK,{signal.SIGTERM});os.execv(sys.argv[1],sys.argv[1:])"] if block_term else []
+    process = subprocess.Popen(["dbus-run-session", "--", *prefix, str(HELPER), "--automation",
                                 sys.executable, "-c", "import os,sys;assert 'MAGICDESK_AUTOMATION_TOKEN' not in os.environ;sys.stdin.read()"],
                                env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     peer = None
     try:
         peer, _ = server.accept()
         peer.settimeout(5)
-        auth = b""
-        while len(auth) < 64:
-            auth += peer.recv(64 - len(auth))
-        assert auth == token.encode()
+        assert read_exact(peer, 64) == token.encode()
         peer.sendall(b"\0")
         assert receive(peer)["kind"] == 3
-        yield peer
+        yield peer, process
     finally:
         if peer:
             peer.close()
@@ -149,12 +151,7 @@ def native_session(command=None, admit=True, extra_env=None, ignore_sigchld=Fals
         try:
             peer, _ = server.accept()
             peer.settimeout(5)
-            auth = b""
-            while len(auth) < 64:
-                chunk = peer.recv(64 - len(auth))
-                assert chunk, "Admission closed"
-                auth += chunk
-            assert auth == token.encode()
+            assert read_exact(peer, 64) == token.encode()
             peer.sendall(b"\0" if admit else b"\1")
             hello = receive(peer) if admit else None
             if hello:
@@ -178,6 +175,39 @@ def native_session(command=None, admit=True, extra_env=None, ignore_sigchld=Fals
 
 
 class BusTest(unittest.TestCase):
+    def test_command_exit_retires_agent_even_with_inherited_blocked_term(self):
+        with agent(block_term=True) as (peer, process):
+            process.stdin.close()
+            self.assertEqual(b"", peer.recv(1), "agent retained the channel after its command exited")
+
+    def test_private_agent_reaps_launched_commands_while_idle(self):
+        with native_session() as (peer, _, _), tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "exit"
+            os.mkfifo(path)
+            gate = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+            try:
+                argv = [sys.executable, "-c", "import sys; open(sys.argv[1], 'rb').read(1)", str(path)]
+                body = number(19) + number(6) + number(0) + number(1000)
+                body += number(len(argv)) + b"".join(text(arg) for arg in argv) + number(0)
+                peer.sendall(number(len(body)) + body)
+                reply = receive(peer)
+                self.assertEqual(reply["kind"], 0, reply)
+                pid = int(reply["values"][0][1])
+                pidfd = pidfd_open(pid)
+                try:
+                    os.write(gate, b"x")
+                    self.assertTrue(select.select([pidfd], [], [], 5)[0], "command did not exit")
+                    # Exit precedes reaping. A quiet owner must retire the zombie without another request.
+                    until = time.monotonic() + 2
+                    stat = Path(f"/proc/{pid}/stat")
+                    while stat.exists() and time.monotonic() < until:
+                        time.sleep(.01)
+                    self.assertFalse(stat.exists(), f"exited command {pid} still occupies a PID")
+                finally:
+                    os.close(pidfd)
+            finally:
+                os.close(gate)
+
     def call(self, peer, member, args=(), interface="org.freedesktop.DBus", path="/org/freedesktop/DBus",
              destination="org.freedesktop.DBus", bus=0, timeout=1000):
         request = number(17) + number(1) + number(bus) + number(timeout)
@@ -190,7 +220,7 @@ class BusTest(unittest.TestCase):
                 return result
 
     def test_list_names_and_typed_credentials(self):
-        with agent() as peer:
+        with agent() as (peer, _):
             result = self.call(peer, "ListNames")
             self.assertEqual(result["kind"], 0, result)
             self.assertIn(("s", "org.freedesktop.DBus"), result["values"][0][1])
@@ -261,7 +291,7 @@ class BusTest(unittest.TestCase):
             self.assertEqual(result.stdout, output)
 
     def test_errors_and_invalid_types_do_not_kill_connection(self):
-        with agent() as peer:
+        with agent() as (peer, _):
             result = self.call(peer, "NoSuchMethod", [("u", "-1")])
             self.assertEqual(result["error"], "INVALID_ARGUMENT", result)
             for args in ([("v", ("s", "nested"))], [("(su)", [("s", "name"), ("u", "3")])],
@@ -273,8 +303,16 @@ class BusTest(unittest.TestCase):
             self.assertEqual(result["kind"], 0, result)
             self.assertTrue(result["values"][0][1])
 
+    def test_numeric_arguments_do_not_accept_a_sign_hidden_by_whitespace(self):
+        with agent() as (peer, _):
+            for sig, literal in (("t", "\n-1"), ("i", "\r+12"), ("d", "\v1.5")):
+                with self.subTest(sig=sig):
+                    result = self.call(peer, "NoSuchMethod", [(sig, literal)])
+                    self.assertEqual(result["error"], "INVALID_ARGUMENT", result)
+            self.assertEqual(self.call(peer, "GetId")["kind"], 0)
+
     def test_signal_subscription(self):
-        with agent() as peer:
+        with agent() as (peer, _):
             rule = "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'"
             data = number(18) + number(2) + number(0) + number(1000) + text(rule)
             peer.sendall(number(len(data)) + data)
@@ -287,7 +325,7 @@ class BusTest(unittest.TestCase):
             self.assertEqual(event["member"], "NameOwnerChanged", event)
 
     def test_controlled_launch_reports_exec_failure_and_preserves_bus(self):
-        with agent() as peer:
+        with agent() as (peer, _):
             for executable, expected in (("/no-such-magicdesk-test-executable", 1), (sys.executable, 0)):
                 argv = [executable, "-c", "pass"]
                 data = number(19) + number(6) + number(0) + number(1000)
@@ -315,7 +353,7 @@ connection.register_object('/org/a11y/bus', info, handle, None, None)
 Gio.bus_own_name_on_connection(connection, 'org.a11y.Bus', Gio.BusNameOwnerFlags.NONE, None, None)
 GLib.MainLoop().run()
 """
-        with agent() as peer:
+        with agent() as (peer, _):
             argv = [sys.executable, "-c", service]
             data = number(19) + number(6) + number(0) + number(1000)
             data += number(len(argv)) + b"".join(text(arg) for arg in argv) + number(0)

@@ -18,6 +18,7 @@ final class DesktopSelfTestPhoneUiObserver {
             "io.github.mekhontsev.magicdesk.MagicDeskTouchpadActivity";
 
     private static boolean sActive;
+    private static int sGeneration;
     private static long sStartedAt;
     private static int sDisplayId = Display.INVALID_DISPLAY;
     private static boolean sTouchpadExpected;
@@ -43,7 +44,7 @@ final class DesktopSelfTestPhoneUiObserver {
         sTouchpadExpected = PhoneTouchpadController.isSupported(displayId);
         sTouchpadRequested = PhoneTouchpadController
                 .shouldRemainVisible(displayId);
-        sTouchpadSeen = PhoneTouchpadController.isVisible();
+        sTouchpadSeen = MagicDeskTouchpadActivity.isVisible(displayId);
         addEvent("begin expected=" + sTouchpadExpected
                 + " requested=" + sTouchpadRequested
                 + " visible=" + sTouchpadSeen);
@@ -57,83 +58,66 @@ final class DesktopSelfTestPhoneUiObserver {
         sTouchpadExpected = PhoneTouchpadController.isSupported(displayId);
         sTouchpadRequested |= PhoneTouchpadController
                 .shouldRemainVisible(displayId);
-        sTouchpadSeen |= PhoneTouchpadController.isVisible();
+        sTouchpadSeen |= MagicDeskTouchpadActivity.isVisible(displayId);
     }
 
-    static synchronized void allowPhoneFixtureTask(final int taskId) {
-        if (sActive && taskId >= 0) {
-            sAllowedPhoneFixtureTaskId = taskId;
-        }
+    static synchronized void expectPhoneFixture(final int taskId) {
+        if (sActive) sAllowedPhoneFixtureTaskId = taskId;
     }
 
     static void sampleCurrentTasks() throws IOException {
-        final List<TaskStackParser.Entry> tasks = TaskStackParser.parse(
-                ShellAccess.run("/system/bin/cmd activity stack list"));
+        final int generation;
         synchronized (DesktopSelfTestPhoneUiObserver.class) {
-            if (!sActive) {
-                return;
-            }
-            boolean touchpadVisible = false;
-            boolean fixtureVisible = false;
+            if (!sActive) return;
+            generation = sGeneration;
+        }
+        final List<TaskStackParser.Entry> tasks = DesktopSelfTestTasks.readStack();
+        synchronized (DesktopSelfTestPhoneUiObserver.class) {
+            if (generation != sGeneration) return;
+            final PhoneSample sample = new PhoneSample();
             for (final TaskStackParser.Entry task : tasks) {
-                if (task.displayId != Display.DEFAULT_DISPLAY) {
-                    continue;
-                }
-                final boolean fixture =
-                        DesktopSelfTestComponents.isFixtureComponent(
-                                task.componentName)
-                                || DesktopSelfTestComponents
-                                        .isFixtureComponent(
-                                                task.topActivityName);
-                observePhoneTaskMode(
-                        task.taskId, fixture, task.windowingMode);
-                if (!task.visible) {
-                    continue;
-                }
-                final boolean touchpad =
-                        hasClass(task.componentName, TOUCHPAD_CLASS)
-                                || hasClass(task.topActivityName, TOUCHPAD_CLASS);
-                touchpadVisible |= touchpad;
-                fixtureVisible |= fixture
-                        && task.taskId != sAllowedPhoneFixtureTaskId;
+                sample.accept(task.displayId, task.taskId, task.componentName,
+                        task.topActivityName, task.windowingMode, task.visible);
             }
             PHONE_TASK_MODES.completeBaseline();
-            observeTaskState(
-                    touchpadVisible,
-                    fixtureVisible
-                            && !DesktopSelfTestGuardWindow.isVisible());
+            sample.publish();
         }
     }
 
-    static synchronized void observePhoneTasks(
-            final List<TaskRepository.TaskEntry> phoneTasks) {
-        if (!sActive || phoneTasks == null) {
-            return;
-        }
-        boolean touchpadVisible = false;
-        boolean fixtureVisible = false;
+    static synchronized void observePhoneTasks(final List<TaskRepository.TaskEntry> phoneTasks) {
+        if (!sActive || phoneTasks == null) return;
+        final PhoneSample sample = new PhoneSample();
         for (final TaskRepository.TaskEntry task : phoneTasks) {
-            if (task == null) {
-                continue;
-            }
-            final boolean fixture =
-                    DesktopSelfTestComponents.isFixtureComponent(
-                            task.componentName);
-            observePhoneTaskMode(
-                    task.taskId, fixture, task.windowingMode);
-            if (!task.visible) {
-                continue;
-            }
-            final boolean touchpad =
-                    hasClass(task.componentName, TOUCHPAD_CLASS);
-            touchpadVisible |= touchpad;
-            fixtureVisible |= fixture
-                    && task.taskId != sAllowedPhoneFixtureTaskId;
+            if (task != null) sample.accept(task.displayId, task.taskId, task.componentName,
+                    task.topActivityName, task.windowingMode, task.visible);
         }
-        observeTaskState(
-                touchpadVisible,
-                fixtureVisible
-                        && !DesktopSelfTestGuardWindow.isVisible());
+        sample.publish();
+    }
+
+    private static final class PhoneSample {
+        private final int requestedTask = MagicDeskTouchpadActivity.requestedTaskId(sDisplayId);
+        private boolean requestedVisible;
+        private boolean anyTouchpadVisible;
+        private boolean fixtureVisible;
+
+        void accept(final int displayId, final int taskId, final String base, final String top,
+                final String mode, final boolean visible) {
+            if (displayId != Display.DEFAULT_DISPLAY) return;
+            final boolean fixture = DesktopSelfTestComponents.isFixtureComponent(base)
+                    || DesktopSelfTestComponents.isFixtureComponent(top);
+            observePhoneTaskMode(taskId, fixture, mode);
+            if (!visible) return;
+            if (hasClass(base, TOUCHPAD_CLASS) || hasClass(top, TOUCHPAD_CLASS)) {
+                anyTouchpadVisible = true;
+                requestedVisible |= requestedTask >= 0 && requestedTask == taskId;
+            }
+            fixtureVisible |= fixture && taskId != sAllowedPhoneFixtureTaskId;
+        }
+
+        void publish() {
+            observeTaskState(requestedVisible,
+                    fixtureVisible && !anyTouchpadVisible && !DesktopSelfTestGuardWindow.isVisible());
+        }
     }
 
     static synchronized void noteTouchpadStarted(final int displayId) {
@@ -186,7 +170,7 @@ final class DesktopSelfTestPhoneUiObserver {
         }
         sTouchpadRequested |= PhoneTouchpadController
                 .shouldRemainVisible(displayId);
-        final boolean visibleAtFinish = PhoneTouchpadController.isVisible();
+        final boolean visibleAtFinish = MagicDeskTouchpadActivity.isVisible(displayId);
         final Observation observation = new Observation(
                 true,
                 sTouchpadExpected,
@@ -204,6 +188,7 @@ final class DesktopSelfTestPhoneUiObserver {
 
     static synchronized void cancel() {
         sActive = false;
+        sGeneration++;
         sStartedAt = 0L;
         sDisplayId = Display.INVALID_DISPLAY;
         sTouchpadExpected = false;
@@ -237,7 +222,7 @@ final class DesktopSelfTestPhoneUiObserver {
             addEvent("touchpad task visible=" + touchpadVisible);
         }
         sLastTaskTouchpadVisible = touchpadVisible;
-        if (fixtureVisible && !touchpadVisible) {
+        if (fixtureVisible) {
             sFixtureExposed = true;
             addEvent("fixture exposed on phone");
         }

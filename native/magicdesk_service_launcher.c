@@ -1,4 +1,6 @@
 #define _GNU_SOURCE
+#include "magicdesk_exec_status.h"
+#include "magicdesk_child_fds.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -50,15 +52,8 @@ fail:
 }
 
 static void child_failed(int fd) {
-    int failure = errno;
-    (void)!write(fd, &failure, sizeof(failure));
+    md_exec_report_error(fd, errno);
     _exit(1);
-}
-
-static long long monotonic_millis(void) {
-    struct timespec now;
-    if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) return -1;
-    return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
 int main(int argc, char **argv) {
@@ -71,18 +66,16 @@ int main(int argc, char **argv) {
         return 1;
     }
     int status[2];
-    if (pipe2(status, O_CLOEXEC) < 0) { perror("pipe"); return 1; }
+    if (md_exec_pipe(status) < 0) { perror("pipe"); return 1; }
+    struct sigaction reserve = {.sa_handler = SIG_DFL}, inherited;
+    sigemptyset(&reserve.sa_mask);
+    if (sigaction(SIGCHLD, &reserve, &inherited)) { perror("sigaction"); return 1; }
     pid_t child = fork();
     if (child < 0) { perror("fork"); return 1; }
     if (!child) {
         close(status[0]);
-        if (setsid() < 0) child_failed(status[1]);
-        int null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
-        if (null_fd < 0) child_failed(status[1]);
-        for (int fd = 0; fd <= 2; ++fd) {
-            if (dup2(null_fd, fd) < 0) child_failed(status[1]);
-        }
-        if (null_fd > 2) close(null_fd);
+        if (sigaction(SIGCHLD, &inherited, NULL) || setsid() < 0 || md_child_detach(status[1]) < 0)
+            child_failed(status[1]);
         if (!strcmp(argv[5], "2000") && getuid() == 0 && enter_shell() < 0) child_failed(status[1]);
         if (setenv("CLASSPATH", argv[1], 1) < 0) child_failed(status[1]);
         char *args[] = {"/system/bin/app_process", "/system/bin", argv[6],
@@ -92,25 +85,13 @@ int main(int argc, char **argv) {
         child_failed(status[1]);
     }
     close(status[1]);
-    /* CLOEXEC EOF confirms exec; failures carry errno. Bound only this bootstrap handshake. */
-    struct pollfd event = {status[0], POLLIN | POLLHUP, 0};
-    const long long started = monotonic_millis();
-    int failure = ETIMEDOUT;
-    ssize_t count = -1;
-    while (started >= 0) {
-        const long long now = monotonic_millis();
-        if (now < 0 || now - started >= 10000) break;
-        int ready = poll(&event, 1, (int)(10000 - (now - started)));
-        if (ready < 0 && errno == EINTR) continue;
-        if (ready <= 0) break;
-        count = read(status[0], &failure, sizeof(failure));
-        if (count < 0 && errno == EINTR) continue;
-        break;
-    }
+    /* EVENT_WAIT: CLOEXEC EOF confirms exec; expiry cancels only this bootstrap. */
+    int result = md_exec_status(status[0], md_deadline_after(10000));
+    int failure = errno;
     close(status[0]);
-    if (count != 0) {
-        kill(child, SIGKILL);
-        waitpid(child, NULL, 0);
+    if (result != 0) {
+        if (result < 0) kill(child, SIGKILL);
+        while (waitpid(child, NULL, 0) < 0 && errno == EINTR) { }
         fprintf(stderr, "privileged service bootstrap failed: %s\n", strerror(failure));
         return 1;
     }

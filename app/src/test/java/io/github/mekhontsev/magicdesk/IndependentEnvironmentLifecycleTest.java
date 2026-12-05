@@ -4,6 +4,56 @@ import java.nio.file.Path;
 import org.junit.Test;
 
 public final class IndependentEnvironmentLifecycleTest {
+    @Test public void ptyOutputBorrowsBufferUntilConsumedWithoutRefreshingSessionState() throws Exception {
+        String source=Path.of("../guest-template/src/main/java/io/github/mekhontsev/magicdesk/guestapp/EnvironmentService.java")
+                .toAbsolutePath().normalize().toString();
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
+                RuntimeSourceFixture.methods(source,"deliverOutput") + """
+                static class Main {
+                    final BlockingQueue<Runnable> queue=new LinkedBlockingQueue<>();
+                    boolean stopped;
+                    boolean post(Runnable work) { return !stopped && queue.add(work); }
+                    void consume() throws Exception {
+                        var work=queue.poll(5,TimeUnit.SECONDS); check(work!=null,"no output delivered"); work.run();
+                    }
+                }
+                final Main main=new Main();
+                boolean closed;
+                final byte[] buffer={42,0};
+                final List<Byte> captured=new ArrayList<>();
+                final class Emulator {
+                    void append(byte[] data,int count) {
+                        check(data==buffer && count==1,"not the borrowed output slice");
+                        captured.add(data[0]);
+                    }
+                }
+                final Emulator emulator=new Emulator();
+                final class Observer { int frames; void screenChanged() { frames++; } }
+                final Observer observer=new Observer();
+                public static void verify() throws Exception {
+                    var service=new Fixture();
+                    var reader=Executors.newSingleThreadExecutor();
+                    try {
+                        var read=reader.submit(() -> {
+                            service.deliverOutput(service.buffer,1);
+                            service.buffer[0]=43; service.deliverOutput(service.buffer,1);
+                            return null;
+                        });
+                        service.main.consume(); service.main.consume(); read.get(5,TimeUnit.SECONDS);
+                        check(service.captured.equals(List.of((byte)42,(byte)43)) && service.observer.frames==2,
+                                "chunk ordering or redraw lost");
+                        service.closed=true;
+                        var late=reader.submit(() -> { service.deliverOutput(service.buffer,1); return null; });
+                        service.main.consume(); late.get(5,TimeUnit.SECONDS);
+                        check(service.observer.frames==2 && service.captured.size()==2,"delivery after shutdown");
+                        service.main.stopped=true;
+                        try { service.deliverOutput(service.buffer,1); throw new AssertionError("closed queue accepted"); }
+                        catch (IOException expected) {}
+                    } finally { reader.shutdownNow(); }
+                }
+                """);
+    }
+
     @Test public void connectionAcceptanceAndCancellationSurviveLateServiceBinding() throws Exception {
         String source=Path.of("../guest-template/src/main/java/io/github/mekhontsev/magicdesk/guestapp/EnvironmentActivity.java")
                 .toAbsolutePath().normalize().toString();
@@ -13,7 +63,7 @@ public final class IndependentEnvironmentLifecycleTest {
                 static class ComponentName { }
                 static class Intent { Object getData() { return null; } }
                 static class EnvironmentService {
-                    Runnable changed;
+                    Runnable observer;
                     Intent accepted;
                     int cancelled;
                     void acceptHost(Intent reply) { accepted=reply; }
@@ -116,6 +166,6 @@ public final class IndependentEnvironmentLifecycleTest {
                         check(service.replacements==(stillOwned ? 1 : 0),"Launched terminal with stale consent");
                     }
                 }
-                """, "OperationResources");
+                """, "OperationResources", "ResourceCleanup");
     }
 }

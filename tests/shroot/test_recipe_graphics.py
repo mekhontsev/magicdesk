@@ -13,11 +13,14 @@ from pathlib import Path
 import shlex
 import subprocess
 import tempfile
+import threading
 import time
 
 from test_oci_services import Suite, add_machine_entry_argument
-from graphical_recipe import compile_recipe
-from init_fixture import launch_with_completion, wait_launch_completion
+from graphical_recipe import compile_recipe, recipe_command
+from init_fixture import launch_with_completion
+from fixture_cleanup import ReportedCleanup, finish_scratch_suite
+from installed_desktop import start_owned_session, stop_owned_resources
 
 
 def main():
@@ -37,8 +40,7 @@ def main():
     client = suite.client
     suite.report['store'] = args.store
     suite.report['connectionSourceHashes'] = hashes
-    display = session = lease = completion = None
-    owned = False
+    display = lease = case_owner = None
     document = '/tmp/md-gui-' + suite.report['id'] + '.txt'
     probe_script = document + '.probe'
     run = [suite.runner, '--store', args.store, '--user', args.user, '--home', args.home, '--']
@@ -60,29 +62,19 @@ def main():
             value = read()
             if predicate(value):
                 return value
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                threading.Event().wait(min(0.1, remaining))
         raise AssertionError(label)
 
     def close_case():
-        nonlocal owned, session, completion
-        status = None
-        if owned:
-            for launch in launches():
-                suite.command(suite.image_command('stop', args.store, launch['launchId']))
-            until(launches, lambda values: not values, 'guest launch cleanup')
-            owned = False
-        if completion:
-            status = wait_launch_completion(lambda command: suite.command(
-                ['/system/bin/sh', '-c', command], quiet=True), completion, time.monotonic() + 30)
-            completion = None
-        if session:
-            if any(s['sessionId'] == session for s in client.call('graphics.list')['sessions']):
-                try:
-                    client.call('graphics.stop', {'sessionId': session})
-                except suite.transport.ToolError:
-                    if any(s['sessionId'] == session for s in client.call('graphics.list')['sessions']):
-                        raise
-            wait('graphics_session_absent', sessionId=session)
-            session = None
+        nonlocal case_owner
+        if case_owner is None:
+            return None
+        stop_owned_resources(client, lambda command: suite.command(
+            ['/system/bin/sh', '-c', command], quiet=True), case_owner)
+        status = case_owner.get('launchExitCode')
+        case_owner = None
         return status
 
     try:
@@ -95,17 +87,19 @@ def main():
         with tempfile.TemporaryDirectory() as temporary:
             wrapper = Path(temporary) / 'shroot'
             wrapper.write_text('#!/system/bin/sh\nexec '
-                               + shlex.join([suite.runner, *suite.entry_options]) + ' "$@"\n')
+                               + shlex.join([suite.runner, *suite.entry_options,
+                                             '--env', 'SHROOT_GUEST_LABEL=' + suite.report['id']]) + ' "$@"\n')
             suite.upload(wrapper, suite.base + '/shroot')
         suite.chmod('700', suite.base + '/shroot')
         keyboard = suite.base + '/xkb'
         suite.command(suite.image_command('export-tree', args.store, '/usr/share/X11/xkb', keyboard))
         display = client.call('create_display', {'type': 'virtual', 'width': 1200, 'height': 800, 'densityDpi': 160})
         suite.report['display'] = display
-        for entry_name in args.entry or ['mousepad-x11', 'mousepad-wayland', 'xfce', 'weston']:
+        entries = args.entry or ['mousepad-x11', 'mousepad-wayland', 'xfce', 'weston']
+        for index, entry_name in enumerate(entries):
             check = {'entry': entry_name, 'passed': False}
             suite.report['cases'].append(check)
-            log = suite.base + '/' + entry_name + '.log'
+            log = suite.base + '/' + str(index) + '-' + entry_name + '.log'
             receipt = log + '.exit'
             try:
                 assert not launches(), 'Unexpected guest owner'
@@ -122,7 +116,7 @@ def main():
                     suite.command(run + ['/bin/sh', '-c', 'printf "seed\\n" > "$1"', 'sh', document])
                 check['command'] = words
                 guest_command = shlex.join(words)
-                ready_file = document + '.' + entry_name + '.ready'
+                ready_file = document + '.' + str(index) + '-' + entry_name + '.ready'
                 if desktop:
                     programs = {'xfce': ['xfce4-session', 'xfwm4', 'xfce4-panel', 'xfdesktop'],
                                 'weston': ['weston'], 'plasma-x11': ['kwin_x11', 'plasmashell'],
@@ -145,31 +139,32 @@ def main():
                 recipe = subprocess.check_output(['java', '-cp', str(classes),
                     'io.github.mekhontsev.magicdesk.GraphicalRecipe', 'routed', protocol, args.store,
                     args.home, guest_command, args.user], text=True, timeout=20)
-                command = launch_with_completion('env PATH=' + shlex.quote(suite.base + ':/system/bin')
-                    + ' timeout -k 15 180 /system/bin/sh -c ' + shlex.quote(recipe)
+                command = launch_with_completion(recipe_command(recipe, suite.base, prefix=['timeout', '-k', '15', '180'])
                     + ' > ' + shlex.quote(log) + ' 2>&1', receipt)
                 # The generated recipe can exceed the desktop Exec size limit.
                 launcher = args.output / (suite.report['id'] + '-' + entry_name + '.sh')
                 launcher.write_text('#!/system/bin/sh\n' + command + '\n')
                 remote_launcher = suite.base + '/' + entry_name + '.sh'
                 suite.upload(launcher, remote_launcher)
-                session = client.call('graphics.start', {'protocol': protocol, 'backend': 'shell',
-                    'connection': 'routed', 'name': 'Recipe ' + entry_name + ' ' + suite.report['id'][:8],
-                    'keyboardDirectory': keyboard, 'wholeDesktop': desktop})['sessionId']
+                case_owner = dict(id=suite.report['id'], environment=dict(store=args.store),
+                                  image=suite.image, runner=suite.runner)
+                start_owned_session(client, case_owner, dict(protocol=protocol, backend='shell',
+                    connection='routed', name='Recipe ' + entry_name,
+                    keyboardDirectory=keyboard, wholeDesktop=desktop))
+                session = case_owner['sessionId']
                 ready = wait('graphics_ready', sessionId=session)['session']
                 assert ready['executorUid'] == 2000 and ready['serverUid'] not in (0, 2000), ready
-                owned = True
+                case_owner['launchCompletion'] = receipt
                 client.call('graphics.execute', {'sessionId': session,
                     'command': shlex.join(['/system/bin/sh', remote_launcher])})
-                completion = receipt
                 if desktop and protocol == 'x11':
                     window = 0
                 else:
-                    mapped = wait('graphics_window_present', sessionId=session)['session']
+                    mapped = wait('graphics_window_present', sessionId=session, parentWindowId=0)['session']
                     window = next(w['windowId'] for w in mapped['windows'] if w['mapped'] and not w['parentWindowId'])
                 client.call('graphics.open_window', {'sessionId': session, 'windowId': window,
                     'placement': 'display', 'displayId': display['id'], 'uniqueId': display['uniqueId']})
-                host = wait('graphics_host_attached', sessionId=session, windowId=window)['matchingHosts'][0]
+                host = wait('graphics_host_attached', sessionId=session, windowId=window, displayId=display['id'])['matchingHosts'][0]
                 check['host'] = host
                 assert not host['managed'], host
                 wait('task_focused', taskId=host['taskId'], displayId=display['id'])
@@ -203,7 +198,7 @@ def main():
                     wait('task_absent', taskId=host['taskId'])
                     client.call('graphics.open_window', {'sessionId': session, 'windowId': window,
                         'placement': 'display', 'displayId': display['id'], 'uniqueId': display['uniqueId']})
-                    host = wait('graphics_host_attached', sessionId=session, windowId=window)['matchingHosts'][0]
+                    host = wait('graphics_host_attached', sessionId=session, windowId=window, displayId=display['id'])['matchingHosts'][0]
                     wait('app_ready', taskId=host['taskId'], displayId=display['id'])
                     png, snapshot, metrics = until(capture, bool, 'retained desktop pixels')
                     retained = path.with_stem(path.stem + '-retained')
@@ -228,21 +223,23 @@ def main():
                     check.update(passed=False, error='Shroot supervisor failure')
             print(('PASS ' if check['passed'] else 'FAIL ') + entry_name, flush=True)
         suite.command(run + ['/bin/rm', '-f', document, probe_script,
-            *(document + '.' + entry + suffix for entry in ('xfce', 'weston', 'plasma-x11', 'plasma-wayland')
+            *(document + '.' + str(i) + '-' + entry + suffix for i, entry in enumerate(entries)
               for suffix in ('.ready', '.ready.tmp'))])
         after = client.call('get_state')
         assert before['homeLease'] == after['homeLease'] and before['workspaces'] == after['workspaces']
         suite.report['passed'] = all(c['passed'] for c in suite.report['cases'])
     finally:
-        try:
+        cleanup = ReportedCleanup(suite.report)
+        with cleanup.step('stop recipe case'):
             close_case()
-            if display:
+        if display:
+            with cleanup.step('remove recipe display'):
                 client.call('remove_display', {'displayId': display['id'], 'uniqueId': display['uniqueId']})
                 wait('display_absent', displayId=display['id'])
-            if lease and not args.lease:
+        if lease and not args.lease:
+            with cleanup.step('release recipe awake lease'):
                 client.call('device.release_awake', {'leaseId': lease})
-        finally:
-            suite.finish()
+        finish_scratch_suite(suite)
     return 0 if suite.report['passed'] else 1
 
 

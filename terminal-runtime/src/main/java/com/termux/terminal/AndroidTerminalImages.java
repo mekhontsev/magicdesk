@@ -52,25 +52,36 @@ public final class AndroidTerminalImages {
 
     /** Exports the original raster, not the scaled or clipped terminal placement. */
     public static void writePng(TerminalImage image, OutputStream output) throws IOException {
-        Bitmap bitmap;
-        boolean temporary = !(image instanceof BitmapImage);
-        if (image instanceof BitmapImage nativeImage) bitmap = nativeImage.bitmap;
-        else {
-            bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888);
+        Bitmap bitmap = image instanceof BitmapImage nativeImage ? nativeImage.bitmap : copyBitmap(image);
+        try {
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw new IOException("PNG encoding failed");
+        } finally {
+            if (!(image instanceof BitmapImage)) bitmap.recycle();
+        }
+    }
+
+    private static Bitmap copyBitmap(TerminalImage image) {
+        Bitmap bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888);
+        try {
             int[] row = new int[image.width];
             for (int y = 0; y < image.height; y++) {
                 for (int x = 0; x < image.width; x++) row[x] = image.pixelAt(x, y);
                 bitmap.setPixels(row, 0, image.width, 0, y, image.width, 1);
             }
-        }
-        try {
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw new IOException("PNG encoding failed");
-        } finally {
-            if (temporary) bitmap.recycle();
+            return bitmap;
+        } catch (RuntimeException | Error failure) {
+            bitmap.recycle();
+            throw failure;
         }
     }
 
+    private Bitmap bitmap(TerminalImage image) {
+        if (image instanceof BitmapImage nativeImage) return nativeImage.bitmap;
+        return bitmaps.computeIfAbsent(image, AndroidTerminalImages::copyBitmap);
+    }
+
     void retain(List<TerminalFrame.ImagePlacement> placements) {
+        if (bitmaps.isEmpty()) return;
         bitmaps.keySet().removeIf(image -> placements.stream().noneMatch(p -> p.image == image));
         // Dropped bitmaps are left to Android, which may still reference them in a hardware display list.
     }
@@ -81,14 +92,7 @@ public final class AndroidTerminalImages {
             if (p.virtual) continue;
             int imageLayer = p.z < -1073741824 ? 0 : p.z < 0 ? 1 : 2;
             if (imageLayer != layer) continue;
-            Bitmap bitmap = p.image instanceof BitmapImage androidImage ? androidImage.bitmap : bitmaps.get(p.image);
-            if (bitmap == null) {
-                int[] pixels = new int[p.image.width * p.image.height];
-                for (int y = 0; y < p.image.height; y++) for (int x = 0; x < p.image.width; x++)
-                    pixels[y * p.image.width + x] = p.image.pixelAt(x, y);
-                bitmap = Bitmap.createBitmap(pixels, p.image.width, p.image.height, Bitmap.Config.ARGB_8888);
-                bitmaps.put(p.image, bitmap);
-            }
+            Bitmap bitmap = bitmap(p.image);
             source.set(p.sourceX, p.sourceY, p.sourceX + p.sourceWidth, p.sourceY + p.sourceHeight);
             destination.set(p.column * cellWidth, (p.row - topRow) * cellHeight,
                     (p.column + p.columns) * cellWidth, (p.row + p.rows - topRow) * cellHeight);
@@ -104,8 +108,7 @@ public final class AndroidTerminalImages {
             int column, int row, float cw, float ch) {
         TerminalFrame.ImagePlacement p = frame.virtualPlacement(cell.imageId, cell.placementId);
         if (p == null || cell.column >= p.columns || cell.row >= p.rows) return;
-        // Application sessions store Android-native rasters; no per-cell bitmap copies or caches.
-        if (!(p.image instanceof BitmapImage image)) return;
+        Bitmap bitmap = bitmap(p.image);
         float scale = p.virtualScale(cw, ch);
         float width = p.sourceWidth * scale, height = p.sourceHeight * scale;
         float left = (column - cell.column) * cw + (p.columns * cw - width) / 2;
@@ -114,7 +117,7 @@ public final class AndroidTerminalImages {
         destination.set(left, top, left + width, top + height);
         int save = canvas.save();
         canvas.clipRect(column * cw, row * ch, (column + 1) * cw, (row + 1) * ch);
-        canvas.drawBitmap(image.bitmap, source, destination, paint);
+        canvas.drawBitmap(bitmap, source, destination, paint);
         canvas.restoreToCount(save);
     }
 }

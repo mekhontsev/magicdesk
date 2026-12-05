@@ -7,7 +7,6 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,8 +17,6 @@ final class DesktopWindowTransitionController {
     interface RuntimeState {
         int displayId();
         boolean isRunning();
-        TaskRepository.Snapshot selectDesktopTaskSnapshot(
-                TaskRepository.Snapshot snapshot);
         void focusTask(int taskId);
         void demoteTask(int taskId);
         void scheduleRefresh();
@@ -94,15 +91,11 @@ final class DesktopWindowTransitionController {
         if (state == null) {
             return;
         }
-        final boolean transitionPending = state.isFullscreenTransition();
-        state.finishFullscreenTransition();
         state.clearFullscreenRestoreBounds();
         state.setAppRequestedFullscreen(false);
-        if (transitionPending && !hasFullscreenTransitions()) {
-            finishWorkspaceTransition(mRuntimeState.displayId(), true);
-        } else {
-            mRuntimeState.scheduleRefresh();
-        }
+        // A restore command still owns its acknowledgement, including a queued snap.
+        if (state.isFullscreenEntryTransition()) finishObservedTransition(state, false,
+                "fullscreen entry was overtaken by restore");
     }
 
     static boolean shouldForgetManagedFullscreenState(
@@ -130,6 +123,7 @@ final class DesktopWindowTransitionController {
     void applyAction(
             final TaskRepository.TaskEntry task,
             final DesktopWindowAction action) {
+        if (!DesktopManagedTaskPolicy.acceptsWindowAction(task, action)) return;
         switch (action) {
             case FULLSCREEN:
                 makeFullscreen(task, false);
@@ -174,28 +168,6 @@ final class DesktopWindowTransitionController {
             final TaskRepository.TaskEntry task,
             final TaskRepository.ActionCallback completion) {
         makeFullscreen(task, false, completion);
-    }
-
-    void restoreTopFullscreenTask() {
-        final int displayId = mRuntimeState.displayId();
-        TaskRepository.load(displayId, snapshot -> mHandler.post(() -> {
-            if (!mRuntimeState.isRunning()
-                    || mRuntimeState.displayId() != displayId) {
-                return;
-            }
-            final TaskRepository.Snapshot workspace =
-                    mRuntimeState.selectDesktopTaskSnapshot(snapshot);
-            final TaskRepository.TaskEntry task =
-                    findTopFullscreenTask(workspace.available
-                            ? workspace.tasks
-                            : Collections.emptyList());
-            if (task == null) {
-                return;
-            }
-            mTaskStates.state(task.taskId)
-                    .setManualImmersiveOverride(true);
-            restoreFullscreenTask(task, true);
-        }));
     }
 
     void handleImmersiveRequest(
@@ -328,15 +300,8 @@ final class DesktopWindowTransitionController {
     void forgetTaskState(final int taskId) {
         mHostedImmersiveVersions.remove(taskId);
         final DesktopTaskRuntimeState state = mTaskStates.find(taskId);
-        final boolean transitionPending = state != null
-                && state.isFullscreenTransition();
         mTaskStates.forget(taskId);
-        if (transitionPending && !hasFullscreenTransitions()) {
-            finishWorkspaceTransition(
-                    mRuntimeState.displayId(), false);
-        }
-        completeFullscreen(state, mFullscreenCompletions.get(state),
-                false, "desktop task was removed");
+        if (state != null) finishObservedTransition(state, false, "desktop task was removed");
     }
 
     void cancelPendingTransitions(final String reason) {
@@ -344,9 +309,11 @@ final class DesktopWindowTransitionController {
         final Map<DesktopTaskRuntimeState, TaskRepository.ActionCallback> pending =
                 new LinkedHashMap<>(mFullscreenCompletions);
         mFullscreenCompletions.clear();
-        for (final TaskRepository.ActionCallback completion : pending.values()) {
+        for (final var entry : pending.entrySet()) {
             try {
-                complete(completion, false, reason);
+                var transition = entry.getKey().fullscreenTransition();
+                if (transition != null) transition.finish(false);
+                complete(entry.getValue(), false, reason);
             } catch (RuntimeException error) {
                 Log.w(TAG, "transition cancellation callback failed", error);
             }
@@ -363,12 +330,17 @@ final class DesktopWindowTransitionController {
         }
     }
 
+    private void finishObservedTransition(DesktopTaskRuntimeState state, boolean success, String message) {
+        var transition = state.fullscreenTransition();
+        if (transition != null) transition.finish(success);
+        completeFullscreen(state, mFullscreenCompletions.get(state), success, message);
+    }
+
     void reconcile(
             final List<TaskRepository.TaskEntry> allTasks,
             final List<TaskRepository.TaskEntry> visibleFreeformTasks,
             final boolean focusHandoffPending) {
         reconcileHostedImmersiveRequests(allTasks);
-        reconcileSubmittedAppFullscreenTransitions(allTasks);
         reconcileImmersiveRequests(
                 allTasks, visibleFreeformTasks, focusHandoffPending);
     }
@@ -495,36 +467,21 @@ final class DesktopWindowTransitionController {
             final Rect targetBounds) {
         final int taskId = task.taskId;
         final DesktopTaskRuntimeState state = mTaskStates.state(taskId);
-        if (!state.beginFullscreenRestoreTransition()) {
+        final var transition = state.beginFullscreenRestoreTransition();
+        if (transition == null) {
             return;
         }
-        final Rect savedBounds = state.fullscreenRestoreBounds();
-        final Rect restoreBounds;
-        if (savedBounds != null) {
-            restoreBounds = savedBounds;
-        } else {
-            try {
-                restoreBounds = FloatingWindowController
-                        .getDefaultWindowBounds(mRuntimeState.displayId());
-            } catch (IOException e) {
-                state.finishFullscreenTransition();
-                Log.w(TAG,
-                        "cannot resolve fullscreen snap restore bounds", e);
-                return;
-            }
-        }
+        final RestoreGeometry geometry = prepareRestore(state, transition);
+        if (geometry == null) return;
         state.setManualImmersiveOverride(true);
         state.setPendingSnapBounds(targetBounds);
-        final Rect workAreaBounds =
-                mNativeWindowBounds.getTaskbarMaximizedBounds();
         final TaskRepository.ActionCallback callback =
                 result -> mHandler.post(() -> {
-                    if (!mTaskStates.isCurrent(taskId, state)) {
+                    if (!mTaskStates.isCurrent(taskId, state) || !transition.finish(result.success)) {
                         return;
                     }
                     final Rect latestBounds = state.pendingSnapBounds();
                     state.setPendingSnapBounds(null);
-                    state.finishFullscreenTransition();
                     if (!result.success) {
                         Log.w(TAG,
                                 "fullscreen snap failed task="
@@ -533,27 +490,24 @@ final class DesktopWindowTransitionController {
                         return;
                     }
                     if (state.windowRestoreBounds() == null) {
-                        state.setWindowRestoreBounds(restoreBounds);
+                        state.setWindowRestoreBounds(geometry.target());
                     }
                     state.setArrangedWindowBounds(targetBounds);
                     state.clearFullscreenRestoreBounds();
                     state.setAppRequestedFullscreen(false);
-                    rememberWindowed(task, targetBounds, workAreaBounds);
+                    rememberWindowed(task, targetBounds, geometry.workArea());
                     if (latestBounds != null && !latestBounds.equals(targetBounds)) {
                         mNativeWindowBounds.requestBounds(task, latestBounds, true);
                     }
                     mRuntimeState.focusTask(taskId);
                     mRuntimeState.scheduleRefresh();
                 });
-        final DesktopWindowTransitionRequest request =
-                DesktopWindowTransitionRequest.restoreFreeform(
+        submitRequired(task, () -> DesktopWindowTransitionRequest.restoreFreeform(
                         mRuntimeState.displayId(),
                         taskId,
                         targetBounds,
                         densityFor(task),
-                        "native-window-snap-shortcut");
-        DesktopWindowTransitionProvenance.noteDecision(task, request);
-        submitRequired(request, callback);
+                        "native-window-snap-shortcut"), callback);
     }
 
     private void applyRestoreShortcut(
@@ -592,7 +546,8 @@ final class DesktopWindowTransitionController {
             final TaskRepository.ActionCallback completion) {
         final int taskId = task.taskId;
         final DesktopTaskRuntimeState state = mTaskStates.state(taskId);
-        if (!state.beginFullscreenTransition()) {
+        final var transition = state.beginFullscreenTransition();
+        if (transition == null) {
             complete(
                     completion,
                     false,
@@ -602,18 +557,10 @@ final class DesktopWindowTransitionController {
         final int displayId = mRuntimeState.displayId();
         state.setFullscreenRestoreBounds(task.bounds);
         final Long hostedVersion = mHostedImmersiveVersions.get(taskId);
-        if (!appRequested) {
-            rememberWindowed(
-                    task,
-                    task.bounds,
-                    mNativeWindowBounds.getTaskbarMaximizedBounds());
-        }
-        mNativeWindowBounds.clearForFullscreen(task.taskId);
         if (appRequested) {
             state.setAppRequestedFullscreen(true);
         }
-        mDisplayTaskState.beginFullscreenTransition(
-                mDisplayTaskState.visibleTasks(), task.taskId);
+        transition.workspace = mDisplayTaskState.beginFullscreenTransition(task.taskId);
         final TaskRepository.ActionCallback pendingCompletion = result ->
                 complete(completion, result.success, result.message);
         mFullscreenCompletions.put(state, pendingCompletion);
@@ -625,13 +572,13 @@ final class DesktopWindowTransitionController {
                     if (!mTaskStates.isCurrent(taskId, state)
                             || !mRuntimeState.isRunning()
                             || mRuntimeState.displayId() != displayId) {
+                        transition.finish(false);
                         completeFullscreen(state, pendingCompletion,
                                 false, "desktop task transition was cancelled");
                         return;
                     }
                     if (!result.success) {
-                        state.finishFullscreenTransition();
-                        finishWorkspaceTransition(displayId, false);
+                        transition.finish(false);
                         state.clearFullscreenRestoreBounds();
                         if (appRequested) {
                             state.setAppRequestedFullscreen(false);
@@ -656,8 +603,7 @@ final class DesktopWindowTransitionController {
                                 true, result.message);
                         return;
                     }
-                    state.finishFullscreenTransition();
-                    finishWorkspaceTransition(displayId, true);
+                    transition.finish(true);
                     if (BuiltInDesktopAppCatalog.remembersWindowState(task)) {
                         AppWindowStateStore.rememberMode(
                                 mAppProfile.windowReference(task),
@@ -666,20 +612,23 @@ final class DesktopWindowTransitionController {
                     completeFullscreen(state, pendingCompletion,
                             true, result.message);
                 });
-        final DesktopWindowTransitionRequest request = appRequested
+        submitRequired(task, () -> {
+            final int density = densityFor(task);
+            if (!appRequested) rememberWindowed(task, task.bounds, mNativeWindowBounds.getTaskbarMaximizedBounds());
+            mNativeWindowBounds.clearForFullscreen(task.taskId);
+            return appRequested
                 ? DesktopWindowTransitionRequest.enterAppFullscreen(
                         displayId,
                         taskId,
                         task.bounds,
-                        densityFor(task),
+                        density,
                         "application-immersive-reconciliation")
                 : DesktopWindowTransitionRequest.enterFullscreen(
                         displayId,
                         taskId,
-                        densityFor(task),
+                        density,
                         "native-window-fullscreen-shortcut");
-        DesktopWindowTransitionProvenance.noteDecision(task, request);
-        submitRequired(request, callback);
+        }, callback);
     }
 
     private void restoreFullscreenTask(
@@ -687,46 +636,30 @@ final class DesktopWindowTransitionController {
             final boolean userRequested) {
         final int taskId = task.taskId;
         final DesktopTaskRuntimeState state = mTaskStates.state(taskId);
-        if (!state.beginFullscreenRestoreTransition()) {
+        final var transition = state.beginFullscreenRestoreTransition();
+        if (transition == null) {
             return;
         }
-        final Rect savedBounds = state.fullscreenRestoreBounds();
-        final Rect targetBounds;
-        if (savedBounds != null) {
-            targetBounds = savedBounds;
-        } else {
-            try {
-                targetBounds = FloatingWindowController
-                        .getDefaultWindowBounds(mRuntimeState.displayId());
-            } catch (IOException e) {
-                state.finishFullscreenTransition();
-                Log.w(TAG,
-                        "cannot resolve fullscreen restore bounds", e);
-                return;
-            }
-        }
-        final Rect workAreaBounds =
-                mNativeWindowBounds.getTaskbarMaximizedBounds();
+        final RestoreGeometry geometry = prepareRestore(state, transition);
+        if (geometry == null) return;
         final TaskRepository.ActionCallback callback =
                 result -> mHandler.post(() -> finishFullscreenRestore(
                         task,
                         state,
-                        targetBounds,
-                        workAreaBounds,
+                        transition,
+                        geometry.target(),
+                        geometry.workArea(),
                         userRequested,
                         result.success,
                         result.message));
-        final DesktopWindowTransitionRequest request =
-                DesktopWindowTransitionRequest.restoreFreeform(
+        submitRequired(task, () -> DesktopWindowTransitionRequest.restoreFreeform(
                         mRuntimeState.displayId(),
                         taskId,
-                        targetBounds,
+                        geometry.target(),
                         densityFor(task),
                         userRequested
                                 ? "native-window-restore-shortcut"
-                                : "application-immersive-reconciliation");
-        DesktopWindowTransitionProvenance.noteDecision(task, request);
-        submitRequired(request, callback);
+                                : "application-immersive-reconciliation"), callback);
     }
 
     private int densityFor(final TaskRepository.TaskEntry task) {
@@ -734,26 +667,50 @@ final class DesktopWindowTransitionController {
                 mAppProfile.application(task), mRuntimeState.displayId());
     }
 
+    private record RestoreGeometry(Rect target, Rect workArea) {}
+
+    private RestoreGeometry prepareRestore(DesktopTaskRuntimeState state,
+            DesktopTaskRuntimeState.FullscreenTransition transition) {
+        try {
+            final Rect saved = state.fullscreenRestoreBounds();
+            return new RestoreGeometry(saved != null ? saved
+                    : FloatingWindowController.getDefaultWindowBounds(mRuntimeState.displayId()),
+                    mNativeWindowBounds.getTaskbarMaximizedBounds());
+        } catch (IOException | RuntimeException e) {
+            transition.finish(false);
+            Log.w(TAG, "cannot resolve fullscreen restore geometry", e);
+            return null;
+        }
+    }
+
     private boolean submit(
             final DesktopWindowTransitionRequest request,
             final TaskRepository.ActionCallback callback) {
         DesktopWindowTransitionProvenance.noteMagicDeskCommand(request);
-        final boolean accepted = mGateway.submit(request, callback);
-        if (!accepted) DesktopWindowTransitionProvenance.rejectCommand(request.taskId);
-        DesktopWindowTransitionDiagnostics.recordSubmission(
-                request, accepted);
-        return accepted;
+        boolean accepted = false;
+        try {
+            accepted = mGateway.submit(request, callback);
+            return accepted;
+        } finally {
+            if (!accepted) DesktopWindowTransitionProvenance.rejectCommand(request.taskId);
+            DesktopWindowTransitionDiagnostics.recordSubmission(request, accepted);
+        }
     }
 
     private void submitRequired(
-            final DesktopWindowTransitionRequest request,
+            final TaskRepository.TaskEntry task,
+            final java.util.function.Supplier<DesktopWindowTransitionRequest> prepare,
             final TaskRepository.ActionCallback callback) {
-        if (submit(request, callback)) {
-            return;
+        String failure = "desktop transition gateway unavailable";
+        try {
+            final DesktopWindowTransitionRequest request = prepare.get();
+            DesktopWindowTransitionProvenance.noteDecision(task, request);
+            if (submit(request, callback)) return;
+        } catch (RuntimeException e) {
+            failure = "desktop transition failed: " + e;
+            Log.w(TAG, "could not submit window transition for task=" + task.taskId, e);
         }
-        callback.onComplete(new TaskRepository.ActionResult(
-                false,
-                "desktop transition gateway unavailable"));
+        callback.onComplete(new TaskRepository.ActionResult(false, failure));
     }
 
     private static void complete(
@@ -769,15 +726,15 @@ final class DesktopWindowTransitionController {
     private void finishFullscreenRestore(
             final TaskRepository.TaskEntry task,
             final DesktopTaskRuntimeState state,
+            final DesktopTaskRuntimeState.FullscreenTransition transition,
             final Rect targetBounds,
             final Rect workAreaBounds,
             final boolean userRequested,
             final boolean success,
             final String message) {
-        if (!mTaskStates.isCurrent(task.taskId, state)) {
+        if (!mTaskStates.isCurrent(task.taskId, state) || !transition.finish(success)) {
             return;
         }
-        state.finishFullscreenTransition();
         if (!success) {
             Log.w(TAG, "fullscreen restore failed task=" + task.taskId
                     + " message=" + message);
@@ -792,36 +749,31 @@ final class DesktopWindowTransitionController {
         mRuntimeState.scheduleRefresh();
     }
 
-    private void reconcileImmersiveRequests(
+    void reconcileImmersiveRequests(
             final List<TaskRepository.TaskEntry> allTasks,
             final List<TaskRepository.TaskEntry> visibleFreeformTasks,
             final boolean focusHandoffPending) {
-        final Set<Integer> liveTaskIds = new HashSet<>();
-        for (final TaskRepository.TaskEntry task : allTasks) {
-            liveTaskIds.add(Integer.valueOf(task.taskId));
-        }
-        final Set<Integer> staleAutomaticTasks =
-                appRequestedFullscreenTaskIds();
-        staleAutomaticTasks.removeAll(liveTaskIds);
-        for (final Integer taskId : staleAutomaticTasks) {
-            forgetTaskState(taskId.intValue());
-        }
-
-        for (final Integer taskId : appRequestedFullscreenTaskIds()) {
-            final DesktopTaskRuntimeState state =
-                    mTaskStates.find(taskId.intValue());
-            if (state == null
-                    || state.immersiveRequested() == null
-                    || state.isImmersiveRequested()) {
+        for (final DesktopTaskRuntimeState state : mTaskStates.snapshot()) {
+            if (!state.isAppRequestedFullscreen() && !state.isFullscreenTransition()) continue;
+            final TaskRepository.TaskEntry task = findTask(allTasks, state.taskId());
+            if (task == null) {
+                if (state.isAppRequestedFullscreen()) forgetTaskState(state.taskId());
                 continue;
             }
-            final TaskRepository.TaskEntry task =
-                    findTask(allTasks, taskId.intValue());
-            if (task == null) {
+            if (!task.isFreeform() && !task.isFullscreen()) {
+                // The snapshot cannot confirm our placement. Leave Android's mode untouched.
                 state.setAppRequestedFullscreen(false);
                 state.clearFullscreenRestoreBounds();
+                state.setPendingSnapBounds(null);
+                state.setManualImmersiveOverride(true);
+                finishObservedTransition(state, false, "task left desktop windowing modes");
                 continue;
             }
+            if (!state.isAppRequestedFullscreen()) continue;
+            if (task.isFullscreen() && state.isFullscreenEntryTransition()) {
+                finishObservedTransition(state, true, "fullscreen observed");
+            }
+            if (state.immersiveRequested() == null || state.isImmersiveRequested()) continue;
             if (hasFixedRequestedOrientation(
                     state.requestedOrientation())) {
                 // Insets and orientation callbacks are independent. Keep the
@@ -848,11 +800,7 @@ final class DesktopWindowTransitionController {
                 // observer samples. Its freeform state proves that the entry
                 // transition was overtaken; complete that state before
                 // starting the canonical restore below.
-                state.finishFullscreenTransition();
-                if (!hasFullscreenTransitions()) {
-                    finishWorkspaceTransition(
-                            mRuntimeState.displayId(), true);
-                }
+                finishObservedTransition(state, false, "fullscreen entry was overtaken by restore");
             }
             // An activity orientation change can make firmware restore the
             // task mode before WMShell restores its caption and desktop
@@ -910,99 +858,6 @@ final class DesktopWindowTransitionController {
                         == ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT;
     }
 
-    private void reconcileSubmittedAppFullscreenTransitions(
-            final List<TaskRepository.TaskEntry> tasks) {
-        if (!hasFullscreenTransitions()
-                || !hasAppRequestedFullscreenTasks()) {
-            return;
-        }
-        final Set<Integer> liveTaskIds = new HashSet<>();
-        final Set<Integer> completedTaskIds = new HashSet<>();
-        for (final TaskRepository.TaskEntry task : tasks) {
-            if (task == null) {
-                continue;
-            }
-            final Integer taskId = Integer.valueOf(task.taskId);
-            liveTaskIds.add(taskId);
-            final DesktopTaskRuntimeState state =
-                    mTaskStates.find(task.taskId);
-            if (state != null
-                    && state.isFullscreenTransition()
-                    && state.isFullscreenEntryTransition()
-                    && state.isAppRequestedFullscreen()
-                    && !task.isFreeform()) {
-                completedTaskIds.add(taskId);
-            }
-        }
-        for (final Integer taskId : completedTaskIds) {
-            final DesktopTaskRuntimeState state =
-                    mTaskStates.find(taskId.intValue());
-            if (state != null) {
-                state.finishFullscreenTransition();
-            }
-        }
-        if (!completedTaskIds.isEmpty()
-                && !hasFullscreenTransitions()) {
-            finishWorkspaceTransition(
-                    mRuntimeState.displayId(), true);
-        }
-
-        final Set<Integer> removedTaskIds = fullscreenTransitionTaskIds();
-        removedTaskIds.retainAll(appRequestedFullscreenTaskIds());
-        removedTaskIds.removeAll(liveTaskIds);
-        for (final Integer taskId : removedTaskIds) {
-            forgetTaskState(taskId.intValue());
-        }
-    }
-
-    private boolean hasFullscreenTransitions() {
-        for (final DesktopTaskRuntimeState state : mTaskStates.snapshot()) {
-            if (state.isFullscreenTransition()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean hasAppRequestedFullscreenTasks() {
-        for (final DesktopTaskRuntimeState state : mTaskStates.snapshot()) {
-            if (state.isAppRequestedFullscreen()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private Set<Integer> fullscreenTransitionTaskIds() {
-        final Set<Integer> taskIds = new HashSet<>();
-        for (final DesktopTaskRuntimeState state : mTaskStates.snapshot()) {
-            if (state.isFullscreenTransition()) {
-                taskIds.add(Integer.valueOf(state.taskId()));
-            }
-        }
-        return taskIds;
-    }
-
-    private Set<Integer> appRequestedFullscreenTaskIds() {
-        final Set<Integer> taskIds = new HashSet<>();
-        for (final DesktopTaskRuntimeState state : mTaskStates.snapshot()) {
-            if (state.isAppRequestedFullscreen()) {
-                taskIds.add(Integer.valueOf(state.taskId()));
-            }
-        }
-        return taskIds;
-    }
-
-    private void finishWorkspaceTransition(
-            final int displayId,
-            final boolean success) {
-        mDisplayTaskState.finishFullscreenTransition(success);
-        if (mRuntimeState.isRunning()
-                && mRuntimeState.displayId() == displayId) {
-            mRuntimeState.scheduleRefresh();
-        }
-    }
-
     private void rememberWindowed(
             final TaskRepository.TaskEntry task,
             final Rect bounds,
@@ -1018,18 +873,6 @@ final class DesktopWindowTransitionController {
             AppWindowStateStore.rememberWindowed(
                     mAppProfile.windowReference(task), relative);
         }
-    }
-
-    private static TaskRepository.TaskEntry findTopFullscreenTask(
-            final List<TaskRepository.TaskEntry> tasks) {
-        for (final TaskRepository.TaskEntry task : tasks) {
-            if (task.active && !task.isFreeform()
-                    && DesktopManagedTaskPolicy
-                            .isControllableApplicationTask(task)) {
-                return task;
-            }
-        }
-        return null;
     }
 
     private static TaskRepository.TaskEntry findTask(

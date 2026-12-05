@@ -48,7 +48,7 @@ public final class TermuxPtyProtocolTest {
 
         assertEquals(
                 1234L,
-                TermuxPtyProtocol.parseHello(frame, TOKEN).processId);
+                PtyEndpoint.parse(TermuxPtyProtocol.authenticatedIdentity(frame.payload, TOKEN)).processId());
     }
 
     @Test(expected = IOException.class)
@@ -57,7 +57,7 @@ public final class TermuxPtyProtocolTest {
                 TermuxPtyProtocol.FRAME_HELLO,
                 (TOKEN + " 1234 5678 /dev/pts/9").getBytes(StandardCharsets.US_ASCII));
 
-        TermuxPtyProtocol.parseHello(frame, TOKEN.substring(1) + "0");
+        TermuxPtyProtocol.authenticatedIdentity(frame.payload, TOKEN.substring(1) + "0");
     }
 
     @Test
@@ -80,14 +80,12 @@ public final class TermuxPtyProtocolTest {
     }
 
     @Test
-    public void rejectsUnexpectedHelloFrame() {
-        final TermuxPtyProtocol.Frame frame = new TermuxPtyProtocol.Frame(
-                TermuxPtyProtocol.FRAME_OUTPUT,
-                (TOKEN + " 12").getBytes(StandardCharsets.US_ASCII));
-
+    public void rejectsUnexpectedHelloFrame() throws IOException {
+        final var socket = new FragmentedSocket(frame(TermuxPtyProtocol.FRAME_OUTPUT,
+                (TOKEN + " 12").getBytes(StandardCharsets.US_ASCII)), 0);
         assertThrows(
                 IOException.class,
-                () -> TermuxPtyProtocol.parseHello(frame, TOKEN));
+                () -> TermuxPtyProtocol.readIdentity(socket, TOKEN, 1000, socket.time::get));
     }
 
     @Test
@@ -129,7 +127,7 @@ public final class TermuxPtyProtocolTest {
         final FragmentedSocket socket = new FragmentedSocket(hello, 100);
 
         assertThrows(SocketTimeoutException.class,
-                () -> TermuxPtyProtocol.readHello(socket, TOKEN, 500, socket.time::get));
+                () -> TermuxPtyProtocol.readIdentity(socket, TOKEN, 500, socket.time::get));
 
         assertEquals(List.of(500, 400, 300, 200, 100), socket.timeouts);
     }
@@ -142,8 +140,8 @@ public final class TermuxPtyProtocolTest {
         bytes.write(frame(TermuxPtyProtocol.FRAME_OUTPUT, new byte[]{65}));
         final FragmentedSocket socket = new FragmentedSocket(bytes.toByteArray(), 1);
 
-        assertEquals(1234L, TermuxPtyProtocol.readHello(
-                socket, TOKEN, 1000, socket.time::get).processId);
+        assertEquals(1234L, PtyEndpoint.parse(TermuxPtyProtocol.readIdentity(
+                socket, TOKEN, 1000, socket.time::get)).processId());
         assertArrayEquals(new byte[]{65}, TermuxPtyProtocol.readFrame(
                 new DataInputStream(socket.getInputStream())).payload);
     }
@@ -154,9 +152,40 @@ public final class TermuxPtyProtocolTest {
                 new byte[]{17, 0, 0, 1, 0}, 0);
 
         final IOException failure = assertThrows(IOException.class,
-                () -> TermuxPtyProtocol.readHello(socket, TOKEN, 1000, socket.time::get));
-        assertEquals("invalid Termux PTY handshake frame", failure.getMessage());
+                () -> TermuxPtyProtocol.readIdentity(socket, TOKEN, 1000, socket.time::get));
+        assertEquals("Invalid relay handshake frame", failure.getMessage());
         assertEquals(5, socket.timeouts.size());
+    }
+
+    @Test public void commandRelayDoesNotRestartTheDeadlineAtThePayload() throws Exception {
+        var socket = new FragmentedSocket(frame(PtyBridgeHello.TYPE, TOKEN.getBytes(StandardCharsets.US_ASCII)), 10);
+        assertThrows(SocketTimeoutException.class, () -> PtyBridgeHello.command(
+                PtyBridgeHello.socket(socket, 70, socket.time::get), TOKEN));
+        assertEquals(List.of(70, 60, 50, 40, 30, 20, 10), socket.timeouts);
+    }
+
+    @Test public void commandRelayRejectsWrongShapeAndPreservesFirstOutputByte() throws Exception {
+        var data = new ByteArrayOutputStream();
+        data.write(frame(PtyBridgeHello.TYPE, TOKEN.getBytes(StandardCharsets.US_ASCII)));
+        data.write(172);
+        var input = new DataInputStream(new ByteArrayInputStream(data.toByteArray()));
+        org.junit.Assert.assertTrue(PtyBridgeHello.command(input::readFully, TOKEN));
+        assertEquals(172, input.read());
+        var invalid = new DataInputStream(new ByteArrayInputStream(new byte[]{17, 0, 0, 0, 65, 42}));
+        assertThrows(IOException.class, () -> PtyBridgeHello.command(invalid::readFully, TOKEN));
+        assertEquals(42, invalid.read());
+    }
+
+    @Test public void selectedPtyReportsInvalidBirthIdentityWithoutWaitingForAnotherPeer() throws Exception {
+        try (var listener = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress());
+             var client = new Socket(listener.getInetAddress(), listener.getLocalPort());
+             var candidate = listener.accept()) {
+            client.getOutputStream().write(frame(PtyBridgeHello.TYPE, (TOKEN + " invalid").getBytes(StandardCharsets.US_ASCII)));
+            IOException failure = assertThrows(IOException.class,
+                    () -> TermuxPtyTransport.acceptClient(candidate, TOKEN, "/", 2000));
+            assertEquals("invalid PTY identity", failure.getMessage());
+            assertEquals(true, candidate.isClosed());
+        }
     }
 
     private static final class FragmentedSocket extends Socket {

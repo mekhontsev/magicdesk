@@ -10,7 +10,8 @@
 static struct {
     uint32_t available, written;
     VkResult query_result, fill_result;
-    bool null_handle;
+    bool null_handle, check_extensions, wide_queues;
+    unsigned extension_queries, extension_fills, queue_creations;
     unsigned opened, queried, filled, inspected, destroyed, closed;
 } state;
 static char library, instance, physical[32];
@@ -49,9 +50,45 @@ static VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysical
     assert(state.filled == 1 && state.inspected < state.written);
     assert(device == (VkPhysicalDevice)&physical[state.inspected++]);
     // Stop device selection after enumeration; real GPU coverage uses graphics-test.
-    *output = (VkPhysicalDeviceProperties){.apiVersion = VK_API_VERSION_1_0};
+    *output = (VkPhysicalDeviceProperties){.apiVersion = state.check_extensions ? VK_API_VERSION_1_1 : VK_API_VERSION_1_0};
 }
 
+static VKAPI_ATTR VkResult VKAPI_CALL extensions(VkPhysicalDevice device, const char *layer, uint32_t *count,
+        VkExtensionProperties *output) {
+    assert(device == (VkPhysicalDevice)&physical[0] && !layer);
+    const char *names[] = {"VK_ANDROID_external_memory_android_hardware_buffer", "VK_EXT_queue_family_foreign",
+        "VK_KHR_external_semaphore_fd", "VK_KHR_swapchain"};
+    if (!output) {
+        ++state.extension_queries;
+        *count = state.wide_queues ? 4 : 0;
+        return VK_SUCCESS;
+    }
+    assert(state.wide_queues && *count == 4);
+    ++state.extension_fills;
+    for (unsigned i = 0; i < 4; ++i) strcpy(output[i].extensionName, names[i]);
+    return VK_SUCCESS;
+}
+static VKAPI_ATTR void VKAPI_CALL semaphore(VkPhysicalDevice device, const VkPhysicalDeviceExternalSemaphoreInfo *info,
+        VkExternalSemaphoreProperties *properties) {
+    (void)device; (void)info;
+    properties->externalSemaphoreFeatures = VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT | VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT;
+}
+static VKAPI_ATTR void VKAPI_CALL queues(VkPhysicalDevice device, uint32_t *count, VkQueueFamilyProperties *output) {
+    (void)device;
+    if (!output) { *count = 46; return; }
+    if (*count > 46) *count = 46;
+    for (unsigned i = 0; i < *count; ++i)
+        output[i] = (VkQueueFamilyProperties){.queueCount = 1,
+            .queueFlags = i == 45 ? VK_QUEUE_GRAPHICS_BIT : VK_QUEUE_TRANSFER_BIT};
+}
+static VKAPI_ATTR VkResult VKAPI_CALL reject_device(VkPhysicalDevice device, const VkDeviceCreateInfo *info,
+        const VkAllocationCallbacks *allocator, VkDevice *output) {
+    assert(device == (VkPhysicalDevice)&physical[0] && !allocator && info->queueCreateInfoCount == 1);
+    assert(info->pQueueCreateInfos->queueFamilyIndex == 45);
+    ++state.queue_creations;
+    *output = VK_NULL_HANDLE;
+    return VK_ERROR_INITIALIZATION_FAILED;
+}
 static VKAPI_ATTR void VKAPI_CALL unexpected(void) {
     abort();
 }
@@ -65,6 +102,10 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL get_proc(VkInstance value, const
     if (!strcmp(name, "vkDestroyInstance")) return (PFN_vkVoidFunction)destroy_instance;
     if (!strcmp(name, "vkEnumeratePhysicalDevices")) return (PFN_vkVoidFunction)enumerate;
     if (!strcmp(name, "vkGetPhysicalDeviceProperties")) return (PFN_vkVoidFunction)properties;
+    if (!strcmp(name, "vkEnumerateDeviceExtensionProperties")) return (PFN_vkVoidFunction)extensions;
+    if (!strcmp(name, "vkGetPhysicalDeviceExternalSemaphoreProperties")) return (PFN_vkVoidFunction)semaphore;
+    if (!strcmp(name, "vkGetPhysicalDeviceQueueFamilyProperties")) return (PFN_vkVoidFunction)queues;
+    if (!strcmp(name, "vkCreateDevice")) return (PFN_vkVoidFunction)reject_device;
     return unexpected;
 }
 
@@ -105,6 +146,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[1], "fill-error")) state.fill_result = VK_ERROR_INITIALIZATION_FAILED;
         else if (!strcmp(argv[1], "invalid-count")) state.written = state.available + 1;
         else if (!strcmp(argv[1], "null-handle")) state.null_handle = true;
+        else if (!strcmp(argv[1], "no-extensions") || !strcmp(argv[1], "wide-queues")) {
+            state.available = state.written = expected_properties = 1;
+            state.check_extensions = true;
+            state.wide_queues = !strcmp(argv[1], "wide-queues");
+        }
         else abort();
     }
     MdgDevice *device = mdg_device_create(software);
@@ -119,6 +165,8 @@ int main(int argc, char **argv) {
     assert(state.opened == (software ? 0u : 1u));
     assert(state.queried == state.opened && state.filled == expected_fill);
     assert(state.inspected == expected_properties);
+    assert(state.extension_queries == state.check_extensions && state.extension_fills == state.wide_queues);
+    assert(state.queue_creations == state.wide_queues);
     assert(state.destroyed == state.opened && state.closed == state.opened);
     printf("Vulkan enumeration %s: passed\n", argv[1]);
     return 0;

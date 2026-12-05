@@ -4,6 +4,36 @@ import org.junit.Test;
 
 /** Executes the production allocation branch without display or GPU resources. */
 public final class ProtectedVirtualDisplayTest {
+    @Test public void failedRemovalClosesLocalOwnersButCanRetryAndroidRelease() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+                boolean mReleased, mDisplayReleased;
+                int wakes;
+                static class Display {
+                    int calls;
+                    void release() { if (++calls == 1) throw new IllegalStateException("binder"); }
+                }
+                static class Output {
+                    int closes, detaches;
+                    void setOnImageAvailableListener(Object listener, Object handler) { detaches++; }
+                    void close() { closes++; }
+                }
+                final Display mDisplay = new Display();
+                final Output mOutput = new Output();
+                void releasePresentationWakeLock() { wakes++; throw new IllegalStateException("wake"); }
+                public static void verify() {
+                    var f = new Fixture();
+                    try { f.release(); throw new AssertionError("removal accepted"); }
+                    catch (IllegalStateException expected) {
+                        check(expected.getMessage().equals("binder") && expected.getSuppressed().length == 1,
+                                "lost Android or wake error");
+                    }
+                    check(f.mReleased && f.mOutput.closes == 1 && f.mOutput.detaches == 1, "live local sink");
+                    f.release(); f.release();
+                    check(f.mDisplay.calls == 2 && f.wakes == 1 && f.mOutput.closes == 1, "wrong retry scope");
+                }
+                """ + RuntimeSourceFixture.methods("FrameworkVirtualDisplayApi", "release"), "ResourceCleanup");
+    }
+
     @Test public void permissionAndProtectedSinkFormOneCreationContract() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final String SECURE_OUTPUT_PERMISSION = "secure-output";
@@ -33,11 +63,12 @@ public final class ProtectedVirtualDisplayTest {
                     int getFlags() { return flags; }
                 }
                 static class VirtualDisplay {
+                    static boolean rejectRelease;
                     final Display display;
                     boolean released;
                     VirtualDisplay(int flags) { display = new Display(flags); }
                     Display getDisplay() { return display; }
-                    void release() { released = true; }
+                    void release() { released = true; if (rejectRelease) throw new IllegalStateException("release"); }
                 }
                 static class PixelFormat { static final int RGBA_8888 = 1; }
                 static class ImageFormat { static final int PRIVATE = 34; }
@@ -96,7 +127,14 @@ public final class ProtectedVirtualDisplayTest {
                     try { api.create(context, unlocked); throw new AssertionError("silent keyguard policy downgrade"); }
                     catch(IllegalStateException expected) { }
                     check(manager.last.released && ImageReader.last.closed, "unlocked failure leaked resources");
+                    VirtualDisplay.rejectRelease = true;
+                    try { api.create(context, unlocked); throw new AssertionError("silent keyguard policy downgrade"); }
+                    catch (IllegalStateException expected) {
+                        check(expected.getMessage().contains("always-unlocked"), "cleanup masked the creation failure");
+                        check(expected.getSuppressed().length == 1, "missing cleanup failure");
+                    }
+                    check(ImageReader.last.closed, "display release failure leaked its frame sink");
                 }
-                """ + RuntimeSourceFixture.methods("FrameworkVirtualDisplayApi", "create"), "VirtualDisplaySpec");
+                """ + RuntimeSourceFixture.methods("FrameworkVirtualDisplayApi", "create"), "VirtualDisplaySpec", "ResourceCleanup");
     }
 }

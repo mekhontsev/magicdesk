@@ -20,6 +20,25 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class AndroidActivityResultStoreTest {
+    @Test public void documentConsumerNeverImportsATruncatedSelection() throws Exception {
+        var data = data().put("clipUrisTruncated", true);
+        try (var result = new AndroidActivityResultStore.ClaimedResult(
+                AndroidActivityResultStore.Entry.completed("id", -1, data, List.of()))) {
+            assertTrue(assertThrows(java.io.IOException.class, () -> result.selectedUris(null))
+                    .getMessage().contains("at most " + AndroidActivityResultData.MAX_CLIP_ITEMS));
+        }
+        try (var result = new AndroidActivityResultStore.ClaimedResult(
+                AndroidActivityResultStore.Entry.completed("id", 0, data, List.of()))) {
+            assertNull(result.selectedUris(null));
+        }
+    }
+
+    @Test public void grantsAndImportsSharePrimaryFirstDeduplication() throws Exception {
+        var data = data().put("clipUris", new JSONArray().put("content://original").put("")
+                .put("content://last").put("content://last"));
+        assertEquals(List.of("content://original", "content://last"), AndroidActivityResultData.returnedUris(data));
+    }
+
     @Test
     public void failedReleaseStillAttemptsEveryGrantAndPreservesTheFailures() throws Exception {
         final List<String> released = new ArrayList<>();

@@ -1,13 +1,11 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
-import android.content.IntentSender;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.os.ParcelFileDescriptor;
-import org.json.JSONObject;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.*;
@@ -23,11 +21,9 @@ final class ShellAppUpdate {
                 .getPackageManager().getPackageInstaller();
     }
 
-    static String prepare(Context context, ShellFileSystem files, String source,
-            long device, long inode, String expectedSha, int userId) {
+    static StagedAppUpdate prepare(Context context, ParcelFileDescriptor descriptor, String expectedSha, int userId) {
         int sessionId = -1;
         PackageInstaller installer = null;
-        final ParcelFileDescriptor descriptor = files.openVerified(source, "r", device, inode);
         try (var stream = new ParcelFileDescriptor.AutoCloseInputStream(descriptor)) {
             final String sha = AutomationFileTransfers.digestArgument(expectedSha);
             final PackageManager manager = ShellIdentityContext.create(context).getPackageManager();
@@ -56,21 +52,16 @@ final class ShellAppUpdate {
                 }
                 if (!Arrays.equals(digest.digest(), hexBytes(sha))) throw new IllegalArgumentException("APK SHA-256 mismatch");
             }
-            return new JSONObject().put("sessionId", sessionId).put("sha256", sha)
-                    .put("versionCode", candidate.getLongVersionCode()).put("versionName", candidate.versionName).toString();
+            final StagedAppUpdate staged = new StagedAppUpdate();
+            staged.sessionId = sessionId;
+            staged.versionCode = candidate.getLongVersionCode();
+            staged.versionName = candidate.versionName;
+            return staged;
         } catch (Exception error) {
             if (installer != null && sessionId >= 0) {
                 try { installer.abandonSession(sessionId); } catch (RuntimeException cleanup) { error.addSuppressed(cleanup); }
             }
             throw new IllegalArgumentException("cannot prepare MagicDesk update: " + ShellAccess.usefulMessage(error), error);
-        }
-    }
-
-    static void commit(Context context, int sessionId, int userId, IntentSender callback) {
-        try (PackageInstaller.Session session = installer(context, userId).openSession(sessionId)) {
-            session.commit(callback);
-        } catch (Exception error) {
-            throw new IllegalStateException("cannot commit MagicDesk update", error);
         }
     }
 

@@ -38,7 +38,11 @@ public final class ThemeAssets {
 
     /** Root must be dedicated app-private storage. Construction performs no decoding or disk reads. */
     public ThemeAssets(Path root) {
-        store = new ThemeBundleStore(root, this::validate);
+        this(root, ThemeBundleLimits.DEFAULT);
+    }
+
+    ThemeAssets(Path root, ThemeBundleLimits limits) {
+        store = new ThemeBundleStore(root, limits, this::validate);
     }
 
     public ThemeBundleStore store() { return store; }
@@ -82,12 +86,10 @@ public final class ThemeAssets {
             for (var texture : resources.shader().textures()) {
                 String path = texture.path();
                 if (textures.containsKey(path)) continue;
-                require(bundle, path, ThemeBundle.Kind.WALLPAPER);
+                var entry = require(bundle, path, ThemeBundle.Kind.WALLPAPER);
+                texture.checkSize(entry.image());
                 Bitmap bitmap = bitmap(path, ThemeBundle.Kind.WALLPAPER, bundle.readAsset(path, ThemeBundle.Kind.WALLPAPER),
-                        store.limits(), store.limits().totalPixels() - pixels);
-                if ((long) bitmap.getWidth() * bitmap.getHeight() > WallpaperPolicy.MAX_MOTION_PIXELS) {
-                    throw new IOException("Shader texture exceeds 4 megapixels: " + path);
-                }
+                        store.limits(), Math.min(WallpaperPolicy.MAX_MOTION_PIXELS, store.limits().totalPixels() - pixels));
                 pixels += (long) bitmap.getWidth() * bitmap.getHeight();
                 textures.put(path, bitmap);
             }
@@ -107,10 +109,12 @@ public final class ThemeAssets {
     /** Memory pressure hook. Existing prepared snapshots remain valid. */
     public synchronized void clearCache() { bitmaps.clear(); fonts.clear(); wallpapers.clear(); }
 
-    private void require(ThemeBundle bundle, String path, ThemeBundle.Kind kind) throws IOException {
-        if (bundle.require(path, kind).bytes() > store.limits().bytes(kind)) {
+    private ThemeBundle.Entry require(ThemeBundle bundle, String path, ThemeBundle.Kind kind) throws IOException {
+        var entry = bundle.require(path, kind);
+        if (entry.bytes() > store.limits().bytes(kind)) {
             throw new IOException("Theme reference exceeds asset byte budget: " + path);
         }
+        return entry;
     }
 
     private ThemeBundle.ImageSize validate(String path, ThemeBundle.Kind kind, byte[] bytes,
@@ -132,9 +136,13 @@ public final class ThemeAssets {
             long remainingPixels) throws IOException {
         ThemeBundleFormat.signature(path, ThemeBundle.Kind.WALLPAPER, bytes);
         String key = ThemeBundleFiles.sha256(bytes);
-        WallpaperAsset asset = wallpapers.get(key);
-        if (asset == null) asset = WallpaperAsset.decode(bytes, limits.imageDimension(), limits.imageDimension());
-        limits.checkImage(ThemeBundle.Kind.WALLPAPER, asset.width(), asset.height(), remainingPixels);
+        WallpaperAsset cached = wallpapers.get(key);
+        if (cached != null) {
+            limits.checkImage(ThemeBundle.Kind.WALLPAPER, cached.width(), cached.height(), remainingPixels);
+            return cached;
+        }
+        WallpaperAsset asset = WallpaperAsset.decode(bytes, limits.imageDimension(), limits.imageDimension(),
+                (width, height) -> limits.checkImage(ThemeBundle.Kind.WALLPAPER, width, height, remainingPixels));
         wallpapers.put(key, asset, asset.retainedBytes());
         return asset;
     }

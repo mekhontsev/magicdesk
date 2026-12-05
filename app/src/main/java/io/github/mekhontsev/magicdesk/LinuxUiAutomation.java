@@ -3,7 +3,7 @@ package io.github.mekhontsev.magicdesk;
 import android.os.SystemClock;
 import java.io.IOException;
 import java.util.*;
-import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -12,7 +12,13 @@ import org.json.JSONObject;
 final class LinuxUiAutomation implements AutoCloseable {
     private final Map<String, Session> sessions = new HashMap<>();
     private final LinkedHashMap<String, Snapshot> snapshots = new LinkedHashMap<>();
-    private record Session(AtSpiClient client, CompletableFuture<Void> released) { }
+    private boolean closed;
+    private record Session(AtSpiClient client, AtomicBoolean released) {
+        void revoke() {
+            released.set(true);
+            client.bus.wakeWaiters();
+        }
+    }
     private record Handle(AtSpiClient.Node node, long generation) { }
     private record Snapshot(String id, Session session, long created, long retainedAt, Map<String, Handle> handles) { }
     private record Pending(AtSpiClient.Ref ref, String parent, int depth) { }
@@ -54,13 +60,8 @@ final class LinuxUiAutomation implements AutoCloseable {
                     observation.getBoolean("complete"), observation.getBoolean("stable"));
             long remaining = until - SystemClock.uptimeMillis();
             if (matched || remaining <= 0) return waitResult(observation, matched);
-            try {
-                // EVENT_WAIT: AT-SPI change or explicit release; timeout returns the last qualified observation.
-                CompletableFuture.anyOf(session.client.bus.after(observation.getLong("generationStart")), session.released)
-                        .get(remaining, TimeUnit.MILLISECONDS);
-            } catch (TimeoutException error) { return waitResult(observation, false); }
-            catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IOException("UI wait interrupted", error); }
-            catch (ExecutionException error) { throw new IOException("Linux UI event stream ended", error); }
+            if (!session.client.bus.awaitChange(observation.getLong("generationStart"), until, session.released::get))
+                return waitResult(observation, false);
         }
     }
 
@@ -69,9 +70,12 @@ final class LinuxUiAutomation implements AutoCloseable {
     }
 
     private synchronized Session session(String id) throws IOException {
+        if (closed) throw new IOException("Linux UI automation closed");
         var bus = LinuxAutomationLaunch.target(id).bus();
         sessions.entrySet().removeIf(entry -> !entry.getValue().client.bus.alive());
-        return sessions.computeIfAbsent(id, ignored -> new Session(new AtSpiClient(bus), new CompletableFuture<>()));
+        Session session = sessions.computeIfAbsent(id, ignored -> new Session(new AtSpiClient(bus), new AtomicBoolean()));
+        if (session.released.get()) throw new IOException("UI observation is being released");
+        return session;
     }
     private synchronized Snapshot snapshot(String id) throws IOException {
         expire();
@@ -80,7 +84,7 @@ final class LinuxUiAutomation implements AutoCloseable {
     }
     private void expire() {
         long now = SystemClock.uptimeMillis();
-        snapshots.values().removeIf(snapshot -> now - snapshot.retainedAt > 60000 || snapshot.session.released.isDone() || !snapshot.session.client.bus.alive());
+        snapshots.values().removeIf(snapshot -> now - snapshot.retainedAt > 60000 || snapshot.session.released.get() || !snapshot.session.client.bus.alive());
     }
 
     private JSONObject inspect(Session session, JSONObject args) throws IOException, JSONException {
@@ -89,7 +93,7 @@ final class LinuxUiAutomation implements AutoCloseable {
     }
 
     private static void requireActive(Session session) throws IOException {
-        if (session.released.isDone()) throw new IOException("UI observation released");
+        if (session.released.get()) throw new IOException("UI observation released");
         if (Thread.currentThread().isInterrupted()) throw new IOException("UI observation interrupted");
         if (!session.client.bus.alive()) throw new IOException("Linux UI session ended");
     }
@@ -245,11 +249,25 @@ final class LinuxUiAutomation implements AutoCloseable {
     }
     private void release(String id) {
         Session session;
-        synchronized (this) { session = sessions.remove(id); if (session != null) { session.released.complete(null); expire(); } }
-        if (session != null) session.client.release();
+        synchronized (this) {
+            session = sessions.get(id);
+            if (session == null) return;
+            session.revoke();
+            expire();
+        }
+        // Do not admit a new registration on the same bus until deregistration finishes.
+        try { session.client.release(); }
+        finally { synchronized (this) { sessions.remove(id, session); } }
     }
     @Override public void close() {
-        List<String> ids; synchronized (this) { ids = List.copyOf(sessions.keySet()); }
-        for (String id : ids) release(id);
+        final List<Session> detached;
+        synchronized (this) {
+            closed = true;
+            detached = List.copyOf(sessions.values());
+            sessions.clear();
+            snapshots.clear();
+            for (Session session : detached) session.revoke();
+        }
+        ResourceCleanup.all(detached, session -> session.client.release(), null);
     }
 }

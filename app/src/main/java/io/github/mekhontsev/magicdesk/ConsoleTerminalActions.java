@@ -63,10 +63,11 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
         if (session == null || session.files() == null) return;
         ConsoleSessionFilesDialog.show(mActivity, session.files(), paths -> {
             if (mClosed || mSession.get() != session) return;
-            String text = session.files().shellPaths(paths);
+            String text;
+            try { text = session.files().shellPaths(paths); }
+            catch (IllegalArgumentException invalid) { showPathUnavailable(invalid); return; }
             if (text.isEmpty()) return;
-            session.paste(text + " ");
-            mTerminalView.requestFocus();
+            insertText(session, text + " ");
         }, () -> editText(session));
     }
 
@@ -151,7 +152,7 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
                         if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
                         try {
                             ToolApplications.open(mActivity, FileManagerActivity.createSaveIntent(mActivity, content),
-                                    ToolLaunchTarget.resolve("auto", display, DesktopRuntimeBridge.workspaceDisplayIds()),
+                                    DesktopRuntimeBridge.resolveToolTarget("auto", display),
                                     null, this::imageActionFinished);
                         } catch (RuntimeException error) { imageActionFinished(error); }
                     });
@@ -235,7 +236,7 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             mActivity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
         } else {
-            mActivity.startActivity(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            ExternalActivityNavigation.open(mActivity, new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, mActivity.getPackageName())
                     .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, TerminalNotifications.CHANNEL));
         }
@@ -271,20 +272,20 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
 
     @Override
     public void pasteClipboard() {
-        if (mSession.get() == null) {
-            return;
-        }
+        final var session = mSession.get();
+        if (session == null) return;
         final AndroidClipboardGateway.TextReadResult clipboard =
                 AndroidClipboardGateway.get(mActivity).readText();
-        if (clipboard.text.isEmpty()) {
-            return;
-        }
-        final var session = mSession.get();
-        ConsoleContentDelivery.confirm(mActivity, session, clipboard.text, confirmed -> {
+        if (!clipboard.text.isEmpty()) insertText(session, clipboard.text);
+    }
+
+    private void insertText(ConsoleTerminalSession session, String text) {
+        if (!current(session)) return;
+        ConsoleContentDelivery.confirm(mActivity, session, text, confirmed -> {
             try {
-                ConsoleContentDelivery.paste(session, () -> !mClosed && mSession.get() == session,
-                        clipboard.text, confirmed);
+                ConsoleContentDelivery.paste(session, () -> current(session), text, confirmed);
                 mTerminalView.scrollToBottom();
+                mTerminalView.requestFocus();
             } catch (IOException error) {
                 Toast.makeText(mActivity, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
             }
@@ -295,14 +296,12 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
         final FileDragPayload payload = FileDragPayload.from(event);
         switch (event.getAction()) {
             case DragEvent.ACTION_DRAG_STARTED:
-                return payload != null;
+                return payload != null && current(mSession.get());
             case DragEvent.ACTION_DROP:
-                if (payload == null || mSession.get() == null) {
-                    return false;
-                }
-                mSession.get().write(ConsolePathText.quotePaths(
-                        payload.absolutePaths) + " ");
-                mTerminalView.requestFocus();
+                var session = mSession.get();
+                if (payload == null || !current(session)) return false;
+                try { insertText(session, ConsolePathText.quotePaths(payload.absolutePaths) + " "); }
+                catch (IllegalArgumentException invalid) { showPathUnavailable(invalid); return false; }
                 return true;
             default:
                 return payload != null;
@@ -312,14 +311,19 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
     void openSelectedPathOrWorkingDirectory() {
         final var session = mSession.get();
         if (session == null) return;
-        final String selected = mTerminalView.selectedText();
-        if (selected.startsWith("/")) {
-            try { browse(session,ConsolePathText.resolveSelectedPath("/",selected)); }
-            catch (IllegalArgumentException invalid) { showPathUnavailable(invalid); }
-        } else withActionDirectory(session,dir -> {
-            if (dir.isEmpty() && !selected.isEmpty()) throw new IllegalArgumentException(mActivity.getString(R.string.console_path_unknown));
-            browse(session,selected.isEmpty() ? dir.isEmpty() ? "/" : dir : ConsolePathText.resolveSelectedPath(dir,selected));
-        });
+        final String text = mTerminalView.selectedText();
+        if (text.isEmpty()) {
+            withActionDirectory(session, dir -> browse(session, dir.isEmpty() ? "/" : dir));
+            return;
+        }
+        try {
+            var selected = ConsolePathText.parseSelection(text);
+            if (selected.absolute()) browse(session, selected.resolve(null));
+            else withActionDirectory(session, dir -> {
+                if (dir.isEmpty()) throw new IllegalArgumentException(mActivity.getString(R.string.console_path_unknown));
+                browse(session, selected.resolve(dir));
+            });
+        } catch (IllegalArgumentException invalid) { showPathUnavailable(invalid); }
     }
 
     private boolean current(ConsoleTerminalSession session) {

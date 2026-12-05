@@ -267,6 +267,17 @@ def instrumentation(args, state=None):
     return result
 
 
+def measurement_modes(requested, state):
+    if state is None:
+        return requested or ['base', 'lazy']
+    active = state.get('entryMode')
+    if active not in ('base', 'lazy'):
+        raise ValueError('The retained desktop has no recorded Base/Lazy launch mode')
+    if requested and requested != [active]:
+        raise ValueError(f'The retained desktop was started in {active} mode; start another desktop to compare modes')
+    return [active]
+
+
 @contextmanager
 def host_measurement(command, target, seconds):
     with Path(str(target) + '.log').open('w') as log:
@@ -434,8 +445,7 @@ def run(args, server_url, mode, index, state, row=None):
                     elapsed = time.monotonic()-start
                 idle.update(seconds=elapsed, cpu=cpu, **thread_cost(pid, before, after, elapsed))
                 launch_started = time.monotonic()
-            worker = DesktopBrowser(suite, state, ['flatpak', 'run',
-                '--env=SHROOT_MACHINE_ENTRY=' + str(int(mode == 'lazy')), args.flatpak, *options], args.seconds)
+            worker = DesktopBrowser(suite, state, ['flatpak', 'run', args.flatpak, *options], args.seconds)
         else:
             suite.command(suite.guest(args.store, '--user', '0:0') + ['--', '/bin/mkdir', '-m', '0777', profile], quiet=True)
             launch = suite.guest(args.store, '--user', '2000:2000', '--env',
@@ -528,28 +538,59 @@ def run(args, server_url, mode, index, state, row=None):
                 row['observationError'] = repr(observation_error)
         raise
     finally:
-        if protocol:
-            row['browserEvents'] = list(protocol.events)
-            if state and worker and worker.result is None:
-                try:
-                    protocol.call('Browser.close')
-                except Exception:
-                    pass
-            protocol.close()
         try:
-            if worker:
-                worker.close()
-            if state:
-                result = controller_command(state, shlex.join(['rm', '-rf', '--', profile]), wait=True)
-                assert result['exitCode'] == 0, result
-            else:
-                suite.command(suite.guest(args.store, '--user', '0:0') + ['--', '/bin/rm', '-rf', '--', profile], quiet=True)
+            try:
+                if protocol:
+                    row['browserEvents'] = list(protocol.events)
+                    if state and worker and worker.result is None:
+                        try:
+                            protocol.call('Browser.close')
+                        except Exception:
+                            pass
+                    protocol.close()
+            finally:
+                if worker:
+                    worker.close()
+                if state:
+                    result = controller_command(state, shlex.join(['rm', '-rf', '--', profile]), wait=True)
+                    assert result['exitCode'] == 0, result
+                else:
+                    suite.command(suite.guest(args.store, '--user', '0:0') + ['--', '/bin/rm', '-rf', '--', profile], quiet=True)
         except Exception as error:
             row['passed'] = suite.report['passed'] = False
             row['cleanupError'] = repr(error)
             raise
         finally:
             suite.finish()
+
+
+@contextmanager
+def video_page(url, video):
+    if url:
+        yield url
+        return
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body, mime = (video, 'video/webm') if self.path == '/video.webm' else (PAGE, 'text/html')
+            self.send_response(200)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}/'
+        finally:
+            server.shutdown()
+            thread.join(10)
+            assert not thread.is_alive()
 
 
 def main():
@@ -579,7 +620,8 @@ def main():
                              help='Capture a bounded slice of supervisor wait4 results and ARM64 caller addresses')
     observation.add_argument('--wait-timeline', action='store_true',
                              help='Count supervisor CPU time, context switches and delivered child statuses together')
-    parser.add_argument('--modes', nargs='+', choices=('base', 'lazy'), default=['base', 'lazy'])
+    parser.add_argument('--modes', nargs='+', choices=('base', 'lazy'),
+                        help='Default: both for new runtimes; the recorded launch mode for a retained desktop')
     FixtureExecutor.add_argument(parser)
     # Suite inherits a retained session's identity; only an explicit CLI choice constrains it.
     parser.set_defaults(executor=None)
@@ -596,6 +638,7 @@ def main():
     elif not args.build or not args.store:
         parser.error('Headless mode requires --build and --store')
     try:
+        args.modes = measurement_modes(args.modes, state)
         runtime = instrumentation(args, state)
     except ValueError as error:
         parser.error(str(error))
@@ -604,46 +647,30 @@ def main():
         parser.error('--url requires HTTP(S)')
     video = args.video.read_bytes() if args.video else b''
     args.output.mkdir(parents=True, exist_ok=True)
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            body, mime = (video, 'video/webm') if self.path == '/video.webm' else (PAGE, 'text/html')
-            self.send_response(200)
-            self.send_header('Content-Type', mime)
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        def log_message(self, *args):
-            pass
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    thread = threading.Thread(target=server.serve_forever)
-    thread.start()
     report = dict(videoSha256=hashlib.sha256(video).hexdigest() if args.video else None,
                   url=args.url, executor=args.executor,
                   **runtime, profile=args.profile, waitTimeline=args.wait_timeline, waitProfile=args.wait_profile,
                   sessionStops=args.session_stops,
                   samples=[], passed=False)
     try:
-        for index in range(args.rounds):
-            for mode in (args.modes if index%2 == 0 else reversed(args.modes)):
-                row = dict(mode=mode, round=index, passed=False)
-                report['samples'].append(row)
-                try:
-                    run(args, args.url or f'http://127.0.0.1:{server.server_port}/', mode, index, state, row)
-                except Exception as error:
-                    row.setdefault('error', repr(error))
-                    raise
-                report['executor'] = row['executor']
-                brief = {k:v for k,v in row.items() if k not in
-                         ('idle','cpu','before','after','entryCounters','inputRoundTripMs','timeline','graphics','stopProcesses')}
-                if 'idle' in row:
-                    brief['idle'] = {k: row['idle'][k] for k in ('seconds','supervisorPercent','processPercent')}
-                print('VIDEO_RESULT', json.dumps(brief), flush=True)
+        with video_page(args.url, video) as url:
+            for index in range(args.rounds):
+                for mode in (args.modes if index%2 == 0 else reversed(args.modes)):
+                    row = dict(mode=mode, round=index, passed=False)
+                    report['samples'].append(row)
+                    try:
+                        run(args, url, mode, index, state, row)
+                    except Exception as error:
+                        row.setdefault('error', repr(error))
+                        raise
+                    report['executor'] = row['executor']
+                    brief = {k:v for k,v in row.items() if k not in
+                             ('idle','cpu','before','after','entryCounters','inputRoundTripMs','timeline','graphics','stopProcesses')}
+                    if 'idle' in row:
+                        brief['idle'] = {k: row['idle'][k] for k in ('seconds','supervisorPercent','processPercent')}
+                    print('VIDEO_RESULT', json.dumps(brief), flush=True)
         report['passed'] = True
     finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(10)
-        assert not thread.is_alive()
         (args.output/'summary.json').write_text(json.dumps(report, indent=2)+'\n')
 
 

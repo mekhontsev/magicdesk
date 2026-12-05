@@ -1,6 +1,6 @@
 #pragma once
 #include <linux/input-event-codes.h>
-static const int android_to_linux_keycode[304] = {
+static const int android_to_linux_keycode[] = {
         [ 4   /* ANDROID_KEYCODE_BACK */] = KEY_ESC,
         [ 7   /* ANDROID_KEYCODE_0 */] = KEY_0,
         [ 8   /* ANDROID_KEYCODE_1 */] = KEY_1,
@@ -71,15 +71,15 @@ static const int android_to_linux_keycode[304] = {
         [ 75  /* ANDROID_KEYCODE_APOSTROPHE */] = KEY_APOSTROPHE,
         [ 76  /* ANDROID_KEYCODE_SLASH */] = KEY_SLASH,
         [ 81  /* ANDROID_KEYCODE_PLUS */] = KEY_KPPLUS,
-        [ 82  /* ANDROID_KEYCODE_MENU */] = KEY_CONTEXT_MENU,
+        [ 82  /* ANDROID_KEYCODE_MENU */] = KEY_MENU,
         [ 84  /* ANDROID_KEYCODE_SEARCH */] = KEY_SEARCH,
         [ 85  /* ANDROID_KEYCODE_MEDIA_PLAY_PAUSE */] = KEY_PLAYPAUSE,
-        [ 86  /* ANDROID_KEYCODE_MEDIA_STOP */] = KEY_STOP_RECORD,
+        [ 86  /* ANDROID_KEYCODE_MEDIA_STOP */] = KEY_STOPCD,
         [ 87  /* ANDROID_KEYCODE_MEDIA_NEXT */] = KEY_NEXTSONG,
         [ 88  /* ANDROID_KEYCODE_MEDIA_PREVIOUS */] = KEY_PREVIOUSSONG,
         [ 89  /* ANDROID_KEYCODE_MEDIA_REWIND */] = KEY_REWIND,
         [ 90  /* ANDROID_KEYCODE_MEDIA_FAST_FORWARD */] = KEY_FASTFORWARD,
-        [ 91  /* ANDROID_KEYCODE_MUTE */] = KEY_MUTE,
+        [ 91  /* ANDROID_KEYCODE_MUTE */] = KEY_MICMUTE,
         [ 92  /* ANDROID_KEYCODE_PAGE_UP */] = KEY_PAGEUP,
         [ 93  /* ANDROID_KEYCODE_PAGE_DOWN */] = KEY_PAGEDOWN,
         [ 111  /* ANDROID_KEYCODE_ESCAPE */] = KEY_ESC,
@@ -90,8 +90,8 @@ static const int android_to_linux_keycode[304] = {
         [ 116  /* ANDROID_KEYCODE_SCROLL_LOCK */] = KEY_SCROLLLOCK,
         [ 117  /* ANDROID_KEYCODE_META_LEFT */] = KEY_LEFTMETA,
         [ 118  /* ANDROID_KEYCODE_META_RIGHT */] = KEY_RIGHTMETA,
-        [ 120  /* ANDROID_KEYCODE_SYSRQ */] = KEY_PRINT,
-        [ 121  /* ANDROID_KEYCODE_BREAK */] = KEY_BREAK,
+        [ 120  /* ANDROID_KEYCODE_SYSRQ */] = KEY_SYSRQ,
+        [ 121  /* ANDROID_KEYCODE_BREAK */] = KEY_PAUSE,
         [ 122  /* ANDROID_KEYCODE_MOVE_HOME */] = KEY_HOME,
         [ 123  /* ANDROID_KEYCODE_MOVE_END */] = KEY_END,
         [ 124  /* ANDROID_KEYCODE_INSERT */] = KEY_INSERT,
@@ -147,6 +147,6 @@ static const int android_to_linux_keycode[304] = {
 
 static inline int hosted_evdev_keycode(int android_key, int scan_code) {
     if (scan_code > 0 && scan_code <= KEY_MAX) return scan_code;
-    if (android_key < 0 || android_key >= 304) return 0;
+    if ((unsigned)android_key >= sizeof(android_to_linux_keycode) / sizeof(android_to_linux_keycode[0])) return 0;
     return android_to_linux_keycode[android_key];
 }

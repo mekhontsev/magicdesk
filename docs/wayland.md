@@ -31,13 +31,12 @@ library statically links its non-system dependencies and uses only Android syste
 libraries (`libc`, `libm`, `libdl`, `libandroid`, `liblog`). The host renderer uses Android's public
 `ANativeWindow` API and does not link wlroots or load Termux libraries.
 
-The launch integration shares the X11 execution model: Termux is an optional
-client executor; User clients run as MagicDesk's app UID without Shizuku, and
-Shell clients use the explicitly authorized command identity,
-while their compositor runs under MagicDesk's app UID, never an elevated renderer
-UID. Termux clients use the compositor's private named socket, allowing each
-program and its children to establish independent connections. UID-2000 shell
-clients receive one connection FD by default. That FD belongs to one Wayland
+As with X11, User and Shell sessions run the compositor under MagicDesk's app
+UID. User clients share that UID; Shell clients retain the authorized service
+identity. A Termux session runs both compositor and clients under the selected
+Termux UID. By default, same-UID clients connect to the private named socket,
+so each program and its children can open independent connections. A UID-2000
+Shell client receives one connection FD by default. That FD belongs to one Wayland
 connection, not a shareable endpoint for unrelated clients. Root clients normally
 use a session-owned named endpoint with descriptor admission, described below.
 The launch recipe selects the connection contract through
@@ -521,7 +520,10 @@ the common format and argument rules.
 Open **Linux graphics** from Start, create a session, and explicitly select X11
 or Wayland and the client executor. Wayland startup commands open toplevels using
 the manager's verified Android destination. The window picker can open an
-existing toplevel; closing the manager retains the session. Both protocols offer
+existing toplevel; closing the manager retains the session. For automation
+without an Android Activity or virtual display, select
+[offscreen output](graphics.md#offscreen-sessions) instead of opening a viewer.
+Both protocols offer
 whole-desktop presentation and the same **Interface scale** control. The preference
 adjusts each Android host's automatic scale and updates its output and client
 limits together. Start's installed-app context menu and `graphics.set_scale`
@@ -702,8 +704,10 @@ filter the MagicDesk process. Native and restricted variants cover Android
 Surface pixels, cross-UID transport, input and closure on NX809J/API 36.
 
 For cadence and transport measurements, add `-e pacing true`, optionally with
-`-e width 1280 -e height 720`. The fixture encodes a monotonic commit timestamp
-in its pixels and checks the image received by Android. It reports client frame
+`-e width 1280 -e height 720` (minimum 24 x 44 for the pixel markers).
+The fixture encodes a monotonic commit timestamp and frame sequence in its pixels.
+It counts the first Android image for each animation frame, not repaints of the
+same frame. It reports client frame
 intervals, commit-to-ImageReader latency and optional server dispatch/render
 timing. This does not measure physical scanout latency. The server timing probe
 is enabled only by `MAGICDESK_WAYLAND_MEASURE_FRAMES=1`.

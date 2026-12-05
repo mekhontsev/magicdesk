@@ -13,11 +13,19 @@ final class DesktopActivityLaunchResult {
 
     /** A supplied completion owns result presentation, including failures. */
     interface Completion {
+        default boolean beginDispatch() { return true; }
         void onComplete(DesktopActivityLaunchResult result);
     }
 
     static final class Awaiter implements Completion {
         private DesktopActivityLaunchResult mResult;
+        private boolean mDispatched;
+
+        @Override public synchronized boolean beginDispatch() {
+            if (mResult != null || mDispatched) return false;
+            mDispatched = true;
+            return true;
+        }
 
         @Override
         public synchronized void onComplete(
@@ -36,27 +44,29 @@ final class DesktopActivityLaunchResult {
                 throw new IllegalArgumentException(
                         "launch completion timeout must be positive");
             }
-            final long deadline = SystemClock.uptimeMillis() + timeoutMillis;
+            final long started = SystemClock.uptimeMillis();
             while (mResult == null) {
-                final long remaining = deadline - SystemClock.uptimeMillis();
+                final long remaining = timeoutMillis - (SystemClock.uptimeMillis() - started);
                 if (remaining <= 0L) {
                     break;
                 }
                 try {
+                    // EVENT_WAIT: completion of this exact launch; expiry revokes a queued dispatch only.
                     EventDrivenWaits.await(
                             this,
                             EventDrivenWaits.Reason.ACTIVITY_LAUNCH_RESULT,
                             remaining);
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
-                    return indeterminateFailure(
-                            "Activity launch wait was interrupted");
+                    return expire("Activity launch wait was interrupted");
                 }
             }
-            return mResult == null
-                    ? indeterminateFailure(
-                            "Activity launch completion timed out")
-                    : mResult;
+            return mResult == null ? expire("Activity launch completion timed out") : mResult;
+        }
+
+        private DesktopActivityLaunchResult expire(String message) {
+            mResult = mDispatched ? indeterminateFailure(message) : failed(message + " before dispatch");
+            return mResult;
         }
     }
 

@@ -2,7 +2,9 @@ package io.github.mekhontsev.magicdesk;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Transient visible-task state owned by one desktop display session. */
 final class DesktopDisplayTaskState {
@@ -10,7 +12,31 @@ final class DesktopDisplayTaskState {
     private List<TaskRepository.TaskEntry> mLastVisibleTasks =
             Collections.emptyList();
     private Boolean mHasVisibleAppTask;
-    private boolean mLastVisibleStackFrozen;
+    private final Set<Capture> mPending = new HashSet<>();
+    private final Runnable mOnReleased;
+    private Capture mLatest;
+
+    DesktopDisplayTaskState(Runnable onReleased) {
+        mOnReleased = onReleased;
+    }
+
+    final class Capture {
+        private boolean failed;
+
+        private Capture() {}
+
+        void finish(boolean success) {
+            synchronized (DesktopDisplayTaskState.this) {
+                if (!mPending.remove(this)) return;
+                failed = !success;
+                if (!mPending.isEmpty()) return;
+                // The newest request selected the stack; older completions do not replace it.
+                if (mLatest.failed && mVisibleTasks != null) mLastVisibleTasks = immutableTaskCopy(mVisibleTasks);
+                mLatest = null;
+            }
+            mOnReleased.run();
+        }
+    }
 
     synchronized List<TaskRepository.TaskEntry> visibleTasks() {
         return mVisibleTasks == null ? null : new ArrayList<>(mVisibleTasks);
@@ -24,7 +50,12 @@ final class DesktopDisplayTaskState {
         return mHasVisibleAppTask;
     }
 
-    synchronized void beginFullscreenTransition(
+    synchronized Capture beginFullscreenTransition(
+            final int excludedTaskId) {
+        return beginFullscreenTransition(mVisibleTasks, excludedTaskId);
+    }
+
+    synchronized Capture beginFullscreenTransition(
             final List<TaskRepository.TaskEntry> visibleTasks,
             final int excludedTaskId) {
         final List<TaskRepository.TaskEntry> workspace = new ArrayList<>();
@@ -36,14 +67,9 @@ final class DesktopDisplayTaskState {
             }
         }
         mLastVisibleTasks = immutableTaskCopy(workspace);
-        mLastVisibleStackFrozen = true;
-    }
-
-    synchronized void finishFullscreenTransition(final boolean success) {
-        mLastVisibleStackFrozen = false;
-        if (!success && mVisibleTasks != null) {
-            mLastVisibleTasks = immutableTaskCopy(mVisibleTasks);
-        }
+        mLatest = new Capture();
+        mPending.add(mLatest);
+        return mLatest;
     }
 
     synchronized void forgetVisibleTasks() {
@@ -55,7 +81,7 @@ final class DesktopDisplayTaskState {
             final boolean hasVisibleAppTask) {
         mVisibleTasks = Collections.unmodifiableList(new ArrayList<>(tasks));
         mHasVisibleAppTask = Boolean.valueOf(hasVisibleAppTask);
-        if (!mLastVisibleStackFrozen && tasks != null && !tasks.isEmpty()) {
+        if (mLatest == null && !tasks.isEmpty()) {
             mLastVisibleTasks = immutableTaskCopy(tasks);
         }
     }
@@ -64,7 +90,8 @@ final class DesktopDisplayTaskState {
         mVisibleTasks = null;
         mLastVisibleTasks = Collections.emptyList();
         mHasVisibleAppTask = null;
-        mLastVisibleStackFrozen = false;
+        mPending.clear();
+        mLatest = null;
     }
 
     private static List<TaskRepository.TaskEntry> immutableTaskCopy(

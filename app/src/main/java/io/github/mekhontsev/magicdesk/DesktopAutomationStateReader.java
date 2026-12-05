@@ -45,6 +45,7 @@ final class DesktopAutomationStateReader {
 
     JSONObject state() throws JSONException {
         final ShellAccess.Snapshot shell = ShellAccess.currentSnapshot();
+        final TermuxIntegration.Endpoint termux = TermuxIntegration.inspect(mContext);
         final PlatformDriver platform = PlatformDrivers.current();
         final JSONArray workspaces = new JSONArray();
         for (final DesktopSessionSnapshot session : DesktopRuntimeBridge.getWorkspaces()) {
@@ -54,16 +55,17 @@ final class DesktopAutomationStateReader {
                     .put("id", session.workspace().id)
                     .put("ui", uiJson(DesktopRuntimeBridge.getAutomationUiSnapshot(target.workspaceDisplayId))));
         }
+        final int inputDisplayId = MagicDeskRuntime.inputDisplayId();
         final DesktopWindowObservation windows =
                 DesktopWindowObservation.capture();
         final JSONObject result = new JSONObject()
                 .put("generatedAtMillis", System.currentTimeMillis())
                 .put("app", AutomationDeviceState.appJson(mContext))
                 .put("device", AutomationDeviceState.deviceJson())
-                .put("services", RuntimeCapabilities.current(mContext).toJson())
+                .put("services", RuntimeCapabilities.current(shell, termux).toJson())
                 .put("limits", RuntimeLimits.toJson(mContext))
                 .put("inputControl", new JSONObject()
-                        .put("requestedDisplayId", MagicDeskRuntime.inputDisplayId())
+                        .put("requestedDisplayId", inputDisplayId)
                         .put("readyDisplayId", MagicDeskRuntime.readyInputDisplayId())
                         .put("transitioning", MagicDeskRuntime.inputTransitioning())
                         .put("error", MagicDeskRuntime.inputError())
@@ -85,7 +87,7 @@ final class DesktopAutomationStateReader {
                         .put("uid", shell.uid)
                         .put("apiVersion", shell.version < 0 ? JSONObject.NULL : shell.version)
                         .put("error", shell.error))
-                .put("termux", TermuxIntegration.inspect(mContext).toJson())
+                .put("termux", termux.toJson())
                 .put("graphics", AutomationGraphics.snapshot())
                 .put("integrationPackages", integrationPackages())
                 .put("platform", new JSONObject()
@@ -96,7 +98,7 @@ final class DesktopAutomationStateReader {
                 .put("homeLease", homeLeaseJson())
                 .put("runtime", new JSONObject()
                         .put("mouseBridgeReady",
-                                MagicDeskRuntime.isPointerTransportReady())
+                                MagicDeskRuntime.isPointerTransportReady(inputDisplayId))
                         .put("touchpadVisible",
                                 DesktopOperations.isTouchpadVisible())
                         .put("controlPanelVisible",
@@ -122,8 +124,8 @@ final class DesktopAutomationStateReader {
         final Integer requestedDisplayId = optionalInteger(
                 arguments == null ? new JSONObject() : arguments,
                 "displayId");
-        final int displayId = requestedDisplayId == null
-                ? MagicDeskRuntime.inputDisplayId() : requestedDisplayId.intValue();
+        final int controlledDisplay = MagicDeskRuntime.inputDisplayId();
+        final int displayId = requestedDisplayId == null ? controlledDisplay : requestedDisplayId;
         final PlatformSelection.Provider provider = PlatformDrivers.current()
                 .selection().provider(PlatformComponent.POINTER);
         final DesktopPointerState state = displayId >= Display.DEFAULT_DISPLAY
@@ -133,7 +135,7 @@ final class DesktopAutomationStateReader {
         return new JSONObject()
                 .put("generatedAtMillis", System.currentTimeMillis())
                 .put("displayId", displayId)
-                .put("active", displayId >= 0 && displayId == MagicDeskRuntime.inputDisplayId())
+                .put("active", displayId >= 0 && displayId == controlledDisplay)
                 .put("provider", state != null
                         ? state.provider
                         : provider == null ? "android" : provider.id)
@@ -235,10 +237,6 @@ final class DesktopAutomationStateReader {
     }
 
     JSONObject tasks(final JSONObject arguments) throws JSONException {
-        final TaskRepository.Snapshot snapshot =
-                TaskRepository.loadAllNow();
-        final DesktopWindowObservation windows =
-                DesktopWindowObservation.capture();
         final JSONObject args = arguments == null
                 ? new JSONObject() : arguments;
         final Integer displayFilter = optionalInteger(args, "displayId");
@@ -247,6 +245,8 @@ final class DesktopAutomationStateReader {
         final String query = normalized(args, "query").toLowerCase(Locale.ROOT);
         final int limit = pageLimit(args);
         final int offset = pageOffset(args);
+        final TaskRepository.Snapshot snapshot = TaskRepository.loadAllNow();
+        final DesktopWindowObservation windows = DesktopWindowObservation.capture();
         final List<TaskRepository.TaskEntry> filtered = new ArrayList<>();
         if (snapshot.available) {
             for (final TaskRepository.TaskEntry task : snapshot.tasks) {
@@ -313,7 +313,8 @@ final class DesktopAutomationStateReader {
                 mContext.getSystemService(LauncherApps.class);
         if (launcherApps != null) {
             final List<LauncherActivityInfo> activities =
-                    launcherApps.getActivityList(null, Process.myUserHandle());
+                    launcherApps.getActivityList(packageFilter.isEmpty() ? null : packageFilter,
+                            Process.myUserHandle());
             final Set<String> seen = new HashSet<>();
             for (final LauncherActivityInfo activity : activities) {
                 final String component = activity.getComponentName()
@@ -326,10 +327,6 @@ final class DesktopAutomationStateReader {
                         .getPackageName();
                 final String resolvedLabel = label == null
                         ? packageName : label.toString();
-                if (!packageFilter.isEmpty()
-                        && !packageFilter.equals(packageName)) {
-                    continue;
-                }
                 if (!query.isEmpty()
                         && !packageName.toLowerCase(Locale.ROOT).contains(query)
                         && !component.toLowerCase(Locale.ROOT).contains(query)

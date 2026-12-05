@@ -116,6 +116,47 @@ public final class ShellTaskActivityModeGuardTest {
     }
 
     @Test
+    public void existingFullscreenTaskNeedsNoPreStartFreeformBounds() throws Exception {
+        verify("""
+                guard.onTaskIdentified(1, MAIN, 0, null, 1);
+                observe(1, MAIN, ORIGINAL, 1, false);
+                start(CHILD, 0);
+                observe(1, CHILD, SHIFTED, 5, false);
+                check(modeChanges == 1 && resizes == 0, "lost existing fullscreen handoff");
+                """);
+    }
+
+    @Test
+    public void removedTaskStartCannotChangeReplacementTasksMode() throws Exception {
+        verify("""
+                identify(1);
+                observe(1, MAIN, ORIGINAL, 5, false);
+                start(CHILD, 0);
+                guard.onTaskRemoved(1);
+                identify(1);
+                observe(1, CHILD, SHIFTED, 1, false);
+                check(modeChanges == 0 && resizes == 0, "old start changed replacement task mode");
+                """);
+    }
+
+    @Test
+    public void sessionRetiredByFirstCorrectionCannotDispatchTheSecond() throws Exception {
+        verify("""
+                identify(1);
+                identify(2);
+                guard.observeTasks(0, List.of(task(1, MAIN, ORIGINAL, 5, false),
+                        task(2, MAIN, ORIGINAL, 5, false)));
+                var other = new ComponentName("com.example", "OtherChild");
+                start(CHILD, 0);
+                start(other, 0);
+                afterModeChange = () -> guard.configure(0, false);
+                guard.observeTasks(0, List.of(task(1, CHILD, SHIFTED, 1, false),
+                        task(2, other, SHIFTED, 1, false)));
+                check(modeChanges == 1, "dispatched a retired decision");
+                """);
+    }
+
+    @Test
     public void failedBoundsRepairDoesNotRetryDuringIdleObservation() throws Exception {
         verify("""
                 identify(1);
@@ -185,6 +226,7 @@ public final class ShellTaskActivityModeGuardTest {
                 static int resizes, modeChanges;
                 static Rect restored;
                 static boolean failResize;
+                static Runnable afterModeChange = () -> {};
                 static void identify(int id) {
                     guard.onTaskIdentified(id, MAIN, 0, ORIGINAL, 5);
                 }
@@ -294,6 +336,7 @@ public final class ShellTaskActivityModeGuardTest {
                 static final class ShellPreparedTaskTransition {
                     static void applyFreeform(Object service, int display, int task, Rect bounds) {
                         modeChanges++; restored = new Rect(bounds);
+                        afterModeChange.run();
                     }
                 }
                 static final class TaskFullscreenTransitionCommand {
@@ -301,6 +344,6 @@ public final class ShellTaskActivityModeGuardTest {
                         modeChanges++;
                     }
                 }
-                """, "TaskActivityModeState", "PackageNameValidator");
+                """, "TaskActivityModeState", "PackageNameValidator", "FailureDiagnostics", "BoundedText");
     }
 }

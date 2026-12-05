@@ -3,8 +3,8 @@ package io.github.mekhontsev.magicdesk;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
-import android.os.Parcelable;
 import android.os.RemoteException;
+import android.view.SurfaceControl;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -96,31 +96,11 @@ final class SyncWindowContainerTransaction {
 
             data.enforceInterface(CALLBACK_DESCRIPTOR);
             mReceivedSyncId = data.readInt();
-            Object surfaceTransaction = null;
-            Class<?> surfaceTransactionClass = null;
-            try {
-                surfaceTransactionClass =
-                        Class.forName("android.view.SurfaceControl$Transaction");
-                final Parcelable.Creator<?> creator = (Parcelable.Creator<?>)
-                        surfaceTransactionClass.getField("CREATOR").get(null);
-                surfaceTransaction = Parcel.class
-                        .getMethod("readTypedObject", Parcelable.Creator.class)
-                        .invoke(data, creator);
-                if (surfaceTransaction != null) {
-                    surfaceTransactionClass.getMethod("apply").invoke(surfaceTransaction);
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                mFailure = e;
+            try (var surface = data.readTypedObject(SurfaceControl.Transaction.CREATOR)) {
+                if (surface != null) surface.apply();
+            } catch (RuntimeException error) {
+                mFailure = error;
             } finally {
-                if (surfaceTransaction != null && surfaceTransactionClass != null) {
-                    try {
-                        surfaceTransactionClass.getMethod("close").invoke(surfaceTransaction);
-                    } catch (ReflectiveOperationException | RuntimeException e) {
-                        if (mFailure == null) {
-                            mFailure = e;
-                        }
-                    }
-                }
                 mReady.countDown();
             }
             return true;
@@ -129,6 +109,8 @@ final class SyncWindowContainerTransaction {
         void await(final int expectedSyncId) {
             final boolean completed;
             try {
+                // EVENT_WAIT: WM sync callback; timeout rejects this transaction's receipt.
+                EventDrivenWaits.noteFrameworkWait(EventDrivenWaits.Reason.WINDOW_TRANSITION_COMMIT);
                 completed = mReady.await(CALLBACK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

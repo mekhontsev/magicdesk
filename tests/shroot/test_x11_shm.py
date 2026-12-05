@@ -7,7 +7,8 @@ import shlex
 import subprocess
 import tempfile
 from test_oci_services import Suite
-from graphical_recipe import compile_recipe
+from graphical_recipe import compile_recipe, recipe_command
+from graphical_fixture import FixtureCleanup
 
 
 def main():
@@ -18,11 +19,11 @@ def main():
     args = parser.parse_args()
     suite = Suite(args.build, None if args.installed else args.build)
     client = suite.client
-    session = None
     target_created = False
     target = '/tmp/md-mitshm-' + suite.report['id']
     prefix = [suite.runner, '--store', args.store, '--user', '0:0']
-    log, receipt = suite.base + '/test.log', suite.base + '/exit'
+    cleanup = FixtureCleanup(suite.report)
+    name = 'MIT-SHM ' + suite.report['id']
     try:
         before = client.call('get_state')
         suite.command(prefix + ['--', '/bin/mkdir', target])
@@ -38,13 +39,17 @@ def main():
         suite.chmod('700', suite.base + '/shroot', suite.base + '/await')
         classes = args.build / 'recipe-classes'
         suite.report['connectionSourceHashes'] = compile_recipe(classes)
-        session = client.call('graphics.start', dict(protocol='x11', backend='shell', connection='routed',
-            name='MIT-SHM contract', keyboardDirectory=suite.base + '/xkb'))['sessionId']
+        session = cleanup.start_session(client, dict(protocol='x11', backend='shell', connection='routed',
+            name=name, keyboardDirectory=suite.base + '/xkb'))
         suite.report['sessionId'] = session
         ready = client.call('wait_for_state', dict(condition='graphics_ready', sessionId=session, timeoutMillis=30000))
         assert ready['matched'] and ready['session']['executorUid'] == 2000
         assert ready['session']['serverUid'] not in (0, 2000)
         for mode in ('resources', 'plain'):
+            log = suite.base + '/' + suite.report['id'] + '-' + mode + '.log'
+            receipt = log + '.exit'
+            case = dict(name=mode, logPath=log, passed=False)
+            suite.report['cases'].append(case)
             # The plain case exercises ordinary X11 admission without the preface.
             # Its modern FD operations do not use the virtual SysV broker.
             program = 'exec unshare -i python3 ' + shlex.quote(target + '/test.py')
@@ -55,29 +60,30 @@ def main():
                 '/', program, '0:0'], text=True, timeout=20)
             if mode == 'plain':
                 recipe = recipe.replace('--socket-resource-', '--socket-')
-            suite.command(['rm', '-f', receipt])
-            launch = '{ env PATH=' + shlex.quote(suite.base + ':/system/bin') + ' /system/bin/sh -c ' + shlex.quote(recipe)
-            launch += '; result=$?; printf "%s\\n" "$result" > ' + shlex.quote(receipt) + '; } >> ' + shlex.quote(log) + ' 2>&1'
+            launch = '{ ' + recipe_command(recipe, suite.base)
+            launch += '; result=$?; printf "%s\\n" "$result" > ' + shlex.quote(receipt) + '; } > ' + shlex.quote(log) + ' 2>&1'
             client.call('graphics.execute', dict(sessionId=session, command=launch))
             suite.command([suite.base + '/await', receipt], timeout=110)
-            output = suite.command(['cat', log])
-            assert suite.command(['cat', receipt], quiet=True).strip() == '0', output
-            assert 'PASS MIT-SHM:' in output
-            suite.report['cases'].append(dict(name=mode, passed=True))
+            output = case['log'] = suite.command(['cat', log])
+            lines = set(output.splitlines())
+            assert 'PASS MIT-SHM: AttachFd and CreateSegment' in lines, output
+            if mode == 'resources':
+                assert 'PASS MIT-SHM: swapped replay and abrupt client teardown' in lines, output
+                assert 'PASS MIT-SHM: real pixels, private IPC namespace, readonly rejection, invalid IDs, RMID and pixmap lifetime' in lines, output
+            case['passed'] = True
         after = client.call('get_state')
         assert before['homeLease'] == after['homeLease'] and before['workspaces'] == after['workspaces']
         suite.report['passed'] = True
     finally:
-        try:
-            suite.report['log'] = suite.command(['/system/bin/sh', '-c', 'test ! -f "$1" || cat "$1"', 'test', log])
-            if session:
-                client.call('graphics.stop', dict(sessionId=session))
-                assert client.call('wait_for_state', dict(condition='graphics_session_absent',
-                    sessionId=session, timeoutMillis=30000))['matched']
-            if target_created:
+        for case in suite.report['cases']:
+            if 'log' not in case:
+                with cleanup.step('collect ' + case['name'] + ' log'):
+                    case['log'] = suite.command(['cat', case['logPath']])
+        cleanup.stop_sessions(client)
+        if target_created:
+            with cleanup.step('remove owned guest directory'):
                 suite.command(prefix + ['--', '/bin/rmdir', target])
-        finally:
-            suite.finish()
+        cleanup.finish(suite.finish)
 
 
 if __name__ == '__main__':

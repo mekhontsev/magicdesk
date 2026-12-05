@@ -110,27 +110,33 @@ final class DesktopWindowLayoutController {
             if (placement.retention() == WindowLayoutPolicy.Retention.LAYOUT) {
                 state.layoutOwnership().acquire(bounds(task.bounds), placement.bounds());
             } else if (placement.retention() == WindowLayoutPolicy.Retention.ARRANGEMENT) {
-                state.setArrangedWindowBounds(bounds.get(i));
+                state.stageArrangement(change.transition);
             }
         }
         final boolean[] completed = {false};
         TaskRepository.ActionCallback resultCallback = result -> mDispatcher.execute(() -> {
             if (completed[0]) return;
             completed[0] = true;
-            boolean valid = current.getAsBoolean();
-            boolean allCurrent = valid && pending.stream()
-                    .allMatch(change -> mStates.isCurrent(change.taskId, change.state));
+            final boolean valid = current.getAsBoolean();
+            boolean allCurrent = valid;
             for (Pending change : pending) {
-                change.state.finishBoundsCommand(change.transition);
-                if (!valid || !mStates.isCurrent(change.taskId, change.state)
-                        || !change.state.isBoundsTransition(change.transition)) continue;
-                change.state.clearBoundsTransition(change.transition);
+                // An observation can consume the target bounds before the command is acknowledged.
+                if (!change.state.finishBoundsCommand(change.transition)
+                        || !valid || !mStates.isCurrent(change.taskId, change.state)) {
+                    allCurrent = false;
+                    continue;
+                }
+                boolean unobserved = change.state.clearBoundsTransition(change.transition);
+                var retention = change.placement.retention();
                 if (!result.success) {
-                    change.state.setArrangedWindowBounds(change.arrangement);
-                    change.state.layoutOwnership().restore(change.ownership);
-                } else if (change.placement.retention() != WindowLayoutPolicy.Retention.LAYOUT) {
+                    if (retention == WindowLayoutPolicy.Retention.ARRANGEMENT) {
+                        change.state.rollbackArrangement(change.transition, change.arrangement);
+                    } else if (retention == WindowLayoutPolicy.Retention.LAYOUT) {
+                        change.state.layoutOwnership().restore(change.ownership);
+                    }
+                } else if (retention != WindowLayoutPolicy.Retention.LAYOUT) {
                     change.state.layoutOwnership().release();
-                    if (change.placement.retention() == WindowLayoutPolicy.Retention.FLOATING) {
+                    if (unobserved && retention == WindowLayoutPolicy.Retention.FLOATING) {
                         change.state.clearWindowRestoreBounds();
                     }
                 }

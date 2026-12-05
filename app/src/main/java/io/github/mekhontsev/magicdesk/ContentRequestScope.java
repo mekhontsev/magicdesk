@@ -6,7 +6,6 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
 
 /** Owns content requests and their grants independently of late UI callbacks. */
@@ -46,7 +45,7 @@ final class ContentRequestScope implements AutoCloseable {
         } else {
             try {
                 mExecutor.execute(request);
-            } catch (RejectedExecutionException failure) {
+            } catch (RuntimeException failure) {
                 request.reject(failure);
             }
         }

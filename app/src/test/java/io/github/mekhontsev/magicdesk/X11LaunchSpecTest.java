@@ -5,6 +5,8 @@ import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
 import static org.junit.Assert.*;
 
 public final class X11LaunchSpecTest {
@@ -42,7 +44,10 @@ public final class X11LaunchSpecTest {
 
     @Test public void serverOwnsDisplayAllocationAndDoesNotExposeTcp() {
         X11LaunchSpec spec = new X11LaunchSpec("/path with 'quote/app.apk", "/lib", "org.example.host", "com.example.termux", "/termux/home/.cache/magicdesk/x11", "/termux/tmp", "/termux/xkb", false, 192, true, "", "/bin/sh", 2, io.github.mekhontsev.magicdesk.hosted.HostedRenderer.AUTOMATIC);
-        assertTrue(spec.arguments.contains("-displayfd") && spec.arguments.contains("tcp"));
+        assertTrue(Collections.indexOfSubList(spec.arguments, List.of("-displayfd", "1")) >= 0);
+        assertTrue(Collections.indexOfSubList(spec.arguments, List.of("-nolisten", "tcp")) >= 0);
+        assertFalse(spec.arguments.contains("-listen"));
+        assertTrue(Collections.indexOfSubList(spec.arguments, List.of("-auth", spec.authorityFile)) >= 0);
         assertTrue(spec.serverCommand.contains("MAGICDESK_X11_XSETTINGS='1'"));
         assertTrue(spec.serverCommand.contains("MAGICDESK_X11_HOST_WM='1'"));
         assertTrue(spec.serverCommand.contains("CLASSPATH=" + ShellCommandLine.quote("/path with 'quote/app.apk")));
@@ -51,11 +56,11 @@ public final class X11LaunchSpecTest {
         assertTrue(spec.serverCommand.contains("trap "));
         assertEquals(spec.directory + "/content", spec.environment.get("MAGICDESK_X11_CONTENT_DIR"));
         assertTrue(spec.serverCommand.contains("rm -rf -- \"$runtime/content\""));
-        assertFalse(spec.serverCommand.contains(" -ac"));
+        assertFalse(spec.arguments.contains("-ac"));
         assertFalse(spec.serverCommand.contains("su "));
         assertFalse(spec.serverCommand.contains("com.termux.x11"));
         assertTrue(spec.serverCommand.contains("io.github.mekhontsev.magicdesk.x11.X11Server"));
-        assertFalse(spec.serverCommand.contains("-screen"));
+        assertFalse(spec.arguments.contains("-screen"));
     }
 
     @Test public void clientUsesOnlyItsSessionsEnvironmentAndPreservesShellSyntax() {

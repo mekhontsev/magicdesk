@@ -18,7 +18,8 @@ final class CompatibilitySnapshot {
     final PlatformDriver platform;
     final FirmwareProfileCatalog.Entry firmwareProfile;
     final PlatformCapabilitySnapshot capabilities;
-    final JSONObject onboarding;
+    final CompatibilityOnboardingStore.Snapshot onboarding;
+    final DesktopWindowTransitionDiagnostics.Snapshot windowTransitions;
     final long selfTestLastModifiedMillis;
     final List<IntegrationPackageSnapshot> integrations;
 
@@ -27,7 +28,8 @@ final class CompatibilitySnapshot {
             final PlatformDriver platform,
             final FirmwareProfileCatalog.Entry firmwareProfile,
             final PlatformCapabilitySnapshot capabilities,
-            final JSONObject onboarding,
+            final CompatibilityOnboardingStore.Snapshot onboarding,
+            final DesktopWindowTransitionDiagnostics.Snapshot windowTransitions,
             final long selfTestLastModifiedMillis,
             final List<IntegrationPackageSnapshot> integrations) {
         this.device = device;
@@ -35,6 +37,7 @@ final class CompatibilitySnapshot {
         this.firmwareProfile = firmwareProfile;
         this.capabilities = capabilities;
         this.onboarding = onboarding;
+        this.windowTransitions = windowTransitions;
         this.selfTestLastModifiedMillis = selfTestLastModifiedMillis;
         this.integrations = List.copyOf(integrations);
     }
@@ -46,12 +49,14 @@ final class CompatibilitySnapshot {
         for (final IntegrationPackage integration : IntegrationPackage.values()) {
             integrations.add(IntegrationPackageSnapshot.capture(context, integration));
         }
+        final PlatformDevice device = PlatformDevice.current();
         return new CompatibilitySnapshot(
-                PlatformDevice.current(),
+                device,
                 audit.platform,
                 audit.firmwareProfile,
-                PlatformCapabilitySnapshot.capture(context, audit.platform),
-                onboardingJson(context),
+                PlatformCapabilitySnapshot.capture(context, audit.platform, device.sdkInt),
+                CompatibilityOnboardingStore.snapshot(context, device.fingerprint),
+                DesktopWindowTransitionDiagnostics.snapshot(),
                 DesktopSelfTestResult.lastModifiedMillis(context), integrations);
     }
 
@@ -113,9 +118,8 @@ final class CompatibilitySnapshot {
                     .put("integrations", integrationsJson())
                     .put("capabilities",
                             capabilities.toJson().getJSONArray("capabilities"))
-                    .put("windowTransitions",
-                            DesktopWindowTransitionDiagnostics.toJson())
-                    .put("onboarding", onboarding)
+                    .put("windowTransitions", windowTransitions.toJson())
+                    .put("onboarding", onboarding.toJson())
                     .put("selfTestLastModifiedMillis",
                             selfTestLastModifiedMillis);
             if (firmwareProfile != null) {
@@ -124,14 +128,6 @@ final class CompatibilitySnapshot {
             return root.toString();
         } catch (JSONException error) {
             return errorJson(error);
-        }
-    }
-
-    private static JSONObject onboardingJson(final Context context) {
-        try {
-            return CompatibilityOnboardingStore.toJson(context);
-        } catch (JSONException error) {
-            return new JSONObject();
         }
     }
 

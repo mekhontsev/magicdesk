@@ -21,6 +21,100 @@ public final class AppWindowStateStoreTest {
     }
 
     @Test
+    public void isolatedEditDoesNotEraseUserPreferencesWaitingForStorage() {
+        var storage = new RecordingStorage();
+        DesktopStateStore.useStorageForTests(storage);
+        var bounds = new RelativeWindowBounds(2000, 3000, 5000, 6000);
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+        AppWindowStateStore.rememberWindowed(APP, bounds);
+        storage.fail = true;
+        org.junit.Assert.assertFalse(AppWindowStateStore.endSession(WORKSPACE));
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.ISOLATED_SELF_TEST);
+        AppWindowStateStore.rememberMode(APP, AppWindowState.Mode.FULLSCREEN);
+        assertTrue(AppWindowStateStore.endSession(WORKSPACE));
+        assertEquals(new AppWindowState(AppWindowState.Mode.WINDOWED, bounds), AppWindowStateStore.load(APP));
+        storage.fail = false;
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+        assertTrue(AppWindowStateStore.endSession(WORKSPACE));
+        assertEquals(1, storage.writeCount);
+    }
+
+    @Test
+    public void standaloneWriteMergesFailedSessionFlushWithoutReplayingStaleValues() {
+        var storage = new RecordingStorage();
+        DesktopStateStore.useStorageForTests(storage);
+        var bounds = new RelativeWindowBounds(2000, 3000, 5000, 6000);
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+        AppWindowStateStore.rememberWindowed(APP, bounds);
+        storage.fail = true;
+        org.junit.Assert.assertFalse(AppWindowStateStore.endSession(WORKSPACE));
+        storage.fail = false;
+        assertTrue(AppWindowStateStore.rememberMode(APP, AppWindowState.Mode.FULLSCREEN));
+        var wanted = new AppWindowState(AppWindowState.Mode.FULLSCREEN, bounds);
+        assertEquals(wanted, AppWindowStateStore.load(APP));
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+        assertTrue(AppWindowStateStore.endSession(WORKSPACE));
+        assertEquals(1, storage.writeCount);
+        assertEquals(wanted, DesktopStateStore.window(APP));
+    }
+
+    @Test
+    public void sessionBeginningDuringRetryKeepsOnlyItsOwnNewFields() {
+        var storage = new RecordingStorage();
+        DesktopStateStore.useStorageForTests(storage);
+        var oldBounds = new RelativeWindowBounds(2000, 3000, 5000, 6000);
+        var newBounds = new RelativeWindowBounds(1000, 2000, 4000, 5000);
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+        AppWindowStateStore.rememberWindowed(APP, oldBounds);
+        storage.fail = true;
+        org.junit.Assert.assertFalse(AppWindowStateStore.endSession(WORKSPACE));
+        storage.fail = false;
+        storage.beforeWrite = () -> {
+            AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+            assertEquals(new AppWindowState(AppWindowState.Mode.WINDOWED, oldBounds), AppWindowStateStore.load(APP));
+            AppWindowStateStore.rememberWindowBounds(Collections.singletonMap(APP, newBounds));
+        };
+        assertTrue(AppWindowStateStore.rememberMode(APP, AppWindowState.Mode.FULLSCREEN));
+        assertTrue(AppWindowStateStore.endSession(WORKSPACE));
+        assertEquals(new AppWindowState(AppWindowState.Mode.FULLSCREEN, newBounds), DesktopStateStore.window(APP));
+    }
+
+    @Test
+    public void failedWriteReturnsItsOlderFieldsUnderNewerSessionEdits() {
+        var storage = new RecordingStorage();
+        DesktopStateStore.useStorageForTests(storage);
+        var oldBounds = new RelativeWindowBounds(2000, 3000, 5000, 6000);
+        var newBounds = new RelativeWindowBounds(1000, 2000, 4000, 5000);
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+        AppWindowStateStore.rememberWindowed(APP, oldBounds);
+        storage.beforeWrite = () -> {
+            AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
+            AppWindowStateStore.rememberWindowBounds(Collections.singletonMap(APP, newBounds));
+            storage.fail = true;
+        };
+        org.junit.Assert.assertFalse(AppWindowStateStore.endSession(WORKSPACE));
+        assertEquals(new AppWindowState(AppWindowState.Mode.WINDOWED, newBounds), AppWindowStateStore.load(APP));
+        storage.fail = false;
+        assertTrue(AppWindowStateStore.endSession(WORKSPACE));
+        assertEquals(new AppWindowState(AppWindowState.Mode.WINDOWED, newBounds), DesktopStateStore.window(APP));
+    }
+
+    @Test
+    public void lateModeCompletionBelongsToItsOriginalSettingsScope() {
+        var storage = new RecordingStorage();
+        DesktopStateStore.useStorageForTests(storage);
+        var user = AppWindowStateStore.beginModeUpdate(APP, AppWindowState.Mode.WINDOWED);
+        AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.ISOLATED_SELF_TEST);
+        var isolated = AppWindowStateStore.beginModeUpdate(APP, AppWindowState.Mode.FULLSCREEN);
+        assertTrue(AppWindowStateStore.commitModeUpdate(user));
+        assertEquals(AppWindowState.Mode.FULLSCREEN, AppWindowStateStore.load(APP).mode);
+        assertTrue(AppWindowStateStore.endSession(WORKSPACE));
+        AppWindowStateStore.commitModeUpdate(isolated);
+        assertEquals(AppWindowState.Mode.WINDOWED, AppWindowStateStore.load(APP).mode);
+        assertEquals(1, storage.writeCount);
+    }
+
+    @Test
     public void lateCloseDoesNotFlushReplacementSession() {
         final RecordingStorage storage = new RecordingStorage();
         DesktopStateStore.useStorageForTests(storage);
@@ -285,6 +379,8 @@ public final class AppWindowStateStoreTest {
             implements DesktopStateStore.Storage {
         private String encoded = "";
         private int writeCount;
+        private boolean fail;
+        Runnable beforeWrite;
 
         @Override
         public String read() {
@@ -292,7 +388,13 @@ public final class AppWindowStateStoreTest {
         }
 
         @Override
-        public void write(final String value) {
+        public void write(final String value) throws java.io.IOException {
+            if (beforeWrite != null) {
+                var action = beforeWrite;
+                beforeWrite = null;
+                action.run();
+            }
+            if (fail) throw new java.io.IOException("test storage unavailable");
             encoded = value;
             writeCount++;
         }

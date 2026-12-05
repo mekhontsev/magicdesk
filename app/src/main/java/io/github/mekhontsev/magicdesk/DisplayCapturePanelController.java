@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
@@ -11,7 +12,7 @@ import android.widget.TextView;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-final class DisplayCapturePanelController {
+final class DisplayCapturePanelController implements View.OnAttachStateChangeListener {
     private static final int ACTION_HEIGHT_DP = 48;
     private static final int STEP_BUTTON_SIZE_DP = 40;
     private static final int[] SCALE_OPTIONS = {100, 75, 50};
@@ -21,8 +22,6 @@ final class DisplayCapturePanelController {
     private final Map<Integer, Button> mScaleButtons = new LinkedHashMap<>();
     private final Map<RecordingAudioMode, Button> mAudioModeButtons =
             new LinkedHashMap<>();
-    private final DisplayRecordingController.Listener mRecordingListener =
-            this::updateRecordingState;
 
     private Button mRecordAction;
     private Button mScreenshotAction;
@@ -34,6 +33,7 @@ final class DisplayCapturePanelController {
     private TextView mOutputSize;
     private TextView mStatus;
     private DisplayRecordingSettings.Values mSettings;
+    private final UiSubscriptions mObservation = new UiSubscriptions();
 
     DisplayCapturePanelController(
             final DesktopShellActivity activity,
@@ -43,19 +43,21 @@ final class DisplayCapturePanelController {
         mSettings = DisplayRecordingSettings.load(activity);
     }
 
-    void start() {
-        DisplayRecordingController.get().addListener(mRecordingListener);
+    @Override public void onViewAttachedToWindow(View view) {
+        mObservation.start(scope -> {
+            final var recording = DisplayRecordingController.get();
+            final DisplayRecordingController.Listener listener = snapshot -> {
+                if (scope.isActive()) updateRecordingState(snapshot);
+            };
+            scope.acquire(() -> recording.addListener(listener), () -> recording.removeListener(listener));
+        });
     }
 
-    void stop() {
-        DisplayRecordingController.get().removeListener(mRecordingListener);
+    @Override public void onViewDetachedFromWindow(View view) {
+        mObservation.stop();
     }
 
     void populate(final LinearLayout parent, final int spacing) {
-        mSettings = DisplayRecordingSettings.load(mActivity);
-        mScaleButtons.clear();
-        mAudioModeButtons.clear();
-
         addHeader(parent);
         addActions(parent, spacing);
         addAudioMode(parent, spacing);
@@ -74,6 +76,8 @@ final class DisplayCapturePanelController {
 
         updateSettingsUi();
         updateRecordingState(DisplayRecordingController.get().snapshot());
+        parent.addOnAttachStateChangeListener(this);
+        if (parent.isAttachedToWindow()) onViewAttachedToWindow(parent);
     }
 
     private void addHeader(final LinearLayout parent) {
@@ -107,6 +111,8 @@ final class DisplayCapturePanelController {
                 UiColor.ACCENT);
         mScreenshotAction.setOnClickListener(view ->
                 mActivity.captureDesktopScreenshot());
+        mActivity.registerAutomationUiElement(mScreenshotAction, "capture.screenshot", "button",
+                mScreenshotAction.getText());
         addGridButton(actions, mScreenshotAction, 2);
 
         mRecordAction = mUi.actionButton(
@@ -399,17 +405,19 @@ final class DisplayCapturePanelController {
                 break;
         }
         mRecordAction.setText(label);
+        mActivity.registerAutomationUiElement(mRecordAction, "capture.record", "button", mRecordAction.getText());
+        final boolean shellReady = ShellAccess.isReady();
         mRecordAction.setEnabled(
-                ShellAccess.isReady()
+                shellReady
                         && (snapshot.state == DisplayRecordingController.State.IDLE
                         || snapshot.state
                                 == DisplayRecordingController.State.RECORDING));
         final boolean settingsEnabled =
-                ShellAccess.isReady()
+                shellReady
                         && snapshot.state
                                 == DisplayRecordingController.State.IDLE;
         if (mScreenshotAction != null) {
-            mScreenshotAction.setEnabled(ShellAccess.isReady());
+            mScreenshotAction.setEnabled(shellReady);
         }
         if (mResetAction != null) {
             mResetAction.setEnabled(settingsEnabled);

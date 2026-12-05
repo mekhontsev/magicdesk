@@ -27,24 +27,47 @@ public final class DesktopWidgetControllerTest {
                 }
                 static class Log { static void w(String tag, String message, Throwable error) {} }
                 static class AppWidgetProviderInfo {}
+                static class ViewParent {}
+                static class ViewGroup extends ViewParent { void removeView(AppWidgetHostView v) {} }
+                static class AppWidgetHostView {
+                    int width, height;
+                    void setAppWidget(int id, AppWidgetProviderInfo info) {}
+                    void setPadding(int l, int t, int r, int b) {}
+                    ViewParent getParent() { return null; }
+                    void updateAppWidgetSize(Object options, int w, int h, int maxW, int maxH) {width=w; height=h;}
+                }
+                static class DesktopPlacement { int columnSpan=2, rowSpan=1; }
+                static class Display {
+                    Display getResources() { return this; }
+                    Display getDisplayMetrics() { return this; }
+                    float density=2f;
+                }
+                final Display mActivity=new Display();
                 static class Host {
                     final Set<Integer> ids = new LinkedHashSet<>();
                     final List<Integer> deleted = new ArrayList<>();
-                    int[] getAppWidgetIds() { return ids.stream().mapToInt(Integer::intValue).toArray(); }
-                    void deleteAppWidgetId(int id) { ids.remove(id); deleted.add(id); }
+                    int listCalls;
+                    int[] getAppWidgetIds() { listCalls++; return ids.stream().mapToInt(Integer::intValue).toArray(); }
+                    AppWidgetHostView createView(Display d, int id, AppWidgetProviderInfo info) { return new AppWidgetHostView(); }
+                    boolean rejectsDelete;
+                    void deleteAppWidgetId(int id) {
+                        if(rejectsDelete) throw new IllegalStateException("unavailable");
+                        ids.remove(id); deleted.add(id);
+                    }
                 }
-                static class Lease {
+                static class DesktopWidgetHosts { static class Lease {
                     final Host host = new Host();
                     boolean current = true;
-                    boolean owns(int id) { return current && host.ids.contains(id); }
-                }
+                    boolean isCurrent() { return current; }
+                    boolean owns(int id) { return current && Arrays.stream(host.getAppWidgetIds()).anyMatch(v -> v == id); }
+                } }
                 static class Manager {
                     final Map<Integer, AppWidgetProviderInfo> infos = new HashMap<>();
                     AppWidgetProviderInfo getAppWidgetInfo(int id) { return infos.get(id); }
                 }
-                private final Lease mLease = new Lease();
+                private final DesktopWidgetHosts.Lease mLease = new DesktopWidgetHosts.Lease();
                 private final Manager mManager = new Manager();
-                private final Map<Integer, Object> mViews = new HashMap<>();
+                private final Map<Integer, AppWidgetHostView> mViews = new HashMap<>();
                 private int mPendingWidgetId = -1;
                 private boolean mPendingNewWidget;
                 private int completed, bound;
@@ -62,6 +85,17 @@ public final class DesktopWidgetControllerTest {
                     check(f.mLease.host.deleted.equals(List.of(12)), "pending ID is not stale");
                     f.deleteWidgetId(20);
                     check(!f.mLease.host.deleted.contains(20), "cannot delete another host's widget");
+                    f.mLease.host.rejectsDelete=true;
+                    WidgetEntry entry=f.widgets().get(0);
+                    var grid=new DesktopPlacement();
+                    int lists=f.mLease.host.listCalls;
+                    var view=f.createView(entry,grid,80,60);
+                    check(view.width==80 && view.height==30 && view==f.createView(entry,grid,80,60), "host view and size reused");
+                    check(f.mLease.host.listCalls==lists, "render must not re-enumerate host");
+                    check(new Fixture().createView(entry,grid,80,60)==null, "different host must reject presentation");
+                    check(!f.deleteWidgetId(10) && f.mViews.containsKey(10) && f.mLease.host.ids.contains(10),
+                            "failed host delete discarded the cached view or reported success");
+                    f.mLease.host.rejectsDelete=false;
                     check(!f.handleActivityResult(99, -1, null), "unrelated Activity result untouched");
                     f.handleActivityResult(REQUEST_BIND, -1, new Intent(20));
                     check(f.bound == 0 && f.mPendingWidgetId == 11, "foreign result cannot configure or cancel pending widget");
@@ -76,11 +110,12 @@ public final class DesktopWidgetControllerTest {
                     f.handleActivityResult(REQUEST_CONFIGURE, -1, null);
                     check(f.completed == 1 && f.mPendingWidgetId == -1, "successful configuration publishes once");
                     f.mLease.current = false; f.mPendingWidgetId = 10; f.mPendingNewWidget = true;
+                    check(f.createView(entry,grid,80,60)==null, "superseded host must reject presentation");
                     f.handleActivityResult(REQUEST_CONFIGURE, 0, null);
                     check(f.mLease.host.ids.contains(10), "stale Activity cannot delete replacement's widget");
                 }
                 """
-                + RuntimeSourceFixture.methods("DesktopWidgetController", "widgets", "deleteWidgetId",
+                + RuntimeSourceFixture.methods("DesktopWidgetController", "widgets", "deleteWidgetId", "createView", "updateSize",
                         "handleActivityResult", "resolveResultId", "clearPendingWidget", "completePendingWidget")
                 + RuntimeSourceFixture.nestedClass("DesktopWidgetController", "WidgetEntry"));
     }
@@ -91,8 +126,7 @@ public final class DesktopWidgetControllerTest {
         final String widgets = source.substring(source.indexOf("List<WidgetEntry> widgets()"),
                 source.indexOf("AppWidgetHostView createView("));
         assertTrue(widgets.contains("} else if (appWidgetId != mPendingWidgetId) {"));
-        assertTrue(widgets.indexOf("appWidgetId != mPendingWidgetId")
-                < widgets.indexOf("deleteWidgetId(appWidgetId)"));
+        RuntimeSourceFixture.assertOrder(widgets, "appWidgetId != mPendingWidgetId", "deleteWidgetId(appWidgetId)");
     }
 
     @Test
@@ -150,12 +184,12 @@ public final class DesktopWidgetControllerTest {
         final String source = source("DesktopShellActivity");
         final String create = source.substring(source.indexOf("protected void onCreate("),
                 source.indexOf("protected void onSaveInstanceState("));
-        final int restore = create.indexOf(
-                "mDesktopWorkspaceController.restoreInstanceState(savedInstanceState);");
-        assertTrue(restore > create.indexOf("new DesktopWorkspaceController(this, mUi);"));
-        assertTrue(restore < create.indexOf("setContentView(createDesktopContentView());"));
-        assertTrue(restore < create.indexOf("MagicDeskRuntime.start(this);"));
-        assertTrue(restore < create.indexOf("renderApps();"));
+        String restore = "mDesktopWorkspaceController.restoreInstanceState(savedInstanceState);";
+        RuntimeSourceFixture.assertOrder(create, "new DesktopWorkspaceController(this, mUi);", restore);
+        for (String firstUse : new String[]{"setContentView(createDesktopContentView());",
+                "MagicDeskRuntime.start(this);", "renderApps();"}) {
+            RuntimeSourceFixture.assertOrder(create, restore, firstUse);
+        }
     }
 
     @Test
@@ -166,8 +200,7 @@ public final class DesktopWidgetControllerTest {
         assertTrue(save.contains("if (mDesktopWorkspaceController != null) {\n"
                 + "            mDesktopWorkspaceController.saveInstanceState(outState);\n"
                 + "        }"));
-        assertTrue(save.indexOf("mDesktopWorkspaceController.saveInstanceState(outState);")
-                < save.indexOf("super.onSaveInstanceState(outState);"));
+        RuntimeSourceFixture.assertOrder(save, "mDesktopWorkspaceController.saveInstanceState(outState);", "super.onSaveInstanceState(outState);");
     }
 
     private static String source() throws IOException {

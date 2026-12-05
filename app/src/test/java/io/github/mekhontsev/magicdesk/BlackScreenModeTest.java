@@ -9,22 +9,25 @@ import org.junit.Test;
 public final class BlackScreenModeTest {
     @Test public void automationRequiresControlAndConfirmsFocusedPhonePanel() throws Exception {
         var args = new org.json.JSONObject().put("enabled", true);
-        AutomationCommandArguments.check("device.set_black_screen", args);
-        assertThrows(IllegalArgumentException.class, () -> AutomationCommandArguments.check(
+        AutomationCommandCatalog.check("device.set_black_screen", args);
+        assertThrows(IllegalArgumentException.class, () -> AutomationCommandCatalog.check(
                 "device.set_black_screen", new org.json.JSONObject()));
         assertTrue(new McpAccessPolicy(java.util.Set.of("control")).allows("device.set_black_screen"));
         assertFalse(new McpAccessPolicy(java.util.Set.of("input_tests")).allows("device.set_black_screen"));
         String request = RuntimeSourceFixture.methods("ControlActivity", "requestBlackScreen");
         assertTrue(request.contains("PhoneControlPanelLauncher.openWithAndroidApi(context)"));
-        assertTrue(request.indexOf("if (result.isDone()) return") < request.indexOf("sBlackScreenRequest = null"));
-        assertTrue(request.indexOf("if (!enabled)") < request.indexOf("openWithAndroidApi"));
+        assertTrue(request.contains("if (activity.applyBlackScreenRequest()) return;"));
+        RuntimeSourceFixture.assertOrder(request, "if (activity.applyBlackScreenRequest()) return;", "openWithAndroidApi");
+        RuntimeSourceFixture.assertOrder(request, "if (result.isDone()) return", "sBlackScreenRequest = null");
+        RuntimeSourceFixture.assertOrder(request, "if (!enabled)", "openWithAndroidApi");
         assertTrue(request.contains("isKeyguardLocked()"));
         assertFalse(request.contains("ShellAccess"));
         String applied = RuntimeSourceFixture.methods("ControlActivity", "applyBlackScreenRequest");
         assertTrue(applied.contains("!hasWindowFocus()"));
+        assertTrue(applied.contains("!mResumed"));
         assertTrue(applied.contains("request.isDone()"));
         assertTrue(applied.contains("Display.DEFAULT_DISPLAY"));
-        assertTrue(applied.indexOf("mBlackScreen.enter(") < applied.indexOf("mBlackScreen.confirmFrame(request)"));
+        RuntimeSourceFixture.assertOrder(applied, "mBlackScreen.enter(", "mBlackScreen.confirmFrame(request)");
         assertTrue(RuntimeSourceFixture.methods("ControlActivity", "onWindowFocusChanged")
                 .contains("applyBlackScreenRequest()"));
     }
@@ -238,8 +241,8 @@ public final class BlackScreenModeTest {
         assertTrue(header.contains("R.string.black_screen_hint"));
         assertTrue(header.contains("title.setMaxLines(1)"));
         assertTrue(header.contains("title.setAutoSizeTextTypeUniformWithConfiguration(14, 20, 1,"));
-        assertTrue(header.indexOf("header.addView(terminals,") < header.indexOf("header.addView(blackScreen,"));
-        assertTrue(header.indexOf("header.addView(blackScreen,") < header.indexOf("header.addView(settings,"));
+        RuntimeSourceFixture.assertOrder(header, "header.addView(terminals,", "header.addView(blackScreen,");
+        RuntimeSourceFixture.assertOrder(header, "header.addView(blackScreen,", "header.addView(settings,");
         assertFalse(header.contains("setEnabled"));
         String enter = RuntimeSourceFixture.methods("ControlActivity", "openBlackScreen");
         assertTrue(enter.contains("mBlackScreen.enter()"));
@@ -248,7 +251,7 @@ public final class BlackScreenModeTest {
         for (String lifecycle : new String[] {"onPause", "onDestroy"}) {
             String method = RuntimeSourceFixture.methods("ControlActivity", lifecycle);
             assertTrue(method.contains("mBlackScreen.exit()"));
-            assertTrue(method.indexOf("mBlackScreen.exit()") < method.indexOf("super."));
+            RuntimeSourceFixture.assertOrder(method, "mBlackScreen.exit()", "super.");
         }
         for (String dispatch : new String[] {"dispatchTouchEvent", "dispatchGenericMotionEvent"}) {
             String method = RuntimeSourceFixture.methods("ControlActivity", dispatch);

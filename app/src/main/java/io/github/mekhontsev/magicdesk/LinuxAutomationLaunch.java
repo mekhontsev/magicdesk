@@ -17,10 +17,7 @@ final class LinuxAutomationLaunch implements Closeable {
     record Target(LinuxBusConnection bus, String graphicsId, String environment, int uid, LinuxAutomationLaunch owner) { }
     private static final Map<String, Target> TARGETS = new ConcurrentHashMap<>();
     private final Set<LinuxBusConnection> connections = ConcurrentHashMap.newKeySet();
-    private final Set<ParcelFileDescriptor> admitting = ConcurrentHashMap.newKeySet();
-    private final java.util.concurrent.ThreadPoolExecutor admissions = new java.util.concurrent.ThreadPoolExecutor(
-            0, 2, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(),
-            task -> new Thread(task, "Linux automation admission"));
+    private final LinuxSocketAdmissions admissions = new LinuxSocketAdmissions("Linux automation admission");
     private final OperationResources resources = new OperationResources();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final String token;
@@ -51,13 +48,8 @@ final class LinuxAutomationLaunch implements Closeable {
     private void open(int uid,ExecutorSocketEndpoint.Factory source,String graphicsId,String environment) throws IOException {
         factory = source;
         var endpointSlot = resources.reserve();
-        endpoint = new ExecutorSocketEndpoint(uid, 5000, source, fd -> {
-            ParcelFileDescriptor owned = ParcelFileDescriptor.dup(fd.getFileDescriptor());
-            // Admission never blocks the Binder thread on an untrusted peer.
-            admitting.add(owned);
-            try { admissions.execute(() -> admit(owned, uid, graphicsId, environment)); }
-            catch (java.util.concurrent.RejectedExecutionException error) { admitting.remove(owned); owned.close(); }
-        }, ignored -> close());
+        endpoint = new ExecutorSocketEndpoint(uid, 5000, source,
+                fd -> offer(fd, uid, graphicsId, environment), ignored -> close());
         endpointSlot.attach(endpoint);
         if (closed.get()) throw new IOException("Linux automation admission closed");
     }
@@ -67,31 +59,41 @@ final class LinuxAutomationLaunch implements Closeable {
         description.putString("automationToken",token);
     }
 
-    private void admit(ParcelFileDescriptor socket, int uid, String graphicsId, String environment) {
-        LinuxBusConnection connection = null;
+    private void offer(ParcelFileDescriptor fd, int uid, String graphicsId, String environment) throws IOException {
+        final LinuxBusConnection connection;
+        synchronized (connections) {
+            if (closed.get() || connections.size() >= 16) return;
+            ParcelFileDescriptor owned = ParcelFileDescriptor.dup(fd.getFileDescriptor());
+            try { connection = new LinuxBusConnection(owned, this::forget); }
+            catch (IOException | RuntimeException error) { owned.close(); throw error; }
+            connections.add(connection);
+        }
+        try { if (!admissions.offer(() -> admit(connection, uid, graphicsId, environment))) connection.close(); }
+        catch (RuntimeException error) { connection.close(); throw error; }
+    }
+
+    private void forget(LinuxBusConnection connection) {
+        synchronized (connections) {
+            TARGETS.remove(connection.id);
+            connections.remove(connection);
+        }
+    }
+
+    private void admit(LinuxBusConnection connection, int uid, String graphicsId, String environment) {
+        boolean published = false;
         try {
+            connection.admit(token.getBytes(StandardCharsets.US_ASCII));
             synchronized (connections) {
-                if (closed.get() || connections.size() >= 16) throw new IOException("Linux automation session limit");
-                final LinuxBusConnection[] owner = new LinuxBusConnection[1];
-                connection = new LinuxBusConnection(socket, token.getBytes(StandardCharsets.US_ASCII), () -> {
-                    LinuxBusConnection ended = owner[0];
-                    if (ended != null) { TARGETS.remove(ended.id); connections.remove(ended); }
-                });
-                owner[0] = connection;
-                connections.add(connection);
-            }
-            connection.awaitReady();
-            TARGETS.put(connection.id, new Target(connection, graphicsId, environment, uid, this));
-            if (closed.get() || !connection.alive()) {
-                TARGETS.remove(connection.id); connections.remove(connection); connection.close();
+                if (closed.get() || !connection.alive()) return;
+                TARGETS.put(connection.id, new Target(connection, graphicsId, environment, uid, this));
+                published = true;
             }
         } catch (IOException error) {
+            if (closed.get()) return;
             android.util.Log.w("MagicDeskLinuxAutomation", "Guest admission failed", error);
             CompatibilityDiagnostics.record("LINUX-AUTOMATION-002", "Linux automation connection failed",
                     ShellAccess.usefulMessage(error), error);
-            if (connection != null) { connections.remove(connection); connection.close(); }
-            else try { socket.close(); } catch (IOException ignored) { }
-        } finally { admitting.remove(socket); }
+        } finally { if (!published) connection.close(); }
     }
 
     String exports() {
@@ -124,11 +126,9 @@ final class LinuxAutomationLaunch implements Closeable {
     }
     @Override public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        resources.close();
-        admissions.shutdownNow();
-        for (ParcelFileDescriptor socket : admitting) try { socket.close(); } catch (IOException ignored) { }
-        admitting.clear();
-        for (LinuxBusConnection connection : connections) connection.close();
-        connections.clear();
+        final List<LinuxBusConnection> owned;
+        synchronized (connections) { owned = List.copyOf(connections); }
+        ResourceCleanup.run(resources::close, admissions::close,
+                () -> ResourceCleanup.all(owned, LinuxBusConnection::close, null));
     }
 }

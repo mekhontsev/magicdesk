@@ -113,16 +113,17 @@ final class ConsoleTerminalRegistry {
     }
 
     static void detach(final String id, final Activity activity) {
+        final Entry entry;
         boolean disconnectClient;
         synchronized (ENTRIES) {
-            final Entry entry = ENTRIES.get(id);
+            entry = ENTRIES.get(id);
             if (entry == null || !entry.window.detach(activity)) return;
             // Rotation and view transfer retain the client. A closed tmux window
             // releases its own controlling PTY; tmux retains the server session.
             disconnectClient = activity.isFinishing() && !entry.tmuxSessionId.isEmpty();
             ENTRIES.notifyAll();
         }
-        if (disconnectClient) { close(id, "window-closed"); return; }
+        if (disconnectClient) { closeEntry(entry, "window-closed"); return; }
         DesktopAutomationEventJournal.record("terminal", "detached", true, "terminalId=" + id);
         MagicDeskRuntime.refreshNotification();
     }
@@ -286,16 +287,13 @@ final class ConsoleTerminalRegistry {
     }
 
     static Snapshot snapshotForTask(final int taskId) {
+        if (taskId < 0) return null;
         return callOnMain(() -> {
             synchronized (ENTRIES) {
-                pruneLocked();
-                for (final Map.Entry<String, Entry> item
-                        : ENTRIES.entrySet()) {
-                    final Snapshot snapshot = item.getValue().snapshot(
-                            item.getKey());
-                    if (snapshot != null && snapshot.taskId == taskId) {
-                        return snapshot;
-                    }
+                for (final Entry entry : ENTRIES.values()) {
+                    final Activity owner = entry.window.owner();
+                    if (owner != null && !owner.isDestroyed() && owner.getTaskId() == taskId)
+                        return entry.snapshot(entry.id, owner, taskId);
                 }
             }
             return null;
@@ -346,40 +344,23 @@ final class ConsoleTerminalRegistry {
     }
 
     static String refreshWorkingDirectory(final String id) throws IOException {
-        final ConsoleTerminalSession session;
-
-        synchronized (ENTRIES) {
-            final Entry entry = id == null ? null : ENTRIES.get(id);
-            session = entry == null ? null : entry.session;
-            if (entry != null && session == null) {
-                ENTRIES.remove(id);
-            }
-        }
-        if (session == null) {
-            throw new IllegalArgumentException("terminal session not found");
-        }
-        return session.resolveWorkingDirectory();
+        return requireSession(id).resolveWorkingDirectory();
     }
 
     static TerminalProcessInfo refreshForegroundProcess(final String id)
             throws IOException {
-        final ConsoleTerminalSession session;
-        synchronized (ENTRIES) {
-            final Entry entry = id == null ? null : ENTRIES.get(id);
-            session = entry == null ? null : entry.session;
-            if (entry != null && session == null) {
-                ENTRIES.remove(id);
-            }
-        }
-        if (session == null) {
-            throw new IllegalArgumentException("terminal session not found");
-        }
-        return session.resolveForegroundProcess();
+        return requireSession(id).resolveForegroundProcess();
+    }
+
+    private static ConsoleTerminalSession requireSession(String id) {
+        final Entry entry = find(id);
+        if (entry == null) throw new IllegalArgumentException("terminal session not found");
+        return entry.session;
     }
 
     static String read(final String id, final boolean transcript) {
         return callOnMain(() -> {
-            final Entry entry = find(id);
+            final Entry entry = findWindow(id);
             if (entry == null) {
                 return null;
             }
@@ -450,7 +431,7 @@ final class ConsoleTerminalRegistry {
     static boolean sendKey(
             final String id, final int keyCode, final int metaState) {
         return callOnMain(() -> {
-            final Entry entry = find(id);
+            final Entry entry = findWindow(id);
             final ConsoleTerminalView view = entry == null
                     ? null : entry.window.view();
             return view != null ? view.sendKey(keyCode, metaState)
@@ -459,42 +440,39 @@ final class ConsoleTerminalRegistry {
     }
 
     static boolean close(final String id) {
-        return close(id, "requested");
+        return callOnMain(() -> closeEntry(find(id), "requested"));
     }
 
-    private static boolean close(final String id, final String reason) {
-        return callOnMain(() -> {
-            final Entry entry;
-            synchronized (ENTRIES) {
-                entry = ENTRIES.remove(id);
-                ENTRIES.notifyAll();
-            }
-            if (entry == null) { return false; }
-            entry.recordLifecycle("closed", true, reason);
-            entry.window.release();
-            entry.session.close();
-            entry.notifications.close();
-            MagicDeskRuntime.refreshNotification();
-            return true;
-        });
+    /** UI thread. An old PTY callback cannot close a later admission at the same ID. */
+    private static boolean closeEntry(final Entry entry, final String reason) {
+        synchronized (ENTRIES) {
+            if (entry == null || !ENTRIES.remove(entry.id, entry)) return false;
+            ENTRIES.notifyAll();
+        }
+        entry.recordLifecycle("closed", true, reason);
+        entry.window.release();
+        entry.session.close();
+        entry.notifications.close();
+        MagicDeskRuntime.refreshNotification();
+        return true;
     }
 
     static void closeAll() {
         callOnMain(() -> {
-            final List<String> ids;
-            synchronized (ENTRIES) { ids = new ArrayList<>(ENTRIES.keySet()); }
-            for (final String id : ids) { close(id, "runtime-stopped"); }
+            final List<Entry> entries;
+            synchronized (ENTRIES) { entries = new ArrayList<>(ENTRIES.values()); }
+            for (final Entry entry : entries) { closeEntry(entry, "runtime-stopped"); }
             return null;
         });
     }
 
     static boolean hide(final String id) {
         return callOnMain(() -> {
-            final Entry entry = find(id);
+            final Entry entry = findWindow(id);
             if (entry == null) { return false; }
             final Activity activity = entry.window.owner();
             if (!entry.tmuxSessionId.isEmpty()) {
-                close(id, "client-detached");
+                closeEntry(entry, "client-detached");
                 if (activity != null && !activity.isDestroyed()) activity.finishAndRemoveTask();
                 return true;
             }
@@ -506,14 +484,13 @@ final class ConsoleTerminalRegistry {
     }
 
     private static Entry find(final String id) {
-        synchronized (ENTRIES) {
-            return findLocked(id);
-        }
+        synchronized (ENTRIES) { return ENTRIES.get(id); }
     }
 
-    private static Entry findLocked(final String id) {
-        pruneLocked();
-        return id == null ? null : ENTRIES.get(id);
+    private static Entry findWindow(final String id) {
+        final Entry entry = find(id);
+        if (entry != null) entry.window.prune();
+        return entry;
     }
 
     private static void pruneLocked() {
@@ -641,7 +618,7 @@ final class ConsoleTerminalRegistry {
                 final Function<ConsoleTerminalSession.Listener, ConsoleTerminalSession> factory) {
             this.id = id;
             notifications = new TerminalNotifications.Session(id);
-            session = factory.apply(this);
+            session = java.util.Objects.requireNonNull(factory.apply(this), "missing terminal session");
         }
 
         private void notifyView(final java.util.function.Consumer<ConsoleTerminalSession.Listener> action) {
@@ -661,7 +638,7 @@ final class ConsoleTerminalRegistry {
             recordLifecycle("ready", true, "pty-connected");
             notifyView(ConsoleTerminalSession.Listener::onReady);
         }
-        @Override public void onFinished() { ConsoleTerminalRegistry.close(id, "transport-eof"); }
+        @Override public void onFinished() { closeEntry(this, "transport-eof"); }
         @Override public void onError(final IOException error) {
             recordLifecycle("error", false, ShellAccess.usefulMessage(error));
             session.appendLocalMessage(ShellAccess.usefulMessage(error));
@@ -679,14 +656,17 @@ final class ConsoleTerminalRegistry {
 
         Snapshot snapshot(final String id) {
             final Activity owner = window.owner();
+            return owner == null || owner.isDestroyed() ? snapshot(id, null, -1) : snapshot(id, owner, owner.getTaskId());
+        }
+
+        Snapshot snapshot(String id, Activity owner, int taskId) {
             final ConsoleTerminalSession terminal = session;
-            final boolean attached = owner != null && !owner.isDestroyed();
             return new Snapshot(
                     id,
-                    attached ? owner.getTaskId() : -1,
-                    !attached ? -1 : owner.getDisplay() == null
+                    taskId,
+                    owner == null ? -1 : owner.getDisplay() == null
                             ? 0 : owner.getDisplay().getDisplayId(),
-                    attached && owner.hasWindowFocus(),
+                    owner != null && owner.hasWindowFocus(),
                     terminal.isReady(),
                     terminal.processId(),
                     terminal.columns(),

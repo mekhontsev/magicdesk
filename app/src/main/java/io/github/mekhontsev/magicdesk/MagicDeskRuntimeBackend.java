@@ -11,7 +11,7 @@ interface MagicDeskRuntimeBackend {
 
     void releaseDesktopRuntime();
 
-    void releaseDesktopWorkspace(DesktopWorkspaceRuntime workspace, Runnable completion);
+    java.util.concurrent.CompletableFuture<Void> releaseDesktopWorkspace(DesktopWorkspaceRuntime workspace);
 
     void refreshNotification();
 
@@ -31,7 +31,7 @@ interface MagicDeskRuntimeBackend {
 
     void scheduleLocalDesktopCleanup();
 
-    boolean isPointerTransportReady();
+    boolean isPointerTransportReady(int displayId);
 
     boolean isFullKeyboardShortcutMode();
 

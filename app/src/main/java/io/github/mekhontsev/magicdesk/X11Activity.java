@@ -164,7 +164,7 @@ public final class X11Activity extends Activity implements
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (binding != null) binding.focusChanged(focused);
-        if (focused && session != null) session.presentation.host(this);
+        if (focused && session != null) session.presentation.refreshHost(this);
         if (focused && surface != null) onChanged();
         else if (binding != null) binding.updateExchangeFocus();
         if (binding != null) binding.presentationChanged();
@@ -179,7 +179,7 @@ public final class X11Activity extends Activity implements
         super.onConfigurationChanged(configuration);
         HostedStartupWindow.layout(this);
         if (binding != null) { binding.updateDensity(); binding.presentationChanged(); }
-        if (session != null) session.presentation.host(this);
+        if (session != null) session.presentation.refreshHost(this);
     }
 
     @Override public void onMultiWindowModeChanged(boolean multiWindow, android.content.res.Configuration configuration) {
@@ -200,6 +200,7 @@ public final class X11Activity extends Activity implements
 
     @Override public void detachHostedWindow() { detached = true; finishAndRemoveTask(); }
     @Override public void requestClose(boolean force) {
+        if (session != null && !session.presentation.ownsHost(this)) return;
         if (binding != null && binding.requestClose(force)) return;
         finishAndRemoveTask();
     }

@@ -8,8 +8,7 @@ final class MagicDeskSettings {
     }
 
     static Values load() {
-        return DesktopStateStore.read(
-                state -> state.settings.copy(), Values.defaults());
+        return DesktopStateStore.settings();
     }
 
     static boolean setTaskbarAutoHide(final boolean enabled) {

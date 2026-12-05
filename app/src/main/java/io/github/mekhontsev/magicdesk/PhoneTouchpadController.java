@@ -11,8 +11,9 @@ final class PhoneTouchpadController {
     }
 
     static boolean canOpen() {
-        return isSupported(MagicDeskRuntime.inputDisplayId())
-                && ShellAccess.isReady() && MagicDeskRuntime.isPointerTransportReady();
+        final int displayId = MagicDeskRuntime.inputDisplayId();
+        return displayId > Display.DEFAULT_DISPLAY && ShellAccess.isReady()
+                && MagicDeskRuntime.isPointerTransportReady(displayId);
     }
 
     static void open() {
@@ -28,7 +29,6 @@ final class PhoneTouchpadController {
         if (!isSupported(displayId)) {
             return;
         }
-        MagicDeskRuntime.setPhoneTouchpadRequested(true);
         MagicDeskTouchpadActivity.open(
                 MagicDeskApplication.applicationContext(), displayId);
     }
@@ -44,17 +44,8 @@ final class PhoneTouchpadController {
                 && MagicDeskTouchpadActivity.isRequested(displayId);
     }
 
-    static void restoreIfMissing(
-            final DesktopOperations.TouchpadRestoreCallback callback) {
-        final int displayId = MagicDeskRuntime.inputDisplayId();
-        final boolean missing = isSupported(displayId)
-                && MagicDeskTouchpadActivity.isRequested(displayId)
-                && !MagicDeskTouchpadActivity.isVisible(displayId);
-        final boolean restored = missing
-                && restoreRequestedTask(displayId);
-        if (callback != null) {
-            callback.onComplete(missing, restored);
-        }
+    static void restoreIfMissing(int displayId) {
+        if (!MagicDeskTouchpadActivity.isVisible(displayId)) restoreRequestedTask(displayId);
     }
 
     static boolean restoreRequestedTask(final int displayId) {
@@ -78,9 +69,6 @@ final class PhoneTouchpadController {
     }
 
     static void release(final int displayId) {
-        if (MagicDeskTouchpadActivity.isRequested(displayId)) {
-            MagicDeskRuntime.setPhoneTouchpadRequested(false);
-        }
         MagicDeskTouchpadActivity.release(displayId);
     }
 

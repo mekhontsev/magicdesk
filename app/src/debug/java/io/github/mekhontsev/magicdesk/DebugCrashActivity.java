@@ -20,10 +20,11 @@ public final class DebugCrashActivity extends Activity {
         setContentView(crash);
     }
 
-    private static void verifyParcel() {
+    static void verifyParcel() {
         DesktopProcessFailureEvent original = new DesktopProcessFailureEvent(1,
                 "example:renderer", 10, 20, 30, 40, 5, "example/.Main",
-                "failure", "message", "frame\nCaused by: nested");
+                "failure", "message", "x".repeat(DesktopProcessFailureEvent.MAX_STACK_CHARS - 1)
+                        + "\uD83D\uDE80\nCaused by: nested");
         Parcel parcel = Parcel.obtain();
         try {
             original.writeToParcel(parcel, 0);

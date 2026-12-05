@@ -139,16 +139,15 @@ final class DesktopCommandApplicationDialog {
         wholeDesktop.setText(R.string.graphics_whole_desktop);
         graphicsFields.addView(wholeDesktop, matchWrap());
         form.addView(graphicsFields, matchWrap());
-        final LinuxEnvironmentPicker linux = new LinuxEnvironmentPicker(activity);
-        if (fromGuest) linux.preselect(initial.environment);
-        linux.setVisibility(View.GONE);
-        form.addView(linux, matchWrap());
         final LinearLayout presentationFields = new LinearLayout(activity);
         presentationFields.setOrientation(LinearLayout.VERTICAL);
         presentationFields.setVisibility(View.GONE);
         label(activity, presentationFields, R.string.command_app_presentation);
         final Spinner presentation = spinner(activity, R.array.command_app_presentations, 0);
         presentationFields.addView(presentation, matchWrap());
+        final LinuxEnvironmentPicker linux = new LinuxEnvironmentPicker(activity, presentation::setEnabled);
+        if (fromGuest) linux.preselect(initial.environment);
+        form.addView(linux, matchWrap());
         final EditText linuxUser = field(activity, presentationFields, R.string.command_app_linux_user, "");
         linuxUser.setHint(R.string.command_app_linux_user_hint);
         linuxUser.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -186,10 +185,7 @@ final class DesktopCommandApplicationDialog {
                 graphicsFields.setVisibility(position == 2 || (isLinux && presentation.getSelectedItemPosition() != 0)
                         ? View.VISIBLE : View.GONE);
                 wholeDesktop.setVisibility(position == 2 ? View.VISIBLE : View.GONE);
-                linux.setBackend(selectedBackend(position));
-                linux.setActive(isLinux);
-                if (!isLinux) protocol.setEnabled(true);
-                linux.setGraphical(presentation.getSelectedItemPosition() != 0);
+                linux.configure(selectedBackend(position), presentation.getSelectedItemPosition() != 0, isLinux);
                 presentationFields.setVisibility(isLinux ? View.VISIBLE : View.GONE);
                 fileFields.setVisibility(isLinux ? View.GONE : View.VISIBLE);
                 directoryLabel.setText(isLinux ? R.string.command_app_guest_directory
@@ -211,8 +207,9 @@ final class DesktopCommandApplicationDialog {
 
         presentation.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                linux.setGraphical(position != 0);
-                if (isLinuxBackend(backend.getSelectedItemPosition()))
+                final int source = backend.getSelectedItemPosition();
+                linux.configure(selectedBackend(source), position != 0, isLinuxBackend(source));
+                if (isLinuxBackend(source))
                     graphicsFields.setVisibility(position != 0 ? View.VISIBLE : View.GONE);
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
@@ -251,16 +248,10 @@ final class DesktopCommandApplicationDialog {
                                 R.string.command_app_directory_invalid));
                         return;
                     }
-                    try {
-                        if (isLinux) linux.selected();
-                        DesktopMimeTypes.parse(
-                                isLinux ? "" : mimeTypes.getText().toString().trim());
-                    } catch (IllegalArgumentException error) {
-                        command.setError(error.getMessage());
-                        return;
-                    }
                     final DesktopApplicationShortcut shortcut;
                     try {
+                        if (isLinux) linux.configure(selectedBackend(backend.getSelectedItemPosition()),
+                                presentation.getSelectedItemPosition() != 0, true);
                         shortcut = isLinux ? LinuxLaunchRecipe.build(name.getText().toString(),
                                 linux.selected(), command.getText().toString(), workingDirectory,
                                 linuxUser.getText().toString(),
@@ -281,7 +272,7 @@ final class DesktopCommandApplicationDialog {
                     }
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                             .setEnabled(false);
-                    if (isLinux && linux.endpoint() != null) {
+                    if (isLinux && shortcut.execBackend == DesktopExecBackend.TERMUX) {
                         try {
                             TermuxDesktopEntries.create(activity.getApplicationContext(), linux.endpoint(),
                                     shortcut, (result, failure) -> completed(activity, shortcut, listener, dialog, true,

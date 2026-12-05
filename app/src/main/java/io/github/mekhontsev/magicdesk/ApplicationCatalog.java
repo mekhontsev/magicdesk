@@ -146,7 +146,8 @@ final class ApplicationCatalog {
     void refresh() {
         ensureAndroid();
         if (inspectTermux()) termux.refresh(null);
-        if (inspectGuest()) guest.ensureLoaded();
+        inspectGuest();
+        guest.ensureLoaded();
     }
 
     void refreshApplications() {
@@ -155,13 +156,12 @@ final class ApplicationCatalog {
         refresh();
     }
 
-    private boolean inspectGuest() {
-        int uid = ShellAccess.isReady() ? ShellAccess.currentSnapshot().uid : -1;
+    private void inspectGuest() {
+        int uid = ShellAccess.currentSnapshot().readyUidOr(-1);
         if (uid != guestOwner) {
             guestOwner = uid;
             guest.reset("");
         }
-        return true;
     }
 
     private void loadGuestSource(ApplicationCatalogSource.Completion<DesktopApplicationRepository.Entry> complete) {
@@ -176,6 +176,8 @@ final class ApplicationCatalog {
                 for (var backend : backends) {
                     try {
                         var execution = new CommandExecution(context, backend);
+                        if (backend == DesktopExecBackend.SHELL && execution.uid != owner)
+                            throw new IllegalStateException("Guest catalog executor changed");
                         var source = GuestApplicationRecords.parse(GuestEnvironmentOperations.read(execution, "", "applications"), backend);
                         entries.addAll(source.entries());
                         if (!source.error().isEmpty()) errors.add(backend.wireName + ": " + source.error());
@@ -212,8 +214,8 @@ final class ApplicationCatalog {
         MAIN.post(() -> {
             try {
                 var catalog = get(context);
-                if (!catalog.inspectGuest()) { result.set(catalog.guest.snapshot()); ready.countDown(); }
-                else if (!refresh && catalog.guest.snapshot().ready()) { result.set(catalog.guest.snapshot()); ready.countDown(); }
+                catalog.inspectGuest();
+                if (!refresh && catalog.guest.snapshot().ready()) { result.set(catalog.guest.snapshot()); ready.countDown(); }
                 else catalog.guest.refresh(value -> { result.set(value); ready.countDown(); });
             } catch (RuntimeException error) {
                 result.set(new ApplicationCatalogSource.Snapshot<>(List.of(), false, false, ShellAccess.usefulMessage(error)));
@@ -288,7 +290,7 @@ final class ApplicationCatalog {
     }
 
     private void changed() {
-        for (Runnable listener : List.copyOf(listeners)) listener.run();
+        for (Runnable listener : List.copyOf(listeners)) ObserverDelivery.notify(listener);
     }
 
     private void termuxChanged() {
@@ -331,6 +333,7 @@ final class ApplicationCatalog {
             }
         });
         try {
+            // EVENT_WAIT: Termux completes the catalog refresh; expiry fails only this caller.
             EventDrivenWaits.noteFrameworkWait(EventDrivenWaits.Reason.APPLICATION_CATALOG);
             if (!ready.await(16_000, TimeUnit.MILLISECONDS)) throw new IOException("Termux catalog query timed out");
         } catch (InterruptedException error) {

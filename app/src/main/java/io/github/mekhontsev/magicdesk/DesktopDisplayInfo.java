@@ -49,6 +49,11 @@ public final class DesktopDisplayInfo implements Parcelable {
     /** An output capability is not a protection policy for ordinary mirrored screens. */
     boolean protectedContent() { return owned && "virtual".equals(source) && secure; }
 
+    DesktopDisplayInfo asOwned() {
+        return owned ? this : new DesktopDisplayInfo(id, uniqueId, systemName, name, source,
+                width, height, densityDpi, canHostDesktop, requiresPortableDesktop, true, secure, alwaysUnlocked);
+    }
+
     void requirePresentationOutput(final DesktopDisplayInfo output) {
         if (protectedContent() && !output.secure) {
             throw new IllegalArgumentException("Protected content requires a secure output display: " + output.id);

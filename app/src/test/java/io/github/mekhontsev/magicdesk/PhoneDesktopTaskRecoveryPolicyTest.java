@@ -147,6 +147,29 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
                 < environment.indexOfFullscreenTransition());
     }
 
+    @Test public void failedObservationAfterRevivalIsNotSuccessfulAbsence() {
+        for (boolean external : new boolean[]{false, true}) {
+            final FakeEnvironment environment = new FakeEnvironment(false);
+            environment.repositoryContainsTask = !external;
+            environment.removedRepositoryContainsTask = external;
+            environment.failReadAfterRevival = true;
+            var result = external ? PhoneDesktopTaskRecovery.recoverRemovedDisplayForTest(
+                    95, true, () -> true, environment)
+                    : PhoneDesktopTaskRecovery.recoverForTest(() -> true, environment);
+            assertFalse(result.success);
+            assertTrue(result.message, result.message.contains("observer offline"));
+            assertFalse(environment.hasFullscreenTransition());
+        }
+    }
+
+    @Test public void reviveUsesTheProfileOfTheRepositoryRetainingTheTask() {
+        final FakeEnvironment environment = new FakeEnvironment(false);
+        environment.repositoryUserId = 10;
+        final var result = PhoneDesktopTaskRecovery.recoverForTest(() -> true, environment);
+        assertTrue(result.message, result.success);
+        assertTrue(environment.commands.get(environment.indexOfRevive()).endsWith(" 10 42"));
+    }
+
     @Test
     public void revivedMagicDeskTaskIsExcludedFromRecovery() {
         final FakeEnvironment environment = new FakeEnvironment(false);
@@ -468,6 +491,8 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
         String packageName = "net.sf.golly";
         String componentName = ".MainActivity";
         String topActivityComponent;
+        boolean failReadAfterRevival;
+        int repositoryUserId;
         int taskDisplayId;
         int stackReads;
         int taskAppearsAfterStackReads = -1;
@@ -531,11 +556,14 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
                 freeform = true;
                 return PhoneDesktopTaskRecovery.CommandResult.success("");
             }
-            return PhoneDesktopTaskRecovery.CommandResult.success("");
+            throw new AssertionError("Unexpected recovery command: " + command);
         }
 
         @Override
         public PhoneDesktopTaskRecovery.TaskReadResult readTasks() {
+            if (failReadAfterRevival && hasReviveCommand()) {
+                return PhoneDesktopTaskRecovery.TaskReadResult.failure("observer offline");
+            }
             return PhoneDesktopTaskRecovery.readTextTaskFixtureForTest(
                     run("/system/bin/cmd activity stack list"));
         }
@@ -624,9 +652,9 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
                 removedTasks.append("43");
             }
             return "DesktopUserRepositories:\n"
-                    + "  currentUserId=0\n"
+                    + "  currentUserId=" + repositoryUserId + "\n"
                     + "  DesktopRepository\n"
-                    + "    userId=0\n"
+                    + "    userId=" + repositoryUserId + "\n"
                     + "    Display #0:\n"
                     + "      activeTasks=" + phoneTasks()
                     + "\n"

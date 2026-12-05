@@ -120,6 +120,7 @@ public final class FrameworkSurfaceInputApiTest {
                     final var context = new Context();
                     final var surface = new SurfaceControl();
                 """ + scenario + "}\n"
+                + FrameworkSurfaceCommitTest.source()
                 + RuntimeSourceFixture.methods("FrameworkSurfaceInputApi", "trustOwnedOverlay"));
     }
 }

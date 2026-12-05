@@ -583,10 +583,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
             final Rect bounds = FloatingWindowController.getWindowBounds(
                     target.workspaceDisplayId, task.bounds);
             arguments.append(' ').append(task.taskId)
-                    .append(' ').append(bounds.left)
-                    .append(' ').append(bounds.top)
-                    .append(' ').append(bounds.right)
-                    .append(' ').append(bounds.bottom);
+                    .append(' ').append(TaskWindowArguments.bounds(bounds));
             count++;
         }
         if (count == 0) {

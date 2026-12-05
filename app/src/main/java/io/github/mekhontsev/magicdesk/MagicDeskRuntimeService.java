@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
+import java.util.concurrent.CompletableFuture;
 
 public final class MagicDeskRuntimeService extends Service
         implements MagicDeskRuntimeBackend {
@@ -42,7 +43,8 @@ public final class MagicDeskRuntimeService extends Service
     private MagicDeskMcpRuntime mMcpRuntime;
     private BroadcastReceiver mConfigurationReceiver;
     private volatile boolean mDestroyed;
-    private boolean mInitialized;
+    private volatile boolean mInitialized;
+    private boolean mPlatformRequested;
     private String mOperationStatus;
     private boolean mKeepDesktopAwake;
     private boolean mDisableAdaptiveBrightness;
@@ -113,7 +115,8 @@ public final class MagicDeskRuntimeService extends Service
 
     @Override
     public void refreshSettings(final Runnable completion) {
-        postIfAlive(() -> refreshRuntimeSettings(completion));
+        if (completion == null) postIfAlive(() -> refreshRuntimeSettings(null));
+        else postRequest(() -> refreshRuntimeSettings(completion), completion);
     }
 
     @Override
@@ -129,9 +132,13 @@ public final class MagicDeskRuntimeService extends Service
             return;
         }
         postIfAlive(() -> {
-            mPreparingDisplays.remove(displayId);
-            mDesktopTaskRuntime.releaseFailedPreparation(displayId, () -> {
-                mDesktopSession.reconcileFailedDesktopLaunch(displayId);
+            mPreparing.removeIf(request -> request.ready().isDone());
+            if (mPreparing.stream().anyMatch(request -> request.displayId() == displayId)) return;
+            final var session = mDesktopSession;
+            if (session == null) return;
+            afterObserverRelease(mDesktopTaskRuntime.releaseFailedPreparation(displayId), () -> {
+                if (session == mDesktopSession && !DesktopRuntimeBridge.hasWorkspace(displayId))
+                    session.reconcileFailedDesktopLaunch(displayId);
             });
         });
     }
@@ -145,10 +152,10 @@ public final class MagicDeskRuntimeService extends Service
     }
 
     @Override
-    public boolean isPointerTransportReady() {
+    public boolean isPointerTransportReady(int displayId) {
         return !mDestroyed
                 && mDisplayInput != null
-                && mDisplayInput.isMouseBridgeReady();
+                && mDisplayInput.isPointerTransportReady(displayId);
     }
 
     @Override
@@ -196,11 +203,11 @@ public final class MagicDeskRuntimeService extends Service
     }
 
     @Override public void showInputKeyboard(int displayId, TaskRepository.ActionCallback completion) {
-        if (!postIfAlive(() -> {
+        postRequest(() -> {
             if (mDisplayInput == null)
                 completion.onComplete(new TaskRepository.ActionResult(false, "display input is not active"));
             else mDisplayInput.showKeyboard(displayId, completion);
-        })) completion.onComplete(new TaskRepository.ActionResult(false, "input runtime is closed"));
+        }, () -> completion.onComplete(new TaskRepository.ActionResult(false, "input runtime is closed")));
     }
 
     private final DisplayInputRequests mInputRequests = new DisplayInputRequests();
@@ -209,7 +216,7 @@ public final class MagicDeskRuntimeService extends Service
 
     @Override public void releaseSelectedInput(int displayId, TaskRepository.ActionCallback callback) {
         final DisplayInputRequests.Request request = mInputRequests.beginRelease(displayId);
-        if (!postIfAlive(() -> {
+        postRequest(() -> {
             if (request == null || !request.isCurrent() || inputDisplayId() != displayId) {
                 callback.onComplete(new TaskRepository.ActionResult(true, "input is no longer selected"));
                 return;
@@ -218,7 +225,8 @@ public final class MagicDeskRuntimeService extends Service
             catch (RuntimeException error) {
                 callback.onComplete(new TaskRepository.ActionResult(false, error.getMessage()));
             }
-        })) callback.onComplete(new TaskRepository.ActionResult(true, "input runtime is closed"));
+        }, () -> callback.onComplete(new TaskRepository.ActionResult(
+                mDestroyed || mHandler == null, "input runtime is unavailable")));
     }
 
     @Override public DisplayInputRequests.Request selectInputDisplay(final int displayId, final long expectedVersion,
@@ -228,7 +236,7 @@ public final class MagicDeskRuntimeService extends Service
             callback.onComplete(new TaskRepository.ActionResult(false, "input selection was superseded"));
             return null;
         }
-        if (!postIfAlive(() -> {
+        postRequest(() -> {
             try {
                 if (!request.isCurrent()) { throw new IllegalStateException("input selection was cancelled or superseded"); }
                 if (!ShellAccess.isReady()) { throw new IllegalStateException("privileged service is unavailable"); }
@@ -243,7 +251,7 @@ public final class MagicDeskRuntimeService extends Service
             } catch (RuntimeException error) {
                 callback.onComplete(new TaskRepository.ActionResult(false, error.getMessage()));
             }
-        })) { callback.onComplete(new TaskRepository.ActionResult(false, "input runtime is closed")); }
+        }, () -> callback.onComplete(new TaskRepository.ActionResult(false, "input runtime is closed")));
         return request;
     }
 
@@ -272,8 +280,8 @@ public final class MagicDeskRuntimeService extends Service
             completion.accept(false);
         } else if (Looper.myLooper() == Looper.getMainLooper()) {
             release.run();
-        } else if (!mHandler.post(release)) {
-            completion.accept(false);
+        } else {
+            postRequest(release, () -> completion.accept(false));
         }
     }
 
@@ -385,64 +393,51 @@ public final class MagicDeskRuntimeService extends Service
 
     @Override
     public void prepareForStop(final Runnable completion) {
-        releaseDesktopTaskSession(() -> mHandler.post(() -> {
+        afterObserverRelease(releaseTaskRuntime(null), () -> {
             try {
                 closeRuntime();
             } finally {
                 if (completion != null) { completion.run(); }
             }
-        }));
+        });
     }
 
     @Override
     public void releaseDesktopRuntime() {
-        releaseDesktopTaskSession(() -> mHandler.post(() -> {
+        afterObserverRelease(releaseTaskRuntime(null), () -> {
             // Observer teardown completes on its worker. Service/UI ownership
             // stays on main, and a newer authorization supersedes this release.
             if (mDestroyed || DeviceSetupManager.isRuntimeAuthorized() && ShellAccess.isReady()) { return; }
-            destroyDesktopRuntime();
-            refreshRuntimeSettings(null);
-        }));
+            ResourceCleanup.run(this::destroyDesktopRuntime, () -> refreshRuntimeSettings(null));
+        });
     }
 
-    private void releaseDesktopTaskSession(final Runnable completion) {
-        releaseTaskRuntime(null, completion);
+    private void afterObserverRelease(CompletableFuture<Void> released, Runnable cleanup) {
+        released.handleAsync((unused, error) -> {
+            if (error != null) Log.w(TAG, "Could not release desktop observers", error);
+            cleanup.run();
+            return null;
+        }, getMainExecutor()).exceptionally(error -> {
+            Log.w(TAG, "Could not finish desktop cleanup", error);
+            return null;
+        });
     }
 
     @Override
-    public void releaseDesktopWorkspace(final DesktopWorkspaceRuntime workspace,
-            final Runnable completion) {
-        if (workspace == null) {
-            if (completion != null) { completion.run(); }
-            return;
-        }
-        releaseTaskRuntime(workspace, completion);
+    public CompletableFuture<Void> releaseDesktopWorkspace(final DesktopWorkspaceRuntime workspace) {
+        return workspace == null ? CompletableFuture.completedFuture(null) : releaseTaskRuntime(workspace);
     }
 
-    private void releaseTaskRuntime(final DesktopWorkspaceRuntime workspace,
-            final Runnable completion) {
-        final Runnable finish = completion == null ? () -> { } : completion;
-        final Handler handler = mHandler;
-        if (mDestroyed || handler == null) {
-            finish.run();
-            return;
-        }
-        final Runnable release = () -> {
-            if (!mDestroyed && mDesktopTaskRuntime != null) {
-                if (workspace == null) {
-                    mDesktopTaskRuntime.releaseSession(finish);
-                } else {
-                    mDesktopTaskRuntime.releaseWorkspace(workspace, finish);
-                }
-            } else {
-                finish.run();
-            }
-        };
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            release.run();
-        } else if (!handler.post(release)) {
-            finish.run();
-        }
+    private CompletableFuture<Void> releaseTaskRuntime(final DesktopWorkspaceRuntime workspace) {
+        if (mDestroyed || mHandler == null) return CompletableFuture.completedFuture(null);
+        return CompletableFuture.completedFuture(null).thenComposeAsync(unused -> {
+            if (mDestroyed || mDesktopTaskRuntime == null) return CompletableFuture.completedFuture(null);
+            return workspace == null ? mDesktopTaskRuntime.releaseSession()
+                    : mDesktopTaskRuntime.releaseWorkspace(workspace);
+        }, action -> {
+            if (Looper.myLooper() == Looper.getMainLooper()) action.run();
+            else getMainExecutor().execute(action);
+        });
     }
 
     @Override
@@ -456,15 +451,26 @@ public final class MagicDeskRuntimeService extends Service
         super.onCreate();
         mDestroyed = false;
         mHandler = new Handler(Looper.getMainLooper());
-        mSessionWakeLock = new DesktopSessionWakeLock(this);
-        mMcpRuntime = new MagicDeskMcpRuntime(this);
-        mDisplayCoordinator = new RuntimeDisplayCoordinator(
-                this, mHandler, this::handleDisplayStateChanged);
-        mDisplayCoordinator.start();
-        MagicDeskRuntime.attach(this);
-        ShellAccess.addStateListener(mShellStateListener);
-        createNotificationChannel();
-        startForeground(NOTIFICATION_ID, buildNotification());
+        try {
+            createNotificationChannel();
+            startForeground(NOTIFICATION_ID, buildNotification());
+            mMcpRuntime = new MagicDeskMcpRuntime(this);
+            mDisplayCoordinator = new RuntimeDisplayCoordinator(
+                    this, mHandler, this::handleDisplayStateChanged);
+            mDisplayCoordinator.start();
+            ShellAccess.addStateListener(mShellStateListener);
+            MagicDeskRuntime.attach(this);
+        } catch (RuntimeException | Error failure) {
+            mDestroyed = true;
+            final var displays = mDisplayCoordinator;
+            mDisplayCoordinator = null;
+            mMcpRuntime = null; // No start command has reconciled the server.
+            ResourceCleanup.rollback(failure,
+                    () -> ShellAccess.removeStateListener(mShellStateListener),
+                    () -> { if (displays != null) displays.stop(); },
+                    () -> mHandler.removeCallbacksAndMessages(null));
+            throw failure;
+        }
     }
 
     private void initialize() {
@@ -472,17 +478,29 @@ public final class MagicDeskRuntimeService extends Service
             return;
         }
         RuntimeCapabilities.requireDesktop();
-        mInitialized = true;
-        ensureInputRuntime();
+        final boolean hadInput = mDisplayInput != null;
+        try {
+            ensureInputRuntime();
+            startDesktopResources();
+            mInitialized = true;
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.rollback(failure, this::releaseDesktopResources,
+                    () -> { if (!hadInput) releaseInputRuntime(); });
+            throw failure;
+        }
+    }
+
+    private void startDesktopResources() {
         final MagicDeskSettings.Values settings = MagicDeskSettings.load();
         mKeepDesktopAwake = settings.keepDesktopAwake;
         mKeepScreenOn = settings.keepScreenOn;
+        mSessionWakeLock = new DesktopSessionWakeLock(this);
         mScreenWakeLock = DesktopSessionWakeLock.screen(this);
         mDisableAdaptiveBrightness =
                 settings.disableAdaptiveBrightness;
         mAdaptiveBrightness =
                 new DesktopAdaptiveBrightnessController(this);
-        mDesktopSession = new RuntimeDesktopSessionCoordinator(
+        final var session = mDesktopSession = new RuntimeDesktopSessionCoordinator(
                 this,
                 mHandler,
                 displayId -> mDisplayCoordinator.hasDisplay(displayId),
@@ -497,35 +515,49 @@ public final class MagicDeskRuntimeService extends Service
                 this,
                 mHandler,
                 () -> {
+                    if (mDesktopSession != session) return;
                     reportDesktopPrepared();
-                    mDesktopSession.onTaskStackChanged();
+                    session.onTaskStackChanged();
                 },
                 mDisplayInput::onDesktopPrepared);
         mDesktopSession.start();
-        mDisplayInput.reconcileSoftwareKeyboardPolicy();
         registerConfigurationReceiver();
         DesktopOperations.updateProjectionState();
-        mDisplayInput.reconcileRuntime();
         updateDesktopTasks();
-        mPlatform.startRuntime(this);
+        startPlatformRuntime();
         mMcpRuntime.reconcile();
     }
 
     private void ensureInputRuntime() {
         if (mDisplayInput == null) {
-            mDisplayInput = new RuntimeDisplayInputCoordinator(this, mHandler, mInputRequests, () -> {
+            final var input = new RuntimeDisplayInputCoordinator(this, mHandler, mInputRequests, () -> {
                 updateNotification();
                 ControlActivity.refreshInputState();
                 MagicDeskTouchpadActivity.refreshInputControls();
             });
-            mDisplayInput.refreshSettings(MagicDeskSettings.load(), null);
-            mDisplayInput.start();
+            try {
+                input.refreshSettings(MagicDeskSettings.load(), null);
+                input.start();
+                mDisplayInput = input;
+            } catch (RuntimeException | Error failure) {
+                ResourceCleanup.rollback(failure, input::destroy);
+                throw failure;
+            }
         }
+    }
+
+    private void releaseInputRuntime() {
+        final var input = mDisplayInput;
+        mDisplayInput = null;
+        if (input != null) input.destroy();
     }
 
     @Override
     public int onStartCommand(final Intent intent, final int flags, final int startId) {
         startForeground(NOTIFICATION_ID, buildNotification());
+        final long id = MagicDeskRuntime.preparationId(intent);
+        final var preparation = id == 0 ? null : MagicDeskRuntime.claimPreparation(id);
+        if (id != 0 && preparation == null) return START_NOT_STICKY;
         if (MagicDeskRuntime.isToolsStart(intent)) {
             mToolsRequested = true;
             mMcpRuntime.reconcile();
@@ -536,6 +568,8 @@ public final class MagicDeskRuntimeService extends Service
         // that cannot host Desktop. Public Desktop entry points reject earlier.
         if (MagicDeskRuntime.isAutomationStart(intent)
                 || !RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)) {
+            if (preparation != null) preparation.ready().completeExceptionally(
+                    new IllegalStateException("Desktop is unavailable"));
             if (!MagicDeskMcpPreferences.isEnabled(this) && !mInitialized && !mToolsRequested) {
                 stopSelf();
                 return START_NOT_STICKY;
@@ -546,32 +580,45 @@ public final class MagicDeskRuntimeService extends Service
         }
         if (!ShellAccess.isReady()
                 && DesktopHomeRoleLease.snapshot() != null) {
+            if (preparation != null) preparation.ready().completeExceptionally(
+                    new IllegalStateException("privileged service is unavailable"));
             return START_NOT_STICKY;
         }
-        initialize();
-        final int preparingDisplay = MagicDeskRuntime.preparingDisplay(intent);
-        if (preparingDisplay >= 0) {
-            mPreparingDisplays.add(preparingDisplay);
-            mDesktopTaskRuntime.prepare(preparingDisplay);
+        try {
+            initialize();
+            if (preparation != null) mDesktopTaskRuntime.prepare(preparation.displayId());
+            mDisplayInput.reconcileRuntime();
+            updateDesktopTasks();
+            mDesktopSession.schedulePhoneTaskRecovery();
+            if (preparation != null) mPreparing.add(preparation);
+            reportDesktopPrepared();
+        } catch (RuntimeException failure) {
+            if (preparation != null) {
+                mPreparing.remove(preparation);
+                preparation.ready().completeExceptionally(failure);
+            }
+            reportDesktopStartFailure(failure);
         }
-        mDisplayInput.reconcileRuntime();
-        updateDesktopTasks();
-        mDesktopSession.schedulePhoneTaskRecovery();
-        reportDesktopPrepared();
         return START_NOT_STICKY;
     }
 
-    private final java.util.Set<Integer> mPreparingDisplays = new java.util.HashSet<>();
+    private static void reportDesktopStartFailure(RuntimeException failure) {
+        CompatibilityDiagnostics.record("DESKTOP-RUNTIME-001", "Could not start desktop runtime",
+                failure.getMessage(), failure);
+        Log.w(TAG, "Could not start desktop runtime", failure);
+    }
+
+    private final java.util.Set<MagicDeskRuntime.DesktopPreparation> mPreparing = new java.util.LinkedHashSet<>();
 
     private void reportDesktopPrepared() {
         if (mDesktopTaskRuntime == null) { return; }
-        for (final int displayId : java.util.Set.copyOf(mPreparingDisplays)) {
-            final DesktopTaskRuntime tasks = mDesktopTaskRuntime.operations(displayId);
-            if (tasks != null && tasks.isTaskObserverReady()) {
-                mPreparingDisplays.remove(displayId);
-                MagicDeskRuntime.desktopRuntimePrepared(displayId);
-            }
-        }
+        mPreparing.removeIf(request -> {
+            if (request.ready().isDone()) return true;
+            final DesktopTaskRuntime tasks = mDesktopTaskRuntime.operations(request.displayId());
+            if (tasks == null || !tasks.isTaskObserverReady()) return false;
+            request.ready().complete(null);
+            return true;
+        });
     }
 
     private void showStartOnDesktop(final DesktopWorkspaceRuntime workspace) {
@@ -597,65 +644,74 @@ public final class MagicDeskRuntimeService extends Service
 
     @Override
     public void onDestroy() {
-        closeRuntime();
-        super.onDestroy();
+        try { closeRuntime(); }
+        finally { super.onDestroy(); }
     }
 
     private void closeRuntime() {
         if (mDestroyed) { return; }
         mDestroyed = true;
-        MagicDeskRuntime.detach(this);
-        ShellAccess.removeStateListener(mShellStateListener);
-        PhoneDisplayGuard.requestRestore();
-        if (mDisplayCoordinator != null) {
-            mDisplayCoordinator.stop();
-        }
-        destroyDesktopRuntime();
-        if (mDisplayInput != null) {
-            mDisplayInput.destroy();
-            mDisplayInput = null;
-        }
-        ConsoleTerminalRegistry.closeAll();
-        stopService(new Intent(this, RunCommandService.class));
-        GuestEnvironmentOperations.closeCurrent();
-        GraphicalSessions.closeAll();
-        if (mMcpRuntime != null) {
-            mMcpRuntime.close();
-            mMcpRuntime = null;
-        }
-        AutomationCommandRuntime.closeCurrent();
-        if (mHandler != null) {
-            mHandler.removeCallbacksAndMessages(null);
-        }
+        final var displays = mDisplayCoordinator;
+        final var mcp = mMcpRuntime;
+        mDisplayCoordinator = null;
+        mMcpRuntime = null;
+        ResourceCleanup.run(() -> MagicDeskRuntime.detach(this),
+                () -> ShellAccess.removeStateListener(mShellStateListener),
+                PhoneDisplayGuard::requestRestore,
+                () -> { if (displays != null) displays.stop(); },
+                this::destroyDesktopRuntime, this::releaseInputRuntime, ConsoleTerminalRegistry::closeAll,
+                () -> stopService(new Intent(this, RunCommandService.class)),
+                GuestEnvironmentOperations::closeCurrent, GraphicalSessions::closeAll,
+                () -> { if (mcp != null) mcp.close(); }, AutomationCommandRuntime::closeCurrent,
+                () -> { if (mHandler != null) mHandler.removeCallbacksAndMessages(null); });
     }
 
     private void destroyDesktopRuntime() {
         if (!mInitialized) { return; }
         mInitialized = false;
-        if (mConfigurationReceiver != null) {
-            unregisterReceiver(mConfigurationReceiver);
-            mConfigurationReceiver = null;
-        }
-        if (mHandler != null) {
-            if (mDesktopSession != null) {
-                mDesktopSession.destroy();
-                mDesktopSession = null;
-            }
-        }
-        if (mDesktopTaskRuntime != null) {
-            mDesktopTaskRuntime.destroy();
-            mDesktopTaskRuntime = null;
-        }
-        if (mDisplayInput != null) {
-            mDisplayInput.reconcileRuntime();
-        }
-        if (mSessionWakeLock != null) {
-            mSessionWakeLock.release();
-        }
-        if (mAdaptiveBrightness != null) {
-            mAdaptiveBrightness.close();
-        }
-        if (mScreenWakeLock != null) mScreenWakeLock.release();
+        ResourceCleanup.run(this::releaseDesktopResources, () -> {
+            if (!mDestroyed && mDisplayInput != null) mDisplayInput.reconcileRuntime();
+        });
+    }
+
+    private void releaseDesktopResources() {
+        for (var request : mPreparing) request.ready().completeExceptionally(
+                new IllegalStateException("desktop runtime was released"));
+        mPreparing.clear();
+        final var receiver = mConfigurationReceiver;
+        final var session = mDesktopSession;
+        final var tasks = mDesktopTaskRuntime;
+        final var awake = mSessionWakeLock;
+        final var screen = mScreenWakeLock;
+        final var brightness = mAdaptiveBrightness;
+        mConfigurationReceiver = null;
+        mDesktopSession = null;
+        mDesktopTaskRuntime = null;
+        mSessionWakeLock = null;
+        mScreenWakeLock = null;
+        mAdaptiveBrightness = null;
+        ResourceCleanup.run(
+                () -> { if (receiver != null) unregisterReceiver(receiver); },
+                () -> { if (session != null) session.destroy(); },
+                () -> {
+                    if (tasks != null) tasks.destroy().whenComplete((unused, error) -> {
+                        if (error != null) Log.w(TAG, "Could not destroy desktop observers", error);
+                    });
+                },
+                () -> { if (awake != null) awake.release(); },
+                () -> { if (screen != null) screen.release(); },
+                () -> { if (brightness != null) brightness.close(); },
+                this::stopPlatformRuntime);
+    }
+
+    private void startPlatformRuntime() {
+        mPlatformRequested = true;
+        mPlatform.startRuntime(this);
+    }
+
+    private void stopPlatformRuntime() {
+        if (!mPlatformRequested) return;
+        mPlatformRequested = false;
         mPlatform.stopRuntime();
     }
 
@@ -677,7 +733,7 @@ public final class MagicDeskRuntimeService extends Service
     }
 
     private void registerConfigurationReceiver() {
-        mConfigurationReceiver = new BroadcastReceiver() {
+        final var receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(final Context context, final Intent intent) {
                 if (Intent.ACTION_CONFIGURATION_CHANGED.equals(intent.getAction())) {
@@ -689,34 +745,35 @@ public final class MagicDeskRuntimeService extends Service
         };
         final IntentFilter filter =
                 new IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED);
-        registerReceiver(mConfigurationReceiver, filter);
+        registerReceiver(receiver, filter);
+        mConfigurationReceiver = receiver;
     }
 
     private void handleShellStateChanged() {
         if (mDestroyed) {
             return;
         }
-        if (mDisplayInput != null) {
-            mDisplayInput.reconcileRuntime();
-        }
         if (!mInitialized) {
             if (ShellAccess.isReady()
                     && RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)
                     && DesktopHomeRoleLease.snapshot() != null) {
-                initialize();
+                try { initialize(); }
+                catch (RuntimeException failure) { reportDesktopStartFailure(failure); }
+            } else if (mDisplayInput != null) {
+                mDisplayInput.reconcileRuntime();
             }
             return;
         }
+        // The synchronous ownership refresh also reconciles the shared input target.
         mDesktopSession.refreshOwnership();
-        mDisplayInput.reconcileRuntime();
         updateDesktopTasks();
         if (ShellAccess.isReady()) {
             DesktopOperations.updateProjectionState();
-            mPlatform.startRuntime(this);
+            startPlatformRuntime();
             mDesktopSession.onShellReady();
         } else {
             DesktopOperations.updateProjectionState();
-            mPlatform.stopRuntime();
+            stopPlatformRuntime();
         }
         updateNotification();
         DesktopRuntimeBridge.refreshDesktopControls();
@@ -727,11 +784,10 @@ public final class MagicDeskRuntimeService extends Service
         DesktopSystemTheme.refresh();
         mDisplayInput.reconcileRuntime();
         updateAdaptiveBrightness();
+        updateSessionWakeLock();
         if (!changed) {
-            updateSessionWakeLock();
             return;
         }
-        updateSessionWakeLock();
         Log.i(TAG, "ownsExternalDesktop=" + ownsExternalDesktop()
                 + " workspaces=" + DesktopRuntimeBridge.workspaceDisplayIds());
         updateNotification();
@@ -885,6 +941,19 @@ public final class MagicDeskRuntimeService extends Service
                 NotificationManager.IMPORTANCE_LOW);
         channel.setDescription(getString(R.string.notification_channel_description));
         manager.createNotificationChannel(channel);
+    }
+
+    // Required replies outlive cancellation of the service's private Handler messages.
+    private void postRequest(Runnable action, Runnable closed) {
+        if (!mDestroyed && mHandler != null) {
+            try {
+                getMainExecutor().execute(() -> { if (mDestroyed) closed.run(); else action.run(); });
+                return;
+            } catch (java.util.concurrent.RejectedExecutionException unavailable) {
+                // No main-thread dispatch was accepted.
+            }
+        }
+        closed.run();
     }
 
     private boolean postIfAlive(final Runnable action) {

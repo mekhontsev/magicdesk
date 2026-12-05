@@ -162,12 +162,12 @@ public final class TerminalScrollObservationTest extends TerminalTestCase {
         TerminalMarker marker = screen.mark(1, 0);
         TerminalRow live = screen.mLines[screen.externalToInternalRow(0)];
         TerminalRow copy = live.snapshot();
-        assertTrue(copy.sameCell(live, 1));
+        assertTrue(copy.sameCells(live, 1, 2));
         assertEquals(live.getHyperlink(1), copy.getHyperlink(1));
         copy.setChar(1, 'x', TextStyle.NORMAL);
-        assertFalse(copy.sameCell(live, 1));
+        assertFalse(copy.sameCells(live, 1, 2));
         copy.copyCells(live, 0, 3);
-        assertTrue(copy.sameCell(live, 1));
+        assertTrue(copy.sameCells(live, 1, 2));
         assertEquals(0, marker.position().row());
         assertEquals(1, marker.position().column());
         assertLineIs(0, "abc     ");

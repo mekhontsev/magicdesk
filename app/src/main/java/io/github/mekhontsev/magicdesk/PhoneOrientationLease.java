@@ -58,8 +58,8 @@ final class PhoneOrientationLease implements AutoCloseable {
         } catch (IOException | RuntimeException error) {
             try {
                 lease.close();
-            } catch (IOException restoreError) {
-                error.addSuppressed(restoreError);
+            } catch (IOException | RuntimeException restoreError) {
+                ResourceCleanup.combine(error, restoreError);
             }
             throw error;
         }
@@ -77,28 +77,18 @@ final class PhoneOrientationLease implements AutoCloseable {
             return;
         }
         mClosed = true;
-        IOException failure = null;
-        try {
-            ShellAccess.run(WM + " user-rotation -d 0 "
-                    + (mAutoRotation == 1
-                            ? "free" : "lock " + mUserRotation));
-        } catch (IOException error) {
-            failure = error;
-        }
-        try {
-            ShellAccess.run(SETTINGS + " put system user_rotation "
-                    + mUserRotation);
-            ShellAccess.run(SETTINGS + " put system accelerometer_rotation "
-                    + mAutoRotation);
-        } catch (IOException error) {
-            if (failure == null) {
-                failure = error;
-            } else {
-                failure.addSuppressed(error);
+        Throwable failure = null;
+        for (String command : java.util.List.of(
+                WM + " user-rotation -d 0 " + (mAutoRotation == 1 ? "free" : "lock " + mUserRotation),
+                SETTINGS + " put system user_rotation " + mUserRotation,
+                SETTINGS + " put system accelerometer_rotation " + mAutoRotation)) {
+            try {
+                ShellAccess.run(command);
+            } catch (IOException | RuntimeException error) {
+                failure = ResourceCleanup.combine(failure, error);
             }
         }
-        if (failure != null) {
-            throw failure;
-        }
+        if (failure instanceof IOException error) throw error;
+        ResourceCleanup.rethrowUnchecked(failure);
     }
 }

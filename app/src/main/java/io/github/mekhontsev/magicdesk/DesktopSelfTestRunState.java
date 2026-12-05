@@ -236,7 +236,8 @@ final class DesktopSelfTestRunState {
                     cancelled ? State.CANCELLED : State.COMPLETED,
                     cancelled ? "CANCELLED" : "COMPLETE",
                     clean(detail),
-                    Math.max(sSnapshot.requestedAtMillis, completedAtMillis),
+                    Math.max(completedAtMillis, Math.max(
+                            sSnapshot.requestedAtMillis, sSnapshot.startedAtMillis)),
                     cancelled ? "cancelled" : !successful ? "failed"
                             : sSnapshot.progress.warnings > 0 ? "warnings" : "passed");
             sSnapshot = snapshot;
@@ -452,8 +453,7 @@ final class DesktopSelfTestRunState {
                 .replace('\r', ' ')
                 .replace('\n', ' ')
                 .trim();
-        return normalized.length() <= 256
-                ? normalized : normalized.substring(0, 256);
+        return BoundedText.prefix(normalized, 256);
     }
 
     static final class Snapshot {

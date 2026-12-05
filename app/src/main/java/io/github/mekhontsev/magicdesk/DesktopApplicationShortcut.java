@@ -125,17 +125,15 @@ final class DesktopApplicationShortcut extends DesktopEntry {
         this.application = application;
         this.graphics = graphics;
         this.literalExec = graphics != null || literalExec;
-        final String normalizedShortcutId = appShortcutId == null
-                ? "" : appShortcutId.trim();
+        this.appShortcutId = appShortcutId == null ? "" : appShortcutId;
         if ((intentUri == null || intentUri.isEmpty())
-                && normalizedShortcutId.isEmpty()
+                && this.appShortcutId.isEmpty()
                 && this.exec.isEmpty() && !(defaultLaunch && launchTarget != null)) {
             throw new IllegalArgumentException(
                     "application entry has no launch descriptor");
         }
         this.launchTarget = launchTarget;
         this.intentUri = intentUri == null ? "" : intentUri;
-        this.appShortcutId = normalizedShortcutId;
         this.launchMode = launchMode == null
                 ? DesktopLaunchMode.AUTO : launchMode;
         if (defaultLaunch && launchTarget == null) {
@@ -174,6 +172,11 @@ final class DesktopApplicationShortcut extends DesktopEntry {
         return new DesktopApplicationShortcut(name, icon, exec, launchTarget,
                 intentUri, launchMode, defaultLaunch, execBackend, terminal,
                 workingDirectory, mimeTypes, appShortcutId, identity, graphics, literalExec);
+    }
+
+    AppIdentity androidRecipient(AppProfile local) {
+        if (launchTarget == null) return null;
+        return application != null ? application : local.application(launchTarget.packageName);
     }
 
     DesktopApplicationShortcut withGraphics(GraphicalLaunchOptions value) {

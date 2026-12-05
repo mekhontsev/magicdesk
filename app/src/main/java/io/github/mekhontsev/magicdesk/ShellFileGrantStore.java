@@ -41,8 +41,7 @@ final class ShellFileGrantStore {
             return false;
         }
         for (final ShellFileInfo file : files) {
-            if (file == null || !file.isRegularFile()
-                    || file.directory || file.symbolicLink || !file.readable) {
+            if (file == null || !file.isDirectRegularFile() || !file.readable) {
                 return false;
             }
         }

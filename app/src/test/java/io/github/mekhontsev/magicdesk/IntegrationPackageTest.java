@@ -10,17 +10,12 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
-import java.nio.file.Path;
-import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 
 public final class IntegrationPackageTest {
     @Test
     public void defaultPackagesAreVisibleBeforePrivilegeStartup() throws Exception {
-        final var factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        final var manifest = factory.newDocumentBuilder().parse(Path.of("src/main/AndroidManifest.xml").toFile());
+        final var manifest = TestManifest.document();
         final var queries = (org.w3c.dom.Element) manifest.getElementsByTagName("queries").item(0);
         final var packages = queries.getElementsByTagName("package");
         final var visible = new HashSet<String>();

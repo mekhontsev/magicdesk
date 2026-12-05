@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,101 +45,72 @@ final class AppShortcutRepository {
     }
 
     List<AppShortcutAction> load(final AppItem app) {
-        if (app == null) {
-            return java.util.Collections.emptyList();
-        }
-        return trim(loadAll(app.identity, app.launchTarget), MAX_ACTIONS);
+        return app == null ? List.of() : loadPublished(app.identity, app.launchTarget, MAX_ACTIONS, true);
     }
-
 
     List<AppShortcutAction> loadAll(final AppIdentity application, final AppLaunchTarget target) {
-        application.requireProfile(mProfile);
-        if (target == null || !application.packageName.equals(target.packageName)) {
-            return java.util.Collections.emptyList();
-        }
-        final List<ManifestShortcut> manifest = loadManifest(
-                target.packageName, target, MAX_DISCOVERED_ACTIONS);
-        return loadPublished(target, manifest);
+        return loadPublished(application, target, MAX_DISCOVERED_ACTIONS, false);
     }
 
-    private List<AppShortcutAction> loadPublished(
-            final AppLaunchTarget target,
-            final List<ManifestShortcut> manifest) {
+    private List<AppShortcutAction> loadPublished(AppIdentity application, AppLaunchTarget target,
+            int limit, boolean includeIcons) {
+        application.requireProfile(mProfile);
+        if (target == null || !application.packageName.equals(target.packageName)) return List.of();
+
+        final ShortcutInfo[] shortcuts;
         try {
-            final ShortcutInfo[] shortcuts = ShellAccess.queryAppShortcuts(
-                    target.packageName);
-            if (shortcuts == null || shortcuts.length == 0) {
-                return java.util.Collections.emptyList();
-            }
-            final Map<String, Drawable> manifestIcons = new HashMap<>();
-            for (final ManifestShortcut shortcut : manifest) {
-                manifestIcons.put(shortcut.id, shortcut.icon);
-            }
-            final List<AppShortcutAction> actions = new ArrayList<>();
-            final Set<String> ids = new HashSet<>();
-            for (final ShortcutInfo shortcut : shortcuts) {
-                if (actions.size() >= MAX_DISCOVERED_ACTIONS
-                        || shortcut == null
-                        || !mProfile.owns(FrameworkUserApi.userId(shortcut.getUserHandle()))
-                        || !shortcut.isEnabled()
-                        || !ids.add(shortcut.getId())) {
-                    continue;
-                }
-                final Intent[] intents = shortcut.getIntents();
-                final Intent intent = intents == null || intents.length == 0
-                        ? shortcut.getIntent()
-                        : intents[intents.length - 1];
-                final ComponentName component = intent == null
-                        ? shortcut.getActivity()
-                        : resolveShortcutComponent(
-                                target.packageName, intent);
-                final CharSequence label = shortcut.getShortLabel();
-                if (label == null || label.length() == 0) {
-                    continue;
-                }
-                actions.add(new AppShortcutAction(
-                        shortcut.getId(),
-                        label.toString(),
-                        manifestIcons.get(shortcut.getId()),
-                        shortcut.getPackage(),
-                        shortcut.getUserHandle(),
-                        component,
-                        intent == null ? "" : intent.getAction(),
-                        shortcutSource(shortcut)));
-            }
-            return actions;
+            shortcuts = ShellAccess.queryAppShortcuts(target.packageName);
         } catch (IOException | SecurityException | IllegalStateException error) {
             Log.i(TAG, "Published shortcuts are not available", error);
-            return java.util.Collections.emptyList();
+            return List.of();
         }
+        if (shortcuts == null || shortcuts.length == 0) return List.of();
+
+        var selected = new LinkedHashMap<String, ShortcutInfo>();
+        for (var shortcut : shortcuts) {
+            if (shortcut == null || !shortcut.isEnabled()
+                    || !target.packageName.equals(shortcut.getPackage()) || shortcut.getUserHandle() == null
+                    || !mProfile.owns(FrameworkUserApi.userId(shortcut.getUserHandle()))) continue;
+            String id = shortcut.getId();
+            CharSequence label = shortcut.getShortLabel();
+            if (id == null || id.isEmpty() || label == null || label.length() == 0) continue;
+            selected.putIfAbsent(id, shortcut);
+            if (selected.size() == limit) break;
+        }
+        if (selected.isEmpty()) return List.of();
+        Map<String, Drawable> icons = includeIcons ? loadManifestIcons(target, selected.keySet()) : Map.of();
+        var actions = new ArrayList<AppShortcutAction>(selected.size());
+        for (var shortcut : selected.values()) {
+            Intent intent = shortcut.getIntent();
+            ComponentName component = shortcut.getActivity();
+            if (intent != null) {
+                try { component = resolveShortcutComponent(target.packageName, intent); }
+                catch (SecurityException | IllegalStateException unavailable) {
+                    component = null;
+                    Log.i(TAG, "Cannot resolve optional shortcut activity", unavailable);
+                }
+            }
+            if (component != null && !target.packageName.equals(component.getPackageName())) component = null;
+            actions.add(new AppShortcutAction(shortcut.getId(), shortcut.getShortLabel().toString(),
+                    icons.get(shortcut.getId()), target.packageName, shortcut.getUserHandle(),
+                    component, intent == null ? "" : intent.getAction(), shortcutSource(shortcut)));
+        }
+        return actions;
     }
 
-    private List<ManifestShortcut> loadManifest(
-            final String packageName,
-            final AppLaunchTarget target,
-            final int limit) {
-        final ComponentName launcher = resolveLauncher(target);
-        if (launcher == null) {
-            return java.util.Collections.emptyList();
-        }
+    private Map<String, Drawable> loadManifestIcons(AppLaunchTarget target, Set<String> selected) {
         try {
-            final ActivityInfo activityInfo = mPackageManager.getActivityInfo(
-                    launcher,
-                    PackageManager.GET_META_DATA);
-            final Resources resources = mPackageManager
-                    .getResourcesForApplication(activityInfo.applicationInfo);
-            try (XmlResourceParser parser = activityInfo.loadXmlMetaData(
-                    mPackageManager, SHORTCUTS_METADATA)) {
-                return parser == null
-                        ? java.util.Collections.emptyList()
-                        : parse(resources, parser, limit);
+            ComponentName launcher = resolveLauncher(target);
+            if (launcher == null) return Map.of();
+            ActivityInfo info = mPackageManager.getActivityInfo(launcher, PackageManager.GET_META_DATA);
+            try (XmlResourceParser parser = info.loadXmlMetaData(mPackageManager, SHORTCUTS_METADATA)) {
+                if (parser == null) return Map.of();
+                Resources resources = mPackageManager.getResourcesForApplication(info.applicationInfo);
+                return readIcons(resources, parser, new HashSet<>(selected));
             }
-        } catch (PackageManager.NameNotFoundException
-                | IOException
-                | XmlPullParserException
-                | RuntimeException error) {
-            Log.w(TAG, "Cannot read shortcuts for " + packageName, error);
-            return java.util.Collections.emptyList();
+        } catch (PackageManager.NameNotFoundException | IOException | XmlPullParserException | RuntimeException error) {
+            Log.w(TAG, "Cannot read shortcut icons for " + target.packageName, error);
+            return Map.of();
         }
     }
 
@@ -160,66 +132,23 @@ final class AppShortcutRepository {
                         resolved.activityInfo.name);
     }
 
-    private List<ManifestShortcut> parse(
-            final Resources resources,
-            final XmlResourceParser parser,
-            final int limit)
+    private Map<String, Drawable> readIcons(Resources resources, XmlResourceParser parser, Set<String> remaining)
             throws IOException, XmlPullParserException {
-        final List<ManifestShortcut> shortcuts = new ArrayList<>();
-        final Set<String> ids = new HashSet<>();
-        ParsedShortcut current = null;
-        int shortcutDepth = -1;
-        int event;
-        while ((event = parser.next()) != XmlPullParser.END_DOCUMENT
-                && shortcuts.size() < limit) {
-            final String name = parser.getName();
-            if (event == XmlPullParser.START_TAG
-                    && "shortcut".equals(name)) {
-                current = readShortcut(resources, parser);
-                shortcutDepth = parser.getDepth();
-                continue;
-            }
-            if (current != null
-                    && event == XmlPullParser.END_TAG
-                    && parser.getDepth() == shortcutDepth
-                    && "shortcut".equals(name)) {
-                final ManifestShortcut shortcut = finish(current);
-                if (shortcut != null && ids.add(shortcut.id)) {
-                    shortcuts.add(shortcut);
-                }
-                current = null;
-                shortcutDepth = -1;
+        var icons = new HashMap<String, Drawable>();
+        while (!remaining.isEmpty()) {
+            int event = parser.next();
+            if (event == XmlPullParser.END_DOCUMENT) break;
+            if (event != XmlPullParser.START_TAG || !"shortcut".equals(parser.getName())
+                    || !parser.getAttributeBooleanValue(ANDROID_NAMESPACE, "enabled", true)) continue;
+            String id = attributeText(resources, parser, "shortcutId");
+            if (!remaining.remove(id)) continue;
+            int resourceId = parser.getAttributeResourceValue(ANDROID_NAMESPACE, "icon", 0);
+            if (resourceId != 0) {
+                try { icons.put(id, resources.getDrawableForDensity(resourceId, mDensityDpi, null)); }
+                catch (Resources.NotFoundException ignored) { /* Artwork is optional. */ }
             }
         }
-        return shortcuts;
-    }
-
-    private ParsedShortcut readShortcut(
-            final Resources resources,
-            final XmlResourceParser parser) {
-        final String id = attributeText(resources, parser, "shortcutId");
-        final boolean enabled = parser.getAttributeBooleanValue(
-                ANDROID_NAMESPACE, "enabled", true);
-        Drawable icon = null;
-        final int iconId = parser.getAttributeResourceValue(
-                ANDROID_NAMESPACE, "icon", 0);
-        if (iconId != 0) {
-            try {
-                icon = resources.getDrawableForDensity(
-                        iconId, mDensityDpi, null);
-            } catch (Resources.NotFoundException ignored) {
-                // A broken optional icon must not hide an otherwise valid action.
-            }
-        }
-        return new ParsedShortcut(id, icon, enabled);
-    }
-
-    private static ManifestShortcut finish(final ParsedShortcut shortcut) {
-        if (!shortcut.enabled
-                || shortcut.id.isEmpty()) {
-            return null;
-        }
-        return new ManifestShortcut(shortcut.id, shortcut.icon);
+        return icons;
     }
 
     private ComponentName resolveShortcutComponent(
@@ -253,47 +182,14 @@ final class AppShortcutRepository {
         if (resourceId != 0) {
             try {
                 final CharSequence value = resources.getText(resourceId);
-                return value == null ? "" : value.toString().trim();
+                return value == null ? "" : value.toString();
             } catch (Resources.NotFoundException ignored) {
                 return "";
             }
         }
         final String value = parser.getAttributeValue(
                 ANDROID_NAMESPACE, name);
-        return value == null ? "" : value.trim();
-    }
-
-    private static final class ParsedShortcut {
-        final String id;
-        final Drawable icon;
-        final boolean enabled;
-
-        ParsedShortcut(
-                final String id,
-                final Drawable icon,
-                final boolean enabled) {
-            this.id = id;
-            this.icon = icon;
-            this.enabled = enabled;
-        }
-    }
-
-    private static final class ManifestShortcut {
-        final String id;
-        final Drawable icon;
-
-        ManifestShortcut(final String id, final Drawable icon) {
-            this.id = id;
-            this.icon = icon;
-        }
-    }
-
-    private static List<AppShortcutAction> trim(
-            final List<AppShortcutAction> actions,
-            final int limit) {
-        return actions.size() <= limit
-                ? actions
-                : new ArrayList<>(actions.subList(0, limit));
+        return value == null ? "" : value;
     }
 
     private static String shortcutSource(final ShortcutInfo shortcut) {

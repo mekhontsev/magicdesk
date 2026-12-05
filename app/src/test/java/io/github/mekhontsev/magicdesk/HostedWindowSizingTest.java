@@ -4,11 +4,8 @@ import org.junit.Test;
 
 public final class HostedWindowSizingTest {
     @Test public void graphicalHostsAllowClientSizedDialogsBelowTheAndroidDefault() throws Exception {
-        var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        var document = factory.newDocumentBuilder().parse(java.nio.file.Path.of("src/main/AndroidManifest.xml").toFile());
         String android = "http://schemas.android.com/apk/res/android";
-        var activities = document.getElementsByTagName("activity");
+        var activities = TestManifest.application().getElementsByTagName("activity");
         var hosts = new java.util.HashSet<>(java.util.Set.of(".X11Activity", ".WaylandActivity"));
         for (int i = 0; i < activities.getLength(); i++) {
             var activity = (org.w3c.dom.Element) activities.item(i);

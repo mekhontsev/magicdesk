@@ -20,7 +20,7 @@ public final class TerminalNotificationActivity extends Activity {
         if (id != null) { TerminalNotifications.cancel(id); }
         final int display = Math.max(0, session.displayId);
         TerminalSessions.open(this, CommandConsoleActivity.attachIntent(this, session),
-                ToolLaunchTarget.resolve("auto", display, DesktopRuntimeBridge.workspaceDisplayIds()),
+                DesktopRuntimeBridge.resolveToolTarget("auto", display),
                 null, error -> {
                     if (error != null) { Toast.makeText(this, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show(); }
                     finish();

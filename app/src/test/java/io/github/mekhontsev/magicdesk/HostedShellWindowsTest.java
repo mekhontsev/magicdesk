@@ -205,6 +205,22 @@ public final class HostedShellWindowsTest {
         assertTrue(fixture.errors.isEmpty());
     }
 
+    @Test public void failedLeaseReleasesSiblingsAndReportsTheOriginalCause() {
+        var fixture = new Fixture();
+        fixture.owner.update(List.of(surface(1, 0), surface(2, 80)));
+        var failure = new IllegalStateException("host lost");
+        var cleanup = new IllegalStateException("failed close");
+        fixture.windows.get(0).closeFailure = cleanup;
+        var sibling = fixture.owner.presented(2);
+        fixture.windows.get(0).ended.completeExceptionally(failure);
+        assertEquals(List.of(failure), fixture.errors);
+        assertArrayEquals(new Throwable[]{cleanup}, failure.getSuppressed());
+        assertTrue(sibling.isCompletedExceptionally());
+        assertEquals(1, fixture.windows.get(1).closes);
+        fixture.owner.close();
+        assertEquals(1, fixture.windows.get(0).closes);
+    }
+
     private static HostedShellWindows.Surface surface(long id, int left) {
         var viewport = new ShellBounds(0, 0, 64, 24);
         return new HostedShellWindows.Surface(id, ShellSurface.Layer.TOP, ShellSurface.Keyboard.NONE,
@@ -229,11 +245,12 @@ public final class HostedShellWindowsTest {
         final List<CompletableFuture<Void>> frames = new ArrayList<>();
         final List<ShellBounds> bounds = new ArrayList<>();
         int closes;
+        RuntimeException closeFailure;
         public CompletableFuture<Void> ready() { return ready; }
         public CompletableFuture<Void> ended() { return ended; }
         public CompletableFuture<Void> present(ShellBounds next, HostedShellFrame frame) {
             bounds.add(next); var receipt = new CompletableFuture<Void>(); frames.add(receipt); return receipt;
         }
-        public void close() { closes++; ended.complete(null); }
+        public void close() { closes++; ended.complete(null); if (closeFailure != null) throw closeFailure; }
     }
 }

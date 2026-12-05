@@ -67,8 +67,8 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
         if (session != null) {
             pendingLaunch = window == 0 && (session.recipe() != null || session.desktop);
             session.listen(this);
-            session.host(getTaskId(), window);
             session.presentation.host(this);
+            session.presentation.updateClient(this, window, false);
         }
         changed();
     }
@@ -89,7 +89,7 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
                 return;
             }
             pendingLaunch = false;
-            session.host(getTaskId(), window);
+            session.presentation.updateClient(this, window, false);
         }
         var currentRecipe = HostedStartupWindow.temporary(this) ? null : session.windowRecipe(window);
         if (currentRecipe != identityRecipe) {
@@ -155,7 +155,7 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
         super.onWindowFocusChanged(focused);
         if (binding != null) binding.focusChanged();
         if (focused && session != null) {
-            session.presentation.host(this);
+            session.presentation.refreshHost(this);
             changed();
         }
     }
@@ -167,11 +167,12 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
         super.onConfigurationChanged(configuration);
         HostedStartupWindow.layout(this);
         if (session != null) {
-            session.presentation.host(this);
+            session.presentation.refreshHost(this);
             changed();
         }
     }
     @Override public void requestClose(boolean force) {
+        if (session != null && !session.presentation.ownsHost(this)) return;
         if (session != null && session.desktop) { finishAndRemoveTask(); return; }
         if (pendingLaunch && session != null) { session.close(); finishAndRemoveTask(); return; }
         if (session != null && session.ready() && session.containsWindow(window)) session.closeWindow(window, force);
@@ -184,15 +185,16 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
     @Override public void detachHostedWindow() { detached = true; finishAndRemoveTask(); }
     @Override public void onDestroy() {
         artwork.close();
-        if (isFinishing() && !detached && pendingLaunch && session != null && !session.desktop) session.close();
-        boolean request = isFinishing() && !detached && session != null && !session.desktop && session.ready() && session.containsWindow(window);
+        boolean closingClient = isFinishing() && !detached && session != null && !session.desktop
+                && session.presentation.ownsHost(this);
+        if (closingClient && pendingLaunch) session.close();
+        boolean request = closingClient && session.ready() && session.containsWindow(window);
         if (request) session.closeWindow(window, false);
         if (binding != null) binding.close();
         else if (surface != null) surface.release();
         binding = null;
         if (session != null) {
             session.unlisten(this);
-            session.releaseHost(getTaskId());
             session.presentation.hostRemoved(this, window, request);
         }
         BuiltInWindowRegistry.unregister(this);

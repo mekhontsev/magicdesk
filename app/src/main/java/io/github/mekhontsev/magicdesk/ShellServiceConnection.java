@@ -23,11 +23,12 @@ final class ShellServiceConnection {
         mConnectedCallback = connectedCallback;
     }
 
-    private static void initializeFramework(IShellCommandService service) throws RemoteException {
+    private static int initializeFramework(IShellCommandService service) throws RemoteException {
         if (!BuildConfig.SOURCE_ID.equals(service.sourceId())) {
             throw new SecurityException("command service APK build does not match");
         }
-        RuntimeLimits.active().verifyServiceUid(service.uid());
+        final int uid = service.uid();
+        RuntimeLimits.active().verifyServiceUid(uid);
         int desktopToggle = -1;
         String settingError = "";
         try {
@@ -37,6 +38,7 @@ final class ShellServiceConnection {
             settingError = "desktop developer setting unavailable: " + ShellAccess.usefulMessage(error);
         }
         service.initializeFramework(desktopToggle, settingError, FrameworkWindowGeometry.enabled());
+        return uid;
     }
 
     ShellAccess.Snapshot snapshot(ShellAccess.Snapshot source) {
@@ -102,6 +104,14 @@ final class ShellServiceConnection {
         synchronized (mLock) { return mService; }
     }
 
+    IShellCommandService requireConnectedUid(int expectedUid) throws IOException {
+        synchronized (mLock) {
+            if (!mEnabled || mService == null || mUid != expectedUid)
+                throw new IOException("The command service identity is unavailable");
+            return mService;
+        }
+    }
+
     boolean isConnecting() {
         synchronized (mLock) {
             return mEnabled && mAttempt != null && !mAttempt.finished
@@ -123,8 +133,20 @@ final class ShellServiceConnection {
     }
 
     void clear() {
+        clear(false);
+    }
+
+    boolean clearIfDead() {
+        return clear(true);
+    }
+
+    private boolean clear(boolean requireDeadService) {
         final Attempt attempt;
         synchronized (mLock) {
+            // A late RPC error is not evidence that the current binding failed.
+            if (requireDeadService && (mService == null
+                    ? mAttempt == null || !mAttempt.lostVerifiedService
+                    : mService.asBinder().isBinderAlive())) return false;
             attempt = mAttempt;
             mAttempt = null;
             mService = null;
@@ -132,12 +154,14 @@ final class ShellServiceConnection {
             mLock.notifyAll();
         }
         if (attempt != null) attempt.close();
+        return true;
     }
 
     private final class Attempt implements ServiceConnection {
         final long deadline;
         ShellServiceLauncher.Binding owner;
         boolean finished;
+        boolean lostVerifiedService;
         String error = "Privileged service is connecting";
 
         Attempt(long timeout) { deadline = SystemClock.uptimeMillis() + timeout; }
@@ -150,8 +174,7 @@ final class ShellServiceConnection {
             try {
                 if (binder != null && binder.pingBinder()) {
                     service = IShellCommandService.Stub.asInterface(binder);
-                    initializeFramework(service);
-                    uid = service.uid();
+                    uid = initializeFramework(service);
                     failure = "";
                 }
             } catch (RemoteException | RuntimeException exception) {
@@ -172,13 +195,28 @@ final class ShellServiceConnection {
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
+            synchronized (mLock) { if (mAttempt != this || (finished && mService == null)) return; }
+            String reason = "Privileged service disconnected";
+            try {
+                final String launchError = ShellServiceLauncher.current().inspect().error;
+                if (!launchError.isEmpty()) reason = launchError;
+            } catch (RuntimeException unavailable) {
+                Log.w("MagicDeskShell", "Could not inspect disconnected launcher", unavailable);
+            }
+            disconnected(reason);
+        }
+
+        @Override public void onNullBinding(ComponentName name) { disconnected("Privileged service rejected binding"); }
+        @Override public void onBindingDied(ComponentName name) { disconnected("Privileged service binding died"); }
+
+        private void disconnected(String reason) {
             synchronized (mLock) {
                 if (mAttempt != this || (finished && mService == null)) return;
+                lostVerifiedService = mService != null;
                 mService = null;
                 mUid = -1;
                 finished = true;
-                final String launchError = ShellServiceLauncher.current().inspect().error;
-                error = launchError.isEmpty() ? "Privileged service disconnected" : launchError;
+                error = reason;
                 mLock.notifyAll();
             }
             close();

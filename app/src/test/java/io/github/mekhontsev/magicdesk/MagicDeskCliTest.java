@@ -69,7 +69,9 @@ public final class MagicDeskCliTest {
             var out = new ByteArrayOutputStream();
             var err = new ByteArrayOutputStream();
             assertEquals(0, MagicDeskCli.run(new String[]{"download", "http://127.0.0.1:" + server.getLocalPort() + "/file", target.toString()},
-                    value -> { throw new AssertionError("argument input read"); }, new PrintStream(out), new PrintStream(err),
+                    new java.io.InputStream() {
+                        @Override public int read() { throw new AssertionError("argument input read"); }
+                    }, new PrintStream(out), new PrintStream(err),
                     (name, args) -> { throw new AssertionError("command channel used"); }));
             // EVENT_WAIT: fixture response completion; timeout fails the test.
             response.get(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -184,6 +186,12 @@ public final class MagicDeskCliTest {
     @Test public void dryRunNeverExecutesAnAction() throws Exception {
         assertEquals(0, run("close_desktop", "--dry-run"));
         assertEquals("close_desktop", new JSONObject(stdout).getString("name"));
+        assertEquals(0, calls.get());
+    }
+
+    @Test public void invalidStructuredAndAmbiguousArgumentsDoNotReachTheExecutor() {
+        assertEquals(2, run("sample_pixels", "--points", "[{\"x\":0,\"y\":\"1\"}]", "--dry-run"));
+        assertEquals(2, run("open_file", "--path", "/dummy", "--uri", "content://unused"));
         assertEquals(0, calls.get());
     }
 

@@ -34,4 +34,19 @@ public final class SystemMonitorReaderTest {
         assertThrows(IOException.class, () -> SystemMonitorReader.parseStat(12, stat(12, "sh", 8, -1, 0, 1)));
         assertThrows(IOException.class, () -> SystemMonitorReader.parseProcess(12, stat(12, "sh", 8, 77, 0, 1), "", "", 4));
     }
+    @Test public void boundedCommandLabelNeverSplitsAUnicodeCharacter() throws IOException {
+        String prefix = "x".repeat(255);
+        var p = SystemMonitorReader.parseProcess(12, stat(12, "sh", 8, 77, 0, 1),
+                "Uid: 2000 2000", prefix + "\ud83d\ude00", 4);
+        assertEquals(prefix, p.name);
+    }
+    @Test public void processLabelIncludesNoArgumentsOrEmptyArgvZero() throws IOException {
+        String row = stat(12, "fallback", 8, 77, 0, 1);
+        for (String cmdline : new String[]{null, "", "\0argument"}) {
+            assertEquals("fallback", SystemMonitorReader.parseProcess(
+                    12, row, "Uid: 2000", cmdline, 4).name);
+        }
+        assertEquals("app", SystemMonitorReader.parseProcess(
+                12, row, "Uid: 2000", "app\0argument\0", 4).name);
+    }
 }

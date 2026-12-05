@@ -45,6 +45,26 @@ public final class AutomationGraphicsInspectionTest {
         requests.close();
     }
 
+    @Test public void reverseChainFitsTheSameBudgetAsForwardChain() {
+        var catalog = new java.util.ArrayList<GraphicalSessions.Window>();
+        for (int i = 128; i >= 1; --i) catalog.add(window(i, i - 1));
+        var reversed = AutomationGraphicsInspection.selectFamily(catalog, 1, 128);
+        assertEquals(128, reversed.parents().size());
+        assertFalse(reversed.truncated());
+        java.util.Collections.reverse(catalog);
+        var forward = AutomationGraphicsInspection.selectFamily(catalog, 1, 128);
+        assertEquals(List.copyOf(forward.parents().entrySet()), List.copyOf(reversed.parents().entrySet()));
+        assertTrue(AutomationGraphicsInspection.selectFamily(catalog, 1, 127).truncated());
+    }
+
+    @Test public void relatedCycleDoesNotDuplicateRootOrCountUnrelatedWindowsAgainstResultLimit() {
+        var catalog = List.of(window(3, 77), window(2, 1), window(1, 2));
+        var family = AutomationGraphicsInspection.selectFamily(catalog, 1, 2);
+        assertEquals(List.of(1L, 2L), List.copyOf(family.parents().keySet()));
+        assertEquals(Long.valueOf(2), family.parents().get(1L));
+        assertFalse(family.truncated());
+    }
+
     @Test public void familyKeepsNativeCoordinatesAndActualFocusChild() throws Exception {
         var bounds = new X11WindowInspection.Bounds(-10, 20, 300, 400);
         var dialog = new X11WindowInspection.Node(10, 1, 3, 50, "Save", X11WindowInspection.Type.DIALOG,
@@ -78,8 +98,8 @@ public final class AutomationGraphicsInspectionTest {
             schema = catalog.getJSONObject(i).getJSONObject("inputSchema");
         assertNotNull(schema);
         assertEquals(3, schema.getJSONObject("properties").length());
-        AutomationCommandArguments.check("graphics.inspect_window", new JSONObject().put("sessionId", "test").put("windowId", 4294967295L));
-        assertThrows(IllegalArgumentException.class, () -> AutomationCommandArguments.check("graphics.inspect_window",
+        AutomationCommandCatalog.check("graphics.inspect_window", new JSONObject().put("sessionId", "test").put("windowId", 4294967295L));
+        assertThrows(IllegalArgumentException.class, () -> AutomationCommandCatalog.check("graphics.inspect_window",
                 new JSONObject().put("sessionId", "test").put("windowId", 1).put("displayId", 0)));
     }
 }

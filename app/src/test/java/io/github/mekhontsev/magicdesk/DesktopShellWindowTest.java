@@ -100,19 +100,74 @@ public final class DesktopShellWindowTest {
                 check(host.mSurfaceParent.closes == 1 && view.closes == 1,
                         "host loss retained a dependent parent or shell output");
                 check(host.mHostActivity == null && host.mWindowManager == null, "host resources retained");
+                check(host.mFocusGate.resets == 1, "host focus retained");
                 """);
+    }
+
+    @Test public void rejectedCapabilityDispatchCannotStrandRegisteredLease() throws Exception {
+        verify("""
+                submissionFailure = new IllegalStateException("capability request rejected");
+                try { host.borrowShellSurface(view, bounds, "test"); throw new AssertionError("dispatch succeeded"); }
+                catch (RuntimeException error) { check(error == submissionFailure, "failure replaced"); }
+                check(host.mShellWindows.isEmpty() && view.closes == 1, "rejected capability stranded registered lease");
+                """);
+    }
+
+    @Test public void rejectedParentPreparationCannotPoisonTheNextBorrow() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+            static class DesktopSurfaceParent {
+                interface Lease {}
+                final java.util.function.Consumer<DesktopSurfaceParent> release;
+                int attaches;
+                Throwable reason;
+                DesktopSurfaceParent(java.util.function.Consumer<DesktopSurfaceParent> release) { this.release = release; }
+                void fail(Throwable reason) { this.reason = reason; release.accept(this); }
+                void attach(Object activity, Object manager, Object token) { attaches++; }
+                Lease borrow() { return new Lease() {}; }
+            }
+            record Result(boolean success, String message) {}
+            static class MagicDeskRuntime {
+                static void prepareDesktopChromeHost(int display, boolean trust, java.util.function.Consumer<Result> reply) {
+                    if (reject) throw new IllegalStateException("unavailable");
+                    check(trust, "parent did not request capability"); callbacks.add(reply);
+                }
+            }
+            static boolean reject;
+            static List<java.util.function.Consumer<Result>> callbacks = new ArrayList<>();
+            DesktopSurfaceParent mSurfaceParent;
+            Object mHostActivity = new Object(), mWindowManager, mWindowToken;
+            boolean mReleased, mClearingHost; int mDisplayId;
+            public static void verify() {
+                var host = new Fixture(); reject = true;
+                try { host.acquireSurfaceParent(); throw new AssertionError("dispatch error lost"); }
+                catch (IllegalStateException error) { check(error.getMessage().equals("unavailable"), "wrong failure"); }
+                check(host.mSurfaceParent == null, "failed dispatch stranded parent");
+                reject = false;
+                host.acquireSurfaceParent(); var old = host.mSurfaceParent;
+                old.fail(new IOException("detached"));
+                host.acquireSurfaceParent(); var active = host.mSurfaceParent;
+                callbacks.get(0).accept(new Result(true, "old"));
+                check(old.attaches == 0 && active.attaches == 0, "stale grant attached a parent");
+                callbacks.get(1).accept(new Result(true, "current"));
+                check(active.attaches == 1, "current parent missed admission");
+            }
+            """ + RuntimeSourceFixture.methods("DesktopPanelWindowController", "acquireSurfaceParent", "prepareTrustedHost"),
+                "ResourceCleanup");
     }
 
     private static void verify(String scenario) throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static int adds, removes;
                 static boolean attachFailure, relayoutFailure;
+                static RuntimeException submissionFailure;
                 static java.util.function.Consumer<Result> callback;
                 static List<String> order = new ArrayList<>();
                 record Result(boolean success, String message) { Result(boolean success) { this(success, "capability"); } }
                 static class MagicDeskRuntime {
                     static void prepareDesktopChromeHost(int display, boolean trust, java.util.function.Consumer<Result> next) {
-                        check(trust, "sparse window omitted trust"); callback = next;
+                        check(trust, "sparse window omitted trust");
+                        if (submissionFailure != null) throw submissionFailure;
+                        callback = next;
                     }
                 }
                 static class Looper {
@@ -127,7 +182,11 @@ public final class DesktopShellWindowTest {
                     CompletableFuture<Void> present(HostedShellFrame frame) {
                         order.add("revoke"); pending = new CompletableFuture<>(); return pending;
                     }
-                    void close() { closes++; if (pending != null) pending.completeExceptionally(new IOException("closed")); }
+                    RuntimeException closeError;
+                    void close() {
+                        closes++; if (pending != null) pending.completeExceptionally(new IOException("closed"));
+                        if (closeError != null) throw closeError;
+                    }
                     void keyboard(boolean enabled) { keyboard = enabled; }
                 }
                 static class WindowManager {
@@ -142,10 +201,11 @@ public final class DesktopShellWindowTest {
                         order.add("place"); if (relayoutFailure) throw new IllegalStateException("lost host");
                     }
                 }
-                static class FocusGate { void reset() { } }
+                static class FocusGate { int resets; void reset() { resets++; } }
                 static class SurfaceParent { int closes; void close() { closes++; } }
                 int mDisplayId = 9;
-                boolean mReleased, mHostLaunchRequested, mClearingHost;
+                boolean mReleased, mClearingHost;
+                Object mPendingHostLaunch;
                 Object mHostActivity = new Object(), mWindowToken = new Object();
                 WindowManager mWindowManager = new WindowManager();
                 FocusGate mFocusGate = new FocusGate();
@@ -168,7 +228,8 @@ public final class DesktopShellWindowTest {
                     return result;
                 }
                 String safeTitle(String title) { return title; }
-                boolean addView(HostedShellSurfaceView view, WindowManager.LayoutParams params, String title, String kind) {
+                boolean addView(HostedShellSurfaceView view, WindowManager.LayoutParams params, String title, String kind,
+                        java.util.function.BooleanSupplier current) {
                     adds++; return !attachFailure;
                 }
                 void removeView(HostedShellSurfaceView view, String kind) { removes++; }
@@ -177,9 +238,24 @@ public final class DesktopShellWindowTest {
                     var view = new HostedShellSurfaceView();
                     var bounds = new ShellBounds(10, 20, 110, 220);
                 """ + scenario + "}\n"
-                + RuntimeSourceFixture.methods("DesktopPanelWindowController", "borrowShellSurface", "clearHost")
+                + RuntimeSourceFixture.methods("DesktopPanelWindowController", "borrowShellSurface", "prepareTrustedHost", "clearHost")
                 + RuntimeSourceFixture.nestedClass("DesktopPanelWindowController", "ShellWindow")
                         .replace(" implements HostedShellWindows.Window", " implements AutoCloseable")
-                        .replace("@Override public java.util.concurrent.CompletableFuture", "public java.util.concurrent.CompletableFuture"), "ShellBounds");
+                        .replace("@Override public java.util.concurrent.CompletableFuture", "public java.util.concurrent.CompletableFuture"), "ShellBounds", "ResourceCleanup");
+    }
+
+    @Test public void failingViewStillEndsBothLeasesAndReleasesHostRegistration() throws Exception {
+        verify("""
+                var first = host.borrowShellSurface(view, bounds, "one"); callback.accept(new Result(true));
+                var second = host.borrowShellSurface(new HostedShellSurfaceView(), bounds, "two");
+                callback.accept(new Result(true));
+                view.closeError = new IllegalStateException("broken view");
+                try { host.clearHost(); throw new AssertionError("cleanup error lost"); }
+                catch (RuntimeException failure) { check(failure==view.closeError,"cleanup error replaced"); }
+                check(first.ended().isCompletedExceptionally() && second.ended().isDone(),"end receipt pending");
+                check(removes==2 && host.mShellWindows.isEmpty() && host.mHostActivity==null,
+                      "secondary cleanup skipped");
+                check(host.mFocusGate.resets == 1, "failed view skipped focus reset");
+                """);
     }
 }

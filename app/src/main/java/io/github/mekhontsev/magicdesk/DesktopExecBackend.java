@@ -38,7 +38,7 @@ enum DesktopExecBackend {
         return switch (this) {
             case APP -> context.getDataDir().toString();
             case TERMUX -> TermuxIntegration.homeDirectory(context);
-            case SHELL -> RuntimeDataPaths.privileged(ShellAccess.isReady() ? ShellAccess.currentSnapshot().uid : 2000).root().toString();
+            case SHELL -> RuntimeDataPaths.privileged(ShellAccess.currentSnapshot().readyUidOr(2000)).root().toString();
         };
     }
 
@@ -51,11 +51,9 @@ enum DesktopExecBackend {
     }
 
     static DesktopExecBackend parse(final String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return SHELL;
-        }
+        final String name = value == null ? "" : value.strip();
         for (final DesktopExecBackend backend : values()) {
-            if (backend.wireName.equalsIgnoreCase(value.trim())) {
+            if (backend.wireName.equalsIgnoreCase(name)) {
                 return backend;
             }
         }

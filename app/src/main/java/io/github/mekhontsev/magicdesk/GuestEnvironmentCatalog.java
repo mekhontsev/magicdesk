@@ -2,6 +2,8 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
 import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.List;
@@ -21,49 +23,54 @@ final class GuestEnvironmentCatalog {
         return String.join(" ", words.stream().map(ShellCommandLine::quote).toList());
     }
 
-    static List<Entry> parse(String json, DesktopExecBackend backend) throws Exception {
+    static List<Entry> parse(String json, DesktopExecBackend backend) throws IOException, JSONException {
         JSONArray items = new JSONArray(json);
         if (items.length() > 1024) throw new IOException("Too many guest environments");
         var result = new ArrayList<Entry>();
         for (int i = 0; i < items.length(); ++i) {
-            var item = items.getJSONObject(i);
-            String name = item.getString("name"), id = item.getString("id");
-            GuestEnvironmentLibrary.validateName(name);
-            if (!java.util.UUID.fromString(id).toString().equals(id)) throw new IOException("Invalid guest identity");
-            result.add(new Entry(name, id, item.getString("source"), GuestEnvironment.absolute(item.getString("store"), "environment store"), backend));
+            result.add(parseEntry(items.getJSONObject(i), backend));
         }
         return List.copyOf(result);
+    }
+
+    static Entry parseEntry(JSONObject item, DesktopExecBackend backend) throws IOException, JSONException {
+        String name = item.getString("name"), id = item.getString("id");
+        GuestEnvironmentLibrary.validateName(name);
+        if (!java.util.UUID.fromString(id).toString().equals(id)) throw new IOException("Invalid guest identity");
+        return new Entry(name, id, item.getString("source"),
+                GuestEnvironment.absolute(item.getString("store"), "environment store"), backend);
     }
 
     static Closeable load(Context context, Loaded loaded) {
         var resources = new OperationResources();
         var backends = new ArrayList<>(List.of(DesktopExecBackend.APP));
         if (ShellAccess.isReady()) backends.add(DesktopExecBackend.SHELL);
-        if (TermuxIntegration.isAvailable(context)) backends.add(DesktopExecBackend.TERMUX);
-        loadNext(context, backends.iterator(), resources, new ArrayList<>(), null, loaded);
+        var endpoint = TermuxIntegration.inspect(context);
+        if (endpoint.available()) backends.add(DesktopExecBackend.TERMUX);
+        loadNext(context, backends.iterator(), endpoint, resources, new ArrayList<>(), null, loaded);
         return resources;
     }
 
     private static void loadNext(Context context, java.util.Iterator<DesktopExecBackend> pending,
-            OperationResources resources, List<Entry> entries, Throwable firstError, Loaded loaded) {
+            TermuxIntegration.Endpoint endpoint, OperationResources resources, List<Entry> entries, Throwable firstError, Loaded loaded) {
         if (resources.isClosed()) return;
         if (!pending.hasNext()) { loaded.complete(List.copyOf(entries), firstError); return; }
         var slot = resources.reserve();
         Loaded next = (items, error) -> {
             entries.addAll(items);
-            loadNext(context, pending, resources, entries, firstError == null ? error : firstError, loaded);
+            loadNext(context, pending, endpoint, resources, entries, firstError == null ? error : firstError, loaded);
         };
-        try { slot.attach(load(context, pending.next(), true, next)); }
+        try { slot.attach(load(context, pending.next(), endpoint, true, next)); }
         catch (RuntimeException error) { next.complete(List.of(), error); }
     }
 
-    static Closeable load(Context context, DesktopExecBackend backend, Loaded loaded) {
-        return load(context, backend, false, loaded);
+    static Closeable load(Context context, DesktopExecBackend backend, TermuxIntegration.Endpoint endpoint, Loaded loaded) {
+        return load(context, backend, endpoint, false, loaded);
     }
 
-    private static Closeable load(Context context, DesktopExecBackend backend, boolean optional, Loaded loaded) {
+    private static Closeable load(Context context, DesktopExecBackend backend, TermuxIntegration.Endpoint endpoint,
+            boolean optional, Loaded loaded) {
         if (backend == DesktopExecBackend.TERMUX) {
-            var endpoint = TermuxIntegration.inspect(context);
             var request = TermuxIntegration.runBackgroundShellCommandForResult(context, endpoint,
                     (optional ? "command -v shroot >/dev/null 2>&1 || { echo '[]'; exit 0; }; " : "")
                             + "exec shroot list", "Shroot catalog", endpoint.homeDirectory, 15_000,
@@ -101,7 +108,7 @@ final class GuestEnvironmentCatalog {
     static String login(Entry entry, GuestSessionOptions options) {
         if (!options.boot()) return options.user().isEmpty() ? login(entry) : storeCommand(entry, "login", "--user", options.user());
         var plan = new GuestLaunchPlan(new GuestEnvironment(entry.store(), "", options.user(), true), "", List.of());
-        return options.invocation(plan, entry.backend().shrootCli(), "", "");
+        return options.invocation(plan, entry.backend().shrootCli(), "");
     }
     private GuestEnvironmentCatalog() { }
 }

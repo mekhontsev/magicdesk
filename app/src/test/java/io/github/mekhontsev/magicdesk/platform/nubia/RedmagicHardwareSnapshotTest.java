@@ -5,8 +5,38 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import org.junit.Rule;
+import org.junit.rules.TemporaryFolder;
+import io.github.mekhontsev.magicdesk.FixtureCommand;
+import java.nio.file.Files;
 
 public final class RedmagicHardwareSnapshotTest {
+    @Rule public final TemporaryFolder sensors = new TemporaryFolder();
+
+    @Test public void readsOneLinePerSensorWithoutHelpersOrStaleValues() throws Exception {
+        var cpu = sensors.newFolder("zone 0").toPath();
+        var missing = sensors.newFolder("missing").toPath();
+        var empty = sensors.newFolder("empty").toPath();
+        var battery = sensors.newFolder("battery").toPath();
+        Files.writeString(cpu.resolve("type"), "cpu-1");
+        Files.writeString(cpu.resolve("temp"), "42000");
+        Files.writeString(missing.resolve("type"), "skin");
+        Files.writeString(empty.resolve("type"), "skin");
+        Files.writeString(empty.resolve("temp"), "");
+        Files.writeString(battery.resolve("type"), "battery\r\n");
+        Files.writeString(battery.resolve("temp"), "33000\n");
+        ProcessBuilder command = new ProcessBuilder("sh", "-c",
+                "PATH=/nonexistent; " + RedmagicHardwareController.READ_THERMAL_ZONES, "sensors",
+                cpu.toString(), missing.toString(), empty.toString(), battery.toString())
+                .redirectErrorStream(true);
+        String output = FixtureCommand.output(command, 0, 5000);
+        assertEquals(2, output.lines().filter(line -> line.startsWith("thermal=")).count());
+        var result = RedmagicHardwareSnapshot.parse(output);
+        assertEquals(42000, result.cpuMilliCelsius);
+        assertEquals(33000, result.batteryMilliCelsius);
+        assertEquals(RedmagicHardwareSnapshot.UNKNOWN, result.skinMilliCelsius);
+    }
+
     @Test
     public void readsPumpFlowFromTheResolvedControlNamespace() {
         for (final String namespace : new String[] {"system", "global"}) {

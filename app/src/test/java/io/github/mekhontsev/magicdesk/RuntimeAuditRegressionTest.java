@@ -9,26 +9,38 @@ public final class RuntimeAuditRegressionTest {
     @Test
     public void unrelatedDisplayReleasePreservesTouchpadRequest() throws Exception {
         RuntimeSourceFixture.verify("""
+                static class Display { static final int DEFAULT_DISPLAY=0, INVALID_DISPLAY=-1; }
+                static final Object STATE_LOCK=new Object();
+                static int sRequestedDisplayId=-1, sRequestedTaskId=-1;
+                static final MagicDeskTouchpadActivity a=new MagicDeskTouchpadActivity();
+                static final java.lang.ref.WeakReference<MagicDeskTouchpadActivity> sVisibleActivity=new java.lang.ref.WeakReference<>(a);
                 static class MagicDeskRuntime {
-                    static boolean requested = true;
-                    static void setPhoneTouchpadRequested(boolean value) { requested = value; }
+                    static List<String> changes=new ArrayList<>();
+                    static void touchpadRequestChanged(int id) { changes.add(id+":"+isRequested(id)); }
                 }
                 static class MagicDeskTouchpadActivity {
-                    static int requestedDisplay = 7;
-                    static boolean isRequested(int id) { return requestedDisplay == id; }
-                    static void release(int id) {
-                        if (requestedDisplay == id) requestedDisplay = -1;
-                    }
+                    int mTargetDisplayId=7, finishes; Runnable posted;
+                    void runOnUiThread(Runnable r) { posted=r; }
+                    void finish() { finishes++; }
                 }
                 public static void verify() {
-                    release(9);
-                    check(MagicDeskRuntime.requested, "unrelated display cleared shell request");
-                    check(MagicDeskTouchpadActivity.isRequested(7), "unrelated activity released");
+                    requestDisplay(7,73); requestDisplay(7,73); release(9);
+                    check(isRequested(7) && MagicDeskRuntime.changes.equals(List.of("7:true")), "unrelated release");
+                    requestDisplay(8,74); requestDisplay(7,73);
+                    check(MagicDeskRuntime.changes.equals(List.of("7:true","7:false","8:true","8:false","7:true")),
+                            "handoff did not update both display owners");
+                    requestDisplay(7,75); clearRequest(7,73);
+                    check(requestedTaskId(7)==75 && requestedTaskId(8)==-1,"older Activity cleared a replacement");
                     release(7);
-                    check(!MagicDeskRuntime.requested, "matching shell request retained");
-                    check(!MagicDeskTouchpadActivity.isRequested(7), "matching activity retained");
+                    check(!isRequested(7) && !isRequested(-1) && MagicDeskRuntime.changes.get(6).equals("7:false"),
+                            "matching request retained");
+                    requestDisplay(7,73); a.posted.run();
+                    check(a.finishes==0, "stale cleanup finished newly requested touchpad");
+                    release(7); a.posted.run();
+                    check(a.finishes==1, "matching touchpad not finished");
                 }
-                """ + RuntimeSourceFixture.methods("PhoneTouchpadController", "release"));
+                """ + RuntimeSourceFixture.methods("MagicDeskTouchpadActivity", "release", "clearRequest",
+                        "requestDisplay", "requestedTaskId", "isRequested"));
     }
 
     @Test
@@ -98,7 +110,9 @@ public final class RuntimeAuditRegressionTest {
                     enum Reason { VENDOR_STATE }
                     static void pause(Reason r, long ms) { SystemClock.now += ms; }
                 }
-                static class ExternalDisplayController { static int findExternalDisplayId() { return 7; } }
+                static class ExternalDisplayController {
+                    static int findWiredDisplay(String uid) { return "selected".equals(uid) ? 7 : -1; }
+                }
                 static class Context {
                     DisplayManager manager = new DisplayManager();
                     DisplayManager getSystemService(Class<?> type) { return manager; }
@@ -114,15 +128,17 @@ public final class RuntimeAuditRegressionTest {
                     }
                 }
                 static class Mode { int width = 1920, height = 1080, refreshRate; }
-                public static void verify() {
+                public static void verify() throws Exception {
                     Context context = new Context(); Mode expected = new Mode();
                     for (float rate : new float[] {59.94f, 119.88f, 143.856f}) {
                         context.manager.display.mode.hz = rate;
                         expected.refreshRate = Math.round(rate); SystemClock.now = 0;
-                        check(waitForMode(context, expected) == 7, "fractional mode rejected: " + rate);
+                        check(waitForMode(context, "selected", expected) == 7, "fractional mode rejected: " + rate);
                     }
                     context.manager.display.mode.hz = 60; expected.refreshRate = 120; SystemClock.now = 0;
-                    check(waitForMode(context, expected) == -1, "different refresh accepted");
+                    check(waitForMode(context, "selected", expected) == -1, "different refresh accepted");
+                    context.manager.display.mode.hz = 120; SystemClock.now = 0;
+                    check(waitForMode(context, "removed", expected) == -1, "different monitor confirmed timing");
                 }
                 """ + RuntimeSourceFixture.methods(NUBIA + "NubiaHdmiModeController", "waitForMode"));
     }
@@ -144,12 +160,9 @@ public final class RuntimeAuditRegressionTest {
                     Process process = new ProcessBuilder("sh", "-c", shim
                             + vendorMonitoringCommand().replace("/system/bin/settings", "settings"))
                             .redirectErrorStream(true).start();
-                    try {
-                        String output = new String(process.getInputStream().readAllBytes(),
-                                java.nio.charset.StandardCharsets.UTF_8);
-                        check(process.waitFor(2, TimeUnit.SECONDS) && process.exitValue() == 0, output);
-                        return RedmagicHardwareSnapshot.parse(output);
-                    } finally { process.destroyForcibly(); }
+                    var result = io.github.mekhontsev.magicdesk.BoundedProcessRunner.run(process, 2000, 8192);
+                    check(result.exitCode == 0 && !result.truncated, result.output);
+                    return RedmagicHardwareSnapshot.parse(result.output);
                 }
                 public static void verify() throws Exception {
                     for (String namespace : List.of("global", "system")) {
@@ -166,7 +179,7 @@ public final class RuntimeAuditRegressionTest {
                 }
                 """ + RuntimeSourceFixture.methods(NUBIA + "RedmagicHardwareController", "vendorMonitoringCommand"),
                 NUBIA + "RedmagicHardwareSettings", NUBIA + "RedmagicSettingsNamespace",
-                NUBIA + "RedmagicHardwareSnapshot");
+                NUBIA + "RedmagicHardwareSnapshot", "BoundedProcessRunner");
     }
 
     @Test

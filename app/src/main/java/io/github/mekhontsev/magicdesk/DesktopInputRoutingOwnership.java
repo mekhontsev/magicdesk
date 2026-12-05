@@ -24,7 +24,7 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
         if (!Files.exists(file)) {
             return new LinkedHashMap<>();
         }
-        return decode(PrivateJsonJournal.read(file, MAX_BYTES), bootId());
+        return decode(PrivateTextJournal.read(file, MAX_BYTES), bootId());
     }
 
     @Override
@@ -34,7 +34,7 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
             Files.deleteIfExists(file);
             return;
         }
-        PrivateJsonJournal.write(file, encode(entries, bootId()), MAX_BYTES);
+        PrivateTextJournal.write(file, encode(entries, bootId()), MAX_BYTES);
     }
 
     static Set<String> ports() throws IOException {

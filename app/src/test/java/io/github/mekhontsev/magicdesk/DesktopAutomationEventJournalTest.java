@@ -13,6 +13,22 @@ import org.junit.Test;
 
 public final class DesktopAutomationEventJournalTest {
     @Test
+    public void limitSelectsTheNewestEligibleEventsInPublicationOrder() throws Exception {
+        long before = DesktopAutomationEventJournal.latestId();
+        DesktopAutomationEventJournal.record("test", "1", true, "");
+        long second = DesktopAutomationEventJournal.record("test", "2", true, "");
+        long third = DesktopAutomationEventJournal.record("test", "3", true, "");
+        var tail = DesktopAutomationEventJournal.snapshotWithCursor(before, 2);
+        assertEquals(2, tail.events.length());
+        assertEquals(second, tail.events.getJSONObject(0).getLong("id"));
+        assertEquals(third, tail.events.getJSONObject(1).getLong("id"));
+        assertEquals(third, tail.latestId);
+        assertEquals(1, DesktopAutomationEventJournal.snapshot(second, 256).length());
+        assertEquals(0, DesktopAutomationEventJournal.snapshot(third, 1).length());
+        assertEquals(third, DesktopAutomationEventJournal.snapshotWithCursor(Long.MAX_VALUE, 1).latestId);
+    }
+
+    @Test
     public void capturedCursorAndEventsRemainOneSnapshotAfterAnotherWriterPublishes()
             throws Exception {
         final long first = DesktopAutomationEventJournal.record("test", "first", true, "");

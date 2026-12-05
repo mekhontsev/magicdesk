@@ -38,7 +38,7 @@ final class AltTabController {
             } else {
                 selectOffset(offset);
                 DesktopSelfTestHostObserver.noteAltTabSelectionChanged(
-                        selectedTaskId());
+                        mActivity, selectedTaskId());
                 mActivity.populateTaskOverview(
                         mActivity.getTaskSnapshot());
             }
@@ -161,7 +161,7 @@ final class AltTabController {
                         reset();
                     } else {
                         DesktopSelfTestHostObserver.noteAltTabPanelShown(
-                                selectedTaskId());
+                                mActivity, selectedTaskId());
                     }
                 }));
     }

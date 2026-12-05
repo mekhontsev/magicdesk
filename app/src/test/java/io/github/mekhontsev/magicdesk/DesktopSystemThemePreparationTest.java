@@ -100,6 +100,7 @@ public final class DesktopSystemThemePreparationTest {
                     interface Operation { void run() throws IOException; }
                     final DesktopSystemThemeSession mSession = new DesktopSystemThemeSession(
                         new DesktopSystemThemeSession.Access() {
+                            public void setObserving(boolean enabled) { }
                             public SystemNightMode read() { return current; }
                             public void write(SystemNightMode mode) throws IOException {
                                 if (failWrite) throw new IOException("theme denied");
@@ -112,6 +113,6 @@ public final class DesktopSystemThemePreparationTest {
                         });
                 """ + RuntimeSourceFixture.methods("DesktopSystemTheme", "refresh", "prepare", "reconcile", "run")
                 + "}\npublic static void verify() throws Exception {" + body + "}\n",
-                "DesktopSystemThemeSession", "SystemNightMode");
+                "DesktopSystemThemeSession", "SystemNightMode", "ResourceCleanup");
     }
 }

@@ -37,4 +37,31 @@ public final class ShellPresentationScopeTest {
         assertThrows(IllegalStateException.class, () -> scope.update(Set.of()));
         assertThrows(IllegalStateException.class, () -> scope.listen(() -> {}));
     }
+
+    @Test public void failingCloseListenerCannotStrandOtherOwners() {
+        var scope = new ShellPresentationScope();
+        var first = new IllegalStateException("first");
+        var last = new AssertionError("last");
+        var calls = new ArrayList<Boolean>();
+        scope.listen(() -> { throw first; });
+        scope.listen(() -> calls.add(scope.isClosed()));
+        scope.listen(() -> { throw last; });
+        assertSame(first, assertThrows(IllegalStateException.class, scope::close));
+        assertArrayEquals(new Throwable[] { last }, first.getSuppressed());
+        scope.close();
+        assertEquals(List.of(true), calls);
+    }
+
+    @Test public void replacedRegistrationDoesNotReceiveOldPublication() {
+        var scope = new ShellPresentationScope();
+        var calls = new ArrayList<Boolean>();
+        Runnable subscriber = () -> calls.add(scope.isClosed());
+        Runnable replace = () -> { scope.unlisten(subscriber); scope.listen(subscriber); };
+        scope.listen(replace);
+        scope.listen(subscriber);
+        scope.update(Set.of());
+        scope.unlisten(replace);
+        scope.close();
+        assertEquals(List.of(true), calls);
+    }
 }

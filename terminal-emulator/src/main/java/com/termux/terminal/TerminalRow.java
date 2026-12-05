@@ -46,7 +46,7 @@ public final class TerminalRow {
     /** The text filling this terminal row. */
     public char[] mText;
     /** The number of java chars used in {@link #mText}. */
-    private short mSpaceUsed;
+    private int mSpaceUsed;
     /** If this row has been line wrapped due to text output at the end of line. */
     boolean mLineWrap;
     /** The style bits of each cell in the row. See {@link TextStyle}. */
@@ -75,16 +75,19 @@ public final class TerminalRow {
         copyInterval(line, start, end, start, false);
     }
 
+    private TerminalRow(TerminalRow source) {
+        mColumns = source.mColumns;
+        mText = source.mText.clone();
+        mStyle = source.mStyle.clone();
+        mSpaceUsed = source.mSpaceUsed;
+        mLineWrap = source.mLineWrap;
+        mHasNonOneWidthOrSurrogateChars = source.mHasNonOneWidthOrSurrogateChars;
+        mLinks = source.mLinks == null ? null : source.mLinks.clone();
+        mImagePlacementIds = source.mImagePlacementIds == null ? null : source.mImagePlacementIds.clone();
+    }
+
     TerminalRow snapshot() {
-        TerminalRow copy = new TerminalRow(mColumns, 0);
-        copy.mText = mText.clone();
-        System.arraycopy(mStyle, 0, copy.mStyle, 0, mColumns);
-        copy.mSpaceUsed = mSpaceUsed;
-        copy.mLineWrap = mLineWrap;
-        copy.mHasNonOneWidthOrSurrogateChars = mHasNonOneWidthOrSurrogateChars;
-        copy.mLinks = mLinks == null ? null : mLinks.clone();
-        copy.mImagePlacementIds = mImagePlacementIds == null ? null : mImagePlacementIds.clone();
-        return copy;
+        return new TerminalRow(this);
     }
 
     int glyphStart(int column) {
@@ -96,23 +99,25 @@ public final class TerminalRow {
         return glyphStart(column) != column ? column + 1 : column;
     }
 
-    boolean sameCell(TerminalRow other, int column) {
-        if (mStyle[column] != other.mStyle[column]
-                || !Objects.equals(getHyperlink(column), other.getHyperlink(column))
-                || imagePlacementId(column) != other.imagePlacementId(column)) return false;
-        int a = findStartOfColumn(column), b = other.findStartOfColumn(column);
-        int endA = findStartOfColumn(glyphEnd(column + 1));
-        int endB = other.findStartOfColumn(other.glyphEnd(column + 1));
-        if (endA - a != endB - b || glyphStart(column) != other.glyphStart(column)) return false;
-        while (a < endA) if (mText[a++] != other.mText[b++]) return false;
-        return true;
+    boolean sameCells(TerminalRow other, int start, int end) {
+        if (this == other || start == end) return true;
+        for (int c = start; c < end; c++) {
+            if (mStyle[c] != other.mStyle[c]
+                    || !Objects.equals(getHyperlink(c), other.getHyperlink(c))
+                    || imagePlacementId(c) != other.imagePlacementId(c)) return false;
+        }
+        // A range starting on the second half is not equal to one starting on a glyph.
+        if (glyphStart(start) != other.glyphStart(start)) return false;
+        return Arrays.equals(mText, findStartOfColumn(start), findStartOfColumn(glyphEnd(end)),
+                other.mText, other.findStartOfColumn(start), other.findStartOfColumn(other.glyphEnd(end)));
     }
 
     private void copyInterval(TerminalRow line, int sourceX1, int sourceX2, int destinationX, boolean moveMarkers) {
-        mHasNonOneWidthOrSurrogateChars |= line.mHasNonOneWidthOrSurrogateChars;
-        final int x1 = line.findStartOfColumn(sourceX1);
+        if (sourceX1 == sourceX2) return;
+        boolean partialStart = line.glyphStart(sourceX1) != sourceX1;
+        boolean partialEnd = line.glyphStart(sourceX2) != sourceX2;
+        final int x1 = line.findStartOfColumn(partialStart ? sourceX1 + 1 : sourceX1);
         final int x2 = line.findStartOfColumn(sourceX2);
-        boolean startingFromSecondHalfOfWideChar = (sourceX1 > 0 && line.wideDisplayCharacterStartingAt(sourceX1 - 1));
         final char[] sourceChars = (this == line) ? Arrays.copyOf(line.mText, line.mText.length) : line.mText;
         final long[] sourceStyles = this == line ? line.mStyle.clone() : line.mStyle;
         final int[] sourceImageIds = line.mImagePlacementIds == null ? null
@@ -126,25 +131,25 @@ public final class TerminalRow {
             clearMarkers(destinationX, destinationX + sourceX2 - sourceX1);
             for (TerminalMarker marker : moving) marker.move(this, destinationStart + marker.column - sourceX1);
         }
-        int latestNonCombiningWidth = 0;
-        for (int i = x1; i < x2; i++) {
-            char sourceChar = sourceChars[i];
-            int codePoint = Character.isHighSurrogate(sourceChar) ? Character.toCodePoint(sourceChar, sourceChars[++i]) : sourceChar;
-            if (startingFromSecondHalfOfWideChar) {
-                // Just treat copying second half of wide char as copying whitespace.
-                codePoint = ' ';
-                startingFromSecondHalfOfWideChar = false;
+        // A rectangle carries whole glyphs; either clipped half becomes a space.
+        if (partialStart) setChar(destinationX++, ' ', sourceStyles[sourceX1++]);
+        int nextSource = sourceX1, nextDestination = destinationX;
+        for (int i = x1; i < x2;) {
+            int codePoint = Character.codePointAt(sourceChars, i, x2);
+            i += Character.charCount(codePoint);
+            int width = WcWidth.width(codePoint);
+            if (width > 0) {
+                sourceX1 = nextSource;
+                destinationX = nextDestination;
+                nextSource += width;
+                nextDestination += width;
             }
-            int w = WcWidth.width(codePoint);
-            if (w > 0) {
-                destinationX += latestNonCombiningWidth;
-                sourceX1 += latestNonCombiningWidth;
-                latestNonCombiningWidth = w;
-            }
-            setChar(destinationX, codePoint, sourceStyles[sourceX1],
-                    sourceLinks == null ? null : sourceLinks[sourceX1]);
-            if (w > 0 && sourceImageIds != null) setImagePlacementId(destinationX, sourceImageIds[sourceX1]);
+            setChar(destinationX, codePoint, sourceStyles[sourceX1], sourceLinks == null ? null : sourceLinks[sourceX1]);
+            if (width == 2) mStyle[destinationX + 1] = sourceStyles[sourceX1 + 1];
+            if (sourceImageIds != null) for (int cell = 0; cell < width; cell++)
+                setImagePlacementId(destinationX + cell, sourceImageIds[sourceX1 + cell]);
         }
+        if (partialEnd) setChar(nextDestination, ' ', sourceStyles[sourceX2 - 1]);
     }
 
     public int getSpaceUsed() {
@@ -153,34 +158,19 @@ public final class TerminalRow {
 
     /** Note that the column may end of second half of wide character. */
     public int findStartOfColumn(int column) {
+        if (!mHasNonOneWidthOrSurrogateChars) return column;
         if (column == mColumns) return getSpaceUsed();
 
         int currentColumn = 0;
         int currentCharIndex = 0;
-        while (true) { // 0<2 1 < 2
-            int newCharIndex = currentCharIndex;
-            char c = mText[newCharIndex++]; // cci=1, cci=2
-            boolean isHigh = Character.isHighSurrogate(c);
-            int codePoint = isHigh ? Character.toCodePoint(c, mText[newCharIndex++]) : c;
-            int wcwidth = WcWidth.width(codePoint); // 1, 2
+        while (true) {
+            int codePoint = Character.codePointAt(mText, currentCharIndex, mSpaceUsed);
+            int newCharIndex = currentCharIndex + Character.charCount(codePoint);
+            int wcwidth = WcWidth.width(codePoint);
             if (wcwidth > 0) {
                 currentColumn += wcwidth;
                 if (currentColumn == column) {
-                    while (newCharIndex < mSpaceUsed) {
-                        // Skip combining chars.
-                        if (Character.isHighSurrogate(mText[newCharIndex])) {
-                            if (WcWidth.width(Character.toCodePoint(mText[newCharIndex], mText[newCharIndex + 1])) <= 0) {
-                                newCharIndex += 2;
-                            } else {
-                                break;
-                            }
-                        } else if (WcWidth.width(mText[newCharIndex]) <= 0) {
-                            newCharIndex++;
-                        } else {
-                            break;
-                        }
-                    }
-                    return newCharIndex;
+                    return afterCombining(newCharIndex);
                 } else if (currentColumn > column) {
                     // Wide column going past end.
                     return currentCharIndex;
@@ -190,10 +180,28 @@ public final class TerminalRow {
         }
     }
 
+    int glyphWidth(int codePoint) {
+        return mHasNonOneWidthOrSurrogateChars ? Math.max(1, WcWidth.width(codePoint)) : 1;
+    }
+
+    /** UTF-16 end of the glyph at a known base, without seeking from column zero. */
+    int nextGlyphIndex(int start, int codePoint) {
+        return mHasNonOneWidthOrSurrogateChars ? afterCombining(start + Character.charCount(codePoint)) : start + 1;
+    }
+
+    private int afterCombining(int index) {
+        while (index < mSpaceUsed) {
+            int mark = Character.codePointAt(mText, index, mSpaceUsed);
+            if (WcWidth.width(mark) > 0) break;
+            index += Character.charCount(mark);
+        }
+        return index;
+    }
+
     private boolean wideDisplayCharacterStartingAt(int column) {
         for (int currentCharIndex = 0, currentColumn = 0; currentCharIndex < mSpaceUsed; ) {
-            char c = mText[currentCharIndex++];
-            int codePoint = Character.isHighSurrogate(c) ? Character.toCodePoint(c, mText[currentCharIndex++]) : c;
+            int codePoint = Character.codePointAt(mText, currentCharIndex, mSpaceUsed);
+            currentCharIndex += Character.charCount(codePoint);
             int wcwidth = WcWidth.width(codePoint);
             if (wcwidth > 0) {
                 if (currentColumn == column && wcwidth == 2) return true;
@@ -205,12 +213,13 @@ public final class TerminalRow {
     }
 
     public void clear(long style) {
+        mLineWrap = false;
         clearMarkers(0, mColumns + 1);
         mLinks = null;
         mImagePlacementIds = null;
         Arrays.fill(mText, ' ');
         Arrays.fill(mStyle, style);
-        mSpaceUsed = (short) mColumns;
+        mSpaceUsed = mColumns;
         mHasNonOneWidthOrSurrogateChars = false;
     }
 
@@ -223,9 +232,10 @@ public final class TerminalRow {
         if (columnToSet  < 0 || columnToSet >= mStyle.length)
             throw new IllegalArgumentException("TerminalRow.setChar(): columnToSet=" + columnToSet + ", codePoint=" + codePoint + ", style=" + style);
 
-        mStyle[columnToSet] = style;
-
         final int newCodePointDisplayWidth = WcWidth.width(codePoint);
+        if (newCodePointDisplayWidth == 2 && columnToSet == mColumns - 1)
+            throw new IllegalArgumentException("Cannot put wide character in last column");
+        mStyle[columnToSet] = style;
         if (newCodePointDisplayWidth > 0) {
             if (mImagePlacementIds != null) {
                 mImagePlacementIds[columnToSet] = 0;
@@ -278,17 +288,10 @@ public final class TerminalRow {
             if (newCodePointDisplayWidth == 2 && columnToSet + 1 < mColumns) mLinks[columnToSet + 1] = link;
         }
         final int oldStartOfColumnIndex = findStartOfColumn(columnToSet);
-        final int oldCodePointDisplayWidth = WcWidth.width(text, oldStartOfColumnIndex);
-
-        // Get the number of elements in the mText array this column uses now
-        int oldCharactersUsedForColumn;
-        if (columnToSet + oldCodePointDisplayWidth < mColumns) {
-            int oldEndOfColumnIndex = findStartOfColumn(columnToSet + oldCodePointDisplayWidth);
-            oldCharactersUsedForColumn = oldEndOfColumnIndex - oldStartOfColumnIndex;
-        } else {
-            // Last character.
-            oldCharactersUsedForColumn = mSpaceUsed - oldStartOfColumnIndex;
-        }
+        final int oldPoint = Character.codePointAt(text, oldStartOfColumnIndex, mSpaceUsed);
+        final int oldCodePointDisplayWidth = WcWidth.width(oldPoint);
+        final int oldNextColumnIndex = nextGlyphIndex(oldStartOfColumnIndex, oldPoint);
+        final int oldCharactersUsedForColumn = oldNextColumnIndex - oldStartOfColumnIndex;
 
         // If MAX_COMBINING_CHARACTERS_PER_COLUMN already exist in column, then ignore adding additional combining characters.
         if (newIsCombining) {
@@ -306,7 +309,9 @@ public final class TerminalRow {
             newCharactersUsedForColumn += oldCharactersUsedForColumn;
         }
 
-        int oldNextColumnIndex = oldStartOfColumnIndex + oldCharactersUsedForColumn;
+        int displacedChars = oldCodePointDisplayWidth == 1 && newCodePointDisplayWidth == 2
+                && columnToSet + 2 < mColumns ? nextGlyphIndex(oldNextColumnIndex,
+                        Character.codePointAt(text, oldNextColumnIndex, mSpaceUsed)) - oldNextColumnIndex : 0;
         int newNextColumnIndex = oldStartOfColumnIndex + newCharactersUsedForColumn;
 
         final int javaCharDifference = newCharactersUsedForColumn - oldCharactersUsedForColumn;
@@ -346,20 +351,15 @@ public final class TerminalRow {
 
             ++mSpaceUsed;
         } else if (oldCodePointDisplayWidth == 1 && newCodePointDisplayWidth == 2) {
-            if (columnToSet == mColumns - 1) {
-                throw new IllegalArgumentException("Cannot put wide character in last column");
-            } else if (columnToSet == mColumns - 2) {
+            if (columnToSet == mColumns - 2) {
                 // Truncate the line to the second part of this wide char:
-                mSpaceUsed = (short) newNextColumnIndex;
+                mSpaceUsed = newNextColumnIndex;
             } else {
                 // Overwrite the contents of the next column, which mean we actually remove java characters. Due to the
                 // check at the beginning of this method we know that we are not overwriting a wide char.
-                int newNextNextColumnIndex = newNextColumnIndex + (Character.isHighSurrogate(mText[newNextColumnIndex]) ? 2 : 1);
-                int nextLen = newNextNextColumnIndex - newNextColumnIndex;
-
-                // Shift the array leftwards.
-                System.arraycopy(text, newNextNextColumnIndex, text, newNextColumnIndex, mSpaceUsed - newNextNextColumnIndex);
-                mSpaceUsed -= nextLen;
+                int next = newNextColumnIndex + displacedChars;
+                System.arraycopy(text, next, text, newNextColumnIndex, mSpaceUsed - next);
+                mSpaceUsed -= displacedChars;
             }
         }
     }
@@ -408,13 +408,18 @@ public final class TerminalRow {
         for (TerminalMarker marker : markersIn(start, end)) marker.release();
     }
 
-    int lastMetadataColumn() {
-        int last = 0;
+    /** UTF-16 end of the cells retained on reflow; markers denote boundaries, not characters. */
+    int reflowTextEnd(int requiredCells) {
+        if (mLineWrap) return getSpaceUsed();
+        int last = Math.min(requiredCells, mColumns);
         if (mMarkers != null) for (TerminalMarker marker : mMarkers) last = Math.max(last, marker.column);
         if (mLinks != null) for (int x = mLinks.length - 1; x >= last; x--) {
             if (mLinks[x] != null) { last = x + 1; break; }
         }
-        return last;
+        int end = getSpaceUsed();
+        int minimum = last == 0 ? 0 : findStartOfColumn(glyphEnd(last));
+        while (end > minimum && mText[end - 1] == ' ') end--;
+        return end;
     }
 
     void reflowMarkers(int oldColumn, TerminalRow target, int column) {

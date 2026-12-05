@@ -78,11 +78,15 @@ public final class ShellFullscreenTaskPlanesTest {
                 static final String TAG = "test";
                 record TaskDisplayAreaHandle(int featureId, boolean isClosed) {}
                 record Task(int id, int feature, boolean anchor) {}
+                static class FrameworkUserApi { static int processUserId() { return 10; } }
                 static class HiddenTaskApi {
                     static List<Task> running = List.of(), recents = List.of();
                     static int recentReads;
                     static List<Task> getAllTasks(Object service) throws ReflectiveOperationException { return running; }
-                    static List<Task> getCallerRecentTasksIncludingExcluded(Object service) { recentReads++; return recents; }
+                    static List<Task> getRecentTasksIncludingExcluded(Object service, int user) {
+                        check(user == 10, "wrong Recents profile"); recentReads++; return recents;
+                    }
+                    static int getTaskUserId(Object task) { return ((Task)task).id == 8 ? 0 : 10; }
                     static int getTaskId(Object task) { return ((Task)task).id; }
                     static int getTaskDisplayAreaFeatureId(Object task) { return ((Task)task).feature; }
                     static boolean getTaskComponent(Object task) { return ((Task)task).anchor; }
@@ -96,6 +100,7 @@ public final class ShellFullscreenTaskPlanesTest {
                 public static void verify() {
                     Map<TaskDisplayAreaHandle,Integer> owned = new LinkedHashMap<>();
                     for (int id=1; id<=7; id++) owned.put(new TaskDisplayAreaHandle(100+id,id<=3),id);
+                    owned.put(new TaskDisplayAreaHandle(108,true),8);
                     HiddenTaskApi.running = List.of(new Task(2,102,false),new Task(4,104,true),
                             new Task(5,1,true),new Task(7,-1,true));
                     HiddenTaskApi.recents = List.of(new Task(1,101,true),new Task(2,102,true),

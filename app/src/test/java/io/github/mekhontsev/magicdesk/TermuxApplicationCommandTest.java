@@ -108,6 +108,14 @@ public final class TermuxApplicationCommandTest {
         assertEquals("Good", entries.get(0).shortcut.name);
     }
 
+    @Test public void desktopIdentityIsRelativeToTheScannedRootNotAPathComponent() throws Exception {
+        home = Files.createDirectories(root.resolve("applications/profile"));
+        write(applications.resolve("suite/applications/editor.desktop"), "Installed");
+        Path hidden = write(home.resolve(".local/share/applications/suite-applications-editor.desktop"), "Hidden");
+        Files.writeString(hidden, Files.readString(hidden) + "Hidden=true\n");
+        assertTrue(load().isEmpty());
+    }
+
     @Test public void onlyOurDirectUserEntriesOfferDeletionAndFileMetadataCannotGrantIt() throws Exception {
         Path user = Files.createDirectories(home.resolve(".local/share/applications"));
         write(user.resolve("magicdesk-user.desktop"), "User");

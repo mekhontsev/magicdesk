@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 
 /** Standard Android baseline with optional vendor integrations disabled. */
 public final class GenericAndroidPlatformDriver implements PlatformDriver {
+    private static final PlatformSelection SELECTION = PlatformSelection.baseline("android").build();
     private static final PlatformFeatures FEATURES = new PlatformFeatures(
             true, true, DesktopCompatibilityPolicy.NONE.with(
                     DesktopCompatibilityPolicy.Option.FOCUS_REPAIR, true), false);
@@ -43,7 +44,7 @@ public final class GenericAndroidPlatformDriver implements PlatformDriver {
 
     @Override
     public String id() {
-        return "android";
+        return SELECTION.baselineId();
     }
 
     @Override
@@ -64,7 +65,7 @@ public final class GenericAndroidPlatformDriver implements PlatformDriver {
 
     @Override
     public PlatformSelection selection() {
-        return PlatformSelection.baseline(id()).build();
+        return SELECTION;
     }
 
     @Override

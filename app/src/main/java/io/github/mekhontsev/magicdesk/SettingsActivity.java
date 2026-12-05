@@ -80,6 +80,7 @@ public final class SettingsActivity extends Activity
     @Override
     protected void onResume() {
         super.onResume();
+        mAppearance.refreshWorkspaceIfChanged();
         // Also reconcile a grant changed in Android's app settings.
         if (MagicDeskMcpPreferences.load(this).networkEnabled) {
             MagicDeskRuntime.refreshSettings(this::render);
@@ -193,11 +194,7 @@ public final class SettingsActivity extends Activity
     }
 
     @Override public void chooseHomeApp() {
-        try {
-            startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
-        } catch (android.content.ActivityNotFoundException | SecurityException error) {
-            Toast.makeText(this, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
-        }
+        ExternalActivityNavigation.open(this, new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
     }
 
     @Override
@@ -225,9 +222,11 @@ public final class SettingsActivity extends Activity
 
     @Override
     public void setWindowGeometry(final boolean enabled) {
-        saveSetting(WindowGeometrySettings.save(this, enabled));
-        android.widget.Toast.makeText(this, R.string.access_restart_required,
-                android.widget.Toast.LENGTH_LONG).show();
+        final boolean saved = WindowGeometrySettings.save(this, enabled);
+        saveStartupSetting(saved);
+        if (saved && enabled != FrameworkWindowGeometry.enabled()) {
+            Toast.makeText(this, R.string.access_restart_required, Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -389,15 +388,14 @@ public final class SettingsActivity extends Activity
 
     @Override
     public void copyMcpConnection() {
-        final MagicDeskMcpPreferences.Values settings =
-                MagicDeskMcpPreferences.load(this);
-        if (settings.token.isEmpty()) {
+        final String token = MagicDeskMcpPreferences.localConnectionToken(this);
+        if (token.isEmpty()) {
             Toast.makeText(this, R.string.settings_mcp_copy_failed,
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        final String value = "Endpoint: " + settings.endpoint()
-                + "\nAuthorization: Bearer " + settings.token
+        final String value = "Endpoint: " + MagicDeskMcpPreferences.endpoint()
+                + "\nAuthorization: Bearer " + token
                 + "\nADB: adb forward tcp:"
                 + MagicDeskMcpPreferences.PORT + " tcp:"
                 + MagicDeskMcpPreferences.PORT;

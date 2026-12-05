@@ -34,11 +34,8 @@ final class PhoneControlPanelLauncher {
         final boolean crossDisplay = display != null
                 && display.getDisplayId() != Display.DEFAULT_DISPLAY;
         final Context context = source.getApplicationContext();
-        if (reuseExistingTask(context)) {
-            return;
-        }
         if (crossDisplay && ShellAccess.isReady()) {
-            openOnPhoneWithShellAsync(context);
+            if (!reuseExistingTask(context)) openOnPhoneWithShellAsync(context);
             return;
         }
         openWithAndroidApi(context);
@@ -46,10 +43,11 @@ final class PhoneControlPanelLauncher {
 
     static String createLaunchCommand(
             final String packageName,
-            final String className) {
+            final String className, final int userId) {
+        if (userId < 0) throw new IllegalArgumentException("phone panel user is required");
         final String componentClass = className.startsWith(packageName + ".")
                 ? className.substring(packageName.length()) : className;
-        return AM + " start --user 0 --display "
+        return AM + " start --user " + userId + " --display "
                 + Display.DEFAULT_DISPLAY
                 + " --activity-clear-top --activity-single-top -n "
                 + packageName + "/" + componentClass;
@@ -58,9 +56,9 @@ final class PhoneControlPanelLauncher {
     static boolean openOnPhoneWithShell() {
         final String packageName =
                 MagicDeskApplication.applicationContext().getPackageName();
-        final String command = createLaunchCommand(
-                packageName, ControlActivity.class.getName());
         try {
+            final String command = createLaunchCommand(
+                    packageName, ControlActivity.class.getName(), FrameworkUserApi.processUserId());
             final String output = ShellAccess.run(command);
             if (commandFailed(output)) {
                 throw new IOException(output.trim());
@@ -142,23 +140,32 @@ final class PhoneControlPanelLauncher {
                 new ArrayList<>();
         for (final ActivityManager.AppTask task
                 : activityManager.getAppTasks()) {
-            final ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+            final ActivityManager.RecentTaskInfo info = AndroidAppTasks.info(task);
             if (info == null || !isTaskFor(info, controlPanel)) {
                 continue;
             }
-            if (!isPhoneDisplay(HiddenTaskApi.getTaskDisplayId(info))) {
+            final int displayId = HiddenTaskApi.getTaskDisplayId(info);
+            if (displayId < 0) continue; // Unobserved, not evidence that a task is misplaced.
+            if (!isPhoneDisplay(displayId)) {
                 misplacedTasks.add(task);
                 continue;
             }
-            task.moveToFront();
-            return true;
+            if (AndroidAppTasks.raise(task)) return true;
         }
         // ControlActivity has a dedicated task affinity and is intended to
         // exist only on the phone. Remove stale cross-display instances so
         // the following explicit display-0 launch cannot reuse one of them.
         for (final ActivityManager.AppTask task : misplacedTasks) {
             try {
-                task.finishAndRemoveTask();
+                var latest = AndroidAppTasks.info(task);
+                if (latest == null || !isTaskFor(latest, controlPanel)) continue;
+                int display = HiddenTaskApi.getTaskDisplayId(latest);
+                if (display < 0) continue;
+                if (isPhoneDisplay(display)) {
+                    if (AndroidAppTasks.raise(task)) return true;
+                } else {
+                    AndroidAppTasks.remove(task);
+                }
             } catch (RuntimeException error) {
                 Log.d(TAG, "could not remove misplaced phone panel task",
                         error);

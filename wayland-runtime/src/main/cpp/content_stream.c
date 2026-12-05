@@ -61,9 +61,12 @@ static int transfer(int fd, uint32_t mask, void *data) {
         ssize_t count = read(fd, s->buffer, BLOCK);
         if (count < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
         if (count <= 0) { finish(s, count == 0); return 0; }
-        if ((size_t)count > MAX_BYTES - s->position ||
-                pwrite(s->file, s->buffer, count, s->position) != count) {
-            finish(s, false); return 0;
+        if ((size_t)count > MAX_BYTES - s->position) { finish(s, false); return 0; }
+        for (ssize_t used = 0; used < count;) {
+            ssize_t n = pwrite(s->file, s->buffer + used, count - used, s->position + used);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) { finish(s, false); return 0; }
+            used += n;
         }
         s->position += count;
     } else {
@@ -91,7 +94,8 @@ struct MdwContentStream *mdw_stream_create(struct wl_event_loop *loop,
     if (!s) { close(pipe); return NULL; }
     *s = (struct MdwContentStream){.loop = loop, .id = id, .pipe = pipe, .file = -1,
         .reading = reading, .done = done, .context = context};
-    if (fcntl(pipe, F_SETFL, fcntl(pipe, F_GETFL) | O_NONBLOCK) < 0) goto fail;
+    int flags = fcntl(pipe, F_GETFL);
+    if (flags < 0 || (!(flags & O_NONBLOCK) && fcntl(pipe, F_SETFL, flags | O_NONBLOCK) < 0)) goto fail;
     if (reading) {
         s->file = syscall(SYS_memfd_create, "wayland-content", MFD_CLOEXEC | MFD_ALLOW_SEALING);
         if (s->file < 0) goto fail;

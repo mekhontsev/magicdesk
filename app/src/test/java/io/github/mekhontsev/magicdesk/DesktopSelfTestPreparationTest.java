@@ -7,6 +7,79 @@ import java.nio.file.Path;
 import org.junit.Test;
 
 public final class DesktopSelfTestPreparationTest {
+    @Test public void wirelessDiscoveryObservesRegistrationAndEventsDuringAProbe() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class Activity {
+                    boolean isFinishing() { return false; }
+                    boolean isDestroyed() { return false; }
+                }
+                static class DisplayManager {
+                    interface DisplayListener {
+                        void onDisplayAdded(int id); void onDisplayChanged(int id); void onDisplayRemoved(int id);
+                    }
+                    DisplayListener listener;
+                    void registerDisplayListener(DisplayListener l, Main h) { listener=l; }
+                    DisplayManager getSystemService(Class<?> type) { return this; }
+                }
+                static class Main {
+                    ArrayDeque<Runnable> callbacks=new ArrayDeque<>();
+                    void post(Runnable r) { callbacks.add(r); }
+                }
+                static final Main MAIN=new Main();
+                static class Thread {
+                    static ArrayDeque<Runnable> workers=new ArrayDeque<>();
+                    Runnable run; Thread(Runnable r,String name) { run=r; } void start() { workers.add(run); }
+                }
+                static class ExternalDisplayController {
+                    static int wireless; static int findWirelessDisplayId() throws IOException { return wireless; }
+                }
+                static class PlatformDrivers {
+                    static int pickers;
+                    static PlatformDrivers current() { return new PlatformDrivers(); }
+                    PlatformDrivers projection() { return this; }
+                    boolean openWirelessConnectionUi(Activity a) { pickers++; return true; }
+                }
+                static class DesktopSelfTestRunState { static void stage(long id,String stage,String message) {} }
+                final DisplayManager mContext=new DisplayManager(); DisplayManager mDisplayManager;
+                DisplayManager.DisplayListener mWirelessListener;
+                final Activity activity=new Activity();
+                java.lang.ref.WeakReference<Activity> mActivity=new java.lang.ref.WeakReference<>(activity);
+                boolean mWirelessProbePending, mWirelessProbeDirty, mWirelessPickerRequested, active=true;
+                long mRunId=41; int selected;
+                boolean preparing() { return active; }
+                void finishPreparation(boolean cancelled,String detail) { throw new AssertionError(detail); }
+                void showWireless(int id) { selected=id; active=false; }
+                """ + RuntimeSourceFixture.methods("DesktopSelfTestLauncher", "awaitWireless", "probeWireless") + """
+                void sample(int id) {
+                    check(Thread.workers.size()==1,"expected one pending display query");
+                    ExternalDisplayController.wireless=id;
+                    Thread.workers.remove().run();
+                    check(MAIN.callbacks.size()==1,"expected one result");
+                }
+                public static void verify() {
+                    var f=new Fixture(); f.awaitWireless();
+                    check(f.mContext.listener!=null,"callback not registered");
+                    f.sample(7); MAIN.callbacks.remove().run();
+                    check(f.selected==7,"connection before registration was lost");
+                    f=new Fixture(); f.awaitWireless(); f.sample(7);
+                    f.mContext.listener.onDisplayRemoved(7);
+                    f.mContext.listener.onDisplayAdded(8);
+                    f.mContext.listener.onDisplayChanged(8);
+                    MAIN.callbacks.remove().run();
+                    check(f.selected==0,"stale sample delivered");
+                    f.sample(8); MAIN.callbacks.remove().run();
+                    check(f.selected==8 && Thread.workers.isEmpty(),"event lost or duplicate query");
+                    f=new Fixture(); f.awaitWireless(); f.sample(9); f.active=false;
+                    MAIN.callbacks.remove().run();
+                    check(f.selected==0 && Thread.workers.isEmpty(),"query outlived cancellation");
+                    check(PlatformDrivers.pickers==0,"opened connection UI before observing absence");
+                    f=new Fixture(); f.awaitWireless(); f.sample(-1); MAIN.callbacks.remove().run();
+                    f.mContext.listener.onDisplayChanged(2); f.sample(-1); MAIN.callbacks.remove().run();
+                    check(PlatformDrivers.pickers==1 && Thread.workers.isEmpty(),"reopened picker or polled");
+                }
+                """);
+    }
+
     @Test public void homeRejectionReturnsItsCauseWithoutWaitingForAHost() throws Exception {
         verify("""
                 DesktopOperations.success = false;
@@ -50,8 +123,7 @@ public final class DesktopSelfTestPreparationTest {
         assertFalse(launcher.contains("DesktopOperations.show"));
         assertFalse(launcher.contains("DesktopHomeRoleLease"));
         final String controller = source("DesktopSelfTestController");
-        assertTrue(controller.indexOf("DesktopSelfTestFreeformProbe.run(")
-                < controller.indexOf("DesktopSelfTestWindowSuite.run("));
+        RuntimeSourceFixture.assertOrder(controller, "DesktopSelfTestFreeformProbe.run(", "DesktopSelfTestWindowSuite.run(");
         final String suite = source("DesktopSelfTestWindowSuite");
         final String preparation = suite.substring(suite.indexOf("\"DESKTOP-001\""),
                 suite.indexOf("\"DESKTOP-002\""));

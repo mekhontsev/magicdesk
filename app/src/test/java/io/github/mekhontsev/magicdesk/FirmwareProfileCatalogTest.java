@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 import org.junit.Test;
 
@@ -58,6 +59,22 @@ public final class FirmwareProfileCatalogTest {
                 Path.of("src", "main", "assets", "compatibility",
                         "firmware-profiles.json"),
                 StandardCharsets.UTF_8));
+    }
+
+    @Test public void malformedProfilesFollowTheCatalogLoadErrorContract() throws Exception {
+        String entry = """
+                {"platform":"android","name":"profile","models":["model"],"devices":[],
+                 "fingerprint":"build","support":"UNVERIFIED"}
+                """;
+        for (String altered : new String[] {entry.replace("UNVERIFIED", "TYPO"), entry.replace("\"model\"", "true"),
+                entry.replace("\"build\"", "123"), entry.replace("\"devices\":[]", "\"devices\":[],\"limitations\":false")}) {
+            assertThrows(org.json.JSONException.class, () -> FirmwareProfileCatalog.parse(
+                    "{\"schemaVersion\":1,\"profiles\":[" + altered + "]}"));
+        }
+        for (String version : new String[] {"1.1", "\"1\"", "4294967297"}) {
+            assertThrows(org.json.JSONException.class, () -> FirmwareProfileCatalog.parse(
+                    "{\"schemaVersion\":" + version + ",\"profiles\":[]}"));
+        }
     }
 
     private static PlatformDevice device(

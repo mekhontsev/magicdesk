@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 /** Pixel checks on Android's actual Picture/Canvas path, with a deterministic frame clock. */
 final class TerminalScrollAnimationChecks {
     private int checks;
+    private final TerminalPixelComparison pixels = new TerminalPixelComparison();
 
     static int verify(Typeface font) {
         TerminalScrollAnimationChecks test = new TerminalScrollAnimationChecks();
@@ -430,8 +431,7 @@ final class TerminalScrollAnimationChecks {
     }
 
     private void compare(Bitmap expected, Bitmap actual, int l, int t, int r, int b, String message) {
-        for (int y = t; y < b; y++) for (int x = l; x < r; x++)
-            check(expected.getPixel(x, y) == actual.getPixel(x, y), message + " at " + x + "," + y);
+        checks += pixels.compare(expected, l, t, actual, l, t, r - l, b - t, message);
     }
 
     private void check(boolean condition, String message) {

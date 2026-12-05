@@ -28,8 +28,8 @@ final class WmShellTransitionStateParser {
         final StringBuilder ready = new StringBuilder();
         final StringBuilder tracks = new StringBuilder();
         Section section = Section.NONE;
-        for (final String line : output.split("\\r?\\n")) {
-            final String value = line.trim();
+        for (var lines = output.lines().iterator(); lines.hasNext();) {
+            final String value = lines.next().trim();
             if (!shellTransitions) {
                 shellTransitions = "ShellTransitions".equals(value);
                 continue;
@@ -88,15 +88,15 @@ final class WmShellTransitionStateParser {
     }
 
     private static void appendDetail(final StringBuilder output, final String value) {
-        if (output.length() >= MAX_SECTION_DETAIL) {
+        if (output.length() > MAX_SECTION_DETAIL) {
             return;
         }
         if (output.length() != 0) {
-            output.append("; ");
+            output.append("; ", 0, Math.min(2, MAX_SECTION_DETAIL - output.length()));
         }
-        final int remaining = Math.max(0, MAX_SECTION_DETAIL - output.length());
-        output.append(value, 0, Math.min(value.length(), remaining));
-        if (output.length() >= MAX_SECTION_DETAIL) {
+        final int remaining = MAX_SECTION_DETAIL - output.length();
+        output.append(BoundedText.prefix(value, remaining));
+        if (value.length() > remaining) {
             output.append("...");
         }
     }

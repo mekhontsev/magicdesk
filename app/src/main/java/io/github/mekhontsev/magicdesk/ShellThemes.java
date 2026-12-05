@@ -2,7 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.json.JSONException;
 
@@ -23,8 +22,7 @@ final class ShellThemes {
         Entry entry = ENTRIES.stream().filter(value -> value.id().equals(id)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown built-in theme: " + id));
         try (var input = source.open(entry.path())) {
-            return ShellAppearanceJson.parse(new String(ThemeBundleFiles.read(input,
-                    ShellAppearanceJson.MAX_BYTES), StandardCharsets.UTF_8));
+            return ShellAppearanceJson.parse(ShellAppearanceJson.readDocument(input));
         }
     }
 }

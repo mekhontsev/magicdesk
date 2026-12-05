@@ -39,4 +39,35 @@ public final class KeyChordTest {
         assertThrows(IllegalStateException.class, () -> KeyChord.dispatch(sink, new int[]{113, 29}));
         assertEquals(List.of("0:113", "0:29", "1:29", "1:113"), sink.events);
     }
+
+    @Test public void repeatedTransportFailureDoesNotSkipRemainingReleases() {
+        var releases = new ArrayList<Integer>();
+        var disconnected = new IllegalStateException("disconnected");
+        var failure = assertThrows(IllegalStateException.class, () ->
+                KeyChord.dispatch((action, key, meta) -> {
+                    if (action == KeyEvent.ACTION_UP) {
+                        releases.add(key);
+                        throw disconnected;
+                    }
+                }, new int[]{113, 59, 29}));
+        assertSame(disconnected, failure);
+        assertEquals(List.of(29, 59, 113), releases);
+    }
+
+    @Test public void uncertainPressRemainsPrimaryWhenReleasesFail() {
+        var down = new IllegalArgumentException("press rejected");
+        var up = new AssertionError("release rejected");
+        var releases = new ArrayList<Integer>();
+        var failure = assertThrows(IllegalArgumentException.class, () ->
+                KeyChord.dispatch((action, key, meta) -> {
+                    if (action == KeyEvent.ACTION_DOWN && key == 59) throw down;
+                    if (action == KeyEvent.ACTION_UP) {
+                        releases.add(key);
+                        if (key == 59) throw up;
+                    }
+                }, new int[]{113, 59, 29}));
+        assertSame(down, failure);
+        assertArrayEquals(new Throwable[]{up}, failure.getSuppressed());
+        assertEquals(List.of(59, 113), releases);
+    }
 }

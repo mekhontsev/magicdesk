@@ -30,7 +30,6 @@ final class ShellDesktopWorkspaceCoordinator {
     }
 
     private static final String TAG = "MagicDeskWorkspace";
-    private static final int WINDOWING_MODE_FREEFORM = 5;
 
     private final Object mService;
     private final ShellFullscreenTaskArea mFullscreenTaskArea;
@@ -63,12 +62,12 @@ final class ShellDesktopWorkspaceCoordinator {
             command.validate();
             final int[] liveTaskIds = new int[
                     command.backToFrontTaskIds.length];
+            final var initialTasks = new HiddenTaskApi.DisplayTasks(mService, command.displayId);
             for (int index = 0;
                     index < command.backToFrontTaskIds.length;
                     index++) {
                 final int taskId = command.backToFrontTaskIds[index];
-                if (HiddenTaskApi.findTask(
-                        mService, command.displayId, taskId) == null) {
+                if (initialTasks.find(taskId) == null) {
                     if (taskId == command.targetTaskId) {
                         throw new IllegalStateException(
                                 "task " + taskId + " not found on display "
@@ -93,7 +92,7 @@ final class ShellDesktopWorkspaceCoordinator {
                         "workspace target became unavailable");
             }
             if (!mFullscreenTaskArea.ownsFocusTarget(
-                    mService, command.displayId, command.targetTaskId)) {
+                    command.displayId, command.targetTaskId, initialTasks)) {
                 throw new IllegalStateException(
                         "task " + command.targetTaskId
                                 + " is outside the desktop workspace");
@@ -102,22 +101,11 @@ final class ShellDesktopWorkspaceCoordinator {
                     mFocusController.beginFocusTransfer()) {
                 applyPhysicalOrder(command, physicalOrder);
                 mTaskSampleRequester.run();
-                final boolean requiresInputFocus =
-                        command.requiresInputFocusCommit();
-                final boolean converged = requiresInputFocus
-                        ? mFocusController.convergeAfterCommit(
-                                command.targetTaskId,
-                                transfer.barrier,
-                                mTaskSampleRequester)
-                        : mFocusController.convergeTaskAfterCommit(
-                                command.targetTaskId, transfer.barrier);
-                if (!converged) {
-                    return Result.failure(
-                            appliedTaskCount,
-                            (requiresInputFocus
-                                    ? "input focus did not converge for task "
-                                    : "task commit did not converge for task ")
-                                    + command.targetTaskId);
+                // Even a presentation or demotion selects a concrete input owner.
+                if (!mFocusController.convergeAfterCommit(command.targetTaskId,
+                        transfer.barrier, mTaskSampleRequester)) {
+                    return Result.failure(appliedTaskCount,
+                            "input focus did not converge for task " + command.targetTaskId);
                 }
             }
             Log.d(TAG, "completed " + command.operationName()
@@ -135,24 +123,9 @@ final class ShellDesktopWorkspaceCoordinator {
     private void applyPhysicalOrder(
             final DesktopWorkspaceCommand command,
             final int[] physicalOrder) throws ReflectiveOperationException {
-        final int targetTaskId = command.targetTaskId;
         final ShellFullscreenTaskArea.FocusResult focusResult =
                 mFullscreenTaskArea.focusStack(
                         mService, command.displayId, physicalOrder);
-        if (focusResult == ShellFullscreenTaskArea.FocusResult.NOT_HANDLED) {
-            final Object targetTask = HiddenTaskApi.requireTask(
-                    mService, command.displayId, targetTaskId);
-            if (HiddenTaskApi.getTaskWindowingMode(targetTask)
-                    == WINDOWING_MODE_FREEFORM) {
-                TaskWindowingCommand.focusTasks(
-                        mService, command.displayId, physicalOrder);
-            } else {
-                TaskWindowingCommand.focusTasks(
-                        mService,
-                        command.displayId,
-                        new int[]{targetTaskId});
-            }
-        }
         if (command.concealsFullscreenPlanes()
                 || focusResult == ShellFullscreenTaskArea.FocusResult.DESKTOP_FOREGROUND) {
             // HOME selection includes demotion of the last exposed task. Its

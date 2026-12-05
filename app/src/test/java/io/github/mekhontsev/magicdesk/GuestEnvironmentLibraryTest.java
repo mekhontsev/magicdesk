@@ -6,7 +6,9 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.json.JSONObject;
 import org.json.JSONArray;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -62,6 +64,12 @@ public class GuestEnvironmentLibraryTest {
 
     private GuestEnvironmentLibrary library(Path root, Images images) {
         return new GuestEnvironmentLibrary(root, true, images, message -> { });
+    }
+
+    private static JSONArray applications(GuestEnvironmentLibrary library) throws Exception {
+        var output = new ByteArrayOutputStream();
+        library.writeApplications(output);
+        return new JSONArray(output.toString(StandardCharsets.UTF_8));
     }
 
     @Test public void delegatesCatalogMutationWithoutTouchingNativeRecords() throws Exception {
@@ -141,7 +149,7 @@ public class GuestEnvironmentLibraryTest {
         images.applications.put(a.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         images.applications.put(b.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         images.icons.put(a.store() + ":editor", "aa"); images.icons.put(b.store() + ":editor", "bb");
-        assertEquals(2, library.applications().length());
+        assertEquals(2, applications(library).length());
         assertFalse(images.commands.stream().anyMatch(c -> c.get(0).equals("icon")));
         images.commands.clear();
         String key = "guest:" + a.id() + ":editor.desktop";
@@ -181,7 +189,7 @@ public class GuestEnvironmentLibraryTest {
         images.applications.put(bad.store(), "unavailable");
         images.applications.put(good.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         images.icons.put(good.store() + ":editor", "abcd");
-        var records = library.applications();
+        var records = applications(library);
         assertEquals(2, records.length());
         var byOwner = new HashMap<String, JSONObject>();
         for (int i = 0; i < records.length(); ++i) {
@@ -197,5 +205,47 @@ public class GuestEnvironmentLibraryTest {
         var icons = library.icons(List.of("guest:" + bad.id() + ":editor.desktop", "guest:" + good.id() + ":editor.desktop"));
         assertTrue(icons.getJSONObject(0).has("error"));
         assertEquals("abcd", icons.getJSONObject(1).getString("png"));
+    }
+
+    @Test public void interruptionStopsMetadataAndArtworkAtTheInterruptedCommand() throws Exception {
+        Path root = temporary.newFolder().toPath(), archive = temporary.newFile().toPath();
+        Images images = new Images();
+        var first = library(root, images).restore(archive, "first");
+        var second = library(root, images).restore(archive, "second");
+        images.applications.put(first.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
+        var keys = List.of("guest:" + first.id() + ":editor.desktop", "guest:" + second.id() + ":editor.desktop");
+        for (String stage : List.of("catalog", "icon-records", "icon-pixels")) {
+            var interruption = new InterruptedException(stage);
+            var calls = new ArrayList<String>();
+            var source = new GuestEnvironmentLibrary(root, true, args -> {
+                calls.add(args[0]);
+                if (args[0].equals(stage.equals("icon-pixels") ? "icon" : "applications")) throw interruption;
+                return images.invoke(args);
+            }, ignored -> { });
+            var output = new ByteArrayOutputStream();
+            assertSame(interruption, assertThrows(InterruptedException.class, () -> {
+                if (stage.equals("catalog")) source.writeApplications(output);
+                else source.icons(keys);
+            }));
+            assertEquals(0, output.size());
+            assertEquals(stage.equals("icon-pixels") ? List.of("--library", "applications", "icon")
+                    : List.of("--library", "applications"), calls);
+        }
+    }
+
+    @Test public void combinedCatalogIsBoundedInWireBytesBeforePublishingOrReadingMoreStores() throws Exception {
+        Path root = temporary.newFolder().toPath(), archive = temporary.newFile().toPath();
+        Images images = new Images();
+        var catalog = library(root, images);
+        String entry = new JSONObject().put("text", "\u754c".repeat(GuestCommandReply.JSON_LIMIT / 6)).toString();
+        int wireBytes = entry.getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(wireBytes > GuestCommandReply.JSON_LIMIT / 2 && wireBytes < GuestCommandReply.JSON_LIMIT);
+        for (String name : List.of("first", "second", "unneeded"))
+            images.applications.put(catalog.restore(archive, name).store(), entry);
+        images.commands.clear();
+        var output = new ByteArrayOutputStream();
+        assertThrows(IOException.class, () -> catalog.writeApplications(output));
+        assertEquals(0, output.size());
+        assertEquals(2, images.commands.stream().filter(c -> c.get(0).equals("applications")).count());
     }
 }

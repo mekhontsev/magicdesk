@@ -101,7 +101,7 @@ public final class LinuxGraphicalEnvironmentTest {
         String shell = System.getenv("PREFIX") == null ? "/bin/sh" : System.getenv("PREFIX") + "/bin/sh";
         Path root = temporary.getRoot().toPath();
         Path bin = Files.createDirectory(root.resolve("bin"));
-        Path runtime = Files.createDirectory(root.resolve("runtime ' space\\slash\nline"));
+        Path runtime = Files.createDirectory(root.resolve("runtime # space\\040\nline"));
         Path outer = Files.createDirectory(runtime.resolve("outer"));
         Path nested = Files.createDirectory(outer.resolve("nested ' \\tab\tline\n"));
         Path foreign = Files.createDirectory(Path.of(runtime + "-other"));
@@ -146,11 +146,11 @@ public final class LinuxGraphicalEnvironmentTest {
         }
         if (missingInventory) assertFalse(Files.exists(calls));
         else assertEquals(List.of(nested.toString(), outer.toString()),
-                List.of(Files.readString(calls).split("\0")));
+                FixtureCommand.arguments(Files.readString(calls)));
     }
 
     private static String mountRecord(Path path, String type) {
-        String encoded = path.toString().replace("\\", "\\134").replace(" ", "\\040")
+        String encoded = path.toString().replace("\\", "\\134").replace("#", "\\043").replace(" ", "\\040")
                 .replace("\t", "\\011").replace("\n", "\\012");
         return "none " + encoded + " " + type + " rw 0 0\n";
     }
@@ -174,7 +174,7 @@ public final class LinuxGraphicalEnvironmentTest {
         script(bin, "mktemp", shell, "test \"$(( $(umask) ))\" = 63\nprintf '%s\\n' \"$MD_DIRECTORY\"\n");
         script(bin, "dbus-run-session", shell,
                 "test \"$(( $(umask) ))\" = 23\n"
-                + "printf '%s\\0' \"$@\" > \"$MD_CAPTURE\"\n"
+                + FixtureCommand.PRINT_ARGUMENTS + " > \"$MD_CAPTURE\"\n"
                 + "test \"$XDG_SESSION_TYPE\" = " + protocol.wireName + "\n"
                 + "test \"$XDG_RUNTIME_DIR\" = \"$MD_DIRECTORY\"\n"
                 + checkAuthority
@@ -201,7 +201,7 @@ public final class LinuxGraphicalEnvironmentTest {
         assertEquals(result.output, expected, result.exitCode);
         assertEquals(busExit == 0 ? "literal ' unchanged" : "", result.output);
         assertFalse(Files.exists(runtime));
-        assertEquals(List.of("--", shell, "-c", command), List.of(Files.readString(capture).split("\0")));
+        assertEquals(List.of("--", shell, "-c", command), FixtureCommand.arguments(Files.readString(capture)));
     }
 
     private static void script(Path bin, String name, String shell, String body) throws Exception {

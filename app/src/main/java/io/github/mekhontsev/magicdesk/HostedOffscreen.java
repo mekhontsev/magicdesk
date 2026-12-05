@@ -22,12 +22,19 @@ final class HostedOffscreen implements AutoCloseable {
         private float x, y;
         private boolean positioned;
 
-        Output(long window, Size size, HostedSurfaceOutput input, Runnable changed) {
+        Output(long window, Size size, LongFunction<HostedSurfaceOutput> open, Runnable changed) {
             this.window = window;
-            this.input = input;
             image = new HostedImageOutput(size.width(), size.height(), new Handler(Looper.getMainLooper()), changed);
+            try { input = open.apply(window); }
+            catch (RuntimeException | Error failure) {
+                ResourceCleanup.all(List.of(image), HostedImageOutput::close, failure);
+                throw failure;
+            }
             try { input.setSurface(image.surface(), size.width(), size.height()); }
-            catch (RuntimeException error) { close(); throw error; }
+            catch (RuntimeException | Error failure) {
+                ResourceCleanup.all(List.of(this), Output::close, failure);
+                throw failure;
+            }
         }
         void requireReady() {
             if (closed || !image.ready()) throw new IllegalStateException("Offscreen output is not ready");
@@ -58,7 +65,7 @@ final class HostedOffscreen implements AutoCloseable {
         @Override public void close() {
             if (closed) return;
             closed = true;
-            try { input.close(); } finally { image.close(); }
+            ResourceCleanup.run(input::close, image::close);
         }
     }
 
@@ -97,9 +104,7 @@ final class HostedOffscreen implements AutoCloseable {
                 long pixels = outputs.values().stream().mapToLong(output -> (long) output.image.width() * output.image.height()).sum();
                 if (pixels + (long) target.size().width() * target.size().height() > 16_777_216)
                     throw new IllegalStateException("Offscreen session exceeds 16 megapixels");
-                HostedSurfaceOutput input = open.apply(window);
-                try { outputs.put(window, new Output(window, target.size(), input, changed)); }
-                catch (RuntimeException failure) { input.close(); throw failure; }
+                outputs.put(window, new Output(window, target.size(), open, changed));
                 error = "";
             } catch (RuntimeException failure) { error = ShellAccess.usefulMessage(failure); break; }
         }
@@ -114,7 +119,8 @@ final class HostedOffscreen implements AutoCloseable {
 
     @Override public void close() {
         size = null;
-        for (var output : outputs.values()) output.close();
+        var owned = List.copyOf(outputs.values());
         outputs.clear(); error = "";
+        ResourceCleanup.all(owned, Output::close, null);
     }
 }

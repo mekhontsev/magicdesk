@@ -40,8 +40,11 @@ final class AndroidIntegrationGateway {
     DesktopAutomationResult execute(
             final AndroidDesktopAction action,
             final int displayId) throws IOException, JSONException {
-        return execute(action, ToolLaunchTarget.resolve("auto", displayId,
-                DesktopRuntimeBridge.workspaceDisplayIds()));
+        return execute(action, automaticPlacement(displayId));
+    }
+
+    static ToolLaunchTarget automaticPlacement(final int displayId) {
+        return DesktopRuntimeBridge.resolveToolTarget("auto", displayId);
     }
 
     private DesktopAutomationResult execute(
@@ -106,6 +109,7 @@ final class AndroidIntegrationGateway {
 
     DesktopAutomationResult queryIntentHandlers(final JSONObject args)
             throws IOException, JSONException {
+        final int limit = AndroidIntentHandlerQuery.limit(args);
         if (ShellAccess.isReady()) {
             return shellGatewayResult(ShellAccess.queryIntentHandlers(
                     args == null ? "{}" : args.toString()));
@@ -117,7 +121,7 @@ final class AndroidIntegrationGateway {
                 AndroidIntentHandlerQuery.query(
                         mPackageManager,
                         request,
-                        args == null ? 100 : args.optInt("limit", 100),
+                        limit,
                         "application",
                         BuildConfig.APPLICATION_ID));
     }
@@ -150,8 +154,7 @@ final class AndroidIntegrationGateway {
 
     DesktopAutomationResult getActivityCompatibilityHistory(
             final JSONObject args) throws JSONException {
-        final int limit = args == null ? 64
-                : Math.max(1, Math.min(64, args.optInt("limit", 64)));
+        final int limit = Math.max(1, Math.min(64, AutomationJsonArguments.optionalInt(args, "limit", 64)));
         return DesktopAutomationResult.success(
                 "Activity compatibility history read",
                 new JSONObject().put(
@@ -417,7 +420,7 @@ final class AndroidIntegrationGateway {
 
     DesktopAutomationResult deliverContent(
             final AndroidContentPayload content,
-            final AppLaunchTarget target,
+            final AppIdentity target,
             final DesktopLaunchPresentation presentation,
             final int displayId) throws IOException, JSONException {
         if (target == null) {
@@ -442,7 +445,7 @@ final class AndroidIntegrationGateway {
                 AndroidDesktopAction.request(
                         "deliver-content",
                         content.origin.name().toLowerCase(Locale.ROOT),
-                        request),
+                        request).forApplication(target),
                 displayId);
     }
 
@@ -508,7 +511,7 @@ final class AndroidIntegrationGateway {
             throws IOException, JSONException {
         final AppIdentity application = AutomationJsonArguments.requiredApplication(mContext, args);
         final AppLaunchTarget target = AutomationJsonArguments.applicationTarget(application, args);
-        final String actionId = requiredString(args, "actionId");
+        final String actionId = args.opt("actionId") instanceof String id ? id : null;
         return execute(
                 AndroidDesktopAction.shortcut(
                         "app-shortcut",
@@ -562,37 +565,39 @@ final class AndroidIntegrationGateway {
     }
 
     DesktopAutomationResult invokeNotification(final JSONObject args)
-            throws JSONException {
+            throws IOException, JSONException {
         final String key = requiredString(args, "key");
         final String operation = optionalString(args, "operation", "open");
-        final boolean success;
+        final DesktopAutomationResult result;
         switch (operation) {
             case "open":
-                success = DesktopNotificationListenerService.openNotification(
-                        mContext, key, optionalDisplayId(args));
+                result = sendNotification(DesktopNotificationListenerService.currentEntry(key),
+                        null, launchTarget(args));
                 break;
             case "action":
-                success = DesktopNotificationListenerService.invokeAction(
-                        mContext,
-                        key,
-                        requiredInt(args, "actionIndex"),
-                        optionalDisplayId(args));
+                result = sendNotification(DesktopNotificationListenerService.currentEntry(key),
+                        requiredInt(args, "actionIndex"), launchTarget(args));
                 break;
             case "dismiss":
-                success = DesktopNotificationListenerService.dismissNotification(key);
+                result = DesktopNotificationListenerService.dismissNotification(key)
+                        ? DesktopAutomationResult.success("notification dismissed", null)
+                        : DesktopAutomationResult.failure("notification operation was unavailable");
                 break;
             default:
                 throw new IllegalArgumentException(
                         "operation must be open, action, or dismiss");
         }
-        final JSONObject data = new JSONObject()
-                .put("key", key)
-                .put("operation", operation);
-        return success
-                ? DesktopAutomationResult.success(
-                        "notification operation accepted", data)
-                : DesktopAutomationResult.failure(
-                        "notification operation was unavailable", data);
+        (result.success ? result.data : result.observation).put("key", key).put("operation", operation);
+        return result;
+    }
+
+    DesktopAutomationResult sendNotification(final DesktopNotificationListenerService.Entry entry,
+            final Integer actionIndex, final ToolLaunchTarget placement) throws IOException, JSONException {
+        final var delivery = DesktopNotificationListenerService.prepareDelivery(entry, actionIndex);
+        if (delivery == null) return DesktopAutomationResult.failure("notification operation was unavailable");
+        final DesktopAutomationResult result = execute(delivery.action(), placement);
+        if (result.success) delivery.confirmed();
+        return result;
     }
 
     DesktopAutomationResult getActivityResult(final JSONObject args)
@@ -600,7 +605,7 @@ final class AndroidIntegrationGateway {
         final JSONObject result = AndroidActivityResultStore.get(
                 requiredString(args, "requestId"),
                 Math.max(0L, Math.min(
-                        60_000L, args.optLong("waitMillis", 0L))),
+                        60_000L, AutomationJsonArguments.optionalLong(args, "waitMillis", 0L))),
                 args.optBoolean("consume", false));
         return DesktopAutomationResult.success(
                 "Activity result state read", result);
@@ -656,7 +661,7 @@ final class AndroidIntegrationGateway {
 
     private static long timeoutMillis(final JSONObject args) {
         return Math.max(1_000L, Math.min(
-                60_000L, args.optLong("timeoutMillis", 20_000L)));
+                60_000L, AutomationJsonArguments.optionalLong(args, "timeoutMillis", 20_000L)));
     }
 
     private DesktopAutomationResult executePendingIntent(
@@ -1092,19 +1097,14 @@ final class AndroidIntegrationGateway {
         return fallback;
     }
 
-    private int optionalDisplayId(final JSONObject args) {
-        return launchTarget(args).displayId;
-    }
-
     ToolLaunchTarget launchTarget(final JSONObject args) {
-        return ToolLaunchTarget.resolve(optionalString(args, "placement", "auto"),
-                args != null && args.has("displayId") ? requiredInt(args, "displayId") : -1,
-                DesktopRuntimeBridge.workspaceDisplayIds());
+        return DesktopRuntimeBridge.resolveToolTarget(optionalString(args, "placement", "auto"),
+                args != null && args.has("displayId") ? requiredInt(args, "displayId") : -1);
     }
 
     private void requireLaunchTarget(final ToolLaunchTarget placement,
             final DesktopLaunchPresentation presentation) throws IOException {
-        placement.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+        placement.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
         if (!placement.desktop) {
             OrdinaryActivityLaunch.requirePresentation(presentation);
         }

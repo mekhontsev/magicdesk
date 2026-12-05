@@ -11,6 +11,16 @@ import java.util.function.Function;
 import org.junit.Test;
 
 public final class DesktopEntryTest {
+    @Test public void absentExecutorDefaultsButMalformedIdentityCannotBeRepaired() {
+        String entry = "[Desktop Entry]\nType=Application\nName=Test\nExec=true\n";
+        assertEquals(DesktopExecBackend.SHELL, ((DesktopApplicationShortcut) DesktopEntryFile.parse(entry)).execBackend);
+        for (String value : Arrays.asList(null, "", " ", "\0app", "shell\0", "typo")) {
+            assertThrows(IllegalArgumentException.class, () -> DesktopExecBackend.parse(value));
+            if (value != null) assertNull(DesktopEntryFile.parse(entry + "X-MagicDesk-ExecBackend=" + value + "\n"));
+        }
+        assertEquals(DesktopExecBackend.APP, DesktopExecBackend.parse(" APP "));
+    }
+
     @Test
     public void everyEntryTypeRejectsNulBeforeTrimming() {
         for (final String name : List.of("\0App", "App\0", "My\0App")) {

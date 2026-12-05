@@ -10,6 +10,7 @@ It is not a device certification or an experiment log.
 - [Active Interfaces](#active-interfaces)
 - [Geometry And Native Gestures](#geometry-and-native-gestures)
 - [Resize Animation](#resize-animation)
+- [Simultaneous Freeform Windows](#simultaneous-freeform-windows)
 - [Remote Transition Boundary](#remote-transition-boundary)
 - [Verification Requirements](#verification-requirements)
 
@@ -327,7 +328,9 @@ report shows the firmware's observed `freeformMultiplicity` for each freeform
 task; `custom-exempt` is stronger evidence than a successful WCT submission.
 Honor SystemUI skips saved native freeform bounds and some off-screen drag
 relocation for custom windows. MagicDesk still owns its saved placement.
-Simultaneous visibility on a physical Honor display still needs device confirmation.
+A user confirmed two windows remaining visible together on an external display.
+That observation does not verify the firmware exemption for every task, native
+dragging of the calculator, or resize gestures that can end in fullscreen.
 
 ## Remote Transition Boundary
 
@@ -397,12 +400,9 @@ Adapter fixtures are in `HonorWindowingDriverTest`, `TaskWindowGeometryTest` and
 transaction-local writes, coordinate conversion and placement ownership, not
 remote firmware behavior. `NativeWindowScaleCorrectionTest` and
 `TaskScaleSynchronizationTest` cover release admission and the two-owner commit.
-The integrated build passed all 3,895 app unit tests. On NX809J / Android 16,
-simulated Desktop completed with 157 PASS / 0 FAIL and phone Desktop with
-141 PASS / 0 FAIL; warnings covered pre-existing transition state and framework
-ownership logs. Both runs completed cleanup. These unscaled-device results are
-regression coverage, not Honor gesture acceptance. Further device acceptance
-must include:
+Simulated and phone Desktop completed cleanup on the unscaled NX809J / Android 16.
+These are regression checks, not Honor gesture acceptance. Further device
+acceptance must include:
 
 - Half/quarter placement, fullscreen/restore and phone/external transfer, with
   intermediate-frame evidence as well as final geometry and actual input.
@@ -412,11 +412,3 @@ must include:
   production remote handler.
 - Applicable phone, simulated and wired self-tests through production paths;
   another device's passing test does not establish Honor compatibility.
-
-Disposable evidence resides under `build/honor-feedback-20261114-1703/`,
-`build/honor-framework-20261114/`, `build/honor-systemui-20261114/` and
-`build/remote-transition-probe/`, including `shell-remote-access/`. These local
-artifacts contain reports, firmware extracts and probe receipts; they are not
-tracked or distributed and may be removed by build cleanup. This audit retains
-the qualifying conclusions and safety constraints, not private reports or
-step-by-step run history.

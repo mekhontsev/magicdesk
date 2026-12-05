@@ -20,7 +20,7 @@ final class AutomationCommands implements AutoCloseable {
     private final UiAutomation mUi;
     private final DbusAutomation mDbus = new DbusAutomation();
     private UserInteractions mInteractions;
-    private boolean mClosed;
+    private volatile boolean mClosed;
 
     AutomationCommands(final Context context) {
         mContext = context.getApplicationContext();
@@ -33,10 +33,15 @@ final class AutomationCommands implements AutoCloseable {
 
     @Override
     public void close() {
-        synchronized (this) { mClosed = true; if (mInteractions != null) mInteractions.close(); }
-        mUi.close();
-        mDbus.close();
-        mConsole.closeAll();
+        final UserInteractions interactions;
+        synchronized (this) {
+            if (mClosed) return;
+            mClosed = true;
+            interactions = mInteractions;
+            mInteractions = null;
+        }
+        ResourceCleanup.run(() -> { if (interactions != null) interactions.close(); },
+                mUi::close, mDbus::close, mConsole::closeAll);
     }
 
     DesktopAutomationStateReader stateReader() { return mAutomation.stateReader(); }
@@ -56,8 +61,10 @@ final class AutomationCommands implements AutoCloseable {
 
     DesktopAutomationResult execute(String name, JSONObject arguments,
             DesktopAutomationConsoleSessions consoles) throws JSONException {
+        if (mClosed) return DesktopAutomationResult.failure(DesktopAutomationErrorCode.HOST_UNAVAILABLE,
+                "Command runtime is closed", false);
         try {
-            AutomationCommandArguments.check(name, arguments);
+            AutomationCommandCatalog.check(name, arguments);
             return executeChecked(name, arguments, consoles);
         } catch (IllegalArgumentException | JSONException error) {
             return DesktopAutomationResult.failure(
@@ -78,9 +85,6 @@ final class AutomationCommands implements AutoCloseable {
         final JSONObject data;
         if (name.equals("device.set_black_screen")) return AutomationBlackScreen.execute(args);
         if (args.has("graphicsSessionId")) return AutomationGraphicsOutput.execute(name, args);
-        if (args.has("windowId") && java.util.Set.of("capture_screenshot", "sample_pixels", "send_key",
-                "move_pointer", "click_pointer", "input.gesture", "input.key_chord").contains(name))
-            throw new IllegalArgumentException("windowId requires graphicsSessionId");
         if (name.startsWith("appearance.")) return AutomationAppearance.execute(name, args);
         if (name.startsWith("graphics.")) return AutomationGraphics.execute(name, args);
         if (name.startsWith("guest.")) return AutomationGuestEnvironments.execute(name, args);
@@ -104,7 +108,7 @@ final class AutomationCommands implements AutoCloseable {
         }
         if (name.equals("app.update") || name.equals("app.update_status")) {
             try {
-                return DesktopAutomationResult.success("ok", name.equals("app.update") ? MagicDeskAppUpdates.start(mContext, args, mUi)
+                return DesktopAutomationResult.success("ok", name.equals("app.update") ? MagicDeskAppUpdates.start(mContext, args, mUi, mTransfers)
                         : MagicDeskAppUpdates.status(mContext, args.getString("updateId")));
             } catch (java.io.IOException error) {
                 return DesktopAutomationResult.failure(DesktopAutomationErrorCode.ACTION_FAILED,
@@ -148,8 +152,8 @@ final class AutomationCommands implements AutoCloseable {
                 return DesktopAutomationResult.success("ok", data);
             case "get_events":
                 data = mAutomation.stateReader().events(
-                        Math.max(0L, args.optLong("afterId", 0L)),
-                        Math.max(1, args.optInt("limit", 100)));
+                        args.has("afterId") ? Math.max(0L, AutomationJsonArguments.requiredLong(args, "afterId")) : 0L,
+                        Math.max(1, AutomationJsonArguments.optionalInt(args, "limit", 100)));
                 return DesktopAutomationResult.success("ok", data);
             case "get_diagnostics":
                 data = mAutomation.stateReader().diagnostics();

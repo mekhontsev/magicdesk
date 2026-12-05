@@ -19,6 +19,10 @@ PYTHONPATH=tests/shroot python tests/shroot/test_boot_helpers.py
 python scripts/tests/test_command_shroot.py
 ```
 
+With a local Alpine minirootfs archive, `python tests/shroot/test_prepared_chroot.py
+--rootfs PATH` checks argument passing, identity, working directory and exit
+status in a disposable guest. It does not perform Android host mounts or require root.
+
 `SHROOT_SOURCE` optionally selects a separate native checkout; otherwise the
 pinned `native/shroot` is used. Build and package that exact runtime when testing
 the app executor. The debug fixture APK verifies helper hashes before execution.
@@ -48,11 +52,14 @@ Flatpak Chromium and during playback:
 
 ```sh
 python tests/shroot/benchmark_browser.py --desktop-session SESSION/session.json \
-  --modes lazy --idle-seconds 20 --seconds 25 --rounds 1 \
+  --idle-seconds 20 --seconds 25 --rounds 1 \
   --video sample.webm --output build/plasma-video
 ```
 
-Use `--url` instead of `--video` for a live player. The pre-browser interval
+The benchmark uses the retained session's launch mode. To compare Base and Lazy
+on a graphical desktop, start one desktop with `--entry base` and one with
+`--entry lazy`, and run the same workload on each. Use `--url` instead of
+`--video` for a live player. The pre-browser interval
 includes any desktop startup work still in progress. CPU percentages use one
 core as 100%. `supervisorPercent` measures the main thread; `processPercent`
 uses the kernel's whole-process counter, including workers that exited during

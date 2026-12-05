@@ -65,7 +65,7 @@ final class DesktopWindowObservation {
         final boolean focusedTask = focused != null
                 && focused.effectiveTaskId() == task.taskId;
         final boolean inputFocused = focusedTask
-                && focused.taskId == task.taskId
+                && !focused.isSystemDialog() && focused.taskId == task.taskId
                 && focused.packageName.equals(task.packageName);
         final boolean crossPackageWindow = focusedTask
                 && !focused.packageName.isEmpty()
@@ -135,9 +135,10 @@ final class DesktopWindowObservation {
                     && !requestedPackage.equals(dialog.packageName)) {
                 continue;
             }
-            if (taskId == null
-                    || requestedTask != null
-                    || !packageName.isEmpty()) {
+            // Error windows may name the application rather than a task. Resolve
+            // an explicit task through its own display and package, never a peer.
+            if (taskId == null || (dialog.taskId >= 0 ? dialog.taskId == taskId
+                    : requestedTask != null && requestedTask.packageName.equals(dialog.packageName))) {
                 return true;
             }
         }
@@ -151,9 +152,7 @@ final class DesktopWindowObservation {
             }
             final TaskRepository.TaskEntry task = findTask(
                     tasks, focused.effectiveTaskId());
-            if (taskId != null
-                    && focused.effectiveTaskId() != taskId.intValue()
-                    && !packageName.equals(focused.packageName)) {
+            if (taskId != null && focused.effectiveTaskId() != taskId.intValue()) {
                 continue;
             }
             if (!packageName.isEmpty()
@@ -168,7 +167,7 @@ final class DesktopWindowObservation {
             if (task != null
                     && !focused.packageName.isEmpty()
                     && !focused.packageName.equals(task.packageName)) {
-                return taskId == null || task.taskId == taskId.intValue();
+                return true;
             }
         }
         return false;

@@ -12,97 +12,27 @@ final class ExistingTaskController {
     private static final String TAG = "MagicDeskTaskReuse";
     private static final String MODE_FULLSCREEN = "fullscreen";
     private static final String MODE_FREEFORM = "freeform";
-    private static final long TASK_APPEAR_TIMEOUT_MILLIS = 6000;
     private static final long TASK_STATE_TIMEOUT_MILLIS = 6000;
     private static final long TASK_STATE_POLL_MILLIS = 100;
 
     private ExistingTaskController() {
     }
 
-    static ReuseResult reuseIfExists(final int userId, final AppLaunchTarget target,
-            final int targetDisplayId,
-            final boolean targetFreeform) throws IOException {
-        return reuseIfExists(userId, target, targetDisplayId, targetFreeform, -1);
+    static ReuseResult reuseFullscreen(int userId, AppLaunchTarget target, int displayId,
+            int preferredTaskId, int densityDpi) throws IOException {
+        return reuseIfExists(userId, target, displayId, false, null, preferredTaskId, densityDpi);
     }
 
-    static ReuseResult reuseIfExists(final int userId, final AppLaunchTarget target,
-            final int targetDisplayId,
-            final boolean targetFreeform,
-            final int preferredTaskId) throws IOException {
-        return reuseIfExists(
-                userId, target,
-                targetDisplayId,
-                targetFreeform,
-                preferredTaskId,
-                DesktopTaskPresentationPolicy.resolveDensityDpi(
-                        AppProfile.current(MagicDeskApplication.applicationContext())
-                                .applicationForUser(userId, target.packageName), targetDisplayId));
+    static ReuseResult reuseWindowed(int userId, AppLaunchTarget target, int displayId, Rect bounds,
+            int preferredTaskId, int densityDpi) throws IOException {
+        return reuseIfExists(userId, target, displayId, true, bounds, preferredTaskId, densityDpi);
     }
 
-    static ReuseResult reuseIfExists(final int userId, final AppLaunchTarget target,
-            final int targetDisplayId,
-            final boolean targetFreeform,
-            final int preferredTaskId,
-            final int densityDpi) throws IOException {
-        return reuseIfExists(userId, target, targetDisplayId, targetFreeform,
-                null, false, false, false, null, preferredTaskId, null,
-                densityDpi);
-    }
-
-    static ReuseResult reuseNativeDesktopIfExists(
-            final int userId, final AppLaunchTarget target,
-            final int targetDisplayId, final int[] preservedTopFirstTaskIds,
-            final boolean waitForTask,
-            final boolean explicitWindowed,
-            final Rect targetBounds,
-            final int preferredTaskId,
-            final WindowedTaskLaunchLease launchLease,
-            final int densityDpi) throws IOException {
-        return reuseIfExists(userId, target, targetDisplayId, true,
-                preservedTopFirstTaskIds, true, waitForTask,
-                explicitWindowed, targetBounds, preferredTaskId, launchLease,
-                densityDpi);
-    }
-
-    static ReuseResult reuseFreeformIfExists(
-            final int userId, final AppLaunchTarget target,
-            final int targetDisplayId, final int[] preservedTopFirstTaskIds,
-            final boolean waitForTask,
-            final boolean explicitWindowed,
-            final Rect targetBounds,
-            final int preferredTaskId,
-            final WindowedTaskLaunchLease launchLease,
-            final int densityDpi) throws IOException {
-        return reuseIfExists(userId, target, targetDisplayId, true,
-                preservedTopFirstTaskIds, false, waitForTask,
-                explicitWindowed, targetBounds, preferredTaskId, launchLease,
-                densityDpi);
-    }
-
-    static boolean taskExists(final int userId, final String packageName, final int targetDisplayId)
-            throws IOException {
-        return findBestTask(
-                userId, AppLaunchTarget.packageDefault(packageName),
-                targetDisplayId,
-                true) != null;
-    }
-
-    private static ReuseResult reuseIfExists(final int userId, final AppLaunchTarget target,
-            final int targetDisplayId, final boolean targetFreeform,
-            final int[] preservedTopFirstTaskIds, final boolean nativeDesktop,
-            final boolean waitForTask,
-            final boolean explicitWindowed,
-            final Rect targetBounds,
-            final int preferredTaskId,
-            final WindowedTaskLaunchLease outerLaunchLease,
-            final int densityDpi) throws IOException {
+    private static ReuseResult reuseIfExists(int userId, AppLaunchTarget target, int targetDisplayId,
+            boolean targetFreeform, Rect targetBounds, int preferredTaskId, int densityDpi) throws IOException {
         TaskInfo task = preferredTaskId > 0
                 ? findMatchingTask(userId, target, preferredTaskId)
-                : waitForTask
-                        ? waitForBestTask(
-                                userId, target, targetDisplayId, targetFreeform)
-                        : findBestTask(
-                                userId, target, targetDisplayId, targetFreeform);
+                : findBestTask(userId, target, targetDisplayId, targetFreeform);
         if (task == null) {
             Log.i(TAG, "no existing task package=" + target.packageName);
             return ReuseResult.notFound();
@@ -116,16 +46,10 @@ final class ExistingTaskController {
         }
         final int originalDisplayId = task.displayId;
 
-        final WindowedTaskLaunchLease launchLease =
-                outerLaunchLease == null
-                        ? WindowedTaskLaunchLease.acquire(targetDisplayId)
-                        : outerLaunchLease;
-        try {
-            if (targetFreeform && waitForTask && explicitWindowed) {
-                launchLease.protectStartupTask(task.taskId);
-            } else if (targetFreeform) {
-                launchLease.noteFreeformTask(task.taskId);
-            }
+        final boolean nativeDesktop = targetFreeform && !DesktopDisplayDrivers.hasActiveWorkspace(targetDisplayId)
+                && NativeDesktopController.shouldUse();
+        try (WindowedTaskLaunchLease launchLease = WindowedTaskLaunchLease.acquire(targetDisplayId)) {
+            if (targetFreeform) launchLease.noteFreeformTask(task.taskId);
             Log.i(TAG, "found package=" + target.packageName
                     + " rootTask=" + task.rootTaskId
                     + " task=" + task.taskId
@@ -144,41 +68,21 @@ final class ExistingTaskController {
             boolean movedAsFreeform = false;
             boolean movedDisplay = false;
             if (task.displayId != targetDisplayId) {
-                final TaskRepository.Snapshot source = TaskRepository.loadNow(task.displayId);
-                if (!source.available) { throw new IOException(source.error); }
-                for (final var entry : source.tasks) {
-                    if (entry.taskId == task.taskId) { ApplicationTaskPlacement.release(entry); break; }
+                final var source = TaskRepository.findLiveTask(task.displayId, task.taskId);
+                if (source == null || source.userId != userId || !target.matchesTask(
+                        source.packageName, source.componentName, source.topActivityName)) {
+                    throw new IOException("source task moved or changed before transfer");
                 }
-                final Rect bounds = targetFreeform
-                        ? resolveTargetBounds(targetDisplayId, targetBounds)
-                        : null;
-                final String output = targetFreeform
-                        ? DesktopTaskTransfer.moveFreeform(
-                                task.taskId,
-                                task.displayId,
-                                targetDisplayId,
-                                bounds,
-                                densityDpi)
-                        : DesktopTaskTransfer.moveFullscreen(
-                                task.taskId,
-                                task.displayId,
-                                targetDisplayId,
-                                densityDpi);
+                ApplicationTaskPlacement.release(source);
+                if (targetFreeform) {
+                    DesktopTaskTransfer.moveFreeform(task.taskId, task.displayId, targetDisplayId,
+                            resolveTargetBounds(targetDisplayId, targetBounds), densityDpi);
+                } else {
+                    DesktopTaskTransfer.moveFullscreen(task.taskId, task.displayId, targetDisplayId, densityDpi);
+                }
                 movedAsFreeform = targetFreeform;
-                if (movedAsFreeform
-                        && !output.contains(
-                                "task-freeform-move=" + task.taskId)) {
-                    throw new IOException(output.trim());
-                }
-                waitForTaskDisplay(task.taskId, targetDisplayId);
+                task = waitForTaskDisplay(task.taskId, targetDisplayId);
                 movedDisplay = true;
-                final TaskInfo movedTask = findTask(task.taskId);
-                if (movedTask == null) {
-                    throw new IOException(
-                            "moved task " + task.taskId
-                                    + " is unavailable");
-                }
-                task = movedTask;
                 taskIsFreeform =
                         MODE_FREEFORM.equals(task.windowingMode);
                 taskIsFullscreen =
@@ -209,13 +113,11 @@ final class ExistingTaskController {
             }
 
             if (targetFreeform) {
-                final TaskRepository.Snapshot current = TaskRepository.loadNow(targetDisplayId);
-                if (!current.available) { throw new IOException(current.error); }
-                TaskRepository.TaskEntry reused = null;
-                for (final var entry : current.tasks) {
-                    if (entry.taskId == task.taskId) { reused = entry; break; }
+                final var reused = TaskRepository.findLiveTask(targetDisplayId, task.taskId);
+                if (reused == null || reused.userId != userId || !target.matchesTask(
+                        reused.packageName, reused.componentName, reused.topActivityName)) {
+                    throw new IOException("reused task disappeared or changed");
                 }
-                if (reused == null) { throw new IOException("reused task disappeared"); }
                 if (!ApplicationTaskPlacement.isManaged(reused)
                         && !MagicDeskRuntime.attachWindowedTask(targetDisplayId, task.taskId,
                                 reused.hasBounds() ? reused.bounds : resolveTargetBounds(targetDisplayId, targetBounds),
@@ -225,35 +127,21 @@ final class ExistingTaskController {
             }
             return ReuseResult.reused(
                     task.taskId, task.packageName, originalDisplayId);
-        } finally {
-            if (outerLaunchLease == null) {
-                launchLease.close();
-            }
         }
     }
 
-    private static TaskInfo waitForBestTask(final int userId, final AppLaunchTarget target,
-            final int targetDisplayId, final boolean targetFreeform) throws IOException {
-        return BoundedStateAwaiter.awaitIo(
-                BoundedStateAwaiter.Reason.TASK_APPEARANCE,
-                TASK_APPEAR_TIMEOUT_MILLIS,
-                TASK_STATE_POLL_MILLIS,
-                () -> findBestTask(
-                        userId, target, targetDisplayId, targetFreeform),
-                task -> task != null && task.visible);
-    }
 
-    private static void waitForTaskDisplay(final int taskId, final int displayId)
+    private static TaskInfo waitForTaskDisplay(final int taskId, final int displayId)
             throws IOException {
         final TaskInfo task = BoundedStateAwaiter.awaitIo(
                 BoundedStateAwaiter.Reason.TASK_DISPLAY,
                 TASK_STATE_TIMEOUT_MILLIS,
                 TASK_STATE_POLL_MILLIS,
-                () -> findTask(taskId),
+                () -> findTask(displayId, taskId),
                 current -> current != null
                         && current.displayId == displayId);
         if (task != null && task.displayId == displayId) {
-            return;
+            return task;
         }
         throw new IOException("task " + taskId
                 + " did not move to display " + displayId);
@@ -265,7 +153,7 @@ final class ExistingTaskController {
                 BoundedStateAwaiter.Reason.TASK_WINDOWING_MODE,
                 TASK_STATE_TIMEOUT_MILLIS,
                 TASK_STATE_POLL_MILLIS,
-                () -> findTask(taskId),
+                () -> findTask(displayId, taskId),
                 current -> current != null
                         && current.displayId == displayId
                         && windowingMode.equals(current.windowingMode));
@@ -345,51 +233,30 @@ final class ExistingTaskController {
     private static TaskInfo findMatchingTask(
             final int userId, final AppLaunchTarget target,
             final int taskId) throws IOException {
-        for (final TaskInfo task : findTasks(userId, target)) {
-            if (task.taskId == taskId) {
-                return task;
-            }
-        }
-        return null;
+        ensureOffMainThread();
+        final FrameworkTaskSnapshot task = ShellAccess.findLiveTask(-1, taskId);
+        return matches(task, userId, target) ? new TaskInfo(task) : null;
+    }
+
+    private static boolean matches(FrameworkTaskSnapshot task, int userId, AppLaunchTarget target) {
+        return task != null && userId >= 0 && task.userId == userId && target.matchesTask(
+                task.packageName, task.componentName, task.topActivityName);
     }
 
     private static List<TaskInfo> findTasks(final int userId, final AppLaunchTarget target)
             throws IOException {
         ensureOffMainThread();
         final List<TaskInfo> result = new ArrayList<>();
-        for (final FrameworkTaskSnapshot task :
-                ShellAccess.readTaskSnapshots(-1, 200)) {
-            if (userId >= 0 && task.userId == userId && target.matchesTask(
-                    task.packageName,
-                    task.componentName,
-                    task.topActivityName)) {
-                result.add(new TaskInfo(
-                        task.rootTaskId,
-                        task.taskId,
-                        task.displayId,
-                        task.windowingModeName(),
-                        task.packageName,
-                        task.visible));
-            }
+        for (final FrameworkTaskSnapshot task : ShellAccess.readTaskInventory(-1)) {
+            if (matches(task, userId, target)) result.add(new TaskInfo(task));
         }
         return result;
     }
 
-    private static TaskInfo findTask(final int taskId) throws IOException {
+    private static TaskInfo findTask(final int displayId, final int taskId) throws IOException {
         ensureOffMainThread();
-        for (final FrameworkTaskSnapshot task :
-                ShellAccess.readTaskSnapshots(-1, 200)) {
-            if (task.taskId == taskId) {
-                return new TaskInfo(
-                        task.rootTaskId,
-                        task.taskId,
-                        task.displayId,
-                        task.windowingModeName(),
-                        task.packageName,
-                        task.visible);
-            }
-        }
-        return null;
+        final FrameworkTaskSnapshot task = ShellAccess.findLiveTask(displayId, taskId);
+        return task == null ? null : new TaskInfo(task);
     }
 
     private static boolean matchesWindowingMode(final TaskInfo task,
@@ -449,15 +316,13 @@ final class ExistingTaskController {
         final String packageName;
         final boolean visible;
 
-        TaskInfo(final int rootTaskId, final int taskId, final int displayId,
-                final String windowingMode, final String packageName,
-                final boolean visible) {
-            this.rootTaskId = rootTaskId;
-            this.taskId = taskId;
-            this.displayId = displayId;
-            this.windowingMode = windowingMode;
-            this.packageName = packageName;
-            this.visible = visible;
+        TaskInfo(FrameworkTaskSnapshot task) {
+            this.rootTaskId = task.rootTaskId;
+            this.taskId = task.taskId;
+            this.displayId = task.displayId;
+            this.windowingMode = task.windowingModeName();
+            this.packageName = task.packageName;
+            this.visible = task.visible;
         }
     }
 }

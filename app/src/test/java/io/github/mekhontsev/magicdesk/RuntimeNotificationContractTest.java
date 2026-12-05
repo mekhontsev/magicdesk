@@ -50,10 +50,8 @@ public final class RuntimeNotificationContractTest {
                 "src/main/java/io/github/mekhontsev/magicdesk/ControlActivity.java"));
         assertTrue(panel.contains("if (action != LaunchAction.BLACK_SCREEN) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)"));
         assertTrue(panel.contains(".setAction(BuildConfig.APPLICATION_ID + \".control.\" + action.name())"));
-        final String manifest = Files.readString(Path.of("src/main/AndroidManifest.xml"));
-        final String panelDeclaration = manifest.substring(manifest.indexOf("android:name=\".ControlActivity\""));
-        assertTrue(panelDeclaration.substring(0, panelDeclaration.indexOf('>'))
-                .contains("android:taskAffinity=\"${applicationId}.control\""));
+        TestManifest.assertAttribute(TestManifest.component("activity", ".ControlActivity"),
+                "taskAffinity", "${applicationId}.control");
     }
 
     @Test public void compactNotificationHasThreeIconsAndClickablePanelText() throws Exception {
@@ -298,7 +296,7 @@ public final class RuntimeNotificationContractTest {
                     static int display = -1;
                     static boolean pointer;
                     static int inputDisplayId() { return display; }
-                    static boolean isPointerTransportReady() { return pointer; }
+                    static boolean isPointerTransportReady(int id) { return pointer && id == display; }
                 }
                 public static void verify() {
                     for (int display : new int[] {-1, 0, 7}) {
@@ -315,7 +313,7 @@ public final class RuntimeNotificationContractTest {
         assertTrue(RuntimeSourceFixture.methods("PhoneControlPanelController", "render")
                 .contains("mTouchpad.setEnabled(PhoneTouchpadController.canOpen())"));
         String open = RuntimeSourceFixture.methods("ControlActivity", "openTouchpad");
-        assertTrue(open.indexOf("!PhoneTouchpadController.canOpen()") < open.indexOf("PhoneTouchpadController.open()"));
+        RuntimeSourceFixture.assertOrder(open, "!PhoneTouchpadController.canOpen()", "PhoneTouchpadController.open()");
         assertTrue(RuntimeSourceFixture.methods("MagicDeskRuntimeService", "ensureInputRuntime")
                 .contains("updateNotification()"));
     }

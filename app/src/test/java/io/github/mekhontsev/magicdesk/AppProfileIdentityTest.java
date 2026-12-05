@@ -75,6 +75,55 @@ public final class AppProfileIdentityTest {
         assertTrue(RunningTasks.select(List.of(task(0, 0)), new AppProfile(10, 19), 0, "").isEmpty());
     }
 
+    @Test public void contentDropUsesSavedIdentityOrExplicitLocalContextForPortableEntries() throws Exception {
+        var local = new AppProfile(0, 5);
+        var work = new AppProfile(10, 19).application(PACKAGE);
+        var portable = new DesktopApplicationShortcut("Example", "", "",
+                AppLaunchTarget.packageDefault(PACKAGE), "", DesktopLaunchMode.AUTO, true, DesktopExecBackend.SHELL, false);
+        assertEquals(local.application(PACKAGE), portable.androidRecipient(local));
+        assertSame(work, portable.withApplication(work).androidRecipient(local));
+        assertThrows(IllegalArgumentException.class, () -> portable.withApplication(work).androidRecipient(local).requireProfile(local));
+        assertTrue(RuntimeSourceFixture.methods("TaskbarController", "deliverContent").contains("app.identity"));
+        assertTrue(RuntimeSourceFixture.methods("DesktopWorkspaceController", "enableApplicationShortcutDrop")
+                .contains("shortcut.androidRecipient("));
+    }
+
+    @Test public void contentDeliveryBindsTheIdentityToTheDispatchedAndroidRequest() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record AppIdentity(String packageName, int profile){}
+                static class JSONException extends Exception {}
+                enum Origin {DRAG}
+                static class AndroidContentPayload {String label=""; Origin origin=Origin.DRAG;}
+                static class DesktopLaunchPresentation {}
+                record DesktopAutomationResult(boolean sent){
+                    static DesktopAutomationResult failure(String why){return new DesktopAutomationResult(false);}
+                }
+                static class Intent {String pkg; void setPackage(String p){pkg=p;}}
+                static class AndroidContentIntentAdapter {static Intent deliver(AndroidContentPayload c){return new Intent();}}
+                record AndroidIntegrationRequest(Intent intent) {
+                    static AndroidIntegrationRequest activity(Intent i,Object... options){return new AndroidIntegrationRequest(i);}
+                }
+                record AndroidDesktopAction(AndroidIntegrationRequest request,AppIdentity application){
+                    static AndroidDesktopAction request(String id,String source, AndroidIntegrationRequest req){
+                        return new AndroidDesktopAction(req,null);
+                    }
+                    AndroidDesktopAction forApplication(AppIdentity id){return new AndroidDesktopAction(request,id);}
+                }
+                DesktopAutomationResult execute(AndroidDesktopAction action,int display){
+                    check(action.application!=null && action.application.packageName.equals(action.request.intent.pkg)
+                          && display==7,"target lost on delivery");
+                    return new DesktopAutomationResult(action.application.profile==5);
+                }
+                public static void verify() throws Exception {
+                    var f=new Fixture();var payload=new AndroidContentPayload();
+                    for(int profile:List.of(5,19)){
+                        var result=f.deliverContent(payload,new AppIdentity("example.app",profile),null,7);
+                        check(result.sent==(profile==5),"same-package delivery crossed profiles");
+                    }
+                }
+                """ + RuntimeSourceFixture.topLevelMethods("AndroidIntegrationGateway","deliverContent"));
+    }
+
     @Test
     public void parkedTaskIdentityRetainsUser() {
         final var parked = new DesktopTaskParkingController.ParkedTask(

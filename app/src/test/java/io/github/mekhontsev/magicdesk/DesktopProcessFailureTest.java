@@ -32,6 +32,27 @@ public final class DesktopProcessFailureTest {
     }
 
     @Test
+    public void compactReasonsRespectUtf16BudgetAfterCompactingWhitespace() {
+        String pair = "\uD83D\uDE80";
+        String prefix = "x".repeat(158);
+        assertEquals(prefix + pair, DesktopProcessFailure.compactReason(" " + prefix + pair + "!"));
+        assertEquals(prefix, DesktopProcessFailure.compactReason(prefix + "\t\n" + pair));
+        assertEquals(prefix + "x", DesktopProcessFailure.compactReason(prefix + "x" + pair));
+    }
+
+    @Test
+    public void stackBoundAppliesAfterNormalizationAtEveryBoundary() {
+        String text = "a\r\0\n\0\r\rb\0\uD83D\uDE80\n\0";
+        String normalized = "a\n\n\nb\uD83D\uDE80\n";
+        for (int limit = 0; limit <= normalized.length() + 1; limit++) {
+            String expected = normalized.length() <= limit ? normalized :
+                    BoundedText.prefix(normalized, limit) + "\n[truncated]";
+            assertEquals(expected, DesktopProcessFailureEvent.bounded(text, limit));
+        }
+        assertEquals("x", DesktopProcessFailureEvent.bounded("x" + "\0".repeat(1_000), 1));
+    }
+
+    @Test
     public void formatsTaskCorrelationWithoutStackTrace() {
         assertEquals(
                 "process=com.example.app | pid=123 | task=42 | display=2"

@@ -54,13 +54,8 @@
     <string name="graphics_shell_separate">Separado</string>
     <string name="graphics_shell_display">Área de trabalho [%1$d]</string>
     <string name="graphics_force_stop_client">Desconectar este cliente sem salvar? Todas as janelas que compartilham sua conexão serão fechadas.</string>
-    <string name="x11_windows">Janelas X11</string>
     <string name="x11_waiting_application">Aguardando a janela do aplicativo…</string>
-    <string name="x11_permission_required">Permita o acesso ao Termux RUN_COMMAND e abra o aplicativo novamente.</string>
-    <string name="x11_sessions">Sessões X11</string>
     <string name="x11_open_session">Abrir área de trabalho X11</string>
-    <string name="x11_new_session">Nova sessão X11</string>
-    <string name="x11_stop_session">Encerrar sessão X11?</string>
     <string name="x11_stop_session_action">Encerrar sessão X11</string>
     <string name="x11_run_command">Executar comando</string>
     <string name="x11_no_session">Nenhuma sessão X11 selecionada</string>
@@ -108,18 +103,14 @@
     <string name="settings_integration_package_invalid">Insira um nome de pacote válido</string>
     <string name="settings_integration_missing_manager">Não foi possível abrir o gerenciador Shizuku selecionado: %1$s</string>
     <string name="notification_tools_ready">Ferramentas disponíveis</string>
-    <string name="control_section_tools">Aplicativos</string>
-    <string name="display_running_apps">Aplicativos em execução</string>
     <string name="display_show_task">Mostrar na tela %1$d (tarefa %2$d)</string>
     <string name="display_move_task">Mover da tela %1$d (tarefa %2$d)</string>
-    <string name="display_no_tasks">Nenhum aplicativo em execução</string>
     <string name="display_control">Controlar esta tela</string>
     <string name="display_input_setup">Entrada na tela externa</string>
     <string name="display_input_setup_enable">Ativar opção do sistema</string>
     <string name="display_input_setup_confirm">O Android 14 usa uma única tela do sistema para o ponteiro. Ative o modo de área de trabalho do sistema em telas externas para permitir o ponteiro nelas. Isso muda a política do Android para todas as telas externas, não apenas para o MagicDesk.\n\nDepois, talvez seja necessário desconectar e reconectar a tela e selecionar Controlar esta tela novamente. Com várias telas conectadas, o Android escolhe o destino do ponteiro.\n\nVocê pode desativar essa opção nas Configurações. Isso não inicia uma área de trabalho do MagicDesk.</string>
     <string name="display_release_input">Liberar entrada</string>
     <string name="display_input_active">Entrada conectada</string>
-    <string name="display_input_starting">Conectando entrada…</string>
     <string name="terminal_sessions">Sessões de terminal</string>
     <string name="terminal_end_session">Encerrar sessão</string>
     <string name="terminal_no_sessions">Nenhuma sessão de terminal</string>
@@ -176,7 +167,6 @@
     <string name="action_pin">Fixar na barra de tarefas</string>
     <string name="action_unpin">Desafixar da barra de tarefas</string>
     <string name="action_close_window">Fechar janela</string>
-    <string name="action_new_window">Nova janela</string>
     <string name="action_force_stop">Forçar parada do app</string>
     <string name="action_app_widgets">Widgets</string>
     <string name="action_app_info">Informações do app</string>
@@ -229,7 +219,7 @@
     <string-array name="command_app_linux_methods">
         <item>PRoot (proot-distro)</item>
         <item>Script personalizado (chroot ou outro)</item>
-        <item>Shroot (experimental)</item>
+        <item>Shroot</item>
     </string-array>
     <string name="command_app_guest_store">Armazenamento preparado do convidado (caminho no host)</string>
     <string name="command_app_guest_directory">Diretório de trabalho dentro do Linux</string>
@@ -253,7 +243,6 @@
     <string name="delete_shortcut_failed">Não foi possível concluir a exclusão do atalho: %1$s</string>
     <string name="command_app_command_required">Insira um comando</string>
     <string name="command_app_directory_invalid">Insira um diretório absoluto</string>
-    <string name="command_app_mime_invalid">Insira tipos MIME válidos separados por ponto e vírgula</string>
     <string-array name="command_app_backends">
         <item>Shell</item>
         <item>Termux</item>
@@ -445,14 +434,10 @@
     <string name="action_phone_screen_on">Acender tela do celular</string>
     <string name="action_close_desktop">Fechar área de trabalho</string>
     <string name="phone_recent_unavailable">Apps recentes indisponíveis: %1$s</string>
-    <string name="action_start_external_desktop">Iniciar área de trabalho externa</string>
     <string name="action_connect_wireless_display">Sem fio</string>
-    <string name="action_show_external_desktop">Mostrar área de trabalho externa</string>
     <string name="external_display_resolution">Resolução e taxa de atualização</string>
-    <string name="external_display_no_modes">Nenhum modo disponível</string>
     <string name="external_display_system_native">Sistema / nativo</string>
     <string name="external_display_current_mode">Atual: %1$s</string>
-    <string name="action_desktop_this_screen">Abrir área de trabalho aqui</string>
     <string name="action_open_touchpad">Abrir touchpad</string>
     <string name="action_open_control_panel">Painel de controle do celular</string>
     <string name="action_dpi_default">Aplicar DPI recomendado da tela</string>
@@ -617,13 +602,9 @@
     <string name="status_phone_screen_on">Tela do celular acesa</string>
     <string name="status_phone_screen_failed">Falha no comando da tela do celular</string>
     <string name="status_desktop_starting">Iniciando área de trabalho externa…</string>
-    <string name="status_external_display_checking">Verificando tela externa…</string>
     <string name="status_external_display_unavailable">Nenhuma tela externa detectada</string>
     <string name="status_wireless_display_connecting">Escolha uma tela sem fio…</string>
-    <string name="status_wireless_desktop_starting">Iniciando área de trabalho sem fio…</string>
-    <string name="status_desktop_opening">Abrindo área de trabalho aqui…</string>
     <string name="status_desktop_present_failed">Não foi possível voltar à área de trabalho</string>
-    <string name="status_close_current_desktop_first">Feche primeiro a área de trabalho atual</string>
     <string name="status_desktop_closing">Fechando área de trabalho…</string>
     <string name="status_close_desktop_failed">Não foi possível fechar a área de trabalho externa</string>
     <string name="status_touchpad_opening">Abrindo touchpad…</string>
@@ -723,7 +704,6 @@
     <string name="control_app_settings">Configurações do app</string>
     <string name="control_open_termux">Abrir Termux</string>
     <string name="access_restart_required">Saia do MagicDesk e abra novamente para aplicar as configurações de inicialização.</string>
-    <string name="control_external_display_status">Saída: %1$s</string>
     <string name="search_apps_hint">Buscar apps, arquivos e ações</string>
     <string name="search_phone_apps_hint">Buscar apps</string>
     <string name="search_no_results">Nenhum resultado</string>
@@ -947,13 +927,13 @@
     <string name="setup_choose_display_target">Tela da área de trabalho</string>
     <string name="setup_status_checking">Verificando dispositivo…</string>
     <string name="setup_status_unsupported">Esta plataforma Android não pode executar a área de trabalho gerenciada.</string>
-    <string name="setup_status_configuration_required">É necessário configurar o sistema antes de iniciar o MagicDesk.</string>
+    <string name="setup_status_configuration_required">O desktop gerenciado precisa de configuração adicional do sistema.</string>
     <string name="setup_status_reboot_required">Reinicie o Android para ativar a nova configuração de janelas.</string>
     <string name="setup_status_shizuku_not_installed">Ative as opções do desenvolvedor tocando sete vezes no número da versão e depois instale e inicie o app oficial do Shizuku.</string>
     <string name="setup_status_shizuku_stopped">Ative as opções do desenvolvedor e a depuração sem fio, depois inicie o Shizuku.</string>
     <string name="setup_status_shizuku_permission">Autorize o MagicDesk no Shizuku. Se o servidor Shizuku foi iniciado via ADB ou depuração sem fio, isso concede privilégios de shell do Android, não root.</string>
     <string name="setup_status_shell_failed">Falha no acesso ao serviço privilegiado: %1$s</string>
-    <string name="setup_status_ready">MagicDesk está pronto para iniciar.</string>
+    <string name="setup_status_ready">A configuração do desktop foi concluída.</string>
     <string name="setup_status_external_unavailable">Nenhuma tela externa ativa encontrada; abrindo na tela atual.</string>
     <string name="setup_status_applying">Aplicando configuração do sistema…</string>
     <string name="setup_status_restoring">Restaurando padrões da plataforma…</string>
@@ -962,7 +942,7 @@
     <string name="setup_action_configure">Preparar dispositivo</string>
     <string name="setup_action_reboot_now">Reiniciar celular</string>
     <string name="setup_action_later">Mais tarde</string>
-    <string name="setup_action_continue">Iniciar MagicDesk</string>
+    <string name="setup_action_continue">Continuar</string>
     <string name="setup_action_get_shizuku">Obter Shizuku oficial</string>
     <string name="setup_action_open_shizuku">Abrir Shizuku</string>
     <string name="setup_action_allow_shizuku">Autorizar pelo Shizuku</string>
@@ -977,7 +957,7 @@
     <string name="setup_error_title">Falha na configuração do dispositivo</string>
     <string name="setup_error_with_code">%1$s\n\nCódigo do erro: %2$s. Abra Diagnóstico e anexe o relatório ao problema.</string>
     <string name="diagnostics_title">Diagnóstico de compatibilidade</string>
-    <string name="diagnostics_description">Revise este relatório antes de compartilhá-lo. Anexe o texto completo ao relatar um problema de compatibilidade.</string>
+    <string name="diagnostics_description">Revise o relatório antes de compartilhá-lo. Anexe o arquivo ZIP ao relatar um problema de compatibilidade.</string>
     <string name="diagnostics_collecting">Verificando recursos do firmware e erros recentes do MagicDesk…</string>
     <string name="diagnostics_report_failed">Falha ao coletar relatório de compatibilidade: %1$s</string>
     <string name="diagnostics_ready">Relatório pronto</string>
@@ -1038,7 +1018,6 @@
     <string name="console_terminal_starting">Iniciando terminal…</string>
     <string name="console_shell_termux">Termux</string>
     <string name="console_termux_title">Console do Termux</string>
-    <string name="console_termux_unavailable">Termux não está instalado</string>
     <string name="console_termux_permission_required">Permissão para executar comandos necessária</string>
     <string name="console_termux_autolaunch_blocked">O Termux foi bloqueado pelo firmware. Permita a inicialização automática ou atividade em segundo plano para o Termux e reabra esta janela.</string>
     <string name="console_tmux_loading">Carregando sessões tmux…</string>
@@ -1063,7 +1042,6 @@
     <string name="graphics_renderer_software">Software</string>
     <string name="settings_console_font_size">Tamanho de fonte padrão</string>
     <string name="console_copy_failed">Área de transferência indisponível</string>
-    <string name="console_open_working_directory">Abrir pasta atual em Arquivos</string>
     <string name="console_path_unavailable">Caminho indisponível: %1$s</string>
     <string name="console_files_failed">Arquivos não conseguiu abrir este caminho: %1$s</string>
     <string name="task_manager_title">Gerenciador de tarefas</string>
@@ -1086,7 +1064,6 @@
     <string name="self_test_phone_guard_stopping_message">Limpando o ambiente de teste</string>
     <string name="display_selector">Tela</string>
     <string name="display_start">Iniciar área de trabalho</string>
-    <string name="desktop_android_requirement">A área de trabalho requer Android 15+</string>
     <string name="display_show">Mostrar área de trabalho</string>
     <string name="display_desktop_active">Área de trabalho ativa</string>
     <string name="display_create">Criar tela</string>
@@ -1096,7 +1073,6 @@
     <string name="display_width">Largura</string>
     <string name="display_height">Altura</string>
     <string name="display_scale">Escala (%)</string>
-    <string name="display_no_direct_desktop">Sem área de trabalho direta</string>
     <string name="display_invalid_parameters">Tamanho: 320-8192, até 32 megapixels. Escala: 50-400%.</string>
     <string name="display_creating">Criando tela…</string>
     <string name="display_created">Tela pronta</string>
@@ -1117,7 +1093,6 @@
     <string name="console_output_expired">A saída não está mais no buffer do terminal</string>
     <string name="console_progress">Estado de progresso %1$d, %2$d por cento</string>
     <string name="appearance_composition">Composição</string>
-    <string name="appearance_components">Componentes do painel</string>
     <string name="appearance_scope">Escopo</string>
     <string name="appearance_global">Padrões globais</string>
     <string name="appearance_workspace">Espaço de trabalho atual</string>

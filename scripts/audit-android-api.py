@@ -7,6 +7,7 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 
 
@@ -15,7 +16,7 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 
 
 def prepare_model(source: Path, destination: Path, minimum: int) -> Path:
-    destination.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True)
     for model in source.glob("*.xml"):
         shutil.copy2(model, destination / model.name)
     module = ET.parse(destination / "module.xml").getroot()
@@ -42,25 +43,28 @@ def main() -> int:
     args = parser.parse_args()
     if not 23 <= args.min_sdk < 35:
         parser.error("choose an audit SDK from 23 through 34; production Desktop remains API 35+")
-    gradle = "gradlew.bat" if os.name == "nt" else "./gradlew"
-    subprocess.run([gradle, ":app:compileDebugJavaWithJavac",
-                    ":app:generateDebugLintReportModel", ":hidden-api-stubs:generateDebugLintModel"],
-                   cwd=ROOT, check=True)
     output = ROOT / "build" / "reports" / "api-audit" / str(args.min_sdk)
-    model = output / "model"
-    sdk = prepare_model(ROOT / "app/build/intermediates/lint_report_lint_model/debug/"
-                        "generateDebugLintReportModel", model, args.min_sdk)
-    stubs = ROOT / "hidden-api-stubs/build/intermediates/lint_model/debug/generateDebugLintModel"
-    executable = sdk / "cmdline-tools/latest/bin" / ("lint.bat" if os.name == "nt" else "lint")
+    output.mkdir(parents=True, exist_ok=True)
     report = output / "report.xml"
     report.unlink(missing_ok=True)
-    result = subprocess.run([str(executable), "--lint-model", os.pathsep.join([str(model), str(stubs)]),
-                             "--variant", "debug", "--check", "NewApi,InlinedApi",
-                             "--sdk-home", str(sdk), "--offline", "--quiet", "--xml", str(report)],
-                            cwd=ROOT)
-    if result.returncode not in (0, 1) or not report.exists():
-        return result.returncode or 1
-    issues = ET.parse(report).getroot().findall("issue")
+    subprocess.run(["./gradlew", ":app:compileDebugJavaWithJavac",
+                    ":app:generateDebugLintReportModel", ":hidden-api-stubs:generateDebugLintModel"],
+                   cwd=ROOT, check=True)
+    stubs = ROOT / "hidden-api-stubs/build/intermediates/lint_model/debug/generateDebugLintModel"
+    with tempfile.TemporaryDirectory(dir=output) as staging:
+        model = Path(staging) / "model"
+        current_report = Path(staging) / "report.xml"
+        sdk = prepare_model(ROOT / "app/build/intermediates/lint_report_lint_model/debug/"
+                            "generateDebugLintReportModel", model, args.min_sdk)
+        result = subprocess.run([str(sdk / "cmdline-tools/latest/bin/lint"),
+                                 "--lint-model", os.pathsep.join([str(model), str(stubs)]),
+                                 "--variant", "debug", "--check", "NewApi,InlinedApi",
+                                 "--sdk-home", str(sdk), "--offline", "--quiet", "--xml", str(current_report)],
+                                cwd=ROOT)
+        if result.returncode not in (0, 1) or not current_report.is_file():
+            return result.returncode or 1
+        issues = ET.parse(current_report).getroot().findall("issue")
+        current_report.replace(report)
     if (result.returncode == 1 and not issues) or any(
             issue.get("id") not in ("NewApi", "InlinedApi") for issue in issues):
         print(f"Lint could not complete the API audit; inspect {report}")

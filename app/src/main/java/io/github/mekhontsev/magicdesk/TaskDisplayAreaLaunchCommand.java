@@ -12,7 +12,6 @@ import android.view.Display;
 
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -22,7 +21,10 @@ public final class TaskDisplayAreaLaunchCommand {
     interface TaskIdSource {
         void onBeforeLaunch(TaskLaunchBaseline baseline);
 
-        int awaitTaskId(long timeoutMillis);
+        void awaitTaskHint(long timeoutMillis);
+        int singleTaskHint();
+        boolean acceptsTask(FrameworkTaskSnapshot task);
+        void onTaskReady(FrameworkTaskSnapshot task);
     }
 
     static final class TaskLaunchBaseline {
@@ -139,7 +141,7 @@ public final class TaskDisplayAreaLaunchCommand {
                 (reference == null ? "move " : "move-observed ") + taskId
                         + " " + sourceDisplayId
                         + " " + targetDisplayId
-                        + formatBounds(bounds)
+                        + " " + TaskWindowArguments.bounds(bounds)
                         + " " + densityDpi
                         + (reference == null
                                 ? "" : " " + reference.commandArguments()));
@@ -165,13 +167,13 @@ public final class TaskDisplayAreaLaunchCommand {
 
         try {
             final int taskIdArgument = taskMove
-                    ? parseNonNegative(args[1], "task id") : -1;
+                    ? TaskWindowArguments.id(args[1], "task id") : -1;
             final int sourceDisplayId = taskMove
-                    ? parseNonNegative(args[2], "source display id")
+                    ? TaskWindowArguments.id(args[2], "source display id")
                     : -1;
-            final int displayId = parseNonNegative(
+            final int displayId = TaskWindowArguments.id(
                     args[taskMove ? 3 : 1], "display id");
-            final Rect bounds = parseBounds(
+            final Rect bounds = TaskWindowArguments.bounds(
                     args, taskMove ? 4 : 3);
             final int densityDpi = taskMove
                     ? Integer.parseInt(args[8])
@@ -366,7 +368,6 @@ public final class TaskDisplayAreaLaunchCommand {
         final int taskId = waitForTask(
                 service,
                 displayId,
-                -1,
                 expectedPackage,
                 baseline.targetDisplayTaskIds,
                 taskIdSource);
@@ -421,7 +422,6 @@ public final class TaskDisplayAreaLaunchCommand {
                 expectedPackage,
                 areaToken,
                 FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD,
-                false,
                 taskIdSource,
                 options -> launchActivity(service, intent, options));
     }
@@ -446,85 +446,29 @@ public final class TaskDisplayAreaLaunchCommand {
             final int activityType,
             final java.util.function.IntConsumer startResultObserver)
             throws ReflectiveOperationException {
-        return launchFullscreenTask(
-                service,
-                displayId,
-                intent,
-                expectedPackage,
-                areaToken,
-                activityType,
-                false,
-                startResultObserver);
+        if (intent == null || intent.getComponent() == null) {
+            throw new IllegalArgumentException("fullscreen launch requires an explicit target");
+        }
+        return launchFullscreenTask(service, displayId, expectedPackage, areaToken, activityType,
+                null, options -> launchActivity(service, intent, options, startResultObserver));
     }
 
-    static int launchFullscreenTaskBehind(
-            final Object service,
-            final int displayId,
-            final Intent intent,
-            final String expectedPackage,
-            final Object areaToken) throws ReflectiveOperationException {
-        return launchFullscreenTask(
-                service,
-                displayId,
-                intent,
-                expectedPackage,
-                areaToken,
-                FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD,
-                true);
-    }
-
-    static int launchFullscreenTaskBehind(
-            final Object service,
-            final int displayId,
-            final Intent intent,
-            final String expectedPackage,
-            final Object areaToken,
-            final int activityType) throws ReflectiveOperationException {
-        return launchFullscreenTask(
-                service,
-                displayId,
-                intent,
-                expectedPackage,
-                areaToken,
-                activityType,
-                true);
-    }
-
-    private static int launchFullscreenTask(
-            final Object service,
-            final int displayId,
-            final Intent intent,
-            final String expectedPackage,
-            final Object areaToken,
-            final int activityType,
-            final boolean launchBehind) throws ReflectiveOperationException {
-        return launchFullscreenTask(service, displayId, intent, expectedPackage,
-                areaToken, activityType, launchBehind, null);
-    }
-
-    private static int launchFullscreenTask(
-            final Object service,
-            final int displayId,
-            final Intent intent,
-            final String expectedPackage,
-            final Object areaToken,
-            final int activityType,
-            final boolean launchBehind,
-            final java.util.function.IntConsumer startResultObserver)
+    static int launchFullscreenTaskBehind(Object service, int displayId, Intent intent, Object areaToken)
             throws ReflectiveOperationException {
         if (intent == null || intent.getComponent() == null) {
-            throw new IllegalArgumentException(
-                    "fullscreen launch requires an explicit target");
+            throw new IllegalArgumentException("structural launch requires an explicit target");
         }
-        return launchFullscreenTask(
-                service,
-                displayId,
-                expectedPackage,
-                areaToken,
-                activityType,
-                launchBehind,
-                null,
-                options -> launchActivity(service, intent, options, startResultObserver));
+        final ActivityOptions options = fullscreenOptions(displayId, areaToken,
+                FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD);
+        FrameworkActivityLaunchApi.avoidMoveToFront(options);
+        final android.os.IBinder cookie = FrameworkActivityLaunchApi.markLaunch(options);
+        launchActivity(service, intent, options);
+        final Object task = BoundedStateAwaiter.awaitFramework(
+                BoundedStateAwaiter.Reason.TASK_APPEARANCE, TASK_TIMEOUT_MILLIS, 50L,
+                () -> HiddenTaskApi.findByLaunchCookie(HiddenTaskApi.getTasks(service, displayId), cookie),
+                found -> found != null);
+        if (task == null) throw new IllegalStateException("structural task did not appear");
+        return HiddenTaskApi.getTaskId(task);
     }
 
     static int launchFullscreenPendingIntentTask(
@@ -546,7 +490,6 @@ public final class TaskDisplayAreaLaunchCommand {
                 expectedPackage,
                 areaToken,
                 FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD,
-                false,
                 taskIdSource,
                 options -> sendPendingIntent(
                         activityLauncher, pendingIntent, options));
@@ -569,7 +512,6 @@ public final class TaskDisplayAreaLaunchCommand {
                 expectedPackage,
                 areaToken,
                 FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD,
-                false,
                 taskIdSource,
                 options -> sendCreatorAuthorizedPendingIntent(
                         pendingIntent, options));
@@ -581,9 +523,17 @@ public final class TaskDisplayAreaLaunchCommand {
             final String expectedPackage,
             final Object areaToken,
             final int activityType,
-            final boolean launchBehind,
             final TaskIdSource taskIdSource,
             final ActivityStarter starter)
+            throws ReflectiveOperationException {
+        final ActivityOptions options = fullscreenOptions(displayId, areaToken, activityType);
+        final TaskLaunchBaseline baseline = taskBaselineBeforeLaunch(service, displayId);
+        prepareTaskIdSource(taskIdSource, baseline);
+        starter.start(options);
+        return waitForTask(service, displayId, expectedPackage, baseline.targetDisplayTaskIds, taskIdSource);
+    }
+
+    private static ActivityOptions fullscreenOptions(int displayId, Object areaToken, int activityType)
             throws ReflectiveOperationException {
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(displayId);
@@ -594,49 +544,37 @@ public final class TaskDisplayAreaLaunchCommand {
         if (activityType != FrameworkTaskSnapshot.ACTIVITY_TYPE_UNDEFINED) {
             FrameworkActivityLaunchApi.setActivityType(options, activityType);
         }
-        if (launchBehind) {
-            FrameworkActivityLaunchApi.avoidMoveToFront(options);
-        }
-        final TaskLaunchBaseline baseline = taskBaselineBeforeLaunch(
-                service, displayId);
-        prepareTaskIdSource(taskIdSource, baseline);
-        starter.start(options);
-        return waitForTask(
-                service,
-                displayId,
-                -1,
-                expectedPackage,
-                baseline.targetDisplayTaskIds,
-                taskIdSource);
+        return options;
     }
 
     static void launchPendingIntentTaskAction(
+            final Object service,
             final int displayId,
             final int taskId,
-            final Object task,
+            final LaunchActivityIdentity identity,
             final PendingIntent pendingIntent,
             final IActivityLaunchCallback activityLauncher)
             throws ReflectiveOperationException {
-        if (displayId < 0 || taskId < 0 || pendingIntent == null
-                || activityLauncher == null) {
+        if (pendingIntent == null || activityLauncher == null) {
             throw new IllegalArgumentException(
                     "invalid pending intent task target");
         }
-        final ActivityOptions options = taskActionOptions(displayId, taskId, task);
+        final ActivityOptions options = taskActionOptions(service, displayId, taskId, identity);
         sendPendingIntent(activityLauncher, pendingIntent, options);
     }
 
     static void launchCreatorAuthorizedPendingIntentTaskAction(
+            final Object service,
             final int displayId,
             final int taskId,
-            final Object task,
+            final LaunchActivityIdentity identity,
             final PendingIntent pendingIntent)
             throws ReflectiveOperationException {
-        if (displayId < 0 || taskId < 0 || pendingIntent == null) {
+        if (pendingIntent == null) {
             throw new IllegalArgumentException(
                     "invalid pending intent task target");
         }
-        final ActivityOptions options = taskActionOptions(displayId, taskId, task);
+        final ActivityOptions options = taskActionOptions(service, displayId, taskId, identity);
         sendCreatorAuthorizedPendingIntent(pendingIntent, options);
     }
 
@@ -679,31 +617,27 @@ public final class TaskDisplayAreaLaunchCommand {
             final Object service,
             final int displayId,
             final int taskId,
-            final Intent sourceIntent) throws ReflectiveOperationException {
-        if (service == null || displayId < 0 || taskId < 0) {
-            throw new IllegalArgumentException("invalid task action target");
-        }
-        final Intent intent = createExactAppIntent(sourceIntent);
-        final Object task = HiddenTaskApi.findTask(service, displayId, taskId);
-        if (task == null) {
-            throw new IllegalArgumentException("task is unavailable: " + taskId);
-        }
-        final String packageName = intent.getComponent().getPackageName();
-        if (!packageName.equals(HiddenTaskApi.getTaskPackage(task))) {
-            throw new IllegalArgumentException(
-                    "task does not belong to " + packageName);
-        }
+            final LaunchActivityIdentity identity,
+            final Intent intent) throws ReflectiveOperationException {
         // Shortcut entry activities often redirect and finish immediately.
         // Starting them inside the prepared app task keeps that redirect from
         // becoming a short-lived desktop root task.
-        launchActivity(service, intent, taskActionOptions(displayId, taskId, task));
+        launchActivity(service, intent, taskActionOptions(service, displayId, taskId, identity));
     }
 
     private static ActivityOptions taskActionOptions(
+            final Object service,
             final int displayId,
             final int taskId,
-            final Object task) throws ReflectiveOperationException {
+            final LaunchActivityIdentity identity) throws ReflectiveOperationException {
+        if (service == null || identity == null || displayId < 0 || taskId < 0) {
+            throw new IllegalArgumentException("invalid task action target");
+        }
+        final Object task = HiddenTaskApi.findTask(service, displayId, taskId);
         if (task == null) throw new IllegalArgumentException("task is unavailable: " + taskId);
+        if (!identity.ownsTask(HiddenTaskApi.getTaskUserId(task), HiddenTaskApi.getTaskPackage(task))) {
+            throw new IllegalArgumentException("task belongs to a different app or Android profile");
+        }
         // A task ID alone still lets Android apply the display's launch defaults.
         // Deliver the action without replacing the prepared task's presentation.
         final ActivityOptions options = existingTaskOptions(displayId,
@@ -738,56 +672,32 @@ public final class TaskDisplayAreaLaunchCommand {
     private static int waitForTask(
             final Object service,
             final int displayId,
-            final int expectedTaskId,
-            final String expectedPackage,
-            final Set<Integer> excludedTaskIds)
-            throws ReflectiveOperationException {
-        return waitForTask(
-                service,
-                displayId,
-                expectedTaskId,
-                expectedPackage,
-                excludedTaskIds,
-                null);
-    }
-
-    private static int waitForTask(
-            final Object service,
-            final int displayId,
-            final int expectedTaskId,
             final String expectedPackage,
             final Set<Integer> excludedTaskIds,
             final TaskIdSource taskIdSource)
             throws ReflectiveOperationException {
-        final int observedTaskId = taskIdSource == null
-                ? -1 : taskIdSource.awaitTaskId(50L);
-        // Creation can precede getTasks visibility. Keep the callback's exact
-        // identity, but require the same queryable task state as other launches.
-        final int matchingTaskId = expectedTaskId >= 0
-                ? expectedTaskId
-                : isFreshTaskId(observedTaskId, excludedTaskIds)
-                        ? observedTaskId : -1;
-        final List<FrameworkTaskSnapshot> tasks =
-                BoundedStateAwaiter.awaitFramework(
-                        BoundedStateAwaiter.Reason.TASK_APPEARANCE,
-                        TASK_TIMEOUT_MILLIS,
-                        50L,
-                        () -> FrameworkTaskSnapshotSource.readWindowState(
-                                service, displayId, 100),
-                        current -> findMatchingTask(
-                                current,
-                                matchingTaskId,
-                                expectedPackage,
-                                excludedTaskIds) != null);
-        final FrameworkTaskSnapshot task = findMatchingTask(
-                tasks, matchingTaskId, expectedPackage, excludedTaskIds);
+        if (taskIdSource != null) taskIdSource.awaitTaskHint(50L);
+        final FrameworkTaskSnapshot task = BoundedStateAwaiter.awaitFramework(
+                BoundedStateAwaiter.Reason.TASK_APPEARANCE, TASK_TIMEOUT_MILLIS, 50L,
+                () -> {
+                    final int hint = taskIdSource == null ? -1 : taskIdSource.singleTaskHint();
+                    if (isFreshTaskId(hint, excludedTaskIds)) {
+                        final FrameworkTaskSnapshot exact =
+                                FrameworkTaskSnapshotSource.findTask(service, displayId, hint);
+                        return exact != null && taskIdSource.acceptsTask(exact) ? exact : null;
+                    }
+                    return findMatchingTask(FrameworkTaskSnapshotSource.readWindowState(
+                            service, displayId), expectedPackage, excludedTaskIds, taskIdSource);
+                },
+                current -> current != null);
         if (task != null) {
+            if (taskIdSource != null) taskIdSource.onTaskReady(task);
             return task.taskId;
         }
         throw new IllegalStateException("task did not appear");
     }
 
-    static void waitForTaskWindowingMode(
+    static FrameworkTaskSnapshot waitForTaskWindowingMode(
             final Object service,
             final int displayId,
             final int taskId,
@@ -802,7 +712,7 @@ public final class TaskDisplayAreaLaunchCommand {
                         task -> task != null
                                 && task.windowingMode == windowingMode);
         if (settled != null && settled.windowingMode == windowingMode) {
-            return;
+            return settled;
         }
         String observedState = "task unavailable";
         final FrameworkTaskSnapshot movedTask =
@@ -920,23 +830,16 @@ public final class TaskDisplayAreaLaunchCommand {
     }
 
     static Intent createAppIntent(final String intentUri) {
-        return createAppIntent(createExactAppIntent(intentUri));
+        try {
+            return createAppIntent(Intent.parseUri(intentUri, Intent.URI_INTENT_SCHEME));
+        } catch (java.net.URISyntaxException error) {
+            throw new IllegalArgumentException("invalid app launch intent", error);
+        }
     }
 
     static Intent createAppIntent(final Intent sourceIntent) {
         final Intent intent = createExactAppIntent(sourceIntent);
-        return intent.addFlags(additionalLaunchFlags(intent.getFlags()))
-                .putExtra("start_from_heartservice_app_lock", true);
-    }
-
-    static Intent createExactAppIntent(final String intentUri) {
-        final Intent intent;
-        try {
-            intent = Intent.parseUri(intentUri, Intent.URI_INTENT_SCHEME);
-        } catch (java.net.URISyntaxException error) {
-            throw new IllegalArgumentException("invalid app launch intent", error);
-        }
-        return createExactAppIntent(intent);
+        return intent.addFlags(additionalLaunchFlags(intent.getFlags()));
     }
 
     static Intent createExactAppIntent(final Intent sourceIntent) {
@@ -954,7 +857,7 @@ public final class TaskDisplayAreaLaunchCommand {
                 || className.isEmpty()) {
             throw new IllegalArgumentException("invalid app launch target");
         }
-        return intent.putExtra("start_from_heartservice_app_lock", true);
+        return intent;
     }
 
     static int additionalLaunchFlags(final int intentFlags) {
@@ -1030,7 +933,8 @@ public final class TaskDisplayAreaLaunchCommand {
                             taskId,
                             sourceDisplayId,
                             originalWindowingMode,
-                            originalGeometry);
+                            originalGeometry,
+                            densityDpi);
                 } catch (ReflectiveOperationException
                         | RuntimeException rollbackError) {
                     error.addSuppressed(rollbackError);
@@ -1123,7 +1027,8 @@ public final class TaskDisplayAreaLaunchCommand {
             final int taskId,
             final int sourceDisplayId,
             final int originalWindowingMode,
-            final FrameworkWindowGeometry.Plan originalGeometry) throws ReflectiveOperationException {
+            final FrameworkWindowGeometry.Plan originalGeometry,
+            final int requestedMoveDensity) throws ReflectiveOperationException {
         // A failed acknowledgement does not cancel the submitted display move.
         // EVENT_WAIT: WM transition/input commit; failure leaves recovery unsubmitted.
         FrameworkWindowCommitBarrier.awaitSystemTransitions();
@@ -1142,6 +1047,10 @@ public final class TaskDisplayAreaLaunchCommand {
                     originalGeometry);
             return;
         }
+        // Only an explicit destination DPI needs undoing. A neutral move must not
+        // clear an existing override; a released task otherwise inherits at source.
+        final int recoveryDensity = requestedMoveDensity > 0
+                ? DesktopTaskDensity.INHERIT : DesktopTaskDensity.UNCHANGED;
         if (originalWindowingMode == WINDOWING_MODE_FREEFORM) {
             moveExistingTaskToDisplay(
                     service,
@@ -1150,14 +1059,14 @@ public final class TaskDisplayAreaLaunchCommand {
                     sourceDisplayId,
                     WINDOWING_MODE_FREEFORM,
                     originalGeometry.displayBounds(),
-                    DesktopTaskDensity.INHERIT,
+                    recoveryDensity,
                     originalGeometry);
             waitForTaskFreeformBounds(
                     service, sourceDisplayId, taskId, originalGeometry.displayBounds());
         } else if (originalWindowingMode == WINDOWING_MODE_FULLSCREEN) {
             moveExistingTaskAsFullscreen(
                     service, taskId, currentDisplayId, sourceDisplayId,
-                    DesktopTaskDensity.UNCHANGED);
+                    recoveryDensity);
             waitForTaskWindowingMode(
                     service,
                     sourceDisplayId,
@@ -1249,40 +1158,22 @@ public final class TaskDisplayAreaLaunchCommand {
 
     private static FrameworkTaskSnapshot findMatchingTask(
             final List<FrameworkTaskSnapshot> tasks,
-            final int expectedTaskId,
             final String expectedPackage,
-            final Set<Integer> excludedTaskIds) {
+            final Set<Integer> excludedTaskIds,
+            final TaskIdSource source) {
         if (tasks == null) {
             return null;
         }
+        FrameworkTaskSnapshot match = null;
         for (final FrameworkTaskSnapshot task : tasks) {
-            final boolean matches = expectedTaskId >= 0
-                    ? task.taskId == expectedTaskId
-                    : expectedPackage != null
-                            && (excludedTaskIds == null
-                                    || !excludedTaskIds.contains(
-                                            Integer.valueOf(task.taskId)))
-                            && expectedPackage.equals(task.packageName);
-            if (matches) {
-                return task;
+            if (isFreshTaskId(task.taskId, excludedTaskIds)
+                    && (source == null ? expectedPackage != null && expectedPackage.equals(task.packageName)
+                            : source.acceptsTask(task))) {
+                if (match != null) return null;
+                match = task;
             }
         }
-        return null;
-    }
-
-    private static Rect parseBounds(
-            final String[] args,
-            final int offset) {
-        final Rect bounds = new Rect(
-                Integer.parseInt(args[offset]),
-                Integer.parseInt(args[offset + 1]),
-                Integer.parseInt(args[offset + 2]),
-                Integer.parseInt(args[offset + 3]));
-        if (bounds.left < 0 || bounds.top < 0
-                || !hasExplicitBounds(bounds)) {
-            throw new IllegalArgumentException("invalid bounds");
-        }
-        return bounds;
+        return match;
     }
 
     private static boolean hasExplicitBounds(final Rect bounds) {
@@ -1291,31 +1182,8 @@ public final class TaskDisplayAreaLaunchCommand {
                 && bounds.bottom > bounds.top;
     }
 
-    private static int parseNonNegative(
-            final String value,
-            final String label) {
-        final int parsed = Integer.parseInt(value);
-        if (parsed < 0) {
-            throw new IllegalArgumentException("invalid " + label);
-        }
-        return parsed;
-    }
-
-    private static String formatBounds(final Rect bounds) {
-        return " " + bounds.left
-                + " " + bounds.top
-                + " " + bounds.right
-                + " " + bounds.bottom;
-    }
-
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     static String transitionContext(final String[] args) {
@@ -1345,26 +1213,6 @@ public final class TaskDisplayAreaLaunchCommand {
     }
 
     static String causeChain(final Throwable error) {
-        final StringBuilder result = new StringBuilder();
-        final Set<Throwable> visited = Collections.newSetFromMap(
-                new IdentityHashMap<>());
-        Throwable cause = error;
-        while (cause != null && visited.add(cause)) {
-            if (result.length() > 0) {
-                result.append(" -> ");
-            }
-            result.append(cause.getClass().getName());
-            final String message = cause.getMessage();
-            if (message != null && !message.isEmpty()) {
-                final String singleLine = message.replace('\n', ' ');
-                result.append(": ").append(
-                        singleLine.length() <= FAILURE_MESSAGE_LIMIT
-                                ? singleLine
-                                : singleLine.substring(
-                                        0, FAILURE_MESSAGE_LIMIT) + "...");
-            }
-            cause = cause.getCause();
-        }
-        return result.toString();
+        return FailureDiagnostics.commandChain(error, FAILURE_MESSAGE_LIMIT);
     }
 }

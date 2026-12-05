@@ -1,4 +1,6 @@
 #include <dirent.h>
+#include "magicdesk_child_fds.h"
+#include "magicdesk_exec_status.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <arpa/inet.h>
@@ -107,24 +109,6 @@ static int queue_frame(
     return 0;
 }
 
-static void close_child_descriptors(int preserved_fd) {
-    DIR *directory = opendir("/proc/self/fd");
-    if (directory == NULL) {
-        return;
-    }
-    const int directory_fd = dirfd(directory);
-    struct dirent *entry;
-    while ((entry = readdir(directory)) != NULL) {
-        const int fd = atoi(entry->d_name);
-        if (fd > STDERR_FILENO
-                && fd != directory_fd
-                && fd != preserved_fd) {
-            close(fd);
-        }
-    }
-    closedir(directory);
-}
-
 static int open_shell_pty(
         const char *working_directory,
         const char *shell_path,
@@ -135,16 +119,7 @@ static int open_shell_pty(
         unsigned short columns,
         pid_t *child_pid) {
     int exec_status[2];
-    if (pipe(exec_status) != 0) {
-        return -1;
-    }
-    if (fcntl(exec_status[1], F_SETFD, FD_CLOEXEC) != 0) {
-        const int error_number = errno;
-        close(exec_status[0]);
-        close(exec_status[1]);
-        errno = error_number;
-        return -1;
-    }
+    if (md_exec_pipe(exec_status)) return -1;
     int master = open("/dev/ptmx", O_RDWR | O_CLOEXEC);
     if (master < 0) {
         close(exec_status[0]);
@@ -189,35 +164,19 @@ static int open_shell_pty(
     }
     if (pid > 0) {
         close(exec_status[1]);
-        int child_error = 0;
-        int pipe_error = 0;
-        uint8_t *next = (uint8_t *) &child_error;
-        size_t remaining = sizeof(child_error);
-        while (remaining > 0) {
-            const ssize_t count = read(exec_status[0], next, remaining);
-            if (count == 0) {
-                break;
-            }
-            if (count < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                pipe_error = errno;
-                break;
-            }
-            next += count;
-            remaining -= (size_t) count;
-        }
+        // EVENT_WAIT: pre-exec setup only, not shell initialization or the interactive session.
+        int status = md_exec_status(exec_status[0], md_deadline_after(10000));
+        const int error = errno;
         close(exec_status[0]);
-        if (pipe_error != 0 || remaining != sizeof(child_error)) {
-            if (pipe_error != 0 || remaining != 0) {
-                child_error = pipe_error == 0 ? EIO : pipe_error;
+        if (status != 0) {
+            if (status < 0) {
+                (void) kill(-pid, SIGKILL);
+                (void) kill(pid, SIGKILL);
             }
-            (void) kill(-pid, SIGHUP);
             close(master);
             while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
             }
-            errno = child_error == 0 ? EIO : child_error;
+            errno = error;
             return -1;
         }
         *child_pid = pid;
@@ -227,36 +186,35 @@ static int open_shell_pty(
     close(exec_status[0]);
     sigset_t signals;
     sigfillset(&signals);
-    (void) sigprocmask(SIG_UNBLOCK, &signals, NULL);
+    if (signal(SIGPIPE, SIG_DFL) == SIG_ERR || sigprocmask(SIG_UNBLOCK, &signals, NULL)) {
+        md_exec_report_error(exec_status[1], errno); _exit(126);
+    }
     close(master);
     if (setsid() < 0) {
-        const int child_error = errno;
-        (void) write_all(
-                exec_status[1], &child_error, sizeof(child_error));
+        md_exec_report_error(exec_status[1], errno);
         _exit(126);
     }
     const int slave = open(slave_name, O_RDWR);
     if (slave < 0) {
-        const int child_error = errno;
-        (void) write_all(
-                exec_status[1], &child_error, sizeof(child_error));
+        md_exec_report_error(exec_status[1], errno);
         _exit(126);
     }
     if (dup2(slave, STDIN_FILENO) < 0
             || dup2(slave, STDOUT_FILENO) < 0
             || dup2(slave, STDERR_FILENO) < 0) {
-        const int child_error = errno;
-        (void) write_all(
-                exec_status[1], &child_error, sizeof(child_error));
+        md_exec_report_error(exec_status[1], errno);
         _exit(126);
     }
-    close_child_descriptors(exec_status[1]);
+    if (md_child_close_fds(exec_status[1]) < 0) {
+        md_exec_report_error(exec_status[1], errno);
+        _exit(126);
+    }
     // Binder startup commands arrive after the ready handshake, so cwd setup
     // must succeed even when no command was passed directly to this helper.
     if (chdir(working_directory) != 0) {
         const int child_error = errno;
         perror("chdir");
-        (void) write_all(exec_status[1], &child_error, sizeof(child_error));
+        md_exec_report_error(exec_status[1], child_error);
         _exit(126);
     }
     (void) setenv("PWD", working_directory, 1);
@@ -285,9 +243,7 @@ static int open_shell_pty(
         const size_t command_length = strlen(startup_command);
         char *command = malloc(command_length + sizeof(interactive_shell));
         if (command == NULL) {
-            const int child_error = errno;
-            (void) write_all(
-                    exec_status[1], &child_error, sizeof(child_error));
+            md_exec_report_error(exec_status[1], errno);
             _exit(126);
         }
         memcpy(command, startup_command, command_length);
@@ -296,10 +252,7 @@ static int open_shell_pty(
                 interactive_shell,
                 sizeof(interactive_shell));
         if (setenv("MAGICDESK_TERMUX_SHELL", shell_path, 1) != 0) {
-            const int child_error = errno;
-            free(command);
-            (void) write_all(
-                    exec_status[1], &child_error, sizeof(child_error));
+            md_exec_report_error(exec_status[1], errno);
             _exit(126);
         }
         execl(
@@ -308,11 +261,10 @@ static int open_shell_pty(
                 "-lc",
                 command,
                 (char *) NULL);
-        free(command);
     }
     const int child_error = errno;
     perror("exec shell");
-    (void) write_all(exec_status[1], &child_error, sizeof(child_error));
+    md_exec_report_error(exec_status[1], child_error);
     _exit(127);
 }
 
@@ -751,14 +703,6 @@ static int relay_pty(
     }
 }
 
-static int64_t monotonic_millis(void) {
-    struct timespec now;
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-        return -1;
-    }
-    return (int64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000;
-}
-
 // Job control creates multiple process groups. Only this UNIX session belongs
 // to the PTY; a tmux server or other daemon that called setsid() is independent.
 static int signal_terminal_session(pid_t session, int signal_number) {
@@ -792,11 +736,8 @@ static int signal_terminal_session(pid_t session, int signal_number) {
 }
 
 static int await_session_exit(pid_t child, int notifications) {
-    const int64_t started = monotonic_millis();
-    if (started < 0) {
-        return -1;
-    }
-    const int64_t deadline = started + SESSION_EXIT_GRACE_MILLIS;
+    const int64_t deadline = md_deadline_after(SESSION_EXIT_GRACE_MILLIS);
+    if (deadline < 0) return -1;
     for (;;) {
         // Reserve the session leader's PID until the final job sweep. Reaping
         // the shell early would allow its session ID to be reused during cleanup.
@@ -811,18 +752,13 @@ static int await_session_exit(pid_t child, int notifications) {
             const int live = signal_terminal_session(child, 0);
             if (live <= 0) { return live == 0 ? 1 : -1; }
         }
-        const int64_t now = monotonic_millis();
-        if (now < 0) {
-            return -1;
-        }
-        if (now >= deadline) {
-            return 0;
-        }
+        const int remaining = md_deadline_remaining(deadline);
+        if (remaining <= 0) return remaining;
         // SIGCHLD is blocked and queued in this descriptor before fork, so
         // exit between waitid and poll cannot lose the wakeup. Orphaned jobs may
         // not notify us; the same grace deadline bounds their remaining lifetime.
         struct pollfd event = {.fd = notifications, .events = POLLIN};
-        const int ready = poll(&event, 1, (int) (deadline - now));
+        const int ready = poll(&event, 1, remaining);
         if (ready < 0 && errno != EINTR) {
             return -1;
         }
@@ -902,16 +838,12 @@ static int emit_peer_output(pid_t pid, unsigned long long start_ticks,
     struct process_relationship owner;
     const int fd = peer_pty(pid, start_ticks, tty, &owner);
     if (fd < 0) return errno;
-    const int64_t deadline = monotonic_millis() + PEER_OUTPUT_TIMEOUT_MILLIS;
-    int error = 0;
-    while (*written < length) {
-        const int64_t remaining = deadline - monotonic_millis();
-        if (remaining <= 0) { error = ETIMEDOUT; break; }
+    const int64_t deadline = md_deadline_after(PEER_OUTPUT_TIMEOUT_MILLIS);
+    int error = deadline < 0 ? errno : 0;
+    while (!error && *written < length) {
         struct pollfd output = { .fd = fd, .events = POLLOUT };
-        const int ready = poll(&output, 1, (int) remaining);
-        if (ready < 0 && errno == EINTR) continue;
-        if (ready < 0) { error = errno; break; }
-        if (ready == 0) { error = ETIMEDOUT; break; }
+        const int ready = md_poll_until(&output, deadline);
+        if (ready <= 0) { error = errno; break; }
         if (output.revents & (POLLERR | POLLHUP | POLLNVAL)) { error = EIO; break; }
         const ssize_t count = write(fd, bytes + *written, length - *written);
         if (count < 0 && (errno == EINTR || errno == EAGAIN)) continue;
@@ -950,6 +882,18 @@ static int peer_output_command(int argc, char **argv) {
     return error == 0 ? 0 : 1;
 }
 
+static int shell_notifications(sigset_t *previous) {
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGTERM);
+    sigaddset(&signals, SIGHUP);
+    sigaddset(&signals, SIGCHLD);
+    // The relay must reserve its child/session ID until the final waitpid.
+    if (sigprocmask(SIG_BLOCK, &signals, previous) || signal(SIGCHLD, SIG_DFL) == SIG_ERR
+            || signal(SIGPIPE, SIG_IGN) == SIG_ERR) return -1;
+    return signalfd(-1, &signals, SFD_CLOEXEC | SFD_NONBLOCK);
+}
+
 #include "magicdesk_pipe_shell.h"
 #include "magicdesk_unix_connect.h"
 
@@ -957,7 +901,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "--pipe-shell") == 0) return pipe_shell_command(argv[2]);
     if (argc == 5 && (strcmp(argv[1], "--pipe-socket") == 0 || strcmp(argv[1], "--pipe-unix") == 0)) {
         if (!valid_token(argv[3]) || argv[4][0] != '/') return 2;
-        int peer = strcmp(argv[1], "--pipe-unix") == 0 ? md_unix_connect(argv[2])
+        int peer = strcmp(argv[1], "--pipe-unix") == 0 ? md_unix_connect(argv[2], MD_UNIX_WAIT)
                 : connect_loopback(strtol(argv[2], NULL, 10));
         if (peer < 0) return 1;
         if (write_frame(peer, FRAME_HELLO, argv[3], (uint32_t) strlen(argv[3]))
@@ -995,20 +939,10 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    sigset_t signals;
-    sigemptyset(&signals);
-    sigaddset(&signals, SIGTERM);
-    sigaddset(&signals, SIGHUP);
-    sigaddset(&signals, SIGCHLD);
-    if (sigprocmask(SIG_BLOCK, &signals, NULL) != 0) {
-        return 1;
-    }
-    const int notifications = signalfd(-1, &signals, SFD_CLOEXEC | SFD_NONBLOCK);
+    const int notifications = shell_notifications(NULL);
     if (notifications < 0) {
         return 1;
     }
-    (void) signal(SIGPIPE, SIG_IGN);
-
     pid_t child = -1;
     const int master = open_shell_pty(
             working_directory,

@@ -100,12 +100,15 @@ public final class DisplayTaskTransferTest {
                         List<TaskEntry> tasks = List.of(live);
                     }
                     static Snapshot loadNow(int d) { return new Snapshot(); }
-                    static Snapshot loadAllNow() { return new Snapshot(); }
+                    static boolean readFails;
+                    static TaskEntry findLiveTask(int display, int id) throws IOException {
+                        if (readFails) throw new IOException("framework unavailable");
+                        return display == live.displayId && id == live.taskId ? live : null;
+                    }
                     static boolean isTransferable(TaskEntry t) { return profile && t.userId == 0; }
                 }
                 static class DesktopRuntimeBridge {
                     static boolean hasWorkspace(int d) { return desktops.contains(d); }
-                    static Set<Integer> workspaceDisplayIds() { return desktops; }
                 }
                 static class MagicDeskRuntime {
                     static TaskRepository.Snapshot selectDesktopTaskSnapshot(int d, TaskRepository.Snapshot all) {
@@ -154,11 +157,11 @@ public final class DisplayTaskTransferTest {
                     }
                 }
                 static class DesktopTaskTransfer {
-                    static String moveFreeform(int t, int s, int d, Rect b, int dpi) {
-                        events.add("move-windowed"); live.displayId = d; live.freeform = true; return "";
+                    static void moveFreeform(int t, int s, int d, Rect b, int dpi) {
+                        events.add("move-windowed"); live.displayId = d; live.freeform = true;
                     }
-                    static String moveFullscreen(int t, int s, int d, int dpi) {
-                        events.add("move-fullscreen"); live.displayId = d; live.freeform = false; return "";
+                    static void moveFullscreen(int t, int s, int d, int dpi) {
+                        events.add("move-fullscreen"); live.displayId = d; live.freeform = false;
                     }
                 }
                 static void reset(int source, boolean managed, Integer... workspaces) {
@@ -216,12 +219,19 @@ public final class DisplayTaskTransferTest {
                     catch (IOException expected) { check(events.isEmpty(), "mutated during close"); }
                     transition = false; profile = false;
                     try { place(7, "display", DesktopLaunchMode.AUTO); throw new AssertionError("profile escaped"); }
-                    catch (IOException expected) { check(events.isEmpty(), "mutated another profile"); }
+                    catch (IOException expected) { check(events.isEmpty() && expected.getMessage().contains("not controllable"),
+                            "live but protected task reported as missing, or mutated"); }
                     reset(0, false);
                     TaskRepository.TaskEntry stale = new TaskRepository.TaskEntry(); stale.displayId = 3;
                     try { prepare(stale, ToolLaunchTarget.resolve("display", 7, desktops), null,
                             new DesktopLaunchPresentation()); throw new AssertionError("stale task"); }
-                    catch (IOException expected) { check(events.isEmpty(), "stale source mutated"); }
+                    catch (IOException expected) { check(events.isEmpty() && expected.getMessage().contains("moved or closed"),
+                            "stale identity not distinguished from access policy"); }
+                    TaskRepository.readFails = true;
+                    try { place(7, "display", DesktopLaunchMode.AUTO); throw new AssertionError("read error swallowed"); }
+                    catch (IOException expected) { check("framework unavailable".equals(expected.getMessage())
+                            && events.isEmpty(), "read error became an absent task or caused mutation"); }
+                    TaskRepository.readFails = false;
                     try { prepare(live, ToolLaunchTarget.resolve("display", 7, desktops), "stale",
                             new DesktopLaunchPresentation()); throw new AssertionError("stale display"); }
                     catch (IOException expected) { check(events.isEmpty(), "stale display mutated"); }

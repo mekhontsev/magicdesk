@@ -5,7 +5,6 @@ import shutil
 import struct
 import subprocess
 import tempfile
-import time
 import selectors
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,21 +21,15 @@ with tempfile.TemporaryDirectory(prefix="audio-", dir=ROOT / "build") as directo
     shutil.copyfile(ROOT / "audio-runtime/src/main/assets/audio/pipewire.conf", directory / "pipewire.conf")
     env = dict(os.environ, PIPEWIRE_DEBUG="2", LD_LIBRARY_PATH=str(PREFIX / "lib"))
     host = subprocess.Popen([str(BUILD / "audio-test-host"), str(directory), str(libraries)],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
-    selector = selectors.DefaultSelector()
-    selector.register(host.stdout, selectors.EVENT_READ)
-    log = bytearray()
+                            stdout=subprocess.PIPE, env=env)
     try:
-        deadline = time.monotonic() + 15
-        while b"audio-ready" not in log:
+        with selectors.DefaultSelector() as selector:
+            selector.register(host.stdout, selectors.EVENT_READ)
             # EVENT_WAIT: native startup receipt; expiry fails, not a settling delay.
-            events = selector.select(max(0, deadline - time.monotonic()))
-            if not events:
+            if not selector.select(15):
                 raise AssertionError("Audio startup deadline")
-            data = os.read(host.stdout.fileno(), 8192)
-            log.extend(data)
-            if not data:
-                raise AssertionError("Audio host exited: " + log.decode(errors="replace"))
+            if os.read(host.stdout.fileno(), 1) != b"+":
+                raise AssertionError("Audio host did not publish its ready receipt")
         pulse_env = dict(os.environ, PULSE_SERVER="unix:" + str(directory / "pulse-native"))
         for rate in (44100, 48000):
             pcm = struct.pack("<ff", 1e-8, -1e-8) * rate
@@ -63,14 +56,12 @@ with tempfile.TemporaryDirectory(prefix="audio-", dir=ROOT / "build") as directo
     finally:
         host.terminate()
         try:
-            rest, _ = host.communicate(timeout=10)
-            log.extend(rest)
+            log, _ = host.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             host.kill()
-            rest, _ = host.communicate()
-            log.extend(rest)
+            host.communicate()
+            raise
         print(log.decode(errors="replace"))
-        selector.close()
     assert host.returncode == 0, host.returncode
     import re
     counters = re.search(rb"final received=(\d+) rendered=(\d+) nonzero=(\d+) callbacks=(\d+) overruns=(\d+)", log)

@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk.platform.nubia;
 
 import io.github.mekhontsev.magicdesk.UiColor;
 import io.github.mekhontsev.magicdesk.UiAppearance;
+import io.github.mekhontsev.magicdesk.UiSubscriptions;
 
 import io.github.mekhontsev.magicdesk.DesktopShellActivity;
 import io.github.mekhontsev.magicdesk.DesktopUiFactory;
@@ -20,8 +21,7 @@ import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 
-final class RedmagicHardwarePanelController
-        implements RedmagicHardwareController.Listener {
+final class RedmagicHardwarePanelController {
     private static final int MODE_BUTTON_HEIGHT_DP = 40;
     private static final int LEVEL_ROW_HEIGHT_DP = 40;
     private static final int PUMP_SPEED_MIN = 1;
@@ -44,7 +44,9 @@ final class RedmagicHardwarePanelController
     private SeekBar mPumpSpeed;
     private boolean mUpdatingControls;
     private boolean mTrackingPumpSpeed;
-    private boolean mMonitoringActive;
+    private boolean mFanPending;
+    private boolean mPumpPending;
+    private UiSubscriptions.Scope mScope;
 
     RedmagicHardwarePanelController(
             final DesktopShellActivity activity,
@@ -53,24 +55,18 @@ final class RedmagicHardwarePanelController
         mUi = ui;
     }
 
-    void start() {
-        RedmagicHardwareController.addListener(this);
-    }
-
-    void stop() {
-        setMonitoringActive(false);
-        RedmagicHardwareController.removeListener(this);
-    }
-
-    void setMonitoringActive(final boolean active) {
-        if (mMonitoringActive == active) {
-            return;
-        }
-        mMonitoringActive = active;
-        RedmagicHardwareController.setMonitoringEnabled(this, active);
+    void observe(UiSubscriptions.Scope scope) {
+        mScope = scope;
+        final RedmagicHardwareController.Listener listener = snapshot -> {
+            if (scope.isActive() && !mActivity.isActivityUnavailable()) update(snapshot);
+        };
+        scope.acquire(() -> RedmagicHardwareController.addListener(listener),
+                () -> RedmagicHardwareController.removeListener(listener));
+        if (scope.isActive()) update(RedmagicHardwareController.snapshot());
     }
 
     void populate(final LinearLayout parent, final int spacing) {
+        mTrackingPumpSpeed = false;
         mFanButtons.clear();
         mPumpButtons.clear();
 
@@ -143,20 +139,12 @@ final class RedmagicHardwarePanelController
         update(RedmagicHardwareController.snapshot());
     }
 
-    @Override
-    public void onHardwareStateChanged(
-            final RedmagicHardwareSnapshot snapshot) {
-        if (!mActivity.isActivityUnavailable()) {
-            update(snapshot);
-        }
-    }
-
     private void update(final RedmagicHardwareSnapshot snapshot) {
         if (mStatus == null) {
             return;
         }
         final boolean monitoringAllowed = ShellAccess.isReady();
-        final boolean controlsAllowed = ShellAccess.isReady();
+        final boolean controlsAllowed = monitoringAllowed && (snapshot.fanAvailable || snapshot.pumpAvailable);
         final boolean available = monitoringAllowed && snapshot.isAvailable();
         if (!available) {
             mStatus.setText(monitoringAllowed
@@ -197,20 +185,18 @@ final class RedmagicHardwarePanelController
         final RedmagicHardwareController.PumpMode pumpMode =
                 RedmagicHardwareController.pumpMode();
         mUpdatingControls = true;
-        if (mPumpSpeed != null) {
+        if (mPumpSpeed != null && !mTrackingPumpSpeed && !mPumpPending) {
             mPumpSpeed.setProgress(resolvePumpSpeed(snapshot, pumpMode));
             updatePumpSpeedStatus(mPumpSpeed.getProgress());
         }
         mUpdatingControls = false;
 
-        updateModeButtons(mFanButtons, fanMode,
-                controlsAllowed && snapshot.fanAvailable);
-        updateModeButtons(mPumpButtons, pumpMode,
-                controlsAllowed && snapshot.pumpAvailable);
-        updateModeButton(mPumpManual, isManual(pumpMode),
-                controlsAllowed && snapshot.pumpAvailable);
+        final boolean pumpEnabled = controlsAllowed && snapshot.pumpAvailable && !mPumpPending;
+        updateModeButtons(mFanButtons, fanMode, controlsAllowed && snapshot.fanAvailable && !mFanPending);
+        updateModeButtons(mPumpButtons, pumpMode, pumpEnabled);
+        updateModeButton(mPumpManual, isManual(pumpMode), pumpEnabled);
         if (mPumpSpeed != null) {
-            mPumpSpeed.setEnabled(controlsAllowed && snapshot.pumpAvailable);
+            mPumpSpeed.setEnabled(pumpEnabled);
             mPumpSpeed.setAlpha(isManual(pumpMode) ? 1f : 0.72f);
         }
     }
@@ -237,40 +223,38 @@ final class RedmagicHardwarePanelController
 
     private void applyFanMode(
             final RedmagicHardwareController.FanMode mode) {
+        final UiSubscriptions.Scope owner = mScope;
+        if (owner == null || !owner.isActive() || mFanPending) return;
+        mFanPending = true;
         setFanControlsEnabled(false);
         RedmagicHardwareController.setFanMode(
                 mode,
                 success -> {
-                    if (mActivity.isActivityUnavailable()) {
-                        return;
-                    }
-                    if (!success) {
-                        mActivity.setErrorStatus(
-                                "REDMAGIC-HW-FAN-001",
-                                mActivity.getString(
-                                        R.string.hardware_write_failed));
-                    }
-                    update(RedmagicHardwareController.snapshot());
+                    mFanPending = false;
+                    finishWrite(owner, success, "REDMAGIC-HW-FAN-001");
                 });
     }
 
     private void applyPumpMode(
             final RedmagicHardwareController.PumpMode mode) {
+        final UiSubscriptions.Scope owner = mScope;
+        if (owner == null || !owner.isActive() || mPumpPending) return;
+        mPumpPending = true;
         setPumpControlsEnabled(false);
         RedmagicHardwareController.setPumpMode(
                 mode,
                 success -> {
-                    if (mActivity.isActivityUnavailable()) {
-                        return;
-                    }
-                    if (!success) {
-                        mActivity.setErrorStatus(
-                                "REDMAGIC-HW-PUMP-001",
-                                mActivity.getString(
-                                        R.string.hardware_write_failed));
-                    }
-                    update(RedmagicHardwareController.snapshot());
+                    mPumpPending = false;
+                    finishWrite(owner, success, "REDMAGIC-HW-PUMP-001");
                 });
+    }
+
+    private void finishWrite(UiSubscriptions.Scope owner, boolean success, String errorCode) {
+        if (!mScope.isActive() || mActivity.isActivityUnavailable()) return;
+        if (owner == mScope && !success) {
+            mActivity.setErrorStatus(errorCode, mActivity.getString(R.string.hardware_write_failed));
+        }
+        update(RedmagicHardwareController.snapshot());
     }
 
     private Button createModeButton(final int textResId) {

@@ -42,7 +42,7 @@ final class WaylandShellBinding implements AutoCloseable, WaylandSession.ShellLi
             mDensity = density;
             mOutput = mLayout.output();
             mNative = session.bindShell(mOutput.width(), mOutput.height(), this);
-        } catch (RuntimeException error) { mLayout.close(); throw error; }
+        } catch (RuntimeException | Error error) { ResourceCleanup.rollback(error, mLayout::close); throw error; }
         mScope.listen(mScopeChanged);
     }
 
@@ -185,14 +185,11 @@ final class WaylandShellBinding implements AutoCloseable, WaylandSession.ShellLi
         checkThread();
         if (mClosed) return;
         mClosed = true;
-        if (mTasks != null) mTasks.unlisten(mTasksChanged);
         mPublishedTasks = Map.of();
-        mScope.unlisten(mScopeChanged);
-        if (mWindows != null) mWindows.close();
-        mNative.close();
-        mLayout.close();
         mConfigured = Map.of();
-        mListener.closed(reason);
+        ResourceCleanup.run(() -> { if (mTasks != null) mTasks.unlisten(mTasksChanged); },
+                () -> mScope.unlisten(mScopeChanged), () -> { if (mWindows != null) mWindows.close(); },
+                mNative::close, mLayout::close, () -> mListener.closed(reason));
     }
 
     @Override public void close() { closed(""); }

@@ -13,6 +13,8 @@ final class FreeformTaskCleanupPolicy {
     static Action decide(
             final String expectedPackage,
             final int expectedDisplayId,
+            final int expectedUserId,
+            final int observedUserId,
             final boolean liveTaskPresent,
             final String livePackage,
             final int liveDisplayId,
@@ -20,6 +22,7 @@ final class FreeformTaskCleanupPolicy {
             final boolean recentTaskPresent,
             final String recentPackage,
             final int recentDisplayId) {
+        if (expectedUserId < 0 || observedUserId != expectedUserId) return Action.FORGET;
         if (liveTaskPresent) {
             return expectedPackage.equals(livePackage)
                     && expectedDisplayId == liveDisplayId

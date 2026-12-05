@@ -92,7 +92,7 @@ public final class StartDestinationTest {
                 static class Button { int text; void setText(int value) { text = value; } }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> desktops = Set.of(4, 7);
-                    static Set<Integer> workspaceDisplayIds() { return desktops; }
+                    static ToolLaunchTarget resolveToolTarget(String placement, int display) { return ToolLaunchTarget.resolve(placement, display, desktops); }
                     static boolean hasWorkspace(int display) { return desktops.contains(display); }
                 }
                 DisplaySelector mDisplay = new DisplaySelector();
@@ -160,7 +160,7 @@ public final class StartDestinationTest {
         assertFalse(controls.contains("CheckBox"));
         assertFalse(controls.contains("start.new_window"));
         final String show = RuntimeSourceFixture.methods("ApplicationContextMenu", "show");
-        assertTrue(show.indexOf("panel.addView(checkbox") < show.indexOf("ui.showMenuPopup"));
+        RuntimeSourceFixture.assertOrder(show, "panel.addView(checkbox", "ui.showMenuPopup");
         assertTrue(show.contains("R.string.start_new_window), false"));
         assertTrue(show.contains("checkbox.setOnClickListener(view -> options.newWindow = checkbox.isChecked())"));
     }

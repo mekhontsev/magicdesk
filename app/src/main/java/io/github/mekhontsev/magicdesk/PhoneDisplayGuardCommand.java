@@ -4,7 +4,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -151,9 +150,8 @@ public final class PhoneDisplayGuardCommand {
     }
 
     private static boolean requestDisplayPower(final String operation) {
-        Process process = null;
         try {
-            process = new ProcessBuilder(
+            final Process process = new ProcessBuilder(
                     "/system/bin/cmd", "display", operation, "0")
                     .redirectErrorStream(true)
                     .start();
@@ -174,15 +172,6 @@ public final class PhoneDisplayGuardCommand {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             System.err.println(ERROR + " " + operation + " interrupted");
-        } finally {
-            if (process != null) {
-                process.destroy();
-                try {
-                    process.waitFor(200, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException error) {
-                    Thread.currentThread().interrupt();
-                }
-            }
         }
         return false;
     }

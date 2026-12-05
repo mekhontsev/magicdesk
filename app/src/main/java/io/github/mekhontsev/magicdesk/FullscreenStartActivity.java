@@ -15,6 +15,6 @@ abstract class FullscreenStartActivity extends Activity {
     }
     @Override protected void onStart() { super.onStart(); mStart.start(); }
     @Override protected void onResume() { super.onResume(); mStart.resume(); }
-    @Override protected void onStop() { mStart.stop(); super.onStop(); }
-    @Override protected void onDestroy() { mStart.destroy(); super.onDestroy(); }
+    @Override protected void onStop() { ResourceCleanup.run(mStart::stop, super::onStop); }
+    @Override protected void onDestroy() { ResourceCleanup.run(mStart::destroy, super::onDestroy); }
 }

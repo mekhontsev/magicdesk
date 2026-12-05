@@ -32,9 +32,6 @@ public final class StandaloneDesktopLaunchContextTest {
                 static class AndroidIntegrationGateway { static void requireShortcutPresentation(Presentation p) { } }
                 static class DesktopActivityLaunchResult { interface Completion { void onComplete(Object result); } }
                 static class TaskCommandQueue { static void execute(Runnable action) { action.run(); } }
-                static class DesktopRuntimeBridge {
-                    static Set<Integer> workspaceDisplayIds() { return Set.of(3); }
-                }
                 static class DesktopDisplayCatalog {
                     static void require(int id, String uniqueId) throws IOException {
                         if (!uniqueId.equals("display:" + id)) throw new IOException("stale display");
@@ -59,7 +56,7 @@ public final class StandaloneDesktopLaunchContextTest {
                 static class FixtureContext {
                     final Context mContext = new Context();
                     void onMain(Runnable action) { action.run(); }
-                    int mDisplayId; String mUniqueId;
+                    ToolLaunchTarget mDestination; String mUniqueId;
                     boolean unavailable; int completions; Throwable failure;
                     boolean isUnavailable() { return unavailable; }
                     void launched(Runnable onPrepared, DesktopActivityLaunchResult.Completion completion) { completions++; }
@@ -70,7 +67,7 @@ public final class StandaloneDesktopLaunchContextTest {
                     for (int display : new int[]{0, 3}) {
                         for (Delivery delivery : Delivery.values()) {
                             var context = new FixtureContext();
-                            context.mDisplayId = display; context.mUniqueId = "display:" + display;
+                            context.mDestination = ToolLaunchTarget.display(display); context.mUniqueId = "display:" + display;
                             var request = new DesktopLaunchRequest(); request.androidLaunch = new AndroidLaunchSpec();
                             request.androidLaunch.delivery = delivery;
                             int before = InteractiveActivityLaunch.calls;

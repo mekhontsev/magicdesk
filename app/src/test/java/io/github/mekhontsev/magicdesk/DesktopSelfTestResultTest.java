@@ -8,6 +8,13 @@ import static org.junit.Assert.fail;
 import org.junit.Test;
 
 public final class DesktopSelfTestResultTest {
+    @Test public void detailLimitKeepsWholeUnicodeCodePoints() {
+        String prefix = "a".repeat(999);
+        var check = new DesktopSelfTestResult.Check(DesktopSelfTestResult.State.PASS,
+                "T", "Test", prefix + "\ud83d\ude00");
+        assertEquals(prefix, check.detail);
+    }
+
     @Test
     public void formatsStableSummaryAndFailureOutcome() {
         final DesktopSelfTestResult result = new DesktopSelfTestResult(1_000L);

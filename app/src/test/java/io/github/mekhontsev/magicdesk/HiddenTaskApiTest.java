@@ -10,8 +10,6 @@ import static org.junit.Assert.assertTrue;
 import android.os.Bundle;
 
 import java.lang.reflect.InvocationTargetException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.Test;
@@ -22,6 +20,10 @@ public final class HiddenTaskApiTest {
         final EmptyRoot task = new EmptyRoot();
         final android.os.IBinder cookie = new android.os.Binder();
         task.launchCookies = List.of(cookie);
+        final EmptyRoot other = new EmptyRoot();
+        other.launchCookies = List.of(new android.os.Binder());
+        assertSame(task, HiddenTaskApi.findByLaunchCookie(List.of(other, task), cookie));
+        assertNull(HiddenTaskApi.findByLaunchCookie(List.of(other), cookie));
         assertTrue(HiddenTaskApi.hasTaskLaunchCookie(task, cookie));
         assertFalse(HiddenTaskApi.hasTaskLaunchCookie(task, new android.os.Binder()));
         assertTrue(HiddenTaskApi.isEmptyTask(task));
@@ -48,14 +50,93 @@ public final class HiddenTaskApiTest {
 
         assertSame(service.tasks, HiddenTaskApi.getTasks(service, 0));
         assertEquals(0, service.displayId);
-        assertEquals(100, service.limit);
+        assertEquals(Integer.MAX_VALUE, service.limit);
         assertFalse(service.keepIntentExtra);
 
         assertSame(service.tasks, HiddenTaskApi.getAllTasks(service));
         assertEquals(-1, service.displayId);
-        assertEquals(100, service.limit);
+        assertEquals(Integer.MAX_VALUE, service.limit);
         assertFalse(service.filterOnlyVisibleRecents);
         assertFalse(service.keepIntentExtra);
+    }
+
+    public static final class RootResults {
+        Object roots;
+        public Object getAllRootTaskInfos() { return roots; }
+        public Object getAllRootTaskInfosOnDisplay(int display) { return roots; }
+    }
+
+    @Test public void unavailableHierarchyIsNotAnEmptyDisplay() throws Exception {
+        RootResults service = new RootResults();
+        for (int display : new int[]{-1, 7}) {
+            for (Object result : new Object[]{null, 0}) {
+                service.roots = result;
+                assertThrows(IllegalStateException.class, () -> FrameworkTaskSnapshotSource.readRoots(service, display));
+            }
+            service.roots = List.of();
+            assertTrue(FrameworkTaskSnapshotSource.readRoots(service, display).isEmpty());
+        }
+    }
+
+    public static final class TaskMutations {
+        boolean result;
+        int calls;
+        public boolean removeTask(int id) { assertEquals(42, id); calls++; return result; }
+    }
+
+    public static final class UnknownMutations {
+        int calls;
+        public int removeTask(int id) { calls++; return 0; }
+    }
+
+    @Test public void taskRemovalPreservesRefusalAndRejectsUnknownAbiBeforeDispatch() throws Exception {
+        TaskMutations service = new TaskMutations();
+        assertFalse(HiddenTaskApi.removeTask(service, 42));
+        service.result = true;
+        assertTrue(HiddenTaskApi.removeTask(service, 42));
+        assertEquals(2, service.calls);
+        UnknownMutations unknown = new UnknownMutations();
+        assertThrows(IllegalStateException.class, () -> HiddenTaskApi.removeTask(unknown, 42));
+        assertEquals(0, unknown.calls);
+    }
+
+    @Test public void resizePreservesBothKnownAcknowledgementsWithoutRetry() throws Exception {
+        RuntimeSourceFixture.verify("""
+                public static class Rect {
+                    boolean empty; Rect() {} Rect(Rect other) { empty = other.empty; }
+                    boolean isEmpty() { return empty; }
+                }
+                static int getTaskId(Object task) { return (Integer)task; }
+                public static class Ack {
+                    boolean accepted; int calls;
+                    public boolean resizeTask(int id, Rect bounds, int mode) {
+                        check(id == 42 && mode == 0, "different request"); calls++; return accepted;
+                    }
+                }
+                public static class NoAck {
+                    int calls;
+                    public void resizeTask(int id, Rect bounds, int mode) { calls++; }
+                }
+                public static class Unknown {
+                    int calls;
+                    public int resizeTask(int id, Rect bounds, int mode) { calls++; return 0; }
+                }
+                public static void verify() throws Exception {
+                    Rect bounds = new Rect();
+                    Ack service = new Ack();
+                    try { resizeTaskBounds(service, 42, bounds); throw new AssertionError("refusal lost"); }
+                    catch (IllegalStateException expected) {}
+                    service.accepted = true;
+                    resizeTaskBounds(service, 42, bounds);
+                    check(service.calls == 2, "resize retried");
+                    NoAck old = new NoAck(); resizeTaskBounds(old, 42, bounds);
+                    check(old.calls == 1, "void request lost");
+                    Unknown unknown = new Unknown();
+                    try { resizeTaskBounds(unknown, 42, bounds); throw new AssertionError("unknown ABI accepted"); }
+                    catch (IllegalStateException expected) {}
+                    check(unknown.calls == 0, "dispatched unrecognized request");
+                }
+                """ + RuntimeSourceFixture.topLevelMethods("HiddenTaskApi", "resizeTaskBounds"));
     }
 
     @Test
@@ -108,41 +189,84 @@ public final class HiddenTaskApiTest {
 
     @Test
     public void typedWindowValuesRetainFrameworkResults() throws Exception {
-        RuntimeSourceFixture.verify("""
-                public static final class Task {
-                    public final Configuration configuration = new Configuration();
-                }
-                public static final class Configuration {
-                    public final WindowConfiguration windowConfiguration = new WindowConfiguration();
-                }
-                public static final class WindowConfiguration {
-                    public int getWindowingMode() { return 5; }
-                    public int getActivityType() { return 2; }
-                }
-                public static void verify() throws Exception {
-                    Task task = new Task();
-                    check(getTaskWindowingMode(task) == 5, "windowing mode was changed");
-                    check(getTaskActivityType(task) == 2, "activity type was changed");
-                    check(Modifier.isPrivate(Fixture.class.getDeclaredMethod(
-                            "getWindowConfigurationValue", Object.class, String.class).getModifiers()),
-                            "string member boundary must remain private");
-                }
-                """ + RuntimeSourceFixture.methods("HiddenTaskApi",
-                "getTaskWindowingMode", "getTaskActivityType", "getWindowConfigurationValue",
-                "getWindowConfiguration", "getField"));
+        FakeTask task = new FakeTask(new FakeWindowConfiguration(null));
+        assertEquals(5, HiddenTaskApi.getTaskWindowingMode(task));
+        assertEquals(2, HiddenTaskApi.getTaskActivityType(task));
     }
 
     @Test
-    public void boundsReadersShareADefensiveCopyBoundary() throws Exception {
-        final String source = Files.readString(Path.of(
-                "src/main/java/io/github/mekhontsev/magicdesk/HiddenTaskApi.java"));
-        assertTrue(source.contains("return readWindowConfigurationBounds(task, \"getBounds\")"));
-        assertTrue(source.contains("return readWindowConfigurationBounds(task, \"getMaxBounds\")"));
-        final String reader = source.substring(source.indexOf(
-                "private static Rect readWindowConfigurationBounds("),
-                source.indexOf("static Object getTaskToken("));
-        assertTrue(reader.contains("bounds instanceof Rect"));
-        assertTrue(reader.contains("return new Rect((Rect) bounds)"));
+    public void boundsReadersReturnIndependentCopiesOfTheSelectedBounds() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class Rect {
+                    int left;
+                    Rect(int value) { left = value; }
+                    Rect(Rect source) { left = source.left; }
+                }
+                public static class Windows {
+                    Rect bounds = new Rect(10), max = new Rect(20);
+                    public Rect getBounds() { return bounds; }
+                    public Rect getMaxBounds() { return max; }
+                }
+                static Object getWindowConfiguration(Object task) { return task; }
+                public static void verify() throws Exception {
+                    check(Modifier.isPrivate(Fixture.class.getDeclaredMethod("getWindowConfigurationValue",
+                            Object.class, String.class).getModifiers()), "raw configuration API must remain private");
+                    Windows task = new Windows();
+                    Rect bounds = readBounds(task), max = readMaxBounds(task);
+                    check(bounds.left == 10 && max.left == 20, "wrong framework accessor");
+                    bounds.left = max.left = 99;
+                    check(task.bounds.left == 10 && task.max.left == 20, "caller changed framework bounds");
+                }
+                """ + RuntimeSourceFixture.topLevelMethods("HiddenTaskApi",
+                "readBounds", "readMaxBounds", "readWindowConfigurationBounds", "getWindowConfigurationValue"));
+    }
+
+    @Test public void liveOwnershipInventoryCannotLoseTheTaskAfterTheSampleBoundary() throws Exception {
+        final var service = new BusyDisplay();
+        assertEquals(16, HiddenTaskApi.getTasks(service, 7, 16).size());
+        assertSame(service.app, HiddenTaskApi.findTask(service, 7, 100));
+        assertSame(service.app, new HiddenTaskApi.DisplayTasks(service, 7).find(100));
+        assertTrue(HiddenTaskApi.getAllTasks(service).contains(service.app));
+    }
+
+    @Test public void recentsForExplicitProfileAreNotTruncatedAtTheSampleBoundary() throws Exception {
+        var service = new RecentService();
+        assertEquals(101, HiddenTaskApi.getRecentTasks(service, 10).size());
+        assertEquals(10, service.userId);
+        assertEquals(0, service.flags);
+        assertThrows(IllegalArgumentException.class, () -> HiddenTaskApi.getRecentTasks(service, -1));
+        assertEquals(1, service.calls);
+    }
+
+    public static final class RecentService {
+        int userId, flags, calls, count;
+        public RecentService getRecentTasks(int max, int flags, int userId) {
+            calls++;
+            this.userId = userId;
+            this.flags = flags;
+            count = Math.min(101, max);
+            return this;
+        }
+        public List<?> getList() { return java.util.Collections.nCopies(count, "recent"); }
+    }
+
+    public static final class BusyDisplay {
+        final LiveTask app = new LiveTask(100);
+        final java.util.List<LiveTask> tasks = new java.util.ArrayList<>();
+        BusyDisplay() {
+            for (int id = 0; id < 100; id++) tasks.add(new LiveTask(id));
+            tasks.add(app);
+        }
+        public List<?> getTasks(int limit, boolean visibleOnly, boolean extras, int display) {
+            assertFalse(visibleOnly);
+            assertFalse(extras);
+            return tasks.subList(0, Math.min(limit, tasks.size()));
+        }
+    }
+
+    public static final class LiveTask {
+        public final int taskId;
+        LiveTask(int taskId) { this.taskId = taskId; }
     }
 
     public static final class TaskQueryService {

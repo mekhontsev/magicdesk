@@ -16,15 +16,18 @@ final class GuestSessionPreferences {
         return new CommandExecution(context, backend).scope + "|" + source;
     }
     static GuestSessionOptions load(Context context, DesktopExecBackend backend, String source) {
-        String key = key(context, backend, source);
+        return load(context, key(context, backend, source));
+    }
+
+    private static GuestSessionOptions load(Context context, String key) {
         var prefs = context.getSharedPreferences("guest_session_options", Context.MODE_PRIVATE);
         return new GuestSessionOptions(prefs.getString(key + ":user", ""), prefs.getBoolean(key + ":boot", false));
     }
 
     static void show(Activity activity, String title, DesktopExecBackend backend, String source) {
         var ui = new DesktopUiFactory(activity);
-        var current = load(activity, backend, source);
         String key = key(activity, backend, source);
+        var current = load(activity, key);
         var form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(12));

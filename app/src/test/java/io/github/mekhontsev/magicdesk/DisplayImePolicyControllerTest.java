@@ -43,6 +43,7 @@ public final class DisplayImePolicyControllerTest {
         policy.configure(2, false);
         policy.close();
         assertEquals(List.of(), api.writes);
+        assertEquals(1, api.reads);
     }
 
     @Test
@@ -88,6 +89,20 @@ public final class DisplayImePolicyControllerTest {
         assertThrows(IllegalStateException.class, policy::close);
         policy.close();
         assertEquals(List.of("2=1", "2=0"), api.writes);
+    }
+
+    @Test public void ignoredRestorationRetainsItsReceiptForRetry() throws Exception {
+        final FakeApi api = new FakeApi();
+        final DisplayImePolicyController policy = new DisplayImePolicyController(api);
+        policy.configure(2, false);
+        int readsAfterConfigure = api.reads;
+        api.enforcedPolicy = 1;
+        assertThrows(IllegalStateException.class, policy::close);
+        assertEquals(2, readsAfterConfigure);
+        api.enforcedPolicy = -1;
+        policy.close();
+        assertEquals(Integer.valueOf(0), api.values.get(2));
+        assertEquals(List.of("2=1", "2=0", "2=0"), api.writes);
     }
 
     @Test public void switchingPlacementRetainsTheOriginalPolicy() throws Exception {

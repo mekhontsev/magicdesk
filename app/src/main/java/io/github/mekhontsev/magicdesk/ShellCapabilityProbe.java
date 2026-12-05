@@ -66,7 +66,7 @@ public final class ShellCapabilityProbe {
         appendPermissions(report, context);
         DisplayPowerCommands.probe((key, state, detail) ->
                 append(report, key, state, detail));
-        appendCaptureBackends(report);
+        appendCaptureBackends(report, context);
         appendRawInput(report);
         appendOpenResult(
                 report,
@@ -77,7 +77,7 @@ public final class ShellCapabilityProbe {
                 report,
                 "input.state",
                 new File("/data/system/input-manager-state.xml"));
-        appendInputControlAccess(report);
+        appendModifierRemapping(report);
         appendInputMonitor(report);
         appendTaskAccess(report);
         appendFrameworkWindowing(report);
@@ -95,23 +95,55 @@ public final class ShellCapabilityProbe {
             final String key = permission.substring(
                     permission.lastIndexOf('.') + 1)
                     .toLowerCase(Locale.ROOT);
-            if (context == null) {
-                append(report, "permission." + key, "unknown", "no service context");
-                continue;
+            String state = "unknown", detail = "no service context";
+            if (context != null) {
+                try {
+                    state = context.checkPermission(permission, Process.myPid(), Process.myUid())
+                            == PackageManager.PERMISSION_GRANTED ? "granted" : "denied";
+                    detail = "";
+                } catch (RuntimeException error) {
+                    detail = usefulMessage(error);
+                }
             }
-            final boolean granted = context.checkPermission(
-                    permission,
-                    Process.myPid(),
-                    Process.myUid()) == PackageManager.PERMISSION_GRANTED;
-            append(report, "permission." + key, granted ? "granted" : "denied", "");
+            append(report, "permission." + key, state, detail);
+            if (permission.equals("android.permission.INJECT_EVENTS")) {
+                appendInputApi(report, "input.inject", state, detail, FrameworkInputInjectionApi::new);
+            } else if (permission.equals("android.permission.SET_KEYBOARD_LAYOUT")) {
+                appendInputApi(report, "input.layout_write", state, detail,
+                        () -> new FrameworkKeyboardLayoutApi().requireWriteApi());
+            }
         }
     }
 
-    private static void appendCaptureBackends(final StringBuilder report) {
+    @FunctionalInterface
+    private interface InputApi {
+        void resolve() throws ReflectiveOperationException;
+    }
+
+    private static void appendInputApi(StringBuilder report, String key, String permissionState,
+            String permissionDetail, InputApi api) {
+        if (!"granted".equals(permissionState)) {
+            append(report, key, permissionState, permissionDetail);
+            return;
+        }
+        try {
+            api.resolve();
+            append(report, key, "granted", "permission granted and API resolved; no input sent");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            append(report, key, "unavailable", usefulMessage(error));
+        }
+    }
+
+    private static void appendCaptureBackends(final StringBuilder report, final Context context) {
         appendExecutable(
                 report, "capture.screencap", new File("/system/bin/screencap"));
         appendExecutable(
                 report, "capture.screenrecord", new File("/system/bin/screenrecord"));
+        if (context == null) {
+            append(report, "capture.recording_helper", "unknown", "no service context");
+        } else {
+            appendExecutable(report, "capture.recording_helper", ShellDisplayRecordingSession.helper(context));
+        }
         final PlatformAudioCaptureDriver audioCapture =
                 PlatformDrivers.current().audioCapture();
         append(report,
@@ -205,42 +237,12 @@ public final class ShellCapabilityProbe {
         }
     }
 
-    private static void appendInputControlAccess(final StringBuilder report) {
+    private static void appendModifierRemapping(final StringBuilder report) {
         try {
             final Object inputManager = getServiceInterface(
                     "input", "android.hardware.input.IInputManager");
             final Class<?> inputManagerInterface =
                     Class.forName("android.hardware.input.IInputManager");
-
-            appendPermissionValidatedCall(
-                    report,
-                    "input.inject",
-                    inputManager,
-                    inputManagerInterface.getMethod(
-                            "injectInputEvent",
-                            Class.forName("android.view.InputEvent"),
-                            int.class),
-                    null,
-                    Integer.valueOf(0));
-            appendPermissionValidatedCall(
-                    report,
-                    "input.layout_write",
-                    inputManager,
-                    inputManagerInterface.getMethod(
-                            "setKeyboardLayoutForInputDevice",
-                            Class.forName(
-                                    "android.hardware.input.InputDeviceIdentifier"),
-                            int.class,
-                            Class.forName(
-                                    "android.view.inputmethod.InputMethodInfo"),
-                            Class.forName(
-                                    "android.view.inputmethod.InputMethodSubtype"),
-                            String.class),
-                    null,
-                    Integer.valueOf(0),
-                    null,
-                    null,
-                    null);
 
             final Method modifierMappings =
                     inputManagerInterface.getMethod("getModifierKeyRemapping");
@@ -250,36 +252,9 @@ public final class ShellCapabilityProbe {
                     "input.modifier_remap_read",
                     "granted",
                     mappings == null ? "null" : mappings.getClass().getSimpleName());
-        } catch (Throwable error) {
-            append(
-                    report,
-                    "input.control_probe",
-                    "error",
-                    usefulMessage(error));
-        }
-    }
-
-    private static void appendPermissionValidatedCall(
-            final StringBuilder report,
-            final String key,
-            final Object target,
-            final Method method,
-            final Object... arguments) {
-        try {
-            method.invoke(target, arguments);
-            append(report, key, "granted", "invalid argument accepted");
-        } catch (InvocationTargetException error) {
-            final Throwable cause = unwrap(error);
-            if (cause instanceof SecurityException) {
-                append(report, key, "denied", usefulMessage(cause));
-            } else if (cause instanceof NullPointerException
-                    || cause instanceof IllegalArgumentException) {
-                append(report, key, "granted", "permission check passed");
-            } else {
-                append(report, key, "error", usefulMessage(cause));
-            }
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            append(report, key, "error", usefulMessage(error));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            append(report, "input.modifier_remap_read",
+                    unwrap(error) instanceof SecurityException ? "denied" : "unavailable", usefulMessage(error));
         }
     }
 
@@ -500,14 +475,8 @@ public final class ShellCapabilityProbe {
     }
 
     private static Throwable unwrap(final Throwable source) {
-        Throwable error = source;
-        while ((error instanceof InvocationTargetException
-                || error.getClass() == RuntimeException.class)
-                && error.getCause() != null
-                && error.getCause() != error) {
-            error = error.getCause();
-        }
-        return error;
+        return FailureDiagnostics.deepest(source, cause -> cause instanceof InvocationTargetException
+                || cause.getClass() == RuntimeException.class);
     }
 
     public static String clean(final String value) {

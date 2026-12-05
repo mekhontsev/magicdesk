@@ -118,11 +118,8 @@ public final class FirmwareProfileCatalog {
     static FirmwareProfileCatalog parse(final String source)
             throws JSONException {
         final JSONObject root = new JSONObject(source);
-        final int schemaVersion = root.getInt("schemaVersion");
-        if (schemaVersion != 1) {
-            throw new JSONException(
-                    "unsupported firmware profile schema " + schemaVersion);
-        }
+        if (!(root.opt("schemaVersion") instanceof Number version) || !JsonNumbers.isInteger(version)
+                || version.doubleValue() != 1) throw new JSONException("unsupported firmware profile schema");
         final JSONArray profiles = root.getJSONArray("profiles");
         final List<Entry> entries = new ArrayList<>();
         for (int index = 0; index < profiles.length(); index++) {
@@ -133,12 +130,10 @@ public final class FirmwareProfileCatalog {
                     strings(profile.getJSONArray("models")),
                     strings(profile.getJSONArray("devices")),
                     required(profile, "fingerprint"),
-                    PlatformSupportLevel.valueOf(
-                            required(profile, "support")),
-                    strings(profile.optJSONArray("confirmedScope")),
-                    strings(profile.optJSONArray("limitations"))));
+                    supportLevel(profile), strings(optionalList(profile, "confirmedScope")),
+                    strings(optionalList(profile, "limitations"))));
         }
-        return new FirmwareProfileCatalog(schemaVersion, entries);
+        return new FirmwareProfileCatalog(1, entries);
     }
 
     public int schemaVersion() {
@@ -175,11 +170,18 @@ public final class FirmwareProfileCatalog {
     private static String required(
             final JSONObject object,
             final String key) throws JSONException {
-        final String value = object.getString(key);
-        if (value.isEmpty()) {
-            throw new JSONException("empty firmware profile field " + key);
-        }
-        return value;
+        if (object.opt(key) instanceof String value && !value.isBlank()) return value;
+        throw new JSONException("missing or invalid firmware profile field " + key);
+    }
+
+    private static PlatformSupportLevel supportLevel(JSONObject profile) throws JSONException {
+        String name = required(profile, "support");
+        try { return PlatformSupportLevel.valueOf(name); }
+        catch (IllegalArgumentException unknown) { throw new JSONException("unknown firmware support level " + name); }
+    }
+
+    private static JSONArray optionalList(JSONObject profile, String key) throws JSONException {
+        return profile.has(key) ? profile.getJSONArray(key) : null;
     }
 
     private static List<String> strings(final JSONArray values)
@@ -189,7 +191,9 @@ public final class FirmwareProfileCatalog {
         }
         final List<String> result = new ArrayList<>();
         for (int index = 0; index < values.length(); index++) {
-            result.add(values.getString(index));
+            if (!(values.get(index) instanceof String item) || item.isBlank())
+                throw new JSONException("invalid firmware profile list entry at " + index);
+            result.add(item);
         }
         return result;
     }

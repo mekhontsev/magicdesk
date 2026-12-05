@@ -37,7 +37,7 @@ final class X11Sessions {
         default void onCursor(X11Session.Output output, X11Session.Cursor cursor) { }
         default void onWindowGesture(long window, io.github.mekhontsev.magicdesk.hosted.HostedWindowGesture gesture) { }
         default void onDataOffer(X11DataExchange.Offer offer) { }
-        default void onDragEvent(int operation, int output, boolean accepted) { }
+        default void onDragEvent(int operation, int output, int offer, boolean accepted) { }
     }
 
     static Session start(Context context, String name, String command, DesktopExecBackend backend, String keyboardDirectory) {
@@ -122,8 +122,8 @@ final class X11Sessions {
     }
     static List<Session> list() { synchronized (SESSIONS) { return new ArrayList<>(SESSIONS.values()); } }
     static int count() { synchronized (SESSIONS) { return SESSIONS.size(); } }
-    static void closeAll() { for (Session session : list()) session.close(); }
-    static void prepareForExit() { for (Session session : list()) session.presentation.close(); }
+    static void closeAll() { ResourceCleanup.all(list(), Session::close, null); }
+    static void prepareForExit() { ResourceCleanup.all(list(), session -> session.presentation.close(), null); }
 
     static void handoff(String method, String token, Bundle extras, int uid) throws RemoteException {
         if (extras == null || token == null) throw new SecurityException("Missing X11 owner handshake");
@@ -229,11 +229,11 @@ final class X11Sessions {
             description.putByteArray("xauthority",java.util.Base64.getDecoder().decode(launch.stdin.trim()));
             return GraphicalConnection.acquire(resources,uid,factory,current::acceptClient,description,ended);
         }
-        synchronized void host(int taskId, long window, boolean focused) {
+        @Override public synchronized void host(int taskId, long window, boolean focused) {
             if (focused) hosts.remove(taskId);
             hosts.put(taskId, window);
         }
-        synchronized void releaseHost(int taskId) { hosts.remove(taskId); }
+        @Override public synchronized void releaseHost(int taskId) { hosts.remove(taskId); }
         synchronized int hostTaskId() { int id = -1; for (int task : hosts.keySet()) id = task; return id; }
         synchronized List<Integer> hostTaskIds() { return List.copyOf(hosts.keySet()); }
         private synchronized Application findApplication(String key) {
@@ -300,12 +300,10 @@ final class X11Sessions {
         }
         synchronized int dpi() { return density.resolve(scalePercent); }
         synchronized void hostDensity(Object host, double scale, boolean focused) {
-            density.update(host, scale, focused);
-            publishDensity();
+            if (density.update(host, scale, focused)) publishDensity();
         }
         synchronized void releaseDensity(Object host) {
-            density.release(host);
-            publishDensity();
+            if (density.release(host)) publishDensity();
         }
         synchronized void setScale(int scale) {
             if (!AppPresentationProfile.isValidScale(scale)) throw new IllegalArgumentException("Invalid Linux scale");
@@ -508,8 +506,8 @@ final class X11Sessions {
                             if (clipboardOwner != null) clipboardOwner.onDataOffer(offer);
                         } else for (Listener listener : listeners) listener.onDataOffer(offer);
                     }
-                    @Override public void onDragEvent(int operation, int output, boolean accepted) {
-                        if (!stopped()) for (Listener listener : listeners) listener.onDragEvent(operation, output, accepted);
+                    @Override public void onDragEvent(int operation, int output, int offer, boolean accepted) {
+                        if (!stopped()) for (Listener listener : listeners) listener.onDragEvent(operation, output, offer, accepted);
                     }
                     @Override public void onWindowsChanged(List<X11Session.Window> snapshot) {
                         if (stopped()) return;
@@ -567,7 +565,7 @@ final class X11Sessions {
                 if (!application) recordUse();
                 MAIN.post(() -> {
                     if (stopped()) return;
-                    if (application) resources.reserve().attach(new LinuxAppearance(context, value -> {
+                    if (application) LinuxAppearance.follow(context, resources, value -> {
                         X11Session connection = renderer;
                         if (stopped() || connection == null) return;
                         connection.setColorScheme(value);
@@ -575,7 +573,7 @@ final class X11Sessions {
                         catch (RemoteException failure) {
                             android.util.Log.w("LinuxAppearance", "X11 settings receiver unavailable", failure);
                         }
-                    }));
+                    });
                     if (startupCommand.isBlank()) return;
                     if (application) {
                         String expected = graphics.startupClass();
@@ -619,14 +617,8 @@ final class X11Sessions {
                 MAIN.removeCallbacks(windowTimeout);
             }
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
-            MAIN.post(() -> {
-                LAUNCHES.remove(id());
-                presentation.close();
-                offscreen.close();
-                for (Session session : list()) session.changed();
-            });
-            DesktopAutomationEventJournal.record("x11", "session_finished", terminal != State.FAILED,
-                    "session=" + id() + " state=" + terminal + " detail=" + message);
+            MAIN.post(() -> ResourceCleanup.run(() -> LAUNCHES.remove(id()), presentation::close,
+                    offscreen::close, () -> ResourceCleanup.all(list(), Session::changed, null)));
             // Revoke admission first: a delayed RUN_COMMAND request must fail before creating X sockets.
             boolean stopServer = attachment.detach();
             WORK.execute(() -> {
@@ -636,8 +628,10 @@ final class X11Sessions {
                     finally { if (connection != null) connection.close(); }
                 }
             });
-            changed();
-            MagicDeskRuntime.refreshSettings();
+            ResourceCleanup.run(() -> DesktopAutomationEventJournal.record(
+                    "x11", "session_finished", terminal != State.FAILED,
+                    "session=" + id() + " state=" + terminal + " detail=" + message),
+                    this::changed, MagicDeskRuntime::refreshSettings);
         }
 
         private void changed() {

@@ -46,6 +46,46 @@ public final class HostedDependentWindowTest {
             """);
     }
 
+    @Test public void committedPlacementPublishesOnceAndSettlesFailure() throws Exception {
+        RuntimeSourceFixture.verify("""
+            static class SurfaceControl {
+                static int moves;
+                static class Transaction implements AutoCloseable {
+                    Transaction setPosition(Object surface, int x, int y) { moves++; return this; }
+                    void apply() {} public void close() {}
+                }
+            }
+            static class Anchor { int x; void getLocationOnScreen(int[] out) { out[0]=x; } }
+            record Bounds(int left,int top) {}
+            boolean closed, attached;
+            int lastX, lastY, notifications;
+            final int[] origin=new int[2];
+            final Anchor anchor=new Anchor(); final Bounds bounds=new Bounds(0,0);
+            final Object timeout=new Object();
+            Object getSurfaceControl(){return this;}
+            void removeCallbacks(Object timeout){}
+            final Fixture surfacePackage=this, main=this;
+            Runnable placementChanged=()->notifications++;
+            CompletableFuture<Void> ready=new CompletableFuture<>();
+            void fail(Throwable error){closed=true; ready.completeExceptionally(error);}
+            public static void verify() {
+                for (int x : new int[]{0,15}) {
+                    var f=new Fixture();
+                    SurfaceControl.moves=0; f.anchor.x=x;
+                    f.attachmentCommitted(); f.attachmentCommitted(); f.position();
+                    check(f.notifications==1 && SurfaceControl.moves==(x==0?0:1), "duplicate initial placement");
+                    check(f.ready.isDone() && !f.ready.isCompletedExceptionally(),"missing attachment receipt");
+                    f.anchor.x++; f.position();
+                    check(f.notifications==2,"subsequent movement lost");
+                }
+                var failing=new Fixture();
+                failing.placementChanged=()->{throw new IllegalStateException("lost host");};
+                failing.attachmentCommitted();
+                check(failing.closed && failing.ready.isCompletedExceptionally(),"failed callback left receipt pending");
+            }
+            """ + RuntimeSourceFixture.methods("HostedDependentWindow", "position", "attachmentCommitted"));
+    }
+
     @Test public void closeReleasesChildrenBeforeParentAndIsReentrant() throws Exception {
         verify("""
             var view = new Fixture();

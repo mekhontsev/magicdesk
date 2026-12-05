@@ -38,10 +38,7 @@ final class AutomationInputSequence {
         final int hold = type.equals("drag")
                 ? UiSelector.integer(args, "holdMillis", 600, 0, 2000) : 0;
         float x = xs[0], y = ys[0];
-        boolean pressed = false;
-        boolean completed = false;
         try {
-            pressed = true;
             sink.pointer(MotionEvent.ACTION_DOWN, x, y);
             if (hold > 0) RuntimeDelays.pause(RuntimeDelays.Reason.INPUT_GESTURE, hold);
             if (path) {
@@ -60,11 +57,12 @@ final class AutomationInputSequence {
             } else if (duration > 0) {
                 RuntimeDelays.pause(RuntimeDelays.Reason.INPUT_GESTURE, duration);
             }
-            completed = true;
-        } finally {
-            if (pressed) sink.pointer(
-                    completed ? MotionEvent.ACTION_UP : MotionEvent.ACTION_CANCEL, x, y);
+        } catch (RuntimeException | Error failure) {
+            try { sink.pointer(MotionEvent.ACTION_CANCEL, x, y); }
+            catch (RuntimeException | Error cleanup) { ResourceCleanup.combine(failure, cleanup); }
+            throw failure;
         }
+        sink.pointer(MotionEvent.ACTION_UP, x, y);
         return new JSONObject().put("injected", true).put("type", type);
     }
 

@@ -56,7 +56,7 @@ final class CompatibilityOnboardingStore {
     static final class Record {
         final String fingerprint;
         final Target target;
-        final EnumMap<Check, State> states;
+        final Map<Check, State> states;
 
         Record(
                 final String fingerprint,
@@ -64,64 +64,77 @@ final class CompatibilityOnboardingStore {
                 final Map<Check, State> states) {
             this.fingerprint = fingerprint;
             this.target = target;
-            this.states = new EnumMap<>(Check.class);
-            for (final Check check : Check.values()) {
-                this.states.put(
-                        check,
-                        states == null || states.get(check) == null
-                                ? State.NOT_TESTED : states.get(check));
-            }
+            this.states = Map.copyOf(states);
         }
     }
 
     private CompatibilityOnboardingStore() {
     }
 
-    static Record load(final Context context) {
-        final SharedPreferences preferences = preferences(context);
-        final String fingerprint = PlatformDevice.current().fingerprint;
-        if (!fingerprint.equals(
-                preferences.getString(KEY_FINGERPRINT, ""))) {
-            return empty(fingerprint);
-        }
-        final Target target = parse(
-                Target.class,
-                preferences.getString(KEY_TARGET, Target.PHONE.name()),
-                Target.PHONE);
-        final EnumMap<Check, State> states = new EnumMap<>(Check.class);
-        for (final Check check : Check.values()) {
-            states.put(check, parse(
-                    State.class,
-                    preferences.getString(
-                            stateKey(target, check), State.NOT_TESTED.name()),
-                    State.NOT_TESTED));
-        }
-        return new Record(fingerprint, target, states);
+    static Snapshot snapshot(Context context, String fingerprint) {
+        return new Snapshot(fingerprint, preferences(context).getAll());
     }
 
-    static Record load(final Context context, final Target target) {
-        final SharedPreferences preferences = preferences(context);
-        final String fingerprint = PlatformDevice.current().fingerprint;
-        if (!fingerprint.equals(
-                preferences.getString(KEY_FINGERPRINT, ""))) {
-            return empty(fingerprint, target);
+    static final class Snapshot {
+        final Target target;
+        private final EnumMap<Target, Record> records = new EnumMap<>(Target.class);
+
+        Snapshot(String fingerprint, Map<String, ?> saved) {
+            Map<String, ?> values = fingerprint.equals(saved.get(KEY_FINGERPRINT)) ? saved : Map.of();
+            target = parse(Target.class, values.get(KEY_TARGET), Target.PHONE);
+            for (Target destination : Target.values()) {
+                var states = new EnumMap<Check, State>(Check.class);
+                for (Check check : Check.values())
+                    states.put(check, parse(State.class, values.get(stateKey(destination, check)), State.NOT_TESTED));
+                records.put(destination, new Record(fingerprint, destination, states));
+            }
         }
-        final EnumMap<Check, State> states = new EnumMap<>(Check.class);
-        for (final Check check : Check.values()) {
-            states.put(check, parse(
-                    State.class,
-                    preferences.getString(
-                            stateKey(target, check), State.NOT_TESTED.name()),
-                    State.NOT_TESTED));
+
+        Record record(Target requested) {
+            return records.get(requested);
         }
-        return new Record(fingerprint, target, states);
+
+        void appendReport(final StringBuilder report) {
+            report.append("## Compatibility onboarding\n");
+            for (final Target target : Target.values()) {
+                final Record record = record(target);
+                report.append("Target: ")
+                        .append(target.name().toLowerCase(Locale.ROOT))
+                        .append('\n');
+                for (final Check check : Check.values()) {
+                    report.append(record.states.get(check).name())
+                            .append(" [").append(check.wireName).append("]\n");
+                }
+            }
+            report.append('\n');
+        }
+
+        JSONObject toJson() throws JSONException {
+            final JSONArray targets = new JSONArray();
+            for (final Target target : Target.values()) {
+                final Record record = record(target);
+                final JSONArray checks = new JSONArray();
+                for (final Check check : Check.values()) {
+                    checks.put(new JSONObject()
+                            .put("id", check.wireName)
+                            .put("state", record.states.get(check).name()
+                                    .toLowerCase(Locale.ROOT)));
+                }
+                targets.put(new JSONObject()
+                        .put("id", target.name().toLowerCase(Locale.ROOT))
+                        .put("checks", checks));
+            }
+            return new JSONObject()
+                    .put("selectedTarget", target.name()
+                            .toLowerCase(Locale.ROOT))
+                    .put("targets", targets);
+        }
     }
 
     static void save(final Context context, final Record record) {
         final SharedPreferences preferences = preferences(context);
         final SharedPreferences.Editor editor = preferences.edit();
-        if (!record.fingerprint.equals(
-                preferences.getString(KEY_FINGERPRINT, ""))) {
+        if (!record.fingerprint.equals(preferences.getAll().get(KEY_FINGERPRINT))) {
             editor.clear();
         }
         editor
@@ -130,58 +143,9 @@ final class CompatibilityOnboardingStore {
         for (final Check check : Check.values()) {
             editor.putString(
                     stateKey(record.target, check),
-                    record.states.get(check).name());
+                    record.states.getOrDefault(check, State.NOT_TESTED).name());
         }
         editor.apply();
-    }
-
-    static void appendReport(
-            final StringBuilder report,
-            final Context context) {
-        report.append("## Compatibility onboarding\n");
-        for (final Target target : Target.values()) {
-            final Record record = load(context, target);
-            report.append("Target: ")
-                    .append(target.name().toLowerCase(Locale.ROOT))
-                    .append('\n');
-            for (final Check check : Check.values()) {
-                report.append(record.states.get(check).name())
-                        .append(" [").append(check.wireName).append("]\n");
-            }
-        }
-        report.append('\n');
-    }
-
-    static JSONObject toJson(final Context context) throws JSONException {
-        final Record selected = load(context);
-        final JSONArray targets = new JSONArray();
-        for (final Target target : Target.values()) {
-            final Record record = load(context, target);
-            final JSONArray checks = new JSONArray();
-            for (final Check check : Check.values()) {
-                checks.put(new JSONObject()
-                        .put("id", check.wireName)
-                        .put("state", record.states.get(check).name()
-                                .toLowerCase(Locale.ROOT)));
-            }
-            targets.put(new JSONObject()
-                    .put("id", target.name().toLowerCase(Locale.ROOT))
-                    .put("checks", checks));
-        }
-        return new JSONObject()
-                .put("selectedTarget", selected.target.name()
-                        .toLowerCase(Locale.ROOT))
-                .put("targets", targets);
-    }
-
-    private static Record empty(final String fingerprint) {
-        return empty(fingerprint, Target.PHONE);
-    }
-
-    private static Record empty(
-            final String fingerprint,
-            final Target target) {
-        return new Record(fingerprint, target, new EnumMap<>(Check.class));
     }
 
     private static SharedPreferences preferences(final Context context) {
@@ -194,11 +158,11 @@ final class CompatibilityOnboardingStore {
 
     private static <T extends Enum<T>> T parse(
             final Class<T> type,
-            final String value,
+            final Object value,
             final T fallback) {
         try {
-            return Enum.valueOf(type, value);
-        } catch (IllegalArgumentException | NullPointerException ignored) {
+            return value instanceof String name ? Enum.valueOf(type, name) : fallback;
+        } catch (IllegalArgumentException ignored) {
             return fallback;
         }
     }

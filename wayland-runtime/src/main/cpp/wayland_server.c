@@ -881,26 +881,25 @@ bool mdw_output_set_visible(MdwOutput *output, bool visible) {
     if (!output || !output->output) return false;
     if (output->visible == visible) return true;
     // Hiding a host stops its frames and input; it does not unplug its monitor.
-    if (!visible && wlr_output_layout_get(output->server->output_layout, output->output)) {
-        output->visible = false;
-        cancel_source_wait(output);
-        mdw_output_focus(output, false);
-        return true;
+    if (visible || !wlr_output_layout_get(output->server->output_layout, output->output)) {
+        struct wlr_output_state state;
+        wlr_output_state_init(&state);
+        wlr_output_state_set_enabled(&state, visible);
+        if (visible) {
+            wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
+            wlr_output_state_set_scale(&state, output->render_scale);
+            wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, 60000);
+        }
+        bool committed = visible ? commit_geometry(output, &state) : wlr_output_commit_state(output->output, &state);
+        wlr_output_state_finish(&state);
+        if (!committed) return false;
     }
-    struct wlr_output_state state;
-    wlr_output_state_init(&state);
-    wlr_output_state_set_enabled(&state, visible);
-    if (visible) {
-        wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
-        wlr_output_state_set_scale(&state, output->render_scale);
-        wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, 60000);
-    }
-    bool committed = visible ? commit_geometry(output, &state) : wlr_output_commit_state(output->output, &state);
-    wlr_output_state_finish(&state);
-    if (!committed) return false;
     output->visible = visible;
     if (visible) mdw_output_refresh(output);
-    else mdw_output_focus(output, false);
+    else {
+        cancel_source_wait(output);
+        mdw_output_focus(output, false);
+    }
     return true;
 }
 
@@ -1258,11 +1257,14 @@ bool mdw_output_edit_text(MdwOutput *output, uint64_t editor, uint32_t revision,
 }
 
 int mdw_server_dispatch(MdwServer *server, int timeout_ms) {
-    // Host commands run outside Wayland dispatch and may schedule idle protocol
-    // batches. Complete and flush those before waiting for the client's response.
-    wl_event_loop_dispatch_idle(wl_display_get_event_loop(server->display));
-    wl_display_flush_clients(server->display);
-    int result = wl_event_loop_dispatch(wl_display_get_event_loop(server->display), timeout_ms);
+    struct wl_event_loop *loop = wl_display_get_event_loop(server->display);
+    // Only a blocking dispatch needs to send host-generated idle events before
+    // waiting for the client's reply. Nonblocking dispatch itself drains idles.
+    if (timeout_ms != 0) {
+        wl_event_loop_dispatch_idle(loop);
+        wl_display_flush_clients(server->display);
+    }
+    int result = wl_event_loop_dispatch(loop, timeout_ms);
     wl_display_flush_clients(server->display);
     return result;
 }

@@ -13,10 +13,12 @@ final class AutomationToolWindows {
     private AutomationToolWindows() { }
 
     static DesktopAutomationResult open(final Intent intent, final JSONObject args) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+            return DesktopAutomationResult.failure(DesktopAutomationErrorCode.ACTION_FAILED,
+                    "Synchronous window launch requires a worker thread", false);
         try {
-            final ToolLaunchTarget target = ToolLaunchTarget.resolve(args.optString("placement", "auto"),
-                    args.has("displayId") ? AutomationJsonArguments.requiredInt(args, "displayId") : -1,
-                    DesktopRuntimeBridge.workspaceDisplayIds());
+            final ToolLaunchTarget target = DesktopRuntimeBridge.resolveToolTarget(args.optString("placement", "auto"),
+                    args.has("displayId") ? AutomationJsonArguments.requiredInt(args, "displayId") : -1);
             final Context context = MagicDeskApplication.applicationContext();
             final CountDownLatch completed = new CountDownLatch(1);
             final Throwable[] failure = new Throwable[1];
@@ -43,7 +45,7 @@ final class AutomationToolWindows {
                         viewer.has("sourceDisplayId") ? AutomationJsonArguments.requiredInt(viewer, "sourceDisplayId") : null,
                         output, viewer.optBoolean("immersive", output), callback);
             } else ToolApplications.open(context, intent, target, uniqueId, callback);
-            // Bound the launch-completion callback; there is no display/task polling here.
+            // EVENT_WAIT: launch or surface attachment; expiry does not cancel the dispatched operation.
             final DesktopAutomationResult pending = AutomationCallbackWait.await(completed,
                     20_000L, viewer != null && viewer.has("sourceDisplayId")
                             ? "display viewer Surface attachment" : "application launch", false,

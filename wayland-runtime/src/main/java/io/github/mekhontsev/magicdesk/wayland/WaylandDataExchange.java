@@ -68,7 +68,7 @@ public final class WaylandDataExchange implements AutoCloseable {
     }
     public synchronized long publish(int channel, HostedDataSource source) {
         if (closed || channel < 0 || channel > 1) throw new IllegalStateException("Content exchange unavailable");
-        List<String> types = validate(source.types());
+        List<String> types = HostedDataSource.validateTypes(source.types());
         long id = ++sequence;
         published[channel] = new Published(id, source);
         try { server.publishContent(channel, id, String.join("\n", types)); }
@@ -89,7 +89,10 @@ public final class WaylandDataExchange implements AutoCloseable {
         };
         requests.put(id, new Pending(result, deadline));
         // EVENT_WAIT: native callback/Binder delivery; timeout fails, never assumes completion.
-        handler.postDelayed(deadline, 31_000);
+        if (!handler.postDelayed(deadline, 31_000)) {
+            close();
+            return result;
+        }
         try { server.readContent(offer.channel, offer.id, id, type); }
         catch (RemoteException error) { close(); }
         return result;
@@ -105,7 +108,7 @@ public final class WaylandDataExchange implements AutoCloseable {
     void offered(int channel, long id, long output, String types) {
         if (closed || channel < 0 || channel > 1 || types == null || types.length() >= 8192) return;
         Offer offer;
-        try { offer = new Offer(channel, id, output, validate(types.isEmpty() ? List.of() : List.of(types.split("\n")))); }
+        try { offer = new Offer(channel, id, output, HostedDataSource.validateTypes(types.isEmpty() ? List.of() : List.of(types.split("\n")))); }
         catch (IllegalArgumentException error) { return; }
         callbacks.execute(() -> { if (!closed) listener.offered(offer); });
     }
@@ -132,12 +135,6 @@ public final class WaylandDataExchange implements AutoCloseable {
     private void send(long request, ParcelFileDescriptor fd) {
         if (closed) return;
         try { server.replyContent(request, fd); } catch (RemoteException error) { close(); }
-    }
-    static List<String> validate(List<String> types) {
-        if (types == null || types.size() > 64) throw new IllegalArgumentException("Too many formats");
-        for (String type : types) if (type == null || type.isEmpty() || type.length() >= 128 ||
-                !type.chars().allMatch(c -> c >= 32 && c < 127)) throw new IllegalArgumentException("Invalid format");
-        return types.stream().distinct().toList();
     }
     private static void closeFd(ParcelFileDescriptor fd) {
         if (fd != null) try { fd.close(); } catch (IOException ignored) { }

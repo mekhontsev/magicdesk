@@ -62,10 +62,7 @@ public final class DesktopTaskReturnCommand {
             System.out.println(DesktopTaskReturnResult.encode(
                     sourceDisplayId, moved, failed));
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Throwable cause = e;
-            while (cause.getCause() != null && cause.getCause() != cause) {
-                cause = cause.getCause();
-            }
+            final Throwable cause = FailureDiagnostics.deepest(e);
             System.err.println("task return failed: " + cause);
             System.exit(1);
         }
@@ -146,10 +143,7 @@ public final class DesktopTaskReturnCommand {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
+        final Throwable cause = FailureDiagnostics.deepest(error);
         final String message = cause.getMessage();
         return (message == null || message.isEmpty()
                 ? cause.getClass().getSimpleName() : message)

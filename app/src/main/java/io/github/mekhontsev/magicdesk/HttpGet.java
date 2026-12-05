@@ -1,13 +1,14 @@
 package io.github.mekhontsev.magicdesk;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
-import java.util.Map;
 
 /** Shared HTTP transport; authentication and file publication belong to the caller. */
 final class HttpGet {
     interface Connections { HttpURLConnection open(URI uri) throws IOException; }
+    interface Reader<T> { T read(HttpURLConnection connection) throws IOException; }
     static final Connections SYSTEM = uri -> (HttpURLConnection) uri.toURL().openConnection();
     static final int MAX_REQUESTS = 8;
 
@@ -21,33 +22,18 @@ final class HttpGet {
         }
     }
 
-    static HttpURLConnection open(Connections connections, URI uri, Map<String, String> headers)
-            throws IOException {
-        requireHttp(uri);
-        final HttpURLConnection connection = connections.open(uri);
-        try {
-            connection.setInstanceFollowRedirects(false);
-            connection.setUseCaches(false);
-            // EVENT_WAIT: socket connect/read; timeout fails the transfer, never implies completion.
-            connection.setConnectTimeout(30_000);
-            connection.setReadTimeout(60_000);
-            connection.setRequestProperty("Accept-Encoding", "identity");
-            headers.forEach(connection::setRequestProperty);
-            connection.getResponseCode();
-            return connection;
-        } catch (IOException | RuntimeException error) {
-            connection.disconnect();
-            throw error;
-        }
-    }
-
-    static URI redirect(URI current, HttpURLConnection connection) throws IOException {
-        final int status = connection.getResponseCode();
-        if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308) return null;
+    private static URI redirect(URI current, HttpURLConnection connection) throws IOException {
         final String location = connection.getHeaderField("Location");
         if (location == null || location.isBlank()) throw new IOException("HTTP redirect has no Location");
         final URI next;
-        try { next = current.resolve(location); }
+        try {
+            // URI.resolve treats a query-only reference as relative to the parent directory.
+            if (location.startsWith("?")) {
+                String resource = current.toString();
+                int query = resource.indexOf('?');
+                next = URI.create((query < 0 ? resource : resource.substring(0, query)) + location);
+            } else next = current.resolve(location);
+        }
         catch (IllegalArgumentException error) { throw new IOException("Invalid HTTP redirect", error); }
         requireHttp(next);
         if ("https".equalsIgnoreCase(current.getScheme()) && !"https".equalsIgnoreCase(next.getScheme())) {
@@ -56,22 +42,32 @@ final class HttpGet {
         return next;
     }
 
-    static HttpURLConnection get(Connections connections, URI original) throws IOException {
+    static <T> T read(Connections connections, URI original, Reader<T> reader) throws IOException {
         URI uri = original;
+        requireHttp(uri);
         for (int i = 0; i < MAX_REQUESTS; ++i) {
-            final HttpURLConnection connection = open(connections, uri, Map.of("User-Agent", "MagicDesk/1"));
-            boolean retained = false;
-            try {
+            final HttpURLConnection connection = connections.open(uri);
+            try (Closeable release = () -> disconnect(connection)) {
+                connection.setInstanceFollowRedirects(false);
+                connection.setUseCaches(false);
+                // EVENT_WAIT: socket connect/read; timeout fails the transfer, never implies completion.
+                connection.setConnectTimeout(30_000);
+                connection.setReadTimeout(60_000);
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                connection.setRequestProperty("User-Agent", "MagicDesk/1");
                 final int status = connection.getResponseCode();
-                if (status == 200 || status == 204) {
-                    retained = true;
-                    return connection;
+                switch (status) {
+                    case 200, 204 -> { return reader.read(connection); }
+                    case 301, 302, 303, 307, 308 -> uri = redirect(uri, connection);
+                    default -> throw new IOException("HTTP " + status + " at " + uri.getHost());
                 }
-                final URI next = redirect(uri, connection);
-                if (next == null) throw new IOException("HTTP " + status + " at " + uri.getHost());
-                uri = next;
-            } finally { if (!retained) connection.disconnect(); }
+            }
         }
         throw new IOException("HTTP redirect limit exceeded");
+    }
+
+    private static void disconnect(HttpURLConnection connection) throws IOException {
+        try { connection.disconnect(); }
+        catch (RuntimeException error) { throw new IOException("Could not close HTTP connection", error); }
     }
 }

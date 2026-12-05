@@ -15,6 +15,16 @@ public interface HostedDataSource {
     /** Independently owned, seekable descriptor. Null rejects the requested format. Worker-thread only. */
     ParcelFileDescriptor open(String type) throws IOException;
 
+    /** Names are opaque to the transport. Newlines delimit entries; quoted parameters may contain spaces. */
+    static List<String> validateTypes(List<String> types) {
+        if (types == null || types.size() > 64) throw new IllegalArgumentException("Too many formats");
+        for (String type : types) {
+            if (type == null || type.isEmpty() || type.length() >= 128 ||
+                    !type.chars().allMatch(c -> c >= 32 && c < 127)) throw new IllegalArgumentException("Invalid format");
+        }
+        return types.stream().distinct().toList();
+    }
+
     static ParcelFileDescriptor bytes(byte[] bytes) throws IOException {
         if (bytes.length > 1024 * 1024) throw new IOException("Inline selection exceeds 1 MiB");
         FileDescriptor fd = null;

@@ -100,6 +100,19 @@ public final class DisplaySwitchOperationTest {
                 """);
     }
 
+    @Test public void checksCurrentCapabilitiesBeforeReleasingAnyInput() throws Exception {
+        verify("""
+                MagicDeskRuntime.display = 1;
+                DesktopDisplayCatalog.denied = 2;
+                operation(2).start(); Handler.drain();
+                check(results.size()==1 && results.get(0)!=null, "picker data overrode live admission");
+                check(MagicDeskRuntime.inputSelectionVersion()==0 && MagicDeskRuntime.display==1,
+                        "temporarily released input for an ineligible pair");
+                check(DisplayPresentations.current==null, "ineligible Viewer attached");
+                check(DesktopDisplayCatalog.reads==1, "endpoints from different observations");
+                """);
+    }
+
     @Test public void newerBindingToSameSourceSurvivesRollback() throws Exception {
         verify("""
                 DisplayPresentations.current = new DisplayPresentations.Session(display(1));
@@ -128,15 +141,21 @@ public final class DisplaySwitchOperationTest {
                 }
                 static class TaskCommandQueue { static void execute(Runnable action) { action.run(); } }
                 static class DesktopDisplayInfo {
-                    final int id; final String uniqueId;
+                    final int id; final String uniqueId; boolean eligible = true;
                     DesktopDisplayInfo(int id) { this.id = id; uniqueId = "display:" + id; }
                 }
                 static DesktopDisplayInfo display(int id) { return new DesktopDisplayInfo(id); }
                 static class DesktopDisplayCatalog {
                     static boolean missing;
-                    static void require(int id, String uniqueId) {
-                        if (missing) throw new IllegalStateException("display is no longer available");
+                    static int denied = -1, reads;
+                    static DesktopDisplayInfo[] read() {
+                        reads++;
+                        if(missing) return new DesktopDisplayInfo[0];
+                        var live = new DesktopDisplayInfo[]{display(0),display(1),display(2),display(9)};
+                        for (var d : live) d.eligible = d.id != denied;
+                        return live;
                     }
+                    """ + RuntimeSourceFixture.methods("DesktopDisplayCatalog", "require") + """
                 }
                 static class BuiltInWindowLauncher { interface Callback { void onComplete(Throwable error); } }
                 static class TaskRepository {
@@ -187,7 +206,9 @@ public final class DisplaySwitchOperationTest {
                         Session(DesktopDisplayInfo source) { this.source = source; ready = true; }
                     }
                     static Session forOutput(int id) { return current; }
-                    static boolean canSwitchOutput(DesktopDisplayInfo source, DesktopDisplayInfo output) { return true; }
+                    static boolean canSwitchOutput(DesktopDisplayInfo source, DesktopDisplayInfo output) {
+                        return source.eligible && output.eligible;
+                    }
                     static void attachForSwitch(Context context, DesktopDisplayInfo source, DesktopDisplayInfo output,
                             BuiltInWindowLauncher.Callback cb) {
                         if (current == null) current = new Session(source);
@@ -205,6 +226,6 @@ public final class DisplaySwitchOperationTest {
                 public static void verify() {
                 """ + scenario + "\n}\nstatic "
                 + RuntimeSourceFixture.nestedClass("DisplaySwitchOperation", "DisplaySwitchOperation"),
-                "DisplayInputRequests");
+                "DisplayInputRequests", "ResourceCleanup");
     }
 }

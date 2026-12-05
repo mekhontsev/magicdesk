@@ -25,8 +25,7 @@ final class AppShortcutAction {
             final ComponentName publishedActivity,
             final String publishedAction,
             final String source) {
-        if (id == null || id.isEmpty()
-                || label == null || label.isEmpty()
+        if (label == null || label.isEmpty()
                 || packageName == null || packageName.isEmpty()
                 || user == null
                 || (publishedActivity != null
@@ -34,7 +33,7 @@ final class AppShortcutAction {
                                 publishedActivity.getPackageName()))) {
             throw new IllegalArgumentException("invalid app shortcut action");
         }
-        this.id = id;
+        this.id = AndroidShortcutSpec.requireId(id);
         this.label = label;
         this.icon = icon;
         this.packageName = packageName;

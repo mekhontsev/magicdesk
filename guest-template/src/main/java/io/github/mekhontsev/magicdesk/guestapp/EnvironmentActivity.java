@@ -27,12 +27,15 @@ public final class EnvironmentActivity extends Activity {
     private boolean pendingConnectionResult;
     private AlertDialog confirmation;
     private AlertDialog replacement;
-    private final Runnable updated=this::refresh;
+    private final EnvironmentService.Observer updated=new EnvironmentService.Observer() {
+        @Override public void stateChanged() { refresh(); }
+        @Override public void screenChanged() { terminal.outputChanged(); }
+    };
     private final ServiceConnection connection=new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name,IBinder binder) {
             service=((EnvironmentService.Connection)binder).service();
             terminal.attach(service);
-            service.changed=updated;
+            service.observer=updated;
             deliverConnectionResult();
             openPending();
         }
@@ -93,7 +96,7 @@ public final class EnvironmentActivity extends Activity {
         if (service.closed()) { finish(); return; }
         String text=service.installed() ? service.status : service.active() ? service.status : "No Linux environment";
         status.setText(text); status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
-        terminal.invalidate(); invalidateOptionsMenu();
+        terminal.refreshInput(); terminal.invalidate(); invalidateOptionsMenu();
         if (!service.awaitingTerminalChoice()) {
             if (replacement!=null) { replacement.dismiss(); replacement=null; }
         } else if (replacement==null && !isFinishing() && !isDestroyed()) {
@@ -185,7 +188,7 @@ public final class EnvironmentActivity extends Activity {
         state.putBoolean("connectionResult",pendingConnectionResult);
     }
     private void detach() {
-        if (service!=null) { if (service.changed==updated) service.changed=null; service=null; }
+        if (service!=null) { if (service.observer==updated) service.observer=null; service=null; }
         if (terminal!=null) terminal.attach(null);
     }
     @Override protected void onDestroy() {

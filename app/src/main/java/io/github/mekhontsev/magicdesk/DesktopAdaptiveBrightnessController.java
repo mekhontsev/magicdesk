@@ -77,8 +77,7 @@ final class DesktopAdaptiveBrightnessController {
     }
 
     void close() {
-        mBrightnessMode.stopObserving();
-        release();
+        ResourceCleanup.run(mBrightnessMode::stopObserving, this::release);
     }
 
     private void onModeChanged() {
@@ -163,16 +162,20 @@ final class DesktopAdaptiveBrightnessController {
         }
 
         @Override public void observe(final Runnable changed) {
-            mObserver = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
-                @Override public void onChange(final boolean selfChange) { changed.run(); }
+            final var observer = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                @Override public void onChange(final boolean selfChange) {
+                    if (mObserver == this) changed.run();
+                }
             };
             mContext.getContentResolver().registerContentObserver(
-                    Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE), false, mObserver);
+                    Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE), false, observer);
+            mObserver = observer;
         }
 
         @Override public void stopObserving() {
-            if (mObserver != null) mContext.getContentResolver().unregisterContentObserver(mObserver);
+            final var observer = mObserver;
             mObserver = null;
+            if (observer != null) mContext.getContentResolver().unregisterContentObserver(observer);
         }
     }
 }

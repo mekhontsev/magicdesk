@@ -1,7 +1,5 @@
 package com.termux.terminal;
 
-import android.util.Base64;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -101,7 +99,7 @@ public class OperatingSystemControlTest extends TerminalTestCase {
 	}
 
 	void assertIndexColorsMatch(int[] expected) {
-		for (int i = 0; i < 255; i++)
+		for (int i = 0; i < TextStyle.COLOR_INDEX_FOREGROUND; i++)
 			assertEquals("index=" + i, expected[i], mTerminal.mColors.mCurrentColors[i]);
 	}
 
@@ -111,11 +109,9 @@ public class OperatingSystemControlTest extends TerminalTestCase {
 		System.arraycopy(mTerminal.mColors.mCurrentColors, 0, initialColors, 0, initialColors.length);
 		int[] expectedColors = new int[initialColors.length];
 		System.arraycopy(mTerminal.mColors.mCurrentColors, 0, expectedColors, 0, expectedColors.length);
-		Random rand = new Random();
-		for (int endType = 0; endType < 3; endType++) {
-			// Both BEL (7) and ST (ESC \) can end an OSC sequence.
-			String ender = (endType == 0) ? "\007" : "\033\\";
-			for (int i = 0; i < 255; i++) {
+		Random rand = new Random(104);
+		for (String ender : new String[]{"\007", "\033\\"}) {
+			for (int i = 0; i < TextStyle.COLOR_INDEX_FOREGROUND; i++) {
 				expectedColors[i] = 0xFF000000 + (rand.nextInt() & 0xFFFFFF);
 				int r = (expectedColors[i] >> 16) & 0xFF;
 				int g = (expectedColors[i] >> 8) & 0xFF;
@@ -127,19 +123,66 @@ public class OperatingSystemControlTest extends TerminalTestCase {
 		}
 
 		enterString("\033]104;0\007");
-		expectedColors[0] = new TerminalColorScheme().mDefaultColors[0];
+		expectedColors[0] = initialColors[0];
 		assertIndexColorsMatch(expectedColors);
 		enterString("\033]104;1;2\007");
-		expectedColors[1] = new TerminalColorScheme().mDefaultColors[1];
-		expectedColors[2] = new TerminalColorScheme().mDefaultColors[2];
+		expectedColors[1] = initialColors[1];
+		expectedColors[2] = initialColors[2];
 		assertIndexColorsMatch(expectedColors);
 		enterString("\033]104\007"); // Reset all colors.
-		assertIndexColorsMatch(new TerminalColorScheme().mDefaultColors);
+		assertIndexColorsMatch(TerminalColorScheme.newPalette());
 	}
 
-	public void disabledTestSetClipboard() {
-		// Cannot run this as a unit test since Base64 is a android.util class.
-		enterString("\033]52;c;" + Base64.encodeToString("Hello, world".getBytes(), 0) + "\007");
+	public void testClipboardWritesAreDistinctFromQueries() {
+		withTerminalSized(4, 4);
+		enterString("\033]52;c;aGVs bG8=\007\033]52;c;?\007\033]52;c;%%%\007");
+		assertEquals(List.of("hello"), mOutput.clipboardPuts);
+		assertEquals("", mOutput.getOutputAndClear());
+		enterString("\033]52;c;\007");
+		assertEquals(List.of("hello", ""), mOutput.clipboardPuts);
+	}
+
+	public void testPaletteQueriesAndIndependentResetDomains() {
+		withTerminalSized(4, 4);
+		enterString("\033]4;0;#123456;255;#654321\007");
+		assertEnteringStringGivesResponse("\033]4;255;?;0;?\033\\",
+			"\033]4;255;rgb:6565/4343/2121\033\\\033]4;0;rgb:1212/3434/5656\033\\");
+		enterString("\033]10;#010203;#040506;#070809\007");
+		assertEnteringStringGivesResponse("\033]11;?;?\007",
+			"\033]11;rgb:0404/0505/0606\007\033]12;rgb:0707/0808/0909\007");
+		enterString("\033]104\007");
+		assertColor(TextStyle.COLOR_INDEX_CURSOR, 0xff070809);
+		assertColor(TextStyle.COLOR_INDEX_BACKGROUND, 0xff040506);
+		assertColor(TextStyle.COLOR_INDEX_FOREGROUND, 0xff010203);
+	}
+
+	public void testPaletteChangesNotifyOnceAndOnlyForVisibleChanges() {
+		withTerminalSized(4, 4);
+		int before = mOutput.colorsChanged;
+		enterString("\033]4;1;#010203;2;#040506\007");
+		assertEquals(before + 1, mOutput.colorsChanged);
+		enterString("\033]4;1;#010203;2;?;3;invalid\007");
+		assertEquals(before + 1, mOutput.colorsChanged);
+		enterString("\033]104;1;2\007");
+		assertEquals(before + 2, mOutput.colorsChanged);
+	}
+
+	public void testX11NumericColorForms() {
+		assertEquals(0xff30a070, TerminalColors.parse("#3a7"));
+		assertEquals(0xff33aa77, TerminalColors.parse("rgb:3/aa/777"));
+		assertEquals(0xffff0000, TerminalColors.parse("rgb:ffff/0/0"));
+		assertEquals(0, TerminalColors.parse("rgb:11-22-33"));
+		assertEquals(0, TerminalColors.parse("#123451234512345"));
+	}
+
+	public void testPaletteIgnoresUnknownEntriesWithoutLosingSupportedOnes() {
+		withTerminalSized(4, 4);
+		enterString("\033]4;256;#777777;1;#112233\007\033]104;300;1;\007");
+		assertColor(1, TerminalColorScheme.newPalette()[1]);
+		assertColor(TextStyle.COLOR_INDEX_FOREGROUND, 0xffffffff);
+		enterString("\033]10;;#abcdef\007");
+		assertColor(TextStyle.COLOR_INDEX_FOREGROUND, 0xffffffff);
+		assertColor(TextStyle.COLOR_INDEX_BACKGROUND, 0xffabcdef);
 	}
 
 	public void testResettingTerminalResetsColor() throws Exception {
@@ -148,7 +191,7 @@ public class OperatingSystemControlTest extends TerminalTestCase {
 		enterString("\033]4;5;#00FFAB\007").assertColor(5, 0xFF00FFAB);
 		enterString("\033]4;255;#ABFFAB\007").assertColor(255, 0xFFABFFAB);
 		mTerminal.reset();
-		assertIndexColorsMatch(new TerminalColorScheme().mDefaultColors);
+		assertIndexColorsMatch(TerminalColorScheme.newPalette());
 	}
 
 	public void testSettingDynamicColors() {

@@ -93,10 +93,10 @@ public final class WaylandApplicationIdentityTest {
                 Fixture f=new Fixture();
                 check(f.recipeWindow("other")==-1,"wrong recipe reused");
                 check(f.recipeWindow("editor")==0,"pending launch lost");
-                f.host(100,0);
+                f.host(100,0,false);
                 check(f.hostTaskId(0)==100,"pending task not reused");
                 f.catalog=List.of(new WaylandSession.Window(1,true),new WaylandSession.Window(2,true));
-                f.applicationLifetime.windows(true,true); f.host(100,1); f.host(200,2);
+                f.applicationLifetime.windows(true,true); f.host(100,1,false); f.host(200,2,false);
                 check(f.recipeWindow("editor")==1 && f.hostTaskId(1)==100,"application identity lost");
                 f.catalog=List.of(new WaylandSession.Window(3,true,1), new WaylandSession.Window(1,true), new WaylandSession.Window(2,true));
                 check(f.windowRecipe(3)==null && f.windowRecipe(1)==f.recipe && f.windowRecipe(99)==null,

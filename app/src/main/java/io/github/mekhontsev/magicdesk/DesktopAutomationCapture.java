@@ -44,9 +44,7 @@ final class DesktopAutomationCapture {
     DesktopAutomationResult samplePixels(final JSONObject args) {
         try {
             final JSONArray points = args.getJSONArray("points");
-            if (points.length() == 0 || points.length() > 64) {
-                throw new IllegalArgumentException("points must contain 1 to 64 coordinates");
-            }
+            CaptureRequest.requirePointCount(points.length());
             final int[] x = new int[points.length()];
             final int[] y = new int[points.length()];
             for (int i = 0; i < points.length(); i++) {

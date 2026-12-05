@@ -12,7 +12,7 @@ import org.json.JSONObject;
 /** Existing pipe-shell relay, launched inside one captured Linux session. No second job protocol. */
 final class LinuxCommandStream implements CommandStream {
     private final OperationResources resources = new OperationResources();
-    private final AtomicBoolean closed = new AtomicBoolean(), offered = new AtomicBoolean();
+    private final AtomicBoolean closed = new AtomicBoolean();
     private final CompletableFuture<ExecutorSocketChannel> ready = new CompletableFuture<>();
     private final LinuxAutomationLaunch.Target target;
     private OperationResources.Slot owner;
@@ -20,31 +20,12 @@ final class LinuxCommandStream implements CommandStream {
 
     LinuxCommandStream(LinuxAutomationLaunch.Target target) throws IOException {
         this.target = target;
-        byte[] nonce = new byte[32]; new java.security.SecureRandom().nextBytes(nonce);
-        String token = java.util.HexFormat.of().formatHex(nonce);
-        try {
+        String token = PtyBridgeHello.newToken();
+        try (var admissions = new LinuxSocketAdmissions("Linux console admission")) {
             owner = target.bus().retain(this);
             var endpointSlot = resources.reserve();
-            ExecutorSocketEndpoint endpoint = target.owner().endpoint(target, fd -> {
-                if (!offered.compareAndSet(false, true)) return;
-                var socket = ParcelFileDescriptor.dup(fd.getFileDescriptor());
-                ExecutorSocketChannel accepted;
-                try { accepted = new ExecutorSocketChannel(socket); }
-                catch (IOException error) { socket.close(); throw error; }
-                var channelSlot = resources.reserve(); channelSlot.attach(accepted);
-                accepted.readTimeout(5000);
-                new Thread(() -> {
-                    try {
-                        var input = new DataInputStream(accepted.input);
-                        if (input.readUnsignedByte() != 17 || input.readInt() != 64) throw new IOException("Invalid Linux console admission");
-                        byte[] supplied = new byte[64]; input.readFully(supplied);
-                        if (!java.security.MessageDigest.isEqual(supplied, token.getBytes(StandardCharsets.US_ASCII)))
-                            throw new IOException("Wrong Linux console admission");
-                        accepted.readTimeout(0);
-                        if (!ready.complete(accepted)) accepted.close();
-                    } catch (IOException error) { ready.completeExceptionally(error); channelSlot.close(); }
-                }, "Linux console admission").start();
-            }, error -> { ready.completeExceptionally(error); close(); });
+            ExecutorSocketEndpoint endpoint = target.owner().endpoint(target, fd -> offer(admissions, fd, token),
+                    error -> { ready.completeExceptionally(error); close(); });
             endpointSlot.attach(endpoint);
             JSONObject context = target.bus().context();
             String helper = context.getString("pipeHelper"), shell = context.getString("shell");
@@ -61,6 +42,29 @@ final class LinuxCommandStream implements CommandStream {
             close(); throw new IOException("Cannot open Linux console: " + ShellAccess.usefulMessage(error), error);
         }
     }
+
+    private void offer(LinuxSocketAdmissions admissions, ParcelFileDescriptor fd, String token) throws IOException {
+        if (ready.isDone()) return;
+        var socket = ParcelFileDescriptor.dup(fd.getFileDescriptor());
+        ExecutorSocketChannel peer;
+        try { peer = new ExecutorSocketChannel(socket); }
+        catch (IOException | RuntimeException error) { socket.close(); throw error; }
+        var slot = resources.reserve();
+        slot.attach(peer);
+        try {
+            if (!admissions.offer(() -> {
+                boolean selected = false;
+                try {
+                    peer.readTimeout(PtyBridgeHello.PEER_TIMEOUT_MS);
+                    if (ready.isDone() || !PtyBridgeHello.command(new DataInputStream(peer.input)::readFully, token)) return;
+                    peer.readTimeout(0);
+                    selected = ready.complete(peer);
+                } catch (IOException rejected) {
+                    // A candidate has not established ownership; the original startup deadline remains in force.
+                } finally { if (!selected) slot.close(); }
+            })) slot.close();
+        } catch (RuntimeException error) { slot.close(); throw error; }
+    }
     @Override public InputStream inputStream() throws IOException { requireCurrent(); return channel.input; }
     @Override public void writeLine(String line) throws IOException {
         requireCurrent(); channel.output.write((line + "\n").getBytes(StandardCharsets.UTF_8)); channel.output.flush();
@@ -71,7 +75,7 @@ final class LinuxCommandStream implements CommandStream {
     @Override public void close() {
         if (!closed.compareAndSet(false, true)) return;
         ready.completeExceptionally(new IOException("Linux console closed"));
-        resources.close();
-        if (owner != null) owner.close();
+        try { resources.close(); }
+        finally { if (owner != null) owner.close(); }
     }
 }

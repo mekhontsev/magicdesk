@@ -4,6 +4,23 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class RuntimeCapabilitiesTest {
+    @Test public void unrelatedServicesDoNotDiscoverTermuxAndEachReportChecksItAtMostOnce() throws Exception {
+        for (boolean enabled : new boolean[]{false, true}) {
+            int[] reads = {0};
+            var caps = new RuntimeCapabilities(35, true, () -> { ++reads[0]; return "termux_run_command"; },
+                    DesktopSetupStatus.State.READY, FrameworkDesktopShellApi.Mode.NATIVE,
+                    new RuntimeLimits.Values(RuntimeLimits.Access.SHELL, enabled, true));
+            for (var service : RuntimeCapabilities.Service.values()) {
+                if (service != RuntimeCapabilities.Service.TERMUX) caps.missing(service);
+            }
+            assertEquals(0, reads[0]);
+            var termux = caps.toJson().getJSONObject("termux");
+            assertEquals(enabled ? 1 : 0, reads[0]);
+            assertFalse(termux.getBoolean("ready"));
+            assertEquals(enabled ? "termux_run_command" : "termux_disabled", termux.getString("missing"));
+        }
+    }
+
     @Test public void shellModeIsAnObservationNotAnotherServicePrerequisite() throws Exception {
         for (final var mode : FrameworkDesktopShellApi.Mode.values()) {
             final var caps = new RuntimeCapabilities(35, true, true, true, DesktopSetupStatus.State.READY,

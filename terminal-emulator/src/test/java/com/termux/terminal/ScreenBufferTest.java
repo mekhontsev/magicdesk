@@ -2,6 +2,21 @@ package com.termux.terminal;
 
 public class ScreenBufferTest extends TerminalTestCase {
 
+	public void testSelectionIncludesLastTouchedWideGlyphAndNoCellBeyondRightEdge() {
+		withTerminalSized(5, 3).enterString("A\uff31BC\r\nXY");
+		TerminalBuffer screen = mTerminal.getScreen();
+		assertEquals("A\uff31", screen.getSelectedText(0, 0, 1, 0));
+		assertEquals("\nX", screen.getSelectedText(5, 0, 0, 1));
+	}
+
+	public void testWordOffsetUsesCellsAcrossWrappedUnicodeAndHistory() {
+		withTerminalSized(5, 2).enterString("A\uff31 BCDE F\r\nH");
+		TerminalBuffer screen = mTerminal.getScreen();
+		assertEquals("BCDE", screen.getWordAtLocation(4, -1));
+		assertEquals("BCDE", screen.getWordAtLocation(0, 0));
+		assertEquals("", screen.getWordAtLocation(3, 0));
+	}
+
 	public void testBasics() {
 		TerminalBuffer screen = new TerminalBuffer(5, 3, 3);
 		assertEquals("", screen.getTranscriptText());

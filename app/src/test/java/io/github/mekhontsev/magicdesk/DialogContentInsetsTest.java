@@ -141,7 +141,7 @@ public final class DialogContentInsetsTest {
             }
         }
         String create = RuntimeSourceFixture.methods("UiDialogs", "create");
-        assertTrue(create.indexOf("dialog.create()") < create.indexOf("DialogContentInsets.bind"));
+        RuntimeSourceFixture.assertOrder(create, "dialog.create()", "DialogContentInsets.bind");
         assertFalse(create.contains("setOnShowListener"));
         assertFalse(create.contains("setOnDismissListener"));
         assertFalse(RuntimeSourceFixture.methods("UiAppearance", "dialog").contains("DialogContentInsets"));

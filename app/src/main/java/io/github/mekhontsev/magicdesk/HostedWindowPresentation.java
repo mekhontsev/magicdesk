@@ -25,6 +25,8 @@ final class HostedWindowPresentation {
     interface Session {
         boolean ready();
         boolean containsWindow(long window);
+        void host(int taskId, long window, boolean focused);
+        void releaseHost(int taskId);
         int hostTaskId(long window);
         Intent windowIntent(Context context, long window);
         void presentationChanged();
@@ -69,15 +71,40 @@ final class HostedWindowPresentation {
     }
 
     void host(Activity activity) {
-        if (closed || activity.isFinishing()) return;
+        if (closed || activity.isFinishing() || activity.isDestroyed()) return;
+        int task = activity.getTaskId();
+        Host host = hosts.get(task);
+        if (host == null || host.activity.get() != activity) {
+            if (host != null) releaseHost(task, host);
+            host = new Host();
+            host.activity = new WeakReference<>(activity);
+            hosts.put(task, host);
+        }
+        refreshHost(activity, host);
+    }
+
+    boolean ownsHost(Activity activity) {
+        Host host = hosts.get(activity.getTaskId());
+        return host != null && host.activity.get() == activity;
+    }
+
+    void updateClient(Activity activity, long window, boolean focused) {
+        if (ownsHost(activity)) session.host(activity.getTaskId(), window, focused);
+    }
+
+    void refreshHost(Activity activity) {
+        Host host = hosts.get(activity.getTaskId());
+        if (host != null && host.activity.get() == activity && !activity.isFinishing() && !activity.isDestroyed())
+            refreshHost(activity, host);
+    }
+
+    private void refreshHost(Activity activity, Host host) {
         session.viewerAttached();
-        DisplayTaskRecents.requestRefresh();
+        DisplayTaskRecents.hostChanged();
         source = new WeakReference<>(activity);
         long version = ++generation;
         int display = activity.getDisplay() == null ? 0 : activity.getDisplay().getDisplayId();
         int task = activity.getTaskId();
-        Host host = hosts.computeIfAbsent(task, key -> new Host());
-        host.activity = new WeakReference<>(activity);
         if (activity instanceof ContentHost content && host.observed != content.hostedSurface()) {
             host.releaseObservation();
             host.observed = content.hostedSurface();
@@ -130,12 +157,23 @@ final class HostedWindowPresentation {
         }
         return false;
     }
+    private static ContentHost liveContent(Activity activity) {
+        return activity instanceof ContentHost content && !activity.isDestroyed() && !activity.isFinishing()
+                ? content : null;
+    }
+
+    int liveWindowCount() {
+        int count = 0;
+        for (var host : hosts.values()) if (liveContent(host.activity.get()) != null) count++;
+        return count;
+    }
+
     java.util.List<Observation> observations() {
         var result = new java.util.ArrayList<Observation>();
         for (var entry : hosts.entrySet()) {
             Activity activity = entry.getValue().activity.get();
-            if (activity == null || activity.isDestroyed() || activity.isFinishing()
-                    || !(activity instanceof ContentHost content)) continue;
+            ContentHost content = liveContent(activity);
+            if (content == null) continue;
             var surface = content.hostedSurface();
             result.add(new Observation(entry.getKey(), activity.getDisplay() == null ? -1 : activity.getDisplay().getDisplayId(),
                     content.hostedWindowId(), activity.hasWindowFocus(), surface != null && surface.isAttachedToWindow(),
@@ -147,8 +185,8 @@ final class HostedWindowPresentation {
     void detachViewer(int taskId) {
         var host = hosts.get(taskId);
         Activity activity = host == null ? null : host.activity.get();
-        if (activity == null || activity.isDestroyed() || activity.isFinishing()
-                || !(activity instanceof ContentHost content) || !content.wholeDesktopViewer())
+        ContentHost content = liveContent(activity);
+        if (content == null || !content.wholeDesktopViewer())
             throw new IllegalArgumentException("Select a live whole-desktop viewer task");
         activity.finishAndRemoveTask();
     }
@@ -167,20 +205,24 @@ final class HostedWindowPresentation {
     }
     void close() {
         closed = true; generation++; presented.clear(); recovering.clear(); clientSizes.clear();
-        hosts.values().forEach(Host::releaseObservation); hosts.clear(); source.clear();
+        hosts.forEach(this::releaseHost); hosts.clear(); source.clear();
         session.observationChanged();
     }
 
     void hostRemoved(Activity activity, long window, boolean clientCloseRequested) {
-        Host host = hosts.remove(activity.getTaskId());
-        if (host != null) host.releaseObservation();
+        int task = activity.getTaskId();
+        Host host = hosts.get(task);
+        if (host == null || host.activity.get() != activity) return;
+        hosts.remove(task);
+        releaseHost(task, host);
+        if (source.get() == activity) source.clear();
         session.observationChanged();
         if (session.backgroundOutput()) { session.presentationChanged(); return; }
         if (closed || !clientCloseRequested || window == 0 || !recovering.add(window)) return;
         final DesktopLaunchPresentation replacement;
         final Intent replacementIntent = intent(window);
         try {
-            if (host == null || host.placement == null) throw new IllegalStateException("Host placement is unavailable");
+            if (host.placement == null) throw new IllegalStateException("Host placement is unavailable");
             replacement = ToolApplications.replacementPresentation(activity, host.placement);
             SystemBarInsets.preserveCaption(activity, replacementIntent);
         } catch (RuntimeException error) {
@@ -208,6 +250,11 @@ final class HostedWindowPresentation {
 
     private Intent intent(long window) {
         return session.windowIntent(context, window);
+    }
+
+    private void releaseHost(int taskId, Host host) {
+        host.releaseObservation();
+        session.releaseHost(taskId);
     }
 
     private void applyClientSize(Activity activity, Host host) {

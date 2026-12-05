@@ -1,8 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.database.ContentObserver;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.LinearLayout;
@@ -18,7 +15,7 @@ final class PointerSpeedPanelController {
 
     private final DesktopShellActivity mActivity;
     private final DesktopUiFactory mUi;
-    private ContentObserver mObserver;
+    private UiSubscriptions.Scope mScope;
     private SeekBar mSlider;
     private TextView mValue;
     private boolean mTracking;
@@ -31,28 +28,9 @@ final class PointerSpeedPanelController {
         mUi = ui;
     }
 
-    void start() {
-        if (mObserver != null) {
-            return;
-        }
-        mObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
-            @Override
-            public void onChange(final boolean selfChange) {
-                refresh();
-            }
-        };
-        mActivity.getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(POINTER_SPEED),
-                false,
-                mObserver);
-    }
-
-    void stop() {
-        if (mObserver == null) {
-            return;
-        }
-        mActivity.getContentResolver().unregisterContentObserver(mObserver);
-        mObserver = null;
+    void observe(UiSubscriptions.Scope scope) {
+        scope.observe(mActivity.getContentResolver(), this::refresh, Settings.System.getUriFor(POINTER_SPEED));
+        mScope = scope;
     }
 
     void populate(final LinearLayout parent, final int spacing) {
@@ -127,6 +105,8 @@ final class PointerSpeedPanelController {
     }
 
     private void apply(final int speed) {
+        final var owner = mScope;
+        if (owner == null || !owner.isActive()) return;
         if (!ShellAccess.isReady() || mWritePending) {
             refresh();
             return;
@@ -137,36 +117,27 @@ final class PointerSpeedPanelController {
         }
         mWritePending = true;
         refresh();
-        DesktopOperations.executeSerialized(() -> {
-            boolean success = false;
-            String detail = "";
-            try {
-                ShellAccess.run(
-                        "/system/bin/settings put system "
-                                + POINTER_SPEED + " " + value);
-                success = true;
-            } catch (IOException error) {
-                detail = error.getMessage();
-            }
-            final boolean applied = success;
-            final String failureDetail = detail;
-            mActivity.runOnUiThread(() -> {
-                if (mActivity.isActivityUnavailable()) {
+        try {
+            DesktopOperations.executeSerialized(() -> {
+                try {
+                    ShellAccess.run("/system/bin/settings put system " + POINTER_SPEED + " " + value);
+                } catch (IOException | RuntimeException error) {
+                    mActivity.runOnUiThread(() -> finishWrite(owner, error));
                     return;
                 }
-                mWritePending = false;
-                refresh();
-                if (!applied) {
-                    mActivity.setErrorStatus(
-                            "INPUT-POINTER-001",
-                            mActivity.getString(
-                                    R.string.status_pointer_speed_failed)
-                                    + (failureDetail == null
-                                            || failureDetail.isEmpty()
-                                            ? "" : ": " + failureDetail));
-                }
+                mActivity.runOnUiThread(() -> finishWrite(owner, null));
             });
-        });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            finishWrite(owner, error);
+        }
+    }
+
+    private void finishWrite(UiSubscriptions.Scope owner, Throwable error) {
+        mWritePending = false;
+        if (!mScope.isActive() || mActivity.isActivityUnavailable()) return;
+        refresh();
+        if (error != null && mScope == owner) mActivity.setErrorStatus("INPUT-POINTER-001",
+                mActivity.getString(R.string.status_pointer_speed_failed) + ": " + ShellAccess.usefulMessage(error));
     }
 
     private int readSpeed() {

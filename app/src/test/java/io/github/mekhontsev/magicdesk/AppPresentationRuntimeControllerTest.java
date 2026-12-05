@@ -41,6 +41,32 @@ public final class AppPresentationRuntimeControllerTest {
     }
 
     @Test
+    public void unprofiledOccupantEndsThePreviousApplicationsAttempt() {
+        assertTrue(AppPresentationProfileStore.setScale(APP, 125));
+        var controller = new AppPresentationRuntimeController(PROFILE, mApplier, null);
+        controller.start();
+        var profiled = task(42, 160);
+        var unprofiled = task(42, 160, "other.application");
+        controller.observe(java.util.List.of(profiled), 160);
+        controller.observe(java.util.List.of(unprofiled), 160);
+        controller.observe(java.util.List.of(profiled), 160);
+        controller.observe(java.util.List.of(profiled), 160);
+        assertEquals(2, mApplier.calls);
+    }
+
+    @Test
+    public void aStoredProfileForAnotherSerialCannotSetDensityForTheSameLocalPackage() {
+        var foreign = new AppProfile(10, 99).application(APP.packageName);
+        assertTrue(AppPresentationProfileStore.setScale(foreign, 150));
+        var controller = new AppPresentationRuntimeController(PROFILE, mApplier, null);
+        controller.start();
+        var tasks = java.util.List.of(task(42, 160));
+        controller.observe(tasks, 160);
+        assertTrue(controller.applyStoredApplication(foreign, 240, tasks, null));
+        assertEquals(0, mApplier.calls);
+    }
+
+    @Test
     public void existingTaskIsUpdatedOncePerEffectiveDensity() {
         assertTrue(AppPresentationProfileStore.setScale(
                 APP, 125));
@@ -141,13 +167,17 @@ public final class AppPresentationRuntimeControllerTest {
     private static TaskRepository.TaskEntry task(
             final int taskId,
             final int densityDpi) {
+        return task(taskId, densityDpi, APP.packageName);
+    }
+
+    private static TaskRepository.TaskEntry task(int taskId, int densityDpi, String pkg) {
         return new TaskRepository.TaskEntry(
                 taskId,
                 taskId,
                 3,
-                APP.packageName,
-                "example.application/.MainActivity",
-                "example.application/.MainActivity",
+                pkg,
+                pkg + "/.MainActivity",
+                pkg + "/.MainActivity",
                 "freeform",
                 new Rect(0, 0, 800, 600),
                 FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD,

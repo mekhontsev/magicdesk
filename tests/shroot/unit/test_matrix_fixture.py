@@ -3,6 +3,7 @@ import _bootstrap
 import json
 import argparse
 import importlib.util
+import os
 import shlex
 import shutil
 import subprocess
@@ -40,6 +41,25 @@ with patch.object(sys, 'path', [str(LAB), str(LAB / 'fixtures'), *sys.path]):
 
 
 class MatrixFixtureTest(unittest.TestCase):
+    def test_kwin_session_prepends_only_nonempty_library_directories(self):
+        script = _bootstrap.fixture('kwin-module-session.sh').read_text().replace(
+            '. /etc/profile.d/magicdesk-graphics.sh', '. /dev/null')
+        with tempfile.TemporaryDirectory() as directory:
+            compositor = Path(directory) / 'capture'
+            compositor.write_text('#!' + shutil.which('sh') + '\nprintf "%s" "$LD_LIBRARY_PATH"\n')
+            compositor.chmod(0o700)
+            for inherited in (None, '', '/lib:/extra'):
+                with self.subTest(inherited=inherited):
+                    env = dict(os.environ, MD_KWIN_GDB=str(compositor), WAYLAND_DISPLAY='test')
+                    if inherited is None:
+                        env.pop('LD_LIBRARY_PATH', None)
+                    else:
+                        env['LD_LIBRARY_PATH'] = inherited
+                    result = subprocess.check_output([shutil.which('sh'), '-eu', '-c', script],
+                                                     env=env, text=True, timeout=5)
+                    self.assertEqual('/tmp/md-kwin-module/patched'
+                                     + (':' + inherited if inherited else ''), result)
+
     def test_graphical_recipe_runs_on_the_host_jdk(self):
         with tempfile.TemporaryDirectory() as directory:
             installed_desktop.compile_recipe(Path(directory))
@@ -376,14 +396,18 @@ assert controller['execute']('probe', command) == 7
                            ('openrc', ('rc-service', 'k3s', 'stop'))):
             operations = []
             console = mock_open()
+            service = '/etc/systemd/system/k3s.service' if init == 'systemd' else '/etc/init.d/k3s'
+            killall = '/usr/local/bin/k3s-killall.sh'
+            receipt = json.dumps(dict(owned=[service, killall], backups={}, parents=[]))
             with self.subTest(init=init), patch.object(Path, 'exists', return_value=True), \
+                    patch.object(Path, 'is_dir', return_value=False), patch.object(Path, 'read_text', return_value=receipt), \
+                    patch.object(Path, 'unlink', autospec=True, side_effect=lambda p, **kw: operations.append(('unlink', str(p)))), \
                     patch.object(k3s_boot_guest, 'command', side_effect=lambda *a: operations.append(a)), \
-                    patch.object(k3s_boot_guest, 'cleanup', side_effect=lambda p: operations.append(('restore', p))), \
                     patch('builtins.open', console):
                 k3s_boot_guest.cleanup_boot(Path('/fixture'), init)
-            self.assertEqual([stop, ('/bin/sh', '/usr/local/bin/k3s-killall.sh'),
-                              ('restore', Path('/fixture'))], operations[:3])
-            self.assertEqual('systemctl' if init == 'systemd' else 'openrc-shutdown', operations[3][0])
+            self.assertEqual([stop, ('/bin/sh', killall), ('unlink', service), ('unlink', killall),
+                              ('unlink', '/fixture/installation.json')], operations[:-1])
+            self.assertEqual('systemctl' if init == 'systemd' else 'openrc-shutdown', operations[-1][0])
             output = ''.join(call.args[0] for call in console().write.call_args_list)
             self.assertIn('K3S_BOOT_CLEANUP True', output)
 
@@ -449,7 +473,7 @@ assert controller['execute']('probe', command) == 7
     def test_offscreen_does_not_open_android_hosts_or_claim_awake(self):
         client = Mock()
         client.call.return_value = dict(matched=True, session={
-            'offscreen': {'outputs': [{'windowId': 17}]}})
+            'offscreen': {'outputs': [{'windowId': 6, 'ready': False}, {'windowId': 17, 'ready': True}]}})
         state = dict(offscreen=True, sessionId='graphics')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'session.json'

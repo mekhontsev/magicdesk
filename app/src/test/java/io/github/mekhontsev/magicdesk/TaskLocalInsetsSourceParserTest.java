@@ -7,6 +7,32 @@ import static org.junit.Assert.assertNull;
 import org.junit.Test;
 
 public final class TaskLocalInsetsSourceParserTest {
+    private static TaskLocalInsetsSourceParser.CaptionSource findCaptionSource(String dump, int taskId) {
+        return TaskLocalInsetsSourceParser.findCaptionSources(dump, java.util.Set.of(taskId)).get(taskId);
+    }
+
+    private static int findCaptionSourceId(String dump, int taskId) {
+        var source = findCaptionSource(dump, taskId);
+        return source == null ? TaskLocalInsetsSourceParser.NO_SOURCE_ID : source.sourceId;
+    }
+
+    @Test public void batchKeepsFirstSourcePerTaskAndIsolatesMalformedIds() {
+        var sources = TaskLocalInsetsSourceParser.findCaptionSources("""
+                * Task{a #5 type=standard}
+                  InsetsSource id=100000002 type=captionBar
+                  InsetsSource id=22 type=captionBar
+                * Task{b #8 type=standard}
+                  InsetsSource id=11 type=captionBar
+                * Task{c #7 type=standard}
+                  InsetsSource id=33 type=captionBar
+                * Task{d #8 type=standard}
+                  InsetsSource id=44 type=captionBar
+                """, java.util.Set.of(5, 7, 8, 9));
+        assertEquals(java.util.Set.of(7, 8), sources.keySet());
+        assertEquals(0x11, sources.get(8).sourceId);
+        assertEquals(0x33, sources.get(7).sourceId);
+    }
+
     @Test
     public void findsCaptionSourceOwnedByRequestedTask() {
         final String dump =
@@ -23,9 +49,9 @@ public final class TaskLocalInsetsSourceParserTest {
                         + "type=mandatorySystemGestures\n";
         assertEquals(
                 0x986a0002,
-                TaskLocalInsetsSourceParser.findCaptionSourceId(dump, 42));
+                findCaptionSourceId(dump, 42));
         final TaskLocalInsetsSourceParser.CaptionSource source =
-                TaskLocalInsetsSourceParser.findCaptionSource(dump, 42);
+                findCaptionSource(dump, 42);
         assertNotNull(source);
         assertNotNull(source.frame);
         assertEquals(240, source.frame.left);
@@ -38,7 +64,7 @@ public final class TaskLocalInsetsSourceParserTest {
     public void continuesAcrossRepeatedTaskSections() {
         assertEquals(
                 0x03070002,
-                TaskLocalInsetsSourceParser.findCaptionSourceId(
+                findCaptionSourceId(
                         "* Task{aaa #9 type=standard mode=freeform}\n"
                                 + "  bounds=[0,0][100,100]\n"
                                 + "* Task{bbb #10 type=standard mode=freeform}\n"
@@ -52,7 +78,7 @@ public final class TaskLocalInsetsSourceParserTest {
     public void ignoresSourcesOutsideRequestedTask() {
         assertEquals(
                 TaskLocalInsetsSourceParser.NO_SOURCE_ID,
-                TaskLocalInsetsSourceParser.findCaptionSourceId(
+                findCaptionSourceId(
                         "* Task{aaa #7 type=standard mode=fullscreen}\n"
                                 + "  bounds=[0,0][1920,1080]\n"
                                 + "* Task{bbb #8 type=standard mode=freeform}\n"
@@ -63,7 +89,7 @@ public final class TaskLocalInsetsSourceParserTest {
     @Test
     public void malformedCoordinatesDoNotBecomeSyntheticZeroes() {
         final TaskLocalInsetsSourceParser.CaptionSource source =
-                TaskLocalInsetsSourceParser.findCaptionSource(
+                findCaptionSource(
                         "* Task{aaa #7 type=standard mode=freeform}\n"
                                 + "  InsetsSource id=12340002 type=captionBar "
                                 + "frame=[2147483648,0][800,40]\n",
@@ -78,12 +104,12 @@ public final class TaskLocalInsetsSourceParserTest {
     public void rejectsMalformedInput() {
         assertEquals(
                 TaskLocalInsetsSourceParser.NO_SOURCE_ID,
-                TaskLocalInsetsSourceParser.findCaptionSourceId(
+                findCaptionSourceId(
                         "* Task{aaa #7 type=standard mode=freeform}\n"
                                 + "  InsetsSource id=not-hex type=captionBar\n",
                         7));
         assertEquals(
                 TaskLocalInsetsSourceParser.NO_SOURCE_ID,
-                TaskLocalInsetsSourceParser.findCaptionSourceId(null, 7));
+                findCaptionSourceId(null, 7));
     }
 }

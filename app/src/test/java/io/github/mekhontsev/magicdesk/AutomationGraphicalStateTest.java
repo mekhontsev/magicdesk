@@ -8,10 +8,44 @@ import io.github.mekhontsev.magicdesk.hosted.HostedMaximization;
 import io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction;
 
 public final class AutomationGraphicalStateTest {
+    @Test public void hostSelectionRequiresTheRequestedDisplayAndTaskTogether() throws Exception {
+        var hosts = new org.json.JSONArray();
+        for (int display : new int[]{0, 8}) for (int window : new int[]{0, 7})
+            hosts.put(new JSONObject().put("wholeDesktop", window == 0).put("taskId", 40 + display + window)
+                    .put("displayId", display).put("windowId", window).put("attached", display == 8));
+        for (int window : new int[]{0, 7}) {
+            var args = new JSONObject();
+            assertEquals(2, AutomationGraphicsObservation.matchingHosts(hosts, window, args, false).length());
+            var attached = AutomationGraphicsObservation.matchingHosts(hosts, window, args, true);
+            assertEquals(1, attached.length());
+            assertEquals(8, attached.getJSONObject(0).getInt("displayId"));
+            args.put("displayId", 8);
+            var exact = AutomationGraphicsObservation.matchingHosts(hosts, window, args, true);
+            assertEquals(1, exact.length());
+            assertEquals(8, exact.getJSONObject(0).getInt("displayId"));
+            args.put("taskId", 40 + window);
+            assertEquals(0, AutomationGraphicsObservation.matchingHosts(hosts, window, args, true).length());
+            args.put("displayId", 0);
+            assertEquals(0, AutomationGraphicsObservation.matchingHosts(hosts, window, args, true).length());
+            assertEquals(1, AutomationGraphicsObservation.matchingHosts(hosts, window, args, false).length());
+        }
+    }
+
+    @Test public void outputReadinessUsesThePublishedOutputAndExactWindow() throws Exception {
+        var outputs = new org.json.JSONArray()
+                .put(new JSONObject().put("windowId", 0).put("ready", false))
+                .put(new JSONObject().put("windowId", 7).put("ready", true));
+        var args = new JSONObject();
+        assertTrue(AutomationGraphicsObservation.hasReadyOutput(outputs, args));
+        assertFalse(AutomationGraphicsObservation.hasReadyOutput(outputs, args.put("windowId", 0)));
+        assertTrue(AutomationGraphicsObservation.hasReadyOutput(outputs, args.put("windowId", 7)));
+        assertFalse(AutomationGraphicsObservation.hasReadyOutput(outputs, args.put("windowId", 8)));
+    }
+
     @Test public void familyWaitRequiresContentAndNeverAcceptsUnmappedMembers() throws Exception {
         var args = new JSONObject().put("condition", "graphics_family_present").put("sessionId", "s")
                 .put("windowId", 5).put("memberType", "dialog");
-        AutomationCommandArguments.check("wait_for_state", args);
+        AutomationCommandCatalog.check("wait_for_state", args);
         AutomationGraphicsObservation.validate("graphics_family_present", args);
         assertFalse(new McpAccessPolicy(java.util.Set.of()).allows("wait_for_state", args));
         assertTrue(new McpAccessPolicy(java.util.Set.of("content")).allows("wait_for_state", args));
@@ -72,13 +106,13 @@ public final class AutomationGraphicalStateTest {
         assertThrows(IllegalArgumentException.class, () -> AutomationGraphicsObservation.validate("task_state", new JSONObject().put("taskId", 1)));
         assertThrows(IllegalArgumentException.class, () -> AutomationGraphicsObservation.validate("shell_surface_absent", new JSONObject().put("workspaceId", "workspace")));
         for (String condition : new String[]{"graphics_ready", "graphics_window_present", "graphics_window_absent", "graphics_host_attached", "graphics_window_state", "task_state", "shell_surface_present"}) {
-            AutomationCommandArguments.check("wait_for_state", new JSONObject().put("condition", condition));
+            AutomationCommandCatalog.check("wait_for_state", new JSONObject().put("condition", condition));
             assertTrue(AutomationGraphicsObservation.supports(condition));
             assertEquals(4321, DesktopAutomationController.waitInterval(condition, 4321, false));
         }
-        assertThrows(IllegalArgumentException.class, () -> AutomationCommandArguments.command("x11.inspect_window"));
-        assertThrows(IllegalArgumentException.class, () -> AutomationCommandArguments.check("graphics.detach_viewer", new JSONObject().put("sessionId", "x").put("windowId", 1)));
-        assertThrows(IllegalArgumentException.class, () -> AutomationCommandArguments.check("graphics.close_window", new JSONObject().put("sessionId", "x").put("taskId", 1)));
+        assertThrows(IllegalArgumentException.class, () -> AutomationCommandCatalog.describe("x11.inspect_window"));
+        assertThrows(IllegalArgumentException.class, () -> AutomationCommandCatalog.check("graphics.detach_viewer", new JSONObject().put("sessionId", "x").put("windowId", 1)));
+        assertThrows(IllegalArgumentException.class, () -> AutomationCommandCatalog.check("graphics.close_window", new JSONObject().put("sessionId", "x").put("taskId", 1)));
     }
     @Test public void capabilityGrantsRemainIndependent() {
         var observe = new McpAccessPolicy(java.util.Set.of());
@@ -93,7 +127,7 @@ public final class AutomationGraphicalStateTest {
     @Test public void dependentPresenceUsesSharedCatalogAndDoesNotAcceptOtherFamilies() throws Exception {
         var args = new JSONObject().put("condition", "graphics_window_present").put("sessionId", "session")
                 .put("parentWindowId", 4294967295L);
-        AutomationCommandArguments.check("wait_for_state", args);
+        AutomationCommandCatalog.check("wait_for_state", args);
         AutomationGraphicsObservation.validate("graphics_window_present", args);
         var layout = new HostedWindowLayout(4294967295L, 100, 100,
                 io.github.mekhontsev.magicdesk.hosted.HostedWindowConstraints.NONE);
@@ -108,15 +142,28 @@ public final class AutomationGraphicalStateTest {
         args.put("windowId", 30);
         assertTrue(AutomationGraphicsObservation.presentMatches(child, args));
         assertThrows(IllegalArgumentException.class, () -> AutomationGraphicsObservation.validate("graphics_window_absent", args));
-        args.put("parentWindowId", 0);
-        assertThrows(IllegalArgumentException.class, () -> AutomationGraphicsObservation.validate("graphics_window_present", args));
         args.put("parentWindowId", -1);
         assertThrows(IllegalArgumentException.class, () -> AutomationGraphicsObservation.validate("graphics_window_present", args));
+    }
+    @Test public void parentlessPresenceIgnoresMappedChildUntilRootMaps() throws Exception {
+        var args = new JSONObject().put("condition", "graphics_window_present").put("sessionId", "session");
+        var child = new GraphicalSessions.Window(31, "Dialog", true, "", "dialog",
+                new HostedWindowLayout(30, 100, 100,
+                        io.github.mekhontsev.magicdesk.hosted.HostedWindowConstraints.NONE), null);
+        assertTrue(AutomationGraphicsObservation.presentMatches(child, args));
+        args.put("parentWindowId", 0);
+        AutomationCommandCatalog.check("wait_for_state", args);
+        AutomationGraphicsObservation.validate("graphics_window_present", args);
+        assertFalse(AutomationGraphicsObservation.presentMatches(child, args));
+        for (boolean mapped : new boolean[]{false, true}) {
+            var root = new GraphicalSessions.Window(30, "Root", mapped, "", "application", HostedWindowLayout.NONE, null);
+            assertEquals(mapped, AutomationGraphicsObservation.presentMatches(root, args));
+        }
     }
     @Test public void titlePresenceIsExactMappedAndIdentityQualified() throws Exception {
         var args = new JSONObject().put("condition", "graphics_window_present").put("sessionId", "session")
                 .put("windowTitle", "Document - Editor").put("windowId", 30).put("parentWindowId", 10);
-        AutomationCommandArguments.check("wait_for_state", args);
+        AutomationCommandCatalog.check("wait_for_state", args);
         AutomationGraphicsObservation.validate("graphics_window_present", args);
         var layout = new HostedWindowLayout(10, 100, 100,
                 io.github.mekhontsev.magicdesk.hosted.HostedWindowConstraints.NONE);

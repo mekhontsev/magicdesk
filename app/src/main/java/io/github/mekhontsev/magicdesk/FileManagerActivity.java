@@ -44,7 +44,7 @@ public final class FileManagerActivity extends Activity
     private static final String EXTRA_SAVE_CONTENT =
             "io.github.mekhontsev.magicdesk.extra.FILE_MANAGER_SAVE_CONTENT";
     private static final String STATE_SAVE_PENDING = "save_pending";
-    static final String DEFAULT_PATH = "/storage/emulated/0";
+    private static final String DEFAULT_PATH = ProfileSharedStorage.app().root.getPath();
 
     private static final String PREFERENCES = "file_manager";
     private static final String PREF_LAST_PATH = "last_path";
@@ -73,7 +73,7 @@ public final class FileManagerActivity extends Activity
     private FileManagerOperationController mOperations;
     private FileManagerImportController mImporter;
     private FileManagerSearchController mSearch;
-    private ShellDirectoryObserverHandle mDirectoryObserver;
+    private ShellObserverRegistration mDirectoryObserver;
     private int mDirectoryObserverGeneration;
     private FileOpenWithController mOpenWith;
     private PopupWindow mItemMenu;
@@ -94,7 +94,6 @@ public final class FileManagerActivity extends Activity
     private boolean mDirectoryRefreshScheduled;
     private volatile boolean mDestroyed;
     private AndroidContentPayload mPendingSave;
-    private boolean mSavingContent;
     private boolean mDirectoryLoaded;
 
     static Intent createSaveIntent(final Context context, final AndroidContentPayload content) {
@@ -161,38 +160,7 @@ public final class FileManagerActivity extends Activity
                         finishOperation(successful, message);
                     }
                 });
-        mImporter = new FileManagerImportController(
-                this,
-                mWorker,
-                mOperations,
-                (result, failure) -> {
-                    if (mDestroyed) {
-                        return;
-                    }
-                    final int copied = result == null ? 0 : result.copied;
-                    if (mSavingContent) {
-                        mSavingContent = false;
-                        if (copied > 0) clearPendingSave();
-                    }
-                    if (result != null && result.cancelled) {
-                        mView.setStatus(getResources().getQuantityString(
-                                R.plurals.file_import_cancelled, result.total, copied, result.total)
-                                + (failure == null ? "" : "\n" + ShellAccess.usefulMessage(failure)));
-                    } else if (failure == null) {
-                        mView.setStatus(getString(
-                                R.string.file_manager_import_complete,
-                                copied));
-                    } else if (copied > 0) {
-                        mView.setStatus(getResources().getQuantityString(
-                                R.plurals.file_manager_import_partial,
-                                result.total, copied, result.total, ShellAccess.usefulMessage(failure)));
-                    } else {
-                        mView.setStatus(getString(
-                                R.string.file_manager_import_failed,
-                                ShellAccess.usefulMessage(failure)));
-                    }
-                    refreshContents();
-                });
+        mImporter = new FileManagerImportController(this, mWorker, mOperations, this::onImportFinished);
         mSearch = new FileManagerSearchController(
                 this,
                 mWorker,
@@ -225,7 +193,7 @@ public final class FileManagerActivity extends Activity
                     }
                 });
         setContentView(mView.root());
-mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(this));
+        mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(this));
         if (savedInstanceState != null
                 && savedInstanceState.containsKey(STATE_CURRENT_PATH)) {
             mCurrentPath = savedInstanceState.getString(
@@ -263,7 +231,6 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
         final String requested = intent.getStringExtra(EXTRA_PATH);
         mPendingRevealPath = intent.getStringExtra(EXTRA_REVEAL_PATH);
         if (requested != null) {
-            stopSearchMode();
             loadDirectory(requested, true, -1);
         }
     }
@@ -373,7 +340,7 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
     @Override
     public void onBack() {
         if (mSearchMode) {
-            exitSearch();
+            loadDirectory(mCurrentPath, false, mHistoryIndex);
             return;
         }
         if (!mSelected.isEmpty()) {
@@ -429,7 +396,6 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
 
     @Override
     public void onNavigate(final String path) {
-        stopSearchMode();
         loadDirectory(path, true, -1);
     }
 
@@ -502,7 +468,6 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
 
     private void onOpen(final ShellFileInfo file) {
         if (file.directory) {
-            stopSearchMode();
             loadDirectory(file.absolutePath, true, -1);
         } else if (file.name.toLowerCase(Locale.ROOT).endsWith(".desktop")) {
             openDesktopEntry(file);
@@ -892,14 +857,12 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
 
     @Override
     public void onNewFile() {
-        showNameDialog(R.string.file_manager_new_file_title, "", name ->
-                createEntry(name, false));
+        createEntry(false);
     }
 
     @Override
     public void onNewFolder() {
-        showNameDialog(R.string.file_manager_new_folder_title, "", name ->
-                createEntry(name, true));
+        createEntry(true);
     }
 
     @Override
@@ -944,18 +907,19 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
 
     @Override
     public void onDelete() {
-        if (mSelected.isEmpty()) {
+        final List<String> paths = List.copyOf(mSelected.keySet());
+        if (paths.isEmpty()) {
             return;
         }
         UiDialogs.builder(this)
                 .setTitle(R.string.file_manager_delete_title)
                 .setMessage(getString(
                         R.string.file_manager_delete_message,
-                        mSelected.size()))
+                        paths.size()))
                 .setPositiveButton(R.string.action_delete,
                         (dialog, which) -> startOperation(
                                 ShellFileSystem.OPERATION_DELETE,
-                                new ArrayList<>(mSelected.keySet()),
+                                paths,
                                 ""))
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
@@ -1309,6 +1273,7 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
         if (mDestroyed) {
             return;
         }
+        stopSearchMode();
         mItemActivation.reset();
         final int generation = mLoadGeneration.incrementAndGet();
         // Invalidate both pending reads and queued observer events before navigation.
@@ -1333,6 +1298,7 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
                 path, mShowHidden, mSortMode, mSortAscending);
         clearFileListing();
         mView.setLoading();
+        observeDirectory(path);
         mWorker.execute(() -> {
             try {
                 final FileDirectoryReader.Listing listing = FileDirectoryReader.read(
@@ -1379,13 +1345,14 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
                             .edit()
                             .putString(PREF_LAST_PATH, canonicalPath)
                             .apply();
-                    observeDirectory(canonicalPath);
                     renderFiles();
+                    if (mDirectoryRefreshScheduled) postObservedRefresh(mDirectoryObserverGeneration);
                 });
             } catch (IOException | RuntimeException error) {
                 runOnUiThread(() -> {
                     if (!mDestroyed
                             && generation == mLoadGeneration.get()) {
+                        closeDirectoryObserver();
                         clearFileListing();
                         mView.setStatus(getString(
                                 R.string.file_manager_load_failed,
@@ -1418,6 +1385,33 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
         updateSelectionSummary(visible);
     }
 
+    private void onImportFinished(final AndroidContentPayload source,
+                                  final ContentImportBatch.Result result, final Throwable failure) {
+        if (mDestroyed) {
+            return;
+        }
+        final int copied = result == null ? 0 : result.copied;
+        if (copied > 0 && source != null && source == mPendingSave) clearPendingSave();
+        if (result != null && result.cancelled) {
+            mView.setStatus(getResources().getQuantityString(
+                    R.plurals.file_import_cancelled, result.total, copied, result.total)
+                    + (failure == null ? "" : "\n" + ShellAccess.usefulMessage(failure)));
+        } else if (failure == null) {
+            mView.setStatus(getString(
+                    R.string.file_manager_import_complete,
+                    copied));
+        } else if (copied > 0) {
+            mView.setStatus(getResources().getQuantityString(
+                    R.plurals.file_manager_import_partial,
+                    result.total, copied, result.total, ShellAccess.usefulMessage(failure)));
+        } else {
+            mView.setStatus(getString(
+                    R.string.file_manager_import_failed,
+                    ShellAccess.usefulMessage(failure)));
+        }
+        refreshContents();
+    }
+
     private void readPendingSave(final Intent intent) {
         mPendingSave = null;
         if (intent.getBooleanExtra(EXTRA_SAVE_CONTENT, false)) {
@@ -1436,11 +1430,9 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
 
     private void updateSaveAction() {
         mView.setSaveAction(mPendingSave == null ? null : mPendingSave.label,
-                mDirectoryLoaded && !mSearchMode && !mSavingContent && ShellAccess.isReady(),
+                mDirectoryLoaded && !mSearchMode && ShellAccess.isReady(),
                 () -> {
-                    if (mPendingSave == null || !mDirectoryLoaded || mSearchMode || mOperations.isBusy()) return;
-                    mSavingContent = true;
-                    updateSaveAction();
+                    if (mPendingSave == null || !mDirectoryLoaded || mSearchMode) return;
                     mImporter.importContent(mCurrentPath, mPendingSave, null);
                 }, this::clearPendingSave);
     }
@@ -1516,11 +1508,6 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
         }
     }
 
-    private void exitSearch() {
-        stopSearchMode();
-        loadDirectory(mCurrentPath, false, mHistoryIndex);
-    }
-
     private void stopSearchMode() {
         if (!mSearchMode) {
             return;
@@ -1535,10 +1522,6 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
     }
 
     private void observeDirectory(final String path) {
-        closeDirectoryObserver();
-        if (mDestroyed || mSearchMode || !ShellAccess.isReady()) {
-            return;
-        }
         final int observerGeneration = mDirectoryObserverGeneration;
         try {
             mDirectoryObserver = ShellAccess.openShellDirectoryObserver(
@@ -1546,8 +1529,7 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
                     new IShellDirectoryObserverCallback.Stub() {
                         @Override
                         public void onDirectoryChanged(final String absolutePath) {
-                            runOnUiThread(() -> scheduleObservedRefresh(
-                                    absolutePath, observerGeneration));
+                            runOnUiThread(() -> scheduleObservedRefresh(observerGeneration));
                         }
                     },
                     () -> runOnUiThread(() -> {
@@ -1562,23 +1544,25 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
         }
     }
 
-    private void scheduleObservedRefresh(final String path, final int observerGeneration) {
+    private void scheduleObservedRefresh(final int observerGeneration) {
         if (mDestroyed
                 || observerGeneration != mDirectoryObserverGeneration
                 || mSearchMode
-                || !mCurrentPath.equals(path)
                 || mDirectoryRefreshScheduled) {
             return;
         }
         mDirectoryRefreshScheduled = true;
+        // During the initial read, publication will post the refresh with its committed path.
+        if (mDirectoryLoaded) postObservedRefresh(observerGeneration);
+    }
+
+    private void postObservedRefresh(final int observerGeneration) {
         mView.root().post(() -> {
             if (observerGeneration != mDirectoryObserverGeneration) {
                 return;
             }
             mDirectoryRefreshScheduled = false;
-            if (!mDestroyed
-                    && !mSearchMode
-                    && mCurrentPath.equals(path)) {
+            if (!mDestroyed && !mSearchMode) {
                 loadDirectory(mCurrentPath, false, mHistoryIndex);
             }
         });
@@ -1705,17 +1689,16 @@ mView.setTerminalVisible(RuntimeLimits.active().termux() && TermuxIntegration.is
     }
 
     private void updateActionState() {
-        mView.updateSelection(
-                mSelected.size(),
+        mView.updateActions(
+                mSelected.values(),
                 FileClipboardInterop.canPaste(this));
     }
 
-    private void createEntry(final String name, final boolean directory) {
+    private void createEntry(final boolean directory) {
         final String destination = mCurrentPath;
-        runAsync(() -> ShellAccess.createShellEntry(
-                destination, name, directory),
-                R.string.file_manager_create_failed,
-                this::refreshContents);
+        showNameDialog(directory ? R.string.file_manager_new_folder_title : R.string.file_manager_new_file_title,
+                "", name -> runAsync(() -> ShellAccess.createShellEntry(destination, name, directory),
+                        R.string.file_manager_create_failed, this::refreshContents));
     }
 
     private void renameEntry(

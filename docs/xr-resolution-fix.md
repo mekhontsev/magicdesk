@@ -54,8 +54,9 @@ add-on then:
 2. Extracts that resource into the add-on's private no-backup directory.
 3. Verifies the embedded module SHA-256 in Java.
 4. Uses root to verify the exact kernel release and stock `msm_drm.ko` SHA-256.
-5. Copies the module to `/data/local/tmp`, executes `insmod`, and immediately
-   removes the temporary copy.
+5. Stages a copy in a private temporary directory under root-owned
+   `/data/local`, checks the staged file against the embedded SHA-256, and
+   passes only that file to `insmod`. The root command cleans up on exit.
 6. Treats a repeated press as an idempotent `already active` operation.
 
 The module lives only in kernel memory. It must be activated manually once
@@ -165,19 +166,8 @@ copies the official symbol CRC table, and builds
 build because that generated Bazel input is not stored in the common-kernel
 Git tree.
 
-Do not package a fresh build immediately. First load it manually on the exact
-target firmware, perform repeated 2D/3D and disconnect/reconnect tests, and
-inspect the counters:
-
-```sh
-su -c 'insmod /data/local/tmp/dp_mode_reset.ko'
-su -c 'cat /sys/module/dp_mode_reset/parameters/disconnect_hits'
-su -c 'cat /sys/module/dp_mode_reset/parameters/stale_override_hits'
-su -c 'rmmod dp_mode_reset'
-```
-
-After validation, replace the APK resource and update the hardcoded module
-checksum:
+For a local qualification build, replace the add-on resource and calculate
+its digest:
 
 ```sh
 cp kernel/xr-resolution-fix/dp_mode_reset.ko \
@@ -185,6 +175,16 @@ cp kernel/xr-resolution-fix/dp_mode_reset.ko \
 sha256sum kernel-fixes/src/main/res/raw/dp_mode_reset.ko
 ```
 
-Set that digest as `EXPECTED_MODULE_SHA256` in `XrResolutionFix.java`, rebuild
-the `kernel-fixes` APK, and verify that the button both activates the fix and
-reports an already loaded module on a second press.
+Set that digest as `EXPECTED_MODULE_SHA256` in `XrResolutionFix.java`. Leave
+the kernel and driver checks enabled. On the exact target firmware, use the
+add-on's confirmation and guarded loader, then exercise repeated 2D/3D and
+disconnect/reconnect transitions. Reopening the add-on should show the active
+state without issuing another load. Inspect the counters with:
+
+```sh
+su -c 'cat /sys/module/dp_mode_reset/parameters/disconnect_hits'
+su -c 'cat /sys/module/dp_mode_reset/parameters/stale_override_hits'
+```
+
+Do not publish the new binary or update the validated checksums before
+completing the hardware checks.

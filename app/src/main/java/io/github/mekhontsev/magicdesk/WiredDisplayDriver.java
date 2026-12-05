@@ -42,8 +42,12 @@ final class WiredDisplayDriver implements DesktopDisplayDriver {
     DesktopSessionController.ShowResult activate(
             final Activity source,
             final DesktopSessionPolicy policy) {
-        final int connectedDisplayId =
-                ExternalDisplayController.findExternalDisplayId();
+        final int connectedDisplayId;
+        try {
+            connectedDisplayId = ExternalDisplayController.findExternalDisplayId();
+        } catch (IOException error) {
+            return DesktopSessionController.ShowResult.failed(ShellAccess.usefulMessage(error));
+        }
         if (connectedDisplayId <= 0) {
             CompatibilityDiagnostics.record(
                     "DISPLAY-EXTERNAL-001",
@@ -70,16 +74,12 @@ final class WiredDisplayDriver implements DesktopDisplayDriver {
                         context, profiledTarget);
         try {
             DesktopDisplayTarget readyTarget = profiledTarget;
-            final String uniqueId = DesktopDisplayCatalog.require(target.output.displayId, null).uniqueId;
             if (mProjection.supportsOutputConfiguration()) {
+                final String uniqueId = DesktopDisplayCatalog.systemUniqueId(target.output.displayId);
                 mProjection.prepareExternalDisplay(
                         context,
-                        profiledTarget.output.displayId,
-                        profile);
-                int currentDisplayId = android.view.Display.INVALID_DISPLAY;
-                for (final DesktopDisplayInfo display : DesktopDisplayCatalog.read()) {
-                    if (uniqueId.equals(display.uniqueId)) { currentDisplayId = display.id; break; }
-                }
+                        profiledTarget.output.displayId, uniqueId, profile);
+                final int currentDisplayId = ExternalDisplayController.findWiredDisplay(uniqueId);
                 if (currentDisplayId <= android.view.Display.DEFAULT_DISPLAY) {
                     throw new IOException(
                             "wired display disappeared during output setup");

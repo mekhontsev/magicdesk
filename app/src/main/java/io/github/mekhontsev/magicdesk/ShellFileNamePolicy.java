@@ -13,7 +13,7 @@ final class ShellFileNamePolicy {
                 || ".".equals(name)
                 || "..".equals(name)
                 || name.indexOf('/') >= 0
-                || name.indexOf('\0') >= 0) {
+                || requestedName.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("invalid file name");
         }
         return name;

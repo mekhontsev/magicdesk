@@ -116,7 +116,7 @@ final class TerminalScrollRegion {
         TerminalRow target = liveRow(emulator, row);
         for (int start = paired.nextSetBit(left); start >= 0 && start < right;) {
             int end = Math.min(right, paired.nextClearBit(start));
-            boolean repaired = !sameCells(target, viewport[source], start, end);
+            boolean repaired = !target.sameCells(viewport[source], start, end);
             boolean established = previousStationary[source].nextClearBit(start) >= end;
             // Coincidentally restoring one ordinary letter is not evidence of a panel.
             // Partial writes can retain an established span, never discover a new one.
@@ -140,7 +140,7 @@ final class TerminalScrollRegion {
                 // Restoring ordinary text over a displaced panel is not itself a panel.
                 // Its own displaced copy must also be repaired, or have left the region.
                 restored = written[displacedRow].nextClearBit(start) >= end
-                        && !sameCells(liveRow(emulator, displacedRow), before, start, end);
+                        && !liveRow(emulator, displacedRow).sameCells(before, start, end);
             }
             // A complete styled span can be restored with new text (a counter),
             // including at the departing edge where its displaced copy is offscreen.
@@ -157,8 +157,8 @@ final class TerminalScrollRegion {
             int end = start;
             boolean displaced = false;
             while (end < bottom && written[end].nextClearBit(left) >= right
-                    && sameCells(liveRow(emulator, end), viewport[end], left, right)) {
-                displaced |= !sameCells(transported[end], viewport[end], left, right);
+                    && liveRow(emulator, end).sameCells(viewport[end], left, right)) {
+                displaced |= !transported[end].sameCells(viewport[end], left, right);
                 end++;
             }
             if (displaced) {
@@ -166,10 +166,5 @@ final class TerminalScrollRegion {
             }
             start = Math.max(start + 1, end);
         }
-    }
-
-    private static boolean sameCells(TerminalRow a, TerminalRow b, int start, int end) {
-        for (int c = start; c < end; c++) if (!a.sameCell(b, c)) return false;
-        return true;
     }
 }

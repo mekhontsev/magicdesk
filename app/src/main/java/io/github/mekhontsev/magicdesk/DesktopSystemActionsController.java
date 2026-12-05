@@ -16,34 +16,35 @@ final class DesktopSystemActionsController {
     }
 
     void captureScreenshot() {
+        final int displayId = mActivity.getCurrentDisplayId();
         mActivity.hideAllPanels();
-        final View decor = mActivity.getWindow().getDecorView();
-        if (!decor.isAttachedToWindow()) {
-            DesktopOperations.captureScreenshot(mActivity.getCurrentDisplayId());
-            return;
-        }
-        // Wait for the panel-host removal to reach the compositor before capture.
-        decor.postOnAnimation(() ->
-                decor.postOnAnimation(() -> DesktopOperations.captureScreenshot(mActivity.getCurrentDisplayId())));
+        afterPanelRemoval(displayId, () -> DesktopOperations.captureScreenshot(displayId));
     }
 
     void toggleRecording() {
         final DisplayRecordingController controller =
                 DisplayRecordingController.get();
-        final boolean starting = controller.snapshot().state
-                == DisplayRecordingController.State.IDLE;
+        final var observed = controller.snapshot();
+        final int displayId = mActivity.getCurrentDisplayId();
         mActivity.hideAllPanels();
-        if (!starting) {
-            controller.toggle(mActivity.getCurrentDisplayId());
-            return;
+        if (observed.state == DisplayRecordingController.State.IDLE) {
+            afterPanelRemoval(displayId, () -> controller.toggle(observed, displayId));
+        } else {
+            controller.toggle(observed, displayId);
         }
+    }
+
+    private void afterPanelRemoval(int displayId, Runnable capture) {
         final View decor = mActivity.getWindow().getDecorView();
-        if (!decor.isAttachedToWindow()) {
-            controller.toggle(mActivity.getCurrentDisplayId());
-            return;
-        }
-        decor.postOnAnimation(() ->
-                decor.postOnAnimation(() -> controller.toggle(mActivity.getCurrentDisplayId())));
+        if (!decor.isAttachedToWindow()) return;
+        // Allow the removed panel to leave the composed frame, but never retarget a capture.
+        decor.postOnAnimation(() -> {
+            if (!decor.isAttachedToWindow()) return;
+            decor.postOnAnimation(() -> {
+                if (decor.isAttachedToWindow() && !mActivity.isActivityUnavailable()
+                        && mActivity.getCurrentDisplayId() == displayId) capture.run();
+            });
+        });
     }
 
     void openDeviceSetup() {

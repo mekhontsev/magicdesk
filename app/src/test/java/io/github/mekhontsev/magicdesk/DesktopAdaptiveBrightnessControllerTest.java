@@ -94,6 +94,15 @@ public final class DesktopAdaptiveBrightnessControllerTest {
         assertTrue(mode.writes.isEmpty());
     }
 
+    @Test public void failedObserverRemovalStillRestoresOwnedBrightness() {
+        var mode = new FakeBrightnessMode(Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
+        var controller = new DesktopAdaptiveBrightnessController(mode, Runnable::run);
+        controller.reconcile(true, List.of(DesktopDisplayTarget.phone()));
+        mode.stopFails = true;
+        assertThrows(IllegalStateException.class, controller::close);
+        assertEquals(Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC, mode.mode);
+    }
+
     @Test
     public void sessionEndSupersedesQueuedDisable() {
         final FakeBrightnessMode mode = new FakeBrightnessMode(
@@ -120,7 +129,7 @@ public final class DesktopAdaptiveBrightnessControllerTest {
         final List<Integer> writes = new ArrayList<>();
         int preserved;
         Runnable changed;
-        boolean preserveFails;
+        boolean preserveFails, stopFails;
 
         FakeBrightnessMode(final int initialMode) {
             mode = initialMode;
@@ -142,5 +151,8 @@ public final class DesktopAdaptiveBrightnessControllerTest {
             preserved++;
         }
         @Override public void observe(Runnable observer) { changed = observer; }
+        @Override public void stopObserving() {
+            if (stopFails) throw new IllegalStateException("unregister failed");
+        }
     }
 }

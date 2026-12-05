@@ -23,7 +23,9 @@ final class BuiltInRecentLaunch {
                 || shortcut.intentUri.isEmpty()) return false;
         try {
             return CommandConsoleActivity.isTermux(Intent.parseUri(shortcut.intentUri, Intent.URI_INTENT_SCHEME));
-        } catch (java.net.URISyntaxException error) { return false; }
+        } catch (java.net.URISyntaxException error) {
+            throw new IllegalArgumentException("Invalid console launch URI", error);
+        }
     }
 
     private BuiltInRecentLaunch() { }

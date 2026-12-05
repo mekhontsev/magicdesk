@@ -63,7 +63,7 @@ def main():
     parser.add_argument('--library', help='Same shell-owned library as the installer fixture')
     parser.add_argument('--user', default='mdtester', help='Existing guest account')
     args = parser.parse_args()
-    repo = _bootstrap.SHROOT
+    build = _bootstrap.integration_build()
     transport = load_transport()
     config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
     client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '),
@@ -96,7 +96,7 @@ def main():
                                         'afterRevision': operation['revision'], 'timeoutMillis': 10000})
             report['checks'][-1]['operation'] = operation
             assert operation['state'] != 'running', operation
-        destination = repo / 'build' / ('installer-audio-' + '-'.join(args.names) + '.json')
+        destination = build / ('installer-audio-' + '-'.join(args.names) + '.json')
         destination.write_text(json.dumps(report, indent=2) + '\n')
         print(destination, flush=True)
 

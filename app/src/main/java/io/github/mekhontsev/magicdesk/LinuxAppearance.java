@@ -11,15 +11,43 @@ import java.util.function.IntConsumer;
 final class LinuxAppearance implements Closeable, ComponentCallbacks {
     private final Context context;
     private final IntConsumer sink;
-    private int current;
+    private int current = -1;
+    private boolean registered;
     private volatile boolean closed;
 
-    LinuxAppearance(Context context, IntConsumer sink) {
+    private LinuxAppearance(Context context, IntConsumer sink) {
         this.context = context.getApplicationContext();
         this.sink = sink;
-        current = read(this.context);
-        this.context.registerComponentCallbacks(this);
-        sink.accept(current);
+    }
+
+    /** Started on the configuration dispatch thread. The session may close on another thread. */
+    static void follow(Context context, OperationResources owner, IntConsumer sink) {
+        var slot = owner.reserve();
+        try {
+            var subscription = new LinuxAppearance(context, sink);
+            slot.attach(subscription);
+            subscription.start();
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.all(java.util.List.of(slot), OperationResources.Slot::close, failure);
+            if (failure instanceof Error fatal) throw fatal;
+            android.util.Log.w("LinuxAppearance", "Cannot observe Android theme", failure);
+        }
+    }
+
+    private void start() {
+        synchronized (this) {
+            if (closed) return;
+            context.registerComponentCallbacks(this);
+            registered = true;
+        }
+        publish(read(context));
+    }
+
+    private void publish(int value) {
+        if (!closed && current != value) {
+            sink.accept(value);
+            current = value;
+        }
     }
     static int read(Context context) { return resolve(context.getResources().getConfiguration().uiMode); }
     static int resolve(int uiMode) {
@@ -30,11 +58,18 @@ final class LinuxAppearance implements Closeable, ComponentCallbacks {
         };
     }
     @Override public void onConfigurationChanged(Configuration configuration) {
-        int value = resolve(configuration.uiMode);
-        if (!closed && value != current) { current = value; sink.accept(value); }
+        try { publish(resolve(configuration.uiMode)); }
+        catch (RuntimeException failure) {
+            android.util.Log.w("LinuxAppearance", "Cannot deliver Android theme", failure);
+        }
     }
     @Override public void onLowMemory() { }
     @Override public void close() {
-        if (!closed) { closed = true; context.unregisterComponentCallbacks(this); }
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            if (!registered) return;
+        }
+        context.unregisterComponentCallbacks(this);
     }
 }

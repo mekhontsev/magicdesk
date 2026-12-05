@@ -56,4 +56,17 @@ public final class TerminalTaskLabelTest {
                         new TerminalProcessInfo(123L, 123L, "mc"),
                         "mc [user@host]:~"));
     }
+
+    @Test public void executableCannotReorderTheDisplayedTaskLabel() {
+        var process = new TerminalProcessInfo(10, 10, "/bin/abc\u202Edef");
+        assertEquals("abcdef", TerminalTaskLabel.resolve("Console", process, ""));
+    }
+
+    @Test public void truncationNeverSplitsSupplementaryCharacters() {
+        String supplementary = "\ud83d\ude80";
+        String label = "x".repeat(95);
+        assertEquals(label + " : shell", TerminalTaskLabel.named(label + supplementary, "shell"));
+        assertEquals("x".repeat(94) + supplementary, TerminalTaskLabel.resolve("x".repeat(94) + supplementary, null, ""));
+        assertEquals("x".repeat(127), new TerminalProcessInfo(10, 10, "x".repeat(127) + supplementary).executable);
+    }
 }

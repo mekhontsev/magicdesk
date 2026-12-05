@@ -15,6 +15,9 @@ final class DesktopSelfTestHostObserver {
     private static long sRunId;
     private static long sStartedAt;
     private static String sStage = "PREPARE";
+    private static int sWorkspaceDisplayId = -1;
+    private static DesktopShellActivity sHost;
+    private static boolean sMoved;
     private static boolean sHostSeen;
     private static boolean sRenderedFreeform;
     private static int sFirstFrameCount;
@@ -34,29 +37,18 @@ final class DesktopSelfTestHostObserver {
         if (runId <= 0L) {
             throw new IllegalArgumentException("self-test run is required");
         }
-        sGeneration++;
+        cancel();
         sActive = true;
         sRunId = runId;
         sStartedAt = SystemClock.uptimeMillis();
-        sStage = "PREPARE";
-        sHostSeen = false;
-        sRenderedFreeform = false;
-        sFirstFrameCount = 0;
-        sReady = false;
-        sLostReadyUi = false;
-        sTaskbarHiddenGeneration = 0;
-        sAltTabPanelGeneration = 0;
-        sAltTabSelectionGeneration = 0;
-        sAltTabSelectedTaskId = -1;
-        EVENTS.clear();
     }
 
     static synchronized boolean isActive(final long runId) {
         return sActive && runId > 0L && sRunId == runId;
     }
 
-    private static synchronized boolean isActive() {
-        return sActive;
+    static synchronized void expectWorkspace(final int displayId) {
+        if (sActive) sWorkspaceDisplayId = displayId;
     }
 
     static synchronized String currentStage() {
@@ -91,10 +83,10 @@ final class DesktopSelfTestHostObserver {
     }
 
     static synchronized void noteAltTabPanelShown(
-            final int selectedTaskId) {
-        if (sActive) {
+            final DesktopShellActivity host, final int selectedTaskId) {
+        if (host == sHost && host != null) {
             sAltTabPanelGeneration++;
-            noteAltTabSelectionChanged(selectedTaskId);
+            noteAltTabSelectionChanged(host, selectedTaskId);
         }
     }
 
@@ -107,8 +99,8 @@ final class DesktopSelfTestHostObserver {
     }
 
     static synchronized void noteAltTabSelectionChanged(
-            final int selectedTaskId) {
-        if (sActive) {
+            final DesktopShellActivity host, final int selectedTaskId) {
+        if (host == sHost && host != null) {
             sAltTabSelectedTaskId = selectedTaskId;
             sAltTabSelectionGeneration++;
         }
@@ -119,26 +111,31 @@ final class DesktopSelfTestHostObserver {
     }
 
     static synchronized void noteTaskbarVisibilityChanged(
-            final int displayId,
-            final boolean visible) {
-        if (!sActive || visible) {
+            final DesktopShellActivity host, final boolean visible) {
+        if (host != sHost || sHost == null || visible) {
             return;
         }
         sTaskbarHiddenGeneration++;
         if (EVENTS.size() < MAX_EVENTS) {
             EVENTS.add("+" + (SystemClock.uptimeMillis() - sStartedAt)
                     + "ms " + sStage
-                    + " taskbar-hidden display=" + displayId);
+                    + " taskbar-hidden display=" + sWorkspaceDisplayId);
         }
     }
 
-    static void observeNextFrame(
-            final DesktopShellActivity activity,
-            final String reason) {
-        if (activity == null || !isActive()) {
-            return;
-        }
-        final int generation = generation();
+    static synchronized void hostCreated(final DesktopShellActivity activity) {
+        if (!sActive || sWorkspaceDisplayId < 0
+                || activity.getCurrentDisplayId() != sWorkspaceDisplayId) return;
+        sHost = activity;
+        observeNextFrame(activity, true, sGeneration);
+    }
+
+    static synchronized void modeChanged(final DesktopShellActivity activity) {
+        if (activity == sHost && sHost != null) observeNextFrame(activity, false, sGeneration);
+    }
+
+    private static void observeNextFrame(final DesktopShellActivity activity,
+            final boolean first, final int generation) {
         final View decor = activity.getWindow().getDecorView();
         decor.getViewTreeObserver().addOnPreDrawListener(
                 new ViewTreeObserver.OnPreDrawListener() {
@@ -149,19 +146,19 @@ final class DesktopSelfTestHostObserver {
                         if (observer.isAlive()) {
                             observer.removeOnPreDrawListener(this);
                         }
-                        recordFrame(activity, reason, generation);
+                        recordFrame(activity, first, generation);
                         return true;
                     }
                 });
     }
 
-    static synchronized Observation finish(final int expectedDisplayId) {
+    static synchronized Observation finish() {
         final Observation observation = new Observation(
-                sHostSeen,
+                sHostSeen, sMoved,
                 sRenderedFreeform,
                 sFirstFrameCount > 1,
                 sLostReadyUi,
-                "expected-display=" + expectedDisplayId + "; "
+                "expected-display=" + sWorkspaceDisplayId + "; "
                         + "first-frames=" + sFirstFrameCount + "; "
                         + String.join("; ", EVENTS));
         cancel();
@@ -171,6 +168,9 @@ final class DesktopSelfTestHostObserver {
     static synchronized void cancel() {
         sGeneration++;
         sActive = false;
+        sWorkspaceDisplayId = -1;
+        sHost = null;
+        sMoved = false;
         sRunId = 0L;
         sStartedAt = 0L;
         sStage = "PREPARE";
@@ -188,16 +188,17 @@ final class DesktopSelfTestHostObserver {
 
     private static synchronized void recordFrame(
             final DesktopShellActivity activity,
-            final String reason,
+            final boolean first,
             final int generation) {
-        if (!sActive || generation != sGeneration || activity == null) {
+        if (activity != sHost || generation != sGeneration) {
             return;
         }
         final int displayId = activity.getCurrentDisplayId();
         final boolean freeform = activity.isInMultiWindowMode();
         sHostSeen = true;
+        sMoved |= displayId != sWorkspaceDisplayId;
         sRenderedFreeform |= freeform;
-        if ("first-frame".equals(reason)) {
+        if (first) {
             sFirstFrameCount++;
         }
         if (sReady && (!activity.isDesktopHostReady()
@@ -207,31 +208,29 @@ final class DesktopSelfTestHostObserver {
         if (EVENTS.size() < MAX_EVENTS) {
             EVENTS.add("+" + (SystemClock.uptimeMillis() - sStartedAt)
                     + "ms " + sStage
-                    + " " + reason
+                    + (first ? " first-frame" : " mode-change")
                     + " display=" + displayId
                     + " task=" + activity.getTaskId()
                     + " mode=" + (freeform ? "freeform" : "fullscreen"));
         }
     }
 
-    private static synchronized int generation() {
-        return sGeneration;
-    }
-
     static final class Observation {
         final boolean hostSeen;
+        final boolean moved;
         final boolean renderedFreeform;
         final boolean recreated;
         final boolean lostReadyUi;
         final String detail;
 
         Observation(
-                final boolean hostSeen,
+                final boolean hostSeen, final boolean moved,
                 final boolean renderedFreeform,
                 final boolean recreated,
                 final boolean lostReadyUi,
                 final String detail) {
             this.hostSeen = hostSeen;
+            this.moved = moved;
             this.renderedFreeform = renderedFreeform;
             this.recreated = recreated;
             this.lostReadyUi = lostReadyUi;

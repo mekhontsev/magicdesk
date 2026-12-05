@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
@@ -143,7 +144,6 @@ public final class DisplayViewerActivity extends Activity implements DisplayPres
             return;
         }
         mSourceButton.setText(mSession.source.name + " [" + mSession.source.id + "]");
-        mPrevious.setEnabled(mSession.change == null && !mSession.history.isEmpty());
         mInput.setEnabled(mSession.ready && mSession.change == null);
         mSourceButton.setEnabled(mSession.change == null);
         final String closeLabel = getString(mSession.outputAttachment
@@ -167,17 +167,14 @@ public final class DisplayViewerActivity extends Activity implements DisplayPres
         }
         // Viewer stays independent even when its output hosts a Desktop.
         // AppTask activation preserves its placement and presentation binding.
+        final boolean raised;
         try {
-            for (final android.app.ActivityManager.AppTask task
-                    : getSystemService(android.app.ActivityManager.class).getAppTasks()) {
-                if (task.getTaskInfo().taskId == getTaskId()) {
-                    task.moveToFront();
-                    completion.onComplete(null);
-                    return;
-                }
-            }
-            completion.onComplete(new IllegalStateException("viewer task is unavailable"));
-        } catch (RuntimeException error) { completion.onComplete(error); }
+            raised = AndroidAppTasks.raise(AndroidAppTasks.find(getSystemService(ActivityManager.class), getTaskId()));
+        } catch (RuntimeException error) {
+            completion.onComplete(error);
+            return;
+        }
+        completion.onComplete(raised ? null : new IllegalStateException("viewer task is unavailable"));
     }
 
     private void renderChrome() {
@@ -214,28 +211,28 @@ public final class DisplayViewerActivity extends Activity implements DisplayPres
 
     private void bindSource(DesktopDisplayInfo requested) {
         final int generation = ++mSelectionGeneration;
+        final var session = mSession;
         DisplayOperations.readDisplays((displays, error) -> runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed() || generation != mSelectionGeneration || getDisplay() == null) return;
+            if (isFinishing() || isDestroyed() || generation != mSelectionGeneration
+                    || mSession != session || getDisplay() == null) return;
             if (error != null) { showSelectionError(error); return; }
-            DesktopDisplayInfo source = null, output = null;
-            for (DesktopDisplayInfo display : displays) {
-                if (display.id == requested.id && display.uniqueId.equals(requested.uniqueId)) source = display;
-                if (display.id == getDisplay().getDisplayId()) output = display;
+            if (session != null) {
+                if (session.output.id != getDisplay().getDisplayId()) { verifyOutput(); return; }
+                DisplayPresentations.selectObserved(session, displays, requested.id, requested.uniqueId, true, failure -> {
+                    if (failure != null && generation == mSelectionGeneration && mSession == session
+                            && !isFinishing() && !isDestroyed()) showSelectionError(ShellAccess.usefulMessage(failure));
+                });
+                return;
             }
-            if (source == null || output == null) { showSelectionError("Display is no longer available"); return; }
             try {
-                if (mSession == null) {
-                    mSession = DisplayPresentations.mirror(source, output);
-                    mSession.listener = this;
-                    mSession.taskId = getTaskId();
-                    DisplayPresentations.visibilityChanged(mSession, mStarted);
-                    changed();
-                } else {
-                    DisplayPresentations.select(mSession, source.id, source.uniqueId, failure -> {
-                        if (!isDestroyed() && failure != null) showSelectionError(ShellAccess.usefulMessage(failure));
-                    });
-                }
-            } catch (RuntimeException failure) { showSelectionError(ShellAccess.usefulMessage(failure)); }
+                final var source = DesktopDisplayCatalog.require(displays, requested.id, requested.uniqueId);
+                final var output = DesktopDisplayCatalog.require(displays, getDisplay().getDisplayId(), null);
+                mSession = DisplayPresentations.mirror(source, output);
+                mSession.listener = this;
+                mSession.taskId = getTaskId();
+                DisplayPresentations.visibilityChanged(mSession, mStarted);
+                changed();
+            } catch (java.io.IOException | RuntimeException failure) { showSelectionError(ShellAccess.usefulMessage(failure)); }
         }));
     }
 

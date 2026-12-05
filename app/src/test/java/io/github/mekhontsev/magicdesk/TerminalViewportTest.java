@@ -11,6 +11,16 @@ public final class TerminalViewportTest {
         return view;
     }
 
+    @Test public void slowDragAccumulatesPixelsRegardlessOfTouchPacketSize() {
+        TerminalViewport fine = viewport(), coarse = viewport();
+        for (int i = 0; i < 45; i++) fine.scroll(-0.25f, 20);
+        coarse.scroll(-11.25f, 20);
+        assertEquals(-2, fine.topRow());
+        assertEquals(coarse.topRow(), fine.topRow());
+        assertEquals(8.75f, fine.rowOffset(), 0);
+        assertEquals(coarse.rowOffset(), fine.rowOffset(), 0);
+    }
+
     @Test public void partialRowsHaveOneGeometryForTextImagesAndSelection() {
         TerminalViewport view = viewport();
         view.scroll(-13, 20);

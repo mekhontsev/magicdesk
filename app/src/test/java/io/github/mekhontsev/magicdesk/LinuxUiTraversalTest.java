@@ -4,7 +4,7 @@ import org.junit.Test;
 
 /** Execute the production traversal and waits with a deterministic guest and clock. */
 public final class LinuxUiTraversalTest {
-    @Test public void accessiblePropertiesUseIndividualReadsAndOptionalIdMethod() throws Exception {
+    @Test public void accessibleIdUsesStandardPropertyAndOptionalToolkitMethod() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class JSONException extends RuntimeException {}
                 static class JSONObject {
@@ -34,7 +34,7 @@ public final class LinuxUiTraversalTest {
                     record Ref(String destination,String path) {}
                     final List<String> calls=new ArrayList<>();
                     String idError,propertyError;
-                    boolean wrappedId;
+                    boolean wrappedId, standardId;
                     JSONArray call(Ref ref,String iface,String member,JSONArray args,long deadline) throws IOException {
                         check(ref.destination.equals(":1.9") && deadline==1234,"lost observation owner or deadline");
                         if (iface.equals("org.freedesktop.DBus.Properties")) {
@@ -47,6 +47,10 @@ public final class LinuxUiTraversalTest {
                                 case "Name" -> v("s","Editor");
                                 case "Description" -> v("s","Document editor");
                                 case "Parent" -> v("(so)",args(v("s",":1.9"),v("o","/parent")));
+                                case "AccessibleId" -> {
+                                    if (!standardId) throw new LinuxBusConnection.BusError("org.freedesktop.DBus.Error.UnknownProperty");
+                                    yield v("s","gtk-id");
+                                }
                                 default -> throw new AssertionError("unexpected property "+name);
                             };
                             return args(v("v",value));
@@ -61,6 +65,9 @@ public final class LinuxUiTraversalTest {
                 }
                 public static void verify() throws Exception {
                     Client.Ref ref=new Client.Ref(":1.9","/node");
+                    Client gtk=new Client(); gtk.standardId=true;
+                    check(Client.property(gtk.accessibleProperties(ref,1234),"AccessibleId","").equals("gtk-id"),"lost standard property");
+                    check(gtk.calls.equals(List.of("Get:Name","Get:Description","Get:Parent","Get:AccessibleId")),"unnecessary method probe");
                     for (boolean wrapped:new boolean[]{false,true}) {
                         Client c=new Client(); c.wrappedId=wrapped;
                         JSONObject props=c.accessibleProperties(ref,1234);
@@ -68,7 +75,7 @@ public final class LinuxUiTraversalTest {
                         check(Client.property(props,"Description","").equals("Document editor"),"description lost");
                         check(props.getJSONObject("Parent").getString("type").equals("(so)"),"parent type lost");
                         check(Client.property(props,"AccessibleId","").equals("editor-id"),"ID not unwrapped");
-                        check(c.calls.equals(List.of("Get:Name","Get:Description","Get:Parent","GetAccessibleId")),"unexpected protocol calls");
+                        check(c.calls.equals(List.of("Get:Name","Get:Description","Get:Parent","Get:AccessibleId","GetAccessibleId")),"unexpected protocol calls");
                     }
                     Client old=new Client(); old.idError="org.freedesktop.DBus.Error.UnknownMethod";
                     check(Client.property(old.accessibleProperties(ref,1234),"AccessibleId","").isEmpty(),"missing optional ID");
@@ -83,7 +90,7 @@ public final class LinuxUiTraversalTest {
     }
 
     @Test public void subscriptionSetupResumesWithinOneBudgetAndErrorsNameTheCall() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static class JSONException extends RuntimeException {}
                 static class JSONObject {
                     final Map<String,Object> values=new HashMap<>();
@@ -99,17 +106,20 @@ public final class LinuxUiTraversalTest {
                 static class LinuxBusWire { static JSONObject value(String type,Object value) { return new JSONObject().put("type",type).put("value",value); } }
                 static class LinuxBusConnection {
                     final List<String> calls=new ArrayList<>();
-                    boolean fail;
+                    boolean fail,brokenRelease;
                     int cost=10;
                     void tick(String operation,int timeout) {
                         check(timeout>0 && timeout<=3000,"unbounded call");
                         calls.add(operation); SystemClock.now+=Math.min(cost,timeout);
                     }
-                    JSONObject request(int op,int bus,JSONObject args,int timeout) {
-                        tick(args.getString("rule"),timeout); return new JSONObject();
+                    void changeMatch(boolean add,int bus,String rule,int timeout) throws IOException {
+                        tick(rule,timeout);
                     }
                     JSONArray call(int bus,String destination,String path,String iface,String member,JSONArray args,int timeout) throws IOException {
                         tick(member,timeout);
+                        if(brokenRelease && member.equals("DeregisterEvent")) {
+                            brokenRelease=false; throw new IllegalStateException("cleanup");
+                        }
                         if(fail) throw new BusError("org.freedesktop.DBus.Error.NoReply","not responding");
                         return new JSONArray().put(new JSONObject().put("value",":1.0"));
                     }
@@ -123,12 +133,12 @@ public final class LinuxUiTraversalTest {
                     static final String REGISTRY="org.a11y.atspi.Registry",REGISTRY_PATH="/org/a11y/atspi/registry";
                     static final String ROOT="/org/a11y/atspi/accessible/root",PREFIX="org.a11y.atspi.";
                     final LinuxBusConnection bus=new LinuxBusConnection();
-                    boolean observing,modernRegistry=true;
+                    boolean released,modernRegistry=true;
                     final Set<String> registeredEvents=new LinkedHashSet<>(),matchRules=new LinkedHashSet<>();
                     Ref root;
                     record Ref(String destination,String path) {}
                 """ + RuntimeSourceFixture.nestedClass("AtSpiClient", "ObservationDeadline")
-                + RuntimeSourceFixture.methods("AtSpiClient", "observe", "registry", "call", "remaining", "deadline", "args", "v", "scalar")
+                + RuntimeSourceFixture.methods("AtSpiClient", "observe", "release", "registry", "call", "remaining", "deadline", "args", "v", "scalar")
                         .replace("android.os.SystemClock", "SystemClock") + """
                 }
                 public static void verify() throws Exception {
@@ -137,7 +147,7 @@ public final class LinuxUiTraversalTest {
                     catch(Client.ObservationDeadline expected) {}
                     check(SystemClock.now==40 && client.matchRules.size()==4,"acknowledged subscriptions were discarded");
                     client.observe(100);
-                    check(client.observing && client.bus.calls.size()==8,"setup duplicated match registrations");
+                    check(client.root!=null && client.bus.calls.size()==8,"setup duplicated match registrations");
                     client.observe(100);
                     check(client.bus.calls.size()==8,"ready setup sent more requests");
                     client.bus.cost=900;
@@ -150,11 +160,21 @@ public final class LinuxUiTraversalTest {
                     catch(LinuxBusConnection.BusError error) {
                         check(error.name.equals("org.freedesktop.DBus.Error.NoReply"),"D-Bus error identity changed");
                         check(error.getMessage().contains(":1.9 /test/node org.a11y.atspi.Accessible.GetState"),"missing timeout attribution");
+                        client.bus.fail=false;
+                        client.bus.brokenRelease=true;
+                        try {client.release(); throw new AssertionError("cleanup error lost");}
+                        catch(IllegalStateException expected) { check(expected.getMessage().equals("cleanup"),"wrong error"); }
+                        int calls=client.bus.calls.size();
+                        check(calls==26,"pending registrations not released: "+calls);
+                        try {client.observe(Long.MAX_VALUE); throw new AssertionError("released observation reopened");}
+                        catch(IOException expected) {check(expected.getMessage().contains("released"),"wrong release error");}
+                        client.release();
+                        check(client.bus.calls.size()==calls,"late observer sent bus traffic");
                         return;
                     }
                     throw new AssertionError("remote timeout disappeared");
                 }
-                """);
+                """, "ResourceCleanup");
     }
 
     @Test public void deadlinePresenceAndUnresponsivePeersRemainBounded() throws Exception {
@@ -194,7 +214,10 @@ public final class LinuxUiTraversalTest {
                     boolean live=true;
                     boolean alive() { return live; }
                     long generation() { return 0; }
-                    CompletableFuture<Long> after(long generation) { throw new AssertionError("unexpected event wait"); }
+                    boolean awaitChange(long generation,long until,java.util.function.BooleanSupplier released) {
+                        throw new AssertionError("unexpected event wait");
+                    }
+                    void wakeWaiters() {}
                     static class BusError extends IOException {
                         final String name;
                         BusError(String name) { super(name); this.name=name; }
@@ -238,7 +261,7 @@ public final class LinuxUiTraversalTest {
                     }
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass("UiSelector", "UiSelector")
-                + RuntimeSourceFixture.nestedClass("LinuxUiAutomation", "Session")
+                + RuntimeSourceFixture.nestedClass("LinuxUiAutomation", "Session").replace("AtomicBoolean","java.util.concurrent.atomic.AtomicBoolean")
                 + RuntimeSourceFixture.nestedClass("LinuxUiAutomation", "Handle")
                 + RuntimeSourceFixture.nestedClass("LinuxUiAutomation", "Snapshot")
                 + RuntimeSourceFixture.nestedClass("LinuxUiAutomation", "Pending") + """
@@ -253,7 +276,7 @@ public final class LinuxUiTraversalTest {
                     Fixture f=new Fixture(); AtSpiClient client=new AtSpiClient();
                     var root=client.add(":1.1","root",null);
                     for (int i=0;i<200;i++) client.add(":1.1","row"+i,root);
-                    Session session=new Session(client,new CompletableFuture<>());
+                    Session session=new Session(client,new java.util.concurrent.atomic.AtomicBoolean());
                     var result=f.waitFor(session,query("missing",50));
                     check(SystemClock.now==50 && result.getBoolean("timedOut"),"wait restarted its deadline");
                     check(!result.getBoolean("complete") && result.getString("truncationReason").equals("deadline"),"deadline hid partial traversal");
@@ -293,7 +316,7 @@ public final class LinuxUiTraversalTest {
                     root=client.add(":1.1","root",null);
                     for(int i=0;i<10;i++) client.add(":1.1","hang"+i,root);
                     var good=client.add(":1.2","good",null); client.add(":1.2","target",good);
-                    session=new Session(client,new CompletableFuture<>());
+                    session=new Session(client,new java.util.concurrent.atomic.AtomicBoolean());
                     result=f.waitFor(session,query("target",3000));
                     check(result.getBoolean("matched") && client.timeouts==1,"hung owner starved responsive application");
                     check(result.getJSONArray("errors").length()==1 && !result.getBoolean("complete"),"timeout was hidden");
@@ -306,15 +329,15 @@ public final class LinuxUiTraversalTest {
                     SystemClock.now=0; client=new AtSpiClient();
                     root=client.add(":1.1","root",null);
                     client.add(":1.1","child",root);
-                    var released=new CompletableFuture<Void>();
+                    var released=new java.util.concurrent.atomic.AtomicBoolean();
                     session=new Session(client,released);
-                    client.onRead=() -> released.complete(null);
+                    client.onRead=() -> released.set(true);
                     int retained=f.snapshots.size();
                     try { f.inspect(session,new JSONObject()); throw new AssertionError("release did not cancel traversal"); }
                     catch(IOException expected) { check(expected.getMessage().contains("released"),"wrong cancellation cause"); }
                     check(client.reads.size()==1 && f.snapshots.size()==retained,"release continued traversal or published handles");
                     client.onRead=() -> {};
-                    session=new Session(client,new CompletableFuture<>());
+                    session=new Session(client,new java.util.concurrent.atomic.AtomicBoolean());
                     Thread.currentThread().interrupt();
                     try { f.inspect(session,new JSONObject()); throw new AssertionError("interruption did not cancel traversal"); }
                     catch(IOException expected) { check(Thread.currentThread().isInterrupted(),"interrupt flag lost"); }

@@ -56,13 +56,8 @@
     <string name="graphics_shell_separate">Отдельно</string>
     <string name="graphics_shell_display">Рабочий стол [%1$d]</string>
     <string name="graphics_force_stop_client">Отключить этот клиент без сохранения? Все окна, использующие его соединение, будут закрыты.</string>
-    <string name="x11_windows">Окна X11</string>
     <string name="x11_waiting_application">Ожидание окна приложения…</string>
-    <string name="x11_permission_required">Разрешите доступ к Termux RUN_COMMAND, затем снова откройте приложение.</string>
-    <string name="x11_sessions">Сеансы X11</string>
     <string name="x11_open_session">Открыть рабочий стол X11</string>
-    <string name="x11_new_session">Новый сеанс X11</string>
-    <string name="x11_stop_session">Остановить сеанс X11?</string>
     <string name="x11_stop_session_action">Остановить сеанс X11</string>
     <string name="x11_run_command">Выполнить команду</string>
     <string name="x11_no_session">Сеанс X11 не выбран</string>
@@ -110,18 +105,14 @@
     <string name="settings_integration_package_invalid">Введите корректное имя пакета приложения</string>
     <string name="settings_integration_missing_manager">Не удалось открыть выбранный менеджер Shizuku: %1$s</string>
     <string name="notification_tools_ready">Инструменты доступны</string>
-    <string name="control_section_tools">Приложения</string>
-    <string name="display_running_apps">Запущенные приложения</string>
     <string name="display_show_task">Показать на экране %1$d (задача %2$d)</string>
     <string name="display_move_task">Перенести с экрана %1$d (задача %2$d)</string>
-    <string name="display_no_tasks">Нет запущенных приложений</string>
     <string name="display_control">Управлять этим экраном</string>
     <string name="display_input_setup">Ввод на внешнем экране</string>
     <string name="display_input_setup_enable">Включить системную настройку</string>
     <string name="display_input_setup_confirm">Android 14 использует один системный экран для указателя. Включите системный режим рабочего стола на внешних экранах, чтобы указатель мог появиться на внешнем экране. Это меняет поведение Android для всех внешних экранов, а не только для MagicDesk.\n\nПосле включения может потребоваться отключить и снова подключить экран, затем повторно выбрать «Управлять этим экраном». Если подключено несколько экранов, Android сам выбирает экран указателя.\n\nЭтот параметр можно отключить в настройках. Рабочий стол MagicDesk при этом не запускается.</string>
     <string name="display_release_input">Отключить ввод</string>
     <string name="display_input_active">Ввод подключён</string>
-    <string name="display_input_starting">Подключение ввода…</string>
     <string name="terminal_sessions">Сеансы терминала</string>
     <string name="terminal_end_session">Завершить сеанс</string>
     <string name="terminal_no_sessions">Нет сеансов терминала</string>
@@ -179,7 +170,6 @@
     <string name="action_pin">Закрепить на панели задач</string>
     <string name="action_unpin">Открепить от панели задач</string>
     <string name="action_close_window">Закрыть окно</string>
-    <string name="action_new_window">Новое окно</string>
     <string name="action_force_stop">Остановить приложение</string>
     <string name="action_app_widgets">Виджеты</string>
     <string name="action_app_info">О приложении</string>
@@ -232,7 +222,7 @@
     <string-array name="command_app_linux_methods">
         <item>PRoot (proot-distro)</item>
         <item>Свой скрипт (chroot или другой)</item>
-        <item>Shroot (экспериментальный)</item>
+        <item>Shroot</item>
     </string-array>
     <string name="command_app_guest_store">Подготовленное хранилище гостя (путь на хосте)</string>
     <string name="command_app_guest_directory">Рабочая папка внутри Linux</string>
@@ -258,7 +248,6 @@
     <string name="delete_shortcut_failed">Не удалось завершить удаление ярлыка: %1$s</string>
     <string name="command_app_command_required">Введите команду</string>
     <string name="command_app_directory_invalid">Введите абсолютный путь к папке</string>
-    <string name="command_app_mime_invalid">Введите корректные типы MIME через точку с запятой</string>
     <string-array name="command_app_backends">
         <item>Shell</item>
         <item>Termux</item>
@@ -454,14 +443,10 @@
     <string name="action_phone_screen_on">Включить экран телефона</string>
     <string name="action_close_desktop">Закрыть рабочий стол</string>
     <string name="phone_recent_unavailable">Недавние приложения недоступны: %1$s</string>
-    <string name="action_start_external_desktop">Запустить внешний рабочий стол</string>
     <string name="action_connect_wireless_display">Беспроводной</string>
-    <string name="action_show_external_desktop">Показать внешний рабочий стол</string>
     <string name="external_display_resolution">Разрешение и частота обновления</string>
-    <string name="external_display_no_modes">Нет доступных режимов</string>
     <string name="external_display_system_native">Системный / исходный</string>
     <string name="external_display_current_mode">Текущий: %1$s</string>
-    <string name="action_desktop_this_screen">Открыть рабочий стол здесь</string>
     <string name="action_open_touchpad">Открыть тачпад</string>
     <string name="action_open_control_panel">Панель управления на телефоне</string>
     <string name="action_dpi_default">Применить рекомендуемый DPI экрана</string>
@@ -629,13 +614,9 @@
     <string name="status_phone_screen_on">Экран телефона включён</string>
     <string name="status_phone_screen_failed">Не удалось управлять экраном телефона</string>
     <string name="status_desktop_starting">Запуск внешнего рабочего стола…</string>
-    <string name="status_external_display_checking">Проверка внешнего экрана…</string>
     <string name="status_external_display_unavailable">Внешний экран не обнаружен</string>
     <string name="status_wireless_display_connecting">Выберите беспроводной экран…</string>
-    <string name="status_wireless_desktop_starting">Запуск беспроводного рабочего стола…</string>
-    <string name="status_desktop_opening">Открытие рабочего стола здесь…</string>
     <string name="status_desktop_present_failed">Не удалось вернуться на рабочий стол</string>
-    <string name="status_close_current_desktop_first">Сначала закройте текущий рабочий стол</string>
     <string name="status_desktop_closing">Закрытие рабочего стола…</string>
     <string name="status_close_desktop_failed">Не удалось закрыть внешний рабочий стол</string>
     <string name="status_touchpad_opening">Открытие тачпада…</string>
@@ -735,7 +716,6 @@
     <string name="control_app_settings">Настройки приложения</string>
     <string name="control_open_termux">Открыть Termux</string>
     <string name="access_restart_required">Выйдите из MagicDesk и откройте его снова для применения настроек запуска.</string>
-    <string name="control_external_display_status">Вывод: %1$s</string>
     <string name="search_apps_hint">Поиск приложений, файлов и действий</string>
     <string name="search_phone_apps_hint">Поиск приложений</string>
     <string name="search_no_results">Ничего не найдено</string>
@@ -961,13 +941,13 @@
     <string name="setup_choose_display_target">Экран рабочего стола</string>
     <string name="setup_status_checking">Проверка устройства…</string>
     <string name="setup_status_unsupported">Эта платформа Android не поддерживает управляемый рабочий стол.</string>
-    <string name="setup_status_configuration_required">Перед запуском MagicDesk требуется настройка системы.</string>
+    <string name="setup_status_configuration_required">Для управляемого рабочего стола нужна дополнительная настройка системы.</string>
     <string name="setup_status_reboot_required">Перезапустите Android для применения новой конфигурации окон.</string>
     <string name="setup_status_shizuku_not_installed">Включите режим разработчика, нажав семь раз на номер сборки, затем установите и запустите официальное приложение Shizuku.</string>
     <string name="setup_status_shizuku_stopped">Включите режим разработчика и беспроводную отладку, затем запустите Shizuku.</string>
     <string name="setup_status_shizuku_permission">Разрешите MagicDesk в Shizuku. Если сервер Shizuku запущен через ADB или беспроводную отладку, это даёт права shell Android, а не root.</string>
     <string name="setup_status_shell_failed">Ошибка доступа к привилегированной службе: %1$s</string>
-    <string name="setup_status_ready">MagicDesk готов к запуску.</string>
+    <string name="setup_status_ready">Настройка рабочего стола завершена.</string>
     <string name="setup_status_external_unavailable">Активный внешний экран не найден; открытие на текущем экране.</string>
     <string name="setup_status_applying">Применение конфигурации системы…</string>
     <string name="setup_status_restoring">Восстановление настроек платформы…</string>
@@ -976,7 +956,7 @@
     <string name="setup_action_configure">Подготовить устройство</string>
     <string name="setup_action_reboot_now">Перезапустить телефон</string>
     <string name="setup_action_later">Позже</string>
-    <string name="setup_action_continue">Запустить MagicDesk</string>
+    <string name="setup_action_continue">Продолжить</string>
     <string name="setup_action_get_shizuku">Скачать официальный Shizuku</string>
     <string name="setup_action_open_shizuku">Открыть Shizuku</string>
     <string name="setup_action_allow_shizuku">Разрешить через Shizuku</string>
@@ -991,7 +971,7 @@
     <string name="setup_error_title">Ошибка подготовки устройства</string>
     <string name="setup_error_with_code">%1$s\n\nКод ошибки: %2$s. Откройте диагностику и приложите отчёт к обращению.</string>
     <string name="diagnostics_title">Диагностика совместимости</string>
-    <string name="diagnostics_description">Просмотрите отчёт перед отправкой. При сообщении о проблеме совместимости приложите полный текст.</string>
+    <string name="diagnostics_description">Перед отправкой просмотрите отчёт. При сообщении о проблеме совместимости приложите ZIP-архив.</string>
     <string name="diagnostics_collecting">Проверка возможностей прошивки и последних ошибок MagicDesk…</string>
     <string name="diagnostics_report_failed">Не удалось собрать отчёт о совместимости: %1$s</string>
     <string name="diagnostics_ready">Отчёт готов</string>
@@ -1052,7 +1032,6 @@
     <string name="console_terminal_starting">Запуск терминала…</string>
     <string name="console_shell_termux">Termux</string>
     <string name="console_termux_title">Консоль Termux</string>
-    <string name="console_termux_unavailable">Termux не установлен</string>
     <string name="console_termux_permission_required">Требуется разрешение на выполнение команд</string>
     <string name="console_termux_autolaunch_blocked">Прошивка заблокировала Termux. Разрешите ему автозапуск или фоновую работу, затем откройте это окно снова.</string>
     <string name="console_tmux_loading">Загрузка сеансов tmux…</string>
@@ -1078,7 +1057,6 @@
     <string name="graphics_renderer_software">Программный</string>
     <string name="settings_console_font_size">Размер шрифта по умолчанию</string>
     <string name="console_copy_failed">Буфер обмена недоступен</string>
-    <string name="console_open_working_directory">Открыть текущую папку в файлах</string>
     <string name="console_path_unavailable">Путь недоступен: %1$s</string>
     <string name="console_files_failed">Не удалось открыть этот путь в файлах: %1$s</string>
     <string name="task_manager_title">Диспетчер задач</string>
@@ -1101,7 +1079,6 @@
     <string name="self_test_phone_guard_stopping_message">Очистка тестовой среды</string>
     <string name="display_selector">Экран</string>
     <string name="display_start">Запустить рабочий стол</string>
-    <string name="desktop_android_requirement">Для рабочего стола нужен Android 15+</string>
     <string name="display_show">Показать рабочий стол</string>
     <string name="display_desktop_active">Рабочий стол активен</string>
     <string name="display_create">Создать экран</string>
@@ -1111,7 +1088,6 @@
     <string name="display_width">Ширина</string>
     <string name="display_height">Высота</string>
     <string name="display_scale">Масштаб (%)</string>
-    <string name="display_no_direct_desktop">Без прямого рабочего стола</string>
     <string name="display_invalid_parameters">Размер: 320–8192, до 32 мегапикселей. Масштаб: 50–400%.</string>
     <string name="display_creating">Создание экрана…</string>
     <string name="display_created">Экран готов</string>
@@ -1132,7 +1108,6 @@
     <string name="console_output_expired">Вывод больше не содержится в буфере терминала</string>
     <string name="console_progress">Состояние выполнения %1$d, %2$d процентов</string>
     <string name="appearance_composition">Компоновка</string>
-    <string name="appearance_components">Компоненты панели</string>
     <string name="appearance_scope">Область применения</string>
     <string name="appearance_global">Общие настройки</string>
     <string name="appearance_workspace">Текущее рабочее пространство</string>

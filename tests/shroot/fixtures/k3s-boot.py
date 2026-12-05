@@ -72,11 +72,17 @@ def install(root, init, provider='upstream'):
     prepare_images(root, '/var/lib/rancher/k3s')
 
 
-def cleanup(root):
-    path = root / 'installation.json'
-    if not path.exists():
+def cleanup(root, init):
+    manifest = root / 'installation.json'
+    if not manifest.exists():
         return
-    data = json.loads(path.read_text())
+    data = json.loads(manifest.read_text())
+    service = '/etc/systemd/system/k3s.service' if init == 'systemd' else '/etc/init.d/k3s'
+    killall = '/usr/local/bin/k3s-killall.sh'
+    if service in data['owned'] and Path(service).exists():
+        command(*(['systemctl', 'stop', 'k3s'] if init == 'systemd' else ['rc-service', 'k3s', 'stop']))
+    if killall in data['owned'] and Path(killall).exists():
+        command('/bin/sh', killall)
     for name in [*data['owned'], *data['backups']]:
         saved = data['backups'].get(name)
         if saved and not os.path.lexists(saved):
@@ -99,6 +105,7 @@ def cleanup(root):
             Path(name).rmdir()
         except FileNotFoundError:
             pass
+    manifest.unlink()
 
 
 def poweroff(init):
@@ -109,15 +116,7 @@ def poweroff(init):
 def cleanup_boot(root, init):
     passed = False
     try:
-        if (root / 'installation.json').exists():
-            service = '/etc/systemd/system/k3s.service' if init == 'systemd' else '/etc/init.d/k3s'
-            if Path(service).exists():
-                command(*(['systemctl', 'stop', 'k3s'] if init == 'systemd' else
-                          ['rc-service', 'k3s', 'stop']))
-            killall = Path('/usr/local/bin/k3s-killall.sh')
-            if killall.exists():
-                command('/bin/sh', str(killall))
-            cleanup(root)
+        cleanup(root, init)
         passed = True
     except Exception:
         traceback.print_exc()
@@ -125,6 +124,17 @@ def cleanup_boot(root, init):
         with open('/dev/console', 'w') as console:
             print('K3S_BOOT_CLEANUP', passed, file=console, flush=True)
         poweroff(init)
+
+
+def print_log_tail(path):
+    limit = 65536
+    try:
+        with Path(path).open('rb') as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - limit))
+            print(stream.read(limit).decode('utf-8', 'replace'), flush=True)
+    except OSError as error:
+        print('LOG_DIAGNOSTICS', path, repr(error), flush=True)
 
 
 def observe(root, init, phase, started, provider='upstream'):
@@ -240,13 +250,11 @@ def observe(root, init, phase, started, provider='upstream'):
                         '-p', 'UnitFileState', '-p', 'FragmentPath', '-p', 'Result')
                 command('systemctl', 'list-jobs', '--no-pager')
                 command('journalctl', '-b', '-u', 'k3s', '--no-pager', '-n', '200')
-            else:
-                print(Path('/var/log/k3s.log').read_text()[-65536:], flush=True)
-            path = Path('/var/lib/rancher/k3s/agent/containerd/containerd.log')
-            if path.exists():
-                print(path.read_text()[-65536:], flush=True)
         except Exception as error:
             print('DIAGNOSTICS', repr(error), flush=True)
+        if init != 'systemd':
+            print_log_tail('/var/log/k3s.log')
+        print_log_tail('/var/lib/rancher/k3s/agent/containerd/containerd.log')
         for args in [('get', 'pods', '-A', '-o', 'wide'), ('get', 'events', '-A')]:
             try:
                 kubectl('--request-timeout=5s', *args, check=False, timeout=15)

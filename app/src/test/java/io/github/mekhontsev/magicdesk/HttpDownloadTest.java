@@ -30,6 +30,8 @@ public final class HttpDownloadTest {
         int status = 200;
         long length = -1;
         boolean disconnected;
+        boolean disconnectFails;
+        int statusReads;
         IOException failure;
         InputStream body = new ByteArrayInputStream(new byte[0]);
         final Map<String, String> headers = new HashMap<>();
@@ -41,13 +43,17 @@ public final class HttpDownloadTest {
             return this;
         }
         @Override public int getResponseCode() throws IOException {
+            ++statusReads;
             if (failure != null) throw failure;
             return status;
         }
         @Override public long getContentLengthLong() { return length; }
         @Override public String getHeaderField(String name) { return headers.get(name); }
         @Override public InputStream getInputStream() { return body; }
-        @Override public void disconnect() { disconnected = true; }
+        @Override public void disconnect() {
+            disconnected = true;
+            if (disconnectFails) throw new IllegalStateException("disconnect failed");
+        }
         @Override public void connect() { }
         @Override public boolean usingProxy() { return false; }
     }
@@ -185,6 +191,38 @@ public final class HttpDownloadTest {
             }, URL, target, null, (bytes, total) -> { }));
             assertEquals(location, 1, calls.size());
             assertTrue(calls.get(0).disconnected);
+            clean(target, "old");
+        }
+    }
+
+    @Test public void queryOnlyRedirectKeepsRawResourcePath() throws Exception {
+        URI start = URI.create("https://download.test//pkg/a%2Fb?old");
+        var first = new Response(start);
+        first.status = 302;
+        first.headers.put("Location", "?new=a%2Fb");
+        var last = new Response(start).data("ok");
+        List<URI> requests = new ArrayList<>();
+        HttpDownload.save(uri -> {
+            requests.add(uri);
+            return requests.size() == 1 ? first : last;
+        }, start, target(), null, (count, total) -> {});
+        assertEquals(List.of(start, URI.create("https://download.test//pkg/a%2Fb?new=a%2Fb")), requests);
+        assertEquals(1, first.statusReads);
+        assertEquals(1, last.statusReads);
+    }
+
+    @Test public void transportCloseFailureCannotCommitOrMaskTruncation() throws Exception {
+        for (boolean truncated : new boolean[]{false, true}) {
+            var response = new Response(URL).data("new");
+            if (truncated) ++response.length;
+            response.disconnectFails = true;
+            Path target = target();
+            var error = assertThrows(IOException.class,
+                    () -> HttpDownload.save(uri -> response, URL, target, null, (copied, total) -> {}));
+            if (truncated) {
+                assertTrue(error.toString(), error.getMessage().contains("Incomplete download"));
+                assertEquals(1, error.getSuppressed().length);
+            }
             clean(target, "old");
         }
     }

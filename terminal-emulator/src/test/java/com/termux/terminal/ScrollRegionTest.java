@@ -7,6 +7,86 @@ package com.termux.terminal;
  */
 public class ScrollRegionTest extends TerminalTestCase {
 
+	private void withEditRegion() {
+		withTerminalSized(5, 4).enterString("ABCDEFGHIJKLMNOPQRST\033[2;3r\033[?69h\033[2;4s\033[2;3H");
+	}
+
+	public void testLineEditsStayInsideBothMargins() {
+		withEditRegion();
+		enterString("\033[L").assertLinesAre("ABCDE", "F   J", "KGHIO", "PQRST");
+		withEditRegion();
+		enterString("\033[M").assertLinesAre("ABCDE", "FLMNJ", "K   O", "PQRST");
+	}
+
+	public void testColumnEditsStopAtMarginsAndEraseVacatedCells() {
+		withEditRegion();
+		enterString("\033['}").assertLinesAre("ABCDE", "FG HJ", "KL MO", "PQRST");
+		withEditRegion();
+		enterString("\033['~").assertLinesAre("ABCDE", "FGI J", "KLN O", "PQRST");
+		withEditRegion();
+		enterString("\033[99'~").assertLinesAre("ABCDE", "FG  J", "KL  O", "PQRST");
+	}
+
+	public void testLineAndColumnEditsOutsideTheRegionDoNothing() {
+		for (String position : new String[]{"1;3", "4;3", "2;1", "2;5"})
+			for (String edit : new String[]{"L", "M", "'}", "'~", "@", "P"}) {
+				withEditRegion();
+				enterString("\033[" + position + "H\033[" + edit).assertLinesAre("ABCDE", "FGHIJ", "KLMNO", "PQRST");
+			}
+	}
+
+	public void testCharacterEditsStopAtRightMarginOnCursorRowOnly() {
+		withEditRegion();
+		enterString("\033[@").assertLinesAre("ABCDE", "FG HJ", "KLMNO", "PQRST");
+		withEditRegion();
+		enterString("\033[P").assertLinesAre("ABCDE", "FGI J", "KLMNO", "PQRST");
+	}
+
+	public void testPartialWidthScrollDoesNotDisplaceScrollback() {
+		withEditRegion();
+		enterString("\033[S");
+		assertEquals(0, mTerminal.getScrollCounter());
+		assertEquals(0, mTerminal.getScreen().getActiveTranscriptRows());
+		enterString("\033[?69l\033[S");
+		assertEquals(1, mTerminal.getScrollCounter());
+	}
+
+	public void testFullLineEraseRemovesSoftWrapButPartialEraseRetainsIt() {
+		withTerminalSized(5, 4).enterString("12345x\033[1;1H\033[2X");
+		assertTrue(mTerminal.getScreen().getLineWrap(0));
+		enterString("\033[2J\033[HA\033[2;1HB");
+		assertEquals("A\nB", mTerminal.getSelectedText(0, 0, 4, 1));
+	}
+
+	public void testFullLineMotionTransportsTheSoftWrapWithItsSource() {
+		withTerminalSized(5, 4).enterString("AAAAAB");
+		TerminalMarker end = mTerminal.getScreen().mark(5, 0);
+		TerminalMarker evicted = mTerminal.getScreen().mark(1, 3);
+		enterString("\033[H\033[L");
+		assertFalse(mTerminal.getScreen().getLineWrap(0));
+		assertTrue(mTerminal.getScreen().getLineWrap(1));
+		assertEquals(new TerminalMarker.Position(5, 1), end.position());
+		assertNull(evicted.position());
+		enterString("\033[M");
+		assertTrue(mTerminal.getScreen().getLineWrap(0));
+		assertFalse(mTerminal.getScreen().getLineWrap(1));
+		assertEquals(new TerminalMarker.Position(5, 0), end.position());
+	}
+
+	public void testOversizedScrollAppendsOnlyDisplacedRegionToHistory() {
+		withTerminalSized(3, 4).enterString("111222333444\033[2;3r\033[999S");
+		assertLinesAre("111", "   ", "   ", "444");
+		assertEquals(2, mTerminal.getScreen().getActiveTranscriptRows());
+		assertHistoryStartsWith("333", "222");
+	}
+
+	public void testRecycledBlankRowHasNoSoftWrap() {
+		TerminalBuffer buffer = new TerminalBuffer(3, 2, 2);
+		buffer.setLineWrap(0);
+		buffer.scrollDownOneLine(0, 2, TextStyle.NORMAL);
+		assertFalse(buffer.getLineWrap(1));
+	}
+
 	public void testScrollRegionTop() {
 		withTerminalSized(3, 4).enterString("111222333444").assertLinesAre("111", "222", "333", "444");
 		enterString("\033[2r").assertCursorAt(0, 0);

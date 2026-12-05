@@ -6,7 +6,7 @@ import java.util.Set;
 
 /** Shell-owned direct routes for physical input and the phone's virtual mouse. */
 public final class DisplayInputRoutingSession implements AutoCloseable {
-    static final String VIRTUAL_MOUSE_LOCATION = "magicdesk-mouse";
+    static final String VIRTUAL_MOUSE_LOCATION = DesktopMouseDevice.MAGICDESK_PORT;
     private final FrameworkInputRoutingApi mApi;
     private final InputRoutingLease mLease;
     private final DesktopShortcutFilterLease mShortcuts;
@@ -37,7 +37,7 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
             try {
                 session.close();
             } catch (IOException cleanup) {
-                error.addSuppressed(cleanup);
+                ResourceCleanup.combine(error, cleanup);
             }
             throw error;
         }
@@ -105,15 +105,14 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
         final Set<String> ports = new LinkedHashSet<>();
         // Preassociate the phone pointer before its device is registered.
         ports.add(VIRTUAL_MOUSE_LOCATION);
-        for (final DesktopKeyboardDevice keyboard :
-                DesktopInputDeviceDiscovery.findKeyboards(inputDump)) {
+        final var devices = DesktopInputDeviceDiscovery.read(inputDump);
+        for (final DesktopKeyboardDevice keyboard : devices.keyboards) {
             ports.add(keyboard.location);
         }
-        for (final DesktopMouseDevice mouse : DesktopInputDeviceDiscovery.findMice(inputDump)) {
+        for (final DesktopMouseDevice mouse : devices.physicalMice) {
             ports.add(mouse.location);
         }
-        for (final DesktopTouchscreenDevice touchscreen :
-                DesktopInputDeviceDiscovery.findTouchscreens(inputDump)) {
+        for (final DesktopTouchscreenDevice touchscreen : devices.touchscreens()) {
             ports.add(touchscreen.location);
         }
         return ports;
@@ -134,8 +133,7 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
                 new InputRoutingLease(FrameworkRuntime.current().inputRouting(), storage).recover();
             }
         } catch (Exception error) {
-            if (failure == null) failure = error;
-            else failure.addSuppressed(error);
+            failure = ResourceCleanup.combine(failure, error);
         }
         if (failure != null) throw failure;
         return count;
@@ -160,8 +158,7 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
         try {
             mLease.release();
         } catch (IOException error) {
-            if (failure == null) failure = error;
-            else failure.addSuppressed(error);
+            failure = ResourceCleanup.combine(failure, error);
         }
         if (failure != null) throw failure;
     }

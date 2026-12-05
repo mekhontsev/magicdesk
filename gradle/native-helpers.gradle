@@ -124,6 +124,9 @@ def ptyTask = registerNativeHelper(
         'magicdesk_pty_bridge.c',
         'libmagicdesk_pty_bridge.so', true)
 ptyTask.configure {
+    inputs.file(rootProject.file('native/magicdesk_exec_status.h'))
+    inputs.file(rootProject.file('native/magicdesk_deadline.h'))
+    inputs.file(rootProject.file('native/magicdesk_child_fds.h'))
     inputs.file(rootProject.file('native/magicdesk_pipe_shell.h'))
     inputs.file(rootProject.file('native/magicdesk_unix_connect.h'))
 }
@@ -131,10 +134,17 @@ def serviceTask = registerNativeHelper(
         'buildMagicDeskServiceLauncher',
         'magicdesk_service_launcher.c',
         'libmagicdesk_service_launcher.so')
+serviceTask.configure {
+    inputs.files(rootProject.file('native/magicdesk_exec_status.h'), rootProject.file('native/magicdesk_deadline.h'),
+            rootProject.file('native/magicdesk_child_fds.h'))
+}
 def processSignalTask = registerNativeHelper(
         'buildMagicDeskProcessSignal',
         'magicdesk_process_signal.c',
         'libmagicdesk_process_signal.so')
+def screenrecordTask = registerNativeHelper(
+        'buildMagicDeskScreenrecord', 'magicdesk_screenrecord.c', 'libmagicdesk_screenrecord.so')
+screenrecordTask.configure { inputs.file(rootProject.file('native/magicdesk_deadline.h')) }
 def guestSessionInclude = layout.buildDirectory.dir('generated/guestSession').get().asFile
 def guestFilesTask = registerNativeHelper(
         'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', true, [guestSessionInclude])
@@ -151,6 +161,8 @@ def embedGuestSession = tasks.register('embedGuestSession', Exec) {
 }
 guestFilesTask.configure {
     dependsOn embedGuestSession
+    inputs.files(rootProject.file('native/magicdesk_unix_connect.h'), rootProject.file('native/magicdesk_child_fds.h'),
+            rootProject.file('native/magicdesk_parent_socket.h'))
     inputs.file(new File(guestSessionInclude, 'magicdesk_guest_session.inc'))
 }
 
@@ -327,5 +339,5 @@ def packageSettingsLicenses = tasks.register('packageLinuxSettingsLicenses', Syn
 }
 
 tasks.named('preBuild').configure {
-    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
+    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
 }

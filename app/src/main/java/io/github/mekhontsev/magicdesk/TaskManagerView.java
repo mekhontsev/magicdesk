@@ -116,7 +116,7 @@ final class TaskManagerView {
         this.termuxUid = termuxUid;
         applicationResources.clear();
         for (var entry : apps) applicationResources.put(entry.id(), snapshot.resources(entry.processes()));
-        expanded.retainAll(snapshot.processes().stream().map(e -> e.process().identity()).collect(java.util.stream.Collectors.toSet()));
+        expanded.removeIf(id -> snapshot.catalog().find(id) == null);
         final String details = String.join(" ", snapshot.error(), error).trim();
         warning.setText(details); warning.setVisibility(details.isEmpty() ? View.GONE : View.VISIBLE);
         rebuild();
@@ -159,7 +159,7 @@ final class TaskManagerView {
         final TaskManagerSort order = TaskManagerSort.values()[sort.getSelectedItemPosition()];
         final var comparator = order.processes();
         shownProcesses = order == TaskManagerSort.TREE && query.isEmpty()
-                ? new ProcessCatalog(monitor.processes()).tree(accept, expanded, comparator)
+                ? monitor.catalog().tree(accept, expanded, comparator)
                 : monitor.processes().stream().filter(e -> accept.test(e.process())).sorted(comparator)
                     .map(e -> new ProcessCatalog.Row(e, 0, false)).toList();
     }

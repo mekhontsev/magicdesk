@@ -41,11 +41,12 @@ public final class MagicDeskTouchpadActivity extends Activity {
     private static WeakReference<MagicDeskTouchpadActivity> sVisibleActivity =
             new WeakReference<>(null);
     private static int sRequestedDisplayId = Display.INVALID_DISPLAY;
+    private static int sRequestedTaskId = -1;
 
     private DisplayManager mDisplayManager;
     private DisplayManager.DisplayListener mDisplayListener;
     private int mTargetDisplayId = Display.INVALID_DISPLAY;
-    private boolean mPointerDragActive;
+    private TouchSurface mGestureSurface;
     private FrameLayout mContentContainer;
     private ImageButton mHelpButton;
     private ImageButton mKeyboardButton;
@@ -81,9 +82,6 @@ public final class MagicDeskTouchpadActivity extends Activity {
         if (context == null || displayId <= Display.DEFAULT_DISPLAY) {
             return;
         }
-        synchronized (STATE_LOCK) {
-            sRequestedDisplayId = displayId;
-        }
         final Intent intent = createLaunchIntent(context, displayId);
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
@@ -101,9 +99,36 @@ public final class MagicDeskTouchpadActivity extends Activity {
     }
 
     static boolean isRequested(final int displayId) {
+        return requestedTaskId(displayId) >= 0;
+    }
+
+    static int requestedTaskId(int displayId) {
         synchronized (STATE_LOCK) {
-            return sRequestedDisplayId == displayId;
+            return displayId > Display.DEFAULT_DISPLAY && sRequestedDisplayId == displayId ? sRequestedTaskId : -1;
         }
+    }
+
+    private static void requestDisplay(int displayId, int taskId) {
+        if (taskId < 0 || displayId <= Display.DEFAULT_DISPLAY) return;
+        final int previous;
+        synchronized (STATE_LOCK) {
+            previous = sRequestedDisplayId;
+            if (previous == displayId && sRequestedTaskId == taskId) return;
+            sRequestedDisplayId = displayId;
+            sRequestedTaskId = taskId;
+        }
+        if (previous > Display.DEFAULT_DISPLAY && previous != displayId) MagicDeskRuntime.touchpadRequestChanged(previous);
+        MagicDeskRuntime.touchpadRequestChanged(displayId);
+    }
+
+    private static void clearRequest(int displayId, int expectedTaskId) {
+        synchronized (STATE_LOCK) {
+            if (displayId <= Display.DEFAULT_DISPLAY || sRequestedDisplayId != displayId
+                    || (expectedTaskId >= 0 && sRequestedTaskId != expectedTaskId)) return;
+            sRequestedDisplayId = Display.INVALID_DISPLAY;
+            sRequestedTaskId = -1;
+        }
+        MagicDeskRuntime.touchpadRequestChanged(displayId);
     }
 
     static boolean isVisible(final int displayId) {
@@ -129,9 +154,8 @@ public final class MagicDeskTouchpadActivity extends Activity {
     static boolean bringRequestedTaskToFront(
             final Context context,
             final int displayId) {
-        if (context == null || !isRequested(displayId)) {
-            return false;
-        }
+        final int requestedTask = requestedTaskId(displayId);
+        if (context == null || requestedTask < 0) return false;
         final ActivityManager activityManager =
                 context.getSystemService(ActivityManager.class);
         if (activityManager == null) {
@@ -142,28 +166,24 @@ public final class MagicDeskTouchpadActivity extends Activity {
         for (final ActivityManager.AppTask appTask
                 : activityManager.getAppTasks()) {
             final ActivityManager.RecentTaskInfo taskInfo =
-                    appTask.getTaskInfo();
-            if (!expected.equals(taskInfo.topActivity)
-                    && !expected.equals(taskInfo.baseActivity)) {
+                    AndroidAppTasks.info(appTask);
+            if (taskInfo == null || taskInfo.taskId != requestedTask
+                    || (!expected.equals(taskInfo.topActivity) && !expected.equals(taskInfo.baseActivity))) {
                 continue;
             }
-            appTask.moveToFront();
-            return true;
+            if (requestedTaskId(displayId) != requestedTask) return false;
+            return AndroidAppTasks.raise(appTask);
         }
         return false;
     }
 
     static void release(final int displayId) {
+        clearRequest(displayId, -1);
         final MagicDeskTouchpadActivity activity;
-        synchronized (STATE_LOCK) {
-            if (sRequestedDisplayId == displayId) {
-                sRequestedDisplayId = Display.INVALID_DISPLAY;
-            }
-            activity = sVisibleActivity.get();
-        }
-        if (activity != null && activity.mTargetDisplayId == displayId) {
-            activity.runOnUiThread(activity::finish);
-        }
+        synchronized (STATE_LOCK) { activity = sVisibleActivity.get(); }
+        if (activity != null) activity.runOnUiThread(() -> {
+            if (activity.mTargetDisplayId == displayId && !isRequested(displayId)) activity.finish();
+        });
     }
 
     @Override
@@ -229,8 +249,8 @@ public final class MagicDeskTouchpadActivity extends Activity {
     @Override
     protected void onStop() {
         mStarted = false;
+        cancelPointerGesture();
         mTouchSurface.dismiss();
-        finishPointerDrag();
         DesktopSelfTestPhoneUiObserver.noteTouchpadStopped(mTargetDisplayId);
         synchronized (STATE_LOCK) {
             if (sVisibleActivity.get() == this) {
@@ -371,8 +391,8 @@ public final class MagicDeskTouchpadActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        final TouchSurface touchSurface = new TouchSurface(this);
-        touchSurface.setBackgroundColor(Color.BLACK);
+        mGestureSurface = new TouchSurface(this);
+        mGestureSurface.setBackgroundColor(Color.BLACK);
         mContentContainer = new FrameLayout(this);
         final FrameLayout.LayoutParams surfaceParams =
                 new FrameLayout.LayoutParams(
@@ -380,7 +400,7 @@ public final class MagicDeskTouchpadActivity extends Activity {
                         FrameLayout.LayoutParams.MATCH_PARENT);
         surfaceParams.setMargins(
                 ui.dp(12), 0, ui.dp(12), ui.dp(12));
-        mContentContainer.addView(touchSurface, surfaceParams);
+        mContentContainer.addView(mGestureSurface, surfaceParams);
         root.addView(mContentContainer, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -500,15 +520,8 @@ public final class MagicDeskTouchpadActivity extends Activity {
         dismissFromUser();
     }
 
-    private void finishPointerDrag() {
-        if (!mPointerDragActive) {
-            return;
-        }
-        mPointerDragActive = false;
-        MagicDeskRuntime.setPointerButtonPressed(
-                mTargetDisplayId,
-                MotionEvent.BUTTON_PRIMARY,
-                false);
+    private void cancelPointerGesture() {
+        if (mGestureSurface != null) mGestureSurface.cancelGesture();
     }
 
     private void updateTargetDisplay(final Intent intent) {
@@ -518,12 +531,10 @@ public final class MagicDeskTouchpadActivity extends Activity {
                         EXTRA_TARGET_DISPLAY_ID,
                         Display.INVALID_DISPLAY);
         if (PhoneTouchpadController.isSupported(targetDisplayId)) {
-            // Direct notification launches do not pass through open(). Only
-            // an accepted, live desktop target can acquire the input request.
-            synchronized (STATE_LOCK) {
-                sRequestedDisplayId = targetDisplayId;
-            }
-            MagicDeskRuntime.setPhoneTouchpadRequested(true);
+            // All entry points, including notifications, commit only an accepted Activity target.
+            requestDisplay(targetDisplayId, getTaskId());
+        } else {
+            clearRequestedDisplay();
         }
         if (targetDisplayId == mTargetDisplayId) {
             finishIfTargetUnavailable();
@@ -541,7 +552,7 @@ public final class MagicDeskTouchpadActivity extends Activity {
                     previousDisplayId);
         }
 
-        finishPointerDrag();
+        cancelPointerGesture();
         mTargetDisplayId = targetDisplayId;
 
         if (visible && targetDisplayId > Display.DEFAULT_DISPLAY) {
@@ -601,16 +612,7 @@ public final class MagicDeskTouchpadActivity extends Activity {
     }
 
     private void clearRequestedDisplay() {
-        boolean cleared = false;
-        synchronized (STATE_LOCK) {
-            if (sRequestedDisplayId == mTargetDisplayId) {
-                sRequestedDisplayId = Display.INVALID_DISPLAY;
-                cleared = true;
-            }
-        }
-        if (cleared) {
-            MagicDeskRuntime.setPhoneTouchpadRequested(false);
-        }
+        clearRequest(mTargetDisplayId, getTaskId());
     }
 
     private final class TouchSurface extends View {
@@ -624,6 +626,8 @@ public final class MagicDeskTouchpadActivity extends Activity {
         private float mPendingScroll;
         private float mPendingDragX;
         private float mPendingDragY;
+        private boolean mGestureActive;
+        private boolean mPointerDragActive;
         private boolean mUsedTwoFingers;
         private boolean mScrolling;
         private boolean mLongPressHandled;
@@ -656,8 +660,12 @@ public final class MagicDeskTouchpadActivity extends Activity {
 
         @Override
         public boolean onTouchEvent(final MotionEvent event) {
-            switch (event.getActionMasked()) {
+            final int action = event.getActionMasked();
+            if (action != MotionEvent.ACTION_DOWN && !mGestureActive) return true;
+            switch (action) {
                 case MotionEvent.ACTION_DOWN:
+                    cancelGesture();
+                    mGestureActive = true;
                     mLastX = event.getX();
                     mLastY = event.getY();
                     mTravel = 0.0f;
@@ -758,9 +766,7 @@ public final class MagicDeskTouchpadActivity extends Activity {
                         <= mTouchSlop) {
                     return;
                 }
-                if (!startPointerMotion(event)) {
-                    return;
-                }
+                startPointerMotion(event);
                 mPointerDragActive = MagicDeskRuntime
                         .setPointerButtonPressed(
                                 mTargetDisplayId,
@@ -776,10 +782,7 @@ public final class MagicDeskTouchpadActivity extends Activity {
                 return;
             }
             if (!mPointerMotion.isActive()) {
-                if (mTravel <= mTouchSlop
-                        || !startPointerMotion(event)) {
-                    return;
-                }
+                if (mTravel > mTouchSlop) startPointerMotion(event);
                 return;
             }
             if (!mPointerMotion.move(currentX, currentY)) {
@@ -795,11 +798,25 @@ public final class MagicDeskTouchpadActivity extends Activity {
             }
         }
 
-        private boolean startPointerMotion(final MotionEvent event) {
-            mPointerMotion.start(
-                    event.getX(),
-                    event.getY());
-            return true;
+        private void startPointerMotion(final MotionEvent event) {
+            mPointerMotion.start(event.getX(), event.getY());
+        }
+
+        private void finishPointerDrag() {
+            if (!mPointerDragActive) return;
+            mPointerDragActive = false;
+            MagicDeskRuntime.setPointerButtonPressed(mTargetDisplayId, MotionEvent.BUTTON_PRIMARY, false);
+        }
+
+        private void cancelGesture() {
+            if (!mGestureActive) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+            try {
+                onTouchEvent(cancel);
+            } finally {
+                cancel.recycle();
+            }
         }
 
         private void click(final int button) {
@@ -823,6 +840,7 @@ public final class MagicDeskTouchpadActivity extends Activity {
         }
 
         private void resetGesture() {
+            mGestureActive = false;
             stopPointerMotion();
             mUsedTwoFingers = false;
             mScrolling = false;

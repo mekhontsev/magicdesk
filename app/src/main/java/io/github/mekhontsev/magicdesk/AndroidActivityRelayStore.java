@@ -62,17 +62,26 @@ final class AndroidActivityRelayStore {
     }
 
     static final class Request {
-        final Intent target;
-        final boolean chooser;
-        final String chooserTitle;
+        private final Intent target;
+        private final boolean chooser;
+        private final String chooserTitle;
 
         Request(
                 final Intent target,
                 final boolean chooser,
                 final String chooserTitle) {
             this.target = new Intent(target);
+            // The chooser forwards its nested Intent, not its own task flags.
+            this.target.removeFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
             this.chooser = chooser;
             this.chooserTitle = chooserTitle == null ? "" : chooserTitle;
+        }
+
+        Intent launchIntent() {
+            return chooser
+                    ? Intent.createChooser(target, chooserTitle.isEmpty() ? null : chooserTitle)
+                    : target;
         }
     }
 

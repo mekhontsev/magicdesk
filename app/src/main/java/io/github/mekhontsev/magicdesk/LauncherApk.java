@@ -25,6 +25,7 @@ import java.util.zip.ZipOutputStream;
 /** Bounded template packaging and APK v2 framing. All cryptography is supplied by Java/Android. */
 final class LauncherApk {
     static final int MAX_BYTES = 2 * 1024 * 1024;
+    private static final long MAX_RUNTIME_BYTES = Integer.MAX_VALUE - 65536L;
     private static final int RSA_SHA256 = 0x0103;
     private static final int CHUNK = 1024 * 1024;
 
@@ -33,13 +34,14 @@ final class LauncherApk {
         var bytes = new ByteArrayOutputStream();
         var names = new HashSet<String>();
         int size = 0, icons = 0;
-        try (var input = new ZipInputStream(template); var output = new ZipOutputStream(bytes)) {
+        try (var input = new ZipInputStream(template); var counted = new CountingOutput(bytes, MAX_BYTES);
+             var output = new ZipOutputStream(counted)) {
             ZipEntry entry;
             while ((entry = input.getNextEntry()) != null) {
                 String name = entry.getName();
                 if (entry.isDirectory() || name.startsWith("META-INF/")) continue;
                 if (!names.add(name) || names.size() > 64) throw new IOException("Invalid launcher template entries");
-                byte[] data = input.readNBytes(MAX_BYTES + 1);
+                byte[] data = input.readNBytes(MAX_BYTES - size + 1);
                 size += data.length;
                 if (size > MAX_BYTES) throw new IOException("Launcher template is too large");
                 if (name.equals("AndroidManifest.xml")) data = LauncherManifest.replace(data, Map.of(
@@ -48,19 +50,11 @@ final class LauncherApk {
                 // The template has exactly one image; AGP may shorten its resource path.
                 else if (name.startsWith("res/") && name.endsWith(".png")) { data = icon; icons++; }
                 if (data.length > MAX_BYTES) throw new IOException("Launcher resource is too large");
-                var copy = new ZipEntry(name);
-                copy.setMethod(ZipEntry.STORED);
-                copy.setTime(315532800000L);
-                copy.setSize(data.length);
-                var crc = new CRC32(); crc.update(data); copy.setCrc(crc.getValue());
-                // Android requires uncompressed, four-byte aligned resources.arsc on API 30+.
-                int padding = -(bytes.size() + 30 + name.getBytes(StandardCharsets.UTF_8).length + 4) & 3;
-                copy.setExtra(le(4 + padding).putShort((short) 0xd935).putShort((short) padding).array());
-                output.putNextEntry(copy); output.write(data); output.closeEntry();
+                put(output, counted, name, data);
             }
         }
-        if (icons != 1 || !names.containsAll(java.util.List.of("AndroidManifest.xml", "classes.dex", "resources.arsc"))
-                || bytes.size() > MAX_BYTES) throw new IOException("Incomplete launcher template");
+        if (icons != 1 || !names.containsAll(java.util.List.of("AndroidManifest.xml", "classes.dex", "resources.arsc")))
+            throw new IOException("Incomplete launcher template");
         return bytes.toByteArray();
     }
 
@@ -107,12 +101,13 @@ final class LauncherApk {
 
     static void assemble(InputStream template, Map<String,String> markers, byte[] icon,
             Map<String,Path> libraries, byte[] configuration, Map<String,byte[]> notices, byte[] manifest,Path destination) throws IOException {
-        if (configuration.length > 32768 || libraries.isEmpty() || libraries.size() > 32)
+        if (configuration.length > 32768 || icon.length > MAX_BYTES || notices.size() > 128
+                || libraries.isEmpty() || libraries.size() > 32)
             throw new IOException("Invalid application payload");
         var names = new HashSet<String>();
         int size = 0, icons = 0;
         try (var input = new ZipInputStream(template);
-             var counted = new CountingOutput(Files.newOutputStream(destination));
+             var counted = new CountingOutput(Files.newOutputStream(destination), MAX_RUNTIME_BYTES);
              var output = new ZipOutputStream(counted)) {
             ZipEntry entry;
             while ((entry=input.getNextEntry()) != null) {
@@ -120,7 +115,7 @@ final class LauncherApk {
                 if (entry.isDirectory() || name.startsWith("META-INF/")) continue;
                 if (!names.add(name) || names.size() > 128 || name.startsWith("lib/")
                         || name.equals("assets/environment.json")) throw new IOException("Invalid runtime template");
-                byte[] bytes = input.readNBytes(MAX_BYTES + 1);
+                byte[] bytes = input.readNBytes(MAX_BYTES - size + 1);
                 size += bytes.length;
                 if (size > MAX_BYTES) throw new IOException("Runtime template is too large");
                 if (name.equals("AndroidManifest.xml")) bytes=LauncherManifest.replace(manifest==null ? bytes : manifest, markers);
@@ -132,7 +127,7 @@ final class LauncherApk {
             for (var notice : notices.entrySet()) {
                 String name=notice.getKey();
                 if (!name.startsWith("assets/licenses/") || name.contains("..") || name.indexOf('\\')>=0
-                        || !names.add(name) || notices.size()>128 || (noticeBytes+=notice.getValue().length)>8L*1024*1024)
+                        || !names.add(name) || (noticeBytes+=notice.getValue().length)>8L*1024*1024)
                     throw new IOException("Invalid runtime notices");
                 put(output,counted,name,notice.getValue());
             }
@@ -141,6 +136,7 @@ final class LauncherApk {
                 Path file=library.getValue();
                 long length=Files.size(file);
                 if (length<=0 || length>512L*1024*1024) throw new IOException("Invalid native library size");
+                counted.requireSpace(length);
                 var crc=new CRC32(); byte[] buffer=new byte[65536];
                 try (var in=Files.newInputStream(file)) {
                     int n; while ((n=in.read(buffer))>=0) crc.update(buffer,0,n);
@@ -162,19 +158,18 @@ final class LauncherApk {
     private static void begin(ZipOutputStream out,CountingOutput counted,String name,long size,long crc,int alignment)
             throws IOException {
         var entry=new ZipEntry(name);
-        entry.setMethod(ZipEntry.STORED); entry.setTime(315532800000L);
+        entry.setMethod(ZipEntry.STORED); entry.setTime(counted.timestamp);
         entry.setSize(size); entry.setCrc(crc);
         int padding=(int)(-(counted.count+30+name.getBytes(StandardCharsets.UTF_8).length+4)&(alignment-1));
         entry.setExtra(le(4+padding).putShort((short)0xd935).putShort((short)padding).array());
         out.putNextEntry(entry);
     }
 
-    static void sign(Path unsigned,Path destination,PrivateKey key,X509Certificate certificate)
+    static void sign(Path unsigned,OutputStream output,PrivateKey key,X509Certificate certificate)
             throws IOException,GeneralSecurityException {
-        if (unsigned.toAbsolutePath().equals(destination.toAbsolutePath())) throw new IOException("APK output must be distinct");
         try (var input=new RandomAccessFile(unsigned.toFile(),"r")) {
             long length=input.length();
-            if (length<22 || length>Integer.MAX_VALUE-65536) throw new IOException("Unsupported APK size");
+            if (length<22 || length>MAX_RUNTIME_BYTES) throw new IOException("Unsupported APK size");
             long end=length-22;
             byte[] trailer=new byte[22]; input.seek(end); input.readFully(trailer);
             var zip=ByteBuffer.wrap(trailer).order(ByteOrder.LITTLE_ENDIAN);
@@ -195,11 +190,9 @@ final class LauncherApk {
                 digest.update(part.digest());
             }
             byte[] block=signingBlock(digest.digest(),key,certificate);
-            try (OutputStream output=Files.newOutputStream(destination)) {
-                copy(input,output,0,directory,buffer); output.write(block);
-                copy(input,output,directory,size,buffer);
-                zip.putInt(16,directory+block.length); output.write(trailer);
-            }
+            copy(input,output,0,directory,buffer); output.write(block);
+            copy(input,output,directory,size,buffer);
+            zip.putInt(16,directory+block.length); output.write(trailer);
         }
     }
 
@@ -209,10 +202,19 @@ final class LauncherApk {
     }
 
     private static final class CountingOutput extends java.io.FilterOutputStream {
+        // ZIP stores local wall time. Dates outside the DOS range add an extra field and break alignment.
+        final long timestamp = java.time.LocalDate.of(2000, 1, 15).atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli();
+        final long limit;
         long count;
-        CountingOutput(OutputStream output) { super(output); }
-        @Override public void write(int value) throws IOException { out.write(value); count++; }
-        @Override public void write(byte[] value,int offset,int length) throws IOException { out.write(value,offset,length); count+=length; }
+        CountingOutput(OutputStream output, long limit) { super(output); this.limit = limit; }
+        void requireSpace(long length) throws IOException {
+            if (length > limit - count) throw new IOException("Generated APK is too large");
+        }
+        @Override public void write(int value) throws IOException { requireSpace(1); out.write(value); count++; }
+        @Override public void write(byte[] value,int offset,int length) throws IOException {
+            requireSpace(length); out.write(value,offset,length); count+=length;
+        }
     }
 
     private static byte[] contentDigest(byte[] bytes, int directory, int end) throws GeneralSecurityException {

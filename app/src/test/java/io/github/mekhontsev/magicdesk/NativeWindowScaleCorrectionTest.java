@@ -57,6 +57,9 @@ public final class NativeWindowScaleCorrectionTest {
         verify("""
             var before = new FrameworkTaskSnapshot(); var after = new FrameworkTaskSnapshot();
             check(NativeWindowScaleCorrection.matches(before, after), "matching task rejected");
+            before.displayAreaFeatureId = after.displayAreaFeatureId = -1;
+            check(!NativeWindowScaleCorrection.matches(before, after), "two unknown areas matched");
+            before.displayAreaFeatureId = after.displayAreaFeatureId = 1;
             after.logicalBounds = new Rect(11,20,1011,820);
             check(!NativeWindowScaleCorrection.matches(before, after), "moved task accepted");
             after.logicalBounds = before.logicalBounds; after.rootTaskId++;

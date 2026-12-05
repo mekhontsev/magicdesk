@@ -26,7 +26,7 @@ public final class UiAppearance {
     static void registerSpan(AppearanceTextSpan span) { SPANS.put(span, true); }
 
     public static int color(UiColor role) { return color(null, role); }
-    public static int color(Context context, UiColor role) { return AppearanceStore.resolved(context).theme().palette().color(role); }
+    public static int color(Context context, UiColor role) { return AppearanceStore.presented(context).palette().color(role); }
     static android.graphics.drawable.Drawable symbol(Context context, int resource, UiColor role) {
         final var drawable = new UiSymbolDrawable(context, resource, role);
         synchronized (SYMBOLS) { SYMBOLS.put(drawable, true); }
@@ -84,10 +84,8 @@ public final class UiAppearance {
     }
     static void dialog(android.app.AlertDialog dialog) {
         final View root = dialog.getWindow().getDecorView();
-        final Paint background = (Paint) paint(root.getContext(),
-                UiColor.PANEL, 8 * root.getResources().getDisplayMetrics().density, UiColor.HOVER);
-        background.backdrop = true;
-        background.refresh();
+        final Paint background = paint(root.getContext(), UiColor.PANEL,
+                8 * root.getResources().getDisplayMetrics().density, UiColor.HOVER, null, true);
         UiBackdrop.bind(dialog.getWindow(), background);
         contents(root);
     }
@@ -186,7 +184,10 @@ public final class UiAppearance {
         return drawable;
     }
     static GradientDrawable paint(Context context, UiColor fill, float radiusPx, UiColor border) {
-        final Paint paint = new Paint(context, context.getResources().getDisplayMetrics().density, fill, radiusPx, border);
+        return paint(context, fill, radiusPx, border, null, false);
+    }
+    private static Paint paint(Context context, UiColor fill, float radiusPx, UiColor border, String panelId, boolean backdrop) {
+        final Paint paint = new Paint(context, fill, radiusPx, border, panelId, backdrop);
         PAINTS.put(paint, true);
         paint.refresh();
         return paint;
@@ -195,13 +196,7 @@ public final class UiAppearance {
         if (AppearanceStore.current(context).composition().panel(panelId) == null) {
             throw new IllegalArgumentException("Unknown appearance panel: " + panelId);
         }
-        final Paint paint = new Paint(context, context.getResources().getDisplayMetrics().density,
-                UiColor.PANEL, 0, UiColor.SURFACE);
-        paint.panelId = panelId;
-        paint.backdrop = true;
-        PAINTS.put(paint, true);
-        paint.refresh();
-        return paint;
+        return paint(context, UiColor.PANEL, 0, UiColor.SURFACE, panelId, true);
     }
     private static final class Binding implements View.OnAttachStateChangeListener {
         final View view;
@@ -233,7 +228,8 @@ public final class UiAppearance {
                 }
                 ShellControls.Style style = control == null ? null : theme.controls().style(control.role);
                 int weight = style == null || style.textWeight() == null ? (baseFace == null ? 400 : baseFace.getWeight()) : style.textWeight();
-                Typeface font = assets.font(weight >= 600 ? Typeface.BOLD : Typeface.NORMAL);
+                boolean italic = baseFace != null && baseFace.isItalic();
+                Typeface font = assets.font((weight >= 600 ? Typeface.BOLD : Typeface.NORMAL) | (italic ? Typeface.ITALIC : 0));
                 if (theme.typography().equals(appliedTypography) && font == appliedFont && java.util.Objects.equals(style, appliedControl)) return;
                 appliedTypography = theme.typography();
                 appliedFont = font;
@@ -243,7 +239,7 @@ public final class UiAppearance {
                 };
                 Typeface face = font != null ? font : theme.typography().font() == ShellAppearance.Font.SANS ? baseFace
                         : Typeface.create(family, baseFace == null ? Typeface.NORMAL : baseFace.getStyle());
-                text.setTypeface(style != null && style.textWeight() != null ? Typeface.create(face, weight, baseFace != null && baseFace.isItalic()) : face);
+                text.setTypeface(style != null && style.textWeight() != null ? Typeface.create(face, weight, italic) : face);
                 if (text.getAutoSizeTextType() == TextView.AUTO_SIZE_TEXT_TYPE_NONE) {
                     float size = style == null || style.textSizeSp() == null ? baseSize : TypedValue.applyDimension(
                             TypedValue.COMPLEX_UNIT_SP, style.textSizeSp(), text.getResources().getDisplayMetrics());
@@ -258,10 +254,12 @@ public final class UiAppearance {
         final float radius;
         final UiColor border;
         final AppearanceScopeSource source;
-        String panelId;
-        boolean backdrop;
-        Paint(Context context, float density, UiColor fill, float radius, UiColor border) {
-            this.density = density; this.fill = fill; this.radius = radius; this.border = border;
+        final String panelId;
+        final boolean backdrop;
+        Paint(Context context, UiColor fill, float radius, UiColor border, String panelId, boolean backdrop) {
+            density = context.getResources().getDisplayMetrics().density;
+            this.fill = fill; this.radius = radius; this.border = border;
+            this.panelId = panelId; this.backdrop = backdrop;
             source = new AppearanceScopeSource(context);
         }
         void refresh() {
@@ -272,16 +270,14 @@ public final class UiAppearance {
                 return;
             }
             final int color = theme.palette().color(fill);
-            setColor(backdrop ? (Math.round(255 * backdropStyle().opacity()) << 24) | (color & 0xffffff) : color);
+            setColor(backdrop ? (Math.round(255 * theme.backdropFor(panel).opacity()) << 24) | (color & 0xffffff) : color);
             setCornerRadius(panel != null ? panel.style().radiusDp() * density : radius * theme.shape().radiusScale());
             setStroke(border == UiColor.TRANSPARENT ? 0 : Math.round(density * theme.shape().borderDp()),
                     theme.palette().color(border));
             invalidateSelf();
         }
         ShellAppearance.Backdrop backdropStyle() {
-            final ShellAppearance theme = source.current();
-            final ShellPanel panel = panelId == null ? null : theme.composition().panel(panelId);
-            return panel != null && panel.style().backdrop() != null ? panel.style().backdrop() : theme.backdrop();
+            return source.current().panelBackdrop(panelId);
         }
     }
 }

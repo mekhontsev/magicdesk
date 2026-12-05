@@ -4,7 +4,6 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
-import android.provider.OpenableColumns;
 import io.github.mekhontsev.magicdesk.hosted.HostedDataSource;
 
 import java.io.IOException;
@@ -39,28 +38,35 @@ final class HostedContentTransfer {
         String text = textType == null ? "" : readText(source, textType);
         String html = types.contains(HostedContentFormats.HTML) ? readText(source, HostedContentFormats.HTML) : "";
         List<AndroidContentPayload.UriItem> items = new ArrayList<>();
-        if (types.contains(HostedContentFormats.FILES)) {
-            for (String value : HostedContentFormats.files(readText(source, HostedContentFormats.FILES))) {
-                try (ParcelFileDescriptor descriptor = files.open(value)) {
-                    if (descriptor == null) throw new IOException("Guest file is unavailable");
-                    Uri uri = export(HostedContentFormats.fileName(value), descriptor);
+        var exports = new ArrayList<GeneratedContentProvider.Export>();
+        try {
+            if (types.contains(HostedContentFormats.FILES)) {
+                for (String value : HostedContentFormats.files(readText(source, HostedContentFormats.FILES))) {
+                    Uri uri = export(HostedContentFormats.fileName(value), files.open(value), exports);
                     items.add(new AndroidContentPayload.UriItem(uri, context.getContentResolver().getType(uri)));
-                } catch (RemoteException | RuntimeException e) { throw new IOException("Cannot export guest file", e); }
+                }
+            } else if (types.contains(HostedContentFormats.PNG)) {
+                Uri uri = export("image.png", source.open(HostedContentFormats.PNG), exports);
+                items.add(new AndroidContentPayload.UriItem(uri, HostedContentFormats.PNG));
             }
-        } else if (types.contains(HostedContentFormats.PNG)) {
-            try (ParcelFileDescriptor descriptor = source.open(HostedContentFormats.PNG)) {
-                if (descriptor == null) throw new IOException("Guest image is unavailable");
-                items.add(new AndroidContentPayload.UriItem(export("image.png", descriptor), HostedContentFormats.PNG));
-            }
+            return AndroidContentPayload.create(AndroidContentPayload.Origin.APPLICATION, label, "", text, html,
+                    items, List.of(), false);
+        } catch (RemoteException | IOException | RuntimeException | Error failure) {
+            for (var file : exports) try { file.discard(); }
+            catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+            if (failure instanceof IOException io) throw io;
+            if (failure instanceof Error fatal) throw fatal;
+            throw new IOException("Cannot export guest content", failure);
         }
-        return AndroidContentPayload.create(AndroidContentPayload.Origin.APPLICATION, label, "", text, html,
-                items, List.of(), false);
     }
 
-    private Uri export(String name, ParcelFileDescriptor descriptor) throws IOException {
-        try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(descriptor.getFileDescriptor()))) {
-            return GeneratedContentProvider.publish(context, name,
+    private Uri export(String name, ParcelFileDescriptor owned, List<GeneratedContentProvider.Export> exports) throws IOException {
+        if (owned == null) throw new IOException("Guest content is unavailable");
+        try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(owned)) {
+            var result = GeneratedContentProvider.export(context, name,
                     output -> ContentStreamCopy.copy(input, output, stopped, HostedDataSource.MAX_BYTES));
+            exports.add(result);
+            return result.uri();
         }
     }
 
@@ -77,22 +83,27 @@ final class HostedContentTransfer {
 
     HostedDataSource offer(AndroidContentPayload payload) {
         return new HostedDataSource() {
-            private String importedFiles;
-            @Override public List<String> types() { return formats.formats(payload); }
+            private final List<String> types = formats.formats(payload);
+            private List<String> receipts;
+            private byte[] importedFiles;
+            @Override public List<String> types() { return types; }
             @Override public synchronized ParcelFileDescriptor open(String type) throws IOException {
                 if (!types().contains(type)) return null;
                 if (type.equals(HostedContentFormats.HTML)) return HostedDataSource.bytes(payload.htmlText.getBytes(StandardCharsets.UTF_8));
                 if (type.equals(HostedContentFormats.FILES)) {
                     if (importedFiles == null) {
-                        List<String> files = new ArrayList<>();
-                        for (AndroidContentPayload.UriItem item : payload.uriItems) {
+                        if (receipts == null) receipts = new ArrayList<>();
+                        // Imports are durable in the guest; a later failure must not repeat them.
+                        while (receipts.size() < payload.uriItems.size()) {
+                            var item = payload.uriItems.get(receipts.size());
                             try (ParcelFileDescriptor fd = materialize(item.uri)) {
-                                files.add(HostedContentTransfer.this.files.importFile(fd, displayName(item.uri)));
+                                receipts.add(files.importFile(fd, displayName(item.uri)));
                             } catch (RemoteException | RuntimeException e) { throw new IOException("Cannot import guest content", e); }
                         }
-                        importedFiles = String.join("\r\n", files) + "\r\n";
+                        importedFiles = (String.join("\r\n", receipts) + "\r\n").getBytes(StandardCharsets.UTF_8);
+                        receipts = null;
                     }
-                    return HostedDataSource.bytes(importedFiles.getBytes(StandardCharsets.UTF_8));
+                    return HostedDataSource.bytes(importedFiles);
                 }
                 if (type.equals(HostedContentFormats.PNG)) return materialize(payload.uriItems.get(0).uri);
                 return HostedDataSource.bytes(payload.text.getBytes(StandardCharsets.UTF_8));
@@ -101,10 +112,9 @@ final class HostedContentTransfer {
     }
 
     private String displayName(Uri uri) {
-        try (var cursor = context.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) return ShellFileNamePolicy.validate(cursor.getString(0));
-        } catch (RuntimeException ignored) { }
-        return "content";
+        String name = ContentUriTransfer.displayName(context.getContentResolver(), uri, "content");
+        try { return ShellFileNamePolicy.validate(name); }
+        catch (IllegalArgumentException ignored) { return "content"; }
     }
 
     private ParcelFileDescriptor materialize(Uri uri) throws IOException {

@@ -18,6 +18,7 @@ final class KeyChord {
                 if (keys[i] == keys[j]) throw new IllegalArgumentException("duplicate key code: " + keys[i]);
         }
         int pressed = 0, meta = 0;
+        Throwable failure = null;
         try {
             for (final int key : keys) {
                 meta |= modifier(key);
@@ -25,16 +26,16 @@ final class KeyChord {
                 pressed++;
                 sink.key(KeyEvent.ACTION_DOWN, key, meta);
             }
-        } finally {
-            RuntimeException failure = null;
-            while (pressed > 0) {
-                final int key = keys[--pressed];
-                meta &= ~modifier(key);
-                try { sink.key(KeyEvent.ACTION_UP, key, meta); }
-                catch (RuntimeException error) { if (failure == null) failure = error; else failure.addSuppressed(error); }
-            }
-            if (failure != null) throw failure;
+        } catch (RuntimeException | Error error) {
+            failure = error;
         }
+        while (pressed > 0) {
+            final int key = keys[--pressed];
+            meta &= ~modifier(key);
+            try { sink.key(KeyEvent.ACTION_UP, key, meta); }
+            catch (RuntimeException | Error error) { failure = ResourceCleanup.combine(failure, error); }
+        }
+        ResourceCleanup.rethrowUnchecked(failure);
     }
 
     private static int modifier(final int key) {

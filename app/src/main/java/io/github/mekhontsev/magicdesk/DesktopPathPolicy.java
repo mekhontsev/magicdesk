@@ -16,7 +16,7 @@ final class DesktopPathPolicy {
                 || "..".equals(name)
                 || name.indexOf('/') >= 0
                 || name.indexOf('\\') >= 0
-                || name.indexOf('\0') >= 0) {
+                || requestedName.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("invalid desktop entry name");
         }
         return name;

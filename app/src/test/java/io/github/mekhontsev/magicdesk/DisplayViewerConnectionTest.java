@@ -3,6 +3,39 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class DisplayViewerConnectionTest {
+    @Test public void motionOwnsOneTransformedCopyBeforeCrossingTheQueue() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class Matrix { int scale = 3; }
+                static class MotionEvent {
+                    int x;
+                    boolean recycled;
+                    static int copies, recycles;
+                    static MotionEvent obtain(MotionEvent source) {
+                        copies++; MotionEvent event = new MotionEvent(); event.x = source.x; return event;
+                    }
+                    void transform(Matrix matrix) { x *= matrix.scale; }
+                    void recycle() { check(!recycled, "double recycle"); recycled = true; recycles++; }
+                }
+                final Deque<Runnable> jobs = new ArrayDeque<>();
+                final Executor WORKER = jobs::add;
+                final List<Integer> seen = new ArrayList<>();
+                interface Lease { void motion(MotionEvent event); }
+                Lease mLease = event -> { check(!event.recycled, "queued event recycled"); seen.add(event.x); };
+                long mGeneration;
+                void failed(long gen, Exception e) { throw new AssertionError(e); }
+                public static void verify() {
+                    var f = new Fixture(); var m = new Matrix(); var e = new MotionEvent(); e.x = 7;
+                    f.motion(e, m);
+                    check(e.x == 7 && !e.recycled, "framework event was consumed or modified");
+                    m.scale = 5; e.x = 9; f.jobs.remove().run();
+                    check(f.seen.equals(List.of(21)), "queued coordinates changed with the UI");
+                    f.motion(e, m); f.mGeneration++; f.jobs.remove().run();
+                    check(f.seen.size() == 1 && MotionEvent.copies == 2 && MotionEvent.recycles == 2,
+                            "stale or duplicate motion delivery/ownership");
+                }
+                """ + RuntimeSourceFixture.methods("DisplayViewerConnection", "motion"));
+    }
+
     @Test public void deadLeaseInvalidatesOnceAndStaleFailuresCannotInvalidateNewBinding() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class Main {

@@ -37,6 +37,7 @@ public final class ThemeBundleStore {
     }
 
     private static final Object IO_LOCK = new Object();
+    private static final ThemeValidator NO_MODEL = (json, entries) -> {};
     private final Path root;
     private final ThemeBundleLimits limits;
     private final ThemeBundle.MediaValidator media;
@@ -54,7 +55,7 @@ public final class ThemeBundleStore {
     public ThemeBundleLimits limits() { return limits; }
 
     public ThemeBundle importBundle(InputStream input) throws IOException {
-        return importBundle(input, (json, entries) -> {});
+        return importBundle(input, NO_MODEL);
     }
 
     /** Optional model validation runs before publication; any exception leaves no installed bundle. */
@@ -63,15 +64,13 @@ public final class ThemeBundleStore {
         Objects.requireNonNull(validator);
         return locked(() -> {
             recoverImports();
-            Path work = Files.createTempDirectory(root, ".import-");
-            ThemeBundleFiles.permissions(work, true, true);
-            Path archive = null;
-            try {
-                archive = Files.createTempFile(root, ".import-", ".zip");
+            try (Stage stage = stage()) {
+                // Publish by renaming within the same parent, even after sealing the directory.
+                Path payload = stage.directory;
+                Path archive = payload.resolve(".input.zip"); // Not an admitted theme path.
                 try (OutputStream output = Files.newOutputStream(archive)) {
                     ThemeBundleFiles.copy(input, output, limits.archiveBytes());
                 }
-                Path payload = work;
                 Map<String, ThemeBundle.Entry> entries = extract(archive, payload);
                 Files.delete(archive);
                 String json = ThemeBundleFormat.theme(ThemeBundleFiles.read(payload.resolve("theme.json"), limits.themeBytes()));
@@ -85,9 +84,6 @@ public final class ThemeBundleStore {
                 // No copy fallback: readers must never observe a partially published directory.
                 Files.move(payload, target, StandardCopyOption.ATOMIC_MOVE);
                 return new ThemeBundle(digest, json, entries, target);
-            } finally {
-                ThemeBundleFiles.deleteTree(work);
-                if (archive != null) Files.deleteIfExists(archive);
             }
         });
     }
@@ -133,49 +129,43 @@ public final class ThemeBundleStore {
 
     /** Canonical ZIP, without imported permissions, links, comments or other ZIP metadata. */
     public void exportBundle(String digest, OutputStream output) throws IOException {
-        export(digest, null, output);
+        export(digest, null, output, NO_MODEL);
     }
 
     /** Exports current model JSON with installed assets; the parent removes its bundle digest first. */
     public void exportBundle(String digest, String themeJson, OutputStream output) throws IOException {
-        byte[] bytes = Objects.requireNonNull(themeJson).getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > limits.bytes(ThemeBundle.Kind.THEME)) throw new IOException("Export theme.json exceeds budget");
-        ThemeBundleFormat.theme(bytes);
-        export(digest, bytes, output);
+        exportBundle(digest, themeJson, output, NO_MODEL);
     }
 
-    private void export(String digest, byte[] themeOverride, OutputStream output) throws IOException {
+    void exportBundle(String digest, String themeJson, OutputStream output, ThemeValidator validator) throws IOException {
+        export(digest, Objects.requireNonNull(themeJson), output, Objects.requireNonNull(validator));
+    }
+
+    private void export(String digest, String document, OutputStream output, ThemeValidator validator) throws IOException {
         ThemeBundleFiles.checkDigest(digest);
         Objects.requireNonNull(output);
+        byte[] themeOverride = document == null ? null : document.getBytes(StandardCharsets.UTF_8);
+        if (themeOverride != null) {
+            if (themeOverride.length > limits.bytes(ThemeBundle.Kind.THEME)) throw new IOException("Export theme.json exceeds budget");
+            ThemeBundleFormat.theme(themeOverride);
+        }
         locked(() -> {
             ThemeBundle bundle = verify(digest);
-            Map<String, ZipEntry> plan = new TreeMap<>();
-            long size = 22, expanded = 0;
-            for (var asset : bundle.entries().values()) {
-                byte[] bytes = exportBytes(bundle, asset, themeOverride);
-                if (bytes.length > limits.expandedBytes() - expanded) throw new IOException("Export expansion budget exceeded");
-                expanded += bytes.length;
-                long compressed = compressedSize(bytes);
-                boolean deflated = compressed < bytes.length && !excessiveRatio(bytes.length, compressed);
-                CRC32 crc = new CRC32(); crc.update(bytes);
-                ZipEntry entry = new ZipEntry(asset.path());
-                entry.setMethod(deflated ? ZipEntry.DEFLATED : ZipEntry.STORED);
-                entry.setSize(bytes.length);
-                entry.setCompressedSize(deflated ? compressed : bytes.length);
-                entry.setCrc(crc.getValue());
-                entry.setTime(315619200000L); // 1980-01-02 is in DOS range in every time zone.
-                long entrySize = entry.getCompressedSize() + 76L + 2L * asset.path().length();
-                if (entrySize > limits.archiveBytes() - size) throw new IOException("Export exceeds compressed bundle budget");
-                size += entrySize;
-                plan.put(asset.path(), entry);
-            }
-            Path work = Files.createTempDirectory(root, ".import-export-");
-            try {
-                Path archive = work.resolve("export.zip");
+            validator.validate(document == null ? bundle.themeJson() : document, bundle.entries());
+            try (Stage stage = stage()) {
+                Path archive = stage.directory.resolve("export.zip");
                 try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+                    long size = 22, expanded = 0;
                     for (var asset : bundle.entries().values()) {
-                        zip.putNextEntry(plan.get(asset.path()));
-                        zip.write(exportBytes(bundle, asset, themeOverride));
+                        byte[] bytes = exportBytes(bundle, asset, themeOverride);
+                        if (bytes.length > limits.expandedBytes() - expanded) throw new IOException("Export expansion budget exceeded");
+                        expanded += bytes.length;
+                        ZipEntry entry = exportEntry(asset.path(), bytes);
+                        long entrySize = entry.getCompressedSize() + 76L + 2L * asset.path().length();
+                        if (entrySize > limits.archiveBytes() - size) throw new IOException("Export exceeds compressed bundle budget");
+                        size += entrySize;
+                        zip.putNextEntry(entry);
+                        zip.write(bytes);
                         zip.closeEntry();
                     }
                 }
@@ -183,8 +173,6 @@ public final class ThemeBundleStore {
                 try (InputStream input = Files.newInputStream(archive)) {
                     ThemeBundleFiles.copy(input, output, limits.archiveBytes());
                 }
-            } finally {
-                ThemeBundleFiles.deleteTree(work);
             }
             return null;
         });
@@ -193,6 +181,19 @@ public final class ThemeBundleStore {
     private byte[] exportBytes(ThemeBundle bundle, ThemeBundle.Entry asset, byte[] themeOverride) throws IOException {
         return asset.kind() == ThemeBundle.Kind.THEME && themeOverride != null
                 ? themeOverride : bundle.readAsset(asset.path(), asset.kind());
+    }
+
+    private ZipEntry exportEntry(String path, byte[] bytes) throws IOException {
+        long compressed = compressedSize(bytes);
+        boolean deflated = compressed < bytes.length && !excessiveRatio(bytes.length, compressed);
+        CRC32 crc = new CRC32(); crc.update(bytes);
+        ZipEntry entry = new ZipEntry(path);
+        entry.setMethod(deflated ? ZipEntry.DEFLATED : ZipEntry.STORED);
+        entry.setSize(bytes.length);
+        entry.setCompressedSize(deflated ? compressed : bytes.length);
+        entry.setCrc(crc.getValue());
+        entry.setTime(315619200000L); // 1980-01-02 is in DOS range in every time zone.
+        return entry;
     }
 
     private static long compressedSize(byte[] bytes) throws IOException {
@@ -378,6 +379,14 @@ public final class ThemeBundleStore {
             }
         }
         ThemeBundleFiles.permissions(directory, true, false);
+    }
+
+    private record Stage(Path directory) implements java.io.Closeable {
+        @Override public void close() throws IOException { ThemeBundleFiles.deleteTree(directory); }
+    }
+
+    private Stage stage() throws IOException {
+        return new Stage(Files.createTempDirectory(root, ".import-"));
     }
 
     private void recoverImports() throws IOException {

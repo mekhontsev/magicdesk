@@ -65,8 +65,10 @@ public final class X11HostBindingTest {
                     class Presentation {
                         boolean hasFocusedHost() { return true; }
                         int recoveries;
+                        void updateClient(Activity a,long window,boolean focused){host(a.getTaskId(),window,focused);}
+                        boolean ownsHost(Activity a){return hosts.contains(a.getTaskId());}
                         void hostRemoved(Activity activity, long window, boolean requested) {
-                            check(!hosts.contains(activity.getTaskId()), "recovery before host release");
+                            releaseHost(activity.getTaskId());
                             if (requested) recoveries++;
                         }
                     }
@@ -142,9 +144,10 @@ public final class X11HostBindingTest {
             }
             record X11ContentExchange(Activity activity, X11Sessions.Session session, X11Session.Output output) { }
             static class HostedContentExchange {
+                static boolean failClose;
                 HostedContentExchange(Activity activity, HostedSurfaceView surface, X11ContentExchange backend) { }
                 void focus(boolean focused) { }
-                void close() { events.add("exchange"); }
+                void close() { events.add("exchange"); if (failClose) throw new IllegalStateException("exchange"); }
             }
             static class BuiltInWindowRegistry { record ImmersiveRequest(boolean requested) { } }
             static class HostedWindowCommands {
@@ -205,7 +208,7 @@ public final class X11HostBindingTest {
                 other.refresh(31, true);
                 check(other.immersiveRequest() == null && HostedFullscreen.created.size() == 1, "only one fullscreen responder per window");
                 events.clear(); host.close(false);
-                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "density", "host", "output")), "recreation release order: " + events);
+                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "density", "output", "host")), "recreation release order: " + events);
                 check(output.closed && fullscreen.closed && session.clientCloses == 0 && session.serverCloses == 0, "recreation retains client and server");
                 check(!session.densities.contains(host) && session.densities.contains(other), "other host retains density registration");
                 int eventCount = events.size(); host.close(true); host.onChanged(); host.onFrame(output, 20, 40, true);
@@ -224,7 +227,7 @@ public final class X11HostBindingTest {
                         "force bypasses client confirmation without removing the host early");
                 session.windows = List.of();
                 events.clear(); other.close(true);
-                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "density", "host", "output")), "client close order: " + events);
+                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "density", "output", "host")), "client close order: " + events);
                 check(session.clientCloses == 3 && session.listeners.isEmpty() && session.densities.isEmpty() && session.hosts.isEmpty(), "individual host releases all leases without duplicate close");
 
                 var desktopSession = new X11Sessions.Session();
@@ -269,8 +272,16 @@ public final class X11HostBindingTest {
                 check(desktopSession.output.closed, "not-ready session releases output");
                 failing.close(false);
                 check(desktopSession.listeners.isEmpty(), "failed and recovered binding unsubscribes");
+
+                var lost = new X11Sessions.Session(); lost.window(1, false, false);
+                var lostHost = new X11HostBinding(activity, new HostedSurfaceView(), lost, 31, false, () -> {});
+                lostHost.refresh(31,true); HostedContentExchange.failClose = true;
+                try { lostHost.close(false); throw new AssertionError("expected exchange failure"); }
+                catch (IllegalStateException ex) { check("exchange".equals(ex.getMessage()), "wrong teardown failure"); }
+                check(lost.output.closed && lost.listeners.isEmpty() && lost.hosts.isEmpty() && lost.owners.isEmpty()
+                        && lost.densities.isEmpty() && lost.serverCloses == 0, "failed release stranded presentation");
             }
-            """, java.nio.file.Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedMaximization.java").toAbsolutePath().toString(),
+            """, "ResourceCleanup", java.nio.file.Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedMaximization.java").toAbsolutePath().toString(),
             java.nio.file.Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedWindowGesture.java").toAbsolutePath().toString(),
             java.nio.file.Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedWindowLayout.java").toAbsolutePath().toString(),
             java.nio.file.Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedWindowConstraints.java").toAbsolutePath().toString(),

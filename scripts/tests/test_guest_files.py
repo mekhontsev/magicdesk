@@ -32,8 +32,8 @@ class GuestFilesTest(unittest.TestCase):
         subprocess.run([cc, "-std=c17", "-Wall", "-Wextra", "-Werror", '-I', cls.work.name,
                         str(source), "-o", str(cls.helper)], check=True, timeout=30)
 
-    def launch(self, argv=None, extra_environment=None):
-        endpoint = "magicdesk-test-" + uuid.uuid4().hex
+    def launch(self, argv=None, extra_environment=None, *, name_bytes=0):
+        endpoint = ("magicdesk-test-" + uuid.uuid4().hex).ljust(name_bytes, "x")
         listener = socket.socket(socket.AF_UNIX)
         listener.bind("\0" + endpoint)
         listener.listen(1)
@@ -70,23 +70,27 @@ class GuestFilesTest(unittest.TestCase):
         return process, peer
 
     def assert_command_ready(self, process):
-        output = {process.stdout: bytearray(), process.stderr: bytearray()}
+        expected = {process.stdout: b"ready", process.stderr: b""}
+        output = {stream: bytearray() for stream in expected}
         with selectors.DefaultSelector() as selector:
             for stream in output:
                 selector.register(stream, selectors.EVENT_READ)
             deadline = time.monotonic() + 5
             # EVENT_WAIT: command readiness and pipe EOF; timeout detects retained writers.
             while selector.get_map():
-                events = selector.select(max(0, deadline - time.monotonic()))
+                remaining = deadline - time.monotonic()
+                self.assertGreater(remaining, 0, "Command output pipes did not close")
+                events = selector.select(remaining)
                 self.assertTrue(events, "Command output pipes did not close")
                 for key, _ in events:
                     chunk = os.read(key.fd, 4096)
                     if chunk:
                         output[key.fileobj].extend(chunk)
+                        self.assertTrue(expected[key.fileobj].startswith(output[key.fileobj]),
+                                        f"Unexpected command output: {chunk!r}")
                     else:
                         selector.unregister(key.fileobj)
-        self.assertEqual(b"ready", output[process.stdout])
-        self.assertEqual(b"", output[process.stderr])
+        self.assertEqual(expected, output)
         self.assertIsNone(process.poll(), "Command must remain alive while serving files")
 
     def receive(self, peer, path):
@@ -107,7 +111,7 @@ class GuestFilesTest(unittest.TestCase):
             return source.read()
 
     def test_command_pipes_close_while_worker_retains_file_service(self):
-        process, peer = self.launch()
+        process, peer = self.launch(name_bytes=107)
         peer.sendall(b"\0")
         self.assert_command_ready(process)
         source = Path(self.work.name) / "quotes ' and spaces.txt"

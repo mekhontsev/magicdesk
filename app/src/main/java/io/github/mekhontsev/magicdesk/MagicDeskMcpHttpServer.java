@@ -39,32 +39,31 @@ final class MagicDeskMcpHttpServer implements Closeable {
     private final AtomicLong mConnections = new AtomicLong();
     private final AtomicLong mRequests = new AtomicLong();
     private final AtomicLong mRejected = new AtomicLong();
-    private final ThreadPoolExecutor mWorkers = new ThreadPoolExecutor(
-            4,
-            4,
-            30L,
-            TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(32),
-            runnable -> daemonThread(runnable, "MagicDeskMcpRequest"),
-            new ThreadPoolExecutor.AbortPolicy());
+    private final ThreadPoolExecutor mWorkers;
 
     private volatile boolean mRunning;
     private boolean mClosed;
     private final Set<Socket> mOpenConnections = new HashSet<>();
     private volatile String mLastError = "";
     private ServerSocket mServerSocket;
-    private Thread mAcceptThread;
     private String mNetworkOrigin;
 
     MagicDeskMcpHttpServer(
             final McpJsonRpcHandler handler,
             final Supplier<String> tokenSupplier) {
+        this(handler, tokenSupplier, runnable -> TcpListener.daemon(runnable, "MagicDeskMcpRequest"));
+    }
+
+    MagicDeskMcpHttpServer(final McpJsonRpcHandler handler, final Supplier<String> tokenSupplier,
+                           final java.util.concurrent.ThreadFactory workerThreads) {
         if (handler == null || tokenSupplier == null) {
             throw new IllegalArgumentException(
                     "MCP HTTP dependencies are required");
         }
         mHandler = handler;
         mTokenSupplier = tokenSupplier;
+        mWorkers = new ThreadPoolExecutor(4, 4, 30L, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(32), workerThreads, new ThreadPoolExecutor.AbortPolicy());
         // Use the full bounded capacity before queueing. Long shell calls must
         // not strand spare workers behind a queue that has not filled yet.
         mWorkers.allowCoreThreadTimeOut(true);
@@ -94,25 +93,11 @@ final class MagicDeskMcpHttpServer implements Closeable {
         if (!network && !address.isLoopbackAddress()) {
             throw new IOException("MCP server must bind to loopback");
         }
-        final ServerSocket server = new ServerSocket();
-        try {
-            server.setReuseAddress(true);
-            server.bind(new InetSocketAddress(address, port), 16);
-        } catch (IOException | RuntimeException error) {
-            try {
-                server.close();
-            } catch (IOException closeError) {
-                error.addSuppressed(closeError);
-            }
-            throw error;
-        }
-        mServerSocket = server;
+        mServerSocket = TcpListener.open(new InetSocketAddress(address, port), 16, true,
+                server -> TcpListener.daemon(() -> acceptLoop(server), "MagicDeskMcpAccept").start());
         mNetworkOrigin = network ? "http://" + address.getHostAddress() + ":" + port : null;
         mRunning = true;
         mLastError = "";
-        mAcceptThread = daemonThread(() -> acceptLoop(server),
-                "MagicDeskMcpAccept");
-        mAcceptThread.start();
         DesktopAutomationEventJournal.record(
                 "mcp", "server_start", true, address.getHostAddress() + ':' + port);
     }
@@ -131,11 +116,6 @@ final class MagicDeskMcpHttpServer implements Closeable {
                 server.close();
             } catch (IOException ignored) {
             }
-        }
-        final Thread accept = mAcceptThread;
-        mAcceptThread = null;
-        if (accept != null) {
-            accept.interrupt();
         }
         // Worker interruption does not unblock socket reads, and queued
         // requests will never reach handle() after shutdownNow().
@@ -160,7 +140,7 @@ final class MagicDeskMcpHttpServer implements Closeable {
     }
 
     private void acceptLoop(final ServerSocket server) {
-        while (mRunning) {
+        while (!server.isClosed()) {
             Socket socket = null;
             try {
                 socket = server.accept();
@@ -172,17 +152,16 @@ final class MagicDeskMcpHttpServer implements Closeable {
                     mConnections.incrementAndGet();
                 }
                 final Socket accepted = socket;
-                socket = null;
                 try {
                     mWorkers.execute(() -> handle(accepted));
+                    socket = null; // The worker now owns the connection.
                 } catch (RejectedExecutionException error) {
                     mRejected.incrementAndGet();
-                    try {
-                        writeAndClose(accepted, 503,
-                                "Service Unavailable", "", null);
-                    } finally {
-                        forgetConnection(accepted);
-                    }
+                    writeResponse(new BufferedOutputStream(accepted.getOutputStream()),
+                            503, "Service Unavailable", "", null);
+                } catch (RuntimeException error) {
+                    mRejected.incrementAndGet();
+                    throw error;
                 }
             } catch (SocketException error) {
                 if (mRunning) {
@@ -193,7 +172,10 @@ final class MagicDeskMcpHttpServer implements Closeable {
                     noteError(error);
                 }
             } finally {
-                closeQuietly(socket);
+                if (socket != null) {
+                    closeQuietly(socket);
+                    forgetConnection(socket);
+                }
             }
         }
     }
@@ -257,9 +239,7 @@ final class MagicDeskMcpHttpServer implements Closeable {
             return new Response(405, "Method Not Allowed", "", null);
         }
         final String contentType = request.headers.get("content-type");
-        if (contentType == null
-                || !contentType.toLowerCase(Locale.ROOT)
-                        .startsWith("application/json")) {
+        if (!isJsonMediaType(contentType)) {
             return new Response(415, "Unsupported Media Type", "", null);
         }
         final McpJsonRpcResponse response = mHandler.handle(request.body);
@@ -407,20 +387,6 @@ final class MagicDeskMcpHttpServer implements Closeable {
         return expected.equals(origin);
     }
 
-    private static void writeAndClose(
-            final Socket socket,
-            final int status,
-            final String reason,
-            final String body,
-            final Map<String, String> headers) {
-        try (Socket connection = socket;
-                BufferedOutputStream output = new BufferedOutputStream(
-                        connection.getOutputStream())) {
-            writeResponse(output, status, reason, body, headers);
-        } catch (IOException ignored) {
-        }
-    }
-
     private static void writeResponse(
             final BufferedOutputStream output,
             final int status,
@@ -467,11 +433,10 @@ final class MagicDeskMcpHttpServer implements Closeable {
         }
     }
 
-    private static Thread daemonThread(
-            final Runnable runnable, final String name) {
-        final Thread thread = new Thread(runnable, name);
-        thread.setDaemon(true);
-        return thread;
+    private static boolean isJsonMediaType(String value) {
+        if (value == null) return false;
+        int parameters = value.indexOf(';');
+        return "application/json".equalsIgnoreCase((parameters < 0 ? value : value.substring(0, parameters)).trim());
     }
 
     private static String reason(final int status) {

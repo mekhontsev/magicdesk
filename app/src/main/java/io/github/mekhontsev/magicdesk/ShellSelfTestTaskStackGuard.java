@@ -141,12 +141,6 @@ final class ShellSelfTestTaskStackGuard {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable current = error;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        final String message = current.getMessage();
-        return message == null || message.isEmpty()
-                ? current.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 }

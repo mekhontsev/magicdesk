@@ -27,16 +27,20 @@ final class UiDockEffects {
 
     void configure(ShellDockEffect effect, ShellPanel.Edge edge, ShellMotion motion) {
         if (this.effect.equals(effect) && this.edge == edge && this.motion.equals(motion)) return;
-        reset(); root = null; this.effect = effect; this.edge = edge; this.motion = motion;
+        clear(); this.effect = effect; this.edge = edge; this.motion = motion;
     }
 
     void layout(View root, boolean changed) {
+        if (!enabled()) {
+            if (this.root != null) clear();
+            return;
+        }
         // Publishing a touch region requests layout too; it must not restart the hover animation.
         if (!changed && this.root == root && matchingItems(root, 0) == items.size()) {
             updatePositions(); return;
         }
         clear(); this.root = root;
-        if (enabled()) collect(root);
+        collect(root);
     }
 
     private int matchingItems(View view, int index) {

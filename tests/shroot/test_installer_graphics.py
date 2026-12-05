@@ -3,11 +3,12 @@
 import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
+from graphical_fixture import EntryPublication, FixtureCleanup, await_observation
 import base64
 import json
 from pathlib import Path
 import subprocess
-import time
+import tempfile
 import tomllib
 
 
@@ -18,15 +19,16 @@ def main():
     parser.add_argument('--lease', help='Retain an existing phone awake lease')
     parser.add_argument('--display', type=int, help='Use this connected non-phone display instead of creating one')
     args = parser.parse_args()
-    repo = _bootstrap.SHROOT
+    build = Path(tempfile.mkdtemp(prefix='installer-graphics-', dir=_bootstrap.integration_build()))
     transport = load_transport()
     config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
     client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '), timeout=180)
-    report = {'checks': [], 'passed': False}
+    report = {'names': args.names, 'entryFilter': args.entry, 'checks': [], 'passed': False}
+    cleanup = FixtureCleanup(report)
     display = lease = None
     owned_display = False
     sessions = []
-    destination = repo / 'build' / ('installer-graphics-' + '-'.join(args.names) + '.json')
+    destination = build / 'report.json'
 
     def stop(session):
         if any(s['sessionId'] == session for s in client.call('graphics.list')['sessions']):
@@ -42,15 +44,6 @@ def main():
         result = client.call('wait_for_state', {'condition': condition, 'timeoutMillis': 30000, **selection})
         assert result.get('matched'), result
         return result
-
-    def until(read, predicate, label):
-        # BOUNDED_STATE_WAIT: catalog publication/pixel capture has no pushed endpoint.
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            value = read()
-            if predicate(value):
-                return value
-        raise AssertionError(label)
 
     try:
         state = client.call('get_state')
@@ -77,22 +70,20 @@ def main():
             entries.extend(selected)
         for entry in entries:
             check = {'entry': entry, 'passed': False}
-            session = None
+            publication = session = None
             try:
-                previous = {s['sessionId'] for s in client.call('graphics.list')['sessions']}
+                publication = EntryPublication(client, entry['name'])
                 client.call('launch_desktop_entry', {'source': 'guest', 'desktopPath': entry['desktopPath'],
                             'placement': 'display', 'displayId': display['id'], 'instance': 'new'})
-                found = until(lambda: client.call('graphics.list')['sessions'],
-                              lambda values: any(v['sessionId'] not in previous for v in values), 'session publication')
-                session = next(s['sessionId'] for s in found if s['sessionId'] not in previous)
+                session = publication.wait()
                 sessions.append(session)
                 wait('graphics_ready', sessionId=session)
                 if entry['graphics'] == {'protocol': 'x11', 'mode': 'desktop'}:
                     window = 0
                 else:
-                    window = next(w['windowId'] for w in wait('graphics_window_present', sessionId=session)['session']['windows']
+                    window = next(w['windowId'] for w in wait('graphics_window_present', sessionId=session, parentWindowId=0)['session']['windows']
                                   if w['mapped'] and not w['parentWindowId'])
-                hosts = wait('graphics_host_attached', sessionId=session, windowId=window)['matchingHosts']
+                hosts = wait('graphics_host_attached', sessionId=session, windowId=window, displayId=display['id'])['matchingHosts']
                 assert len(hosts) == 1 and not hosts[0]['managed'], hosts
                 assert hosts[0]['displayId'] == display['id'], hosts
                 wait('app_ready', taskId=hosts[0]['taskId'], displayId=display['id'])
@@ -114,21 +105,24 @@ def main():
                     # grayscale starting placeholder must not count as client pixels.
                     return (data, snapshot) if int(metrics[0]) >= 32 and float(metrics[1]) > 0.0001 else None
 
-                png, snapshot = until(rendered, bool, 'client pixels')
+                png, snapshot = await_observation(rendered, bool, 'client pixels')
                 filename = 'installer-' + entry['name'].replace('/', '_') + '.png'
-                (repo / 'build' / filename).write_bytes(png)
+                (build / filename).write_bytes(png)
                 check.update({'passed': True, 'snapshot': snapshot, 'capture': filename})
             except Exception as error:
                 check['error'] = str(error)
-                check['graphics'] = client.call('graphics.list')
+                try:
+                    check['graphics'] = client.call('graphics.list')
+                except Exception as observation_error:
+                    check['observationError'] = str(observation_error)
             finally:
-                if session is None:
+                if session is None and publication is not None:
                     # A callback timeout does not cancel an accepted launcher.
                     # Retire only the session published for this exact entry.
-                    pending = [s['sessionId'] for s in client.call('graphics.list')['sessions']
-                               if s['sessionId'] not in previous and s['name'] == entry['name']]
-                    for pending_session in pending:
-                        stop(pending_session)
+                    with cleanup.step('recover pending session for ' + entry['name']):
+                        pending = publication.current()
+                        if pending is not None:
+                            stop(pending)
                 if session:
                     stop(session)
                     sessions.remove(session)
@@ -140,12 +134,14 @@ def main():
         report['passed'] = all(c['passed'] for c in report['checks'])
     finally:
         for session in sessions:
-            stop(session)
+            with cleanup.step('stop ' + str(session)):
+                stop(session)
         if lease and not args.lease:
-            client.call('device.release_awake', {'leaseId': lease})
+            with cleanup.step('release awake lease'):
+                client.call('device.release_awake', {'leaseId': lease})
         if display and owned_display:
-            client.call('remove_display', {'displayId': display['id'], 'uniqueId': display['uniqueId']})
-        destination.write_text(json.dumps(report, indent=2) + '\n')
+            cleanup.display(client, display)
+        cleanup.write(destination)
         print(destination, flush=True)
     return 0 if report['passed'] else 1
 

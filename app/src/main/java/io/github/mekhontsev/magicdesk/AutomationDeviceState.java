@@ -65,12 +65,13 @@ final class AutomationDeviceState {
         }
         if (!mLimits.desktopAllowed()) actions.put("check_limits");
         else if (!shellReady) actions.put("check_privileged_service");
+        String selfTestReason = selfTestUnavailableReason();
+        if (selfTestReason == null && !shellReady) selfTestReason = "Privileged service is not ready";
         return new JSONObject().put("interactive", nullable(interactive))
                 .put("deviceLocked", nullable(deviceLocked))
                 .put("keyguardLocked", nullable(keyguardLocked))
-                .put("selfTestReady", selfTestUnavailableReason() == null && shellReady)
-                .put("selfTestUnavailableReason", selfTestUnavailableReason() == null
-                        ? JSONObject.NULL : selfTestUnavailableReason())
+                .put("selfTestReady", selfTestReason == null)
+                .put("selfTestUnavailableReason", selfTestReason == null ? JSONObject.NULL : selfTestReason)
                 .put("requiredActions", actions);
     }
 

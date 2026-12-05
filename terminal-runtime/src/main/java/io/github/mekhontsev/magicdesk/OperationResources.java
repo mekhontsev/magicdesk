@@ -2,40 +2,29 @@ package io.github.mekhontsev.magicdesk;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.ArrayDeque;
 
 /** Reserves ownership before asynchronous startup; completion and cancellation may arrive first. */
 public final class OperationResources implements Closeable {
-    private final List<Slot> slots = new ArrayList<>();
-    private boolean closed;
+    private ArrayDeque<Slot> slots = new ArrayDeque<>();
 
-    public synchronized boolean isClosed() { return closed; }
+    public synchronized boolean isClosed() { return slots == null; }
 
     public synchronized Slot reserve() {
         Slot slot = new Slot();
-        slot.done = closed;
-        if (!closed) slots.add(slot);
+        slot.done = slots == null;
+        if (slots != null) slots.addFirst(slot);
         return slot;
     }
 
     @Override public void close() {
-        List<Slot> owned;
+        ArrayDeque<Slot> owned;
         synchronized (this) {
-            if (closed) return;
-            closed = true;
-            owned = new ArrayList<>(slots);
-            slots.clear();
+            if (slots == null) return;
+            owned = slots;
+            slots = null;
         }
-        RuntimeException failure = null;
-        for (int i = owned.size() - 1; i >= 0; i--) {
-            try { owned.get(i).close(); }
-            catch (RuntimeException error) {
-                if (failure == null) failure = error;
-                else if (failure != error) failure.addSuppressed(error);
-            }
-        }
-        if (failure != null) throw failure;
+        ResourceCleanup.all(owned, Slot::close, null);
     }
 
     public final class Slot implements Closeable {
@@ -44,7 +33,7 @@ public final class OperationResources implements Closeable {
 
         public void attach(Closeable value) {
             synchronized (OperationResources.this) {
-                if (!done) { resource = value; return; }
+                if (!done && slots != null) { resource = value; return; }
             }
             release(value);
         }
@@ -54,7 +43,7 @@ public final class OperationResources implements Closeable {
             synchronized (OperationResources.this) {
                 if (done) return;
                 done = true;
-                slots.remove(this);
+                if (slots != null) slots.remove(this);
                 value = resource;
                 resource = null;
             }

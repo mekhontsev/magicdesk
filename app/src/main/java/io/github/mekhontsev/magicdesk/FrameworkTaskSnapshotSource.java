@@ -77,7 +77,7 @@ final class FrameworkTaskSnapshotSource {
         for (final Object task : orderedTasks.tasks) {
             final int taskId = HiddenTaskApi.getTaskId(task);
             snapshots.add(readTask(
-                    task,
+                    task, taskId,
                     orderedTasks.rootTaskIds.getOrDefault(
                             Integer.valueOf(taskId), Integer.valueOf(taskId))
                             .intValue(),
@@ -101,6 +101,11 @@ final class FrameworkTaskSnapshotSource {
         return snapshots.toArray(new FrameworkTaskSnapshot[0]);
     }
 
+    static FrameworkTaskInventory readInventory(Object service, int displayId, FrameworkWindowingCompat compat)
+            throws ReflectiveOperationException {
+        return new FrameworkTaskInventory(readArray(service, displayId, Integer.MAX_VALUE, compat));
+    }
+
     static FrameworkTaskSnapshot[] readDiagnosticArray(
             final Object service,
             final int displayId,
@@ -119,6 +124,11 @@ final class FrameworkTaskSnapshotSource {
         return snapshots.toArray(new FrameworkTaskSnapshot[0]);
     }
 
+    static List<FrameworkTaskSnapshot> readWindowState(final Object service, final int displayId)
+            throws ReflectiveOperationException {
+        return readWindowState(service, displayId, Integer.MAX_VALUE);
+    }
+
     static List<FrameworkTaskSnapshot> readWindowState(
             final Object service,
             final int displayId,
@@ -131,13 +141,18 @@ final class FrameworkTaskSnapshotSource {
                 false).snapshots;
     }
 
-    /** Complete root order for an explicit hierarchy operation, without a leaf-task limit. */
-    static List<FrameworkTaskSnapshot> readRoots(final Object service, final int displayId)
+    record RootEntry(int taskId, int areaId, Object task) {
+        Object token() throws ReflectiveOperationException { return HiddenTaskApi.getTaskToken(task); }
+    }
+
+    /** Complete top-first root order, independent of leaf-task limits or application state. */
+    static List<RootEntry> readRoots(final Object service, final int displayId)
             throws ReflectiveOperationException {
-        final List<FrameworkTaskSnapshot> result = new ArrayList<>();
-        final FrameworkWindowingCompat compat = FrameworkRuntime.current().windowingCompat();
-        for (final Object root : HiddenTaskApi.getRootTaskInfos(service, displayId)) {
-            result.add(readTask(root, HiddenTaskApi.getTaskId(root), compat, false, false));
+        final List<?> roots = HiddenTaskApi.getRootTaskInfos(service, displayId);
+        final List<RootEntry> result = new ArrayList<>(roots.size());
+        for (final Object root : roots) {
+            result.add(new RootEntry(HiddenTaskApi.getTaskId(root),
+                    readInt(root, "displayAreaFeatureId", -1), root));
         }
         return result;
     }
@@ -146,23 +161,30 @@ final class FrameworkTaskSnapshotSource {
             final Object service,
             final int displayId,
             final int taskId) throws ReflectiveOperationException {
-        for (final FrameworkTaskSnapshot task
-                : readWindowState(service, displayId, 100)) {
-            if (task.taskId == taskId) {
-                return task;
+        final Object task = HiddenTaskApi.findTask(service, displayId, taskId);
+        if (task == null) return null;
+        // The last parent publishing a leaf wins, as in the complete hierarchy sample.
+        int parent = taskId;
+        for (final Object root : HiddenTaskApi.getRootTaskInfos(service, displayId)) {
+            for (final int child : HiddenTaskApi.getRootTaskChildTaskIds(root)) {
+                if (child == taskId) {
+                    parent = HiddenTaskApi.getTaskId(root);
+                    break;
+                }
             }
         }
-        return null;
+        return readTask(task, taskId, parent, FrameworkRuntime.current().windowingCompat(), false, false);
     }
 
     private static FrameworkTaskSnapshot readTask(
             final Object task,
+            final int taskId,
             final int rootTaskId,
             final FrameworkWindowingCompat compat,
             final boolean includeClientState,
             final boolean includeTaskConfiguration)
             throws ReflectiveOperationException {
-        final int taskId = HiddenTaskApi.getIntField(task, "taskId");
+        final int windowingMode = HiddenTaskApi.getTaskWindowingMode(task);
         final int displayId = HiddenTaskApi.getTaskDisplayId(task);
         final boolean visible = readBoolean(task, "isVisible", false);
         final boolean focused = readBoolean(task, "isFocused", false);
@@ -186,7 +208,7 @@ final class FrameworkTaskSnapshotSource {
                 taskId,
                 displayId,
                 readInt(task, "displayAreaFeatureId", -1),
-                HiddenTaskApi.getTaskWindowingMode(task),
+                windowingMode,
                 HiddenTaskApi.getTaskActivityType(task),
                 component,
                 topActivity,
@@ -205,7 +227,7 @@ final class FrameworkTaskSnapshotSource {
                 includeTaskConfiguration
                         ? readTaskConfiguration(task) : null,
                 HiddenTaskApi.getTaskUserId(task),
-                FrameworkWindowGeometry.scale(task, HiddenTaskApi.getTaskWindowingMode(task)));
+                FrameworkWindowGeometry.scale(task, windowingMode));
     }
 
     private static FrameworkTaskSnapshot.TaskConfiguration

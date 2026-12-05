@@ -71,9 +71,14 @@ final class MagicDeskSessionController {
         Log.i(TAG, "full MagicDesk exit requested");
         mHost.showSessionStatus(
                 mActivity.getString(R.string.status_exiting));
-        MagicDeskRuntime.clearParkedDesktopTasks();
-        GraphicalSessions.prepareForExit();
-        BuiltInWindowRegistry.finishAll(this::startExit);
+        try {
+            ResourceCleanup.run(MagicDeskRuntime::clearParkedDesktopTasks,
+                    GraphicalSessions::prepareForExit, BuiltInWindowRegistry::finishAll);
+        } catch (RuntimeException error) {
+            reportExitFailure("EXIT-011", "Could not fully release MagicDesk windows", error);
+        } finally {
+            startExit();
+        }
     }
 
     private void startExit() {
@@ -256,7 +261,7 @@ final class MagicDeskSessionController {
             } else for (final ActivityManager.AppTask task
                     : activityManager.getAppTasks()) {
                 try {
-                    task.finishAndRemoveTask();
+                    AndroidAppTasks.remove(task);
                 } catch (RuntimeException error) {
                     reportExitFailure(
                             "EXIT-010",

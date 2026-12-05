@@ -36,7 +36,7 @@ public final class ToolRuntimeIsolationTest {
         assertTrue(RuntimeSourceFixture.methods("SettingsActivity", "render").contains(
                 "ShellAccess.isReady() ? MagicDeskSettings.load() : null"));
         final String recents = RuntimeSourceFixture.methods("FullscreenStartController", "loadRunning");
-        assertTrue(recents.indexOf("if (!ShellAccess.isReady())") < recents.indexOf("TaskCommandQueue"));
+        RuntimeSourceFixture.assertOrder(recents, "if (!ShellAccess.isReady())", "TaskCommandQueue");
     }
 
     @Test public void terminalViewDestructionDoesNotCloseSession() throws Exception {

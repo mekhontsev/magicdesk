@@ -56,6 +56,23 @@ public final class AutomationFileTransfersTest {
         assertFalse(Files.exists(files.path(target())));
     }
 
+    @Test public void numericArgumentsCannotWrapToAValidSizeOrOffset() throws Exception {
+        var overflow = java.math.BigInteger.ONE.shiftLeft(64);
+        assertThrows(IllegalArgumentException.class, () ->
+                transfers().execute("files.upload_begin", begin().put("size", overflow)));
+        transfers().execute("files.upload_begin", begin());
+        assertThrows(IllegalArgumentException.class, () ->
+                transfers().execute("files.upload_chunk", chunk().put("offset", overflow)));
+        assertEquals(0L, transfers().execute("files.upload_status", id()).getLong("offset"));
+        Files.write(files.path(target()), bytes);
+        var download = id().put("transferId", "download_1234567890");
+        transfers().execute("files.download_begin", download.put("path", target()));
+        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.download_chunk",
+                download.put("offset", overflow)));
+        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.download_chunk",
+                download.put("offset", 0).put("length", (1L << 32) + 1)));
+    }
+
     @Test public void committedMoveCanBeRecoveredBeforeJournalCommit() throws Exception {
         transfers().execute("files.upload_begin", begin());
         transfers().execute("files.upload_chunk", chunk());
@@ -91,6 +108,43 @@ public final class AutomationFileTransfersTest {
         assertEquals("aborted", transfers().execute("files.upload_abort", id()).getString("state"));
         assertEquals("aborted", transfers().execute("files.upload_abort", id()).getString("state"));
         assertFalse(Files.exists(files.path(target())));
+    }
+
+    @Test public void consumeKeepsOnlyTheVerifiedOpenFileAndNeverTouchesTheDestination() throws Exception {
+        var transfer = transfers();
+        var store = new Storage();
+        String sha = begin().getString("sha256");
+        Files.writeString(files.path(target()), "existing");
+        transfer.execute("files.upload_begin", begin());
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        transfer.execute("files.upload_chunk", chunk());
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, "0".repeat(64), f -> store.read(f, 0)));
+        try (var fd = transfers().takeUpload(ID, sha, f -> store.read(f, 0))) {
+            assertFalse(Files.exists(files.root().resolve(".part-" + ID)));
+            transfers().execute("files.upload_abort", id());
+            assertArrayEquals(bytes, fd.readAllBytes());
+        }
+        assertEquals("consumed", transfers().execute("files.upload_status", id()).getString("state"));
+        assertThrows(IllegalArgumentException.class, () -> transfer.execute("files.upload_commit", id()));
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        assertEquals("existing", Files.readString(files.path(target())));
+    }
+
+    @Test public void consumedUploadNeverFollowsACommittedOrReplacedPath() throws Exception {
+        var transfer = transfers(); var store = new Storage();
+        String sha = begin().getString("sha256");
+        transfer.execute("files.upload_begin", begin());
+        transfer.execute("files.upload_chunk", chunk());
+        var part = files.root().resolve(".part-" + ID);
+        var saved = part.resolveSibling("saved");
+        Files.move(part, saved);
+        Files.writeString(part, "replacement");
+        assertThrows(IOException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        assertEquals("replacement", Files.readString(part));
+        Files.move(saved, part, StandardCopyOption.REPLACE_EXISTING);
+        transfer.execute("files.upload_commit", id());
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        assertArrayEquals(bytes, Files.readAllBytes(files.path(target())));
     }
 
     @Test public void abortNeverDeletesReplacementFile() throws Exception {

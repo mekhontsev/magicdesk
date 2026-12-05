@@ -125,9 +125,51 @@ public final class HardwareKeyboardLayoutCommandTest {
                 """);
     }
 
+    @Test public void everyFrameworkReadUsesTheSuppliedProfileIncludingDescriptorFallback() throws Exception {
+        RuntimeSourceFixture.verify("""
+            record InputMethodInfo(String getId) {}
+            static class InputMethodSubtype { String getPhysicalKeyboardHintLayoutType(){return "";} }
+            static class InputDevice {}
+            record ImeSubtypeState(InputMethodInfo inputMethod, InputMethodSubtype subtype) {}
+            record ImeState(InputMethodInfo ime, InputMethodSubtype subtype, List<ImeSubtypeState> layoutMappings) {}
+            record ResolvedLayout(String descriptor,String label,List<Locale> locales) {}
+            record LayoutInfo(String descriptor,String label,Locale locale,InputMethodInfo ime,InputMethodSubtype subtype) {}
+            static List<String> reads=new ArrayList<>();
+            static int profile;
+            static void read(String op,int id) {check(id==profile,op+" addressed "+id);reads.add(op);}
+            static class FrameworkInputMethodCatalogApi {
+                InputMethodInfo currentInputMethod(int id){read("ime",id);return new InputMethodInfo("current");}
+                InputMethodSubtype currentSubtype(int id){read("current",id);return new InputMethodSubtype();}
+                List<InputMethodInfo> enabled(int id){read("enabled",id);return List.of(new InputMethodInfo("second"));}
+                List<InputMethodSubtype> enabledSubtypes(String ime,int id){read("subtypes",id);return List.of(new InputMethodSubtype());}
+            }
+            static class FrameworkKeyboardLayoutApi {
+                List<ResolvedLayout> layouts(InputDevice d,int id,InputMethodInfo i,InputMethodSubtype s){
+                    read("layouts",id);return List.of(new ResolvedLayout("en","English",List.of(Locale.US)));}
+                String selectedDescriptor(InputDevice d,int id,InputMethodInfo i,InputMethodSubtype s){
+                    read("fallback",id);return "en";}
+            }
+            static void addSubtypeMapping(List<ImeSubtypeState> m,Set<String> seen,InputMethodInfo i,InputMethodSubtype s){
+                m.add(new ImeSubtypeState(i,s));}
+            static Locale localeOf(InputMethodSubtype s){return null;}
+            static Locale preferredLocale(InputMethodSubtype s,List<Locale> l){return l.get(0);}
+            static ResolvedLayout findBestLayout(List<ResolvedLayout> l,Locale locale,String type){return null;}
+            public static void verify() throws Exception {
+                for (int id : new int[]{0,12}) {
+                    profile=id;reads.clear();
+                    var ime=getImeState(new FrameworkInputMethodCatalogApi(),id);
+                    var list=resolveConfiguredLayouts(new FrameworkKeyboardLayoutApi(),new InputDevice(),ime,id);
+                    check(list.size()==1 && reads.equals(List.of("ime","current","enabled","subtypes",
+                        "layouts","fallback","layouts","fallback")),"incomplete path: "+reads);
+                }
+            }
+            """ + RuntimeSourceFixture.methods("HardwareKeyboardLayoutCommand","getImeState","resolveConfiguredLayouts",
+                        "findResolvedLayout"));
+    }
+
     private static void verify(final String scenario) throws Exception {
         final String methods = RuntimeSourceFixture.methods(
-                "HardwareKeyboardLayoutCommand", "execute", "executeSelection", "snapshot", "findSubtypeIndex");
+                "HardwareKeyboardLayoutCommand", "executeSelection", "snapshot", "findSubtypeIndex");
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static class InputDevice {}
                 record HardwareKeyboardLayouts(int physicalDevices, List<Choice> choices) {
@@ -156,7 +198,7 @@ public final class HardwareKeyboardLayoutCommandTest {
                 static class FrameworkKeyboardLayoutApi {
                     void apply(InputDevice keyboard, int userId, String ime,
                             InputMethodSubtype subtype, String descriptor) {
-                        check(userId == 0, "layout user changed");
+                        check(userId == 12, "layout applied outside client profile: " + userId);
                         check(subtype == states.get(current).currentSubtype, "applied non-current subtype");
                         applied.add(descriptor);
                     }
@@ -186,9 +228,17 @@ public final class HardwareKeyboardLayoutCommandTest {
                 static int current, switches, imeReads;
                 static boolean missingSubtype, stalledSwitch;
                 static List<InputDevice> getExternalAlphabeticKeyboards() { return keyboards; }
-                static ImeState getImeState() { imeReads++; return states.get(current); }
+                static Result execute(String mode) throws Exception { return executeSelection(mode, null, 12); }
+                static Result executeSelection(String mode,String descriptor) throws Exception {
+                    return executeSelection(mode, descriptor, 12);
+                }
+                static HardwareKeyboardLayouts snapshot() throws Exception { return snapshot(12); }
+                static ImeState getImeState(FrameworkInputMethodCatalogApi api,int user) {
+                    check(user==12,"IME read outside client profile"); imeReads++; return states.get(current);
+                }
                 static List<LayoutInfo> resolveConfiguredLayouts(FrameworkKeyboardLayoutApi api,
-                        InputDevice keyboard, ImeState state) {
+                        InputDevice keyboard, ImeState state, int user) {
+                    check(user==12, "layout query outside client profile");
                     Map<String, LayoutInfo> layouts = new LinkedHashMap<>();
                     if (!missingSubtype) layouts.put(state.currentSubtype.descriptor, new LayoutInfo(state));
                     for (ImeState enabled : states) {

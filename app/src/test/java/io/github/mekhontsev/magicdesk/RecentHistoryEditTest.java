@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 
 public final class RecentHistoryEditTest {
     @Test public void queuedEditsPublishBeforeCompletionAndReconcilePartialFailures() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 enum RecentLaunchScope { DESKTOP, INDEPENDENT }
                 static class Queue {
                     final java.util.ArrayDeque<Runnable> tasks = new java.util.ArrayDeque<>();
@@ -31,6 +31,7 @@ public final class RecentHistoryEditTest {
                         values = values.stream().filter(e -> !e.key().equals(entry.key())).toList();
                         return values;
                     }
+                    List<Entry> removeSource(String endpoint, String path) throws IOException { return clear(); }
                 }
                 static final Map<RecentLaunchScope, RecentApplicationStore> stores = new EnumMap<>(RecentLaunchScope.class);
                 static RecentApplicationStore store(Context c, RecentLaunchScope s) { return stores.get(s); }
@@ -78,11 +79,24 @@ public final class RecentHistoryEditTest {
                     });
                     IO.drain(); MAIN.drain();
                     check(entries(i).equals(List.of(one, two)), "failure affected other history");
+                    stores.get(d).values=List.of(two); publish(d, List.of(two), "");
+                    subscribe(scope -> { throw new IllegalStateException("broken observer"); });
+                    subscribe(second);
+                    calls.clear();
+                    removeSource(context, "com.termux", "/removed", failure -> {
+                        check(failure!=null && entries(d).isEmpty() && entries(i).isEmpty(),
+                                "partial source removal left stale rows or hid error");
+                        calls.add("done");
+                    });
+                    IO.drain(); MAIN.drain();
+                    check(calls.equals(List.of("first:DESKTOP","second:DESKTOP","first:INDEPENDENT",
+                            "second:INDEPENDENT","done")), "source observers or completion lost: "+calls);
                 }
                 """ + RuntimeSourceFixture.nestedClass("RecentApplications", "Snapshot")
                         + RuntimeSourceFixture.nestedClass("RecentApplications", "Edit")
                         + RuntimeSourceFixture.methods("RecentApplications", "entries", "error", "publish",
-                                "subscribe", "unsubscribe", "notifyChanged", "edit", "remove", "clear", "failed"));
+                                "subscribe", "unsubscribe", "notifyChanged", "edit", "applyEdit", "removeSource",
+                                "remove", "clear", "failed"), "ObserverDelivery");
     }
 
     @Test public void startKeepsExistingContextActionsAndCapturesSelectedScope() throws Exception {
@@ -92,7 +106,7 @@ public final class RecentHistoryEditTest {
         assertTrue(context.contains("action_remove_recent"));
         assertTrue(context.contains("action_delete_shortcut"));
         var confirmation = RuntimeSourceFixture.methods("StartMenuContent", "confirmClearRecent");
-        assertTrue(confirmation.indexOf("final RecentLaunchScope scope") < confirmation.indexOf("setPositiveButton"));
+        RuntimeSourceFixture.assertOrder(confirmation, "final RecentLaunchScope scope", "setPositiveButton");
         assertTrue(confirmation.contains("RecentApplications.clear(mActivity, scope"));
         assertTrue(RuntimeSourceFixture.methods("StartMenuContent", "prepare").contains("RecentApplications.subscribe"));
         assertTrue(RuntimeSourceFixture.methods("StartMenuContent", "pause").contains("RecentApplications.unsubscribe"));

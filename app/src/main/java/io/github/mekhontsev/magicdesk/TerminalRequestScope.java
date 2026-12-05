@@ -8,7 +8,6 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 
 /** Completes terminal metadata requests even when teardown discards queued work. */
 final class TerminalRequestScope implements AutoCloseable {
@@ -48,7 +47,7 @@ final class TerminalRequestScope implements AutoCloseable {
                     result.completeExceptionally(failure);
                 }
             });
-        } catch (RejectedExecutionException failure) {
+        } catch (RuntimeException failure) {
             result.completeExceptionally(failure);
         }
         return result;

@@ -15,6 +15,7 @@ public final class DesktopRuntimePreparationTest {
                     try { prepareDesktop(new Context(), 7); throw new AssertionError("previous acknowledgement reused"); }
                     catch (IOException expected) { check(expected.getCause() instanceof TimeoutException, "wrong failure"); }
                     check(DESKTOP_PREPARATIONS.isEmpty(), "failed preparation retained callback");
+                    var stale=last;check(claimPreparation(preparationId(stale))==null,"late service intent restarted timed-out preparation");
                     acknowledge = true;
                     prepareDesktop(new Context(), 7);
                     check(starts == 3, "retry did not start service");
@@ -22,16 +23,36 @@ public final class DesktopRuntimePreparationTest {
                 """);
     }
 
+    @Test public void overlappingRequestsOnOneDisplayKeepTheirOwnTerminalResults() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify()throws Exception{
+                    var denied=new IllegalStateException("start rejected");
+                    try {
+                        prepareDesktop(new Context(){
+                            @Override void startForegroundService(Intent intent){
+                                var first=claimPreparation(preparationId(intent));
+                                check(first.displayId()==7 && claimPreparation(preparationId(intent))==null,"request claimed twice");
+                                try {prepareDesktop(new Context(),7);}
+                                catch(IOException e){throw new AssertionError(e);}
+                                check(!first.ready().isDone(),"second start completed first");
+                                first.ready().completeExceptionally(denied);
+                            }
+                        },7);
+                        throw new AssertionError("failure not delivered");
+                    } catch(IOException e){check(e.getCause()==denied,"lost startup error: "+e);}
+                    check(DESKTOP_PREPARATIONS.isEmpty(),"leaked registration");
+                }
+                """);
+    }
+
     @Test public void preparationPrecedesHomeLease() throws Exception {
         final String source = Files.readString(Path.of(RuntimeSourceFixture.MAIN + "DesktopSessionController.java"));
-        assertTrue(source.indexOf("MagicDeskRuntime.prepareDesktop(")
-                < source.indexOf("DesktopHomeRoleLease.prepare("));
-        assertTrue(source.indexOf("RuntimeCapabilities.requireDesktop();")
-                < source.indexOf("DisplayProfileController.prepareTarget("));
-        assertTrue(source.indexOf("DesktopRuntimeBridge.noteDesktopTarget(")
-                < source.indexOf("DesktopSystemTheme.prepare();"));
-        assertTrue(source.indexOf("DesktopSystemTheme.prepare();")
-                < source.indexOf("DesktopHomeRoleLease.activate("));
+        RuntimeSourceFixture.assertOrder(source, "MagicDeskRuntime.prepareDesktop(", "DesktopHomeRoleLease.prepare(");
+        RuntimeSourceFixture.assertOrder(source, "RuntimeCapabilities.requireDesktop();", "DisplayProfileController.prepareTarget(");
+        RuntimeSourceFixture.assertOrder(source, "DesktopRuntimeBridge.noteDesktopTarget(", "DesktopSystemTheme.prepare();");
+        RuntimeSourceFixture.assertOrder(source, "DesktopSystemTheme.prepare();", "DesktopHomeRoleLease.activate(");
+        RuntimeSourceFixture.assertOrder(source, "DesktopRuntimeBridge.noteDesktopTarget(",
+                "LocalDesktopSessionState.markCleanupPending(", "DesktopHomeRoleLease.activate(");
     }
 
     @Test public void selfTestSelectsDisplayBeforeRecordedDesktopStartup() throws Exception {
@@ -83,25 +104,30 @@ public final class DesktopRuntimePreparationTest {
     private static String fixture() throws Exception {
         return """
                 static class Context {
-                    void startForegroundService(Intent intent) { starts++; if (acknowledge) desktopRuntimePrepared(intent.displayId); }
+                    void startForegroundService(Intent intent) { starts++;last=intent;
+                        if (acknowledge) claimPreparation(preparationId(intent)).ready().complete(null); }
                 }
                 static class Intent {
-                    int displayId;
+                    long requestId;
                     Intent(Context context, Class<?> service) {}
-                    Intent putExtra(String key, int id) { displayId = id; return this; }
+                    Intent putExtra(String key, long id) { requestId = id; return this; }
+                    long getLongExtra(String key,long fallback){return requestId;}
                 }
-                static final String EXTRA_PREPARING_DISPLAY = "display";
+                static final String EXTRA_PREPARATION = "ticket";
+                static long sNextPreparation;
+                static Intent last;
                 static class MagicDeskRuntimeService {}
                 static class Looper { static Object myLooper() { return null; }
                     static Object getMainLooper() { return new Object(); } }
                 static class ExternalDisplayController { static final long START_TIMEOUT_MS = 5L; }
                 static class MagicDeskRuntime {}
                 static class RuntimeCapabilities { static void requireDesktop() {} }
-                static Map<Integer, CompletableFuture<Void>> DESKTOP_PREPARATIONS = new java.util.concurrent.ConcurrentHashMap<>();
+                static Map<Long, DesktopPreparation> DESKTOP_PREPARATIONS = new HashMap<>();
                 static boolean acknowledge = true;
                 static int starts;
 
-                """ + RuntimeSourceFixture.methods("MagicDeskRuntime", "prepareDesktop", "desktopRuntimePrepared")
+                """ + RuntimeSourceFixture.nestedClass("MagicDeskRuntime","DesktopPreparation")
+                + RuntimeSourceFixture.methods("MagicDeskRuntime", "prepareDesktop", "claimPreparation","preparationId")
                         .replace("android.os.Looper", "Looper");
     }
 }

@@ -12,8 +12,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class DesktopInputDeviceDiscovery {
-    private static final int MAGICDESK_VENDOR_ID = 0x4d44;
-    private static final int MAGICDESK_MOUSE_PRODUCT_ID = 0x0001;
     private static final Pattern EVENT_HUB_DEVICE =
             Pattern.compile("^\\s*(-?\\d+):\\s+(.+)$");
     private static final Pattern INPUT_READER_DEVICE =
@@ -23,52 +21,54 @@ final class DesktopInputDeviceDiscovery {
     private static final Pattern INPUT_IDENTIFIER = Pattern.compile(
             ".*vendor=0x([0-9a-fA-F]+), product=0x([0-9a-fA-F]+).*");
 
-    private DesktopInputDeviceDiscovery() {
+    final List<DesktopKeyboardDevice> keyboards;
+    final List<DesktopMouseDevice> physicalMice;
+    final int virtualMice;
+    private final List<DesktopTouchscreenDevice> screens;
+
+    private DesktopInputDeviceDiscovery(List<DesktopKeyboardDevice> keyboards,
+            List<DesktopMouseDevice> physicalMice, int virtualMice, List<DesktopTouchscreenDevice> screens) {
+        this.keyboards = List.copyOf(keyboards);
+        this.physicalMice = List.copyOf(physicalMice);
+        this.virtualMice = virtualMice;
+        this.screens = screens == null ? null : List.copyOf(screens);
     }
 
-    static List<DesktopKeyboardDevice> findKeyboards(
-            final String inputDump) throws IOException {
-        try (BufferedReader reader =
-                new BufferedReader(new StringReader(inputDump))) {
-            return findKeyboards(readEventHubDevices(reader));
-        }
-    }
-
-    static List<DesktopMouseDevice> findMice(final String inputDump)
-            throws IOException {
-        try (BufferedReader reader =
-                new BufferedReader(new StringReader(inputDump))) {
-            return findMice(readEventHubDevices(reader), false);
-        }
-    }
-
-    static List<DesktopMouseDevice> findRoutableMice(
-            final String inputDump) throws IOException {
-        try (BufferedReader reader =
-                new BufferedReader(new StringReader(inputDump))) {
-            return findMice(readEventHubDevices(reader), true);
-        }
-    }
-
-    static List<DesktopTouchscreenDevice> findTouchscreens(final String inputDump)
-            throws IOException {
-        try (BufferedReader reader = new BufferedReader(new StringReader(inputDump))) {
-            final List<DeviceRecord> candidates = readEventHubDevices(reader);
-            candidates.removeIf(record -> !record.classes.contains("EXTERNAL")
-                    || !record.classes.contains("TOUCH")
-                    || record.classes.contains("TOUCHPAD")
-                    || record.classes.contains("VIRTUAL"));
-            final List<DesktopTouchscreenDevice> result = new ArrayList<>();
-            if (candidates.isEmpty()) return result;
-            final Set<String> touchscreenIds = readTouchscreenIds(reader);
-            for (final DeviceRecord record : candidates) {
-                if (touchscreenIds.contains(record.id)) {
-                    result.add(new DesktopTouchscreenDevice(record.path, record.location,
-                            record.vendorId, record.productId));
+    static DesktopInputDeviceDiscovery read(String inputDump) throws IOException {
+        try (var reader = new BufferedReader(new StringReader(inputDump))) {
+            var keyboards = new ArrayList<DesktopKeyboardDevice>();
+            var mice = new ArrayList<DesktopMouseDevice>();
+            var touch = new ArrayList<DeviceRecord>();
+            int virtualMice = 0;
+            for (var record : readEventHubDevices(reader)) {
+                var classes = record.classes;
+                boolean external = classes.contains("EXTERNAL");
+                if (classes.contains("CURSOR")) {
+                    if (DesktopMouseDevice.isMagicDesk(record.vendorId, record.productId))
+                        virtualMice++;
+                    else if (external)
+                        mice.add(new DesktopMouseDevice(record.path, record.location, record.vendorId, record.productId));
                 }
+                if (!external) continue;
+                if (classes.contains("KEYBOARD") && classes.contains("ALPHAKEY"))
+                    keyboards.add(new DesktopKeyboardDevice(record.path, record.location, record.vendorId, record.productId));
+                if (classes.contains("TOUCH") && !classes.contains("TOUCHPAD") && !classes.contains("VIRTUAL"))
+                    touch.add(record);
             }
-            return result;
+            var screens = new ArrayList<DesktopTouchscreenDevice>();
+            if (!touch.isEmpty()) {
+                var ids = readTouchscreenIds(reader);
+                if (ids == null) return new DesktopInputDeviceDiscovery(keyboards, mice, virtualMice, null);
+                for (var record : touch) if (ids.contains(record.id))
+                    screens.add(new DesktopTouchscreenDevice(record.path, record.location, record.vendorId, record.productId));
+            }
+            return new DesktopInputDeviceDiscovery(keyboards, mice, virtualMice, screens);
         }
+    }
+
+    List<DesktopTouchscreenDevice> touchscreens() throws IOException {
+        if (screens == null) throw new IOException("incomplete InputReader touch inventory");
+        return screens;
     }
 
     private static Set<String> readTouchscreenIds(final BufferedReader reader) throws IOException {
@@ -99,50 +99,9 @@ final class DesktopInputDeviceDiscovery {
                 }
             }
         }
-        throw new IOException("incomplete InputReader touch inventory");
+        return null;
     }
 
-    private static List<DesktopMouseDevice> findMice(
-            final List<DeviceRecord> records,
-            final boolean includeMagicDeskMouse) {
-        final List<DesktopMouseDevice> result = new ArrayList<>();
-        for (final DeviceRecord record : records) {
-            final boolean magicDeskMouse = isMagicDeskMouse(record);
-            if (record.classes.contains("CURSOR")
-                    && (record.classes.contains("EXTERNAL")
-                            || (includeMagicDeskMouse && magicDeskMouse))
-                    && (includeMagicDeskMouse || !magicDeskMouse)) {
-                result.add(new DesktopMouseDevice(
-                        record.path,
-                        record.location,
-                        record.vendorId,
-                        record.productId));
-            }
-        }
-        return result;
-    }
-
-    private static boolean isMagicDeskMouse(final DeviceRecord record) {
-        return record.vendorId == MAGICDESK_VENDOR_ID
-                && record.productId == MAGICDESK_MOUSE_PRODUCT_ID;
-    }
-
-    private static List<DesktopKeyboardDevice> findKeyboards(
-            final List<DeviceRecord> records) {
-        final List<DesktopKeyboardDevice> result = new ArrayList<>();
-        for (final DeviceRecord record : records) {
-            if (record.classes.contains("KEYBOARD")
-                    && record.classes.contains("ALPHAKEY")
-                    && record.classes.contains("EXTERNAL")) {
-                result.add(new DesktopKeyboardDevice(
-                        record.path,
-                        record.location,
-                        record.vendorId,
-                        record.productId));
-            }
-        }
-        return result;
-    }
 
     private static List<DeviceRecord> readEventHubDevices(
             final BufferedReader reader) throws IOException {

@@ -59,14 +59,48 @@ public final class LauncherApkTest {
                     after.getInputStream(after.getEntry("classes.dex")).readAllBytes());
             assertEquals(java.util.zip.ZipEntry.STORED, after.getEntry("resources.arsc").getMethod());
         }
+        assertAligned(unsigned);
+    }
+
+    private static void assertAligned(byte[] unsigned) {
         var in = ByteBuffer.wrap(unsigned).order(ByteOrder.LITTLE_ENDIAN);
         for (int at = 0; in.getInt(at) == 0x04034b50;) {
             int size = in.getInt(at + 18), name = Short.toUnsignedInt(in.getShort(at + 26));
             int extra = Short.toUnsignedInt(in.getShort(at + 28));
             int start = at + 30 + name + extra;
-            assertEquals(0, start & 3);
+            String path = new String(unsigned, at + 30, name, java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(path, 0, start % (path.startsWith("lib/") ? 16384 : 4));
             at = start + size;
         }
+    }
+
+    @Test public void bothTemplatesStayAlignedAndReproducibleAcrossTimeZones() throws Exception {
+        var previous = java.util.TimeZone.getDefault();
+        var template = Path.of(System.getProperty("magicdesk.guestTemplate"));
+        var root = temporary.getRoot().toPath();
+        var library = Files.write(root.resolve("runtime.so"), new byte[]{42});
+        var markers = Map.of("io.github.mekhontsev.magicdesk.guesttemplate", "example.linux.test",
+                "MAGICDESK_LINUX_LABEL", "Alpine");
+        byte[] referenceShortcut = null, referenceCapsule = null;
+        try {
+            for (String id : java.util.List.of("America/Los_Angeles", "Asia/Bangkok", "UTC")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(id));
+                byte[] shortcut = apk("Example");
+                var file = root.resolve("capsule.apk");
+                try (var input = Files.newInputStream(template)) {
+                    LauncherApk.assemble(input, markers, new byte[]{1}, Map.of("libtest.so", library), new byte[0], file);
+                }
+                var capsule = Files.readAllBytes(file);
+                assertAligned(shortcut);
+                assertAligned(capsule);
+                if (referenceShortcut != null) {
+                    assertArrayEquals(id, referenceShortcut, shortcut);
+                    assertArrayEquals(id, referenceCapsule, capsule);
+                }
+                referenceShortcut = shortcut;
+                referenceCapsule = capsule;
+            }
+        } finally { java.util.TimeZone.setDefault(previous); }
     }
 
     @Test public void runtimePayloadIsAlignedAndStreamingSignatureCoversAllChunks() throws Exception {
@@ -92,16 +126,17 @@ public final class LauncherApkTest {
         try (var zip=new ZipFile(unsigned.toFile())) {
             assertArrayEquals(payload,zip.getInputStream(zip.getEntry("lib/arm64-v8a/libtest.so")).readAllBytes());
         }
-        var bytes=ByteBuffer.wrap(Files.readAllBytes(unsigned)).order(ByteOrder.LITTLE_ENDIAN);
-        for (int at=0;bytes.getInt(at)==0x04034b50;) {
-            int size=bytes.getInt(at+18), name=Short.toUnsignedInt(bytes.getShort(at+26)), extra=Short.toUnsignedInt(bytes.getShort(at+28));
-            int start=at+30+name+extra;
-            String path=new String(bytes.array(),at+30,name,java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(path,0,start & (path.startsWith("lib/") ? 16383 : 3)); at=start+size;
-        }
+        assertAligned(Files.readAllBytes(unsigned));
         var key=(PrivateKey)store.getKey("test","password".toCharArray());
         var cert=(X509Certificate)store.getCertificate("test");
-        LauncherApk.sign(unsigned,signed,key,cert);
+        var limited=new GeneratedContentStore("apk-exports",dir -> 2L*1024*1024);
+        var quota=assertThrows(java.io.IOException.class,() -> limited.publish(root.toFile(),output -> {
+            try { LauncherApk.sign(unsigned,output,key,cert); }
+            catch (java.security.GeneralSecurityException e) { throw new AssertionError(e); }
+        },System.currentTimeMillis()));
+        assertEquals("temporary export storage is full",quota.getMessage());
+        try (var files=Files.list(limited.directory(root.toFile()).toPath())) { assertEquals(0,files.count()); }
+        try (var output=Files.newOutputStream(signed)) { LauncherApk.sign(unsigned,output,key,cert); }
         verify(true,signed);
         var permissions=permissions(signed);
         assertTrue(permissions.remove("uses-permission: name='android.permission.INTERNET'"));
@@ -111,7 +146,7 @@ public final class LauncherApkTest {
             var manifest=Files.readAllBytes(Path.of(System.getProperty("magicdesk.offlineManifest")));
             LauncherApk.assemble(input,markers,icon,Map.of("libtest.so",library),"{}".getBytes(),Map.of(),manifest,unsigned);
         }
-        LauncherApk.sign(unsigned,offline,key,cert);
+        try (var output=Files.newOutputStream(offline)) { LauncherApk.sign(unsigned,output,key,cert); }
         verify(true,offline);
         assertEquals(permissions,permissions(offline));
         try (var file=new java.io.RandomAccessFile(signed.toFile(),"rw")) {
@@ -133,6 +168,20 @@ public final class LauncherApkTest {
         assertThrows(java.io.IOException.class, () -> LauncherApk.assemble(new ByteArrayInputStream(new byte[0]), "a", "b", "c", new byte[0]));
     }
 
+    @Test public void manifestBudgetIncludesUnchangedChunksAndFinalAlignment() throws Exception {
+        try (var zip = new ZipFile(template().toFile());
+             var input = zip.getInputStream(zip.getEntry("AndroidManifest.xml"))) {
+            // Use the already UTF-16 template so input and output string widths match.
+            byte[] xml = LauncherManifest.replace(input.readAllBytes(), Map.of("MAGICDESK_LAUNCHER_LABEL", "X"));
+            int limit = 256 * 1024, tail = limit - xml.length;
+            var padded = ByteBuffer.allocate(limit).order(ByteOrder.LITTLE_ENDIAN);
+            padded.put(xml).putShort((short) 0x7f).putShort((short) 8).putInt(tail);
+            padded.putInt(4, limit);
+            assertArrayEquals(padded.array(), LauncherManifest.replace(padded.array(), Map.of()));
+            assertThrows(java.io.IOException.class, () -> LauncherManifest.replace(padded.array(), Map.of("X", "XYZ")));
+        }
+    }
+
     private static void verify(boolean expected, Path apk) throws Exception {
         String signer = System.getProperty("magicdesk.apksigner");
         if (signer.endsWith(".bat")) run(expected, "cmd", "/c", signer, "verify", "--min-sdk-version", "34", apk.toString());
@@ -146,9 +195,9 @@ public final class LauncherApkTest {
     }
 
     private static String run(boolean expected, String... command) throws Exception {
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals(output, expected, process.waitFor() == 0);
+        var result = FixtureCommand.run(new ProcessBuilder(command).redirectErrorStream(true), 30_000);
+        String output = new String(result.stdout, java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(output, expected, result.exitCode == 0);
         return output;
     }
 }

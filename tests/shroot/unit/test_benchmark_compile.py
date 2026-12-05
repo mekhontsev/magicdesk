@@ -3,9 +3,14 @@ import _bootstrap
 import importlib.util
 import json
 from pathlib import Path
+import shlex
+import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 lab = Path(__file__).resolve().parents[1]
@@ -13,6 +18,8 @@ with patch.object(sys, 'path', [str(lab), *sys.path]):
     spec = importlib.util.spec_from_file_location('benchmark_compile', lab / 'benchmark_compile.py')
     benchmark = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(benchmark)
+    from benchmark_watches import watch_tree
+    from fixture_cleanup import ReportedCleanup
 
 
 def records(workload='file-stat', times=(0.001, 0.002, 0.003, 0.004)):
@@ -25,6 +32,68 @@ def output(rows):
 
 
 class BenchmarkCompileTest(unittest.TestCase):
+    def test_import_releases_archives_and_transfers_only_complete_store(self):
+        for fail in (None, 'upload', 'rootfs', 'create'):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                root = work / 'sysroot'
+                root.mkdir()
+                (root / 'payload').write_bytes(b'data')
+                cleanup = ReportedCleanup({})
+                def upload(client, source, destination):
+                    with tarfile.open(source) as archive:
+                        member = archive.getmember('./payload')
+                        self.assertEqual((0, 0), (member.uid, member.gid))
+                        self.assertEqual(b'data', archive.extractfile(member).read())
+                    self.assertEqual(benchmark.digest(Path(source)), cleanup.report['importArchiveSha256'])
+                    shutil.copyfile(source, destination)
+                    if fail == 'upload': raise OSError(fail)
+                def shell(line):
+                    args = shlex.split(line)
+                    if args[0] == 'id':
+                        return '2000\n' + tmp + '\n'
+                    if args[0].endswith('/libshroot_guest_image.so'):
+                        self.assertFalse(list(work.glob('compile-import-*')))
+                        path = Path(args[2])
+                        if args[1] == 'rootfs': self.assertTrue(path.is_file())
+                        if args[1] == 'create': self.assertFalse((path.parent / 'root.tar').exists())
+                        Path(args[3]).mkdir()
+                        if args[1] == fail: raise OSError(fail)
+                        return ''
+                    return subprocess.check_output(args, text=True)
+                def prepare():
+                    return benchmark.prepare_store(None, Mock(upload=upload), shell, cleanup,
+                                                   root, work, '/runtime')
+                if fail:
+                    with self.assertRaisesRegex(OSError, fail): prepare()
+                    self.assertFalse(Path(cleanup.report['directory']).exists())
+                else:
+                    store = Path(prepare())
+                    self.assertTrue(store.is_dir())
+                    self.assertEqual({'image', 'store'}, {p.name for p in store.parent.iterdir()})
+                self.assertFalse(list(work.glob('compile-import-*')))
+
+    def test_watch_tree_releases_only_its_own_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'fixture tree'
+            def guest(script):
+                return subprocess.run(['sh', '-c', script], check=True, capture_output=True, text=True).stdout
+            def tree(): return watch_tree(guest, ReportedCleanup({}), str(path))
+            with self.assertRaises(ValueError), tree() as owned:
+                self.assertTrue(owned)
+                (path / 'partial').touch()
+                raise ValueError('preparation failed')
+            self.assertFalse(path.exists())
+            path.mkdir()
+            (path / 'existing').touch()
+            with tree() as owned: self.assertFalse(owned)
+            self.assertTrue((path / 'existing').is_file())
+            shutil.rmtree(path)
+            path.symlink_to(tmp)
+            with self.assertRaises(subprocess.CalledProcessError), tree():
+                self.fail('symlink admitted')
+            self.assertTrue(path.is_symlink())
+
     def test_target_is_geometric_per_workload(self):
         summary = {mode: {"medianSeconds": value} for mode, value in
                    (("chroot", 1), ("proot", 9), ("guest", 3))}

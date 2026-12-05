@@ -3,28 +3,18 @@ package io.github.mekhontsev.magicdesk;
 import android.graphics.Rect;
 
 import java.io.IOException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 final class FloatingWindowController {
-    private static final String CMD = "/system/bin/cmd";
-    private static final Pattern DISPLAY_SIZE_PATTERN =
-            Pattern.compile("Display id (\\d+): .* real (\\d+) x (\\d+),");
-
     private FloatingWindowController() {
     }
 
     static Rect getDisplayBounds(final int displayId) throws IOException {
-        final String output = runCommand(CMD + " display get-displays");
-        final String[] lines = output.split("\\r?\\n");
-        for (final String line : lines) {
-            final Matcher matcher = DISPLAY_SIZE_PATTERN.matcher(line);
-            if (matcher.find() && Integer.parseInt(matcher.group(1)) == displayId) {
-                return new Rect(0, 0, Integer.parseInt(matcher.group(2)),
-                        Integer.parseInt(matcher.group(3)));
-            }
-        }
-        throw new IOException("display " + displayId + " not found");
+        final Rect visible = ApplicationDisplayCatalog.logicalBounds(MagicDeskApplication.applicationContext(), displayId);
+        if (visible != null) return visible;
+        if (!ShellAccess.isReady()) throw new IOException("display unavailable: " + displayId);
+        final DesktopDisplayInfo display = DesktopDisplayCatalog.require(ShellAccess.listDesktopDisplays(), displayId, null);
+        if (display.width <= 0 || display.height <= 0) throw new IOException("empty display bounds: " + displayId);
+        return new Rect(0, 0, display.width, display.height);
     }
 
     static Rect getDefaultWindowBounds(final int displayId) throws IOException {
@@ -48,9 +38,7 @@ final class FloatingWindowController {
         if (preferred == null) {
             return getDefaultWindowBounds(displayId);
         }
-        final Rect resolved = preferred.resolve(getWorkAreaBounds(displayId));
-        return resolved.isEmpty()
-                ? getDefaultWindowBounds(displayId) : resolved;
+        return preferred.resolve(getWorkAreaBounds(displayId));
     }
 
     static Rect getWorkAreaBounds(final int displayId) throws IOException {
@@ -58,9 +46,5 @@ final class FloatingWindowController {
                 DesktopRuntimeBridge.getDesktopWorkAreaBounds(displayId);
         return desktopWorkArea == null || desktopWorkArea.isEmpty()
                 ? getDisplayBounds(displayId) : desktopWorkArea;
-    }
-
-    private static String runCommand(final String command) throws IOException {
-        return ShellAccess.run(command);
     }
 }

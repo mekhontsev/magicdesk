@@ -68,6 +68,18 @@ public final class ShellFilePathPolicyTest {
     }
 
     @Test
+    public void rejectsDestinationReachedThroughAnAliasOfSourceSubdirectory() throws IOException {
+        Path source = temporary.newFolder("tree").toPath();
+        Path child = Files.createDirectory(source.resolve("subdir"));
+        Path alias = Files.createSymbolicLink(source.resolveSibling("alias"), child);
+        assertThrows(IllegalArgumentException.class, () ->
+                ShellFilePathPolicy.rejectRecursiveTarget(source, alias.resolve("copy")));
+
+        // Copying the link itself does not traverse its referent.
+        ShellFilePathPolicy.rejectRecursiveTarget(alias, child.resolve("link-copy"));
+    }
+
+    @Test
     public void symlinkCanBeAddressedWithoutFollowingIt() throws IOException {
         final Path target = temporary.newFile("target").toPath();
         final Path link = target.resolveSibling("link");

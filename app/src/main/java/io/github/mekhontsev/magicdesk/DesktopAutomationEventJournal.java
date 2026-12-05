@@ -36,7 +36,7 @@ final class DesktopAutomationEventJournal {
         final String eventType = clean(type);
         final String eventOperation = clean(operation);
         final String eventDetail = clean(detail);
-        final JSONObject eventData = copy(data);
+        final String eventData = data == null ? null : data.toString();
         synchronized (LOCK) {
             // The cursor identifies published history, not an in-flight writer.
             final Event event = new Event(
@@ -80,16 +80,18 @@ final class DesktopAutomationEventJournal {
         final List<Event> copy;
         final long latestId;
         synchronized (LOCK) {
-            copy = new ArrayList<>(EVENTS);
             latestId = sLastId;
+            if (afterId >= latestId) return new Snapshot(latestId, new JSONArray());
+            copy = new ArrayList<>(Math.min(limit, EVENTS.size()));
+            for (var newest = EVENTS.descendingIterator(); newest.hasNext() && copy.size() < limit;) {
+                final Event event = newest.next();
+                if (event.id <= afterId) break;
+                copy.add(event);
+            }
         }
         final JSONArray result = new JSONArray();
-        final int first = Math.max(0, copy.size() - limit);
-        for (int index = first; index < copy.size(); index++) {
-            final Event event = copy.get(index);
-            if (event.id > afterId) {
-                result.put(event.toJson());
-            }
+        for (int index = copy.size() - 1; index >= 0; index--) {
+            result.put(copy.get(index).toJson());
         }
         return new Snapshot(latestId, result);
     }
@@ -121,12 +123,12 @@ final class DesktopAutomationEventJournal {
         return BoundedText.prefix(normalized, MAX_DETAIL_CHARS);
     }
 
-    private static JSONObject copy(final JSONObject value) {
+    private static JSONObject dataSnapshot(final String value) {
         if (value == null) {
             return new JSONObject();
         }
         try {
-            return new JSONObject(value.toString());
+            return new JSONObject(value);
         } catch (JSONException ignored) {
             return new JSONObject();
         }
@@ -139,7 +141,7 @@ final class DesktopAutomationEventJournal {
         final String operation;
         final boolean success;
         final String detail;
-        final JSONObject data;
+        final String data;
 
         Event(
                 final long id,
@@ -148,7 +150,7 @@ final class DesktopAutomationEventJournal {
                 final String operation,
                 final boolean success,
                 final String detail,
-                final JSONObject data) {
+                final String data) {
             this.id = id;
             this.timestampMillis = timestampMillis;
             this.type = type;
@@ -166,7 +168,7 @@ final class DesktopAutomationEventJournal {
                     .put("operation", operation)
                     .put("success", success)
                     .put("detail", detail)
-                    .put("data", new JSONObject(data.toString()));
+                    .put("data", dataSnapshot(data));
         }
     }
 }

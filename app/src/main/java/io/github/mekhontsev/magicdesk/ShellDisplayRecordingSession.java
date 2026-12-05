@@ -7,7 +7,6 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
-import android.system.OsConstants;
 import android.util.Log;
 
 import java.io.File;
@@ -19,10 +18,8 @@ import java.util.concurrent.TimeUnit;
 
 final class ShellDisplayRecordingSession implements AutoCloseable {
     private static final String TAG = "MagicDeskRecording";
-    private static final String OUTPUT_ROOT =
-            "/storage/emulated/0/Movies/MagicDesk/";
     private static final String TEMP_DIRECTORY = ".recording";
-    private static final long VIDEO_STOP_TIMEOUT_SECONDS = 8L;
+    private static final long HELPER_EXIT_TIMEOUT_SECONDS = 10L;
     private static final long VIDEO_START_TIMEOUT_MILLIS = 3_000L;
     private static final int MAX_CAPTURE_DIMENSION = 8_192;
     private static final int MIN_BITRATE_MBPS = 1;
@@ -45,8 +42,6 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
     private String mAudioPath;
     private String mMuxPath;
     private String mVideoLogPath;
-    private String mVideoPidPath;
-    private int mVideoPid = -1;
     private long mVideoStartedNanos;
     private long mAudioStartedNanos;
     private boolean mAudioUsable;
@@ -70,14 +65,14 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         if (ownerToken == null) {
             throw new IllegalArgumentException("missing recording owner token");
         }
-        if (physicalDisplayId == null
-                || !physicalDisplayId.matches("[0-9]+")) {
+        if (!DisplayCaptureSource.isPhysicalId(physicalDisplayId)) {
             throw new IllegalArgumentException("invalid physical display id");
         }
         validateVideoOptions(width, height, bitrateMbps);
         final RecordingAudioMode audioMode =
                 RecordingAudioMode.fromStoredValue(audioModeValue);
-        final String validatedOutput = validateOutputPath(outputPath);
+        final String validatedOutput = DesktopCaptureFile.RECORDING.requirePath(
+                ProfileSharedStorage.forClient(mContext).root, outputPath);
         preparePaths(validatedOutput);
         try {
             prepareOutputDirectory();
@@ -116,8 +111,7 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         if (mState == State.IDLE) {
             throw new IllegalStateException("display recording is not active");
         }
-        if (ownerToken != null
-                && (mOwnerToken == null || !mOwnerToken.equals(ownerToken))) {
+        if (ownerToken == null || !ownerToken.equals(mOwnerToken)) {
             throw new SecurityException("display recording owner mismatch");
         }
         mState = State.FINALIZING;
@@ -145,10 +139,14 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
             return;
         }
         try {
-            stop(null);
+            stop(mOwnerToken);
         } catch (RuntimeException error) {
             Log.w(TAG, "recording cleanup failed", error);
         }
+    }
+
+    static File helper(final Context context) {
+        return new File(context.getApplicationInfo().nativeLibraryDir, "libmagicdesk_screenrecord.so");
     }
 
     private void startVideo(
@@ -156,27 +154,15 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
             final int width,
             final int height,
             final int bitrateMbps) throws IOException {
-        final int servicePid = android.os.Process.myPid();
-        final String command = "/system/bin/screenrecord"
-                + " --display-id " + physicalDisplayId
-                + (width == 0 ? "" : " --size " + width + "x" + height)
-                + " --bit-rate " + bitrateMbps + "M"
-                + " --time-limit 0 " + ShellCommandLine.quote(mVideoPath)
-                + " & recording_pid=$!"
-                + "; echo $recording_pid > "
-                + ShellCommandLine.quote(mVideoPidPath)
-                + "; while kill -0 $recording_pid 2>/dev/null; do"
-                + " if ! kill -0 " + servicePid + " 2>/dev/null; then"
-                + " kill -2 $recording_pid 2>/dev/null"
-                + "; fi"
-                + "; sleep 1"
-                + "; done"
-                + "; wait $recording_pid";
-        final ProcessBuilder builder = AndroidShell.command(mContext, command);
+        final var args = new java.util.ArrayList<>(java.util.List.of(
+                helper(mContext).getPath(),
+                "--display-id", physicalDisplayId));
+        if (width != 0) java.util.Collections.addAll(args, "--size", width + "x" + height);
+        java.util.Collections.addAll(args, "--bit-rate", bitrateMbps + "M", "--time-limit", "0", mVideoPath);
+        final ProcessBuilder builder = new ProcessBuilder(args);
         builder.redirectErrorStream(true);
         builder.redirectOutput(new File(mVideoLogPath));
         mVideoProcess = builder.start();
-        mVideoPid = awaitVideoPid();
         mVideoStartedNanos = awaitVideoOutput();
     }
 
@@ -237,25 +223,19 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
                     error);
         }
         final Process process = mVideoProcess;
-        if (process != null && process.isAlive()) {
-            try {
-                Os.kill(mVideoPid, OsConstants.SIGINT);
-            } catch (ErrnoException | RuntimeException error) {
-                process.destroy();
-            }
-            try {
-                if (!process.waitFor(
-                        VIDEO_STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                    forceStopVideo();
-                    process.destroyForcibly();
-                    throw new IOException("screenrecord did not stop cleanly");
-                }
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                forceStopVideo();
-                process.destroyForcibly();
-                throw new IOException("screenrecord stop was interrupted", error);
-            }
+        if (process == null) throw new IOException("recording process is missing");
+        try {
+            process.getOutputStream().close();
+            // EVENT_WAIT: helper reaped its child; a broken helper must not block Binder shutdown.
+            if (!process.waitFor(HELPER_EXIT_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                throw new IOException("recording helper did not exit");
+            int code = process.exitValue();
+            if (code != 0) throw new IOException("screenrecord exited " + code + ": " + readVideoLog());
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException("screenrecord stop was interrupted", error);
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
         }
     }
 
@@ -327,8 +307,6 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
                 temporaryDirectory, name + ".finalizing.mp4").getPath();
         mVideoLogPath = new File(
                 temporaryDirectory, name + ".screenrecord.log").getPath();
-        mVideoPidPath = new File(
-                temporaryDirectory, name + ".screenrecord.pid").getPath();
     }
 
     private void prepareOutputDirectory() throws IOException {
@@ -375,24 +353,11 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         } catch (RuntimeException ignored) {
             // The original startup error is more useful.
         }
-        final Process process = mVideoProcess;
-        if (process != null && process.isAlive()) {
-            if (mVideoPid > 0) {
-                try {
-                    Os.kill(mVideoPid, OsConstants.SIGINT);
-                    process.waitFor(2L, TimeUnit.SECONDS);
-                } catch (ErrnoException ignored) {
-                    // The process may already have exited.
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-            if (process.isAlive()) {
-                forceStopVideo();
-                process.destroyForcibly();
-            }
+        try {
+            if (mVideoProcess != null && mVideoProcess.isAlive()) mVideoProcess.destroyForcibly();
+        } finally {
+            reset();
         }
-        reset();
     }
 
     private void reset() {
@@ -406,8 +371,6 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         mAudioPath = null;
         mMuxPath = null;
         mVideoLogPath = null;
-        mVideoPidPath = null;
-        mVideoPid = -1;
         mVideoStartedNanos = 0L;
         mAudioStartedNanos = 0L;
         mAudioUsable = false;
@@ -416,7 +379,11 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
 
     private void unlinkOwner() {
         if (mOwnerToken != null && mOwnerDeath != null) {
-            mOwnerToken.unlinkToDeath(mOwnerDeath, 0);
+            try {
+                mOwnerToken.unlinkToDeath(mOwnerDeath, 0);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "cannot unlink recording owner", error);
+            }
         }
         mOwnerToken = null;
         mOwnerDeath = null;
@@ -427,7 +394,6 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         deleteIfPresent(mAudioPath);
         deleteIfPresent(mMuxPath);
         deleteIfPresent(mVideoLogPath);
-        deleteIfPresent(mVideoPidPath);
     }
 
     private static void deleteIfPresent(final String path) {
@@ -452,29 +418,6 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         }
     }
 
-    private int awaitVideoPid() throws IOException {
-        final int pid = BoundedStateAwaiter.awaitIo(
-                BoundedStateAwaiter.Reason.RECORDING_STARTUP, 2_000L, 10L,
-                this::readVideoPid, value -> value > 0);
-        if (pid > 0) {
-            return pid;
-        }
-        throw new IOException("screenrecord process id was not published");
-    }
-
-    private int readVideoPid() throws IOException {
-        try (InputStream input = Files.newInputStream(new File(mVideoPidPath).toPath())) {
-            final int pid = Integer.parseInt(new String(
-                    input.readNBytes(64), StandardCharsets.UTF_8).trim());
-            if (pid > 0) {
-                return pid;
-            }
-        } catch (IOException | NumberFormatException ignored) {
-            // The shell publishes the PID asynchronously after starting the child.
-        }
-        checkVideoStartup();
-        return -1;
-    }
 
     private long awaitVideoOutput() throws IOException {
         final File output = new File(mVideoPath);
@@ -500,33 +443,6 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         }
     }
 
-    private void forceStopVideo() {
-        if (mVideoPid <= 0) {
-            return;
-        }
-        try {
-            Os.kill(mVideoPid, OsConstants.SIGKILL);
-        } catch (ErrnoException | RuntimeException ignored) {
-            // The child may already have exited between the liveness checks.
-        }
-    }
-
-    private static String validateOutputPath(final String outputPath) {
-        if (outputPath == null || !outputPath.endsWith(".mp4")) {
-            throw new IllegalArgumentException("invalid recording output path");
-        }
-        try {
-            final String canonical = new File(outputPath).getCanonicalPath();
-            if (!canonical.startsWith(OUTPUT_ROOT)) {
-                throw new IllegalArgumentException(
-                        "recording output must be under " + OUTPUT_ROOT);
-            }
-            return canonical;
-        } catch (IOException error) {
-            throw new IllegalArgumentException(
-                    "invalid recording output path", error);
-        }
-    }
 
     private static void validateVideoOptions(
             final int width,

@@ -4,6 +4,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -14,8 +18,22 @@ import static io.github.mekhontsev.magicdesk.ShellAppearanceSchema.invalid;
 /** Validate once at the boundary; renderers consume immutable typed values. */
 final class ShellAppearanceJson {
     static final int MAX_BYTES = 32768;
+    static String readDocument(InputStream input) throws IOException {
+        try { return StrictUtf8.decode(ThemeBundleFiles.read(input, MAX_BYTES)); }
+        catch (CharacterCodingException error) { throw new IOException("Appearance document is not UTF-8", error); }
+    }
+
+    /** Formatting must not push an editable or exported theme over its import limit. */
+    static String formatDocument(JSONObject document) throws JSONException {
+        String pretty = document.toString(2);
+        if (pretty.length() <= MAX_BYTES && pretty.getBytes(StandardCharsets.UTF_8).length <= MAX_BYTES) return pretty;
+        String compact = document.toString();
+        if (compact.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw invalid("", "document exceeds 32 KiB");
+        return compact;
+    }
+
     static ShellAppearance parse(String text) throws JSONException {
-        if (text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_BYTES) throw invalid("", "document exceeds 32 KiB");
+        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw invalid("", "document exceeds 32 KiB");
         final JSONTokener tokener = new JSONTokener(text) {
             private int depth;
             @Override public Object nextValue() throws JSONException {

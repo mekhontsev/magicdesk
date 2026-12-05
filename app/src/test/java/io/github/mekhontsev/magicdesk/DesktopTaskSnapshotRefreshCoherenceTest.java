@@ -191,10 +191,13 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
     @Test
     public void unknownActiveObservationDoesNotFallBackToRawOrEmptySuccess() throws Exception {
         verify("""
+                f.refresh();
+                check(f.mActivity.shellTasks.available, "known observation not published");
                 MagicDeskRuntime.observed = null;
                 f.refresh();
                 check(f.mActivity.visible && f.mActivity.hidden == 0, "unknown observation changed visibility");
                 check(!f.mSnapshot.available, "unknown observation became available emptiness");
+                check(f.mActivity.shellTasks == f.mSnapshot, "shell still permits actions on stale tasks");
                 check(TaskRepository.loads == 0, "unknown active observation used raw fallback");
                 """);
     }
@@ -316,7 +319,7 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                 public static void verify() { Fixture f = new Fixture();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods("DesktopTaskSnapshotController",
                 "refresh", "applyRefreshSnapshot", "release", "sync", "selectDesktopTaskSnapshot",
-                "findActiveTask", "syncHostInput")
+                "findActiveTask", "syncHostInput", "publishSnapshot")
                 + RuntimeSourceFixture.nestedClass("DesktopWorkspaceScene", "DesktopWorkspaceScene")
                 + "static class DesktopTaskbarVisibilityPolicy {"
                 + RuntimeSourceFixture.methods("DesktopTaskbarVisibilityPolicy", "isVisible") + "}",

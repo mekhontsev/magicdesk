@@ -7,6 +7,7 @@ import io
 from pathlib import Path
 import subprocess
 import tarfile
+import tempfile
 
 
 def git(repository, *arguments):
@@ -37,8 +38,8 @@ def package_source(repository, destination):
     repositories = list(source_repositories(Path(repository), "HEAD"))
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
-    try:
+    with tempfile.TemporaryDirectory(dir=destination.parent) as stage:
+        temporary = Path(stage) / destination.name
         with temporary.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as zipped:
             with tarfile.open(fileobj=zipped, mode="w|") as archive:
                 for source, revision, prefix in repositories:
@@ -54,8 +55,6 @@ def package_source(repository, destination):
                 member.size = len(revisions)
                 archive.addfile(member, io.BytesIO(revisions))
         temporary.replace(destination)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

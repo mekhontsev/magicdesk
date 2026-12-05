@@ -12,17 +12,14 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Authenticated PTY byte stream hosted by the installed Termux application. */
 final class TermuxPtyTransport implements TerminalTransport {
     private static final long CONNECT_TIMEOUT_MILLIS = 15_000L;
-    private static final long CLIENT_HANDSHAKE_MILLIS = 1_000L;
     private static final long CWD_TIMEOUT_MILLIS = 1_500L;
     private static final long PROCESS_TIMEOUT_MILLIS = 1_500L;
-    private static final SecureRandom RANDOM = new SecureRandom();
     private static final AtomicInteger ACTIVE = new AtomicInteger();
     private static final AtomicInteger OPENED = new AtomicInteger();
     private static final AtomicInteger FAILURES = new AtomicInteger();
@@ -103,7 +100,7 @@ final class TermuxPtyTransport implements TerminalTransport {
             final java.util.Map<String, String> environment) throws IOException {
         final TermuxIntegration.Endpoint endpoint = TermuxIntegration.inspect(context);
         endpoint.requireAvailable();
-        final String token = newToken();
+        final String token = PtyBridgeHello.newToken();
         final long deadline = android.os.SystemClock.uptimeMillis()
                 + CONNECT_TIMEOUT_MILLIS;
         try (ServerSocket server = new ServerSocket()) {
@@ -158,31 +155,28 @@ final class TermuxPtyTransport implements TerminalTransport {
                 + (sLastError.isEmpty() ? "" : ", lastError=" + sLastError);
     }
 
-    private static TermuxPtyTransport acceptClient(
+    static TermuxPtyTransport acceptClient(
             final Socket socket,
             final String token,
             final String workingDirectory,
-            final int remainingMillis) {
+            final int remainingMillis) throws IOException {
+        boolean transferred = false;
         try {
-            if (!socket.getInetAddress().isLoopbackAddress()) {
-                socket.close();
-                return null;
-            }
-            socket.setTcpNoDelay(true);
-            final TermuxPtyProtocol.Hello hello =
-                    TermuxPtyProtocol.readHello(socket, token, (int) Math.min(
-                            CLIENT_HANDSHAKE_MILLIS, Math.max(1, remainingMillis)));
-            socket.setSoTimeout(0);
-            return new TermuxPtyTransport(
-                    socket, new DataInputStream(socket.getInputStream()),
-                    hello.endpoint, workingDirectory);
-        } catch (IOException | RuntimeException error) {
+            if (!socket.getInetAddress().isLoopbackAddress()) return null;
+            final String identity;
             try {
-                socket.close();
-            } catch (IOException ignored) {
-                // A rejected local connection owns no further resources.
-            }
-            return null;
+                identity = TermuxPtyProtocol.readIdentity(socket, token,
+                        Math.min(PtyBridgeHello.PEER_TIMEOUT_MS, remainingMillis), System::nanoTime);
+            } catch (IOException rejected) { return null; }
+            socket.setTcpNoDelay(true);
+            socket.setSoTimeout(0);
+            final TermuxPtyTransport transport = new TermuxPtyTransport(
+                    socket, new DataInputStream(socket.getInputStream()),
+                    PtyEndpoint.parse(identity), workingDirectory);
+            transferred = true;
+            return transport;
+        } finally {
+            if (!transferred) try { socket.close(); } catch (IOException ignored) { }
         }
     }
 
@@ -364,17 +358,6 @@ final class TermuxPtyTransport implements TerminalTransport {
             mProcessGeneration++;
             mProcessLock.notifyAll();
         }
-    }
-
-    private static String newToken() {
-        final byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        final StringBuilder token = new StringBuilder(bytes.length * 2);
-        for (final byte value : bytes) {
-            token.append(Character.forDigit((value >> 4) & 0x0F, 16));
-            token.append(Character.forDigit(value & 0x0F, 16));
-        }
-        return token.toString();
     }
 
     private final class FramedInput extends InputStream {

@@ -163,7 +163,7 @@ final class ShellTaskActivityModeGuard implements
     public synchronized boolean onActivityStarting(
             final Intent intent,
             final String packageName) {
-        if (!mEnabled || intent == null || mDisplayId == Display.INVALID_DISPLAY) {
+        if (!mEnabled || mTasks.isEmpty() || intent == null || mDisplayId == Display.INVALID_DISPLAY) {
             return true;
         }
         final ComponentName component = intent.getComponent();
@@ -198,12 +198,9 @@ final class ShellTaskActivityModeGuard implements
     void observeTasks(
             final int displayId,
             final List<FrameworkTaskSnapshot> tasks) {
-        if (displayId != configuredDisplayId() || tasks == null) {
-            return;
-        }
-        final List<Correction> corrections = new ArrayList<>();
+        List<Correction> corrections = null;
         synchronized (this) {
-            if (!mEnabled || displayId != mDisplayId) {
+            if (!mEnabled || displayId != mDisplayId || tasks == null) {
                 return;
             }
             final List<ObservedTask> observedTasks = new ArrayList<>();
@@ -285,6 +282,7 @@ final class ShellTaskActivityModeGuard implements
                         == TaskActivityModeState.Decision.RESTORE_BOUNDS
                         || decision
                         == TaskActivityModeState.Decision.RESTORE_FULLSCREEN) {
+                    if (corrections == null) corrections = new ArrayList<>();
                     corrections.add(new Correction(
                             record,
                             activityLabel(observation.topComponent,
@@ -298,12 +296,15 @@ final class ShellTaskActivityModeGuard implements
                         observation.windowingMode);
             }
         }
-        for (final Correction correction : corrections) {
-            restorePreferredMode(correction);
+        if (corrections != null) {
+            for (final Correction correction : corrections) restorePreferredMode(correction);
         }
     }
 
     private void restorePreferredMode(final Correction correction) {
+        synchronized (this) {
+            if (!owns(correction.record)) return;
+        }
         try {
             if (correction.decision
                     == TaskActivityModeState.Decision.RESTORE_FULLSCREEN) {
@@ -328,6 +329,7 @@ final class ShellTaskActivityModeGuard implements
                         correction.bounds);
             }
             synchronized (this) {
+                if (!owns(correction.record)) return;
                 correction.record.activityState.finishHandoff();
                 correction.record.handoffBounds = null;
             }
@@ -345,6 +347,7 @@ final class ShellTaskActivityModeGuard implements
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             synchronized (this) {
+                if (!owns(correction.record)) return;
                 if (correction.decision
                         == TaskActivityModeState.Decision.RESTORE_BOUNDS) {
                     // An unsupported resize must not become an idle retry loop.
@@ -362,8 +365,9 @@ final class ShellTaskActivityModeGuard implements
         }
     }
 
-    private synchronized int configuredDisplayId() {
-        return mEnabled ? mDisplayId : Display.INVALID_DISPLAY;
+    // Under the guard lock: removal, replacement or reconfiguration revokes the record.
+    private boolean owns(TaskRecord record) {
+        return mTasks.get(record.taskId) == record;
     }
 
     private boolean isInitialFullscreenTask(
@@ -379,6 +383,7 @@ final class ShellTaskActivityModeGuard implements
     }
 
     private void correlatePendingStarts(final List<ObservedTask> observations) {
+        if (mPendingStarts.isEmpty()) return;
         final long now = SystemClock.uptimeMillis();
         prunePendingStarts(now);
         final Iterator<PendingStart> pending = mPendingStarts.iterator();
@@ -402,7 +407,7 @@ final class ShellTaskActivityModeGuard implements
             }
             match.record.activityState.arm(
                     candidate.component, candidate.packageName);
-            match.record.handoffBounds = candidate.bounds.get(match.record);
+            match.record.handoffBounds = candidate.preStartBounds.get(match.record);
             Log.d(TAG, "armed observed activity handoff task="
                     + match.record.taskId + " activity=" + candidate.label());
             pending.remove();
@@ -436,10 +441,7 @@ final class ShellTaskActivityModeGuard implements
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
+        final Throwable cause = FailureDiagnostics.deepest(error);
         final String message = cause.getMessage();
         return message == null || message.trim().isEmpty()
                 ? cause.getClass().getSimpleName() : message;
@@ -501,7 +503,7 @@ final class ShellTaskActivityModeGuard implements
             // A repeated start can deliver onNewIntent to the same top
             // Activity and still reset its window. It needs launch evidence,
             // not a fabricated top-Activity change or a geometry watchdog.
-            final Rect beforeStart = candidate.bounds.get(record);
+            final Rect beforeStart = candidate.preStartBounds.get(record);
             if (beforeStart != null && !observation.bounds.isEmpty()
                     && !beforeStart.equals(observation.bounds)) {
                 return true;
@@ -528,7 +530,8 @@ final class ShellTaskActivityModeGuard implements
         final String component;
         final String packageName;
         final long createdUptimeMillis;
-        final Map<TaskRecord, Rect> bounds = new HashMap<>();
+        // A null value denotes an existing task with no freeform geometry to restore.
+        final Map<TaskRecord, Rect> preStartBounds = new HashMap<>();
 
         PendingStart(
                 final String expectedComponent,
@@ -541,16 +544,15 @@ final class ShellTaskActivityModeGuard implements
             // Freeze pre-start geometry, not the first post-start snapshot:
             // the framework may have already reset bounds before top changes.
             for (final TaskRecord task : tasks) {
-                if (task.preferredWindowingMode == WINDOWING_MODE_FREEFORM
-                        && task.windowingMode == WINDOWING_MODE_FREEFORM
-                        && !task.bounds.isEmpty()) {
-                    bounds.put(task, new Rect(task.handoffBounds == null
-                            ? task.bounds : task.handoffBounds));
-                }
+                final boolean windowed = task.preferredWindowingMode == WINDOWING_MODE_FREEFORM
+                        && task.windowingMode == WINDOWING_MODE_FREEFORM && !task.bounds.isEmpty();
+                preStartBounds.put(task, windowed ? new Rect(task.handoffBounds == null
+                        ? task.bounds : task.handoffBounds) : null);
             }
         }
 
         boolean matches(final ObservedTask observed) {
+            if (!preStartBounds.containsKey(observed.record)) return false;
             final ComponentName top = observed.observation.topComponent;
             if (component != null) {
                 return top != null && component.equals(top.flattenToShortString());

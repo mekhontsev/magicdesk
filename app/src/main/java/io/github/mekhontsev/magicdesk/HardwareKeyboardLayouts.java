@@ -10,6 +10,19 @@ import java.util.List;
 record HardwareKeyboardLayouts(int physicalDevices, List<Choice> choices) {
     record Choice(String descriptor, String label, boolean selected) { }
 
+    record Selection(String descriptor, String code, String name) {
+        static final Selection NONE = new Selection("", "", "");
+
+        String toJson() throws JSONException {
+            return new JSONObject().put("descriptor", descriptor).put("code", code).put("name", name).toString();
+        }
+
+        static Selection fromJson(String json) throws JSONException {
+            final JSONObject value = new JSONObject(json);
+            return new Selection(value.getString("descriptor"), value.getString("code"), value.getString("name"));
+        }
+    }
+
     HardwareKeyboardLayouts {
         choices = List.copyOf(choices);
     }

@@ -42,6 +42,8 @@ public final class SystemMonitorRepositoryTest {
             assertEquals(2, result.processes().size());
             assertEquals(200, result.resources(Set.of(p.identity(), q.identity())).rssKb());
             assertEquals(-1, result.resources(Set.of(p.identity(), q.identity())).cpuPercent(), 0);
+            assertEquals(SystemMonitorRepository.Resources.UNKNOWN, result.resources(Set.of(
+                    p.identity(), new SystemProcessSnapshot.Identity(q.pid, q.uid, q.startTicks + 1))));
         }
     }
 }

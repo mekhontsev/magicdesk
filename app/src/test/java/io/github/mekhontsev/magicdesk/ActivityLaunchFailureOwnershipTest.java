@@ -3,6 +3,47 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class ActivityLaunchFailureOwnershipTest {
+    @Test public void successConsumerFailureDoesNotRollBackOrDeliverAnotherResult() throws Exception {
+        RuntimeSourceFixture.verify("""
+            record DesktopActivityLaunchResult(int taskId) {
+                interface Completion { void onComplete(DesktopActivityLaunchResult r); }
+                static DesktopActivityLaunchResult observedTask(int t, int d, boolean reused) {
+                    return new DesktopActivityLaunchResult(t);
+                }
+            }
+            static class WindowedAppLauncher { record LaunchResult(int taskId, boolean reused) {} }
+            static class TaskRepository { record ActionResult(boolean success, String message) {} }
+            interface PreparedTaskAction { void run(int d, int t, boolean reused) throws IOException; }
+            interface LaunchFailureAction { void run(Throwable e); }
+            static class R { static class string { static int status_switch_done; } }
+            static class Activity {
+                int getCurrentDisplayId() { return 9; }
+                void runOnUiThread(Runnable action) { action.run(); }
+                boolean isActivityUnavailable() { return false; }
+                String getString(int id, String label) { return label; }
+                void setStatus(String status) {}
+                void refreshTaskSnapshot() {}
+            }
+            final Activity mActivity = new Activity();
+            void failWindowLaunch(LaunchFailureAction fail, DesktopActivityLaunchResult.Completion done, Exception e) {
+                throw new AssertionError("consumer exception reclassified as a launch failure", e);
+            }
+            public static void verify() {
+                var failure = new IllegalStateException("consumer failed");
+                int[] count = {0};
+                try {
+                    new Fixture().finishWindowLaunch(9, "fixture", new WindowedAppLauncher.LaunchResult(31, false),
+                            new TaskRepository.ActionResult(true, ""), null, null, r -> {
+                                check(r.taskId == 31, "lost exact task"); count[0]++; throw failure;
+                            });
+                    throw new AssertionError("consumer error lost");
+                } catch (IllegalStateException expected) {
+                    check(expected == failure && count[0] == 1, "duplicate or replaced result");
+                }
+            }
+            """ + RuntimeSourceFixture.methods("AppTaskController", "finishWindowLaunch", "complete"));
+    }
+
     @Test public void windowLaunchReturnsFailureToItsCallerWithoutShowingItAgain() throws Exception {
         RuntimeSourceFixture.verify("""
             interface LaunchFailureAction { void run(Exception error); }

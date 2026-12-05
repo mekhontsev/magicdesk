@@ -33,6 +33,10 @@ public record ShaderWallpaper(String source, int fps, int fallbackColor,
                 }
             } catch (java.io.IOException error) { throw new IllegalArgumentException(error.getMessage(), error); }
         }
+        void checkSize(ThemeBundle.ImageSize size) throws java.io.IOException {
+            if (size.pixels() > WallpaperPolicy.MAX_MOTION_PIXELS)
+                throw new java.io.IOException("Shader texture exceeds 4 megapixels: " + path);
+        }
     }
 
     public record SignalUniform(String name, AppearanceSignal source, float fallback, int smoothingMillis) {

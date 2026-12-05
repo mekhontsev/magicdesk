@@ -51,6 +51,8 @@ bool mdg_software_submit(MdgPass *pass);
 MdgImage *mdg_image_new(MdgDevice *device, unsigned width, unsigned height);
 bool mdg_map(MdgImage *image, bool write, void **pixels, size_t *stride);
 void mdg_unmap(MdgImage *image);
+/* Ready (1), pending/expired (0), or failed (-1). Borrows fd; -1 is already complete. */
+int mdg_fence_status(int fd, int timeout_ms);
 bool mdg_wait_fence(int fd);
 void mdg_pass_release(MdgPass *pass);
 bool mdg_vk_create(MdgDevice *device);
@@ -61,7 +63,8 @@ bool mdg_vk_linear_dmabuf(const MdgDevice *device);
 bool mdg_vk_import_dmabuf(MdgImage *image, const MdgLinearDmaBuf *buffer, MdgImportError *error);
 bool mdg_dmabuf_acquire(MdgImage *image, int *owned_fd);
 MdgSubmitResult mdg_dmabuf_ready(MdgImage *image, int *wait_fd);
-MdgSubmitResult mdg_vk_prepare(MdgPass *pass, int *wait_fd);
+MdgSubmitResult mdg_image_ready(MdgImage *image, int *wait_fd);
+MdgSubmitResult mdg_prepare_dmabuf(MdgImage *image, int *wait_fd);
 void mdg_vk_image_destroy(MdgImage *image);
 bool mdg_vk_submit(MdgPass *pass);
 bool mdg_vk_complete(MdgPass *pass);

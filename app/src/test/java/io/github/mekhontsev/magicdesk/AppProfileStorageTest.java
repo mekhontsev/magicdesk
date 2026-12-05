@@ -15,10 +15,10 @@ public final class AppProfileStorageTest {
     private static final AppLaunchTarget TARGET = AppLaunchTarget.packageDefault("example.app");
     private static final AppReference PERSONAL_APP = PERSONAL.reference(TARGET);
     private static final AppReference WORK_APP = WORK.reference(TARGET);
+    private String encoded = "";
 
     @Before public void setUp() {
         DesktopStateStore.useStorageForTests(new DesktopStateStore.Storage() {
-            private String encoded = "";
             @Override public String read() { return encoded; }
             @Override public void write(String value) { encoded = value; }
         });
@@ -30,7 +30,9 @@ public final class AppProfileStorageTest {
     }
 
     @Test public void pinsBoundsAndDensityKeepProfilesSeparate() throws Exception {
-        DesktopPreferences.saveTaskbarApps(List.of(PERSONAL_APP, WORK_APP, PERSONAL_APP));
+        assertTrue(DesktopPreferences.setPinned(PERSONAL_APP, true));
+        assertTrue(DesktopPreferences.setPinned(WORK_APP, true));
+        assertTrue(DesktopPreferences.setPinned(PERSONAL_APP, true));
         assertEquals(List.of(PERSONAL_APP, WORK_APP), DesktopPreferences.taskbarApps());
 
         assertTrue(AppWindowStateStore.rememberWindowed(PERSONAL_APP,
@@ -39,8 +41,7 @@ public final class AppProfileStorageTest {
         assertTrue(AppPresentationProfileStore.setScale(PERSONAL_APP.application, 100));
         assertTrue(AppPresentationProfileStore.setScale(WORK_APP.application, 150));
 
-        final DesktopStateStore.State state = DesktopStateStore.decode(
-                DesktopStateStore.encode(DesktopStateStore.read(s -> s, null)));
+        final DesktopStateStore.State state = DesktopStateStore.decode(encoded);
         assertEquals(AppWindowState.Mode.WINDOWED, state.appWindows.get(PERSONAL_APP).mode);
         assertEquals(AppWindowState.Mode.FULLSCREEN, state.appWindows.get(WORK_APP).mode);
         assertEquals(100, state.appPresentations.get(PERSONAL_APP.application).scalePercent);
@@ -53,6 +54,34 @@ public final class AppProfileStorageTest {
         final AppReference replacement = new AppProfile(WORK.userId, 27).reference(TARGET);
         assertTrue(AppWindowStateStore.rememberMode(WORK_APP, AppWindowState.Mode.FULLSCREEN));
         assertNull(AppWindowStateStore.load(replacement));
+    }
+
+    @Test public void pinEditsCommitOneReferenceAndPropagateStorageFailure() {
+        boolean[] fail = {false};
+        int[] writes = {0};
+        DesktopStateStore.useStorageForTests(new DesktopStateStore.Storage() {
+            String encoded = "";
+            @Override public String read() { return encoded; }
+            @Override public void write(String next) throws java.io.IOException {
+                if (fail[0]) throw new java.io.IOException("storage unavailable");
+                writes[0]++;
+                encoded = next;
+            }
+        });
+        assertFalse(DesktopPreferences.setPinned(null, true));
+        assertTrue(DesktopPreferences.setPinned(PERSONAL_APP, true));
+        assertTrue(DesktopPreferences.setPinned(WORK_APP, true));
+        assertTrue(DesktopPreferences.setPinned(PERSONAL_APP, true));
+        assertEquals(2, writes[0]);
+        fail[0] = true;
+        assertFalse(DesktopPreferences.setPinned(PERSONAL_APP, false));
+        assertTrue(DesktopPreferences.isPinned(PERSONAL_APP));
+        assertEquals(List.of(PERSONAL_APP, WORK_APP), DesktopPreferences.taskbarApps());
+        fail[0] = false;
+        assertTrue(DesktopPreferences.setPinned(PERSONAL_APP, false));
+        assertTrue(DesktopPreferences.setPinned(PERSONAL_APP, false));
+        assertEquals(3, writes[0]);
+        assertEquals(List.of(WORK_APP), DesktopPreferences.taskbarApps());
     }
 
     @Test public void builtInsHaveProfileScopedCanonicalReferences() {
@@ -129,7 +158,7 @@ public final class AppProfileStorageTest {
         assertTrue(AppWindowStateStore.rememberWindowed(calc, calcBounds));
         assertTrue(AppWindowStateStore.rememberWindowed(writer, writerBounds));
         assertTrue(AppWindowStateStore.rememberMode(writer, AppWindowState.Mode.FULLSCREEN));
-        var state = DesktopStateStore.decode(DesktopStateStore.encode(DesktopStateStore.read(s -> s, null)));
+        var state = DesktopStateStore.decode(encoded);
         assertEquals(calcBounds, state.appWindows.get(calc).windowBounds);
         assertEquals(AppWindowState.Mode.WINDOWED, state.appWindows.get(calc).mode);
         assertEquals(writerBounds, state.appWindows.get(writer).windowBounds);

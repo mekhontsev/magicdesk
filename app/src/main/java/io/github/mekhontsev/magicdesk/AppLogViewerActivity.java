@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -20,7 +19,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -44,7 +42,7 @@ public final class AppLogViewerActivity extends Activity
                 return thread;
             });
     private final Object mPendingLock = new Object();
-    private final StringBuilder mPending = new StringBuilder();
+    private final AppLogBuffer mPending = new AppLogBuffer(MAX_TRANSCRIPT_CHARS);
     private final AtomicInteger mStreamGeneration = new AtomicInteger();
     private final Object mStreamLock = new Object();
 
@@ -55,6 +53,7 @@ public final class AppLogViewerActivity extends Activity
     private String mPackageName;
     private String mLabel;
     private boolean mDrainScheduled;
+    private boolean mPaused;
     private volatile boolean mStarting;
     private volatile boolean mDestroyed;
 
@@ -87,13 +86,19 @@ public final class AppLogViewerActivity extends Activity
                 R.drawable.ic_magicdesk);
         BuiltInWindowRegistry.register(this);
         setContentView(createContent());
-        startStream();
+        mPaused = state != null && state.getBoolean("log_paused");
+    }
+
+    @Override
+    protected void onSaveInstanceState(final Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("log_paused", mPaused);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        ShellAccess.addStateListener(this);
+        if (!isFinishing()) ShellAccess.addStateListener(this);
     }
 
     @Override
@@ -117,7 +122,9 @@ public final class AppLogViewerActivity extends Activity
             if (mDestroyed) {
                 return;
             }
-            if (snapshot != null && snapshot.isReady()) {
+            if (mPaused) {
+                mStatus.setText(R.string.app_logs_stopped);
+            } else if (snapshot != null && snapshot.isReady()) {
                 if (mStream == null && !mStarting) {
                     startStream();
                 }
@@ -143,8 +150,8 @@ public final class AppLogViewerActivity extends Activity
         header.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         mToggle = iconButton(
-                R.drawable.ic_pause,
-                R.string.app_logs_stop,
+                R.drawable.ic_play,
+                R.string.app_logs_start,
                 view -> toggleStream());
         header.addView(mToggle, square());
         header.addView(iconButton(
@@ -182,10 +189,12 @@ public final class AppLogViewerActivity extends Activity
 
     private void toggleStream() {
         if (mStream != null || mStarting) {
+            mPaused = true;
             closeStream();
             mStatus.setText(R.string.app_logs_stopped);
         } else {
-            startStream();
+            mPaused = false;
+            onShellStateChanged(ShellAccess.currentSnapshot());
         }
     }
 
@@ -195,6 +204,7 @@ public final class AppLogViewerActivity extends Activity
             return;
         }
         mStarting = true;
+        updateToggle();
         final int generation = mStreamGeneration.incrementAndGet();
         mStatus.setText(R.string.app_logs_starting);
         mWorker.execute(() -> {
@@ -254,14 +264,14 @@ public final class AppLogViewerActivity extends Activity
 
     private void readStream(final ShellStreamHandle stream)
             throws IOException {
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(
-                        stream.inputStream(), StandardCharsets.UTF_8))) {
-            String line;
+        try (InputStreamReader reader = new InputStreamReader(
+                stream.inputStream(), StandardCharsets.UTF_8)) {
+            final char[] chunk = new char[8192];
+            int count;
             while (!mDestroyed
                     && stream == mStream
-                    && (line = reader.readLine()) != null) {
-                enqueue(line + "\n");
+                    && (count = reader.read(chunk)) != -1) {
+                enqueue(stream, chunk, count);
             }
         } catch (IOException error) {
             if (!mDestroyed && stream == mStream) {
@@ -281,9 +291,10 @@ public final class AppLogViewerActivity extends Activity
         }
     }
 
-    private void enqueue(final String text) {
+    private void enqueue(final ShellStreamHandle stream, final char[] chunk, final int count) {
         synchronized (mPendingLock) {
-            appendPendingText(mPending, text, MAX_TRANSCRIPT_CHARS);
+            if (mDestroyed || stream != mStream || count == 0) return;
+            mPending.append(chunk, count);
             if (mDrainScheduled) {
                 return;
             }
@@ -292,39 +303,9 @@ public final class AppLogViewerActivity extends Activity
         mOutput.post(this::drainPending);
     }
 
-    static void appendPendingText(
-            final StringBuilder pending,
-            final String text,
-            final int limit) {
-        if (limit <= 0) {
-            throw new IllegalArgumentException("log text limit must be positive");
-        }
-        if (text.length() >= limit) {
-            pending.setLength(0);
-            int start = text.length() - limit;
-            if (start > 0
-                    && Character.isHighSurrogate(text.charAt(start - 1))
-                    && Character.isLowSurrogate(text.charAt(start))) {
-                start++;
-            }
-            pending.append(text, start, text.length());
-            return;
-        }
-        int excess = pending.length() - (limit - text.length());
-        if (excess > 0) {
-            if (excess < pending.length()
-                    && Character.isHighSurrogate(pending.charAt(excess - 1))
-                    && Character.isLowSurrogate(pending.charAt(excess))) {
-                excess++;
-            }
-            pending.delete(0, excess);
-        }
-        pending.append(text);
-    }
-
     private void clearOutput() {
         synchronized (mPendingLock) {
-            mPending.setLength(0);
+            mPending.clear();
         }
         mOutput.setText("");
     }
@@ -332,20 +313,16 @@ public final class AppLogViewerActivity extends Activity
     private void drainPending() {
         final String text;
         synchronized (mPendingLock) {
-            text = mPending.toString();
-            mPending.setLength(0);
+            text = mPending.drain();
             mDrainScheduled = false;
         }
         if (mDestroyed || text.isEmpty()) {
             return;
         }
         mOutput.append(text);
-        final int excess = mOutput.length() - MAX_TRANSCRIPT_CHARS;
-        if (excess > 0) {
-            final int newline = mOutput.getText().toString()
-                    .indexOf('\n', excess);
-            mOutput.getText().delete(0, newline < 0 ? excess : newline + 1);
-        }
+        final var output = mOutput.getText();
+        final int cut = AppLogBuffer.displayCut(output, MAX_TRANSCRIPT_CHARS);
+        if (cut > 0) output.delete(0, cut);
         mOutput.setSelection(mOutput.length());
     }
 

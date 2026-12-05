@@ -20,6 +20,10 @@ final class AndroidIntentHandlerQuery {
     private AndroidIntentHandlerQuery() {
     }
 
+    static int limit(JSONObject args) {
+        return AutomationJsonArguments.optionalInt(args, "limit", 100);
+    }
+
     static JSONObject query(
             final PackageManager packageManager,
             final AndroidIntegrationRequest request,

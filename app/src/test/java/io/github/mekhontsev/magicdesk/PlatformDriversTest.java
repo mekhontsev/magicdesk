@@ -154,8 +154,26 @@ public final class PlatformDriversTest {
                 "", NubiaFirmwareDetector.fromDetectedComponents(detected));
         assertTrue(driver.pointer().isAvailable());
         assertEquals(PlatformCapabilityState.AVAILABLE,
-                PlatformCapabilitySnapshot.capture(driver)
+                PlatformCapabilitySnapshot.capture(null, driver, 36)
                         .entry(PlatformCapabilityId.EXTERNAL_INPUT_ROUTING).state);
+    }
+
+    @Test
+    public void platformResolutionStopsProbingAfterAnOwnerIsSelected() {
+        var device = device("nubia", "nubia", "NX809J", "NX809J", "NX809J");
+        var probes = new java.util.ArrayList<String>();
+        java.util.function.Supplier<PlatformExtension> honor = () -> { probes.add("honor"); return null; };
+        java.util.function.Function<PlatformDevice,NubiaFirmwareDetector.Result> nubia = ignored -> {
+            probes.add("nubia"); return NubiaFirmwareDetector.complete("fixture");
+        };
+        assertEquals("android", PlatformDrivers.resolve(device, "android", nubia, honor).id());
+        assertTrue(probes.isEmpty());
+        assertEquals("nubia", PlatformDrivers.resolve(device, "", nubia, honor).id());
+        assertEquals(java.util.List.of("nubia"), probes);
+        probes.clear();
+        assertEquals("android", PlatformDrivers.resolve(device, "",
+                ignored -> { probes.add("nubia"); return NubiaFirmwareDetector.unavailable("fixture"); }, honor).id());
+        assertEquals(java.util.List.of("nubia","honor"), probes);
     }
 
     @Test
@@ -197,6 +215,23 @@ public final class PlatformDriversTest {
         final PlatformDriver driver = resolve(device, false);
 
         assertFalse(driver.supports(device));
+    }
+
+    @Test public void desktopReportUsesTheRuntimeMinimumWithoutDisablingSharedInput() {
+        final PlatformDriver platform = resolve(device("Google", "google", "Pixel", "pixel", "pixel"), false);
+        for (int sdk : new int[] {34, 35}) {
+            final var snapshot = PlatformCapabilitySnapshot.capture(null, platform, sdk);
+            for (var target : new PlatformCapabilityId[] {PlatformCapabilityId.DESKTOP_PHONE,
+                    PlatformCapabilityId.DESKTOP_SIMULATED, PlatformCapabilityId.DESKTOP_WIRED,
+                    PlatformCapabilityId.DESKTOP_WIRELESS}) {
+                final var entry = snapshot.entry(target);
+                assertEquals(target.name(), sdk == 34 ? PlatformCapabilityState.UNAVAILABLE
+                        : PlatformCapabilityState.AVAILABLE, entry.state);
+                if (sdk == 34) assertTrue(entry.detail.contains("API 35"));
+            }
+            assertEquals(PlatformCapabilityState.AVAILABLE,
+                    snapshot.entry(PlatformCapabilityId.EXTERNAL_INPUT_ROUTING).state);
+        }
     }
 
     private static PlatformDevice device(

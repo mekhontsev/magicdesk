@@ -3,6 +3,7 @@
 #include "frame_fd.h"
 #include <android/hardware_buffer_jni.h>
 #include "android_keycodes.h"
+#include "hosted_jni_methods.h"
 #include "anonymous_buffer.h"
 #include <jni.h>
 #include <stdint.h>
@@ -106,12 +107,17 @@ static jbyteArray bytes(JNIEnv *env, const char *value) {
     size_t length = value ? strlen(value) : 0;
     jbyteArray result = (*env)->NewByteArray(env, length);
     if (result && length) (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte *)value);
+    if (result && (*env)->ExceptionCheck(env)) {
+        (*env)->DeleteLocalRef(env, result);
+        return NULL;
+    }
     return result;
 }
 
 static void window_event(void *context, uint64_t id, const MdwWindow *window) {
     struct Bridge *bridge = context;
     JNIEnv *env = bridge->env;
+    if ((*env)->ExceptionCheck(env)) return;
     jbyteArray title = bytes(env, window ? window->title : NULL);
     if (!title) return;
     jbyteArray app_id = bytes(env, window ? window->app_id : NULL);
@@ -300,26 +306,27 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
     bridge->env = env;
     bridge->owner = (*env)->NewGlobalRef(env, owner);
     if (!bridge->owner) { free(bridge); return 0; }
-    jclass type = (*env)->GetObjectClass(env, owner);
-    bridge->window = (*env)->GetMethodID(env, type, "onWindow", "(JJ[B[BZIIIIIIJZJZJZZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->window_gesture = (*env)->GetMethodID(env, type, "onWindowGesture", "(JI)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->shell = (*env)->GetMethodID(env, type, "onShell", "(J[BZZIIIJJIIIIIZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->geometry = (*env)->GetMethodID(env, type, "onGeometry", "(JJZIIIIZ[IZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->toplevel_action = (*env)->GetMethodID(env, type, "onToplevelAction", "(JI)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->frame = (*env)->GetMethodID(env, type, "onFrame", "(JLandroid/hardware/HardwareBuffer;IIII)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->wanted = (*env)->GetMethodID(env, type, "frameWanted", "(J)Z");
-    if (!(*env)->ExceptionCheck(env)) bridge->can_render = (*env)->GetMethodID(env, type, "canRender", "(J)Z");
-    if (!(*env)->ExceptionCheck(env)) bridge->request_frame = (*env)->GetMethodID(env, type, "requestFrame", "()V");
-    if (!(*env)->ExceptionCheck(env)) bridge->error = (*env)->GetMethodID(env, type, "onError", "(Ljava/lang/String;)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->text_input = (*env)->GetMethodID(env, type, "onTextInput", "(JJJ[BIIIIZFFFFZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->cursor = (*env)->GetMethodID(env, type, "onCursor", "(J[IIIIIZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->pointer_capture = (*env)->GetMethodID(env, type, "onPointerCapture", "(JJ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->content_offer = (*env)->GetMethodID(env, type, "onContentOffer", "(IJJLjava/lang/String;)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->content_request = (*env)->GetMethodID(env, type, "onContentRequest", "(IJJLjava/lang/String;)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->content_reply = (*env)->GetMethodID(env, type, "onContentReply", "(JI)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->drag_event = (*env)->GetMethodID(env, type, "onDragEvent", "(JJZZ)V");
-    (*env)->DeleteLocalRef(env, type);
-    if (!(*env)->ExceptionCheck(env)) bridge->server = mdw_server_create(software_only);
+    const HostedJniMethod methods[] = {
+        {"onWindow", "(JJ[B[BZIIIIIIJZJZJZZ)V", &bridge->window},
+        {"onWindowGesture", "(JI)V", &bridge->window_gesture},
+        {"onShell", "(J[BZZIIIJJIIIIIZ)V", &bridge->shell},
+        {"onGeometry", "(JJZIIIIZ[IZ)V", &bridge->geometry},
+        {"onToplevelAction", "(JI)V", &bridge->toplevel_action},
+        {"onFrame", "(JLandroid/hardware/HardwareBuffer;IIII)V", &bridge->frame},
+        {"frameWanted", "(J)Z", &bridge->wanted},
+        {"canRender", "(J)Z", &bridge->can_render},
+        {"requestFrame", "()V", &bridge->request_frame},
+        {"onError", "(Ljava/lang/String;)V", &bridge->error},
+        {"onTextInput", "(JJJ[BIIIIZFFFFZ)V", &bridge->text_input},
+        {"onCursor", "(J[IIIIIZ)V", &bridge->cursor},
+        {"onPointerCapture", "(JJ)V", &bridge->pointer_capture},
+        {"onContentOffer", "(IJJLjava/lang/String;)V", &bridge->content_offer},
+        {"onContentRequest", "(IJJLjava/lang/String;)V", &bridge->content_request},
+        {"onContentReply", "(JI)V", &bridge->content_reply},
+        {"onDragEvent", "(JJZZ)V", &bridge->drag_event},
+    };
+    if (hosted_jni_bind(env, owner, methods, sizeof(methods) / sizeof(methods[0])))
+        bridge->server = mdw_server_create(software_only);
     if (bridge->server && !mdw_server_initial_output(bridge->server, width, height, scale)) {
         mdw_server_destroy(bridge->server);
         bridge->server = NULL;

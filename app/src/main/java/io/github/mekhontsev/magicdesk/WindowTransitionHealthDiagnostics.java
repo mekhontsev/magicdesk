@@ -13,6 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Detects system transition performance sessions orphaned by display removal. */
 final class WindowTransitionHealthDiagnostics {
@@ -20,8 +22,10 @@ final class WindowTransitionHealthDiagnostics {
     private static final long STABLE_IDLE_MILLIS = 150L;
     private static final String DUMPSYS_COMMAND =
             "/system/bin/dumpsys window | /system/bin/toybox sed -n "
-                    + "'/SystemPerformanceHinter:/,$p' "
-                    + "| /system/bin/toybox head -n 120";
+                    + "'/^[[:space:]]*SystemPerformanceHinter:$/,/^[^[:space:]]/p'";
+    private static final Pattern ACTIVE_COUNT = Pattern.compile("Active sessions \\(([0-9]+)\\):");
+    private static final Pattern SESSION_ROW = Pattern.compile(
+            "reason=(.+)\\s+flags=([0-9]+)\\s+display=([0-9]+)");
     // A default SystemUI dump can contain only CRITICAL dumpables. WMShell
     // is NORMAL priority; request it explicitly instead of inferring idle.
     static final String SHELL_TRANSITIONS_COMMAND =
@@ -111,26 +115,40 @@ final class WindowTransitionHealthDiagnostics {
             throw new IllegalArgumentException("transition health input is required");
         }
         final List<Session> sessions = new ArrayList<>();
-        boolean sectionFound = false;
+        int sectionIndent = -1;
+        int expected = -1;
         for (final String sourceLine : dumpsys.split("\\r?\\n")) {
             final String line = sourceLine.trim();
-            if (line.startsWith("SystemPerformanceHinter:")) {
-                sectionFound = true;
+            if (line.isEmpty()) continue;
+            final int indent = sourceLine.indexOf(line.charAt(0));
+            if (sectionIndent < 0) {
+                if (line.equals("SystemPerformanceHinter:")) sectionIndent = indent;
                 continue;
             }
-            if (!sectionFound || !line.startsWith("reason=")) {
-                continue;
-            }
-            final String reason = value(line, "reason");
-            final int flags = intValue(line, "flags", -1);
-            final int displayId = intValue(line, "display", -1);
-            if (!reason.isEmpty() && displayId >= 0) {
-                sessions.add(new Session(reason, flags, displayId));
+            if (indent <= sectionIndent) break;
+            try {
+                if (expected < 0) {
+                    final Matcher count = ACTIVE_COUNT.matcher(line);
+                    if (!count.matches()) break;
+                    expected = Integer.parseInt(count.group(1));
+                } else {
+                    final Matcher row = SESSION_ROW.matcher(line);
+                    if (!row.matches() || sessions.size() >= expected) {
+                        return Snapshot.unavailable("unexpected performance session row");
+                    }
+                    sessions.add(new Session(row.group(1), Integer.parseInt(row.group(2)),
+                            Integer.parseInt(row.group(3))));
+                }
+            } catch (NumberFormatException e) {
+                return Snapshot.unavailable("invalid performance session number");
             }
         }
-        if (!sectionFound) {
-            return Snapshot.unavailable(
-                    "SystemPerformanceHinter section is unavailable");
+        if (sectionIndent < 0) {
+            return Snapshot.unavailable("SystemPerformanceHinter section is unavailable");
+        }
+        if (expected < 0 || sessions.size() != expected) {
+            return Snapshot.unavailable("incomplete performance sessions: expected="
+                    + expected + ", observed=" + sessions.size());
         }
         final List<Session> stale = new ArrayList<>();
         for (final Session session : sessions) {
@@ -185,28 +203,6 @@ final class WindowTransitionHealthDiagnostics {
         report.append("Recovery: restart system_server or reboot the device. ")
                 .append("Restarting SystemUI may help, but is not reliable ")
                 .append("after display removal.\n\n");
-    }
-
-    private static String value(final String line, final String key) {
-        final String prefix = key + '=';
-        for (final String part : line.split("\\s+")) {
-            if (part.startsWith(prefix)) {
-                return part.substring(prefix.length());
-            }
-        }
-        return "";
-    }
-
-    private static int intValue(
-            final String line,
-            final String key,
-            final int fallback) {
-        final String value = value(line, key);
-        try {
-            return value.isEmpty() ? fallback : Integer.parseInt(value);
-        } catch (NumberFormatException ignored) {
-            return fallback;
-        }
     }
 
     static final class Session {

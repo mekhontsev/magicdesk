@@ -37,6 +37,8 @@ public class DeviceControlStringTest extends TerminalTestCase {
 	public void testReportKeys() {
 		withTerminalSized(3, 3);
 		assertCapabilityResponse("kB", "\033[Z");
+		assertCapabilityResponse("kN", "\033[6~");
+		assertCapabilityResponse("kP", "\033[5~");
 	}
 
 	public void testReallyLongDeviceControlString() {

@@ -90,8 +90,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
         mStarted = false;
         ++mRunningGeneration;
         mRunningLoading = false;
-        DesktopRuntimeBridge.unregisterUiWindow(mActivity.getWindow());
-        mStart.pause();
+        ResourceCleanup.run(() -> DesktopRuntimeBridge.unregisterUiWindow(mActivity.getWindow()), mStart::pause);
     }
 
     void resume() {
@@ -101,9 +100,8 @@ final class FullscreenStartController implements StartMenuContent.Host {
     }
 
     void destroy() {
-        DesktopRuntimeBridge.unregisterUiWindow(mActivity.getWindow());
-        mStart.release();
-        mActivity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mBackCallback);
+        ResourceCleanup.run(() -> DesktopRuntimeBridge.unregisterUiWindow(mActivity.getWindow()), mStart::release,
+                () -> mActivity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mBackCallback));
     }
 
     private void showHome() {
@@ -301,8 +299,10 @@ final class FullscreenStartController implements StartMenuContent.Host {
                 for (final var task : RunningTasks.select(snapshot.tasks, repository.profile(),
                         mHome ? mDisplayId : -1, mHome && lease != null ? lease.previousHome.packageName : null)) {
                     final AppItem app = repository.findOrLoadTask(apps, task, false);
-                    if (app != null) entries.add(StartMenuEntry.task(app, task,
-                            TaskTitle.resolve(mActivity, app, task), TaskTitle.detail(mActivity, task)));
+                    if (app != null) {
+                        var labels = TaskTitle.describe(mActivity, app, task);
+                        entries.add(StartMenuEntry.task(app, task, labels.title(), labels.detail()));
+                    }
                 }
             } catch (RuntimeException failure) {
                 entries.clear();
@@ -361,8 +361,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
 
     private void refreshCloseAction() {
         if (mTouchpad != null) {
-            mTouchpad.setEnabled(ShellAccess.isReady() && MagicDeskRuntime.inputDisplayId() > 0
-                    && MagicDeskRuntime.isPointerTransportReady());
+            mTouchpad.setEnabled(PhoneTouchpadController.canOpen());
         }
         if (mCloseDesktop == null || mClosing) {
             return;

@@ -1,0 +1,10 @@
+libmagicdesk_audio.so
+libpipewire-0.3.so
+libpipewire-module-adapter.so
+libpipewire-module-client-node.so
+libpipewire-module-metadata.so
+libpipewire-module-protocol-native.so
+libpipewire-module-protocol-pulse.so
+libspa-audioconvert.so
+libspa-audiomixer.so
+libspa-support.so

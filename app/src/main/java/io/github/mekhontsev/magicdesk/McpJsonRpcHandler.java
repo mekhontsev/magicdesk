@@ -26,7 +26,7 @@ final class McpJsonRpcHandler implements java.io.Closeable {
     McpJsonRpcResponse handle(final String encoded) {
         final JSONObject request;
         try {
-            request = new JSONObject(encoded);
+            request = AutomationCommandArguments.parseObject(encoded);
         } catch (JSONException error) {
             return json(400, error(JSONObject.NULL, PARSE_ERROR,
                     "Parse error"));

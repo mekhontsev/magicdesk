@@ -5,17 +5,18 @@ import android.os.ParcelFileDescriptor;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.provider.DocumentsContract;
+import android.util.Log;
 import android.webkit.MimeTypeMap;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -26,7 +27,6 @@ import java.util.List;
 import java.util.Locale;
 
 final class ShellDesktopDirectory implements AutoCloseable {
-    static final String ABSOLUTE_PATH = "/storage/emulated/0/Desktop";
     static final String METADATA_DIRECTORY = ".magicdesk";
     static final String STATE_RELATIVE_PATH = METADATA_DIRECTORY + "/desktop.json";
     static final String WALLPAPER_RELATIVE_PATH = METADATA_DIRECTORY + "/wallpaper";
@@ -42,10 +42,10 @@ final class ShellDesktopDirectory implements AutoCloseable {
     static final long MAX_WALLPAPER_BYTES = 64L * 1024L * 1024L;
 
     private final Object mLock = new Object();
-    private final Path mRoot = Path.of(ABSOLUTE_PATH).toAbsolutePath().normalize();
-    private final Path mMetadata = mRoot.resolve(METADATA_DIRECTORY);
-    private final Path mState = mMetadata.resolve("desktop.json");
-    private final Path mWallpaper = mMetadata.resolve("wallpaper");
+    private final Path mRoot;
+    private final Path mMetadata;
+    private final Path mState;
+    private final Path mWallpaper;
     private final RemoteCallbackList<IDesktopFolderObserverCallback> mCallbacks =
             new RemoteCallbackList<>() {
                 @Override
@@ -62,6 +62,13 @@ final class ShellDesktopDirectory implements AutoCloseable {
     private FileObserver mRootObserver;
     private FileObserver mMetadataObserver;
 
+    ShellDesktopDirectory(Path root) {
+        mRoot = root.toAbsolutePath().normalize();
+        mMetadata = mRoot.resolve(METADATA_DIRECTORY);
+        mState = mMetadata.resolve("desktop.json");
+        mWallpaper = mMetadata.resolve("wallpaper");
+    }
+
     void ensureDirectory() {
         try {
             Files.createDirectories(mRoot);
@@ -76,33 +83,31 @@ final class ShellDesktopDirectory implements AutoCloseable {
 
     DesktopFileInfo[] list() {
         ensureDirectory();
-        final List<DesktopFileInfo> files = new ArrayList<>();
-        try (var stream = Files.list(mRoot)) {
-            stream.forEach(path -> {
-                try {
-                    if (!METADATA_DIRECTORY.equals(
-                                    path.getFileName().toString())
-                            && !Files.isSymbolicLink(path)) {
-                        files.add(toInfo(path));
-                    }
-                } catch (IOException ignored) {
-                    // A single concurrently removed entry must not hide the rest.
-                }
-            });
+        try (var entries = Files.newDirectoryStream(mRoot)) {
+            return readEntries(mRoot, entries);
         } catch (IOException error) {
             throw failure("cannot list desktop directory", error);
+        }
+    }
+
+    static DesktopFileInfo[] readEntries(Path root, Iterable<Path> entries) throws IOException {
+        final List<DesktopFileInfo> files = new ArrayList<>();
+        for (Path path : entries) {
+            if (METADATA_DIRECTORY.equals(path.getFileName().toString())) continue;
+            try {
+                var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!attributes.isSymbolicLink()) files.add(toInfo(root, path, attributes));
+            } catch (NoSuchFileException removed) {
+                // Only a vanished entry establishes absence for layout reconciliation.
+            }
         }
         return files.toArray(new DesktopFileInfo[0]);
     }
 
     ParcelFileDescriptor open(final String relativePath, final String mode) {
         final Path path = existingEntry(relativePath);
-        if (Files.isDirectory(path)) {
-            throw new IllegalArgumentException("cannot open a directory as a file");
-        }
         try {
-            return ParcelFileDescriptor.open(
-                    path.toFile(), ParcelFileDescriptor.parseMode(mode));
+            return OrdinaryFileDescriptor.open(path, mode, false, null);
         } catch (IOException error) {
             throw failure("cannot open desktop file", error);
         }
@@ -186,59 +191,50 @@ final class ShellDesktopDirectory implements AutoCloseable {
         if (callback == null) {
             throw new IllegalArgumentException("missing desktop folder observer");
         }
-        ensureDirectory();
-        ensureMetadataDirectory();
         synchronized (mLock) {
-            mCallbacks.register(callback);
+            if (!mCallbacks.register(callback)) {
+                throw new IllegalStateException("desktop folder observer is unavailable");
+            }
             if (mRootObserver != null) {
                 return;
             }
-            mRootObserver = new FileObserver(mRoot.toFile(), OBSERVED_EVENTS) {
-                @Override
-                public void onEvent(final int event, final String path) {
-                    if (METADATA_DIRECTORY.equals(path)
-                            && (event & (FileObserver.CREATE
-                                    | FileObserver.DELETE
-                                    | FileObserver.MOVED_FROM
-                                    | FileObserver.MOVED_TO)) != 0) {
-                        synchronized (mLock) {
-                            if (mRootObserver != null) {
-                                restartMetadataObserverLocked();
-                            }
-                        }
+            try {
+                ensureDirectory();
+                mRootObserver = new FileObserver(mRoot.toFile(), OBSERVED_EVENTS) {
+                    @Override public void onEvent(int event, String path) {
+                        notifyChanged(this, event, path);
                     }
-                    notifyChanged(path == null ? "" : path);
-                }
-            };
-            mRootObserver.startWatching();
-            restartMetadataObserverLocked();
+                };
+                mRootObserver.startWatching();
+                restartMetadataObserverLocked();
+            } catch (RuntimeException | Error error) {
+                ResourceCleanup.all(List.of(callback), this::stopObserver, error);
+                throw error;
+            }
         }
     }
 
-    String readState() {
-        ensureMetadataDirectory();
-        if (!Files.exists(mState)) {
-            return null;
-        }
-        validateMetadataFile(mState, MAX_STATE_BYTES);
-        try (InputStream input = Files.newInputStream(mState, LinkOption.NOFOLLOW_LINKS)) {
-            return readState(input);
+    byte[] readState() {
+        try {
+            if (!hasMetadataDirectory() || !hasMetadataFile(mState, MAX_STATE_BYTES)) return null;
+            try (InputStream input = Files.newInputStream(mState, LinkOption.NOFOLLOW_LINKS)) {
+                return readState(input);
+            }
         } catch (IOException error) {
             throw failure("cannot read desktop state", error);
         }
     }
 
-    static String readState(final InputStream input) throws IOException {
+    static byte[] readState(final InputStream input) throws IOException {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         ContentStreamCopy.copy(input, bytes, null, MAX_STATE_BYTES);
-        return bytes.toString(StandardCharsets.UTF_8);
+        return bytes.toByteArray();
     }
 
-    void writeState(final String encodedState) {
-        if (encodedState == null) {
+    void writeState(final byte[] bytes) {
+        if (bytes == null) {
             throw new IllegalArgumentException("missing desktop state");
         }
-        final byte[] bytes = encodedState.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_STATE_BYTES) {
             throw new IllegalArgumentException("desktop state is too large");
         }
@@ -247,12 +243,8 @@ final class ShellDesktopDirectory implements AutoCloseable {
     }
 
     ParcelFileDescriptor openWallpaper() {
-        ensureMetadataDirectory();
-        if (!Files.exists(mWallpaper)) {
-            return null;
-        }
-        validateMetadataFile(mWallpaper, MAX_WALLPAPER_BYTES);
         try {
+            if (!hasMetadataDirectory() || !hasMetadataFile(mWallpaper, MAX_WALLPAPER_BYTES)) return null;
             return ParcelFileDescriptor.open(
                     mWallpaper.toFile(), ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (IOException error) {
@@ -278,9 +270,8 @@ final class ShellDesktopDirectory implements AutoCloseable {
     }
 
     boolean deleteWallpaper() {
-        ensureMetadataDirectory();
         try {
-            return Files.deleteIfExists(mWallpaper);
+            return hasMetadataDirectory() && Files.deleteIfExists(mWallpaper);
         } catch (IOException error) {
             throw failure("cannot delete desktop wallpaper", error);
         }
@@ -307,12 +298,14 @@ final class ShellDesktopDirectory implements AutoCloseable {
     }
 
     private DesktopFileInfo toInfo(final Path path) throws IOException {
-        final BasicFileAttributes attributes = Files.readAttributes(
-                path, BasicFileAttributes.class);
+        return toInfo(mRoot, path, Files.readAttributes(path, BasicFileAttributes.class));
+    }
+
+    private static DesktopFileInfo toInfo(Path root, Path path, BasicFileAttributes attributes) {
         final boolean directory = attributes.isDirectory();
         final String name = path.getFileName().toString();
         return new DesktopFileInfo(
-                mRoot.relativize(path).toString(),
+                root.relativize(path).toString(),
                 name,
                 directory ? DocumentsContract.Document.MIME_TYPE_DIR
                         : mimeType(name),
@@ -383,17 +376,30 @@ final class ShellDesktopDirectory implements AutoCloseable {
         }
     }
 
-    private static void validateMetadataFile(
-            final Path path, final long maximumSize) {
+    private boolean hasMetadataDirectory() throws IOException {
+        return directoryPresent(mRoot) && directoryPresent(mMetadata);
+    }
+
+    private static boolean directoryPresent(Path path) throws IOException {
         try {
-            if (Files.isSymbolicLink(path)
-                    || !Files.isRegularFile(path)
-                    || Files.size(path) > maximumSize) {
-                throw new IOException("invalid MagicDesk metadata file");
-            }
-        } catch (IOException error) {
-            throw failure("cannot validate MagicDesk metadata", error);
+            if (Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory())
+                return true;
+            throw new IOException("not a directory: " + path);
+        } catch (NoSuchFileException absent) {
+            return false;
         }
+    }
+
+    static boolean hasMetadataFile(final Path path, final long maximumSize) throws IOException {
+        final BasicFileAttributes attributes;
+        try {
+            attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException absent) {
+            return false;
+        }
+        if (!attributes.isRegularFile() || attributes.size() > maximumSize)
+            throw new IOException("invalid MagicDesk metadata file");
+        return true;
     }
 
     static void writeAtomically(
@@ -448,8 +454,29 @@ final class ShellDesktopDirectory implements AutoCloseable {
         return mime == null ? BINARY_MIME : mime;
     }
 
-    private void notifyChanged(final String relativePath) {
-        final int count = mCallbacks.beginBroadcast();
+    private void notifyChanged(FileObserver source, int event, String path) {
+        final String relativePath;
+        final int count;
+        synchronized (mLock) {
+            if (source == mRootObserver) {
+                if (METADATA_DIRECTORY.equals(path)
+                        && ((event & (FileObserver.CREATE | FileObserver.DELETE
+                                | FileObserver.MOVED_FROM | FileObserver.MOVED_TO)) != 0
+                            || mMetadataObserver == null && (event & FileObserver.ATTRIB) != 0)) {
+                    try { restartMetadataObserverLocked(); }
+                    catch (RuntimeException error) {
+                        // The root subscription still owns this invalidation and subsequent replacements.
+                        Log.w("MagicDeskDesktop", "Cannot observe replaced metadata directory", error);
+                    }
+                }
+                relativePath = path == null ? "" : path;
+            } else if (source == mMetadataObserver) {
+                relativePath = path == null ? METADATA_DIRECTORY : METADATA_DIRECTORY + "/" + path;
+                if (!isPublishedMetadataPath(relativePath)) return;
+            } else return;
+            // Capture the matching subscriptions now, deliver outside the owner lock.
+            count = mCallbacks.beginBroadcast();
+        }
         try {
             for (int index = 0; index < count; index++) {
                 try {
@@ -465,34 +492,35 @@ final class ShellDesktopDirectory implements AutoCloseable {
     }
 
     private void stopObserverLocked() {
-        if (mRootObserver != null) {
-            mRootObserver.stopWatching();
-            mRootObserver = null;
-        }
-        if (mMetadataObserver != null) {
-            mMetadataObserver.stopWatching();
-            mMetadataObserver = null;
-        }
+        var root = mRootObserver;
+        var metadata = mMetadataObserver;
+        mRootObserver = null;
+        mMetadataObserver = null;
+        try { if (root != null) root.stopWatching(); }
+        finally { if (metadata != null) metadata.stopWatching(); }
     }
 
     private void restartMetadataObserverLocked() {
         if (mMetadataObserver != null) {
-            mMetadataObserver.stopWatching();
+            var previous = mMetadataObserver;
+            mMetadataObserver = null;
+            previous.stopWatching();
         }
-        ensureMetadataDirectory();
-        mMetadataObserver = new FileObserver(
+        if (!Files.isDirectory(mMetadata, LinkOption.NOFOLLOW_LINKS)) return;
+        var next = new FileObserver(
                 mMetadata.toFile(), OBSERVED_EVENTS) {
             @Override
             public void onEvent(final int event, final String path) {
-                final String relativePath = path == null
-                        ? METADATA_DIRECTORY
-                        : METADATA_DIRECTORY + "/" + path;
-                if (isPublishedMetadataPath(relativePath)) {
-                    notifyChanged(relativePath);
-                }
+                notifyChanged(this, event, path);
             }
         };
-        mMetadataObserver.startWatching();
+        try {
+            next.startWatching();
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.all(List.of(next), FileObserver::stopWatching, failure);
+            throw failure;
+        }
+        mMetadataObserver = next;
     }
 
     static boolean isPublishedMetadataPath(final String relativePath) {

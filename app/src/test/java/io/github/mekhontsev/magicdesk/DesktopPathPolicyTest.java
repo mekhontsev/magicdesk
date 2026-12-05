@@ -16,6 +16,7 @@ public final class DesktopPathPolicyTest {
 
     @Test
     public void validateNameRejectsPathComponents() {
+        assertThrows(IllegalArgumentException.class, () -> DesktopPathPolicy.validateName("name\0"));
         assertThrows(IllegalArgumentException.class,
                 () -> DesktopPathPolicy.validateName("../notes.txt"));
         assertThrows(IllegalArgumentException.class,

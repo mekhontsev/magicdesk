@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
@@ -39,7 +38,6 @@ final class ConsoleSessionFiles implements Closeable {
     private String progress = "", error = "", picker = "", directory = "";
     private GuestFileBridge bridge;
     private Closeable admission, command;
-    private GeneratedContentProvider.Capture capture;
     private final java.util.concurrent.atomic.AtomicBoolean preparing = new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.CompletableFuture<Map<String, String>> prepared = new java.util.concurrent.CompletableFuture<>();
 
@@ -109,16 +107,17 @@ final class ConsoleSessionFiles implements Closeable {
     synchronized State state() { return new State(List.copyOf(items), busy, closed, progress, error); }
     synchronized String shellPaths(List<String> paths) {
         if (closed || directory.isEmpty()) return "";
-        return items.stream().filter(item -> paths.contains(item.path()))
+        String text = items.stream().filter(item -> paths.contains(item.path()))
                 .map(item -> TerminalFilesEnvironment.quotePath(directory, item.key() + "/" + item.name()))
                 .collect(java.util.stream.Collectors.joining(" "));
+        return ConsolePathText.requirePrintable(text);
     }
     void subscribe(Runnable listener) { listeners.add(listener); }
     void unsubscribe(Runnable listener) { listeners.remove(listener); }
     private void changed() {
         if (notificationPending.compareAndSet(false, true)) main.post(() -> {
             notificationPending.set(false);
-            for (Runnable listener : listeners) listener.run();
+            listeners.forEach(ObserverDelivery::notify);
             if (closed) listeners.clear();
         });
     }
@@ -140,40 +139,47 @@ final class ConsoleSessionFiles implements Closeable {
     void choose(Source source, int display) {
         if (!begin()) return;
         requests.submit(stopped -> {
-            Intent intent;
-            GeneratedContentProvider.Capture photo = null;
-            if (source == Source.CAMERA) {
-                photo = GeneratedContentProvider.capture(context);
-                synchronized (this) {
-                    if (closed || cancelled) { photo.close(); return null; }
-                    capture = photo;
-                }
-                intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo.uri)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                intent.setClipData(ClipData.newRawUri("Camera output", photo.uri));
-            } else {
-                intent = new Intent(source == Source.DIRECTORY ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                if (source == Source.FILES) intent.setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
-                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            var photo = source == Source.CAMERA ? GeneratedContentProvider.capture(context) : null;
+            try {
+                launchPicker(source, display, photo);
+            } catch (Exception | Error failure) {
+                if (photo != null) ResourceCleanup.all(List.of(photo), GeneratedContentProvider.Capture::close, failure);
+                throw failure;
             }
-            ContentStreamCopy.checkCancelled(() -> closed || cancelled);
-            var request = AndroidIntegrationRequest.activity(intent, "Terminal files",
-                    DesktopLaunchPresentation.automatic().withInstancePolicy(DesktopTaskInstancePolicy.CREATE_NEW), false, "", true);
-            var launched = new AndroidIntegrationGateway(context).execute(
-                    AndroidDesktopAction.request("terminal-files", "console", request), display);
-            String id = (launched.success ? launched.data : launched.observation).optString("requestId", "");
-            if (id.isEmpty()) throw new IOException(launched.message);
-            synchronized (this) {
-                if (closed || cancelled) { AndroidActivityResultStore.discard(id); return null; }
-                picker = id;
-            }
-            GeneratedContentProvider.Capture output = photo;
-            AndroidActivityResultStore.whenReady(id, () -> selected(id, source, output));
-            return id;
-        }, null).thenAccept(result -> {
-            if (result.failure != null || result.value == null) { closeCapture(); finish(result.failure); }
-        });
+            return null;
+        }, null).thenAccept(result -> { if (result.failure != null) finish(result.failure); });
+    }
+
+    private void launchPicker(Source source, int display, GeneratedContentProvider.Capture photo) throws IOException, org.json.JSONException {
+        Intent intent;
+        if (photo != null) {
+            intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo.uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("Camera output", photo.uri));
+        } else {
+            intent = new Intent(source == Source.DIRECTORY ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            if (source == Source.FILES) intent.setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        ContentStreamCopy.checkCancelled(() -> closed || cancelled);
+        var request = AndroidIntegrationRequest.activity(intent, "Terminal files",
+                DesktopLaunchPresentation.automatic().withInstancePolicy(DesktopTaskInstancePolicy.CREATE_NEW), false, "", true);
+        var launched = new AndroidIntegrationGateway(context).execute(
+                AndroidDesktopAction.request("terminal-files", "console", request), display);
+        String id = (launched.success ? launched.data : launched.observation).optString("requestId", "");
+        if (id.isEmpty()) throw new IOException(launched.message);
+        final boolean keep;
+        synchronized (this) {
+            keep = !closed && !cancelled;
+            if (keep) picker = id;
+        }
+        if (!keep) {
+            AndroidActivityResultStore.discard(id);
+            throw new java.io.InterruptedIOException("Selection cancelled");
+        }
+        // Even a discard before subscription completes the callback and transfers the capture.
+        AndroidActivityResultStore.whenReady(id, () -> selected(id, source, photo));
     }
 
     private void selected(String id, Source source, GeneratedContentProvider.Capture photo) {
@@ -181,23 +187,13 @@ final class ConsoleSessionFiles implements Closeable {
         synchronized (this) { if (picker.equals(id)) picker = ""; }
         requests.submit(stopped -> {
             if (result == null) return null;
-            var value = result.toJson();
-            if (!"completed".equals(value.optString("state"))) throw new IOException(value.optString("error", "Selection failed"));
-            if (value.optInt("resultCode") != Activity.RESULT_OK) return null;
-            var uris = new java.util.LinkedHashSet<Uri>();
-            if (photo != null) uris.add(photo.uri);
-            else {
-                var data = value.getJSONObject("data");
-                String uri = data.optString("dataUri", "");
-                if (!uri.isEmpty()) uris.add(Uri.parse(uri));
-                var clips = data.optJSONArray("clipUris");
-                if (clips != null) for (int i = 0; i < clips.length(); i++) uris.add(Uri.parse(clips.getString(i)));
-                if (data.optBoolean("clipUrisTruncated")) throw new IOException("Too many selected files");
-            }
+            var uris = result.selectedUris(photo == null ? null : photo.uri);
+            if (uris == null) return null;
             for (Uri uri : uris) importOne(uri, source == Source.DIRECTORY);
             return null;
-        }, () -> { if (result != null) result.close(); if (photo != null) photo.close(); })
-                .thenAccept(done -> { synchronized (this) { if (capture == photo) capture = null; } finish(done.failure); });
+        }, () -> {
+            try (var captureToRelease = photo; var selectionToRelease = result) { /* release both */ }
+        }).thenAccept(done -> finish(done.failure));
     }
 
     void importUris(List<Uri> uris) {
@@ -214,7 +210,7 @@ final class ConsoleSessionFiles implements Closeable {
             if (!name.isEmpty()) {
                 byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 imported.add(importItem(safeName(name), (relative, available) -> {
-                    try (var file = ContentUriTransfer.materialize(context,
+                    try (var file = ContentUriTransfer.materialize(context.getCacheDir(),
                             () -> new java.io.ByteArrayInputStream(bytes), () -> closed || cancelled,
                             Math.min(MAX_FILE, available))) {
                         bridge.put(relative, file);
@@ -324,7 +320,6 @@ final class ConsoleSessionFiles implements Closeable {
         synchronized (this) { cancelled = true; pending = picker; picker = ""; }
         if (!pending.isEmpty()) AndroidActivityResultStore.discard(pending);
     }
-    private synchronized void closeCapture() { if (capture != null) { capture.close(); capture = null; } }
     private synchronized void releaseChannel() {
         if (bridge != null) bridge.close();
         if (admission != null) try { admission.close(); } catch (IOException ignored) { }
@@ -334,7 +329,6 @@ final class ConsoleSessionFiles implements Closeable {
     @Override public void close() {
         synchronized (this) { if (closed) return; closed = true; }
         prepared.complete(Map.of());
-        cancel(); requests.close(); releaseChannel(); closeCapture();
-        worker.shutdown(); changed();
+        ResourceCleanup.run(this::cancel, requests::close, this::releaseChannel, worker::shutdown, this::changed);
     }
 }

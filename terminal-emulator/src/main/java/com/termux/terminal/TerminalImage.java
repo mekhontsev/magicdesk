@@ -36,6 +36,7 @@ public abstract class TerminalImage {
 
     /** Platform codec boundary; the emulator and its tests do not depend on Android Bitmap. */
     public interface Factory {
+        /** Takes ownership of the tightly packed raster. The decoder does not reuse it. */
         TerminalImage fromArgb(int width, int height, int[] pixels);
         TerminalImage fromPng(byte[] png);
     }

@@ -104,6 +104,10 @@ final class DesktopAutomationResult {
                 null);
     }
 
+    boolean definitiveFailure() {
+        return !success && !DesktopAutomationErrorCode.OUTCOME_UNKNOWN.equals(errorCode);
+    }
+
     JSONObject toJson() throws JSONException {
         final JSONObject result = new JSONObject()
                 .put("success", success)

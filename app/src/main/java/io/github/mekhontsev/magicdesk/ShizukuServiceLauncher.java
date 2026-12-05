@@ -85,31 +85,15 @@ final class ShizukuServiceLauncher implements ShellServiceLauncher {
     }
 
     static int startRestrictedProcess(Service service, String token, int userId) throws IOException, InterruptedException {
-        final Object lock = new Object();
-        final IShellServiceBootstrap[] bootstrap = new IShellServiceBootstrap[1];
-        final boolean[] disconnected = {false};
-        final ServiceConnection connection = new ServiceConnection() {
-            @Override public void onServiceConnected(ComponentName name, android.os.IBinder binder) {
-                synchronized (lock) { bootstrap[0] = IShellServiceBootstrap.Stub.asInterface(binder); lock.notifyAll(); }
-            }
-            @Override public void onServiceDisconnected(ComponentName name) {
-                synchronized (lock) { disconnected[0] = true; lock.notifyAll(); }
-            }
-        };
+        final var connection = new OneShotServiceBinding();
         final var args = new Shizuku.UserServiceArgs(new ComponentName(MagicDeskApplication.applicationContext(), ShellServiceBootstrap.class))
                 .daemon(false).processNameSuffix("bootstrap").tag("bootstrap-" + token)
                 .version(BuildConfig.SOURCE_ID.hashCode() & Integer.MAX_VALUE);
         try {
             Shizuku.bindUserService(args, connection);
-            synchronized (lock) {
-                final long deadline = android.os.SystemClock.uptimeMillis() + 10_000;
-                while (bootstrap[0] == null) {
-                    final long remaining = deadline - android.os.SystemClock.uptimeMillis();
-                    if (remaining <= 0 || disconnected[0]) throw new IOException("Shizuku process bootstrap unavailable");
-                    EventDrivenWaits.await(lock, EventDrivenWaits.Reason.SERVICE_BINDING, remaining);
-                }
-            }
-            return bootstrap[0].start(service.name(), token, userId);
+            final var bootstrap = IShellServiceBootstrap.Stub.asInterface(
+                    connection.await(10_000, EventDrivenWaits.Reason.SERVICE_BINDING));
+            return bootstrap.start(service.name(), token, userId);
         } catch (android.os.RemoteException error) {
             throw new IOException("Shizuku process bootstrap failed", error);
         } finally {
@@ -122,11 +106,11 @@ final class ShizukuServiceLauncher implements ShellServiceLauncher {
         final String selected = IntegrationPackage.SHIZUKU.selected();
         final Intent intent = context.getPackageManager().getLaunchIntentForPackage(selected);
         if (intent != null) {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            ExternalActivityNavigation.open(context, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } else if ("moe.shizuku.privileged.api".equals(selected)) {
-            context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")));
+            ExternalActivityNavigation.open(context, new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")));
         } else if ("com.hamondev.shevery".equals(selected)) {
-            context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/HmnDev-Tech/shevery/releases/latest")));
+            ExternalActivityNavigation.open(context, new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/HmnDev-Tech/shevery/releases/latest")));
         } else {
             android.widget.Toast.makeText(context, context.getString(R.string.settings_integration_missing_manager,
                     selected), android.widget.Toast.LENGTH_LONG).show();

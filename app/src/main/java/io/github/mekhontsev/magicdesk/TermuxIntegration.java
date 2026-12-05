@@ -152,22 +152,19 @@ final class TermuxIntegration {
     }
 
     static boolean isAutoLaunchBlocked(final Throwable error) {
-        Throwable cause = error;
-        while (cause != null) {
+        return FailureDiagnostics.contains(error, cause -> {
             final String message = cause.getMessage();
-            if (message != null
+            return message != null
                     && message.toLowerCase(java.util.Locale.ROOT)
-                            .contains("blocked by autolaunch")) {
-                return true;
-            }
-            final Throwable next = cause.getCause();
-            cause = next == cause ? null : next;
-        }
-        return false;
+                            .contains("blocked by autolaunch");
+        });
     }
 
     static boolean ensureRunCommandPermission(final Activity activity) {
-        final Endpoint endpoint = inspect(activity);
+        return ensureRunCommandPermission(activity, inspect(activity));
+    }
+
+    static boolean ensureRunCommandPermission(final Activity activity, final Endpoint endpoint) {
         if (endpoint.available()) { return true; }
         if (!endpoint.canRequestPermission()) {
             android.widget.Toast.makeText(activity, endpoint.packageName + ": " + endpoint.error,

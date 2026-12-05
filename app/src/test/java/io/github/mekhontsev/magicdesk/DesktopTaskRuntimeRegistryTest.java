@@ -21,7 +21,8 @@ public final class DesktopTaskRuntimeRegistryTest {
         state.setLastWindowBounds(original);
         state.setFullscreenRestoreBounds(original);
         state.setAppRequestedFullscreen(true);
-        assertTrue(state.beginFullscreenTransition());
+        var entering = state.beginFullscreenTransition();
+        org.junit.Assert.assertNotNull(entering);
 
         original.left = 0;
         original.top = 0;
@@ -32,11 +33,13 @@ public final class DesktopTaskRuntimeRegistryTest {
                 state.fullscreenRestoreBounds());
         assertTrue(state.isAppRequestedFullscreen());
         assertTrue(state.isFullscreenTransition());
-        assertFalse(state.beginFullscreenTransition());
+        assertNull(state.beginFullscreenTransition());
         assertTrue(state.isFullscreenEntryTransition());
         assertFalse(state.isFullscreenRestoreTransition());
-        state.finishFullscreenTransition();
-        assertTrue(state.beginFullscreenRestoreTransition());
+        assertTrue(entering.finish(true));
+        var restoring = state.beginFullscreenRestoreTransition();
+        org.junit.Assert.assertNotNull(restoring);
+        assertFalse(entering.finish(false));
         assertFalse(state.isFullscreenEntryTransition());
         assertTrue(state.isFullscreenRestoreTransition());
     }

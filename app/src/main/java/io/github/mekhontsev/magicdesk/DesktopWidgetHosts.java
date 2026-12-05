@@ -22,7 +22,7 @@ final class DesktopWidgetHosts {
     static Lease acquire(DesktopShellActivity activity, Runnable changed) throws IOException {
         requireMainThread();
         final String workspace = DesktopWidgetHostIds.workspaceKey(activity.appProfile().serialNumber,
-                ExternalDisplayController.getDisplayUniqueId(activity.getCurrentDisplayId()));
+                DesktopDisplayCatalog.systemUniqueId(activity.getCurrentDisplayId()));
         final Context app = activity.getApplicationContext();
         final int hostId = new DesktopWidgetHostIds(app.getSharedPreferences(
                 "desktop_widget_hosts", Context.MODE_PRIVATE)).getOrAllocate(workspace);

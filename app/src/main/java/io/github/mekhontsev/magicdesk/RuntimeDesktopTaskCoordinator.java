@@ -3,9 +3,10 @@ package io.github.mekhontsev.magicdesk;
 import android.content.Context;
 import android.os.Handler;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 /** Owns a task controller per workspace; preparation can precede its HOME host. */
@@ -17,6 +18,7 @@ final class RuntimeDesktopTaskCoordinator {
     private final Runnable mTaskStackChanged;
     private final Consumer<DesktopWorkspaceRuntime> mDesktopPrepared;
     private final Map<Integer, Entry> mEntries = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Set<Entry> mDraining = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final DesktopTaskParkingController mParking = new DesktopTaskParkingController();
     private boolean mDestroyed;
 
@@ -66,54 +68,56 @@ final class RuntimeDesktopTaskCoordinator {
         }
     }
 
-    void destroy() {
-        if (mDestroyed) { return; }
-        mDestroyed = true;
-        for (final Entry entry : mEntries.values()) { entry.tasks.destroy(); }
-        mEntries.clear();
-        mParking.clear();
+    CompletableFuture<Void> destroy() {
+        if (!mDestroyed) {
+            mDestroyed = true;
+            mParking.clear();
+        }
+        return releaseSession();
     }
 
-    void releaseSession(final Runnable completion) {
+    CompletableFuture<Void> releaseSession() {
+        final List<Entry> entries = detachAll();
+        final var drained = CompletableFuture.allOf(mDraining.stream().map(entry -> entry.retired)
+                .toArray(CompletableFuture<?>[]::new));
+        for (final Entry entry : entries) entry.release();
+        return drained;
+    }
+
+    private List<Entry> detachAll() {
         final List<Entry> entries = List.copyOf(mEntries.values());
         mEntries.clear();
-        releaseEntries(entries, 0, completion);
+        // No controller callbacks until every display's previous residency is detached.
+        for (final Entry entry : entries) entry.retire();
+        return entries;
     }
 
-    private void releaseEntries(final List<Entry> entries, final int index, final Runnable completion) {
-        if (index == entries.size()) { completion.run(); return; }
-        releaseEntry(entries.get(index), () -> releaseEntries(entries, index + 1, completion));
-    }
-
-    void releaseWorkspace(final DesktopWorkspaceRuntime workspace, final Runnable completion) {
-        final Entry entry = workspace == null ? null : mEntries.get(workspace.displayId);
-        final DesktopWorkspaceRuntime admitted = workspace == null ? null
-                : DesktopRuntimeBridge.getWorkspaceRuntime(workspace.displayId);
+    CompletableFuture<Void> releaseWorkspace(final DesktopWorkspaceRuntime workspace) {
+        if (workspace == null) return CompletableFuture.completedFuture(null);
+        for (final Entry retiring : mDraining) {
+            if (retiring.workspace == workspace) return retiring.retired;
+        }
+        final Entry entry = mEntries.get(workspace.displayId);
+        final DesktopWorkspaceRuntime admitted = DesktopRuntimeBridge.getWorkspaceRuntime(workspace.displayId);
         if (entry == null || !canReleaseWorkspace(workspace, entry.workspace, admitted)) {
-            completion.run();
-            return;
+            return CompletableFuture.completedFuture(null);
         }
         mEntries.remove(workspace.displayId, entry);
-        releaseEntry(entry, completion);
+        entry.workspace = workspace;
+        entry.retire();
+        return entry.release();
     }
 
-    void releaseFailedPreparation(final int displayId, final Runnable completion) {
+    CompletableFuture<Void> releaseFailedPreparation(final int displayId) {
+        if (DesktopRuntimeBridge.hasWorkspace(displayId)) return CompletableFuture.completedFuture(null);
         final Entry entry = mEntries.get(displayId);
-        if (entry == null || DesktopRuntimeBridge.hasWorkspace(displayId)) {
-            completion.run();
-            return;
+        if (entry == null) {
+            return CompletableFuture.allOf(mDraining.stream().filter(old -> old.displayId == displayId)
+                    .map(old -> old.retired).toArray(CompletableFuture<?>[]::new));
         }
         mEntries.remove(displayId, entry);
-        releaseEntry(entry, completion);
-    }
-
-    private void releaseEntry(final Entry entry, final Runnable completion) {
-        mParking.retire(entry.displayId);
-        entry.tasks.stop();
-        entry.tasks.setTaskWatcherEnabled(false, () -> mHandler.post(() -> {
-            entry.tasks.destroy();
-            completion.run();
-        }));
+        entry.retire();
+        return entry.release();
     }
 
     static boolean canReleaseWorkspace(final DesktopWorkspaceRuntime requested,
@@ -140,11 +144,34 @@ final class RuntimeDesktopTaskCoordinator {
         Mode mode = Mode.OBSERVING;
         DesktopWorkspaceRuntime workspace;
         int preparedHostTaskId = -1;
+        CompletableFuture<Void> retired;
+
+        void retire() {
+            retired = new CompletableFuture<>();
+            mDraining.add(this);
+            mParking.retire(displayId);
+        }
+
+        CompletableFuture<Void> release() {
+            try {
+                tasks.destroy().whenComplete((unused, failure) -> finish(failure));
+            } catch (RuntimeException | Error failure) {
+                finish(failure);
+            }
+            return retired;
+        }
+
+        private void finish(Throwable failure) {
+            if (failure == null) retired.complete(null); else retired.completeExceptionally(failure);
+            mDraining.remove(this);
+        }
 
         Entry(final int displayId) {
             this.displayId = displayId;
-            tasks = new DesktopTaskController(displayId, mContext, mHandler, mTaskStackChanged,
+            tasks = new DesktopTaskController(displayId, mContext, mHandler,
+                    () -> { if (retired == null) mTaskStackChanged.run(); },
                     (id, observed, workArea, ownershipReady, ownedTaskIds, floatingBounds) -> {
+                        if (retired != null) return;
                         mParking.observe(id, observed, workArea, ownershipReady, ownedTaskIds, floatingBounds);
                         final DesktopSessionSnapshot session = DesktopRuntimeBridge.getSessionSnapshot(id);
                         final int hostTaskId = session.hostTaskId();

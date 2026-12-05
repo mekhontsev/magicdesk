@@ -12,8 +12,7 @@ public final class TaskCaptionSurfaceCommand {
     private static final String DUMPSYS = "/system/bin/dumpsys";
     private static final long DUMP_TIMEOUT_MILLIS = 3_000L;
     private static final int DUMP_LIMIT_BYTES = 2 * 1024 * 1024;
-    private static final Pattern CAPTION_LAYER = Pattern.compile(
-            "^\\s*Layer \\[.*?] Caption of Task=(\\d+)#.*$");
+    private static final Pattern CAPTION = Pattern.compile("Caption of Task=(\\d+)#.*");
     private static final Pattern VISIBILITY = Pattern.compile(
             "^\\s*(visible|invisible) reason=.*$");
     private static final Pattern RESULT = Pattern.compile(
@@ -111,24 +110,37 @@ public final class TaskCaptionSurfaceCommand {
             states.put(Integer.valueOf(taskId), State.ABSENT);
         }
         Integer pendingTaskId = null;
-        for (final String line : (dump == null ? "" : dump).split("\\R")) {
-            if (pendingTaskId != null
-                    && line.stripLeading().startsWith("Layer [")) {
+        boolean composition = true; // Some dumps contain just the indented layer records.
+        boolean inspected = false;
+        final Matcher header = SurfaceLayerDump.HEADER.matcher("");
+        final Matcher caption = CAPTION.matcher("");
+        final Matcher visibility = VISIBILITY.matcher("");
+        for (var lines = (dump == null ? "" : dump).lines().iterator(); lines.hasNext();) {
+            final String line = lines.next();
+            final boolean section = SurfaceLayerDump.isSectionBoundary(line);
+            final boolean layer = header.reset(line).matches();
+            if (pendingTaskId != null && (section || layer || SurfaceLayerDump.STACK.matcher(line).matches())) {
                 throw new IllegalArgumentException(
                         "caption visibility missing for task " + pendingTaskId);
             }
-            final Matcher layer = CAPTION_LAYER.matcher(line);
-            if (layer.matches()) {
-                final int taskId = Integer.parseInt(layer.group(1));
-                pendingTaskId = states.containsKey(Integer.valueOf(taskId))
-                        ? Integer.valueOf(taskId) : null;
+            if (section) {
+                composition = line.equals(SurfaceLayerDump.COMPOSITION);
+                inspected |= composition;
+                continue;
+            }
+            if (!composition) continue;
+            if (layer) {
+                inspected = true;
+                if (caption.reset(header.group(2)).matches()) {
+                    final int taskId = Integer.parseInt(caption.group(1));
+                    if (states.containsKey(taskId)) pendingTaskId = taskId;
+                }
                 continue;
             }
             if (pendingTaskId == null) {
                 continue;
             }
-            final Matcher visibility = VISIBILITY.matcher(line);
-            if (!visibility.matches()) {
+            if (!visibility.reset(line).matches()) {
                 continue;
             }
             final State observed = "visible".equals(visibility.group(1))
@@ -139,6 +151,7 @@ public final class TaskCaptionSurfaceCommand {
             }
             pendingTaskId = null;
         }
+        if (!inspected) throw new IllegalArgumentException("SurfaceFlinger composition is unavailable");
         if (pendingTaskId != null) {
             throw new IllegalArgumentException(
                     "caption visibility missing for task " + pendingTaskId);

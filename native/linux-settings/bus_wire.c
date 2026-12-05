@@ -1,4 +1,6 @@
 #include "bus_wire.h"
+#include <arpa/inet.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -24,7 +26,7 @@ static void put(MdBusWire *w, const void *p, size_t n) {
 }
 void md_bus_wire_clear(MdBusWire *w) { free(w->data); memset(w, 0, sizeof(*w)); }
 void md_bus_write_u32(MdBusWire *w, uint32_t v) {
-    unsigned char p[] = {v >> 24, v >> 16, v >> 8, v}; put(w, p, sizeof(p));
+    v = htonl(v); put(w, &v, sizeof(v));
 }
 void md_bus_write_text(MdBusWire *w, const char *text) {
     if (!text) text = "";
@@ -53,7 +55,7 @@ void md_bus_fds_clear(MdBusFds *f) {
     for (unsigned i = 0; i < MD_BUS_FD_LIMIT; ++i) if (f->fd[i] >= 0) { close(f->fd[i]); f->fd[i] = -1; }
 }
 static int fd_slot(MdBusFds *f, const char *s) {
-    if (strncmp(s, "fd:", 3)) return -1;
+    if (strncmp(s, "fd:", 3) || s[3] < '1' || s[3] > '9') return -1;
     char *end; errno = 0; uint64_t id = strtoull(s + 3, &end, 10);
     if (errno || !id || *end) return -1;
     for (unsigned i = 0; i < MD_BUS_FD_LIMIT; ++i) if (f->fd[i] >= 0 && f->serial[i] == id) return (int)i;
@@ -74,7 +76,7 @@ static int append_scalar(DBusMessageIter *it, int type, const char *s, MdBusFds 
     else if (type == 'b') { if (!strcmp(s, "true")) v.b = 1; else if (strcmp(s, "false")) return -1; }
     else {
         char *end; errno = 0;
-        if (!*s || *s == ' ' || *s == '\t' || *s == '+') return -1;
+        if (!*s || isspace((unsigned char)*s) || *s == '+') return -1;
         if (type == 'd') { v.d = strtod(s, &end); if (!isfinite(v.d)) return -1; }
         else if (type == 'n' || type == 'i' || type == 'x') {
             long long value = strtoll(s, &end, 10);
@@ -128,7 +130,9 @@ static int read_value(MdBusWire *w, DBusMessageIter *out, MdBusFds *fds, const c
         if (type == DBUS_TYPE_STRUCT || type == DBUS_TYPE_DICT_ENTRY) {
             int t = dbus_signature_iter_get_current_type(&fields);
             if (t == DBUS_TYPE_INVALID || t == ')' || t == '}') { result = -1; break; }
-            field = dbus_signature_iter_get_signature(&fields); child = field;
+            field = dbus_signature_iter_get_signature(&fields);
+            if (!field) { result = -1; break; }
+            child = field;
         }
         if (read_value(w, &sub, fds, child, depth + 1)) result = -1;
         if (field) { dbus_free(field); dbus_signature_iter_next(&fields); }
@@ -151,24 +155,21 @@ int md_bus_values_read(MdBusWire *w, DBusMessage *message, MdBusFds *fds) {
     for (uint32_t i = 0; i < count; ++i) if (read_value(w, &out, fds, NULL, 0)) return -1;
     return w->failed ? -1 : 0;
 }
+static int write_values(MdBusWire *w, DBusMessageIter *it, MdBusFds *fds, unsigned depth);
 static int write_value(MdBusWire *w, DBusMessageIter *it, MdBusFds *fds, unsigned depth) {
     if (depth > MD_BUS_DEPTH_LIMIT || ++w->values > MD_BUS_VALUE_LIMIT) return -1;
     int type = dbus_message_iter_get_arg_type(it);
     char *sig = dbus_message_iter_get_signature(it); if (!sig) return -1;
     md_bus_write_text(w, sig); dbus_free(sig);
+    if (w->failed) return -1;
     if (dbus_type_is_container(type)) {
-        DBusMessageIter sub, scan; dbus_message_iter_recurse(it, &sub); scan = sub;
+        DBusMessageIter sub; dbus_message_iter_recurse(it, &sub);
         if (type == DBUS_TYPE_VARIANT) {
             char *contained = dbus_message_iter_get_signature(&sub);
+            if (!contained) return -1;
             md_bus_write_text(w, contained); dbus_free(contained);
         }
-        unsigned count = 0;
-        while (dbus_message_iter_get_arg_type(&scan) != DBUS_TYPE_INVALID) { ++count; dbus_message_iter_next(&scan); }
-        md_bus_write_u32(w, count);
-        for (unsigned i = 0; i < count; ++i) {
-            if (write_value(w, &sub, fds, depth + 1)) return -1;
-            dbus_message_iter_next(&sub);
-        }
+        return write_values(w, &sub, fds, depth + 1);
     } else {
         union { unsigned char y; dbus_bool_t b; dbus_int16_t n; dbus_uint16_t q; dbus_int32_t i;
             dbus_uint32_t u; dbus_int64_t x; dbus_uint64_t t; double d; int fd; const char *s; } v = {0};
@@ -198,14 +199,22 @@ static int write_value(MdBusWire *w, DBusMessageIter *it, MdBusFds *fds, unsigne
     }
     return w->failed ? -1 : 0;
 }
-int md_bus_values_write(MdBusWire *w, DBusMessage *message, MdBusFds *fds) {
-    DBusMessageIter it, scan; dbus_message_iter_init(message, &it); scan = it;
-    unsigned count = 0;
-    while (dbus_message_iter_get_arg_type(&scan) != DBUS_TYPE_INVALID) { ++count; dbus_message_iter_next(&scan); }
-    md_bus_write_u32(w, count);
-    for (unsigned i = 0; i < count; ++i) {
-        if (write_value(w, &it, fds, 0)) return -1;
-        dbus_message_iter_next(&it);
+static int write_values(MdBusWire *w, DBusMessageIter *it, MdBusFds *fds, unsigned depth) {
+    size_t at = w->size;
+    uint32_t count = 0;
+    md_bus_write_u32(w, 0);
+    if (w->failed) return -1;
+    while (dbus_message_iter_get_arg_type(it) != DBUS_TYPE_INVALID) {
+        if (write_value(w, it, fds, depth)) return -1;
+        ++count;
+        dbus_message_iter_next(it);
     }
-    return w->failed ? -1 : 0;
+    // The frame may have grown; only the offset survives realloc.
+    count = htonl(count);
+    memcpy(w->data + at, &count, sizeof(count));
+    return 0;
+}
+int md_bus_values_write(MdBusWire *w, DBusMessage *message, MdBusFds *fds) {
+    DBusMessageIter it; dbus_message_iter_init(message, &it);
+    return write_values(w, &it, fds, 0);
 }

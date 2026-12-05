@@ -145,6 +145,46 @@ public class TermuxConnectionStatusTest {
         assertEquals(1, cancellations[0]);
     }
 
+    @Test public void listenerChangingEndpointCannotStartTheSupersededCommand() {
+        var replacement = endpoint("org.example.termux", true, true, false, "");
+        var starts = new ArrayList<String>();
+        var status = new TermuxConnectionStatus((context, endpoint, callback) -> {
+            starts.add(endpoint.packageName);
+            return () -> { };
+        });
+        status.addListener(() -> {
+            if (status.current(READY).state() == TermuxConnectionStatus.State.CHECKING)
+                status.check(null, replacement, false);
+        });
+        status.check(null, READY, false);
+        assertEquals(List.of(replacement.packageName), starts);
+    }
+
+    @Test public void aBrokenObserverCannotStrandOrHideAProbe() {
+        var probe = new Probe();
+        var status = new TermuxConnectionStatus(probe);
+        status.addListener(() -> { throw new IllegalStateException("test listener"); });
+        var updates = new ArrayList<TermuxConnectionStatus.State>();
+        status.addListener(() -> updates.add(status.current(READY).state()));
+        status.check(null, READY, false);
+        assertEquals(1, probe.calls.size());
+        probe.calls.get(0).onResult(OK, null);
+        assertEquals(List.of(TermuxConnectionStatus.State.UNCHECKED, TermuxConnectionStatus.State.CHECKING,
+                TermuxConnectionStatus.State.READY), updates);
+    }
+
+    @Test public void unchangedUnavailableEndpointDoesNotRepublishOnEveryResume() {
+        var denied = endpoint("com.termux", true, true, true, "permission denied");
+        var status = new TermuxConnectionStatus(new Probe());
+        var updates = new ArrayList<String>();
+        Runnable listener = () -> updates.add("changed");
+        status.addListener(listener);
+        status.addListener(listener);
+        status.check(null, denied, false);
+        status.check(null, denied, false);
+        assertEquals(List.of("changed", "changed"), updates);
+    }
+
     @Test public void startupOnlyRegistersUiCallbackAndDoesNotGateCapabilities() throws Exception {
         final String source = Files.readString(Path.of(RuntimeSourceFixture.MAIN + "TermuxConnectionStatus.java"));
         assertTrue(source.contains("onActivityPostResumed(Activity activity)"));
@@ -153,7 +193,7 @@ public class TermuxConnectionStatusTest {
         assertFalse(source.contains("DesktopRuntime"));
         assertFalse(source.contains("postDelayed"));
         final String startup = RuntimeSourceFixture.methods("MagicDeskApplication", "onCreate");
-        assertTrue(startup.indexOf("!isPrimaryProcess") < startup.indexOf("TermuxConnectionStatus.initialize(this)"));
+        RuntimeSourceFixture.assertOrder(startup, "!isPrimaryProcess", "TermuxConnectionStatus.initialize(this)");
         assertFalse(Files.readString(Path.of(RuntimeSourceFixture.MAIN + "RuntimeCapabilities.java"))
                 .contains("TermuxConnectionStatus"));
         final String panel = RuntimeSourceFixture.methods("ControlActivity", "refresh");

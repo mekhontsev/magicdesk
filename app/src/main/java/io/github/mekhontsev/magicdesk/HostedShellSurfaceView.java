@@ -131,11 +131,9 @@ final class HostedShellSurfaceView extends FrameLayout implements AutoCloseable 
         surface = next;
         surfaceWidth = width;
         surfaceHeight = height;
-        invalidatePresentation();
-        if (next == null) {
-            finishRedraws();
-            if (!closed) output.setSurface(null, 0, 0);
-        }
+        if (next != null) invalidatePresentation();
+        else ResourceCleanup.run(this::invalidatePresentation, this::finishRedraws,
+                () -> { if (!closed) output.setSurface(null, 0, 0); });
     }
 
     private void redrawNeeded(Runnable finished) {
@@ -149,11 +147,14 @@ final class HostedShellSurfaceView extends FrameLayout implements AutoCloseable 
     private void finishRedraws() {
         var sync = resizeSync;
         resizeSync = null;
-        if (sync != null) sync.markSyncReady();
-        if (redraws.isEmpty()) return;
+        if (redraws.isEmpty()) {
+            if (sync != null) sync.markSyncReady();
+            return;
+        }
         var callbacks = java.util.List.copyOf(redraws);
         redraws.clear();
-        callbacks.forEach(Runnable::run);
+        ResourceCleanup.run(() -> { if (sync != null) sync.markSyncReady(); },
+                () -> ResourceCleanup.all(callbacks, Runnable::run, null));
     }
 
     private void invalidatePresentation() {
@@ -183,12 +184,10 @@ final class HostedShellSurfaceView extends FrameLayout implements AutoCloseable 
     }
 
     @Override protected void onDetachedFromWindow() {
-        getViewTreeObserver().removeOnPreDrawListener(drawing);
         admission.revoke();
-        clearInput();
-        finishRedraws();
-        cancelPending("Shell window detached");
-        super.onDetachedFromWindow();
+        ResourceCleanup.run(() -> getViewTreeObserver().removeOnPreDrawListener(drawing),
+                this::clearInput, this::finishRedraws, () -> cancelPending("Shell window detached"),
+                super::onDetachedFromWindow);
     }
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
@@ -263,12 +262,11 @@ final class HostedShellSurfaceView extends FrameLayout implements AutoCloseable 
     private void fail(long generation, Throwable error) {
         if (!admission.current(generation)) return;
         admission.revoke();
-        clearInput();
-        finishRedraws();
         var completion = pending;
         pending = null;
-        if (completion != null) completion.completeExceptionally(error);
-        if (failure != null) failure.accept(error);
+        ResourceCleanup.rollback(error, this::clearInput, this::finishRedraws,
+                () -> { if (completion != null) completion.completeExceptionally(error); },
+                () -> { if (failure != null) failure.accept(error); });
     }
 
     private void cancelPending(String reason) {
@@ -282,13 +280,11 @@ final class HostedShellSurfaceView extends FrameLayout implements AutoCloseable 
         if (closed) return;
         closed = true;
         admission.revoke();
-        clearInput();
-        finishRedraws();
         frame = null;
         surface = null;
-        if (!ownsOutput) output.setSurface(null, 0, 0);
-        content.release();
-        cancelPending("Shell host closed");
+        ResourceCleanup.run(this::clearInput, this::finishRedraws,
+                () -> { if (!ownsOutput) output.setSurface(null, 0, 0); },
+                content::release, () -> cancelPending("Shell host closed"));
     }
 
     private static void checkThread() {

@@ -12,8 +12,6 @@ final class UiBackdrop {
     static void bind(Window window, UiAppearance.Paint paint) {
         final View view = window.getDecorView();
         if (view.getTag(R.id.appearance_backdrop) instanceof Binding previous) previous.close();
-        paint.backdrop = true;
-        paint.refresh();
         window.setBackgroundDrawable(paint);
         final Binding binding = new Binding(window, paint);
         view.setTag(R.id.appearance_backdrop, binding);

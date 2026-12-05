@@ -1,7 +1,4 @@
 #include "graphics_internal.h"
-#include <errno.h>
-#include <poll.h>
-#include <unistd.h>
 
 struct MdgReadback {
     MdgDevice *device;
@@ -46,20 +43,9 @@ bool mdg_readback_start(MdgReadback *readback, MdgImage *source) {
 }
 
 static MdgReadbackStatus observe(MdgImage *image, int *wait_fd) {
-    if (mdg_image_completion_owned(image)) {
-        MdgSubmitResult result = mdg_dmabuf_ready(image, wait_fd);
-        return result == MDG_SUBMIT_OK ? MDG_READBACK_READY : result == MDG_SUBMIT_DEFERRED
-            ? MDG_READBACK_PENDING : MDG_READBACK_FAILED;
-    }
-    int fd;
-    if (!mdg_image_fence(image, &fd)) return MDG_READBACK_FAILED;
-    if (fd < 0) return MDG_READBACK_READY;
-    struct pollfd event = {.fd = fd, .events = POLLIN};
-    int result;
-    do result = poll(&event, 1, 0); while (result < 0 && errno == EINTR);
-    if (!result) { *wait_fd = fd; return MDG_READBACK_PENDING; }
-    close(fd);
-    return result > 0 && event.revents == POLLIN ? MDG_READBACK_READY : MDG_READBACK_FAILED;
+    MdgSubmitResult result = mdg_image_ready(image, wait_fd);
+    return result == MDG_SUBMIT_OK ? MDG_READBACK_READY : result == MDG_SUBMIT_DEFERRED
+        ? MDG_READBACK_PENDING : MDG_READBACK_FAILED;
 }
 
 MdgReadbackStatus mdg_readback_poll(MdgReadback *readback, int *wait_fd) {

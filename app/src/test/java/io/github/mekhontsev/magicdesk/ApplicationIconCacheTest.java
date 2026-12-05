@@ -21,6 +21,66 @@ public final class ApplicationIconCacheTest {
     private Runnable watch(String key) { return cache.subscribe(key, () -> changes++); }
     private void drain() { while (!dispatched.isEmpty()) dispatched.remove().run(); }
 
+    @Test public void brokenViewDoesNotSkipNeighboursRefreshOrNextBatch() {
+        cache.subscribe("a", () -> { throw new IllegalStateException("view detached"); });
+        watch("a"); watch("b"); watch("c");
+        drain();
+        pending.get(0).accept(Map.of()); drain();
+        assertEquals(List.of("c"), requests.get(1));
+        assertEquals(2, changes);
+        cache.reset(); drain();
+        assertEquals(5, changes);
+        assertEquals(List.of("a", "b"), requests.get(2));
+    }
+
+    @Test public void rejectedSubscriptionLeavesNoDemandAndAllowsRetry() {
+        var reject = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var cache = new ApplicationIconCache<String,String>(2, 0, (keys, done) -> requests.add(keys), run -> {
+            if (reject.getAndSet(false)) throw new java.util.concurrent.RejectedExecutionException();
+            dispatched.add(run);
+        });
+        assertThrows(java.util.concurrent.RejectedExecutionException.class,
+                () -> cache.subscribe("unattached", () -> fail("leaked subscription")));
+        cache.subscribe("current", () -> { }); drain();
+        assertEquals(List.of(List.of("current")), requests);
+    }
+
+    @Test public void cancelledListenerInTheCurrentNotificationNeverRuns() {
+        for (boolean reset : new boolean[]{false,true}) {
+            Runnable[] closeSecond = new Runnable[1];
+            Runnable closeFirst = cache.subscribe("same", () -> closeSecond[0].run());
+            closeSecond[0] = cache.subscribe("same", () -> fail("released consumer notified"));
+            drain();
+            if (reset) cache.reset();
+            else pending.get(pending.size() - 1).accept(Map.of("same","pixels"));
+            closeFirst.run();
+            cache.reset(); drain();
+        }
+    }
+
+    @Test public void inlineOneShotUnsubscribesBeforeDeliveryEvenWhenNoArtworkExists() {
+        var cache = new ApplicationIconCache<String,String>(1, 0, (keys, complete) -> {
+            requests.add(keys); complete.accept(Map.of());
+        }, Runnable::run);
+        var values = new ArrayList<String>();
+        var close = cache.request("absent", values::add);
+        assertEquals(java.util.Collections.singletonList(null), values);
+        assertTrue(cache.snapshot().isEmpty());
+        close.run();
+        cache.reset();
+        assertEquals(List.of(List.of("absent")), requests);
+    }
+
+    @Test public void cancelledOneShotDoesNotPreventJoinedReadersFromReceivingTheResult() {
+        cache.request("art", ignored -> fail("cancelled request")).run();
+        var values = new ArrayList<String>();
+        cache.request("art", values::add); drain();
+        pending.get(0).accept(Map.of("art", "pixels")); drain();
+        cache.request("art", values::add);
+        assertEquals(List.of("pixels", "pixels"), values);
+        assertEquals(1, requests.size());
+    }
+
     @Test public void independentConsumersCoalesceWithoutCatalogAndCacheMisses() {
         watch("gimp"); watch("firefox"); watch("missing"); watch("gimp");
         assertTrue(requests.isEmpty());
@@ -32,7 +92,9 @@ public final class ApplicationIconCacheTest {
         assertEquals(List.of("missing"), requests.get(1));
         pending.get(1).accept(Map.of()); drain();
         var snapshot = cache.snapshot();
-        watch("missing"); drain();
+        watch("missing");
+        assertTrue("a cached miss scheduled more UI work", dispatched.isEmpty());
+        drain();
         assertEquals(2, requests.size());
         assertSame(snapshot, cache.snapshot());
         assertEquals("pixels", snapshot.get("gimp"));

@@ -40,8 +40,7 @@ final class DesktopSetupStatus {
     static Snapshot current() { return sSnapshot; }
 
     static void addListener(Runnable listener) {
-        LISTENERS.add(listener);
-        listener.run();
+        if (LISTENERS.add(listener)) ObserverDelivery.notify(listener);
     }
 
     static void removeListener(Runnable listener) { LISTENERS.remove(listener); }
@@ -88,6 +87,6 @@ final class DesktopSetupStatus {
     }
 
     private static void notifyListeners() {
-        for (Runnable listener : LISTENERS) listener.run();
+        LISTENERS.forEach(ObserverDelivery::notify);
     }
 }

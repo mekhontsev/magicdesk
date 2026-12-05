@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.app.ActivityManager.RunningAppProcessInfo;
 import android.graphics.Rect;
 
 import org.junit.Test;
@@ -13,8 +14,38 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 public final class FrameworkTaskObservationSourceTest {
+    @Test public void immersiveProcessReadIsSharedAndOnlyRequestedForMatchableClients() {
+        final var calls = new AtomicInteger();
+        final var process = new RunningAppProcessInfo();
+        process.uid = 10023;
+        process.pid = 123;
+        process.processName = "example.app";
+        final Supplier<List<RunningAppProcessInfo>> reader =
+                () -> { calls.incrementAndGet(); return List.of(process); };
+        assertEquals(Map.of(), FrameworkTaskObservationSource.immersiveProcessIds(List.of(), reader));
+        assertEquals(Map.of(), FrameworkTaskObservationSource.immersiveProcessIds(List.of(
+                client(1, false, 0, 10023, "example.app"),
+                client(2, true, null, 10023, "example.app"),
+                client(3, true, 0, -1, "example.app"),
+                client(4, true, 0, 10023, null)), reader));
+        assertEquals(0, calls.get());
+        assertEquals(Map.of(5, 123, 6, 123), FrameworkTaskObservationSource.immersiveProcessIds(List.of(
+                client(5, true, 0, 10023, "example.app"),
+                client(6, true, 2, 10023, "example.app"),
+                client(7, true, 0, 10099, "example.app"),
+                client(8, true, 0, 10023, "example.app:other")), reader));
+        assertEquals(1, calls.get());
+    }
+
+    private static FrameworkTaskSnapshot client(int id, boolean visible, Integer types, int uid, String process) {
+        return new FrameworkTaskSnapshot(null, id, id, 2, 1, 5, 1, null, null, "", "",
+                "example.app", "example.app", uid, process, new Rect(), visible, true, types);
+    }
+
     @Test
     public void taskStackFingerprintIsStableForUnchangedSamples() {
         final List<FrameworkTaskSnapshot> first =

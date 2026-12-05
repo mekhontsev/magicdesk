@@ -47,10 +47,7 @@ final class MagicDeskMcpRuntime implements Closeable {
         }
         if (mLocal == null) {
             final MagicDeskMcpHttpServer server = new MagicDeskMcpHttpServer(mHandler,
-                    () -> {
-                        final var values = MagicDeskMcpPreferences.load(mContext);
-                        return values.enabled ? values.token : "";
-                    });
+                    () -> MagicDeskMcpPreferences.activeToken(mContext, false));
             try {
                 server.start(MagicDeskMcpPreferences.HOST, MagicDeskMcpPreferences.PORT);
                 mLocal = server;
@@ -81,12 +78,8 @@ final class MagicDeskMcpRuntime implements Closeable {
             if (mNetwork != null && endpoint.equals(mNetworkEndpoint)) return;
             stopNetwork();
             final MagicDeskMcpHttpServer server = new MagicDeskMcpHttpServer(mNetworkHandler,
-                    () -> {
-                        final var values = MagicDeskMcpPreferences.load(mContext);
-                        return values.enabled && values.networkEnabled
-                                && RuntimeCapabilities.canAccessLocalNetwork(mContext)
-                                ? values.networkToken : "";
-                    });
+                    () -> RuntimeCapabilities.canAccessLocalNetwork(mContext)
+                            ? MagicDeskMcpPreferences.activeToken(mContext, true) : "");
             try {
                 server.startNetwork(binding.address, mSettings.networkPort);
                 mNetwork = server;
@@ -166,7 +159,7 @@ final class MagicDeskMcpRuntime implements Closeable {
         final MagicDeskMcpHttpServer.Snapshot local = mLocal == null ? null : mLocal.snapshot();
         final MagicDeskMcpHttpServer.Snapshot network = mNetwork == null ? null : mNetwork.snapshot();
         return new Snapshot(mSettings.enabled, local != null && local.running,
-                mSettings.localAccess, mSettings.networkAccess, mSettings.endpoint(),
+                mSettings.localAccess, mSettings.networkAccess, MagicDeskMcpPreferences.endpoint(),
                 local == null ? 0 : local.connections, local == null ? 0 : local.requests,
                 local == null ? 0 : local.rejected,
                 local == null || local.lastError.isEmpty() ? mLocalError : local.lastError,

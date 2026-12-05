@@ -65,31 +65,35 @@ final class ContentUriTransfer {
 
     static ParcelFileDescriptor materialize(android.content.Context context, Uri uri,
             BooleanSupplier cancelled, long limit) throws IOException {
-        return materialize(context, () -> context.getContentResolver().openInputStream(uri), cancelled, limit);
+        return materialize(context.getCacheDir(), () -> context.getContentResolver().openInputStream(uri), cancelled, limit);
     }
 
     interface InputSource { InputStream open() throws IOException; }
 
-    static ParcelFileDescriptor materialize(android.content.Context context, InputSource source,
+    static ParcelFileDescriptor materialize(java.io.File cache, InputSource source,
             BooleanSupplier cancelled, long limit) throws IOException {
-        java.io.File file = java.io.File.createTempFile("content-transfer-", ".data", context.getCacheDir());
+        ContentStreamCopy.checkCancelled(cancelled);
+        java.io.File file = java.io.File.createTempFile("content-transfer-", ".data", cache);
         ParcelFileDescriptor result = null;
-        boolean complete = false;
+        boolean linked = true;
         try {
             result = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
             try (var output = java.nio.file.Files.newOutputStream(file.toPath())) {
                 // Keep only descriptors during provider I/O; process death leaves no staging file.
                 java.nio.file.Files.delete(file.toPath());
+                linked = false;
+                ContentStreamCopy.checkCancelled(cancelled);
                 try (InputStream input = source.open()) {
                     if (input == null) throw new IOException("Content is unavailable");
                     ContentStreamCopy.copy(input, output, cancelled, limit);
                 }
             }
-            complete = true;
             return result;
-        } finally {
-            if (!complete && result != null) result.close();
-            java.nio.file.Files.deleteIfExists(file.toPath());
+        } catch (IOException | RuntimeException | Error failure) {
+            if (result != null) try { result.close(); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            if (linked) try { java.nio.file.Files.deleteIfExists(file.toPath()); }
+            catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
         }
     }
 

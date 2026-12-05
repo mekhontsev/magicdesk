@@ -6,19 +6,21 @@ import java.util.List;
 final class DesktopShellTasks implements AutoCloseable {
     private final DesktopShellActivity host;
     final ShellTaskCatalog catalog = new ShellTaskCatalog(this::request);
-    private TaskRepository.Snapshot tasks;
 
     DesktopShellTasks(DesktopShellActivity host) { this.host = host; }
 
     void update(TaskRepository.Snapshot snapshot) {
-        tasks = snapshot;
         if (snapshot == null || !snapshot.available) { catalog.update(List.of(), false); return; }
         catalog.update(snapshot.tasks.stream().filter(host::isTaskbarTask).map(task -> {
             var app = LauncherAppRepository.findApplication(host.getLauncherApps(), host.appProfile().application(task));
-            return new ShellTaskCatalog.Task(task.taskId, task.userId + ":" + task.packageName + ":" + task.componentName,
+            return new ShellTaskCatalog.Task(task.taskId, identity(task),
                     bounded(TaskTitle.resolve(host, app, task), 512), task.packageName, task.active, task.isFullscreen(), maximized(task),
                     MagicDeskRuntime.isTaskConcealed(host.getCurrentDisplayId(), task.taskId));
         }).toList(), true);
+    }
+
+    private static String identity(TaskRepository.TaskEntry task) {
+        return task.userId + ":" + task.packageName + ":" + task.componentName;
     }
 
     private static String bounded(String value, int size) {
@@ -33,10 +35,12 @@ final class DesktopShellTasks implements AutoCloseable {
     }
 
     private void request(ShellTaskCatalog.Task target, ShellTaskCatalog.Action action) {
+        var tasks = host.getTaskSnapshot();
         if (tasks == null || !tasks.available) return;
-        var task = tasks.tasks.stream().filter(item -> item.taskId == target.taskId()).findFirst().orElse(null);
+        var task = DesktopShellActivity.findTask(tasks, target.taskId());
         int display = host.getCurrentDisplayId();
-        if (task == null || task.displayId != display || !DesktopRuntimeBridge.hasWorkspace(display)) return;
+        if (task == null || task.displayId != display || !identity(task).equals(target.identity())
+                || !DesktopRuntimeBridge.hasWorkspace(display)) return;
         host.panels().releaseShellKeyboard();
         TaskRepository.ActionCallback completed = result -> {
             if (result == null || !result.success) CompatibilityDiagnostics.record("SHELL-ACTION-001",
@@ -59,5 +63,5 @@ final class DesktopShellTasks implements AutoCloseable {
         }
     }
 
-    @Override public void close() { tasks = null; catalog.close(); }
+    @Override public void close() { catalog.close(); }
 }

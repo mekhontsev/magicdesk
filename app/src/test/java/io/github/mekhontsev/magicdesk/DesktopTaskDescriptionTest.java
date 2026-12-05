@@ -44,7 +44,7 @@ public final class DesktopTaskDescriptionTest {
                     public boolean wholeDesktopViewer() { return desktop; }
                 }
                 static class DisplayTaskRecents {
-                    static void requestRefresh() { }
+                    static void hostChanged() { }
                     static void update(Activity activity) { }
                     static void forget(Activity activity) { }
                 }
@@ -69,8 +69,7 @@ public final class DesktopTaskDescriptionTest {
                     Palette palette() { return new Palette(primary,background); }
                 }
                 static class AppearanceStore {
-                    record Resolved(ShellAppearance theme) {}
-                    static Resolved resolved(Activity activity) { return new Resolved(activity.theme); }
+                    static ShellAppearance presented(Activity activity) { return activity.theme; }
                 }
                 static class FrameworkTaskDescriptionApi {
                     static void publish(Activity activity,String label,int resource,Bitmap bitmap,int primary,int background) {
@@ -186,10 +185,15 @@ public final class DesktopTaskDescriptionTest {
     @Test public void sharedStylingUsesOneMetadataOwnerForNativeAndHostedWindows() throws Exception {
         assertTrue(RuntimeSourceFixture.methods("UiAppearance", "refresh").contains("DesktopTaskDescription.refresh()"));
         for (String type : new String[] {"X11Activity", "WaylandActivity", "SettingsActivity", "FileManagerActivity",
-                "CommandConsoleActivity", "DiagnosticsActivity", "DeviceSetupActivity", "ControlActivity",
+                "DiagnosticsActivity", "DeviceSetupActivity", "ControlActivity",
                 "AppLogViewerActivity", "CompatibilityOnboardingActivity", "MagicDeskTouchpadActivity"}) {
             assertTrue(type, RuntimeSourceFixture.methods(type, "onCreate").contains("DesktopTaskDescription.apply("));
         }
+        String console = "CommandConsoleActivity";
+        assertTrue(RuntimeSourceFixture.methods(console, "onCreate").contains("openSession(request)"));
+        assertTrue(RuntimeSourceFixture.methods(console, "openSession").contains("onTitleChanged(next.title())"));
+        assertTrue(RuntimeSourceFixture.methods(console, "onTerminalDetached").contains("onTitleChanged(\"\")"));
+        assertTrue(RuntimeSourceFixture.methods(console, "onTitleChanged").contains("DesktopTaskDescription.apply("));
         for (String type : new String[] {"X11Activity", "WaylandActivity"}) {
             String source=java.nio.file.Files.readString(java.nio.file.Path.of(RuntimeSourceFixture.MAIN+type+".java"));
             assertFalse(type,source.contains("setTaskDescription("));

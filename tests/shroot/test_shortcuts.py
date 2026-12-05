@@ -3,6 +3,8 @@
 import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
+from graphical_fixture import read_restorable_clip, restore_clip
+from prepared_graphics import qualified_manifest, run_prepared
 import base64
 import json
 from pathlib import Path
@@ -22,28 +24,32 @@ def main():
     args = parser.parse_args()
     if args.trace_wayland and args.protocol != "wayland":
         parser.error("--trace-wayland requires --protocol wayland")
-    prepared = json.loads((args.build / "device-results.json").read_text())
-    manifest = json.loads((args.build / "manifest.json").read_text())
-    assert manifest == prepared["manifest"] and manifest["profile"] == "applications"
-    assert prepared["checks"] and all(item["passed"] for item in prepared["checks"])
-    root = prepared["directory"]
-    assert re.fullmatch(r"/data/local/tmp/md-guest-lab-[0-9a-f]{32}", root)
+    qualified_manifest(args.build, ("applications",))
     transport = load_transport()
     config = tomllib.loads(args.config.read_text())["mcp_servers"]["magicdesk"]
     client = transport.Client(config["url"], config["http_headers"]["Authorization"].removeprefix("Bearer "))
     state = client.call("get_state")
     assert state["shell"]["uid"] == 2000 and state["readiness"]["interactive"]
     assert not state["readiness"]["deviceLocked"] and not state["readiness"]["keyguardLocked"]
-    console = client.call("console.open", {"directory": root})["sessionId"]
     tag = uuid.uuid4().hex
     report = {"runId": tag, "protocol": args.protocol, "app": state["app"], "cases": [],
               "waylandTrace": args.trace_wayland}
+    suffix = "-repeat-digit" if args.repeat_digit else ""
+    receipt = args.protocol + "-shortcuts" + suffix + "-results.json"
+    run_prepared(args, transport, client, report, receipt,
+                 lambda console, root, cleanup: exercise(args, transport, client, report, console, root, cleanup))
+
+
+def exercise(args, transport, client, report, console, root, cleanup):
+    tag = report["runId"]
     display = None
     sessions = []
     recipes = []
     clipboard = None
     clipboard_changed = False
-    completed = False
+    launch_names = set()
+    guest_dir = "/tmp/md-shortcut-" + tag
+    owns_guest_dir = False
 
     def command(value):
         result = client.call("console.execute", {"sessionId": console, "command": value})
@@ -90,26 +96,26 @@ def main():
                 report["rejectedFilters"].append(name)
         cli = command("command -v shroot").strip()
         assert cli.startswith("/") and "\n" not in cli
-        installed = shlex.join([cli, "--store", root + "/rootfs/tmp/imported-rootfs", "--", "/bin/sh", "-c"])
+        installed = shlex.join([cli, "--store", root + "/store", "--", "/bin/sh", "-c"])
 
         def guest(value):
             return command("timeout 30 " + installed + " " + shlex.quote(value))
 
         guest("set -eu; if test ! -e /etc/passwd; then /bin/sh /usr/bin/md-prepare-applications; fi")
-        document = "/tmp/md-shortcut-" + tag + ".txt"
+        guest("mkdir -m 700 " + guest_dir)
+        owns_guest_dir = True
+        document = guest_dir + "/seed.txt"
         guest("printf 'seed\\n' > " + shlex.quote(document))
-        opened_document = "/tmp/md-open-" + tag + ".txt"
+        opened_document = guest_dir + "/opened.txt"
         opened_text = "File picker content: " + tag
         guest("printf %s " + shlex.quote(opened_text) + " > " + shlex.quote(opened_document))
         apk = command("pm path io.github.mekhontsev.magicdesk").strip().removeprefix("package:")
         assert apk.startswith("/") and "\n" not in apk
-        awaiter = root + "/md-shortcut-await-" + tag
-        transport.upload(client, args.build / "bundle/md-await-exit", awaiter)
-        command("chmod 700 " + shlex.quote(awaiter))
+        awaiter = root + "/md-await-exit"
         display = client.call("create_display", {"type": "virtual", "width": 1000, "height": 700, "densityDpi": 160})
 
         def focused_host(session, window):
-            host = wait("graphics_host_attached", sessionId=session, windowId=window)["matchingHosts"]
+            host = wait("graphics_host_attached", sessionId=session, windowId=window, displayId=display["id"])["matchingHosts"]
             assert len(host) == 1 and host[0]["displayId"] == display["id"] and not host[0]["managed"], host
             task = host[0]["taskId"]
             wait("task_focused", taskId=task, displayId=display["id"])
@@ -147,9 +153,10 @@ def main():
             recipes.append(path)
             encoder = shlex.join(["/system/bin/app_process", "-Xnoimage-dex2oat", "/",
                 "io.github.mekhontsev.magicdesk.GuestRecipeFixture", args.protocol,
-                root + "/rootfs/tmp/imported-rootfs", root + "/rootfs/usr/share/X11/xkb", name, command_line, path])
+                root + "/store", root + "/rootfs/usr/share/X11/xkb", name, command_line, path])
             command("env -u LD_PRELOAD -u LD_LIBRARY_PATH CLASSPATH=" + shlex.quote(apk)
                     + " " + encoder + " > " + shlex.quote(path))
+            launch_names.add(name)
             accepted = client.call("launch_desktop_entry", {"desktopPath": path, "displayId": display["id"],
                 "placement": "display", "instance": "new"})
             assert accepted.get("accepted"), accepted
@@ -159,7 +166,7 @@ def main():
             assert len(found) == 1, found
             session = found[0]["sessionId"]
             sessions.append(session)
-            ready = wait("graphics_window_present", sessionId=session)["session"]
+            ready = wait("graphics_window_present", sessionId=session, parentWindowId=0)["session"]
             assert ready["executorUid"] == 2000 and ready["serverUid"] not in (0, 2000), ready
             windows = [w for w in ready["windows"] if w["mapped"] and not w["parentWindowId"]]
             assert len(windows) == 1, windows
@@ -173,12 +180,10 @@ def main():
 
         editor = launch("mousepad", "/usr/bin/mousepad " + shlex.quote(document))
         editor["capture"] = capture(editor["taskId"], "editor")
-        clipboard = client.call("clipboard.read_text")
-        assert clipboard.get("access") in ("available", "empty") and not clipboard.get("truncated"), "Cannot preserve clipboard"
-        assert not clipboard.get("itemCount") or clipboard.get("mimeTypes") == ["text/plain"], "Non-text clipboard must not be replaced"
+        clipboard = read_restorable_clip(client)
         text = "MagicDesk guest: " + chr(0x416) + chr(0x1f600) + "\n" + tag
-        client.call("clipboard.write_text", {"text": text})
         clipboard_changed = True
+        client.call("clipboard.write_text", {"text": text})
         keys("CTRL_LEFT", "A")
         keys("CTRL_LEFT", "V")
         keys("CTRL_LEFT", "S")
@@ -221,7 +226,7 @@ def main():
         editor["openedCapture"] = capture(editor["taskId"], "opened-document")
         print("PASS file picker open, document title publication and actual content", flush=True)
 
-        saved_as = "/tmp/md-save-" + tag + ".txt"
+        saved_as = guest_dir + "/saved.txt"
         native, task = open_dialog(editor, "CTRL_LEFT", "SHIFT_LEFT", "S")
         keys("CTRL_LEFT", "A")
         type_path(saved_as)
@@ -255,8 +260,8 @@ def main():
         assert editor["overwrittenText"] == opened_text
         print("PASS overwrite confirmation and fresh-process readback", flush=True)
 
-        blocked = "/tmp/md-blocked-" + tag
-        guest("mkdir " + shlex.quote(blocked) + "; chmod 000 " + shlex.quote(blocked))
+        blocked = guest_dir + "/blocked"
+        guest("mkdir -m 000 " + blocked)
         native, task = open_dialog(editor, "CTRL_LEFT", "SHIFT_LEFT", "S")
         keys("CTRL_LEFT", "A")
         type_path(blocked + "/forbidden.txt")
@@ -276,7 +281,7 @@ def main():
         native, task = open_dialog(editor, "CTRL_LEFT", "SHIFT_LEFT", "S")
         # Fixture-only points in the captured 1000x700 GTK chooser, not production UI policy.
         keys("CTRL_LEFT", "A")
-        type_path("/tmp/placeholder.txt")
+        type_path(guest_dir + "/placeholder.txt")
         keys("CTRL_LEFT", "TAB")
         client.call("input.gesture", {"displayId": display["id"], "type": "tap",
             "points": [{"x": 976, "y": 114 if args.protocol == "wayland" else 95}]})
@@ -299,16 +304,16 @@ def main():
         keys("ENTER")
         if folder_popup is not None:
             wait("graphics_family_absent", sessionId=editor["sessionId"], windowId=native, memberId=folder_popup)
-        guest("test -d /tmp/" + folder)
+        guest("test -d " + guest_dir + "/" + folder)
         keys("ESCAPE")
         dialog_gone(editor, native)
         focused_host(editor["sessionId"], editor["windowId"])
-        guest("test -d /tmp/" + folder)
-        editor["createdFolder"] = "/tmp/" + folder
+        guest("test -d " + guest_dir + "/" + folder)
+        editor["createdFolder"] = guest_dir + "/" + folder
         print("PASS file chooser creates a directory, cancellation retains only that directory", flush=True)
 
         # A unique application config keeps another run's notation/preferences out of this case.
-        calculator_command = shlex.join(["env", "GALCULATOR_CONFIG=/tmp/md-galculator-" + tag,
+        calculator_command = shlex.join(["env", "GALCULATOR_CONFIG=" + guest_dir + "/galculator",
             *(["WAYLAND_DEBUG=client"] if args.trace_wayland else []), "/usr/bin/galculator"])
         calculator = launch("galculator", calculator_command)
         first, second, expected = ("2", "2", "4") if args.repeat_digit else ("7", "8", "15")
@@ -331,7 +336,7 @@ def main():
         client.call("launch_desktop_entry", {"desktopPath": editor["path"], "displayId": display["id"],
             "placement": "display", "instance": "reuse"})
         wait("task_focused", taskId=editor["taskId"], displayId=display["id"])
-        attached = wait("graphics_host_attached", sessionId=editor["sessionId"], windowId=editor["windowId"])
+        attached = wait("graphics_host_attached", sessionId=editor["sessionId"], windowId=editor["windowId"], displayId=display["id"])
         assert len(attached["matchingHosts"]) == 1 and attached["matchingHosts"][0]["taskId"] == editor["taskId"]
         print("PASS simultaneous applications, independent close and recipe reuse", flush=True)
         client.call("graphics.close_window", {"sessionId": editor["sessionId"], "windowId": editor["windowId"]})
@@ -339,59 +344,38 @@ def main():
         editor["exit"] = command("timeout 25 " + shlex.quote(awaiter) + " " + shlex.quote(editor["path"] + ".exit"))
         final = client.call("get_state")
         assert not final["workspaces"] and final["homeLease"] is None
-        completed = True
+        report["passed"] = True
     except Exception as error:
         report["failure"] = str(error)
-        report["failureState"] = client.call("get_state")
-        report["failureLog"] = command("logcat -d -t 12000 | grep -E 'InputDispatcher|ClipboardService|HostedContent|MagicDeskClipboard' | tail -100")
+        with cleanup.step("collect failure state"):
+            report["failureState"] = client.call("get_state")
+        with cleanup.step("collect failure log"):
+            report["failureLog"] = command("logcat -d -t 12000 | grep -E 'InputDispatcher|ClipboardService|HostedContent|MagicDeskClipboard' | tail -100")
         if display:
-            report["failureCapture"] = capture(None, "failure")
+            with cleanup.step("capture failed display"):
+                report["failureCapture"] = capture(None, "failure")
         raise
     finally:
-        errors = []
         report["logs"] = {}
         for path in recipes:
-            try:
+            with cleanup.step("download " + path):
                 if command("test ! -f " + shlex.quote(path + ".log") + " || printf present"):
                     local = args.build / Path(path + ".log").name
                     transport.download(client, path + ".log", local, overwrite=True)
                     content = local.read_text()
                     report["logs"][path] = {"file": local.name, "bytes": local.stat().st_size,
                         "monitorWarnings": content.count("GDK_IS_MONITOR")}
-            except Exception as error:
-                errors.append(str(error))
-        # A failed observation must still clean up a launch already accepted by the app.
-        for session in client.call("graphics.list")["sessions"]:
-            if session["name"].startswith("Guest recipe " + tag + " ") and session["sessionId"] not in sessions:
-                sessions.append(session["sessionId"])
-        for session in sessions:
-            try:
-                if any(s["sessionId"] == session for s in client.call("graphics.list")["sessions"]):
-                    client.call("graphics.stop", {"sessionId": session})
-                wait("graphics_session_absent", sessionId=session)
-            except Exception as error:
-                errors.append(str(error))
+        if launch_names:
+            cleanup.sessions(client, sessions, lambda item: item["name"] in launch_names)
         if display:
-            try:
-                client.call("remove_display", {"displayId": display["id"], "uniqueId": display["uniqueId"]})
-                wait("display_absent", displayId=display["id"])
-            except Exception as error:
-                errors.append(str(error))
+            cleanup.display(client, display)
         if clipboard_changed:
-            try:
-                if clipboard.get("text"):
-                    client.call("clipboard.write_text", {"text": clipboard.get("text", ""), "sensitive": clipboard.get("sensitive", False)})
-                else:
-                    client.call("clipboard.clear")
-            except Exception as error:
-                errors.append(str(error))
-        client.call("console.close", {"sessionId": console})
-        report["cleanupErrors"] = errors
-        report["passed"] = completed and not errors
-        suffix = "-repeat-digit" if args.repeat_digit else ""
-        (args.build / (args.protocol + "-shortcuts" + suffix + "-results.json")).write_text(json.dumps(report, indent=2) + "\n")
-        if errors:
-            raise RuntimeError("Incomplete fixture cleanup: " + repr(errors))
+            with cleanup.step("restore clipboard"):
+                restore_clip(client, clipboard)
+        if owns_guest_dir:
+            with cleanup.step("remove guest shortcut files"):
+                guest("if test -d " + guest_dir + "/blocked; then chmod 700 " + guest_dir
+                      + "/blocked || exit 1; fi; rm -rf -- " + guest_dir)
 
 
 if __name__ == "__main__":

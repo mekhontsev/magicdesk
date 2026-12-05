@@ -152,7 +152,6 @@ final class InputMethodMenuController {
                             if (mActivity.isActivityUnavailable()) return;
                             if (errorResult != null) Toast.makeText(mActivity,
                                     ShellAccess.usefulMessage(errorResult), Toast.LENGTH_LONG).show();
-                            mActivity.taskbar().updateKeyboardLayout();
                         }));
             });
             mHardware.addView(button, new LinearLayout.LayoutParams(-1, mUi.menuItemHeight()));
@@ -188,8 +187,8 @@ final class InputMethodMenuController {
         }
         new Thread(() -> {
             try {
-                ShellAccess.run("/system/bin/ime set "
-                        + ShellCommandLine.quote(id));
+                ShellAccess.run("/system/bin/ime set --user " + FrameworkUserApi.clientUserId(mActivity)
+                        + " " + ShellCommandLine.quote(id));
                 HardwareKeyboardLayoutController.refresh();
             } catch (Exception error) {
                 Log.w(TAG, "Could not select input method", error);

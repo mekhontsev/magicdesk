@@ -10,6 +10,33 @@ import org.junit.Test;
 import java.util.Arrays;
 
 public final class ShellDesktopFocusControllerTest {
+    @Test public void interruptedCloseStillDrainsWorkAndSealsAdmission() throws Exception {
+        var controller = new ShellDesktopFocusController(null, () -> false, null, null);
+        var field = ShellDesktopFocusController.class.getDeclaredField("mExecutor");
+        field.setAccessible(true);
+        var worker = (java.util.concurrent.ExecutorService) field.get(controller);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var time = java.util.concurrent.TimeUnit.SECONDS;
+        var earlier = worker.submit(() -> { entered.countDown(); release.await(); return true; });
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            assertTrue(entered.await(3, time));
+            var closing = pool.submit(() -> {
+                Thread.currentThread().interrupt();
+                controller.close();
+                return Thread.currentThread().isInterrupted();
+            });
+            try { closing.get(200, java.util.concurrent.TimeUnit.MILLISECONDS); org.junit.Assert.fail("closed before drain"); }
+            catch (java.util.concurrent.TimeoutException expected) {}
+            release.countDown();
+            assertTrue(earlier.get(3,time));
+            assertTrue(closing.get(3,time));
+            controller.close();
+            org.junit.Assert.assertThrows(IllegalStateException.class, () -> controller.configure(4));
+        } finally { release.countDown(); pool.shutdownNow(); controller.close(); }
+    }
+
     @Test
     public void launchSupersedesRepairFromStartDismissal() {
         final ShellDesktopFocusController.FocusObservation focus =
@@ -94,41 +121,64 @@ public final class ShellDesktopFocusControllerTest {
     }
 
     @Test
-    public void refreshesMissingOrStaleLiveInputFocus() {
-        assertTrue(ShellDesktopFocusController.requiresInputFocusRefresh(
+    public void refreshesMissingOrStaleLiveInputFocus() throws Exception {
+        assertTrue(requiresRefresh(
                 50, 50, 42, -1, false));
-        assertTrue(ShellDesktopFocusController.requiresInputFocusRefresh(
+        assertTrue(requiresRefresh(
                 50, 50, 42, 41, true));
     }
 
     @Test
-    public void ignoresCurrentOrDeadInputFocus() {
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+    public void ignoresCurrentOrDeadInputFocus() throws Exception {
+        assertFalse(requiresRefresh(
                 50, 50, 42, 42, true));
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+        assertFalse(requiresRefresh(
                 50, 50, 42, 41, false));
     }
 
     @Test
-    public void phoneNavigationIsNotMissingDesktopInput() {
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+    public void phoneNavigationIsNotMissingDesktopInput() throws Exception {
+        assertFalse(requiresRefresh(
                 50, 0, 42, -1, false));
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+        assertFalse(requiresRefresh(
                 50, 0, 42, 41, true));
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+        assertFalse(requiresRefresh(
                 50, -1, 42, -1, false));
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+        assertFalse(requiresRefresh(
                 -1, -1, 42, -1, false));
     }
 
     @Test
-    public void repairsOnlyTheActiveDisplayOnEveryTarget() {
-        assertTrue(ShellDesktopFocusController.requiresInputFocusRefresh(
+    public void repairsOnlyTheActiveDisplayOnEveryTarget() throws Exception {
+        assertTrue(requiresRefresh(
                 0, 0, 42, -1, false));
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+        assertFalse(requiresRefresh(
                 0, 50, 42, -1, false));
-        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+        assertFalse(requiresRefresh(
                 50, 51, 42, -1, false));
+    }
+
+    private static boolean requiresRefresh(int display, int active, int target, int input, boolean live)
+            throws ReflectiveOperationException {
+        String dump = "Input Dispatcher State:\n  FocusedDisplayId: " + active + "\n"
+                + "  FocusedApplications:\n  FocusedWindows:\n";
+        if (input >= 0) dump += "    displayId=" + display + ", name='app com.test/.Main'\n";
+        dump += "  FocusRequests:\n";
+        if (input >= 0) dump += "    1: name=app com.test/.Main, id=1, displayId=" + display
+                + ", inputConfig=0x0, alpha=1, applicationInfo.name=ActivityRecord{1 u0 com.test/.Main t"
+                + input + "}, ownerUid=10001, token=x\n";
+        return ShellDesktopFocusController.requiresInputFocusRefresh(
+                TaskInputWindowParser.readWindowSnapshot(dump), display, target, id -> id == input && live);
+    }
+
+    @Test
+    public void modalFocusIsNotAMissingInputWindow() throws Exception {
+        String dump = "Input Dispatcher State:\n  FocusedDisplayId: 20\n  FocusedApplications:\n"
+                + "    displayId=20, name='ActivityRecord{1 u0 app/.Main t42}'\n  FocusedWindows:\n"
+                + "    displayId=20, name='abc Application Error: app'\n  FocusRequests:\n";
+        assertFalse(ShellDesktopFocusController.requiresInputFocusRefresh(
+                TaskInputWindowParser.readWindowSnapshot(dump), 20, 42,
+                id -> { throw new AssertionError("dialog must not trigger a task lookup"); }));
     }
 
     @Test

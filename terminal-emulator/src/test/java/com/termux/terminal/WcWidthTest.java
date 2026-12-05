@@ -49,6 +49,18 @@ public class WcWidthTest extends TestCase {
 		assertWidthIs(0, 0xFE0F);
 	}
 
+	public void testUtf16SlicesDoNotReadPastTheEnd() {
+		char[] selector = Character.toChars(0xe0100);
+		assertEquals(1, WcWidth.zeroWidthCharsCount(selector, 0, 2));
+		assertEquals(0, WcWidth.zeroWidthCharsCount(selector, 0, 1));
+		assertEquals(0, WcWidth.zeroWidthCharsCount(selector, 1, 2));
+		char[] truncated = {selector[0]};
+		assertEquals(1, WcWidth.width(truncated, 0));
+		assertEquals(0, WcWidth.zeroWidthCharsCount(truncated, 0, 2));
+		char[] broken = {selector[0], '\u0301'};
+		assertEquals(1, WcWidth.zeroWidthCharsCount(broken, 0, 2));
+	}
+
 	public void testWordJoiner() {
 		// https://en.wikipedia.org/wiki/Word_joiner
 		// The word joiner (WJ) is a code point in Unicode used to separate words when using scripts

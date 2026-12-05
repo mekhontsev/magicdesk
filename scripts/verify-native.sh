@@ -40,11 +40,18 @@ trap 'exit 143' TERM
 cmake "-DINPUT=$project_dir/native/magicdesk_guest_session.sh" \
     "-DOUTPUT=$work/magicdesk_guest_session.inc" -P "$project_dir/native/embed-guest-session.cmake"
 
-for fixture in magicdesk_hosted_keycodes_test magicdesk_guest_files_test magicdesk_process_signal_test magicdesk_pty_working_directory_test magicdesk_pty_lifecycle_test magicdesk_pty_peer_output_test magicdesk_pipe_shell_test magicdesk_virtual_mouse_test magicdesk_virtual_mouse_setup_test; do
+for fixture in magicdesk_hosted_keycodes_test magicdesk_guest_files_test magicdesk_process_signal_test magicdesk_screenrecord_test magicdesk_pty_working_directory_test magicdesk_pty_lifecycle_test magicdesk_pty_peer_output_test magicdesk_pipe_shell_test magicdesk_web_relay_test magicdesk_virtual_mouse_test magicdesk_virtual_mouse_setup_test; do
     printf 'Compile: %s (%s)\n' "$fixture" "$compiler"
     "$compiler" -std=c17 -D_GNU_SOURCE -O2 -Wall -Wextra -UNDEBUG \
         -I"$work" "$project_dir/native/tests/$fixture.c" -o "$work/$fixture"
 done
+
+dbus_flags=$(pkg-config --cflags --libs dbus-1)
+"$compiler" -std=c17 -O2 -Wall -Wextra -Werror -UNDEBUG \
+    "$project_dir/x11-runtime/tests/command_fifo_test.c" -o "$work/x11_command_fifo_test"
+"$compiler" -std=c17 -O2 -Wall -Wextra -Werror -UNDEBUG \
+    "$project_dir/native/tests/magicdesk_bus_response_test.c" "$project_dir/native/linux-settings/bus_wire.c" \
+    -Wl,--wrap=send,--wrap=realloc,--wrap=poll,--wrap=clock_gettime $dbus_flags -o "$work/magicdesk_bus_response_test"
 
 "$compiler" -std=c17 -O2 -Wall -Wextra -UNDEBUG \
     "$project_dir/vendor/magicdesk-x11/examples/window-icon-test.c" -o "$work/x11_window_icon_test"
@@ -67,10 +74,13 @@ graphics="$project_dir/hosted-runtime/src/main/cpp/graphics"
 TMPDIR=$work
 export TMPDIR
 cd -- "$work"
+timeout --kill-after=2s 15s ./magicdesk_bus_response_test
 timeout --kill-after=2s 15s ./magicdesk_pty_working_directory_test
 timeout --kill-after=2s 15s ./magicdesk_pty_peer_output_test
 timeout --kill-after=2s 15s ./magicdesk_pipe_shell_test
+timeout --kill-after=2s 15s ./magicdesk_web_relay_test
 timeout --kill-after=2s 15s ./magicdesk_process_signal_test
+timeout --kill-after=2s 15s ./magicdesk_screenrecord_test
 for mode in pressure fragmented metadata hup signal oversized jobs jobs-signal; do
     timeout --kill-after=2s 15s ./magicdesk_pty_lifecycle_test "$mode"
 done
@@ -80,7 +90,8 @@ timeout --kill-after=2s 15s ./magicdesk_guest_files_test
 timeout --kill-after=2s 15s ./magicdesk_hosted_keycodes_test
 timeout --kill-after=2s 15s ./x11_window_icon_test
 timeout --kill-after=2s 15s ./x11_density_settings_test
+timeout --kill-after=2s 15s ./x11_command_fifo_test
 timeout --kill-after=2s 15s ./hosted_graphics_test --software
 timeout --kill-after=2s 15s ./hosted_fd_stream_test
 timeout --kill-after=2s 15s ./hosted_window_size_test
-printf 'Native host fixtures verified (21 runs).\n'
+printf 'Native host fixtures verified.\n'

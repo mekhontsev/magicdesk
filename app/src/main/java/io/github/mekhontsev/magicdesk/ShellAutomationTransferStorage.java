@@ -22,18 +22,28 @@ final class ShellAutomationTransferStorage implements AutomationFileTransfers.St
         }
     }
 
+    static ParcelFileDescriptor openReadOnly(FileIdentity file) throws IOException {
+        return ShellAccess.openVerifiedShellFile(file.path(), "r", file.device(), file.inode(), false);
+    }
+
+    static ParcelFileDescriptor openReadOnly(String path) throws IOException {
+        return openReadOnly(identity(ShellAccess.getShellFileInfo(path)));
+    }
+
     @Override public InputStream read(FileIdentity file, long offset) throws IOException {
-        final var stream = new ParcelFileDescriptor.AutoCloseInputStream(
-                ShellAccess.openVerifiedShellFile(verified(file), "r"));
+        if (offset < 0) throw new IllegalArgumentException("negative file offset");
+        final var stream = new ParcelFileDescriptor.AutoCloseInputStream(openReadOnly(file));
         try {
             stream.getChannel().position(offset);
             return stream;
-        } catch (IOException failure) { stream.close(); throw failure; }
+        } catch (IOException | RuntimeException | Error failure) {
+            try (stream) { throw failure; }
+        }
     }
 
     @Override public void write(FileIdentity file, long offset, byte[] data) throws IOException {
         try (var stream = new ParcelFileDescriptor.AutoCloseOutputStream(
-                ShellAccess.openVerifiedShellFile(verified(file), "rw"))) {
+                ShellAccess.openVerifiedShellFile(file.path(), "rw", file.device(), file.inode(), false))) {
             final var channel = stream.getChannel();
             channel.position(offset);
             final ByteBuffer buffer = ByteBuffer.wrap(data);
@@ -43,7 +53,8 @@ final class ShellAutomationTransferStorage implements AutomationFileTransfers.St
     }
 
     @Override public FileIdentity publish(FileIdentity file, String target, boolean overwrite) throws IOException {
-        return identity(ShellAccess.publishVerifiedShellFile(verified(file), target, overwrite));
+        return identity(ShellAccess.publishVerifiedShellFile(file.path(), file.device(), file.inode(),
+                target, overwrite));
     }
 
     @Override public void delete(FileIdentity file) throws IOException {
@@ -51,14 +62,8 @@ final class ShellAutomationTransferStorage implements AutomationFileTransfers.St
         ShellAccess.deleteVerifiedShellFile(file.path(), file.device(), file.inode());
     }
 
-    private static ShellFileInfo verified(FileIdentity file) throws IOException {
-        final ShellFileInfo actual = ShellAccess.getShellFileInfo(file.path());
-        if (!file.sameFile(identity(actual))) throw new IOException("file identity changed");
-        return actual;
-    }
-
     private static FileIdentity identity(ShellFileInfo file) throws IOException {
-        if (file == null || file.symbolicLink || !file.isRegularFile()) throw new IOException("ordinary file required");
+        if (file == null || !file.isDirectRegularFile()) throw new IOException("ordinary file required");
         return new FileIdentity(file.absolutePath, file.deviceId, file.inode, file.size, file.modified);
     }
 }

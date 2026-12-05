@@ -12,10 +12,10 @@ final class AndroidContentIntentAdapter {
     }
 
     static Intent open(final AndroidContentPayload payload) {
-        if (payload == null || !payload.canOpen()) {
+        final Uri uri = payload == null ? null : payload.openUri();
+        if (uri == null) {
             return null;
         }
-        final Uri uri = payload.openUri();
         final Intent intent = new Intent(Intent.ACTION_VIEW);
         if (payload.hasUris()) {
             intent.setDataAndType(uri, payload.preferredMimeType());
@@ -31,28 +31,29 @@ final class AndroidContentIntentAdapter {
         if (payload == null || !payload.canShare()) {
             return null;
         }
-        final ArrayList<Uri> uris = new ArrayList<>(payload.uris());
+        final int count = payload.uriItems.size();
         final Intent intent = new Intent(
-                uris.size() > 1
+                count > 1
                         ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND)
                 .setType(payload.preferredMimeType());
-        if (!payload.text.isEmpty()) {
-            intent.putExtra(Intent.EXTRA_TEXT, payload.text);
-        }
+        final String plainText = payload.hasText() ? payload.plainText() : null;
+        final ClipData clip = payload.toClipData(plainText);
+        if (plainText != null) intent.putExtra(Intent.EXTRA_TEXT, plainText);
         if (!payload.htmlText.isEmpty()) {
             intent.putExtra(Intent.EXTRA_HTML_TEXT, payload.htmlText);
         }
         if (!payload.subject.isEmpty()) {
             intent.putExtra(Intent.EXTRA_SUBJECT, payload.subject);
         }
-        if (uris.size() == 1) {
-            intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
-        } else if (!uris.isEmpty()) {
-            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        if (count == 1) {
+            intent.putExtra(Intent.EXTRA_STREAM, payload.uriItems.get(0).uri);
+        } else if (count > 1) {
+            final ArrayList<Uri> streams = new ArrayList<>(count);
+            for (final var item : payload.uriItems) streams.add(item.uri);
+            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, streams);
         }
-        final ClipData clip = payload.toClipData();
         intent.setClipData(clip);
-        if (!uris.isEmpty()) {
+        if (count != 0) {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         }
         return intent;

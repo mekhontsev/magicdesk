@@ -5,6 +5,71 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GuestOperationTest {
+    private static GuestEnvironmentOperations.Operation operation(boolean playback, Runnable close) {
+        var session = new ShellCommandSession("/", new ShellCommandSession.CommandExecutor() {
+            @Override public ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout) {
+                throw new AssertionError("unexpected dispatch");
+            }
+            @Override public void close() { close.run(); }
+        }, "test");
+        return new GuestEnvironmentOperations.Operation("command", DesktopExecBackend.APP, 10123, playback, session);
+    }
+
+    @Test public void rejectedWorkerNeverConsumesCapacityAndPreservesCleanupFailures() {
+        var rejected = new java.util.concurrent.RejectedExecutionException("worker unavailable");
+        var closed = new java.util.ArrayList<String>();
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { throw rejected; });
+        var registry = new GuestEnvironmentOperations(pool);
+        try {
+            for (int i = 0; i < 6; i++) {
+                var cleanup = new IllegalStateException("command cleanup " + i);
+                var operation = operation(true, () -> { closed.add("command"); throw cleanup; });
+                operation.audioSlot.attach(() -> closed.add("audio"));
+                assertSame(rejected, assertThrows(java.util.concurrent.RejectedExecutionException.class,
+                        () -> registry.submit(() -> operation, null)));
+                assertSame(cleanup, rejected.getSuppressed()[i]);
+                assertEquals(java.util.List.of("command", "audio"), closed);
+                closed.clear();
+                assertThrows(java.io.IOException.class, () -> registry.require(operation.id));
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test public void cleanupFailureDoesNotStrandCompletionOrTheAudioService() throws Exception {
+        var events = new java.util.ArrayList<String>();
+        var op = operation(true, () -> { events.add("command"); throw new IllegalStateException("close refused"); });
+        op.audioSlot.attach(() -> events.add("audio"));
+        op.exitCode = 0;
+        op.finish();
+        var result = op.observe(0, 0);
+        assertEquals("failed", result.getString("state"));
+        assertEquals(0, result.getInt("exitCode"));
+        assertEquals("close refused", result.getString("error"));
+        op.cancel();
+        assertEquals(java.util.List.of("command", "audio"), events);
+    }
+
+    @Test public void wrappedTailPreservesLatestBytesAcrossSmallAndOversizeWrites() throws Exception {
+        var op = operation(false, () -> { });
+        var input = new java.io.ByteArrayOutputStream();
+        var random = new java.util.Random(9192);
+        for (int length : new int[]{0, 1, 65534, 1, 2, 19, 65535, 7, 90000, 1, 0}) {
+            byte[] block = new byte[length + 4]; random.nextBytes(block);
+            input.write(block, 3, length);
+            op.append(block, 3, length);
+            byte[] all = input.toByteArray();
+            int start = Math.max(0, all.length - 65536);
+            var result = op.snapshot();
+            assertEquals(new String(all, start, all.length - start, StandardCharsets.UTF_8), result.getString("output"));
+            assertEquals(all.length, result.getLong("outputBytes"));
+            assertEquals(start > 0, result.getBoolean("truncated"));
+        }
+        op.cancel();
+        long revision = op.snapshot().getLong("revision");
+        op.cancel();
+        assertEquals(revision, op.snapshot().getLong("revision"));
+    }
+
     @Test public void outputIsBoundedAndCancellationDoesNotClaimCompletion() throws Exception {
         var operation = new GuestEnvironmentOperations.Operation("literal command", DesktopExecBackend.APP, 10123, false,
                 new ShellCommandSession("/data/user/0/test"));

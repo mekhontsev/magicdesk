@@ -2,11 +2,9 @@
 import _bootstrap
 import hashlib
 from pathlib import Path
-import secrets
 import shlex
 import shutil
-import socket
-import threading
+from fixture_channel import run_channel
 
 
 class AppFiles:
@@ -44,72 +42,19 @@ class AppFiles:
         return value
 
     def transfer(self, remote, local, *, upload=False):
-        token = secrets.token_hex(32).encode('ascii')
-        errors = []
-        stopped = threading.Event()
-        connection_lock = threading.Lock()
-        active = []
-        with socket.socket() as listener:
-            listener.bind(('127.0.0.1', 0))
-            listener.listen(1)
-            listener.settimeout(15)
+        def exchange(stream):
+            with Path(local).open('rb' if upload else 'wb') as file:
+                if upload:
+                    shutil.copyfileobj(file, stream)
+                else:
+                    shutil.copyfileobj(stream, file)
 
-            def serve():
-                try:
-                    connection, _ = listener.accept()
-                    with connection:
-                        with connection_lock:
-                            if stopped.is_set():
-                                return
-                            active.append(connection)
-                        connection.settimeout(120)
-                        with connection.makefile('rwb') as stream:
-                            received = bytearray()
-                            while len(received) < len(token):
-                                chunk = stream.read(len(token) - len(received))
-                                if not chunk:
-                                    raise IOError('Incomplete fixture transfer authentication')
-                                received.extend(chunk)
-                            if not secrets.compare_digest(received, token):
-                                raise IOError('Unrecognized fixture transfer peer')
-                            with Path(local).open('rb' if upload else 'wb') as file:
-                                if upload:
-                                    shutil.copyfileobj(file, stream)
-                                else:
-                                    shutil.copyfileobj(stream, file)
-                except BaseException as error:
-                    errors.append(error)
-
-            def cancel():
-                stopped.set()
-                with connection_lock:
-                    for channel in [listener, *active]:
-                        try:
-                            channel.shutdown(socket.SHUT_RDWR)
-                        except OSError:
-                            pass
-
-            worker = threading.Thread(target=serve, name='fixture-files')
-            worker.start()
-            nc = '/system/bin/toybox nc -w 120 127.0.0.1 ' + str(listener.getsockname()[1])
-            hello = 'printf %s ' + shlex.quote(token.decode())
+        def invoke(hello, nc):
             command = (hello + ' | ' + nc + ' > ' + shlex.quote(str(remote)) if upload else
                        '( ' + hello + '; cat ' + shlex.quote(str(remote)) + ' ) | ' + nc)
-            try:
-                self.command('set -o pipefail\n' + command)
-            except BaseException:
-                cancel()
-                worker.join()
-                raise
-            else:
-                # EVENT_WAIT: transfer EOF or its socket deadline; no replay on failure.
-                worker.join(125)
-                if worker.is_alive():
-                    cancel()
-                    worker.join()
-                    raise TimeoutError('Fixture transfer did not finish')
-            if errors:
-                raise errors[0]
+            return self.command('set -o pipefail\n' + command)
+
+        run_channel(invoke, exchange, accept_timeout=15, io_timeout=120, finish_timeout=125)
         with Path(local).open('rb') as file:
             digest = hashlib.file_digest(file, 'sha256').hexdigest()
         actual = self.command(shlex.join(['sha256sum', str(remote)]))['output'].split()[0]

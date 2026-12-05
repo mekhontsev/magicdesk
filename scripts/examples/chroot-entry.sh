@@ -70,7 +70,6 @@ if [ -n "$guest_session" ] && [ -n "${MAGICDESK_GUEST_FILES_HELPER:-}" ]; then
     guest_file_token=$MAGICDESK_GUEST_FILES_TOKEN
 fi
 
-# The guest chooses its login shell and home. No passwords or host loader variables cross the boundary.
 if [ -n "$guest_session" ] && [ -n "${MAGICDESK_AUTOMATION_HELPER:-}" ]; then
     mkdir -p "$root/tmp/magicdesk-automation"
     mount --bind "${MAGICDESK_AUTOMATION_HELPER%/*}" "$root/tmp/magicdesk-automation"
@@ -84,6 +83,23 @@ if [ -n "$guest_session" ] && [ -n "${MAGICDESK_APPEARANCE_HELPER:-}" ]; then
     guest_appearance_socket=$MAGICDESK_APPEARANCE_SOCKET
     guest_appearance_token=$MAGICDESK_APPEARANCE_TOKEN
 fi
+# Both paths run the same fixed script. Guest arguments never become shell source.
+set -- -c '
+    export USER="$1" LOGNAME="$1"
+    work=$2; shift 2
+    HOME=$(awk -F: '\''$1 == ENVIRON["USER"] { print $6; exit }'\'' /etc/passwd)
+    [ -n "$HOME" ] || { echo "No home for Linux user: $USER" >&2; exit 1; }
+    export HOME
+    [ -n "$work" ] || work=$HOME
+    cd -- "$work" || exit 1
+    if [ "$#" -eq 0 ]; then set -- /bin/sh -l; fi
+    exec "$@"
+' magicdesk-chroot "$user" "$work" "$@"
+if [ "$user" = root ]; then
+    set -- /bin/sh "$@"
+else
+    set -- su -m -s /bin/sh -- "$user" "$@"
+fi
 exec /system/bin/chroot "$root" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
     TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 DISPLAY="$guest_display" XAUTHORITY="$guest_auth" \
     WAYLAND_DISPLAY="$guest_wayland" XDG_SESSION_TYPE="$guest_session" \
@@ -93,21 +109,4 @@ exec /system/bin/chroot "$root" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bi
     MAGICDESK_AUTOMATION_TOKEN="$guest_automation_token" \
     PIPEWIRE_REMOTE="$guest_audio_native" PULSE_SERVER="${guest_audio_pulse:+unix:$guest_audio_pulse}" \
     MAGICDESK_AUDIO_PIPEWIRE="$guest_audio_native" MAGICDESK_AUDIO_PULSE="$guest_audio_pulse" \
-    /bin/sh -c '
-        user=$1; work=$2; shift 2
-        entry=$(awk -F: -v name="$user" '\''$1 == name { print $0; exit }'\'' /etc/passwd)
-        [ -n "$entry" ] || { echo "Unknown Linux user: $user" >&2; exit 1; }
-        home=$(printf "%s\n" "$entry" | cut -d: -f6)
-        export HOME="$home" USER="$user" LOGNAME="$user"
-        [ -n "$work" ] || work=$home
-        cd "$work"
-        if [ "$#" -eq 0 ]; then set -- /bin/sh -l; fi
-        if [ "$user" = root ]; then exec "$@"; fi
-        # su accepts a shell command; quote each supplied argument without interpreting it.
-        command=
-        for arg do
-            quoted=$(printf "%s" "$arg" | sed "s/'\''/'\''\\\\'\'''\''/g")
-            command="$command '\''$quoted'\''"
-        done
-        exec su -m -s /bin/sh -c "$command" "$user"
-    ' magicdesk-chroot "$user" "$work" "$@"
+    "$@"

@@ -37,8 +37,16 @@ final class DesktopSelfTestCleanup {
         boolean sessionClosed = !desktopAttempted || displayId < Display.DEFAULT_DISPLAY;
         // Display loss has its own production destination: the phone panel.
         // Determine it from lifecycle state, never from whichever window is visible.
-        final boolean displayAlreadyRemoved = displayId > Display.DEFAULT_DISPLAY
-                && !ExternalDisplayController.displayExists(displayId);
+        Boolean displayAlreadyRemoved = false;
+        if (desktopAttempted && displayId > Display.DEFAULT_DISPLAY) {
+            try {
+                displayAlreadyRemoved = !ExternalDisplayController.displayExists(displayId);
+            } catch (IOException | RuntimeException error) {
+                displayAlreadyRemoved = null;
+                clean = false;
+                detail.append("display presence: ").append(usefulMessage(error)).append("; ");
+            }
+        }
         // Close fixtures while their production task/plane owner is still alive.
         // Removing them after HOME presentation can let SystemUI replace HOME.
         try {
@@ -47,7 +55,7 @@ final class DesktopSelfTestCleanup {
             removeFixtureTasks(phoneFixtureTaskIds, ownedFixtureTaskIds);
             waitForTaskAbsent(DesktopSelfTestComponents.FIXTURE_CLASS);
             waitForTaskAbsent(DesktopSelfTestComponents.BROWSER_FIXTURE_CLASS);
-        } catch (IOException error) {
+        } catch (IOException | RuntimeException error) {
             clean = false;
             detail.append("fixture removal: ")
                     .append(usefulMessage(error)).append("; ");
@@ -61,7 +69,7 @@ final class DesktopSelfTestCleanup {
                 if (target == DesktopSelfTestTarget.PHONE) {
                     waitForLocalDesktopCleanup();
                 }
-            } catch (IOException error) {
+            } catch (IOException | RuntimeException error) {
                 clean = false;
                 detail.append("desktop task quiescence: ")
                         .append(usefulMessage(error)).append("; ");
@@ -77,7 +85,7 @@ final class DesktopSelfTestCleanup {
                 } else {
                     waitForDesktopRepositoryEmpty(displayId);
                 }
-            } catch (IOException error) {
+            } catch (IOException | RuntimeException error) {
                 clean = false;
                 detail.append("desktop repository cleanup: ")
                         .append(usefulMessage(error)).append("; ");
@@ -101,7 +109,7 @@ final class DesktopSelfTestCleanup {
                                     + displayId);
                 }
                 lease.close();
-            } catch (IOException error) {
+            } catch (IOException | RuntimeException error) {
                 clean = false;
                 detail.append("display lease: ")
                         .append(usefulMessage(error)).append("; ");
@@ -110,27 +118,16 @@ final class DesktopSelfTestCleanup {
         if (target == DesktopSelfTestTarget.SIMULATED
                 && lease != null
                 && displayId > Display.DEFAULT_DISPLAY) {
-            final long deadline = SystemClock.uptimeMillis()
-                    + STEP_TIMEOUT_MILLIS;
-            boolean removed = false;
-            do {
-                if (!ExternalDisplayController.displayExists(displayId)) {
-                    removed = true;
-                    break;
-                }
-                BoundedStateAwaiter.pause(
-                        BoundedStateAwaiter.Reason.DISPLAY_STATE,
-                        POLL_MILLIS);
-            } while (SystemClock.uptimeMillis() < deadline);
-            if (!removed) {
+            try {
+                DesktopSelfTestDisplayRemovalSuite.waitForDisplayRemoval(displayId);
+            } catch (IOException | RuntimeException error) {
                 clean = false;
-                detail.append("display ").append(displayId)
-                        .append(" remained; ");
+                detail.append("display removal: ").append(usefulMessage(error)).append("; ");
             }
             if (ShellAccess.isReady()) {
                 try {
                     waitForDesktopRepositoryEmpty(displayId);
-                } catch (IOException error) {
+                } catch (IOException | RuntimeException error) {
                     clean = false;
                     detail.append("desktop repository cleanup: ")
                             .append(usefulMessage(error)).append("; ");
@@ -149,7 +146,7 @@ final class DesktopSelfTestCleanup {
                                 taskId.intValue());
                     }
                 }
-            } catch (IOException error) {
+            } catch (IOException | RuntimeException error) {
                 clean = false;
                 detail.append("fixture repository verification: ")
                         .append(usefulMessage(error)).append("; ");
@@ -165,7 +162,7 @@ final class DesktopSelfTestCleanup {
                         detail.append(SimulatedDisplayLease.SETTING).append('=')
                                 .append(configured).append("; ");
                     }
-                } catch (IOException error) {
+                } catch (IOException | RuntimeException error) {
                     clean = false;
                     detail.append("setting verification: ")
                             .append(usefulMessage(error)).append("; ");
@@ -179,7 +176,7 @@ final class DesktopSelfTestCleanup {
                         : DesktopSelfTestResult.State.FAIL,
                 "CLEANUP-001", "Restore self-test environment",
                 clean ? "target=" + target + ", complete" : detail.toString());
-        if (desktopAttempted && displayId >= Display.DEFAULT_DISPLAY) {
+        if (desktopAttempted && displayId >= Display.DEFAULT_DISPLAY && displayAlreadyRemoved != null) {
             verifyPhoneDestination(result, displayAlreadyRemoved);
         }
     }
@@ -197,7 +194,7 @@ final class DesktopSelfTestCleanup {
         removeFixtureTasks(null, ownedTaskIds);
     }
 
-    private static void closeFixture(final TaskRepository.TaskEntry task)
+    static void closeFixture(final TaskRepository.TaskEntry task)
             throws IOException {
         final CountDownLatch completion = new CountDownLatch(1);
         final TaskRepository.ActionResult[] action =
@@ -207,6 +204,7 @@ final class DesktopSelfTestCleanup {
             completion.countDown();
         });
         try {
+            // EVENT_WAIT: task close callback; without acknowledgement absence cannot be verified.
             if (!completion.await(
                     STEP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
                 throw new IOException(
@@ -247,6 +245,7 @@ final class DesktopSelfTestCleanup {
         if (!snapshot.available) {
             throw new IOException(snapshot.error);
         }
+        IOException failure = null;
         for (final TaskRepository.TaskEntry task : snapshot.tasks) {
             if (!ownedTaskIds.contains(Integer.valueOf(task.taskId))
                     || !DesktopSelfTestComponents.isFixtureTask(task)) {
@@ -256,31 +255,43 @@ final class DesktopSelfTestCleanup {
                     && task.displayId == Display.DEFAULT_DISPLAY) {
                 phoneFixtureTaskIds.add(Integer.valueOf(task.taskId));
             }
-            if (!DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()
-                    && requiresPhoneDesktopExitBeforeRemoval(
-                    task.displayId, task.windowingMode,
-                    DesktopCompatibilitySettings.current().enabled(
-                            DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY))) {
-                // Removing a phone freeform task directly leaves its ID in
-                // Nubia's DesktopRepository. Leave the desk before removal.
-                ShellAccess.run(
-                        TaskRepository
-                                .createClientPreservingFullscreenTransitionCommand(
-                                        task.displayId, task.taskId));
-                waitForTask(
-                        task.displayId,
-                        fixtureClass(task),
-                        entry -> entry.taskId == task.taskId
-                                && "fullscreen".equals(
-                                        entry.windowingMode));
-                waitForTaskAbsentFromDesktopRepository(
-                        task.displayId, task.taskId);
+            try {
+                removeFixtureTask(task);
+            } catch (IOException | RuntimeException error) {
+                final IOException rejected = error instanceof IOException io ? io
+                        : new IOException("cannot close fixture task " + task.taskId + ": " + error, error);
+                failure = ResourceCleanup.combine(failure, rejected);
+                if (Thread.currentThread().isInterrupted()) break;
             }
-            closeFixture(task);
-            if (task.displayId == Display.DEFAULT_DISPLAY) {
-                waitForTaskAbsentFromDesktopRepository(
-                        task.displayId, task.taskId);
-            }
+        }
+        if (failure != null) throw failure;
+    }
+
+    private static void removeFixtureTask(final TaskRepository.TaskEntry task) throws IOException {
+        if (!DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()
+                && requiresPhoneDesktopExitBeforeRemoval(
+                task.displayId, task.windowingMode,
+                DesktopCompatibilitySettings.current().enabled(
+                        DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY))) {
+            // Removing a phone freeform task directly leaves its ID in
+            // Nubia's DesktopRepository. Leave the desk before removal.
+            ShellAccess.run(
+                    TaskRepository
+                            .createClientPreservingFullscreenTransitionCommand(
+                                    task.displayId, task.taskId));
+            waitForTask(
+                    task.displayId,
+                    fixtureClass(task),
+                    entry -> entry.taskId == task.taskId
+                            && "fullscreen".equals(
+                                    entry.windowingMode));
+            waitForTaskAbsentFromDesktopRepository(
+                    task.displayId, task.taskId);
+        }
+        closeFixture(task);
+        if (task.displayId == Display.DEFAULT_DISPLAY) {
+            waitForTaskAbsentFromDesktopRepository(
+                    task.displayId, task.taskId);
         }
     }
 
@@ -338,6 +349,7 @@ final class DesktopSelfTestCleanup {
             closed.countDown();
         });
         try {
+            // EVENT_WAIT: production close callback; timeout is not proof that Desktop closed.
             if (!closed.await(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 throw new IOException("desktop session close timed out");
             }
@@ -382,7 +394,7 @@ final class DesktopSelfTestCleanup {
             result.add(DesktopSelfTestResult.State.PASS, code, title,
                     "display=0 destination=" + (displayRemoved ? "control-panel" : "home")
                             + " component=" + destination.flattenToShortString());
-        } catch (IOException error) {
+        } catch (IOException | RuntimeException error) {
             result.add(DesktopSelfTestResult.State.FAIL, code, title,
                     usefulMessage(error));
         }
@@ -397,7 +409,7 @@ final class DesktopSelfTestCleanup {
             // TaskRepository.active ranks applications and deliberately excludes HOME.
             // This assertion needs Android's actual focus, including launcher tasks.
             final FrameworkTaskSnapshot[] tasks =
-                    ShellAccess.readTaskSnapshots(Display.DEFAULT_DISPLAY, 200);
+                    ShellAccess.readTaskInventory(Display.DEFAULT_DISPLAY);
             for (final FrameworkTaskSnapshot task : tasks) {
                 if (task.focused && task.visible) {
                     last = task.topActivityName;
@@ -440,7 +452,7 @@ final class DesktopSelfTestCleanup {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
         do {
             final TaskStackParser.Entry task = findTaskOnAnyDisplay(
-                    ShellAccess.run("/system/bin/cmd activity stack list"),
+                    DesktopSelfTestTasks.readStack(),
                     className);
             if (task == null) {
                 return;
@@ -456,7 +468,7 @@ final class DesktopSelfTestCleanup {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
         do {
             final TaskStackParser.Entry task = findDesktopTaskOnAnyDisplay(
-                    ShellAccess.run("/system/bin/cmd activity stack list"));
+                    DesktopSelfTestTasks.readStack());
             if (task == null) {
                 return;
             }
@@ -499,9 +511,7 @@ final class DesktopSelfTestCleanup {
                                             .repositoryDumpCommand()),
                             displayId));
             final Set<Integer> liveFreeformTasks = new LinkedHashSet<>();
-            for (final TaskStackParser.Entry task : TaskStackParser.parse(
-                    ShellAccess.run(
-                            "/system/bin/cmd activity stack list"))) {
+            for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
                 if (task.displayId == displayId
                         && "freeform".equals(task.windowingMode)) {
                     liveFreeformTasks.add(Integer.valueOf(task.taskId));

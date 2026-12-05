@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import time
+from compositor_cache import build_cache
 
 root = Path(__file__).resolve().parent
 report = {'passed': False, 'commands': []}
@@ -24,9 +25,10 @@ libraries = [p for p in Path('/usr/lib').glob('**/libweston-13.so.0') if p.is_fi
 assert len(libraries) == 1, libraries
 stock = libraries[0].resolve()
 report.update(stock=str(stock), stockSha256=hashlib.sha256(stock.read_bytes()).hexdigest())
-configs = sorted(Path('/var/cache/magicdesk/weston').glob('13.0.4-*/build/compile_commands.json'))
-assert configs, 'The probe needs the cached release headers and compiler configuration'
-rows = json.loads(configs[-1].read_text())
+db = 'build/compile_commands.json'
+cache = build_cache('weston', '13.0.4', db)
+report['buildCache'] = str(cache)
+rows = json.loads((cache / db).read_text())
 row = next(r for r in rows if r['file'].endswith('/desktop/surface.c'))
 source = (Path(row['directory']) / row['file']).resolve()
 declarations = source.read_text().split('static void\nweston_desktop_surface_update_view_position')[0]

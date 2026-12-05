@@ -19,7 +19,7 @@ final class TerminalTaskLabel {
             final TerminalProcessInfo process,
             final String oscTitle) {
         final String base = clean(fallback, MAX_TITLE_LENGTH, "Terminal");
-        final String executable = process == null ? "" : process.executable;
+        final String executable = process == null ? "" : clean(process.executable, process.executable.length(), "");
         final String primary = executable.isEmpty() || isShell(executable)
                 ? base : executable;
         final String title = clean(oscTitle, MAX_TITLE_LENGTH, "");
@@ -61,23 +61,21 @@ final class TerminalTaskLabel {
         final StringBuilder clean = new StringBuilder(Math.min(
                 value.length(), maxLength));
         boolean pendingSpace = false;
-        for (int index = 0;
-                index < value.length() && clean.length() < maxLength;
-                index++) {
-            final char character = value.charAt(index);
-            if (Character.getType(character) == Character.FORMAT) { continue; }
+        for (int index = 0; index < value.length() && clean.length() < maxLength;) {
+            final int character = value.codePointAt(index);
+            final int width = Character.charCount(character);
+            index += width;
+            int type = Character.getType(character);
+            if (type == Character.FORMAT || type == Character.SURROGATE) continue;
             if (Character.isWhitespace(character)
                     || Character.isISOControl(character)) {
                 pendingSpace = clean.length() > 0;
                 continue;
             }
-            if (pendingSpace && clean.length() < maxLength) {
-                clean.append(' ');
-            }
+            if (width + (pendingSpace ? 1 : 0) > maxLength - clean.length()) break;
+            if (pendingSpace) clean.append(' ');
             pendingSpace = false;
-            if (clean.length() < maxLength) {
-                clean.append(character);
-            }
+            clean.appendCodePoint(character);
         }
         final String result = clean.toString().trim();
         return result.isEmpty() ? fallback : result;

@@ -73,7 +73,7 @@ public final class DesktopWidgetHostsTest {
                 int getCurrentDisplayId() { return 0; }
             }
             static class Profile { long serialNumber; }
-            static class ExternalDisplayController { static String getDisplayUniqueId(int id) { return "phone"; } }
+            static class DesktopDisplayCatalog { static String systemUniqueId(int id) { return "phone"; } }
             static class DesktopWidgetHostIds {
                 DesktopWidgetHostIds(Object preferences) {}
                 static String workspaceKey(long profile, String unique) { return unique; }

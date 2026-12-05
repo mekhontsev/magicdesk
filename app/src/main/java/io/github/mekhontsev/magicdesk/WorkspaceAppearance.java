@@ -16,6 +16,7 @@ public final class WorkspaceAppearance {
 
     public record Snapshot(String scope, ShellAppearance current, ShellAppearance committed,
             String patch, String committedPatch, String previewId, long revision) { }
+    public record GlobalSnapshot(ShellAppearance current, ShellAppearance committed, String previewId, long revision) { }
 
     private final AppearanceScope<ShellAppearance> mGlobal;
     private final Map<String, AppearanceScope<WorkspaceAppearancePatch>> mScopes;
@@ -30,7 +31,8 @@ public final class WorkspaceAppearance {
         mGlobal = global; mScopes = Map.copyOf(scopes); mRevision = revision;
         mSavedGlobal = ShellAppearanceJson.encode(global.committed()).toString();
         ShellAppearanceJson.parse(mSavedGlobal);
-        ShellAppearanceJson.parse(ShellAppearanceJson.encode(global.current()).toString());
+        if (global.current() != global.committed())
+            ShellAppearanceJson.parse(ShellAppearanceJson.encode(global.current()).toString());
         JSONObject saved = new JSONObject(), previews = new JSONObject();
         Map<String, Snapshot> resolved = new LinkedHashMap<>();
         Set<ShellResources> resources = new LinkedHashSet<>();
@@ -39,10 +41,13 @@ public final class WorkspaceAppearance {
             String key = requireScope(item.getKey());
             var state = item.getValue();
             var current = state.current().resolve(global.current());
-            var committed = state.committed().resolve(global.committed());
+            var committed = global.current() == global.committed() && state.current() == state.committed()
+                    ? current : state.committed().resolve(global.committed());
             // Both cancellation orders must remain valid while global and local previews coexist.
-            resources.add(state.committed().resolve(global.current()).resources());
-            resources.add(state.current().resolve(global.committed()).resources());
+            if (global.current() != global.committed() && state.current() != state.committed()) {
+                resources.add(state.committed().resolve(global.current()).resources());
+                resources.add(state.current().resolve(global.committed()).resources());
+            }
             resources.add(current.resources()); resources.add(committed.resources());
             resolved.put(key, new Snapshot(key, current, committed, state.current().json(),
                     state.committed().json(), state.previewId(), revision));
@@ -98,8 +103,8 @@ public final class WorkspaceAppearance {
         Snapshot value = mResolved.get(scope);
         return value == null ? mGlobal.current() : value.current();
     }
-    AppearanceTransaction.Snapshot snapshot() {
-        return new AppearanceTransaction.Snapshot(mGlobal.current(), mGlobal.committed(), mGlobal.previewId(), mGlobal.revision());
+    GlobalSnapshot snapshot() {
+        return new GlobalSnapshot(mGlobal.current(), mGlobal.committed(), mGlobal.previewId(), mGlobal.revision());
     }
     Snapshot snapshot(String scope) {
         requireScope(scope);
@@ -145,6 +150,15 @@ public final class WorkspaceAppearance {
     }
     WorkspaceAppearance removeOverride(String scope) throws JSONException {
         return replace(scope, new AppearanceScope<>(WorkspaceAppearancePatch.EMPTY));
+    }
+    WorkspaceAppearance applyPreset(String scope, ShellAppearance preset) throws JSONException {
+        if (scope == null) return apply(current().withStyle(preset));
+        var patch = new JSONObject(snapshot(scope).patch());
+        var style = ShellAppearanceJson.encode(preset);
+        for (String key : new String[] {"palette", "colors", "typography", "shape", "feedback", "controls"}) {
+            patch.put(key, style.get(key));
+        }
+        return apply(scope, patch.toString());
     }
     private static void requireRevision(long actual, long expected) {
         if (actual != expected) throw new IllegalStateException("Appearance changed since this edit started; reload and retry");

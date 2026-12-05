@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 
 from test_oci_services import Suite
+from fixture_cleanup import finish_scratch_suite
 
 
 def main():
@@ -71,7 +72,7 @@ def main():
             if created:
                 suite.command(prefix + ['--', '/bin/rmdir', target])
         finally:
-            suite.finish()
+            finish_scratch_suite(suite)
 
 
 if __name__ == '__main__':

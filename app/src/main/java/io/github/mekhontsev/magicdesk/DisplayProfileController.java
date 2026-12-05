@@ -12,7 +12,6 @@ import java.io.IOException;
 
 public final class DisplayProfileController {
     private static final String TAG = "MagicDeskDisplayProfile";
-    private static final long DISPLAY_SETTLE_MILLIS = 1_000L;
 
     private final Context mContext;
     private final Host mHost;
@@ -37,17 +36,17 @@ public final class DisplayProfileController {
         mDisplayListener = new DisplayManager.DisplayListener() {
             @Override
             public void onDisplayAdded(final int displayId) {
-                scheduleRefresh();
+                scheduleRefresh(this);
             }
 
             @Override
             public void onDisplayRemoved(final int displayId) {
-                scheduleRefresh();
+                scheduleRefresh(this);
             }
 
             @Override
             public void onDisplayChanged(final int displayId) {
-                scheduleRefresh();
+                scheduleRefresh(this);
             }
         };
         displayManager.registerDisplayListener(mDisplayListener, mHandler);
@@ -67,13 +66,16 @@ public final class DisplayProfileController {
         if (mProfile != null) {
             return mProfile;
         }
-        final String displayKey = resolveProfileKey();
-        mProfileDisplayKey = displayKey;
+        return loadCurrentProfile(resolveProfileKey());
+    }
+
+    private DisplayProfileStore.Profile loadCurrentProfile(final String displayKey) {
         final Display profileDisplay = getProfileDisplay();
         mProfile = loadProfile(
                 displayKey,
                 initialDpi(profileDisplay),
                 mHost.getDesktopOutput(), mHost.getSessionPolicy());
+        mProfileDisplayKey = displayKey;
         mHost.onDisplayProfileReset();
         return mProfile;
     }
@@ -90,9 +92,7 @@ public final class DisplayProfileController {
         if (mProfile != null && displayKey.equals(mProfileDisplayKey)) {
             return;
         }
-        mProfile = null;
-        mProfileDisplayKey = displayKey;
-        getProfile();
+        loadCurrentProfile(displayKey);
     }
 
     void reloadStoredProfile() {
@@ -190,10 +190,10 @@ public final class DisplayProfileController {
         refreshForDisplay();
     }
 
-    void scheduleRefresh() {
-        mHandler.removeCallbacks(mRefresh);
-        mHandler.post(mRefresh);
-        mHandler.postDelayed(mRefresh, DISPLAY_SETTLE_MILLIS);
+    private void scheduleRefresh(final DisplayManager.DisplayListener source) {
+        if (source == mDisplayListener && !mHandler.hasCallbacks(mRefresh)) {
+            mHandler.post(mRefresh);
+        }
     }
 
     private String resolveProfileKey() {
@@ -228,7 +228,7 @@ public final class DisplayProfileController {
 
     private static String readDisplayUniqueId(final int displayId) {
         try {
-            return ExternalDisplayController.getDisplayUniqueId(displayId);
+            return DesktopDisplayCatalog.systemUniqueId(displayId);
         } catch (IOException | RuntimeException error) {
             Log.w(TAG, "Cannot read stable display id=" + displayId, error);
             return "";

@@ -24,9 +24,7 @@ public class GuestRuntimeTest {
             builder.environment().remove("MAGICDESK_GUEST_HOME");
             builder.environment().remove("MAGICDESK_COMMAND_APK");
             builder.environment().put("HOME", home.toString());
-            var process = builder.start();
-            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(output, 0, process.waitFor());
+            String output = FixtureCommand.output(builder, 0, 5000);
             assertEquals((args.size() == 1 ? home.resolve("linux").toString() : "custom path") + "\n", output);
         }
         assertFalse(Files.exists(home.resolve("linux")));
@@ -235,9 +233,7 @@ public class GuestRuntimeTest {
             builder.environment().put("DISPLAY", ":37");
             builder.environment().put("MAGICDESK_TOOLS", tools.toString());
             builder.environment().put("MAGICDESK_ANDROID_SHELL", "sh");
-            var process = builder.start();
-            String[] arguments = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n");
-            assertEquals(0, process.waitFor());
+            String[] arguments = FixtureCommand.output(builder, 0, 5000).split("\n");
             var expected = new java.util.ArrayList<>(plan.launcherArguments().subList(1, plan.launcherArguments().size()));
             String source = protocol == GraphicalProtocol.X11 ? "/tmp/.X11-unix/X37" : GuestGraphicalConnection.WAYLAND_PATH;
             expected.addAll(List.of(protocol == GraphicalProtocol.X11 ? "--socket-resource-path" : "--socket-path", source, "opaque ' endpoint"));
@@ -247,26 +243,35 @@ public class GuestRuntimeTest {
         }
     }
 
-    @Test public void graphicalFilePreparationLoadsGuestLoginEnvironment() throws Exception {
+    @Test public void graphicalHelpersAreAttachedReadOnlyInTheClientLaunchItself() throws Exception {
         assumeFalse(System.getProperty("os.name").startsWith("Windows"));
         Path tools = temporary.newFolder().toPath();
-        Path stub = Files.writeString(tools.resolve("shroot"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        Path log = tools.resolve("calls");
+        Path stub = Files.writeString(tools.resolve("shroot"),
+                "#!/bin/sh\n{ printf 'CALL\\n'; printf '%s\\n' \"$@\"; } >> \"$LOG\"\nprintf '1000:1001'");
         assertTrue(stub.toFile().setExecutable(true));
-        var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "/root", ""),
-                "/root", "application", GraphicalProtocol.WAYLAND);
-        var builder = new ProcessBuilder("sh", "-c",
-                GuestGraphicalConnection.invocation(plan, GraphicalProtocol.WAYLAND, true));
-        builder.environment().put("PATH", tools + ":" + System.getenv("PATH"));
-        builder.environment().put("MAGICDESK_GRAPHICS_ENDPOINT", "endpoint");
-        builder.environment().put("MAGICDESK_GUEST_LIBRARIES", "/host/helpers");
-        builder.environment().put("MAGICDESK_TOOLS", tools.toString());
-        builder.environment().put("MAGICDESK_ANDROID_SHELL", "sh");
-        builder.environment().put("MAGICDESK_GUEST_FILES_SOCKET", "files-socket");
-        builder.environment().put("MAGICDESK_GUEST_FILES_TOKEN", "files-token");
-        var process = builder.start();
-        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals(0, process.waitFor());
-        assertTrue(output.contains("--\n/bin/sh\n-lc\nmkdir -p /tmp/magicdesk-helpers\n"));
-        assertTrue(output.contains("--bind-ro\n/host/helpers\n/tmp/magicdesk-helpers\n"));
+        for (var protocol : GraphicalProtocol.values()) for (boolean boot : List.of(false, true)) {
+            Files.deleteIfExists(log);
+            var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "", "", true),
+                    "/", "application", protocol);
+            var builder = new ProcessBuilder("sh", "-c", GuestGraphicalConnection.invocation(
+                    plan, protocol, true, new GuestSessionOptions("", boot)));
+            builder.environment().putAll(java.util.Map.of("LOG", log.toString(), "DISPLAY", ":1",
+                    "MAGICDESK_GRAPHICS_ENDPOINT", "endpoint", "MAGICDESK_GUEST_LIBRARIES", "/host/with 'space",
+                    "MAGICDESK_TOOLS", tools.toString(), "MAGICDESK_ANDROID_SHELL", "sh",
+                    "MAGICDESK_GUEST_FILES_SOCKET", "files-socket", "MAGICDESK_GUEST_FILES_TOKEN", "files-token"));
+            FixtureCommand.output(builder, 0, 5000);
+            var calls = Files.readString(log).split("CALL\n");
+            assertEquals(boot ? 3 : 2, calls.length);
+            if (boot) {
+                assertTrue(calls[1].contains("id -u"));
+                assertFalse(calls[1].contains("mkdir") || calls[1].contains("--bind"));
+                assertTrue(calls[2].contains("\n1000:1001\n"));
+            }
+            String client = calls[calls.length - 1];
+            assertTrue(client.contains("--bind-ro-create\n/host/with 'space\n/tmp/magicdesk-helpers\n"));
+            assertTrue(client.contains("MAGICDESK_GUEST_FILES_TOKEN=files-token"));
+            assertTrue(client.contains("\napplication\n"));
+        }
     }
 }

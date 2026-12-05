@@ -5,6 +5,51 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public final class TerminalSessionsTest {
+    @Test public void tmuxLookupReturnsClientMapFromTheSameObservationAndRejectsReusedIds() throws Exception {
+        String provider="TmuxSessionProvider";
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.nestedClass(provider,"Session")
+                + RuntimeSourceFixture.nestedClass(provider,"Snapshot")
+                + RuntimeSourceFixture.nestedClass(provider,"Selection")
+                + RuntimeSourceFixture.nestedClass(provider,"SessionCallback")
+                + RuntimeSourceFixture.methods(provider,"resolve","prepare")
+                + """
+                static class Context {}
+                static String normalizeName(String s) { return s; }
+                static String createCommand(String name) { return name; }
+                static boolean isSessionId(String id) { return "$0".equals(id); }
+                static Queue<Snapshot> replies = new ArrayDeque<>();
+                static int queries,creates;
+                static void list(Context c,java.util.function.BiConsumer<Snapshot,Throwable> done) {
+                    queries++; done.accept(replies.remove(),null);
+                }
+                static void run(Context c,String cmd,java.util.function.Consumer<Throwable> done) {
+                    creates++; done.accept(null);
+                }
+                static Snapshot snapshot(String name,long created,long client) {
+                    return new Snapshot(true,true,"",List.of(new Session("$0",name,1,1,created)),
+                            Map.of(client,"$0"),Map.of(),Map.of());
+                }
+                public static void verify() {
+                    var original=snapshot("old",100,12).sessions.get(0);
+                    var renamed=snapshot("renamed",100,13);
+                    var replacement=snapshot("old",101,14);
+                    replies.add(replacement);
+                    resolve(null,original,(value,error)->check(error instanceof IOException && value==null,"reused ID selected"));
+                    replies.add(renamed);
+                    resolve(null,original,(value,error)->check(error==null && value.snapshot()==renamed
+                            && value.session()==renamed.sessions.get(0),"rename or live client mapping lost"));
+                    replies.add(renamed);
+                    prepare(null,"$0",null,(value,error)->check(error==null && value.snapshot()==renamed
+                            && value.snapshot().clients.containsKey(13L),"existing session reread or lost client"));
+                    var added=snapshot("new",103,16);
+                    replies.add(renamed); replies.add(added);
+                    prepare(null,null,"new",(value,error)->check(error==null && value.session()==added.sessions.get(0)
+                            && value.snapshot()==added,"new session not returned with creation observation"));
+                    check(queries==5 && creates==1 && replies.isEmpty(),"unnecessary lookup or creation");
+                }
+                """);
+    }
+
     @Test public void resumeReusesCapturedSessionAndChoosesOnlyWhenMissing() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class Activity {
@@ -27,9 +72,8 @@ public final class TerminalSessionsTest {
                     static int choices;
                     static void create(Activity activity){choices++;}
                 }
-                static class DesktopRuntimeBridge { static Set<Integer> workspaceDisplayIds(){return Set.of();} }
-                static class ToolLaunchTarget {
-                    static Object resolve(String placement,int display,Set<Integer> workspaces){
+                static class DesktopRuntimeBridge {
+                    static Object resolveToolTarget(String placement,int display){
                         check(placement.equals("auto") && display==0,"resume not placed on phone");return new Object();
                     }
                 }

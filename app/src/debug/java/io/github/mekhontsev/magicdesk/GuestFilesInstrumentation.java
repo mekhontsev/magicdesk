@@ -51,17 +51,16 @@ public final class GuestFilesInstrumentation extends Instrumentation {
         ExecutorSocketEndpoint admission = null;
         boolean started = false;
         try {
-            var prepare = new GuestLaunchPlan(identity, "", List.of("/bin/sh", "-c", "mkdir -p /tmp/magicdesk-helpers"));
-            require(setup.execute(words(prepare.arguments())).exitCode() == 0, "helper directory");
             exchange = new HostedFileExchange(context.getCacheDir().getPath() + "/unused-files", null, "", token);
             var target = exchange;
-            admission = new ExecutorSocketEndpoint(2000, 10_000, ShellAccess::openUnixEndpoint, fd -> target.acceptGuest(ParcelFileDescriptor.dup(fd.getFileDescriptor())),
+            admission = new ExecutorSocketEndpoint(2000, 10_000, ShellAccess::openExecutorEndpoint, fd -> target.acceptGuest(ParcelFileDescriptor.dup(fd.getFileDescriptor())),
                     ready::completeExceptionally);
             endpoint = admission.name;
-            var plan = new GuestLaunchPlan(identity, "", List.of("/tmp/magicdesk-helpers/libmagicdesk_guest_files.so", "--",
+            var plan = new GuestLaunchPlan(identity, "", List.of(GuestGraphicalConnection.HELPERS + "/libmagicdesk_guest_files.so", "--",
                     "/bin/sh", "-c", "printf READY; exec tail -f /dev/null"));
-            String command = words(plan.launcherArguments()) + " --bind-ro " + ShellCommandLine.quote(context.getApplicationInfo().nativeLibraryDir)
-                    + " /tmp/magicdesk-helpers --env " + ShellCommandLine.quote("MAGICDESK_GUEST_FILES_SOCKET=" + endpoint)
+            String command = words(plan.launcherArguments())
+                    + GuestGraphicalConnection.mountHelpers(ShellCommandLine.quote(context.getApplicationInfo().nativeLibraryDir))
+                    + " --env " + ShellCommandLine.quote("MAGICDESK_GUEST_FILES_SOCKET=" + endpoint)
                     + " --env " + ShellCommandLine.quote("MAGICDESK_GUEST_FILES_TOKEN=" + token)
                     + " -- " + words(plan.command());
             new Thread(() -> {

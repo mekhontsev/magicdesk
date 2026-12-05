@@ -6,24 +6,38 @@ import android.content.Context;
 final class TaskTitle {
     private TaskTitle() { }
 
-    static String resolve(final Context context, final AppItem app,
-            final TaskRepository.TaskEntry task) {
-        final BuiltInWindowRegistry.Presentation presentation = BuiltInWindowRegistry.presentation(task);
-        if (presentation != null) return presentation.title();
-        final BuiltInDesktopAppCatalog.Entry builtIn = BuiltInDesktopAppCatalog.find(task);
-        final String fallback = builtIn != null ? context.getString(builtIn.fallbackLabelResId)
-                : app != null ? app.label : task.packageName;
-        final ConsoleTerminalRegistry.Snapshot terminal = ConsoleTerminalRegistry.snapshotForTask(task.taskId);
-        return terminal == null ? fallback : terminal.taskLabel(context);
+    record Labels(String title, String detail) {}
+
+    static boolean localWindow(Context context, TaskRepository.TaskEntry task) {
+        return task.taskId >= 0 && BuildConfig.APPLICATION_ID.equals(task.packageName)
+                && AppProfile.current(context).owns(task.userId);
     }
 
-    static String detail(final Context context, final TaskRepository.TaskEntry task) {
-        final DisplayPresentations.Session viewer = DisplayPresentations.forTask(task.taskId);
-        if (viewer != null) {
-            final DesktopDisplayInfo source = viewer.source;
-            return context.getString(R.string.independent_viewer_source, source.name, source.id);
-        }
-        final ConsoleTerminalRegistry.Snapshot terminal = ConsoleTerminalRegistry.snapshotForTask(task.taskId);
-        return terminal == null ? "" : terminal.workingDirectory;
+    static String resolve(Context context, AppItem app, TaskRepository.TaskEntry task) {
+        if (!localWindow(context, task)) return fallback(context, app, task);
+        return localLabels(context, app, task, false).title();
+    }
+
+    static Labels describe(Context context, AppItem app, TaskRepository.TaskEntry task) {
+        return localWindow(context, task) ? localLabels(context, app, task, true)
+                : new Labels(fallback(context, app, task), "");
+    }
+
+    private static Labels localLabels(Context context, AppItem app, TaskRepository.TaskEntry task, boolean detail) {
+        var presentation = BuiltInWindowRegistry.presentation(task);
+        var viewer = detail ? DisplayPresentations.forTask(task.taskId) : null;
+        var terminal = presentation == null || (detail && viewer == null)
+                ? ConsoleTerminalRegistry.snapshotForTask(task.taskId) : null;
+        String title = presentation != null ? presentation.title() : terminal != null ? terminal.taskLabel(context)
+                : fallback(context, app, task);
+        var source = viewer == null ? null : viewer.source;
+        String subtitle = source != null ? context.getString(R.string.independent_viewer_source, source.name, source.id)
+                : detail && terminal != null ? terminal.workingDirectory : "";
+        return new Labels(title, subtitle);
+    }
+
+    private static String fallback(Context context, AppItem app, TaskRepository.TaskEntry task) {
+        var entry = BuiltInDesktopAppCatalog.find(task);
+        return entry != null ? context.getString(entry.fallbackLabelResId) : app != null ? app.label : task.packageName;
     }
 }

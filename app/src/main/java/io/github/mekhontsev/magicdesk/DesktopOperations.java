@@ -3,18 +3,11 @@ package io.github.mekhontsev.magicdesk;
 import android.util.Log;
 
 import java.io.IOException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 public final class DesktopOperations {
     private static final String TAG = "MagicDeskDesktopOps";
-    private static final String DESKTOP_TASK_RETURN_COMMAND =
-            "io.github.mekhontsev.magicdesk.DesktopTaskReturnCommand";
     private static final String DEVICE_LOCK_COMMAND =
             "io.github.mekhontsev.magicdesk.DeviceLockCommand";
-    private static final String SCREENSHOT_DIRECTORY =
-            "/storage/emulated/0/Pictures/Screenshots";
     private static final SerializedDesktopOperationQueue OPERATIONS =
             new SerializedDesktopOperationQueue();
     private static final PlatformDriver PLATFORM = PlatformDrivers.current();
@@ -54,10 +47,6 @@ public final class DesktopOperations {
             return true;
         }
         return TRANSITIONS.showDesktop(display, callback);
-    }
-
-    interface TouchpadRestoreCallback {
-        void onComplete(boolean touchpadMissing, boolean restored);
     }
 
     static boolean showMagicDesk() {
@@ -160,13 +149,8 @@ public final class DesktopOperations {
         return PhoneTouchpadController.isVisible();
     }
 
-    static void restoreTouchpadIfMissing() {
-        restoreTouchpadIfMissing(null);
-    }
-
-    static void restoreTouchpadIfMissing(
-            final TouchpadRestoreCallback callback) {
-        PhoneTouchpadController.restoreIfMissing(callback);
+    static void restoreTouchpadIfMissing(int displayId) {
+        PhoneTouchpadController.restoreIfMissing(displayId);
     }
 
     static void restorePhoneAfterExternalDesktop() {
@@ -279,59 +263,20 @@ public final class DesktopOperations {
     }
 
     private static void captureScreenshotInternal(final int displayId) {
-        String path = null;
-        DesktopCaptureTarget capture = null;
+        final String detail = "desktopDisplay=" + displayId;
         try {
-            capture = DesktopCaptureTarget.resolve(displayId);
-            final String physicalDisplayId = capture.desktopDisplayId == 0
-                    ? null : capture.physicalDisplayId;
-            final String fileName = "MagicDesk_"
-                    + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
-                            .format(new Date())
-                    + ".png";
-            path = SCREENSHOT_DIRECTORY + "/" + fileName;
-            final String displayArgument = physicalDisplayId == null
-                    ? "" : "-d " + physicalDisplayId + " ";
-            Log.i(TAG, "screenshot capture starting path=" + path
-                    + " " + capture.diagnosticDetail());
-            final String command = "umask 002; "
-                    + "/system/bin/mkdir -p "
-                    + ShellCommandLine.quote(SCREENSHOT_DIRECTORY)
-                    + " && /system/bin/screencap " + displayArgument
-                    + "-p " + ShellCommandLine.quote(path)
-                    + " && /system/bin/test -s " + ShellCommandLine.quote(path)
-                    + " && /system/bin/chmod 0664 " + ShellCommandLine.quote(path)
-                    + " && /system/bin/am broadcast --user 0"
-                    + " -a android.intent.action.MEDIA_SCANNER_SCAN_FILE"
-                    + " -d " + ShellCommandLine.quote("file://" + path)
-                    + " >/dev/null"
-                    + " && echo "
-                    + ShellCommandLine.quote("screenshot-saved=" + path);
-            final String output = ShellAccess.run(command).trim();
-            if (!output.contains("screenshot-saved=" + path)) {
-                throw new IOException(
-                        "unexpected screenshot response: "
-                                + output.replace('\n', ' '));
-            }
-            Log.i(TAG, "screenshot saved path=" + path
-                    + " physicalDisplay=" + physicalDisplayId);
-            CaptureDiagnostics.recordScreenshot(
-                    true, capture.diagnosticDetail());
+            final var source = DesktopCaptureTarget.sourceForWorkspace(displayId);
+            final var client = MagicDeskApplication.applicationContext();
+            final var capture = new CaptureService(client);
+            DesktopCaptureFile.saveScreenshot(client.getContentResolver(),
+                    output -> capture.writeDisplayPng(source.logicalDisplayId, output));
+            CaptureDiagnostics.recordScreenshot(true, detail);
         } catch (IOException | RuntimeException error) {
-            Log.w(TAG, "screenshot failed path=" + path, error);
-            final String detail = (capture == null
-                    ? "capture target unavailable"
-                    : capture.diagnosticDetail())
-                    + ", error=" + error.getMessage();
-            CaptureDiagnostics.recordScreenshot(false, detail);
-            CompatibilityDiagnostics.record(
-                    "SCREENSHOT-001",
-                    "Could not capture the desktop display",
-                    (capture == null ? "capture target unavailable"
-                            : capture.diagnosticDetail())
-                            + ", path=" + path
-                            + ", error=" + error.getMessage(),
-                    error);
+            Log.w(TAG, "screenshot failed: " + detail, error);
+            final String failure = detail + ", error=" + error.getMessage();
+            CaptureDiagnostics.recordScreenshot(false, failure);
+            CompatibilityDiagnostics.record("SCREENSHOT-001", "Could not capture the desktop display",
+                    failure, error);
         }
     }
 

@@ -46,6 +46,8 @@ class ClientTest(unittest.TestCase):
         for value in (0, -1, float("inf"), float("nan")):
             with self.assertRaises(mcp.ToolError):
                 mcp.Client("http://127.0.0.1:8765/mcp", "token", request_timeout=value)
+            with self.assertRaises(mcp.ToolError):
+                mcp.Client("http://127.0.0.1:8765/mcp", "token", timeout=value)
 
     def test_validated_result_retains_images_and_data_call_stays_compatible(self):
         result = {"structuredContent": {"success": True, "data": {"width": 3}},
@@ -89,7 +91,7 @@ class ClientTest(unittest.TestCase):
                         return {"state": "completed"}
                     self.assert_offset(args)
                     received.extend(base64.b64decode(args["data"]))
-                    return {"offset": len(received), "chunkBytes": 4}
+                    return {"state": "active", "offset": len(received), "chunkBytes": 4}
 
                 def assert_offset(self, args):
                     assert args["offset"] == len(received)
@@ -115,6 +117,34 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(expected, target.read_bytes())
             with self.assertRaises(mcp.ToolError):
                 mcp.download(Fake(), "/file", target)
+
+    def test_upload_follows_acknowledgement_that_advanced_during_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = pathlib.Path(directory) / "input"
+            source.write_bytes(b"abcdefghijkl")
+            writes = []
+
+            def call(name, args, **kwargs):
+                if name == "files.upload_begin":
+                    return {"state": "active", "offset": 0, "chunkBytes": 4}
+                if name == "files.upload_commit":
+                    return {"state": "completed"}
+                writes.append((args["offset"], base64.b64decode(args["data"])))
+                return {"state": "active", "offset": 8 if len(writes) == 1 else 12, "chunkBytes": 4}
+
+            mcp.upload(Mock(call=call), source, "/output", "transfer1234567890")
+            self.assertEqual([(0, b"abcd"), (8, b"ijkl")], writes)
+
+    def test_download_does_not_append_beyond_announced_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = pathlib.Path(directory) / "output"
+            transfer = "transfer1234567890"
+            fake = Mock()
+            fake.call.side_effect = [{"state": "active", "size": 1, "sha256": "0" * 64},
+                                     {"data": "YWJj", "nextOffset": 3}]
+            with self.assertRaises(mcp.ToolError):
+                mcp.download(fake, "/input", target, transfer)
+            self.assertEqual(b"", target.with_name(target.name + "." + transfer + ".part").read_bytes())
 
     def test_lost_update_response_does_not_repeat_install(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -143,8 +173,9 @@ class ClientTest(unittest.TestCase):
                         return {}
                     if name == "files.upload_begin":
                         assert args["path"] == "/selected/runtime/cache/tmp/update-update1234567890.apk"
-                        return {"state": "completed", "path": "/apk"}
+                        return {"state": "active", "offset": 3, "chunkBytes": 4}
                     if name == "app.update":
+                        assert args["uploadId"] == args["updateId"] and "path" not in args
                         raise ConnectionResetError("app replaced")
                     raise AssertionError(name)
 
@@ -157,7 +188,7 @@ class ClientTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             apk = pathlib.Path(directory) / "app.apk"
             apk.write_bytes(b"apk")
-            for outcome in ("restored", "failed"):
+            for outcome in ("restored", "failed", "restart_failed"):
                 with self.subTest(outcome=outcome):
                     calls = []
 
@@ -169,18 +200,24 @@ class ClientTest(unittest.TestCase):
                             if name == "get_state":
                                 return {"app": {"versionCode": 2, "instanceId": "new"}, "workspaces": []}
                             if name == "app.update_status":
+                                if outcome == "restart_failed":
+                                    return {"state": "installed", "versionCode": 2, "sha256": mcp.digest(apk),
+                                            "powerRestore": "not_requested", "runtimeStartError": "rejected"}
                                 return {"state": "installed", "versionCode": 2, "sha256": mcp.digest(apk),
                                         "powerRestore": "pending" if calls.count(name) <= 2 else outcome}
                             raise AssertionError(name)
 
-                    if outcome == "failed":
+                    if outcome == "restart_failed":
+                        with self.assertRaisesRegex(mcp.ToolError, "APK installed, but automation restart failed"):
+                            mcp.update(Fake(), apk, "update1234567890")
+                    elif outcome == "failed":
                         with self.assertRaisesRegex(mcp.ToolError, "APK installed, but phone power restoration failed"):
                             mcp.update(Fake(), apk, "update1234567890")
                     else:
                         result = mcp.update(Fake(), apk, "update1234567890")
                         self.assertEqual("restored", result["update"]["powerRestore"])
                     self.assertNotIn("app.update", calls)
-                    self.assertEqual(3, calls.count("app.update_status"))
+                    self.assertEqual(2 if outcome == "restart_failed" else 3, calls.count("app.update_status"))
 
     def test_unknown_completion_never_repeats_an_accepted_update(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -246,7 +283,7 @@ class ClientTest(unittest.TestCase):
                                 return {"matched": True}
                             if name == "files.upload_begin":
                                 assert self.pending is None and not self.remaining
-                                return {"state": "completed", "path": "/apk"}
+                                return {"state": "active", "offset": 3, "chunkBytes": 4}
                             if name == "console.open":
                                 return {"sessionId": "update-console"}
                             if name == "console.execute":

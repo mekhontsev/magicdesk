@@ -6,8 +6,6 @@ import android.os.Process;
 import android.view.SurfaceControl;
 
 import java.lang.reflect.Method;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 /** Optional input-occlusion capability for explicitly owned shell surfaces. */
 final class FrameworkSurfaceInputApi {
@@ -37,20 +35,9 @@ final class FrameworkSurfaceInputApi {
         if (!(ownedSurface instanceof SurfaceControl surface) || !surface.isValid()) {
             throw new IllegalArgumentException("Owned shell surface is unavailable");
         }
-        final CountDownLatch committed = new CountDownLatch(1);
         try (var transaction = new SurfaceControl.Transaction()) {
             mSetTrustedOverlay.invoke(transaction, surface, true);
-            transaction.addTransactionCommittedListener(Runnable::run, committed::countDown);
-            transaction.apply();
-            try {
-                // EVENT_WAIT: SF commit, not presentation/input readiness; timeout rejects the grant.
-                if (!committed.await(2, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("Shell surface input commit timed out");
-                }
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("Shell surface input commit interrupted", error);
-            }
+            FrameworkSurfaceCommit.apply(transaction, "Shell surface input");
         }
     }
 }

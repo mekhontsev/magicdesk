@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -11,9 +10,8 @@ public class ConsolePathBrowserTest {
         String name="a' ; echo WRONG";
         try {
             Files.createDirectory(root.resolve("sub")); Files.createFile(root.resolve(name)); Files.createFile(root.resolve(".hidden"));
-            var shell=new ProcessBuilder("sh","-c",ConsolePathBrowser.LIST,"sh",root.toString()).start();
-            var listing=ConsolePathBrowser.parse(new String(shell.getInputStream().readAllBytes(),StandardCharsets.UTF_8));
-            assertEquals(0,shell.waitFor());
+            var shell = new ProcessBuilder("sh","-c",ConsolePathBrowser.LIST,"sh",root.toString());
+            var listing = ConsolePathBrowser.parse(FixtureCommand.output(shell, 0, 5000));
             assertTrue(listing.directory());
             assertEquals(root.toString(),listing.path());
             assertEquals(java.util.List.of(new ConsolePathBrowser.Entry("sub",true),

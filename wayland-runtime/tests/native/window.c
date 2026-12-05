@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #define WLR_USE_UNSTABLE
-#include "wayland_internal.h"
+#include "client_disconnect.h"
 #include <wlr/types/wlr_output.h>
 #include "xdg-shell-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
@@ -507,6 +507,13 @@ static void buffer_release(void *data, struct wl_buffer *buffer) {
 static const struct wl_buffer_listener buffer_listener = {buffer_release};
 
 static struct wl_buffer *client_buffer(struct Client *client) {
+    if (client->width <= 0 || client->height <= 0 ||
+            (uint64_t)client->width * client->height > INT32_MAX / 4 ||
+            (pacing && (client->width < 24 || client->height < 44))) {
+        fprintf(stderr, "Unsupported fixture buffer %d x %d (pacing=%d)\n",
+                client->width, client->height, pacing);
+        exit(EXIT_FAILURE);
+    }
     if (single_pixel) {
         assert(client->single_pixel_manager && client->viewporter);
         if (!client->viewport) client->viewport = wp_viewporter_get_viewport(client->viewporter, client->surface);
@@ -538,10 +545,10 @@ static struct wl_buffer *client_buffer(struct Client *client) {
     for (size_t index = 0; index < size / 4; ++index) pixels[index] = 0xff1267ab;
     if (pacing) {
         // Encode commit time/sequence in opaque RGB pixels for Android ImageReader.
-        uint64_t time = monotonic_ns();
+        uint64_t time = client->frames < PACING_FRAMES ? monotonic_ns() : 0;
         uint8_t payload[12];
         for (int i = 0; i < 8; ++i) payload[i] = time >> (8 * i);
-        uint32_t sequence = client->frames;
+        uint32_t sequence = time ? client->frames + 1 : 0;
         for (int i = 0; i < 4; ++i) payload[8 + i] = sequence >> (8 * i);
         for (int i = 0; i < 4; ++i)
             for (int y = 40; y < 44; ++y) for (int x = 8 + i * 4; x < 12 + i * 4; ++x)
@@ -1026,10 +1033,7 @@ int main(int argc, char **argv) {
     mdw_output_destroy(output);
     assert(!server->initial_output_borrowed);
     assert(!server->initial_output->swapchain && !server->initial_output->renderer);
-    // EVENT_WAIT: let the client complete its final registry roundtrip and disconnect.
-    // Window destruction alone does not mean the client has finished using the display.
-    while (!wl_list_empty(wl_display_get_client_list(server->display)))
-        assert(mdw_server_dispatch(server, -1) >= 0);
+    dispatch_until_clients_disconnect(server);
     mdw_server_destroy(server);
     int status;
     assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);

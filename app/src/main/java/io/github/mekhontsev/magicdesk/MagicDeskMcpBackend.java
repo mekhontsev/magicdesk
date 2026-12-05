@@ -31,10 +31,8 @@ final class MagicDeskMcpBackend implements McpBackend {
     }
 
     McpBackend scoped(final boolean network) {
-        return new McpAuthorizedBackend(this, network ? "network" : "local", () -> {
-            final var settings = MagicDeskMcpPreferences.load(mContext);
-            return network ? settings.networkAccess : settings.localAccess;
-        });
+        return new McpAuthorizedBackend(this, network ? "network" : "local",
+                () -> MagicDeskMcpPreferences.access(mContext, network));
     }
 
     @Override public JSONObject callTool(String name, JSONObject arguments) throws JSONException {

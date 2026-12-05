@@ -40,24 +40,21 @@ public final class ShellFilePage implements Parcelable {
         directoryPath = source.readString();
         final String parent = source.readString();
         parentPath = parent == null ? "" : parent;
-        final ShellFileInfo[] parcelEntries = source.createTypedArray(
-                ShellFileInfo.CREATOR);
-        entries = parcelEntries == null
-                ? new ShellFileInfo[0] : parcelEntries;
+        entries = ParcelInventory.read(source, ShellFileInfo.CREATOR);
         nextOffset = source.readInt();
         complete = source.readBoolean();
     }
 
     @Override
     public int describeContents() {
-        return 0;
+        return CONTENTS_FILE_DESCRIPTOR;
     }
 
     @Override
     public void writeToParcel(final Parcel destination, final int flags) {
         destination.writeString(directoryPath);
         destination.writeString(parentPath);
-        destination.writeTypedArray(entries, flags);
+        ParcelInventory.write(destination, entries, flags);
         destination.writeInt(nextOffset);
         destination.writeBoolean(complete);
     }

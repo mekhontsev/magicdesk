@@ -29,9 +29,11 @@ public final class DesktopChromeActivity extends Activity {
     private FrameLayout mRoot;
     private WindowManager mWindowManager;
     private final java.util.Map<String, NativePanel> mPanels = new java.util.LinkedHashMap<>();
+    private long mPanelGeneration;
     private int mDisplayId = Display.INVALID_DISPLAY;
     private boolean mPresented = true;
     private boolean mConcealPanels;
+    private boolean mRetired;
     private String mPointerPanel;
     private int mEdgeHeight = 1;
 
@@ -96,6 +98,7 @@ public final class DesktopChromeActivity extends Activity {
                 new View.OnAttachStateChangeListener() {
                     @Override
                     public void onViewAttachedToWindow(final View view) {
+                        if (mRetired) return;
                         registerChromeHost(view.getWindowToken());
                         applyPresentation();
                     }
@@ -112,13 +115,19 @@ public final class DesktopChromeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        DesktopPanelWindowController.unregisterActivity(mDisplayId, this);
-        DesktopTaskbarHost.unregisterActivity(mDisplayId, this);
-        detachPanels();
-        removePanelWindows();
-        mWindowManager = null;
-        mRoot = null;
-        super.onDestroy();
+        ResourceCleanup.run(this::retireChromeHost, super::onDestroy);
+    }
+
+    void retireChromeHost() {
+        if (mRetired) return;
+        mRetired = true;
+        try {
+            ResourceCleanup.run(() -> DesktopPanelWindowController.unregisterActivity(mDisplayId, this),
+                    () -> DesktopTaskbarHost.unregisterActivity(mDisplayId, this), this::detachPanels);
+        } finally {
+            mWindowManager = null;
+            mRoot = null;
+        }
     }
 
     private void registerChromeHost(final IBinder windowToken) {
@@ -132,26 +141,36 @@ public final class DesktopChromeActivity extends Activity {
     }
 
     void attachPanels(java.util.List<DesktopTaskbarHost.Panel> definitions) {
-        var ids = definitions.stream().map(DesktopTaskbarHost.Panel::id).toList();
-        for (var it = mPanels.entrySet().iterator(); it.hasNext();) {
-            var entry = it.next();
-            if (!ids.contains(entry.getKey())) { entry.getValue().release(); it.remove(); }
-        }
+        long generation = ++mPanelGeneration;
+        boolean retained = mPanels.size() == definitions.size();
         for (var definition : definitions) {
             var panel = mPanels.get(definition.id());
-            if (panel != null && panel.definition.view() != definition.view()) {
-                panel.release(); mPanels.remove(definition.id()); panel = null;
-            }
-            if (panel == null) {
-                panel = new NativePanel(definition);
-                mPanels.put(definition.id(), panel);
-            } else panel.definition = definition;
+            if (panel != null && panel.definition.view() == definition.view()) panel.definition = definition;
+            else retained = false;
+        }
+        if (retained) return;
+        var obsolete = new java.util.LinkedHashMap<>(mPanels);
+        for (var definition : definitions) {
+            var panel = obsolete.get(definition.id());
+            if (panel != null && panel.definition.view() == definition.view()) obsolete.remove(definition.id());
+        }
+        // Revoke every obsolete input owner before releasing any view (detach can call back).
+        for (var id : obsolete.keySet()) mPanels.remove(id);
+        ResourceCleanup.all(obsolete.values(), NativePanel::release, null);
+        if (generation != mPanelGeneration) return;
+        for (var definition : definitions) {
+            if (mPanels.containsKey(definition.id())) continue;
+            var panel = new NativePanel(definition);
+            if (generation != mPanelGeneration) { panel.release(); return; }
+            mPanels.put(definition.id(), panel);
         }
     }
 
     void detachPanels() {
-        for (var panel : mPanels.values()) panel.release();
+        ++mPanelGeneration;
+        var owned = java.util.List.copyOf(mPanels.values());
         mPanels.clear();
+        ResourceCleanup.all(owned, NativePanel::release, null);
     }
 
     void setPresentation(boolean presented, boolean edgeHidden, int edgeHeight, String pointerPanel) {
@@ -168,7 +187,9 @@ public final class DesktopChromeActivity extends Activity {
     }
 
     private void applyPresentation() { for (var panel : mPanels.values()) panel.apply(); }
-    private void removePanelWindows() { for (var panel : mPanels.values()) panel.removeWindow(); }
+    private void removePanelWindows() {
+        ResourceCleanup.all(java.util.List.copyOf(mPanels.values()), NativePanel::removeWindow, null);
+    }
     private static ShellBounds bounds(Rect r) { return new ShellBounds(r.left, r.top, r.right, r.bottom); }
 
     private final class NativePanel extends FrameLayout {
@@ -188,9 +209,14 @@ public final class DesktopChromeActivity extends Activity {
             definition = value;
             setBackground(UiAppearance.panelPaint(value.view().getContext(), value.id()));
             decoration = new UiPanelWindow(this);
-            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            if (value.view().getParent() instanceof ViewGroup parent) parent.removeView(value.view());
-            addView(value.view(), new FrameLayout.LayoutParams(value.content().width(), value.content().height()));
+            try {
+                setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                if (value.view().getParent() instanceof ViewGroup parent) parent.removeView(value.view());
+                addView(value.view(), new FrameLayout.LayoutParams(value.content().width(), value.content().height()));
+            } catch (RuntimeException | Error error) {
+                ResourceCleanup.rollback(error, this::release);
+                throw error;
+            }
         }
 
         void apply() {
@@ -263,17 +289,21 @@ public final class DesktopChromeActivity extends Activity {
             if (mEdgeHidden) inputRegion.set(0, 0, getWidth(), getHeight());
             else { inputRegion.set(panelInput); dock.input(inputRegion); }
             if (inputRegionApplied && lastInputRegion.equals(inputRegion)) return;
+            surface.setTouchableRegion(inputRegion);
             lastInputRegion.set(inputRegion);
             inputRegionApplied = true;
-            surface.setTouchableRegion(inputRegion);
         }
         boolean containsLocal(float x, float y) {
             return inputRegion.contains((int) Math.floor(x), (int) Math.floor(y));
         }
         void dispatchEdgeInput(MotionEvent event) {
+            if (mPanels.get(definition.id()) != this) return;
             DesktopTaskbarHost.dispatchEdgeInput(mDisplayId, definition, containsLocal(event.getX(), event.getY()), event);
         }
-        void release() { dock.clear(); removeWindow(); decoration.close(); removeAllViews(); UiMotion.cancel(definition.view()); }
+        void release() {
+            ResourceCleanup.run(() -> { if (definition.view().getParent() == this) UiMotion.cancel(definition.view()); },
+                    dock::clear, this::removeWindow, decoration::close, this::removeAllViews);
+        }
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             super.onLayout(changed, l, t, r, b);
             dock.layout(definition.view(), changed);

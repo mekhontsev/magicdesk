@@ -1,6 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
-import static io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.usefulMessage;
+import static io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.check;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.POLL_MILLIS;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.STEP_TIMEOUT_MILLIS;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.findTaskById;
@@ -13,14 +13,10 @@ import android.os.SystemClock;
 import android.view.Display;
 
 import java.io.IOException;
-import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** Verifies runtime cleanup after an owned simulated display disappears. */
 final class DesktopSelfTestDisplayRemovalSuite {
-    private static final String FULLSCREEN_AREA_NAME =
-            "MagicDesk fullscreen stack";
-
     private DesktopSelfTestDisplayRemovalSuite() {
     }
 
@@ -28,16 +24,15 @@ final class DesktopSelfTestDisplayRemovalSuite {
             final DesktopSelfTestResult result,
             final int displayId,
             final SimulatedDisplayLease lease) {
-        final Set<Integer> fixtureTaskIds = new LinkedHashSet<>();
-        try {
+        final Integer removedTask = check(result, "DISPLAY-REMOVAL-001",
+                "Remove a live simulated desktop display", () -> {
             if (lease == null) {
                 throw new IOException("simulated display lease is unavailable");
             }
             // This suite owns its removal fixture. Earlier window tests are
             // free to finish every task they create, including through Back.
             final int fixtureTaskId = launchFullscreenFixture(displayId);
-            final String stack = ShellAccess.run(
-                    "/system/bin/cmd activity stack list");
+            final var stack = DesktopSelfTestTasks.readStack();
             final TaskStackParser.Entry fixture = findTaskById(
                     stack, fixtureTaskId);
             if (fixture == null || fixture.displayId != displayId) {
@@ -48,7 +43,6 @@ final class DesktopSelfTestDisplayRemovalSuite {
                 throw new IOException("fixture task " + fixture.taskId
                         + " was not fullscreen before display removal");
             }
-            fixtureTaskIds.add(Integer.valueOf(fixture.taskId));
             final WindowTransitionHealthDiagnostics.IdleResult idle =
                     WindowTransitionHealthDiagnostics.awaitDisplayIdle(
                             MagicDeskApplication.applicationContext(),
@@ -59,45 +53,24 @@ final class DesktopSelfTestDisplayRemovalSuite {
                         "window transitions did not finish on display "
                                 + displayId + ": " + idle.detail);
             }
+            if (!hasFullscreenTaskArea(displayId)) {
+                throw new IOException("fullscreen fixture has no observable plane on display " + displayId);
+            }
+            DesktopSelfTestRunState.checkpoint();
             DesktopSelfTestRunState.expectSessionClose(result.runId(), displayId);
             lease.close();
             waitForDisplayRemoval(displayId);
-            result.add(DesktopSelfTestResult.State.PASS,
-                    "DISPLAY-REMOVAL-001",
-                    "Remove a live simulated desktop display",
-                    "display=" + displayId + ", tasks=" + fixtureTaskIds);
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    "DISPLAY-REMOVAL-001",
-                    "Remove a live simulated desktop display",
-                    usefulMessage(error));
+            return fixtureTaskId;
+        }, id -> "display=" + displayId + ", tasks=[" + id + "]");
+        if (removedTask == null) {
             addSkipped(result, "simulated display removal failed");
             return;
         }
 
-        try {
-            result.add(DesktopSelfTestResult.State.PASS,
-                    "DISPLAY-REMOVAL-002",
-                    "Release desktop runtime after display removal",
-                    waitForRuntimeRelease(displayId));
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    "DISPLAY-REMOVAL-002",
-                    "Release desktop runtime after display removal",
-                    usefulMessage(error));
-        }
-
-        try {
-            result.add(DesktopSelfTestResult.State.PASS,
-                    "DISPLAY-REMOVAL-003",
-                    "Keep migrated phone tasks out of freeform",
-                    waitForSafeTaskMigration(displayId, fixtureTaskIds));
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    "DISPLAY-REMOVAL-003",
-                    "Keep migrated phone tasks out of freeform",
-                    usefulMessage(error));
-        }
+        check(result, "DISPLAY-REMOVAL-002", "Release desktop runtime after display removal",
+                () -> waitForRuntimeRelease(displayId));
+        check(result, "DISPLAY-REMOVAL-003", "Keep migrated phone tasks out of freeform",
+                () -> waitForSafeTaskMigration(displayId, Set.of(removedTask)));
     }
 
     static void addNotTested(
@@ -161,7 +134,7 @@ final class DesktopSelfTestDisplayRemovalSuite {
         return observation.taskId;
     }
 
-    private static void waitForDisplayRemoval(final int displayId)
+    static void waitForDisplayRemoval(final int displayId)
             throws IOException {
         final long deadline = SystemClock.uptimeMillis()
                 + STEP_TIMEOUT_MILLIS;
@@ -186,18 +159,16 @@ final class DesktopSelfTestDisplayRemovalSuite {
         TaskStackParser.Entry desktop = null;
         boolean fullscreenAreaPresent = true;
         do {
-            final String stack = ShellAccess.run(
-                    "/system/bin/cmd activity stack list");
+            final var stack = DesktopSelfTestTasks.readStack();
             activeDisplay = DesktopSelfTestRunState.preparedDisplayId();
             target = DesktopRuntimeBridge.getDesktopTarget(displayId);
             desktop = findDesktopTaskOnAnyDisplay(stack);
-            fullscreenAreaPresent = hasFullscreenTaskArea();
             if (activeDisplay != displayId
                     && target == null
-                    && desktop == null
-                    && !fullscreenAreaPresent) {
-                return "display=" + displayId
-                        + ", runtime=inactive, task-area=removed";
+                    && desktop == null) {
+                fullscreenAreaPresent = hasFullscreenTaskArea(displayId);
+                if (!fullscreenAreaPresent) return "display=" + displayId
+                            + ", runtime=inactive, task-area=removed";
             }
             BoundedStateAwaiter.pause(
                     BoundedStateAwaiter.Reason.TASK_DISPLAY,
@@ -210,12 +181,16 @@ final class DesktopSelfTestDisplayRemovalSuite {
                 + ", taskArea=" + fullscreenAreaPresent);
     }
 
-    private static boolean hasFullscreenTaskArea() throws IOException {
-        final String matches = ShellAccess.run(
-                "/system/bin/dumpsys activity containers"
-                        + " | /system/bin/toybox grep -F '"
-                        + FULLSCREEN_AREA_NAME + "' || true");
-        return !matches.trim().isEmpty();
+    private static boolean hasFullscreenTaskArea(int displayId) throws IOException {
+        return hasFullscreenTaskArea(displayId, ShellAccess.run("/system/bin/dumpsys activity containers"));
+    }
+
+    static boolean hasFullscreenTaskArea(int displayId, String hierarchy) throws IOException {
+        if (!hierarchy.startsWith("ACTIVITY MANAGER CONTAINERS") || !hierarchy.contains(" ROOT type=")
+                || hierarchy.contains("DUMP TIMEOUT")) {
+            throw new IOException("activity container hierarchy unavailable");
+        }
+        return hierarchy.contains(" " + ShellFullscreenTaskPlanes.slotNamePrefix(displayId));
     }
 
     private static String waitForSafeTaskMigration(
@@ -225,8 +200,7 @@ final class DesktopSelfTestDisplayRemovalSuite {
                 + STEP_TIMEOUT_MILLIS;
         String lastState = "unavailable";
         do {
-            final String stack = ShellAccess.run(
-                    "/system/bin/cmd activity stack list");
+            final var stack = DesktopSelfTestTasks.readStack();
             boolean settled = true;
             int phoneFullscreen = 0;
             final StringBuilder state = new StringBuilder();
@@ -249,7 +223,7 @@ final class DesktopSelfTestDisplayRemovalSuite {
                 }
             }
             for (final TaskStackParser.Entry task
-                    : TaskStackParser.parse(stack)) {
+                    : stack) {
                 if (task.displayId == Display.DEFAULT_DISPLAY
                         && DesktopSelfTestComponents.isFixtureTask(task)
                         && !"fullscreen".equals(task.windowingMode)) {

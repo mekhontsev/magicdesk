@@ -15,6 +15,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+from urllib.request import urlopen
 
 import benchmark_browser as benchmark
 from installed_desktop import runner_connections
@@ -37,6 +38,38 @@ class InstalledDesktopConnections(unittest.TestCase):
 
 
 class BrowserBenchmark(unittest.TestCase):
+    def test_media_source_starts_a_server_only_for_local_video(self):
+        with mock.patch.object(benchmark.http.server, 'ThreadingHTTPServer') as server:
+            with benchmark.video_page('https://example.org/watch', b'') as url:
+                self.assertEqual('https://example.org/watch', url)
+            server.assert_not_called()
+        with benchmark.video_page(None, b'fixture-media') as url:
+            with urlopen(url, timeout=5) as page, urlopen(url + 'video.webm', timeout=5) as video:
+                self.assertEqual(benchmark.PAGE, page.read())
+                self.assertEqual('video/webm', video.headers.get_content_type())
+                self.assertEqual(b'fixture-media', video.read())
+
+    def test_protocol_close_failure_still_releases_worker_and_profile(self):
+        args = SimpleNamespace(desktop_session=None, output=Path('unused'), build=None,
+            executor='app', store='store', browser_arg=[], statistics=False, diagnostics=False,
+            seconds=10, chromium='/usr/bin/chromium')
+        suite = mock.Mock(report=dict(id='owned', passed=False))
+        suite.guest.side_effect = lambda *args: []
+        protocol = mock.Mock(events=[])
+        protocol.call.side_effect = RuntimeError('read failed')
+        protocol.close.side_effect = RuntimeError('socket close failed')
+        worker = mock.Mock(log=['DevTools listening on ws://localhost/owned'])
+        with mock.patch.object(benchmark, 'Suite', return_value=suite), \
+                mock.patch.object(benchmark, 'Server', return_value=worker), \
+                mock.patch.object(benchmark, 'Protocol', return_value=protocol):
+            with self.assertRaisesRegex(RuntimeError, 'socket close failed'):
+                benchmark.run(args, 'http://localhost/', 'lazy', 0, None)
+        worker.close.assert_called_once_with()
+        self.assertEqual(['--', '/bin/rm', '-rf', '--', '/tmp/md-video-owned'], suite.command.call_args.args[0])
+        self.assertIn('read failed', suite.report['browserVideo']['error'])
+        self.assertIn('socket close failed', suite.report['browserVideo']['cleanupError'])
+        suite.finish.assert_called_once_with()
+
     @unittest.skipUnless(shutil.which('node'), 'requires a JavaScript runtime')
     def test_frame_snapshot_rejects_sampling_errors(self):
         script = '''
@@ -70,7 +103,8 @@ class BrowserBenchmark(unittest.TestCase):
             argv = ['benchmark', '--desktop-session', str(session), '--url', 'http://localhost/',
                     '--output', tmp]
             for mode in ('app', 'shell'):
-                session.write_text(json.dumps({'executor': {'mode': mode}, 'environment': {'store': 'fixture'}}))
+                session.write_text(json.dumps({'executor': {'mode': mode}, 'entryMode': 'lazy',
+                                               'environment': {'store': 'fixture'}}))
                 for selected in (None, mode, 'local'):
                     with self.subTest(mode=mode, selected=selected), \
                             mock.patch.dict(os.environ, SHROOT_TEST_EXECUTOR='local'), \
@@ -110,6 +144,20 @@ class BrowserBenchmark(unittest.TestCase):
         self.assertNotIn('--disable-blink-features=AutomationControlled', command)
         self.assertNotIn('--no-sandbox', command)
         suite.finish.assert_called_once_with()
+
+    def test_retained_measurement_cannot_relabel_the_running_supervisor(self):
+        for active, other in (('lazy', 'base'), ('base', 'lazy')):
+            state = {'entryMode': active}
+            self.assertEqual([active], benchmark.measurement_modes(None, state))
+            self.assertEqual([active], benchmark.measurement_modes([active], state))
+            for requested in ([other], [active, other]):
+                with self.assertRaisesRegex(ValueError, 'start another desktop'):
+                    benchmark.measurement_modes(requested, state)
+        for state in ({}, {'entryMode': 'default'}):
+            with self.assertRaisesRegex(ValueError, 'no recorded'):
+                benchmark.measurement_modes(None, state)
+        self.assertEqual(['base', 'lazy'], benchmark.measurement_modes(None, None))
+        self.assertEqual(['lazy'], benchmark.measurement_modes(['lazy'], None))
 
     def test_cleanup_failure_preserves_the_failed_run(self):
         args = SimpleNamespace(desktop_session=None, output=Path('unused'), build=None,

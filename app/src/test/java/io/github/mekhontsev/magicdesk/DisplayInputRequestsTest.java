@@ -48,7 +48,7 @@ public final class DisplayInputRequestsTest {
                     interface ActionCallback { void onComplete(ActionResult result); }
                     record ActionResult(boolean success, String message) {}
                 }
-                boolean postIfAlive(Runnable r) { queue.add(r); return true; }
+                void postRequest(Runnable r, Runnable closed) { queue.add(r); }
                 void ensureInputRuntime() {}
                 public static void verify() {
                     Fixture f = new Fixture();

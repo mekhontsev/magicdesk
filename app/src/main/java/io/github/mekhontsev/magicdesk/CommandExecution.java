@@ -34,9 +34,9 @@ final class CommandExecution {
             scope = "app:" + uid;
             home = context.getDataDir().toString();
         } else {
-            if (!ShellAccess.isReady()) throw new IllegalStateException("Privileged command service is unavailable");
+            uid = ShellAccess.currentSnapshot().readyUidOr(-1);
+            if (uid < 0) throw new IllegalStateException("Privileged command service is unavailable");
             termux = null;
-            uid = ShellAccess.currentSnapshot().uid;
             scope = "shell:" + uid;
             home = RuntimeDataPaths.privileged(uid).root().toString();
         }
@@ -55,7 +55,7 @@ final class CommandExecution {
                 throw new IllegalStateException("Termux identity changed");
         } else if (backend == DesktopExecBackend.APP) {
             if (android.system.Os.getuid() != uid) throw new IllegalStateException("Application identity changed");
-        } else if (!ShellAccess.isReady() || ShellAccess.currentSnapshot().uid != uid)
+        } else if (ShellAccess.currentSnapshot().readyUidOr(-1) != uid)
             throw new IllegalStateException("The command service identity changed");
     }
 
@@ -70,7 +70,7 @@ final class CommandExecution {
             if (targetUid != uid) throw new SecurityException("Wrong executor identity");
             return backend == DesktopExecBackend.APP
                     ? new UnixSocketEndpoint(name, uid, timeout, receiver, java.nio.file.Path.of(temporaryDirectory()))
-                    : ShellAccess.openUnixEndpoint(name, uid, timeout, receiver);
+                    : ShellAccess.openExecutorEndpoint(name, uid, timeout, receiver);
         };
     }
 
@@ -85,17 +85,19 @@ final class CommandExecution {
         requireCurrent();
         String token = java.util.UUID.randomUUID().toString().replace("-", "");
         return new ShellCommandSession(directory == null || directory.isEmpty() ? home : directory,
-                backend == DesktopExecBackend.SHELL ? new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__", inheritCommandChannel) : new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__",
+                new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__",
                         () -> {
                             requireCurrent();
-                            return backend == DesktopExecBackend.APP ? new LocalCommandStream(context, inheritCommandChannel)
-                                    : new TermuxCommandStream(context, termux, inheritCommandChannel);
+                            return switch (backend) {
+                                case SHELL -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(context, inheritCommandChannel), uid);
+                                case APP -> new LocalCommandStream(context, inheritCommandChannel);
+                                case TERMUX -> new TermuxCommandStream(context, termux, inheritCommandChannel);
+                            };
                         }), token);
     }
 
     Closeable start(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,
             DetailedCompletion completion) {
-        requireCurrent();
         ShellCommandSession session = session(directory);
         AtomicBoolean closed = new AtomicBoolean();
         WORK.execute(() -> {

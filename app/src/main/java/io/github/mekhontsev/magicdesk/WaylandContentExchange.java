@@ -66,8 +66,8 @@ final class WaylandContentExchange implements HostedContentBackend, WaylandSessi
         @Override public AndroidContentPayload read() throws IOException { return transfer.receive(offer); }
         @Override public void begin() { exchange.drag(output.id, BEGIN, offer.id(), 0, 0, false); }
         @Override public void finish(boolean accepted) {
-            exchange.drag(output.id, FINISH, offer.id(), 0, 0, accepted);
             if (outgoingOffer == offer.id()) outgoingOffer = 0;
+            exchange.drag(output.id, FINISH, offer.id(), 0, 0, accepted);
         }
     }
     @Override public Drop createDrop(List<String> types, AndroidContentPayload local, Content content, DragOffer offer) {
@@ -97,18 +97,24 @@ final class WaylandContentExchange implements HostedContentBackend, WaylandSessi
                     return resolved.open(type);
                 }
             });
-            exchange.drag(output.id, ENTER, offer, 0, 0, false); entered = true;
+            entered = true;
+            exchange.drag(output.id, ENTER, offer, 0, 0, false);
         }
         @Override public void move(float x, float y) {
             this.x = x; this.y = y;
             if (entered) exchange.drag(output.id, MOVE, offer, x, y, false);
         }
-        @Override public void leave() {
-            if (entered) exchange.drag(output.id, LEAVE, offer, 0, 0, false);
+        @Override public void leave() { end(false); }
+        private void end(boolean closing) {
+            long id = offer;
+            boolean leave = entered;
+            boolean abort = (closing || !dropped) && id != 0 && local == null;
             entered = false;
-            if (!dropped && offer != 0 && local == null) {
-                exchange.drag(output.id, ABORT, offer, 0, 0, false);
-                offer = 0;
+            if (closing || abort) offer = 0;
+            try {
+                if (leave) exchange.drag(output.id, LEAVE, id, 0, 0, false);
+            } finally {
+                if (abort) exchange.drag(output.id, ABORT, id, 0, 0, false);
             }
         }
         @Override public void drop() {
@@ -118,14 +124,14 @@ final class WaylandContentExchange implements HostedContentBackend, WaylandSessi
             exchange.drag(output.id, DROP, offer, 0, 0, false);
         }
         @Override public void close() {
-            leave();
-            if (offer != 0 && local == null) exchange.drag(output.id, ABORT, offer, 0, 0, false);
             if (incoming == this) incoming = null;
+            end(true);
         }
     }
     @Override public void close() {
-        focus(false);
-        if (incoming != null) incoming.close();
-        session.unlisten(this); listener = null;
+        listener = null;
+        session.unlisten(this);
+        try { if (incoming != null) incoming.close(); }
+        finally { focus(false); }
     }
 }

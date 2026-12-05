@@ -48,6 +48,31 @@ public final class FailureDiagnosticsTest {
         assertFalse(detail.contains("\0"));
     }
 
+    @Test public void stepFailureReportingStopsAtACycle() {
+        final Throwable first = new Exception("first") {
+            int reads;
+            @Override public Throwable getCause() {
+                if (++reads > 64) throw new AssertionError("unbounded traversal");
+                return super.getCause();
+            }
+        };
+        first.initCause(new Exception("second", first));
+        assertEquals("second", DesktopSelfTestSteps.usefulMessage(first));
+        assertFalse(TermuxIntegration.isAutoLaunchBlocked(first));
+        assertTrue(TaskDisplayAreaLaunchCommand.causeChain(first).endsWith("[cause chain incomplete]"));
+    }
+
+    @Test public void selectiveInspectionDoesNotReadPastAMatchOrUnwrapTypedRejections() {
+        var blocked = new IllegalStateException("Blocked by AutoLaunch") {
+            @Override public Throwable getCause() { throw new AssertionError("read past match"); }
+        };
+        assertTrue(TermuxIntegration.isAutoLaunchBlocked(new RuntimeException("wrapped", blocked)));
+        assertSame(blocked, FailureDiagnostics.deepest(new InvocationTargetException(blocked),
+                InvocationTargetException.class::isInstance));
+        assertEquals("UnsupportedOperationException", FailureDiagnostics.rootMessage(
+                new RuntimeException(new UnsupportedOperationException())));
+    }
+
     @Test public void displayReadAndWriteUseTheSameBinderFailureBoundary() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 record DisplayWindowingSnapshot(int displayId) { }

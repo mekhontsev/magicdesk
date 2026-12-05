@@ -4,12 +4,17 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 
 spec = importlib.util.spec_from_file_location(
     "package_source", Path(__file__).resolve().parents[1] / "package-source.py")
 source = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(source)
+keyboard_spec = importlib.util.spec_from_file_location(
+    "package_keyboard_data", Path(__file__).resolve().parents[1] / "package-keyboard-data.py")
+keyboard = importlib.util.module_from_spec(keyboard_spec)
+keyboard_spec.loader.exec_module(keyboard)
 
 
 class PackageSourceTest(unittest.TestCase):
@@ -62,6 +67,30 @@ class PackageSourceTest(unittest.TestCase):
         source.package_source(self.repo, output)
         with tarfile.open(output) as archive:
             self.assertEqual(b"leaf", archive.extractfile("MagicDesk/vendor/nested/source.txt").read())
+
+    def test_preserves_neighbouring_temporary_file(self):
+        neighbour = self.root / "source.tar.gz.tmp"
+        neighbour.write_bytes(b"belongs to another operation")
+        source.package_source(self.repo, self.root / "source.tar.gz")
+        self.assertEqual(b"belongs to another operation", neighbour.read_bytes())
+
+    def test_keyboard_archive_is_published_only_when_complete(self):
+        tree = self.root / "keyboards"
+        (tree / "rules").mkdir(parents=True)
+        (tree / "rules/evdev").write_bytes(b"layout")
+        notice = self.root / "notice"
+        output = self.root / "keyboard.zip"
+        notice.write_bytes(b"copyright")
+        keyboard.pack(tree, notice, output)
+        original = output.read_bytes()
+        with zipfile.ZipFile(output) as archive:
+            self.assertEqual(["COPYING", "rules/evdev"], archive.namelist())
+        notice.unlink()
+        with self.assertRaises(FileNotFoundError):
+            keyboard.pack(tree, notice, output)
+        self.assertEqual(original, output.read_bytes())
+        with self.assertRaisesRegex(ValueError, "outside"):
+            keyboard.pack(tree, notice, tree / "keyboard.zip")
 
     def test_rejects_dirty_sources(self):
         (self.repo / "source.txt").write_text("uncommitted", encoding="utf-8")

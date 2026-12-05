@@ -85,7 +85,7 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
         synchronized (mLock) {
             requireResume(updateId);
             if (!mClaimed) throw new IllegalStateException("update power state not claimed");
-            mResumeError = error == null ? "" : error.substring(0, Math.min(1024, error.length()));
+            mResumeError = AppUpdateReceipt.diagnostic(error);
             mResumed = true;
             mLock.notifyAll();
         }
@@ -128,7 +128,11 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
             synchronized (mLock) {
                 final long deadline = SystemClock.uptimeMillis() + HANDOFF_TIMEOUT_MS;
                 while (mReceipt == null) {
-                    if (!await(deadline, EventDrivenWaits.Reason.APP_UPDATE_HANDOFF)) return;
+                    // EVENT_WAIT: receipt handoff; close admission under the same lock on expiry.
+                    if (!await(deadline, EventDrivenWaits.Reason.APP_UPDATE_HANDOFF)) {
+                        mClosed = true;
+                        return;
+                    }
                 }
             }
             final JSONObject result = new JSONObject().put("updateId", mUpdateId)
@@ -138,10 +142,13 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
             try {
                 acquirePowerBridge();
                 final IntentSender callback = FrameworkPackageInstallerApi.resultCallback(this::onResult);
-                commitAttempted = true;
-                ShellAppUpdate.commit(mContext, mSessionId, mUserId, callback);
+                try (var session = ShellAppUpdate.installer(mContext, mUserId).openSession(mSessionId)) {
+                    commitAttempted = true;
+                    session.commit(callback);
+                }
                 synchronized (mLock) {
                     final long deadline = SystemClock.uptimeMillis() + INSTALL_TIMEOUT_MS;
+                    // EVENT_WAIT: installer callback; expiry leaves the commit outcome unknown.
                     while (mResult == null) {
                         if (!await(deadline, EventDrivenWaits.Reason.APP_UPDATE_RESULT)) break;
                     }
@@ -156,7 +163,7 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
                         result.put("installerStatus", status).put("state", installed ? "installed"
                                 : status == PackageInstaller.STATUS_PENDING_USER_ACTION
                                 ? "user_action_required" : "failed")
-                                .put("detail", detail == null ? "" : detail.substring(0, Math.min(1024, detail.length())));
+                                .put("detail", AppUpdateReceipt.diagnostic(detail));
                     }
                 }
             } catch (Exception error) {
@@ -165,7 +172,7 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
                     catch (RuntimeException cleanup) { error.addSuppressed(cleanup); }
                 }
                 result.put("state", commitAttempted ? "completion_unknown" : "failed")
-                        .put("detail", ShellAccess.usefulMessage(error));
+                        .put("detail", AppUpdateReceipt.diagnostic(ShellAccess.usefulMessage(error)));
             }
             result.put("powerRestore", installed && mPower.requested() ? "pending" : "not_requested");
             writeResult(result);
@@ -180,24 +187,33 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
                     resume.putBinder("worker", this);
                     resume.putString("updateId", mUpdateId);
                 }
+                boolean restartRequested = false;
                 try {
                     FrameworkUserApi.startShellActivity(new Intent().setClassName(BuildConfig.APPLICATION_ID,
                         AppUpdateResumeActivity.class.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                                 | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
                             .putExtra("updateResume", resume), mUserId);
+                    restartRequested = true;
                     Log.i(TAG, "installed session=" + mSessionId + "; automation start requested");
-                    if (mPower.requested()) {
+                } catch (Exception error) {
+                    result.put("runtimeStartError", AppUpdateReceipt.diagnostic(ShellAccess.usefulMessage(error)));
+                    if (mPower.requested()) result.put("powerRestore", "failed")
+                            .put("powerRestoreError", "runtime restart failed");
+                }
+                if (restartRequested && mPower.requested()) {
+                    try {
                         synchronized (mLock) {
                             // EVENT_WAIT: new process owns the lease and/or drawn black window; expiry releases the bridge.
                             while (!mResumed && await(mResumeDeadline, EventDrivenWaits.Reason.APP_UPDATE_RESUME)) { }
                             result.put("powerRestore", mResumed && mResumeError.isEmpty() ? "restored" : "failed")
                                     .put("powerRestoreError", mResumed ? mResumeError : "resume deadline expired");
                         }
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        result.put("powerRestore", "failed").put("powerRestoreError", "resume wait interrupted");
                     }
-                } catch (Exception error) {
-                    result.put("powerRestore", "failed").put("powerRestoreError", ShellAccess.usefulMessage(error));
                 }
-                writeResult(result);
+                if (mPower.requested() || !restartRequested) writeResult(result);
             }
         } catch (Exception error) {
             Log.e(TAG, "update worker failed session=" + mSessionId, error);
@@ -217,11 +233,10 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
     }
 
     private void writeResult(JSONObject result) throws Exception {
-        // Only this descriptor is shared, never access to the application's private directory.
+        // The app truncates once at handoff. Duplicates share this sole writer's offset,
+        // so a partial resume acknowledgement never overwrites the durable install frame.
         try (var out = new ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(mReceipt.getFileDescriptor()))) {
-            out.getChannel().position(0);
             AppUpdateReceipt.write(out, result);
-            out.getChannel().truncate(out.getChannel().position());
             out.getFD().sync();
         }
     }

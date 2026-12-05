@@ -36,13 +36,14 @@ final class KittyGraphicsDecoder {
                     throw new IllegalArgumentException("EINVAL: graphics header");
             }
             char action = character(args, 'a', 't');
+            int placementId = (int)unsigned(args, 'p');
             for (char key : args.keySet()) if ("atfisvopmxywhXYcrCzqdU".indexOf(key) < 0)
                 throw new IllegalArgumentException("ENOTSUP: graphics option " + key);
             for (char key : new char[] {'m', 'C', 'U'}) if (number(args, key, 0) > 1)
                 throw new IllegalArgumentException("EINVAL: graphics flag");
             if (number(args, 'q', 0) > 2) throw new IllegalArgumentException("EINVAL: graphics quiet mode");
             if (action == 'd') { reset(); graphics.delete(terminal.getScreen(), character(args, 'd', 'a'),
-                    unsigned(args, 'i'), number(args, 'p', 0)); return; }
+                    unsigned(args, 'i'), placementId); return; }
             if (discarding) {
                 if (number(args, 'm', 0) == 0) reset();
                 return;
@@ -55,7 +56,7 @@ final class KittyGraphicsDecoder {
                 if (action != 't' && action != 'T' && action != 'p' && action != 'q')
                     throw new IllegalArgumentException("ENOTSUP: graphics action");
                 if (character(args, 't', 'd') != 'd') throw new IllegalArgumentException("ENOTSUP: inline images only");
-                if (action == 'p') { place(args, unsigned(args, 'i')); reply(args, "OK"); return; }
+                if (action == 'p') { place(args, unsigned(args, 'i'), placementId, null); reply(args, "OK"); return; }
                 pending = args;
                 transfer = new ByteArrayOutputStream();
             }
@@ -71,10 +72,10 @@ final class KittyGraphicsDecoder {
             if (compression == 'z') data = inflate(data);
             else if (compression != '\0') throw new IllegalArgumentException("ENOTSUP: compression");
             TerminalImage image = decode(complete, data);
-            if (character(complete, 'a', 't') != 'q') {
-                long id = graphics.put(unsigned(complete, 'i'), image);
-                if (character(complete, 'a', 't') == 'T') place(complete, id);
-            }
+            char operation = character(complete, 'a', 't');
+            long id = unsigned(complete, 'i');
+            if (operation == 'T') place(complete, id, (int)unsigned(complete, 'p'), image);
+            else if (operation == 't') graphics.put(id, image);
             reply(complete, "OK");
         } catch (IllegalArgumentException ex) {
             String message = ex.getMessage();
@@ -103,8 +104,8 @@ final class KittyGraphicsDecoder {
         return terminal.getImageFactory().fromArgb(width, height, pixels);
     }
 
-    private void place(Map<Character, String> args, long id) {
-        TerminalImage image = graphics.image(id);
+    private void place(Map<Character, String> args, long id, int placementId, TerminalImage transmitted) {
+        TerminalImage image = transmitted == null ? graphics.image(id) : transmitted;
         if (image == null) throw new IllegalArgumentException("ENOENT: image");
         int x = number(args, 'x', 0), y = number(args, 'y', 0);
         int w = Math.min(number(args, 'w', image.width), image.width - x);
@@ -116,8 +117,8 @@ final class KittyGraphicsDecoder {
         int columns = number(args, 'c', 0), rows = number(args, 'r', 0);
         if (columns > TerminalImage.MAX_DIMENSION || rows > TerminalImage.MAX_DIMENSION)
             throw new IllegalArgumentException("E2BIG: placement");
-        float width = columns == 0 ? w : columns * cw - offsetX;
-        float height = rows == 0 ? h : rows * ch - offsetY;
+        float width = columns == 0 ? w : (float)columns * cw - offsetX;
+        float height = rows == 0 ? h : (float)rows * ch - offsetY;
         if (columns != 0 && rows == 0) height = width * h / w;
         else if (rows != 0 && columns == 0) width = height * w / h;
         else if (rows != 0) {
@@ -126,10 +127,14 @@ final class KittyGraphicsDecoder {
         }
         boolean virtual = number(args, 'U', 0) == 1;
         if (virtual && (columns == 0 || rows == 0)) throw new IllegalArgumentException("EINVAL: virtual placement grid");
-        TerminalGraphics.Placement placement = graphics.place(terminal.getScreen(), id, number(args, 'p', 0),
+        int z = signed(args, 'z', 0);
+        if (id == 0) placementId = 0;
+        // A rejected combined transmit-and-place must not evict the previous image.
+        if (transmitted != null) id = graphics.put(id, transmitted);
+        TerminalGraphics.Placement placement = graphics.place(terminal.getScreen(), id, placementId,
                 terminal.getCursorCol() + (float) offsetX / cw,
                 terminal.getCursorRow() + (float) offsetY / ch, virtual ? columns : width / cw, virtual ? rows : height / ch,
-                x, y, w, h, signed(args, 'z', 0), false);
+                x, y, w, h, z, false);
         placement.virtual = virtual;
         if (!virtual && number(args, 'C', 0) == 0) terminal.advanceGraphicsCursor(
                 (int) Math.ceil((width + offsetX) / cw), (int) Math.ceil((height + offsetY) / ch), false);
@@ -159,7 +164,11 @@ final class KittyGraphicsDecoder {
         int quiet;
         try { quiet = number(args, 'q', 0); } catch (IllegalArgumentException ex) { quiet = 0; }
         if (id == 0 || quiet == 2 || quiet == 1 && status.equals("OK")) return;
-        output.write("\033_Gi=" + id + (args.containsKey('p') ? ",p=" + args.get('p') : "") + ";" + status + "\033\\");
+        String placement = "";
+        if (args.containsKey('p')) {
+            try { placement = ",p=" + unsigned(args, 'p'); } catch (IllegalArgumentException ignored) { }
+        }
+        output.write("\033_Gi=" + id + placement + ";" + status + "\033\\");
     }
 
     private static char character(Map<Character, String> args, char key, char fallback) {
@@ -178,7 +187,7 @@ final class KittyGraphicsDecoder {
     }
     private static long unsigned(Map<Character, String> args, char key) {
         long value = args.containsKey(key) ? Long.parseLong(args.get(key)) : 0;
-        if (value < 0 || value > 0xffff_ffffL) throw new IllegalArgumentException("EINVAL: image id");
+        if (value < 0 || value > 0xffff_ffffL) throw new IllegalArgumentException("EINVAL: graphics id");
         return value;
     }
 }

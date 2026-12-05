@@ -144,6 +144,9 @@ before running further environment-management commands.
 
 ## Open Linux Applications
 
+For a distribution installed with MagicDesk, see [Launch installed Linux](#launch-installed-linux).
+The following setup is for applications installed in Termux.
+
 Enable external commands in Termux's `~/.termux/termux.properties` with
 `allow-external-apps=true`, reload its settings, and grant MagicDesk the requested
 Termux `RUN_COMMAND` permission. Tap **Termux** in Phone Control Panel for
@@ -196,15 +199,16 @@ Shroot runs ARM64 Linux distributions and OCI images through MagicDesk's
 User or Shell executor. It needs neither Termux nor Android root; User also
 needs no Shizuku or Shevery. Its kernel
 requirements are checked when launched; unsupported kernels do not disable
-MagicDesk's other tools. Shroot is experimental and not a security sandbox:
-install only trusted images and programs.
+MagicDesk's other tools. Use trusted images: environments under the same Android
+UID do not isolate mutually untrusted programs. To give a distribution its own
+Android UID, install it as a [Linux Capsule](linux-applications.md).
 
 Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
 **Shell**, then run:
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh
-sh ~/install_linux.sh
+magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh &&
+    sh ~/install_linux.sh
 ```
 
 The URL is the maintained installer on `main`. Repeating the download replaces
@@ -401,10 +405,12 @@ Each display can run its own Desktop. Select another display and start there
 without closing an existing workspace. **Show desktop** returns to the selected workspace, keeping its managed
 freeform tasks and demoting managed fullscreen tasks on that display.
 
-MagicDesk temporarily acquires Android's HOME role for the first Desktop and
-retains it until the last one closes. Without a phone Desktop, phone Start
-defaults to independent fullscreen launches. With a phone Desktop, HOME reveals
-its taskbar without replacing the foreground application. Each Start's Recent
+**Settings > Desktop > Try to become the Home app** controls whether Desktop
+requests a temporary HOME role. If MagicDesk acquires it, it retains it until
+the last Desktop closes. On a phone Desktop with that role, HOME reveals the taskbar without
+replacing the foreground application. A Desktop can also run without the role;
+HOME then stays with the phone's launcher. Without a phone Desktop, MagicDesk's
+phone Start defaults to independent fullscreen launches. Each Start's Recent
 history follows its selected destination and launch mode; Running applications
 lists live tasks when access is available.
 Start on each display is independent.
@@ -481,7 +487,9 @@ Desktop does not restart the app or apply those startup choices.
 
 Unexpected display loss runs the same session cleanup. After process loss,
 startup recovery relinquishes stale MagicDesk HOME ownership before waiting
-for the privileged service. MagicDesk is not offered as an inactive HOME choice.
+for the privileged service. Inactive Desktop hosts are not offered as launchers.
+The regular MagicDesk launcher remains eligible if you enabled **Settings >
+Android system > List MagicDesk as a Home app**; Android keeps your selection.
 When there was no explicit HOME holder at session start, Android may show its
 launcher chooser again; MagicDesk does not choose a replacement on the user's behalf.
 

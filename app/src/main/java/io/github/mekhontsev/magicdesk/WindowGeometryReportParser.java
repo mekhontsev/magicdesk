@@ -16,11 +16,9 @@ final class WindowGeometryReportParser {
     private static final Pattern COMPONENT = Pattern.compile(
             "(?<![\\w.])([A-Za-z][\\w]*(?:\\.[\\w]+)+)/[\\w.$]+");
     private static final Pattern WINDOW = Pattern.compile("^\\s*Window #\\d+ Window\\{.*");
-    private static final Pattern LAYER = Pattern.compile("^\\s*Layer \\[(\\d+)\\] (.*)");
     private static final Pattern INPUT = Pattern.compile("^\\s*\\d+: name=.*");
     private static final Pattern TASK_ID = Pattern.compile("\\btaskId=(\\d+)\\b");
     private static final Pattern DISPLAY = Pattern.compile("^\\s*Display: (\\d+)\\s*$");
-    private static final Pattern STACK = Pattern.compile("^LayerStack=(\\d+)\\s*$");
     private static final Pattern FIELD = Pattern.compile(
             "\\b([A-Za-z][\\w]*(?:\\(\\))?)=("
                     + "(?:\\[" + COORDINATES + "\\]){1,2}"
@@ -95,25 +93,24 @@ final class WindowGeometryReportParser {
         String stack = "unknown";
         boolean selected = false;
         for (String line : dump.split("\\R")) {
-            if (line.equals("Composition list (bottom to top)") || line.equals("Input list")) {
+            if (line.equals(SurfaceLayerDump.COMPOSITION) || line.equals(SurfaceLayerDump.INPUT)) {
                 section = line.startsWith("Composition") ? "composition" : "input";
                 selected = false;
                 stack = "unknown";
                 continue;
             }
-            if (!line.isBlank() && !Character.isWhitespace(line.charAt(0))
-                    && !STACK.matcher(line).matches()) {
+            if (SurfaceLayerDump.isSectionBoundary(line)) {
                 section = null;
                 selected = false;
             }
             if (section == null) continue;
-            Matcher layerStack = STACK.matcher(line);
+            Matcher layerStack = SurfaceLayerDump.STACK.matcher(line);
             if (layerStack.matches()) {
                 stack = layerStack.group(1);
                 selected = false;
                 continue;
             }
-            Matcher layer = LAYER.matcher(line);
+            Matcher layer = SurfaceLayerDump.HEADER.matcher(line);
             if (layer.matches()) {
                 Set<Integer> matches = candidates(layer.group(2), targets);
                 selected = !matches.isEmpty();

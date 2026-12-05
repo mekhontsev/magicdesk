@@ -100,6 +100,22 @@ public final class ContentRequestScopeTest {
     }
 
     @Test
+    public void workerCreationFailureReleasesGrantBeforeOwnerCloses() {
+        final var failure = new SecurityException("worker unavailable");
+        final var executor = Executors.newSingleThreadExecutor(thread -> { throw failure; });
+        final var releases = new AtomicInteger();
+        try (var scope = new ContentRequestScope(executor)) {
+            final var result = scope.submit(cancelled -> "not run", releases::incrementAndGet).join();
+            assertSame(failure, result.failure);
+            assertNull(result.value);
+            assertEquals(1, releases.get());
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(1, releases.get());
+    }
+
+    @Test
     public void completionFollowsReleaseAndDoesNotReleaseAgainOnClose() {
         final ContentRequestScope scope = new ContentRequestScope(Runnable::run);
         final AtomicInteger releases = new AtomicInteger();

@@ -5,11 +5,33 @@ import hashlib
 import pathlib
 import tempfile
 import sys
+import stat
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, GLib, Gtk
+
+
+def file_receipt(uri):
+    path, host = GLib.filename_from_uri(uri)
+    if host and host.lower() != 'localhost':
+        raise ValueError("Not a local file URI")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Not a regular file")
+        size, digest = 0, hashlib.sha256()
+        while block := stream.read(65536):
+            size += len(block)
+            digest.update(block)
+    return f"FILE:{size}:{digest.hexdigest()}"
+
+if len(sys.argv) == 3 and sys.argv[1] == '--file-receipt':
+    try:
+        print(file_receipt(sys.argv[2]))
+    except (GLib.Error, OSError, ValueError) as error:
+        sys.exit(str(error))
+    sys.exit(0)
 
 window = Gtk.Window(title="Wayland guest exchange")
 window.set_default_size(700, 500)
@@ -60,24 +82,33 @@ source.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [target], Gdk.DragAction.C
 source.connect("drag-data-get", lambda _widget, _drag, data, _info, _time: data.set_uris([export.as_uri()]))
 body.pack_start(source, False, False, 0)
 drop = Gtk.Label(label="Drop file here")
-drop.drag_dest_set(Gtk.DestDefaults.ALL, [target], Gdk.DragAction.COPY)
+drop.drag_dest_set(Gtk.DestDefaults.MOTION | Gtk.DestDefaults.HIGHLIGHT, [target], Gdk.DragAction.COPY)
+
+
+def drop_files(widget, context, _x, _y, time):
+    target = widget.drag_dest_find_target(context, None)
+    if not target:
+        return False
+    widget.drag_get_data(context, target, time)
+    return True
 
 
 def received(_widget, context, _x, _y, data, _info, time):
-    from urllib.parse import unquote, urlparse
     try:
-        paths = [pathlib.Path(unquote(urlparse(uri).path)) for uri in data.get_uris() or []]
-        if not paths:
+        uris = data.get_uris()
+        if not uris:
             raise ValueError("No file URIs")
-        for path in paths:
-            content = path.read_bytes()
-            report(f"FILE:{len(content)}:{hashlib.sha256(content).hexdigest()}")
-        Gtk.drag_finish(context, True, False, time)
+        for uri in uris:
+            report(file_receipt(uri))
     except Exception as error:
         report("ERROR " + str(error))
-        Gtk.drag_finish(context, False, False, time)
+        ok = False
+    else:
+        ok = True
+    Gtk.drag_finish(context, ok, False, time)
 
 
+drop.connect("drag-drop", drop_files)
 drop.connect("drag-data-received", received)
 body.pack_start(drop, True, True, 0)
 dialog = Gtk.Button(label="Open dialog")

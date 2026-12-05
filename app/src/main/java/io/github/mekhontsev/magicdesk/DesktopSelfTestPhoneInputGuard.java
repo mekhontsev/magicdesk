@@ -36,19 +36,13 @@ final class DesktopSelfTestPhoneInputGuard {
             sStartedAt = SystemClock.uptimeMillis();
             addEvent("guard requested");
         }
-        final boolean started;
         try {
-            started = DesktopSelfTestGuardWindow.showAndWait(
-                    context, runId, LIFECYCLE_TIMEOUT_MILLIS);
-        } catch (RuntimeException error) {
+            DesktopSelfTestGuardWindow.showAndWait(context, runId, LIFECYCLE_TIMEOUT_MILLIS);
+            if (!DesktopSelfTestGuardWindow.isVisible()) throw new IOException("guard stopped after resume");
+        } catch (IOException | RuntimeException error) {
             cancel();
-            throw new IOException("could not open phone input guard", error);
-        }
-        if (!started || !DesktopSelfTestGuardWindow.isVisible()) {
-            cancel();
-            final String detail = DesktopSelfTestGuardWindow.lastError();
-            throw new IOException("phone input guard did not become visible"
-                    + (detail.isEmpty() ? "" : ": " + detail));
+            throw new IOException("could not open phone input guard: "
+                    + DesktopSelfTestSteps.usefulMessage(error), error);
         }
         return "visible on display 0";
     }
@@ -118,27 +112,17 @@ final class DesktopSelfTestPhoneInputGuard {
                         "phone input guard displacement was not expected");
             }
         }
-        final boolean restored;
         try {
-            restored = DesktopSelfTestGuardWindow.showAndWait(
-                    context, runId, LIFECYCLE_TIMEOUT_MILLIS);
-        } catch (RuntimeException error) {
-            markRestoreFailed();
-            throw new IOException("could not restore phone input guard", error);
+            DesktopSelfTestGuardWindow.showAndWait(context, runId, LIFECYCLE_TIMEOUT_MILLIS);
+        } catch (IOException | RuntimeException error) {
+            final String detail = DesktopSelfTestSteps.usefulMessage(error);
+            markRestoreFailed(detail);
+            throw new IOException("could not restore phone input guard: " + detail, error);
         }
         synchronized (DesktopSelfTestPhoneInputGuard.class) {
-            final boolean visible =
-                    DesktopSelfTestGuardWindow.isVisible();
-            if (!restored || !visible) {
-                sLost = true;
-                sDisplacementExpected = false;
-                sDisplacementObserved = false;
-                final String detail =
-                        DesktopSelfTestGuardWindow.lastError();
-                addEvent("guard restore failed"
-                        + (detail.isEmpty() ? "" : " error=" + detail));
-                throw new IOException("phone input guard did not return"
-                        + (detail.isEmpty() ? "" : ": " + detail));
+            if (!DesktopSelfTestGuardWindow.isVisible()) {
+                markRestoreFailed("guard stopped after resume");
+                throw new IOException("phone input guard stopped after resume");
             }
             addEvent(sDisplacementObserved
                     ? "guard restored after expected displacement"
@@ -207,11 +191,11 @@ final class DesktopSelfTestPhoneInputGuard {
                 + "ms " + event);
     }
 
-    private static synchronized void markRestoreFailed() {
+    private static synchronized void markRestoreFailed(String detail) {
         sLost = true;
         sDisplacementExpected = false;
         sDisplacementObserved = false;
-        addEvent("guard restore failed");
+        addEvent("guard restore failed: " + detail);
     }
 
     private static void reset() {

@@ -12,6 +12,7 @@ import android.window.OnBackInvokedDispatcher;
 public final class AppPresentationSettingsActivity extends Activity
         implements AppPresentationSettingsView.Actions {
     private static final String EXTRA_APPLICATION = "application";
+    private static final String STATE_LIST_SELECTION = "listSelection";
 
     private final OnBackInvokedCallback mBackCallback = this::handleBack;
     private AppPresentationSettingsView mView;
@@ -44,14 +45,22 @@ public final class AppPresentationSettingsActivity extends Activity
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 mBackCallback);
-        renderIntent(getIntent(), false);
+        renderIntent(getIntent(), savedInstanceState);
+    }
+
+    @Override
+    protected void onSaveInstanceState(final Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (mReturnToList && mApplication != null) {
+            outState.putString(STATE_LIST_SELECTION, mApplication.persistentKey());
+        }
     }
 
     @Override
     protected void onNewIntent(final Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        renderIntent(intent, false);
+        renderIntent(intent, null);
     }
 
     @Override
@@ -128,8 +137,10 @@ public final class AppPresentationSettingsActivity extends Activity
 
     private void renderIntent(
             final Intent intent,
-            final boolean returnToList) {
-        final String encoded = intent == null ? null : intent.getStringExtra(EXTRA_APPLICATION);
+            final Bundle savedState) {
+        final String selection = savedState == null ? null : savedState.getString(STATE_LIST_SELECTION);
+        final String encoded = selection != null ? selection
+                : intent == null ? null : intent.getStringExtra(EXTRA_APPLICATION);
         if (encoded == null) {
             renderList();
             return;
@@ -138,7 +149,7 @@ public final class AppPresentationSettingsActivity extends Activity
             final AppIdentity application = AppIdentity.fromPersistentKey(encoded);
             AppProfile.requireCurrent(this, application);
             AppPresentationProfileManager.requireUserApplication(application);
-            mReturnToList = returnToList;
+            mReturnToList = selection != null;
             renderPackage(application);
         } catch (IllegalArgumentException error) {
             Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();

@@ -31,7 +31,7 @@ public final class TaskManagerActivityTest {
     @Test public void standaloneQueriesAreExplicitAndStaleResultsCannotRender() throws Exception {
         verify("""
                 Fixture f = new Fixture();
-                f.refresh(); TaskRepository.complete(); f.mMonitor.complete();
+                f.refresh(); f.mMonitor.complete(); TaskRepository.complete();
                 for(int i=0;i<3;i++) { f.refresh(false); f.mMonitor.complete(); }
                 check(TaskRepository.loads==1 && f.mView.renders==4, "standalone periodic task query");
                 f.refresh(false); f.mLoadGeneration++; f.mMonitor.complete();
@@ -42,20 +42,31 @@ public final class TaskManagerActivityTest {
     }
     @Test public void deliveryRechecksWorkspaceAndDoesNotResurrectStandaloneTasks() throws Exception {
         verify("""
-                Fixture f = new Fixture(); f.refresh();
+                Fixture f = new Fixture(); f.refresh(); f.mMonitor.complete();
                 DesktopRuntimeBridge.displays=Set.of(4);
                 var live = new TaskRepository.TaskEntry(41);
                 MagicDeskRuntime.observed.put(4,new TaskRepository.Snapshot(List.of(live),List.of(),true,""));
-                TaskRepository.complete(); f.mMonitor.complete();
+                TaskRepository.complete();
                 check(f.mView.rendered.equals(List.of(live)), "standalone completion won over Desktop");
                 DesktopRuntimeBridge.displays=Set.of(); f.refresh(false); f.mMonitor.complete();
                 check(f.mView.rendered.isEmpty() && !f.mView.error.isEmpty(), "stale standalone snapshot revived");
                 """);
     }
+    @Test public void explicitTaskRefreshDuringSampleSharesTheSameResourceRead() throws Exception {
+        verify("""
+                Fixture f = new Fixture();
+                f.refresh(false); f.refresh(); f.refresh();
+                f.mMonitor.complete();
+                check(TaskRepository.loads == 1, "explicit task refresh was lost or duplicated");
+                TaskRepository.complete();
+                check(f.mMonitor.loads == 1 && f.mView.renders == 1 && !f.mLoading,
+                        "refresh repeated a resource measurement or failed to render");
+                """);
+    }
     @Test public void focusUsesExistingOwnershipGateways() throws Exception {
         var source=Files.readString(Path.of(RuntimeSourceFixture.MAIN+"TaskManagerActions.java"));
         assertTrue(source.contains("MagicDeskRuntime.focusDesktopTask("));
-        assertTrue(source.contains("ApplicationTaskPlacement.controlIndependent("));
+        assertTrue(source.contains("ApplicationTaskPlacement.showIndependent("));
         assertFalse(source.contains("TaskRepository.bringToFront("));
         var activity=Files.readString(Path.of(RuntimeSourceFixture.MAIN+"TaskManagerActivity.java"));
         assertTrue(activity.contains("mHandler.removeCallbacks(mScheduledRefresh)"));
@@ -70,7 +81,7 @@ public final class TaskManagerActivityTest {
                 final TaskView mView=new TaskView();
                 Object mTmux;
                 String mTmuxError="";
-                boolean mStarted=true,mDestroyed,mLoading;
+                boolean mStarted=true,mDestroyed,mLoading,mTasksRequested;
                 int mLoadGeneration;
                 int mTermuxUid = 10456;
                 TaskRepository.Snapshot mStandaloneSnapshot;
@@ -86,10 +97,11 @@ public final class TaskManagerActivityTest {
                         rendered=tasks; this.error=error; renders++;
                     }
                 }
+                static class SystemMonitorRepository { record Snapshot() {} }
                 static class Monitor {
-                    int loads; java.util.function.Consumer<Object> callback;
-                    void load(java.util.function.Consumer<Object> c) { loads++;callback=c; }
-                    void complete() { callback.accept(new Object()); }
+                    int loads; java.util.function.Consumer<SystemMonitorRepository.Snapshot> callback;
+                    void load(java.util.function.Consumer<SystemMonitorRepository.Snapshot> c) { loads++;callback=c; }
+                    void complete() { callback.accept(new SystemMonitorRepository.Snapshot()); }
                 }
                 static class TaskRepository {
                     static class TaskEntry { final int taskId; TaskEntry(int id){taskId=id;} }
@@ -102,6 +114,7 @@ public final class TaskManagerActivityTest {
                 }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> displays=Set.of();
+                    static boolean hasWorkspaces(){return !displays.isEmpty();}
                     static Set<Integer> workspaceDisplayIds(){return displays;}
                 }
                 static class MagicDeskRuntime {
@@ -118,6 +131,6 @@ public final class TaskManagerActivityTest {
                 }
                 public static void verify(){
                 """+scenario+"\n}\n"+RuntimeSourceFixture.methods("TaskManagerActivity",
-                        "refresh","refreshMonitor","current","taskSnapshot","allTasks"));
+                        "refresh","publishSample","current","taskSnapshot","allTasks"));
     }
 }

@@ -227,8 +227,8 @@ public final class TaskInputWindowParserTest {
 
         assertTrue(TaskInputWindowParser.isTaskFocused(
                 focusDump, 155, 6362));
-        assertFalse(TaskInputWindowParser.isTaskFocusConsistent(
-                focusDump, 155, 6362));
+        assertEquals(12, TaskInputWindowParser.readWindowSnapshot(focusDump)
+                .focusedWindow(155).applicationTaskId);
         assertFalse(TaskInputWindowParser.isTaskFocused(
                 focusDump, 155, 12));
         assertEquals(6362,
@@ -237,7 +237,7 @@ public final class TaskInputWindowParserTest {
                 TaskInputWindowParser.findFocusedTaskId(focusDump, 0));
         assertEquals(
                 "focusedDisplay=-1, applicationTask=12, windowTask=6362, focusedWindow=true, "
-                        + "bytes=" + focusDump.length()
+                        + "chars=" + focusDump.length()
                         + ", truncated=false",
                 TaskInputWindowParser.describeFocus(focusDump, 155));
     }
@@ -320,8 +320,11 @@ public final class TaskInputWindowParserTest {
         assertEquals("crash_dialog", focused.kind);
         assertFalse(TaskInputWindowParser.isTaskFocused(focusDump, 20, 42));
         assertEquals(1, snapshot.systemDialogs().size());
-        assertTrue(snapshot.hasErrorDialogForPackage("com.example.game"));
-        assertFalse(snapshot.hasErrorDialogForPackage("com.example.other"));
+        assertTrue(snapshot.hasFocusedErrorDialogForApplication("com.example.game", uid -> uid == 10123));
+        assertFalse(snapshot.hasFocusedErrorDialogForApplication("com.example.game", uid -> uid == 1000));
+        assertFalse(snapshot.hasFocusedErrorDialogForApplication("com.example.other", uid -> true));
+        assertFalse(TaskInputWindowParser.readWindowSnapshot(focusDump.replace("t42}", "t-1}"))
+                .hasFocusedErrorDialogForApplication("com.example.game", uid -> true));
         assertEquals(4321,
                 snapshot.processWindow(
                         20, 42, "com.example.game").ownerPid);
@@ -423,6 +426,62 @@ public final class TaskInputWindowParserTest {
                         + "ownerUid=10100, token=y\n";
 
         assertFalse(TaskInputWindowParser.hasVisibleNotificationPanel(dump, 0));
+    }
+
+    private static final String FOCUS = "Input Dispatcher State:\n"
+            + "  FocusedApplications:\n"
+            + "    displayId=20, name='ActivityRecord{1 u0 app/.Main t42}'\n"
+            + "  FocusedWindows:\n"
+            + "    displayId=20, name='abc app/.Main'\n"
+            + "  FocusRequests:\n  Display: 20\n    Windows:\n";
+
+    private static String inputRow(String title, String config, int task) {
+        return "      0: name=abc " + title + ", id=1, displayId=20, inputConfig=" + config
+                + ", alpha=1, applicationInfo.name=ActivityRecord{1 u0 app/.Main t" + task
+                + "}, ownerPid=123, ownerUid=10100, token=x\n";
+    }
+
+    @Test
+    public void onlyLiveRowCanOwnFocusedWindowRegardlessOfOrder() {
+        final String live = inputRow("app/.Main", "0x0", 42);
+        for (String config : new String[]{"CLONE", "NOT_VISIBLE"}) {
+            final String other = inputRow("app/.Old", config, 99);
+            for (String rows : new String[]{other + live, live + other}) {
+                final String dump = FOCUS + rows;
+                assertEquals(42, TaskInputWindowParser.readWindowSnapshot(dump).focusedWindow(20).taskId);
+                assertEquals(42, TaskInputWindowParser.findFocusedTaskId(dump, 20));
+                assertTrue(TaskInputWindowParser.isTaskFocused(dump, 20, 42));
+                assertFalse(TaskInputWindowParser.isTaskFocused(dump, 20, 99));
+            }
+            final String onlyCopy = FOCUS + other;
+            assertNull(TaskInputWindowParser.readWindowSnapshot(onlyCopy).focusedWindow(20));
+            assertFalse(TaskInputWindowParser.isTaskFocused(onlyCopy, 20, 42));
+            assertEquals(-1, TaskInputWindowParser.findFocusedTaskId(onlyCopy, 20));
+            assertFalse(TaskInputWindowParser.hasVisibleNotificationPanel(
+                    FOCUS + inputRow("NotificationShade", config, 99), 20));
+        }
+    }
+
+    @Test
+    public void truncatedSnapshotCannotConfirmAnyInputWindow() {
+        final String dump = FOCUS + inputRow("NotificationShade", "0x0", 42) + DUMP
+                + "[MagicDesk: command output truncated]";
+        assertEquals(-1, TaskInputWindowParser.findFocusedTaskId(dump, 20));
+        assertFalse(TaskInputWindowParser.isTaskFocused(dump, 20, 42));
+        assertFalse(TaskInputWindowParser.hasVisibleNotificationPanel(dump, 20));
+        assertNull(TaskInputWindowParser.findCaption(dump, 6362));
+        assertNull(TaskInputWindowParser.findResize(dump, 6362));
+        assertNull(TaskInputWindowParser.findMaximizeMenu(dump, 6362));
+        assertTrue(TaskInputWindowParser.describeFocus(dump, 20).contains("truncated=true"));
+    }
+
+    @Test
+    public void malformedDisplayCannotHideValidFocus() {
+        final String dump = FOCUS.replace("    displayId=20, name='ActivityRecord",
+                "    displayId=999999999999, name='ActivityRecord{0 u0 x/.Y t1}'\n"
+                + "    displayId=20, name='ActivityRecord") + inputRow("app/.Main", "0x0", 42);
+        assertTrue(TaskInputWindowParser.isTaskFocused(dump, 20, 42));
+        assertEquals(42, TaskInputWindowParser.findFocusedTaskId(dump, 20));
     }
 
     @Test

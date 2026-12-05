@@ -2,12 +2,12 @@
 """Check external domain/identity contracts, not browser compatibility."""
 import _bootstrap
 import argparse
-from magicdesk_executor import load_transport
+from magicdesk_executor import connect
+from shell_workspace import shell_workspace
 import hashlib
 import json
 from pathlib import Path
 import shlex
-import tomllib
 import uuid
 
 
@@ -20,31 +20,27 @@ def main():
     args = parser.parse_args()
     assert 1 <= args.repeat <= 100
     assert not args.suid_main or args.fixture == "suid-context"
-    transport = load_transport()
-    config = tomllib.loads((Path.home() / ".codex/config.toml").read_text())["mcp_servers"]["magicdesk"]
-    client = transport.Client(config["url"], config["http_headers"]["Authorization"].removeprefix("Bearer "))
+    client, transport = connect()
     state = client.call("get_state")
     assert state["shell"]["uid"] == 2000
     tag = uuid.uuid4().hex
-    directory = "/data/local/tmp/md-" + args.fixture + "-" + tag
+
     binary = args.build / ("md-browser-identity" if args.fixture == "identity"
                            else "md-" + args.fixture + "-test")
-    report = {"id": tag, "directory": directory, "app": state["app"], "device": state["device"],
+    report = {"id": tag, "app": state["app"], "device": state["device"],
               "fixture": args.fixture, "suidMain": args.suid_main,
               "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "completed": False,
               "sandboxSupportEstablished": False, "consoleClosed": False, "commands": []}
     if args.fixture == "suid-context":
         report["sources"] = json.loads((args.build / "suid-source.json").read_text())
-    console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
 
-    def command(value):
-        result = client.call("console.execute", {"sessionId": console, "command": value})
-        report["commands"].append({"command": value, **result})
-        assert result["exitCode"] == 0, result
-        return result
+    with shell_workspace(client, report, args.fixture, args.build / (args.fixture + "-results-" + tag + ".json")) as (console, directory):
+        def command(value):
+            result = client.call("console.execute", {"sessionId": console, "command": value})
+            report["commands"].append({"command": value, **result})
+            assert result["exitCode"] == 0, result
+            return result
 
-    try:
-        command("mkdir " + shlex.quote(directory))
         report["identity"] = command("id")["output"]
         report["kernel"] = command("uname -a")["output"]
         target = directory + "/" + binary.name
@@ -62,14 +58,6 @@ def main():
             assert expected in result["output"]
             print(result["output"], end="", flush=True)
         report["completed"] = True
-    finally:
-        try:
-            client.call("console.close", {"sessionId": console})
-            report["consoleClosed"] = True
-        finally:
-            path = args.build / (args.fixture + "-results-" + tag + ".json")
-            path.write_text(json.dumps(report, indent=2) + "\n")
-            print("Report:", path, flush=True)
 
 
 if __name__ == "__main__":

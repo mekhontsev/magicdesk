@@ -8,7 +8,6 @@ public final class ApplicationTaskClosureTest {
                 record TaskEntry(int taskId, boolean controllable) { }
                 record ActionResult(boolean success, String message) { }
                 record CommandResult(boolean success, String output) { }
-                interface ActionCallback { void onComplete(ActionResult result); }
                 static class TaskCommandQueue {
                     static final List<Runnable> pending = new ArrayList<>();
                     static boolean worker;
@@ -38,37 +37,41 @@ public final class ApplicationTaskClosureTest {
                 public static void verify() {
                     var task = new TaskEntry(7, true);
                     List<ActionResult> results = new ArrayList<>();
-                    closeTask(task, results::add);
-                    check(events.isEmpty() && results.isEmpty(), "async wrapper ran inline");
-                    TaskCommandQueue.drain();
-                    check(results.size() == 1 && results.get(0).success
-                            && results.get(0).message.equals("receipt"), "close receipt lost");
-                    events.clear();
                     TaskCommandQueue.execute(() -> {
                         events.add("check-owner");
-                        check(closeTaskNow(task).success, "inline close failed");
+                        results.add(closeTaskNow(task));
                         events.add("decision-finished");
                     });
                     TaskCommandQueue.execute(() -> events.add("next-command"));
                     TaskCommandQueue.drain();
                     check(events.equals(List.of("check-owner", "remove 7", "decision-finished", "next-command")),
                             "command interleaved between ownership and close");
+                    check(results.size() == 1 && results.get(0).success
+                            && results.get(0).message.equals("receipt"), "close receipt lost");
                     events.clear();
-                    closeTask(null, results::add);
-                    closeTask(new TaskEntry(8, false), results::add);
+                    TaskCommandQueue.execute(()->{
+                        results.add(closeTaskNow(null));
+                        results.add(closeTaskNow(new TaskEntry(8, false)));
+                    });
                     TaskCommandQueue.drain();
                     check(events.isEmpty() && !results.get(1).success && !results.get(2).success,
                             "invalid or system task reached shell");
-                    fail = true; closeTask(task, results::add); TaskCommandQueue.drain();
+                    fail = true; TaskCommandQueue.execute(()->results.add(closeTaskNow(task))); TaskCommandQueue.drain();
                     check(!results.get(3).success, "shell rejection became success");
                 }
-                """ + RuntimeSourceFixture.methods("TaskRepository", "closeTask", "closeTaskNow"));
+                """ + RuntimeSourceFixture.methods("TaskRepository", "closeTaskNow"));
     }
 
     @Test public void independentClosureNeverEntersDesktopFocusAndUnknownOwnershipCannotFallBack() throws Exception {
         RuntimeSourceFixture.verify("""
                 static boolean managed, unknown, stale, transitioning;
                 static int ordinaryCloses, managedCloses;
+                static class DesktopDisplayInfo { int id = 7; String uniqueId = "display:7"; }
+                static class DesktopDisplayCatalog {
+                    static void require(int display, String uniqueId) throws IOException {
+                        if (display != 7 || !"display:7".equals(uniqueId)) throw new IOException("display replaced");
+                    }
+                }
                 static class BuiltInWindowRegistry {
                     static boolean hosted;
                     static int requests;
@@ -93,6 +96,7 @@ public final class ApplicationTaskClosureTest {
                     static boolean isManaged(TaskRepository.TaskEntry task) throws IOException {
                         if (unknown) throw new IOException("ownership unknown"); return managed;
                     }
+                """ + RuntimeSourceFixture.methods("ApplicationTaskPlacement", "requireIndependent") + """
                 }
                 static class DesktopOperations {
                     static boolean isSessionTransitionInProgress() { return transitioning; }
@@ -137,6 +141,21 @@ public final class ApplicationTaskClosureTest {
                     stale = true; closeTask(task, results::add);
                     check(BuiltInWindowRegistry.requests == 1 && !results.get(10).success,
                             "stale identity reached a host");
+                    stale = false; unknown = false; managed = false;
+                    var display = new DesktopDisplayInfo();
+                    closeTask(task, display, results::add);
+                    check(BuiltInWindowRegistry.requests == 2 && results.get(11).success && ordinaryCloses == 2,
+                            "Independent Applications removed the hosted task instead of requesting closure");
+                    managed = true; closeTask(task, display, results::add);
+                    managed = false; unknown = true; closeTask(task, display, results::add);
+                    unknown = false; display.uniqueId = "replaced"; closeTask(task, display, results::add);
+                    display.uniqueId = "display:7"; display.id = 8; closeTask(task, display, results::add);
+                    check(results.size() == 16 && results.subList(12, 16).stream().noneMatch(r -> r.success)
+                            && BuiltInWindowRegistry.requests == 2 && ordinaryCloses == 2 && managedCloses == 1,
+                            "stale display or new/unknown owner reached the host or raw removal");
+                    BuiltInWindowRegistry.hosted = false; display.id = 7;
+                    closeTask(task, display, results::add);
+                    check(ordinaryCloses == 3 && results.get(16).success, "ordinary independent close lost");
                 }
                 """ + RuntimeSourceFixture.methods("MagicDeskRuntime", "closeTask"));
     }

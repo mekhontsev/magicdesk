@@ -4,8 +4,10 @@ import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
 import base64
-import json
+from graphical_fixture import FixtureCleanup
 from pathlib import Path
+from contextlib import ExitStack
+from graphical_recipe import native_recipe_tools, recipe_command
 import shlex
 import subprocess
 import tomllib
@@ -41,10 +43,14 @@ def main():
               "software": args.software, "environment": args.environment,
               "app": state["app"], "passed": False}
     console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
-    display = session = None
+    display = None
+    cleanup = FixtureCleanup(result)
+    staged = ExitStack()
+    tools = None
     log = args.runtime + "/gui-" + tag + ".log"
     receipt = log + ".exit"
     document = "/tmp/userspace-" + tag + ".txt"
+    owns_document = False
     runner = "shroot" if args.installed else args.runtime + "/libshroot_guest_run.so"
 
     def command(value):
@@ -65,12 +71,13 @@ def main():
     try:
         result["identity"] = guest("id; cat /etc/os-release; getent passwd 2000")
         assert "uid=2000" in result["identity"]
-        guest("printf 'seed\\n' > " + document)
+        guest("set -C; printf 'seed\\n' > " + document)
+        owns_document = True
         if not args.installed:
-            command("ln -sf libshroot_guest_run.so " + shlex.quote(args.runtime + "/shroot"))
+            tools = staged.enter_context(native_recipe_tools(command, cleanup, args.runtime))
         display = client.call("create_display", {"type": "virtual", "width": 1000, "height": 700, "densityDpi": 160})
-        session = client.call("graphics.start", {"protocol": args.protocol, "backend": "shell", "connection": "routed",
-            "name": "Userspace " + tag, "keyboardDirectory": args.keyboard_directory})["sessionId"]
+        session = cleanup.start_session(client, {"protocol": args.protocol, "backend": "shell", "connection": "routed",
+            "name": "Userspace " + tag, "keyboardDirectory": args.keyboard_directory})
         info = wait("graphics_ready", sessionId=session)["session"]
         assert info["executorUid"] == 2000 and info["serverUid"] not in (0, 2000)
         result["serverUid"] = info["serverUid"]
@@ -80,18 +87,18 @@ def main():
         recipe = subprocess.check_output(["java", "-cp", str(args.recipes),
             "io.github.mekhontsev.magicdesk.GraphicalRecipe", "routed", args.protocol,
             args.store, "/home/shell", prefix + "/usr/bin/mousepad " + document], text=True, timeout=20)
-        script = ("{ timeout 180 " + ("" if args.installed else "env PATH=" + shlex.quote(args.runtime + ":/system/bin"))
-            + " " + (shlex.quote(args.trace) + " " if args.trace else "") + "/system/bin/sh -c " + shlex.quote(recipe)
+        script = ("{ " + recipe_command(recipe, tools,
+            prefix=["timeout", "180", *([args.trace] if args.trace else [])])
             + "; r=$?; printf '%s\\n' \"$r\" > " + shlex.quote(receipt)
             + "; } > " + shlex.quote(log) + " 2>&1")
         client.call("graphics.execute", {"sessionId": session, "command": script})
-        mapped = wait("graphics_window_present", sessionId=session)["session"]
+        mapped = wait("graphics_window_present", sessionId=session, parentWindowId=0)["session"]
         windows = [w for w in mapped["windows"] if w["mapped"] and not w["parentWindowId"]]
         assert len(windows) == 1 and Path(document).name in windows[0]["title"], windows
         window = windows[0]["windowId"]
         client.call("graphics.open_window", {"sessionId": session, "windowId": window,
             "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-        hosts = wait("graphics_host_attached", sessionId=session, windowId=window)["matchingHosts"]
+        hosts = wait("graphics_host_attached", sessionId=session, windowId=window, displayId=display["id"])["matchingHosts"]
         assert len(hosts) == 1 and not hosts[0]["managed"]
         task = hosts[0]["taskId"]
         wait("task_focused", taskId=task, displayId=display["id"])
@@ -110,38 +117,24 @@ def main():
         client.call("graphics.close_window", {"sessionId": session, "windowId": window})
         wait("graphics_window_absent", sessionId=session, windowId=window)
         result["exit"] = command("timeout 25 " + shlex.quote(args.runtime + "/md-await-exit") + " " + shlex.quote(receipt))
-        assert command("cat " + shlex.quote(receipt)).strip() == "0"
         final = client.call("get_state")
         assert final["homeLease"] == state["homeLease"] and final["workspaces"] == state["workspaces"]
         result["passed"] = True
         print("PASS stock userspace: real pixels, keyboard editing, saved file, zero process exit", flush=True)
-    except Exception as error:
-        result["failure"] = str(error)
-        raise
     finally:
-        errors = []
-        try:
+        with cleanup.step("collect guest log"):
             result["log"] = command("test ! -f " + shlex.quote(log) + " || cat " + shlex.quote(log))
-        except Exception as error:
-            errors.append(str(error))
-        if session:
-            try:
-                client.call("graphics.stop", {"sessionId": session})
-                wait("graphics_session_absent", sessionId=session)
-            except Exception as error:
-                errors.append(str(error))
+        cleanup.stop_sessions(client)
         if display:
-            try:
-                client.call("remove_display", {"displayId": display["id"], "uniqueId": display["uniqueId"]})
-                wait("display_absent", displayId=display["id"])
-            except Exception as error:
-                errors.append(str(error))
-        client.call("console.close", {"sessionId": console})
-        result["cleanupErrors"] = errors
-        result["passed"] &= not errors
-        (args.build / (args.protocol + "-userspace.json")).write_text(json.dumps(result, indent=2) + "\n")
-        if errors:
-            raise RuntimeError(errors)
+            cleanup.display(client, display)
+        if owns_document:
+            with cleanup.step("remove guest document"):
+                guest("rm -f " + document)
+        with cleanup.step("release staged launcher"):
+            staged.close()
+        with cleanup.step("close console"):
+            client.call("console.close", {"sessionId": console})
+        cleanup.write(args.build / (args.protocol + "-userspace.json"))
 
 
 if __name__ == "__main__":

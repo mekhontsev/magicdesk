@@ -2,7 +2,7 @@
 set -eu
 work=/tmp/md-kwin-module
 . /etc/profile.d/magicdesk-graphics.sh
-export LD_LIBRARY_PATH="$work/patched:$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="$work/patched${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export QT_PLUGIN_PATH="$work/patched/plugins:/run/current-system/sw/lib/qt-6/plugins:/usr/lib/aarch64-linux-gnu/qt6/plugins:/usr/lib/qt6/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 export XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
 export XDG_DATA_HOME="$work/data" XDG_CURRENT_DESKTOP=KDE

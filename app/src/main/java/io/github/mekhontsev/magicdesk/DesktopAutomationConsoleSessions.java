@@ -43,10 +43,11 @@ final class DesktopAutomationConsoleSessions {
                     : new ShellCommandSession(directory, new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__",
                             () -> new LinuxCommandStream(linux)), token);
             final Entry entry = new Entry(session, linux, execution);
-            mSessions.put(id, entry);
-            return DesktopAutomationResult.success(
+            final var result = DesktopAutomationResult.success(
                     "console session opened",
                     sessionJson(id, entry));
+            mSessions.put(id, entry);
+            return result;
         } catch (IllegalArgumentException | JSONException error) {
             return invalid(error);
         } catch (IOException | RuntimeException error) {
@@ -168,13 +169,14 @@ final class DesktopAutomationConsoleSessions {
         }
     }
 
-    synchronized void closeAll() {
-        mClosed = true;
-        for (final Entry session
-                : mSessions.values()) {
-            session.shell.close();
+    void closeAll() {
+        final java.util.List<Entry> sessions;
+        synchronized (this) {
+            mClosed = true;
+            sessions = java.util.List.copyOf(mSessions.values());
+            mSessions.clear();
         }
-        mSessions.clear();
+        ResourceCleanup.all(sessions, session -> session.shell.close(), null);
     }
 
     private static JSONObject sessionJson(

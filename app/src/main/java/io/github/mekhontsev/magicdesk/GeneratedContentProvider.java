@@ -32,9 +32,12 @@ public final class GeneratedContentProvider extends ContentProvider {
         @Override public void close() {
             File file;
             synchronized (CAPTURES) { file = CAPTURES.remove(id); }
-            context.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if (file != null) file.delete();
+            if (file == null) return;
+            ResourceCleanup.run(() -> context.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION), () -> {
+                try { java.nio.file.Files.deleteIfExists(file.toPath()); }
+                catch (IOException error) { throw new java.io.UncheckedIOException(error); }
+            });
         }
     }
 
@@ -50,33 +53,40 @@ public final class GeneratedContentProvider extends ContentProvider {
             }
             if (CAPTURES.size() >= 16) throw new IOException("Too many pending captures");
             String id = "capture-" + java.util.UUID.randomUUID();
+            Capture capture = new Capture(context, id);
             File file = new File(directory, id);
             if (!file.createNewFile()) throw new IOException("Cannot create camera output");
             CAPTURES.put(id, file);
-            return new Capture(context, id);
+            return capture;
         }
     }
 
     static Uri publish(Context context, String name, GeneratedContentStore.Writer writer) throws IOException {
+        return export(context, name, writer).uri();
+    }
+
+    /** Locally owned until its URI is handed to a recipient. */
+    record Export(Uri uri, File file) {
+        void discard() throws IOException { java.nio.file.Files.deleteIfExists(file.toPath()); }
+    }
+
+    static Export export(Context context, String name, GeneratedContentStore.Writer writer) throws IOException {
+        return export(context,name,writer,GeneratedContentStore.CONTENT,"");
+    }
+
+    static Export exportArchive(Context context, String name, GeneratedContentStore.Writer writer) throws IOException {
+        return export(context,name,writer,GeneratedContentStore.ARCHIVES,"archive-");
+    }
+
+    private static Export export(Context context, String name, GeneratedContentStore.Writer writer,
+            GeneratedContentStore store, String prefix) throws IOException {
         String displayName = ShellFileNamePolicy.validate(name);
-        String id = GeneratedContentStore.publish(directory(context), writer, System.currentTimeMillis());
-        return new Uri.Builder().scheme("content").authority(context.getPackageName() + SUFFIX)
-                .appendPath(id).appendPath(displayName).build();
+        File cache = context.getCacheDir();
+        String id = store.publish(cache, writer, System.currentTimeMillis());
+        Uri uri = new Uri.Builder().scheme("content").authority(context.getPackageName() + SUFFIX)
+                .appendPath(prefix + id).appendPath(displayName).build();
+        return new Export(uri, new File(store.directory(cache), id));
     }
-
-    static Uri publishArchive(Context context, String name, GeneratedContentStore.Writer writer) throws IOException {
-        String displayName=ShellFileNamePolicy.validate(name);
-        // Explicit environment copies are disk-sized, not ordinary clipboard exports.
-        // A separate bounded namespace retains the same expiry and URI-grant policy.
-        File directory=new File(context.getCacheDir(),"environment-exports");
-        java.nio.file.Files.createDirectories(directory.toPath());
-        long quota=directory.getUsableSpace()/2;
-        String id=GeneratedContentStore.publish(directory,writer,System.currentTimeMillis(),quota);
-        return new Uri.Builder().scheme("content").authority(context.getPackageName()+SUFFIX)
-                .appendPath("archive-"+id).appendPath(displayName).build();
-    }
-
-    private static File directory(Context context) { return new File(context.getCacheDir(), "generated-content"); }
 
     private File resolve(Uri uri) throws FileNotFoundException {
         List<String> path = uri.getPathSegments();
@@ -91,9 +101,9 @@ public final class GeneratedContentProvider extends ContentProvider {
             if (file == null) throw new FileNotFoundException("Camera output closed");
             return file;
         }
-        if (path.get(0).startsWith("archive-")) return GeneratedContentStore.resolve(
-                new File(getContext().getCacheDir(),"environment-exports"),path.get(0).substring(8),System.currentTimeMillis());
-        return GeneratedContentStore.resolve(directory(getContext()), path.get(0), System.currentTimeMillis());
+        if (path.get(0).startsWith("archive-")) return GeneratedContentStore.ARCHIVES.resolve(
+                getContext().getCacheDir(),path.get(0).substring(8),System.currentTimeMillis());
+        return GeneratedContentStore.CONTENT.resolve(getContext().getCacheDir(), path.get(0), System.currentTimeMillis());
     }
 
     @Override public boolean onCreate() { return true; }

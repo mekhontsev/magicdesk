@@ -18,6 +18,7 @@ final class StartMenuController implements StartMenuContent.Host {
     private final DesktopUiFactory mUi;
     private final StartMenuContent mContent;
     private LinearLayout mPanel;
+    private long mFocusRequest;
 
     StartMenuController(final DesktopShellActivity activity, final DesktopUiFactory ui) {
         mActivity = activity;
@@ -31,8 +32,16 @@ final class StartMenuController implements StartMenuContent.Host {
         return mPanel;
     }
 
-    void render() { mContent.render(); }
-    void release() { mContent.release(); }
+    void render() { if (requested()) mContent.render(); }
+    void release() {
+        ++mFocusRequest;
+        mPanel = null;
+        mContent.release();
+    }
+    void onHidden() {
+        ++mFocusRequest;
+        mContent.pause();
+    }
     boolean ownsPanel(final View panel) { return panel != null && panel == mPanel; }
 
     boolean isVisible() {
@@ -65,12 +74,12 @@ final class StartMenuController implements StartMenuContent.Host {
 
     void setVisible(final boolean visible) { setVisible(visible, true); }
     void setVisible(final boolean visible, final boolean focusable) {
+        ++mFocusRequest;
         final DesktopPanelWindowController panels = mActivity.panels();
         if (panels == null || mPanel == null) {
             return;
         }
         if (!visible) {
-            mContent.pause();
             panels.hide(mPanel);
             return;
         }
@@ -82,13 +91,12 @@ final class StartMenuController implements StartMenuContent.Host {
         if (!panels.show(mPanel, panels.besideComponent(ShellComposition.Kind.START,
                 width, height, false, margin, 0), focusable,
                 "MagicDesk Start")) {
+            mContent.pause();
             mActivity.setErrorStatus(
                     "PANEL-001", mActivity.getString(R.string.status_desktop_panel_unavailable));
             return;
         }
-        if (mPanel.hasWindowFocus()) {
-            mContent.focusSearch();
-        }
+        if (focusable) mContent.focusSearch();
     }
 
     private int getWidth(final Rect area) {
@@ -110,15 +118,23 @@ final class StartMenuController implements StartMenuContent.Host {
     }
     @Override public DesktopAutomationUiRegistry automation() { return mActivity.automationUi(); }
     @Override public void dismiss() { mActivity.hideTopPanel(); }
-    @Override public void requestSearchFocus() { setVisible(true, true); }
+    @Override public void requestSearchFocus() {
+        if (!requested()) return;
+        final long request = ++mFocusRequest;
+        // Promoting the popup can reattach its Window; finish the current click first.
+        mPanel.post(() -> {
+            if (request == mFocusRequest && requested() && !mContent.isUtilityVisible()) setVisible(true, true);
+        });
+    }
     @Override public boolean mouseTouch(final MotionEvent event) {
         return mActivity.handleDesktopMouseTouchEvent(event, true);
     }
     @Override public boolean mouseMotion(final MotionEvent event) {
         return mActivity.handleDesktopMouseGenericEvent(event, true);
     }
+    @Override public void clearAppContext(View view) { mActivity.contextMenus().unregisterTarget(view); }
     @Override public void appContext(final View view, final StartMenuEntry entry, final Runnable removeRecent) {
-        mActivity.registerStartContextTarget(view, entry.app, mContent::destination, mContent::presentation, removeRecent);
+        mActivity.contextMenus().registerStartTarget(view, entry.app, mContent::destination, mContent::presentation, removeRecent);
     }
     @Override public void fileActions(final ApplicationContextMenu menu, final DesktopFile file) {
         menu.add(R.string.action_rename, () -> mActivity.renameDesktopFile(file));
@@ -128,7 +144,7 @@ final class StartMenuController implements StartMenuContent.Host {
     @Override public void populateTools(
             final LinearLayout parent, final int spacing, final boolean capture) {
         if (capture) {
-            mActivity.populateCaptureControls(parent, spacing);
+            new DisplayCapturePanelController(mActivity, mUi).populate(parent, spacing);
         } else {
             mActivity.populateToolsControls(parent, spacing);
         }

@@ -22,9 +22,10 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
     private SurfaceView mSurface;
     private long mRenderedBinding = -1;
     private DisplayViewport mViewport;
+    private final Matrix mPointerTransform = new Matrix();
     private boolean mAttached;
     private boolean mTouching;
-    private boolean mGeometryRefreshPending;
+    private Object mGeometryRead;
 
     DisplayViewerContent(FrameLayout frame) {
         mFrame = frame;
@@ -37,6 +38,7 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
         if (session != mSession || session != null && session.bindingGeneration != mRenderedBinding) {
             mSession = session;
             mRenderedBinding = session == null ? -1 : session.bindingGeneration;
+            mGeometryRead = null;
             mAttached = false;
             mTouching = false;
             mConnection.close();
@@ -96,6 +98,7 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
         final DisplayViewport viewport = DisplayViewport.fit(mSession.source.width,
                 mSession.source.height, mFrame.getWidth(), mFrame.getHeight());
         mViewport = viewport;
+        mPointerTransform.setScale(viewport.sourceScaleX(), viewport.sourceScaleY());
         final FrameLayout.LayoutParams old = (FrameLayout.LayoutParams) mSurface.getLayoutParams();
         if (old.width == viewport.width && old.height == viewport.height
                 && old.leftMargin == viewport.left && old.topMargin == viewport.top) return;
@@ -146,11 +149,7 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
         final boolean inside = mViewport.contains(event.getX() + mViewport.left, event.getY() + mViewport.top);
         if (!mTouching && !inside) return false;
         if (action == MotionEvent.ACTION_DOWN) { mTouching = true; mSurface.requestFocus(); }
-        final MotionEvent copy = MotionEvent.obtain(event);
-        final Matrix transform = new Matrix();
-        transform.setScale(mViewport.sourceScaleX(), mViewport.sourceScaleY());
-        copy.transform(transform);
-        try { mConnection.motion(copy); } finally { copy.recycle(); }
+        mConnection.motion(event, mPointerTransform);
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) mTouching = false;
         return true;
     }
@@ -188,7 +187,7 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
     }
 
     private void refreshSourceGeometry() {
-        if (mSession == null || mSession.closed || mSession.change != null || mGeometryRefreshPending) return;
+        if (mSession == null || mSession.closed || mSession.change != null || mGeometryRead != null) return;
         final android.view.Display display = mDisplays.getDisplay(mSession.source.id);
         if (display == null) return;
         final android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
@@ -198,23 +197,27 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
         // Refresh only after an actual geometry change, not for frame/rate or
         // power notifications. Source identity and dimensions come from the
         // shared privileged catalog; no task observer or periodic query.
-        mGeometryRefreshPending = true;
+        final Object read = new Object();
+        mGeometryRead = read;
         final DisplayPresentations.Session session = mSession;
         DisplayOperations.readDisplays((displays, error) -> mMain.post(() -> {
-            mGeometryRefreshPending = false;
-            if (session != mSession || session.closed) return;
-            if (error != null) {
-                DisplayPresentations.failed(mSession, new IllegalStateException(error));
-                return;
-            }
-            for (DesktopDisplayInfo source : displays) {
-                if (source.id == mSession.source.id) {
-                    if (!source.uniqueId.equals(mSession.source.uniqueId)) DisplayPresentations.detach(mSession);
-                    else DisplayPresentations.updateGeometry(mSession, source);
+            if (mGeometryRead != read) return;
+            try {
+                if (session.closed || session.change != null) return;
+                if (error != null) {
+                    DisplayPresentations.failed(session, new IllegalStateException(error));
                     return;
                 }
+                for (DesktopDisplayInfo source : displays) {
+                    if (source.id == session.source.id && source.uniqueId.equals(session.source.uniqueId)) {
+                        DisplayPresentations.updateGeometry(session, source);
+                        return;
+                    }
+                }
+                DisplayPresentations.detach(session);
+            } finally {
+                if (mGeometryRead == read) mGeometryRead = null;
             }
-            DisplayPresentations.detach(mSession);
         }));
     }
     @Override public void onDisplayRemoved(int displayId) {

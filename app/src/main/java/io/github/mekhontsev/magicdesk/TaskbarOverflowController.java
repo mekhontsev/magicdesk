@@ -116,10 +116,13 @@ final class TaskbarOverflowController {
     }
 
     void release() {
-        hide();
-        mItems.clear();
-        mPanel = null;
-        mList = null;
+        try {
+            hide();
+        } finally {
+            mItems.clear();
+            mPanel = null;
+            mList = null;
+        }
     }
 
     private void toggle(final View anchor) {
@@ -161,7 +164,7 @@ final class TaskbarOverflowController {
                     "PANEL-001",
                     mActivity.getString(
                             R.string.status_desktop_panel_unavailable));
-        } else {
+        } else if (panels.requestsKeyboardFor(mPanel)) {
             mMenuNavigator.activate(mPanel);
         }
     }

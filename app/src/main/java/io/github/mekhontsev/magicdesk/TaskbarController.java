@@ -2,7 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Intent;
 import android.os.BatteryManager;
-import android.provider.Settings;
 import android.view.DragAndDropPermissions;
 import android.view.DragEvent;
 import android.view.Display;
@@ -61,7 +60,7 @@ final class TaskbarController {
     private ImageButton mPhoneScreenButton;
     private Intent mLastBatteryIntent;
     private boolean mChargeSeparationEnabled;
-    private final List<Integer> mTaskOrder = new ArrayList<>();
+    private final LinkedHashMap<Integer, TaskRepository.TaskEntry> mOrderedTasks = new LinkedHashMap<>();
     private int mItemCount;
     private final Runnable mAppearanceChanged = this::applyAppearance;
 
@@ -338,20 +337,19 @@ final class TaskbarController {
     }
 
     void release() {
-        AppearanceStore.unlisten(mAppearanceChanged);
-        mContentRequests.close();
         mCreated = false;
         mPanels.clear();
+        mOrderedTasks.clear();
         mComponents.clear(); mNaturalWidths.clear(); mClock = null;
         mStartButton = null;
         mPins = null;
         mTaskViewport = null;
-        mOverflow.release();
         mKeyboardLayout = null;
-        mInputMethodMenu.release();
         mBatteryStatus = null;
         mSystemButton = null;
         mPhoneScreenButton = null;
+        ResourceCleanup.run(() -> AppearanceStore.unlisten(mAppearanceChanged), mContentRequests::close,
+                mOverflow::release, mInputMethodMenu::release);
     }
 
     void setVisible(final boolean visible) {
@@ -367,11 +365,18 @@ final class TaskbarController {
         }
     }
 
+    private long mRenderedPinRevision;
+
+    void refreshPublishedPins(long revision, List<AppItem> apps) {
+        if (revision != mRenderedPinRevision) renderPins(apps);
+    }
+
     void renderPins(final List<AppItem> apps) {
         if (mPins == null) {
             return;
         }
         mPins.removeAllViews();
+        mRenderedPinRevision = DesktopStateStore.publication().pins();
         final List<TaskbarOverflowController.Entry> items =
                 collectTaskbarItems(apps);
         if (mItemCount != items.size()) {
@@ -527,7 +532,6 @@ final class TaskbarController {
                 if (item.type() == Kind.TASKS && mTasksVertical != axis) {
                     mTasksVertical = axis;
                     mPins.setOrientation(axis ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-                    renderPins(mActivity.getLauncherApps());
                 }
             }
             // Retain Views and their service bindings; reorder only changed positions.
@@ -581,7 +585,7 @@ final class TaskbarController {
         final List<TaskbarOverflowController.Entry> items = new ArrayList<>();
         final List<AppItem> availableApps = apps == null
                 ? new ArrayList<>() : apps;
-        final List<AppReference> pinnedApps = mActivity.getPinnedApps();
+        final List<AppReference> pinnedApps = DesktopPreferences.taskbarApps();
         final Set<Integer> renderedTaskIds = new HashSet<>();
         final List<TaskRepository.TaskEntry> orderedTasks =
                 getOrderedTaskbarTasks();
@@ -618,63 +622,32 @@ final class TaskbarController {
         return items;
     }
 
-    List<AppReference> getPinnedApps() {
-        return DesktopPreferences.taskbarApps();
-    }
-
-    void togglePinned(final AppItem app) {
-        final List<AppReference> pinned = getPinnedApps();
-        final boolean nowPinned;
-        if (pinned.remove(app.reference)) {
-            nowPinned = false;
-        } else {
-            pinned.add(app.reference);
-            nowPinned = true;
+    void setPinned(final AppItem app, final boolean pinned) {
+        if (!DesktopPreferences.setPinned(app.reference, pinned)) {
+            mActivity.setStatus(R.string.settings_save_failed);
+            return;
         }
-        DesktopPreferences.saveTaskbarApps(pinned);
         renderPins(mActivity.getLauncherApps());
-        mActivity.renderStartMenuContent();
         mActivity.setStatus(mActivity.getString(
-                nowPinned
+                pinned
                         ? R.string.status_app_pinned
                         : R.string.status_app_unpinned,
                 app.label));
     }
 
     private List<TaskRepository.TaskEntry> getOrderedTaskbarTasks() {
-        final List<TaskRepository.TaskEntry> liveTasks = new ArrayList<>();
         final Set<Integer> liveTaskIds = new HashSet<>();
         for (final TaskRepository.TaskEntry task :
                 mActivity.getTaskSnapshot().tasks) {
             if (!mActivity.isTaskbarTask(task)) {
                 continue;
             }
-            liveTasks.add(task);
-            liveTaskIds.add(Integer.valueOf(task.taskId));
+            liveTaskIds.add(task.taskId);
+            mOrderedTasks.put(task.taskId, task);
         }
 
-        for (int index = mTaskOrder.size() - 1; index >= 0; index--) {
-            if (!liveTaskIds.contains(mTaskOrder.get(index))) {
-                mTaskOrder.remove(index);
-            }
-        }
-        for (final TaskRepository.TaskEntry task : liveTasks) {
-            final Integer taskId = Integer.valueOf(task.taskId);
-            if (!mTaskOrder.contains(taskId)) {
-                mTaskOrder.add(taskId);
-            }
-        }
-
-        final List<TaskRepository.TaskEntry> orderedTasks = new ArrayList<>();
-        for (final Integer taskId : mTaskOrder) {
-            for (final TaskRepository.TaskEntry task : liveTasks) {
-                if (task.taskId == taskId.intValue()) {
-                    orderedTasks.add(task);
-                    break;
-                }
-            }
-        }
-        return orderedTasks;
+        mOrderedTasks.keySet().retainAll(liveTaskIds);
+        return new ArrayList<>(mOrderedTasks.values());
     }
 
     private static List<TaskRepository.TaskEntry> findTasks(
@@ -693,19 +666,13 @@ final class TaskbarController {
         if (mKeyboardLayout == null) {
             return;
         }
-        String layoutLabel = Settings.Global.getString(
-                mActivity.getContentResolver(),
-                DesktopShellActivity.HARDWARE_LAYOUT_LABEL_STATE);
-        if (layoutLabel == null || layoutLabel.isEmpty()) {
-            layoutLabel = "??";
-        }
-        final String layoutName = Settings.Global.getString(
-                mActivity.getContentResolver(),
-                DesktopShellActivity.HARDWARE_LAYOUT_NAME_STATE);
+        final var selection = HardwareKeyboardLayoutController.current();
+        final String layoutLabel = selection.code().isEmpty() ? "??" : selection.code();
+        final String layoutName = selection.name();
         mKeyboardLayout.setText(layoutLabel);
         final String description = mActivity.getString(
                 R.string.keyboard_layout_description,
-                layoutName == null || layoutName.isEmpty()
+                layoutName.isEmpty()
                         ? layoutLabel
                         : layoutName);
         mKeyboardLayout.setContentDescription(description);
@@ -974,7 +941,7 @@ final class TaskbarController {
                 mContentRequests,
                 mActivity,
                 content,
-                app.launchTarget,
+                app.identity,
                 presentation,
                 displayId,
                 () -> {

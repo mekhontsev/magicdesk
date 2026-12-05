@@ -29,12 +29,13 @@ public final class PtyControlProtocol {
         if (data == null || data.length == 0) {
             return;
         }
-        if (data.length > MAX_DATA_BYTES) {
-            throw new IOException("PTY input frame is too large");
+        for (int offset = 0; offset < data.length;) {
+            final int count = Math.min(MAX_DATA_BYTES, data.length - offset);
+            output.writeByte(FRAME_DATA);
+            output.writeInt(count);
+            output.write(data, offset, count);
+            offset += count;
         }
-        output.writeByte(FRAME_DATA);
-        output.writeInt(data.length);
-        output.write(data);
     }
 
     public static void writeResize(

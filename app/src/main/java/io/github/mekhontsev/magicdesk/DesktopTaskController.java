@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 final class DesktopTaskController implements DesktopTaskRuntime {
     interface SnapshotListener {
@@ -57,7 +58,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
     private Context mWindowContext;
     private int mDisplayId = -1;
-    private int mGeneration;
+    private volatile long mGeneration;
     private volatile int mTaskWatcherGeneration;
     private volatile int mPendingWorkspaceFocusId = -1;
     private int mExpectedLaunchFocusId = -1;
@@ -65,12 +66,13 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     // identity. An asynchronous task snapshot may predate either observation.
     private volatile int mObservedFocusedTaskId = -1;
     private long mRefreshDueUptimeMillis = -1;
-    private boolean mRunning;
+    private volatile boolean mRunning;
     private volatile boolean mTaskWatcherRunning;
-    private boolean mTaskWatcherReady;
+    private volatile boolean mTaskWatcherReady;
     private boolean mDesktopOwnershipReady;
-    private volatile List<TaskRepository.TaskEntry> mLatestTasks =
-            Collections.emptyList();
+    // Null means unconfirmed ownership, not a confirmed empty workspace.
+    private volatile List<TaskRepository.TaskEntry> mLatestTasks;
+    private long mObservationGeneration;
     private volatile TaskRepository.Snapshot mObservedTaskSnapshot;
     private Set<Integer> mDesktopOwnedTaskIds = Collections.emptySet();
     private final Set<Integer> mTaskbarConcealedTaskIds =
@@ -96,7 +98,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         mSnapshotListener = snapshotListener;
         mPhoneTouchpadReconciler = new PhoneTouchpadReconciler();
         mAppWindowStates = new AppWindowStateTracker(handler);
-        mDisplayTaskState = new DesktopDisplayTaskState();
+        mDisplayTaskState = new DesktopDisplayTaskState(() -> mHandler.post(() -> scheduleRefresh(0)));
         mTaskRuntimeStates = new DesktopTaskRuntimeRegistry();
         mWindowLayout = new DesktopWindowLayoutController(mTaskRuntimeStates, handler::post,
                 TaskRepository::applyWindowGeometry, new FloatingWindowLayoutPolicy());
@@ -158,14 +160,6 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                     }
 
                     @Override
-                    public TaskRepository.Snapshot selectDesktopTaskSnapshot(
-                            final TaskRepository.Snapshot snapshot) {
-                        return DesktopTaskController.this
-                                .selectDesktopTaskSnapshot(
-                                        mDisplayId, snapshot);
-                    }
-
-                    @Override
                     public void focusTask(final int taskId) {
                         if (!mRunning || taskId < 0) {
                             return;
@@ -199,6 +193,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         mTaskWatcher = new DesktopTaskWatcher(
                 mHandler,
                 new DesktopTaskWatcher.Listener() {
+                    @Override
+                    public long currentDesktopRun() {
+                        return mRunning ? mGeneration : 0;
+                    }
+
                     @Override
                     public boolean isActive(final int generation) {
                         return mTaskWatcherRunning
@@ -339,12 +338,14 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                             final int generation,
                             final int focusedTaskId) {
                         if (mRunning) {
+                            final long run = mGeneration;
                             DesktopRuntimeBridge.refreshDesktopInputFocus(
                                     mDisplayId,
                                     focusedTaskId,
-                                    () -> mTaskWatcher
-                                            .notifyInputFocusRefreshComplete(
-                                                    focusedTaskId));
+                                    () -> {
+                                        if (isCurrentRun(run) && generation == mTaskWatcherGeneration)
+                                            mTaskWatcher.notifyInputFocusRefreshComplete(focusedTaskId);
+                                    });
                         }
                     }
 
@@ -424,10 +425,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
                     @Override
                     public void onDisconnected(final int generation) {
-                        publishTaskObservation(null);
                         mTaskWatcherReady = false;
-                        mAppPresentations.resetAttempts();
                         clearDesktopOwnership();
+                        mAppPresentations.resetAttempts();
                         if (mRunning) {
                             DesktopRuntimeBridge.setSystemDialogVisible(
                                     mDisplayId, false);
@@ -454,7 +454,6 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     void start(final int displayId) {
-        publishTaskObservation(null);
         if (displayId < 0) {
             stop();
             return;
@@ -471,11 +470,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         }
         mDisplayId = displayId;
         clearDesktopOwnership();
-        mRunning = createWindowContext(displayId);
-        if (!mRunning) {
+        if (!createWindowContext(displayId)) {
             return;
         }
         mGeneration++;
+        mRunning = true;
         mAppPresentations.start();
         if (mTaskWatcherReady) {
             configureTaskWatcher();
@@ -485,29 +484,30 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     void stop() {
-        publishTaskObservation(null);
         mRunning = false;
+        clearDesktopOwnership();
         mGeneration++;
         mWindowTransitions.cancelPendingTransitions("desktop task runtime stopped");
-        mWorkspaceQueue.cancelAll("desktop task runtime stopped");
+        try {
+            mWorkspaceQueue.cancelAll("desktop task runtime stopped");
+        } catch (RuntimeException error) {
+            Log.w(TAG, "workspace cancellation callback failed", error);
+        }
         mLayoutRefreshQueued = false;
         mWindowLayout.clearObservation();
         mHandler.removeCallbacks(mRefreshRunnable);
         mRefreshDueUptimeMillis = -1;
-        mTaskWatcher.setPhoneTouchpadRequested(false);
         mTaskWatcher.clearConfiguration(mDisplayId);
         mWindowContext = null;
         mDisplayId = -1;
         mPendingWorkspaceFocusId = -1;
         mExpectedLaunchFocusId = -1;
         mObservedFocusedTaskId = -1;
-        mLatestTasks = Collections.emptyList();
         synchronized (mTaskbarConcealedTaskIds) {
             mTaskbarConcealedTaskIds.clear();
             mShowDesktopRestoreOrder = Collections.emptyList();
             mShowDesktopNewlyConcealedTaskIds = Collections.emptySet();
         }
-        clearDesktopOwnership();
         mNativeWindowBounds.reset();
         mAppWindowStates.stop();
         mPhoneTouchpadReconciler.reset();
@@ -517,36 +517,28 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         mAppPresentations.stop();
     }
 
-    void destroy() {
-        stop();
-        setTaskWatcherEnabled(false);
-        mTaskWatcher.destroy();
+    CompletableFuture<Void> destroy() {
+        mTaskWatcherRunning = false;
+        mTaskWatcherReady = false;
+        mTaskWatcherGeneration++;
+        final var stopped = CompletableFuture.completedFuture(null).thenRun(this::stop);
+        return CompletableFuture.allOf(stopped, mTaskWatcher.destroy());
     }
 
     void setTaskWatcherEnabled(final boolean enabled) {
-        setTaskWatcherEnabled(enabled, null);
-    }
-
-    void setTaskWatcherEnabled(
-            final boolean enabled,
-            final Runnable completion) {
         if (enabled == mTaskWatcherRunning) {
-            if (completion != null) {
-                completion.run();
-            }
             return;
         }
         mTaskWatcherRunning = enabled;
-        publishTaskObservation(null);
         mTaskWatcherReady = false;
+        clearDesktopOwnership();
         mTaskWatcherGeneration++;
         if (enabled) {
             startTaskWatcher(mTaskWatcherGeneration);
-            if (completion != null) {
-                completion.run();
-            }
         } else {
-            mTaskWatcher.stop(completion);
+            mTaskWatcher.stop().whenComplete((unused, error) -> {
+                if (error != null) Log.w(TAG, "Could not stop desktop task observation", error);
+            });
         }
     }
 
@@ -573,6 +565,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         final TaskRepository.Snapshot next = mRunning && mTaskWatcherReady
                 && snapshot != null && snapshot.available ? snapshot : null;
         mObservedTaskSnapshot = next;
+        if (next == null) publishWorkspaceTasks(null, snapshot != null && !snapshot.available ? snapshot : null);
         if (wasAvailable != (next != null)) {
             DesktopAutomationEventJournal.record(
                     "task", "observation_availability", true,
@@ -583,8 +576,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     @Override
     public void configureDesktopHomeDelegate(final int displayId, final int taskId,
             final IBinder activityToken, final TaskRepository.ActionCallback callback) {
+        final long generation = mGeneration;
         mHandler.post(() -> {
-            if (!mRunning || mDisplayId != displayId || !mTaskWatcherReady) {
+            if (!isWorkspaceRequestCurrent(displayId, generation)) {
                 callback.onComplete(new TaskRepository.ActionResult(
                         false, "desktop task runtime is not ready"));
                 return;
@@ -601,8 +595,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         if (activityToken == null) {
             return;
         }
+        final long generation = mGeneration;
         mHandler.post(() -> {
-            if (mRunning && mDisplayId == displayId) {
+            if (isCurrentRun(generation) && mDisplayId == displayId) {
                 mTaskWatcher.configureDesktopActivityInput(
                         displayId, activityToken);
             }
@@ -614,8 +609,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final int displayId,
             final boolean requireTrustedOverlay,
             final TaskRepository.ActionCallback callback) {
+        final long generation = mGeneration;
         mHandler.post(() -> {
-            if (!mRunning || mDisplayId != displayId || !mTaskWatcherReady) {
+            if (!isWorkspaceRequestCurrent(displayId, generation)) {
                 if (callback != null) {
                     callback.onComplete(new TaskRepository.ActionResult(
                             false, "desktop task runtime is not ready"));
@@ -643,25 +639,20 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     public boolean closeTask(
             final TaskRepository.TaskEntry task,
             final TaskRepository.ActionCallback callback) {
+        final long generation = mGeneration;
         if (task == null || task.taskId < 0
                 || !isActiveOnDisplay(task.displayId)
                 || (!task.isFreeform() && !task.isFullscreen())) {
             return false;
         }
-        final int generation = mGeneration;
         mHandler.post(() -> {
-            if (task.isFreeform()) {
-                if (mRunning && generation == mGeneration
-                        && mDisplayId == task.displayId) {
-                    prepareCloseFocus(task.taskId);
-                }
-                closeTaskThroughAndroid(task, callback);
+            if (!isCurrentRun(generation) || mDisplayId != task.displayId) {
+                completeActionCallback(callback, false, "desktop session changed");
                 return;
             }
-            if (!mRunning || generation != mGeneration
-                    || mDisplayId != task.displayId
-                    || !mTaskWatcherReady) {
-                TaskRepository.closeTask(task, callback);
+            if (task.isFreeform() || !mTaskWatcherReady) {
+                if (task.isFreeform()) prepareCloseFocus(task.taskId);
+                closeTaskThroughAndroid(generation, task, callback);
                 return;
             }
             final boolean submitted = closeDesktopTaskInternal(
@@ -680,24 +671,22 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                             completeActionCallback(callback, true, "");
                             return;
                         }
-                        closeTaskThroughAndroid(task, callback);
+                        closeTaskThroughAndroid(generation, task, callback);
                     });
             if (submitted) {
                 return;
             }
-            closeTaskThroughAndroid(task, callback);
+            closeTaskThroughAndroid(generation, task, callback);
         });
         return true;
     }
 
     private void closeTaskThroughAndroid(
+            final long generation,
             final TaskRepository.TaskEntry task,
             final TaskRepository.ActionCallback callback) {
-        TaskRepository.closeTask(task, result -> {
-            if (result.success && mRunning
-                    && mDisplayId == task.displayId) {
-                scheduleRefresh(0);
-            }
+        runTaskCommand(generation, () -> TaskRepository.closeTaskNow(task), result -> {
+            if (result.success) postRunAction(generation, () -> scheduleRefresh(0));
             completeActionCallback(
                     callback, result.success, result.message);
         });
@@ -711,7 +700,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 || !isActiveOnDisplay(task.displayId)) {
             return false;
         }
-        final int generation = mGeneration;
+        final long generation = mGeneration;
         mHandler.post(() -> {
             if (!mRunning || generation != mGeneration
                     || mDisplayId != task.displayId
@@ -723,37 +712,6 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 return;
             }
             mWindowTransitions.makeTaskFullscreen(task, callback);
-        });
-        return true;
-    }
-
-    @Override
-    public boolean forceStopApplication(
-            final AppIdentity application,
-            final TaskRepository.ActionCallback callback) {
-        if (application == null
-                || MAGICDESK_PACKAGE.equals(application.packageName)
-                || !mRunning
-                || !mTaskWatcherReady) {
-            return false;
-        }
-        final List<TaskRepository.TaskEntry> visibleTasks =
-                mDisplayTaskState.visibleTasks();
-        if (!visibleTasks.stream().anyMatch(task -> application.equals(mAppProfile.application(task)))) {
-            return false;
-        }
-        final int displayId = mDisplayId;
-        final int generation = mGeneration;
-        mHandler.post(() -> {
-            TaskRepository.forceStop(application, result -> {
-                if (mRunning
-                        && generation == mGeneration
-                        && displayId == mDisplayId) {
-                    scheduleRefresh(0);
-                }
-                completeActionCallback(
-                        callback, result.success, result.message);
-            });
         });
         return true;
     }
@@ -795,7 +753,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 || !mRunning || !mTaskWatcherReady) {
             return false;
         }
-        final int generation = mGeneration;
+        final long generation = mGeneration;
         final int displayId = mDisplayId;
         final TaskRepository.ActionCallback scopedCallback = result -> {
             if (!mRunning || generation != mGeneration
@@ -882,21 +840,10 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     @Override
-    public void beginFullscreenTransition(final int displayId,
+    public DesktopDisplayTaskState.Capture beginFullscreenTransition(final int displayId,
             final List<TaskRepository.TaskEntry> visibleTasks, final int excludedTaskId) {
-        if (isActiveOnDisplay(displayId)) {
-            mDisplayTaskState.beginFullscreenTransition(
-                    visibleTasks, excludedTaskId);
-        }
-    }
-
-    @Override
-    public void finishFullscreenTransition(final int displayId,
-            final boolean success) {
-        if (isActiveOnDisplay(displayId)) {
-            mDisplayTaskState.finishFullscreenTransition(success);
-            scheduleRefresh(0);
-        }
+        return isActiveOnDisplay(displayId)
+                ? mDisplayTaskState.beginFullscreenTransition(visibleTasks, excludedTaskId) : null;
     }
 
     @Override
@@ -915,7 +862,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final int displayId,
             final TaskRepository.ActionCallback callback,
             final WorkspaceOperation operation) {
-        final int generation = mGeneration;
+        final long generation = mGeneration;
         mHandler.post(() -> mWorkspaceQueue.enqueue(completion -> {
             if (!isWorkspaceRequestCurrent(displayId, generation)) {
                 completeActionCallback(completion, false,
@@ -950,9 +897,27 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         }, callback));
     }
 
-    private boolean isWorkspaceRequestCurrent(final int displayId, final int generation) {
-        return mRunning && mTaskWatcherReady
-                && mDisplayId == displayId && mGeneration == generation;
+    private boolean isWorkspaceRequestCurrent(final int displayId, final long generation) {
+        return isCurrentRun(generation) && mTaskWatcherReady && mDisplayId == displayId;
+    }
+
+    private boolean isCurrentRun(long generation) {
+        return mRunning && generation == mGeneration;
+    }
+
+    private boolean postRunAction(long generation, Runnable action) {
+        return isCurrentRun(generation) && mHandler.post(() -> {
+            if (isCurrentRun(generation)) action.run();
+        });
+    }
+
+    private void runTaskCommand(long generation, java.util.function.Supplier<TaskRepository.ActionResult> command,
+            TaskRepository.ActionCallback callback) {
+        TaskCommandQueue.execute(() -> {
+            final var result = isCurrentRun(generation) ? command.get()
+                    : new TaskRepository.ActionResult(false, "desktop session changed");
+            if (callback != null) callback.onComplete(result);
+        });
     }
 
     @Override
@@ -1485,7 +1450,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final int displayId,
             final List<Integer> taskIds,
             final TaskRepository.ActionCallback callback) {
-        final int generation = mGeneration;
+        final long generation = mGeneration;
         final int focusedTaskId = taskIds.get(taskIds.size() - 1).intValue();
         final TaskRepository.ActionCallback tracked =
                 beginFocusTracking(focusedTaskId, callback);
@@ -1560,13 +1525,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
     @Override
     public boolean handleActiveTaskShortcut(final DesktopWindowAction shortcut) {
-        if (!mRunning) {
-            return false;
-        }
+        final long generation = mGeneration;
         final int activeTaskId = mObservedFocusedTaskId;
-        mHandler.post(() -> handleActiveTaskShortcutInternal(
-                shortcut, activeTaskId));
-        return true;
+        return postRunAction(generation, () -> handleNativeTaskShortcut(shortcut, activeTaskId));
     }
 
     @Override
@@ -1575,7 +1536,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             return false;
         }
         final int displayId = mDisplayId;
-        final int generation = mGeneration;
+        final long generation = mGeneration;
         TaskRepository.load(displayId, snapshot -> mHandler.post(() -> {
             if (!mRunning || generation != mGeneration
                     || mDisplayId != displayId || !snapshot.available) {
@@ -1622,7 +1583,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
     private void withFreeformTask(int displayId, int taskId,
             java.util.function.Consumer<TaskRepository.TaskEntry> operation, TaskRepository.ActionCallback callback) {
-        final int generation = mGeneration;
+        final long generation = mGeneration;
         TaskRepository.load(displayId, snapshot -> mHandler.post(() -> {
             if (!mRunning || generation != mGeneration
                     || mDisplayId != displayId || !mTaskWatcherReady) {
@@ -1677,22 +1638,13 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     @Override
-    public void expectTouchpadDisplacement() {
-        if (mRunning) {
-            mTaskWatcher.setPhoneTouchpadPreservation(true);
-        }
+    public java.io.Closeable preservePhoneTouchpad() {
+        return mRunning ? mTaskWatcher.preservePhoneTouchpad() : null;
     }
 
     @Override
-    public void finishTouchpadPreservation() {
-        if (mRunning) {
-            mTaskWatcher.setPhoneTouchpadPreservation(false);
-        }
-    }
-
-    @Override
-    public void setPhoneTouchpadRequested(final boolean requested) {
-        mTaskWatcher.setPhoneTouchpadRequested(requested);
+    public void syncPhoneTouchpadRequest(int displayId) {
+        if (displayId == mDisplayId && mRunning) mTaskWatcher.syncPhoneTouchpadRequest();
     }
 
     @Override
@@ -1702,20 +1654,29 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
     @Override
     public boolean dismissTransientActivity() {
-        if (!mRunning) {
-            return false;
-        }
-        mHandler.post(this::dismissTransientActivityInternal);
-        return true;
+        final long generation = mGeneration;
+        return postRunAction(generation, () -> dismissTransientActivityInternal(generation));
     }
 
     @Override
     public boolean sendSystemBack() {
-        if (!mRunning) {
-            return false;
-        }
-        mHandler.post(this::sendSystemBackInternal);
+        final long generation = mGeneration;
+        if (!isCurrentRun(generation)) return false;
+        sendBack(generation, mDisplayId, -1, this::logBackFailure);
         return true;
+    }
+
+    @Override
+    public void backToTask(int displayId, int taskId, TaskRepository.ActionCallback callback) {
+        final long generation = mGeneration;
+        if (!isWorkspaceRequestCurrent(displayId, generation) || taskId < 0) {
+            completeActionCallback(callback, false, "desktop task runtime unavailable");
+            return;
+        }
+        focusDesktopTask(displayId, taskId, result -> {
+            if (!result.success) completeActionCallback(callback, false, result.message);
+            else sendBack(generation, displayId, taskId, callback);
+        });
     }
 
     @Override
@@ -1754,22 +1715,18 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 : null;
     }
 
-    private void sendSystemBackInternal() {
-        final int displayId = mDisplayId;
-        if (!mRunning || displayId < 0) {
-            return;
-        }
-        TaskRepository.sendBackToDisplay(displayId, result -> {
-            if (!result.success) {
-                Log.w(TAG, "system Back failed display=" + displayId
-                        + " message=" + result.message);
-            }
-        });
+    private void sendBack(long generation, int displayId, int focusedTaskId, TaskRepository.ActionCallback callback) {
+        runTaskCommand(generation, () -> focusedTaskId >= 0 && focusedTaskId != mObservedFocusedTaskId
+                ? new TaskRepository.ActionResult(false, "task no longer focused")
+                : TaskRepository.sendBackNow(displayId), callback);
     }
 
-    private void dismissTransientActivityInternal() {
+    private void logBackFailure(TaskRepository.ActionResult result) {
+        if (!result.success) Log.w(TAG, "desktop Back failed: " + result.message);
+    }
+
+    private void dismissTransientActivityInternal(long generation) {
         final int displayId = mDisplayId;
-        final int generation = mGeneration;
         TaskRepository.load(displayId, snapshot -> mHandler.post(() -> {
             if (!mRunning || generation != mGeneration || mDisplayId != displayId) {
                 return;
@@ -1782,36 +1739,24 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             for (final TaskRepository.TaskEntry task : workspace.tasks) {
                 if (task != null && task.active && task.visible
                         && task.hasCrossPackageTopActivity()) {
-                    TaskRepository.sendBackToDisplay(displayId, result -> {
-                        if (!result.success) {
-                            Log.w(TAG, "transient activity dismiss failed: "
-                                    + result.message);
-                        }
-                    });
+                    sendBack(generation, displayId, task.taskId, this::logBackFailure);
                     return;
                 }
             }
         }));
     }
 
-    private void handleActiveTaskShortcutInternal(
-            final DesktopWindowAction shortcut,
-            final int activeTaskId) {
-        handleNativeTaskShortcut(shortcut, activeTaskId);
-    }
-
     private void handleNativeTaskShortcut(
             final DesktopWindowAction shortcut,
             final int activeTaskId) {
         final int displayId = mDisplayId;
-        final int generation = mGeneration;
-        final boolean supportsFullscreenTask = shortcut.supportsFullscreenTask();
+        final long generation = mGeneration;
         final List<TaskRepository.TaskEntry> latestTasks = mLatestTasks;
         final TaskRepository.TaskEntry latestActiveTask =
                 findKnownShortcutTask(
                         latestTasks,
                         activeTaskId,
-                        !supportsFullscreenTask);
+                        shortcut);
         if (latestActiveTask != null) {
             applyNativeTaskShortcut(shortcut, latestActiveTask);
             return;
@@ -1826,14 +1771,10 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                     workspace.available
                             ? workspace.tasks : Collections.emptyList(),
                     activeTaskId,
-                    !supportsFullscreenTask);
+                    shortcut);
             if (task == null) {
-                if (activeTaskId < 0 && shortcut == DesktopWindowAction.RESTORE) {
-                    mWindowTransitions.restoreTopFullscreenTask();
-                } else {
-                    Log.w(TAG, "no active task for shortcut=" + shortcut.diagnosticId()
-                            + " display=" + displayId);
-                }
+                Log.w(TAG, "no active task for shortcut=" + shortcut.diagnosticId()
+                        + " display=" + displayId);
                 return;
             }
             applyNativeTaskShortcut(shortcut, task);
@@ -1851,19 +1792,19 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     static TaskRepository.TaskEntry selectShortcutTask(
             final List<TaskRepository.TaskEntry> tasks,
             final int activeTaskId,
-            final boolean requireBoundedFreeform) {
+            final DesktopWindowAction action) {
         if (activeTaskId >= 0) {
             // A missing/hidden target is not permission to act on another app.
             return findKnownShortcutTask(
-                    tasks, activeTaskId, requireBoundedFreeform);
+                    tasks, activeTaskId, action);
         }
-        return selectTopVisibleTask(tasks, requireBoundedFreeform);
+        return selectTopVisibleTask(tasks, action);
     }
 
     static TaskRepository.TaskEntry findKnownShortcutTask(
             final List<TaskRepository.TaskEntry> tasks,
             final int activeTaskId,
-            final boolean requireBoundedFreeform) {
+            final DesktopWindowAction action) {
         if (tasks == null || activeTaskId < 0) {
             return null;
         }
@@ -1871,9 +1812,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             if (task != null
                     && task.taskId == activeTaskId
                     && task.visible
-                    && (!requireBoundedFreeform
-                            || task.isBoundedFreeform())
-                    && isFocusableTask(task)) {
+                    && DesktopManagedTaskPolicy.acceptsWindowAction(task, action)) {
                 return task;
             }
         }
@@ -1882,7 +1821,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
     static TaskRepository.TaskEntry selectTopVisibleTask(
             final List<TaskRepository.TaskEntry> tasks,
-            final boolean requireBoundedFreeform) {
+            final DesktopWindowAction action) {
         if (tasks == null) {
             return null;
         }
@@ -1890,9 +1829,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         for (final TaskRepository.TaskEntry task : tasks) {
             if (task != null
                     && task.visible
-                    && (!requireBoundedFreeform
-                            || task.isBoundedFreeform())
-                    && isFocusableTask(task)) {
+                    && DesktopManagedTaskPolicy.acceptsWindowAction(task, action)) {
                 if (task.active) {
                     return task;
                 }
@@ -1939,9 +1876,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     private void requestSnapshot() {
-        final int generation = mGeneration;
+        final long generation = mObservationGeneration;
         TaskRepository.load(mDisplayId, snapshot -> mHandler.post(() -> {
-            if (!mRunning || generation != mGeneration) {
+            if (!mRunning || generation != mObservationGeneration) {
                 return;
             }
             applySnapshot(snapshot);
@@ -2037,6 +1974,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final Rect bounds,
             final int densityDpi,
             final int existingTaskId) throws IOException {
+        requireTaskObserver(displayId);
         return mTaskWatcher.launchAppShortcut(
                 displayId,
                 packageName,
@@ -2090,8 +2028,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         if (displayId < 0 || taskId < 0) {
             return;
         }
-        mHandler.post(() -> {
-            if (!mRunning || mDisplayId != displayId) {
+        final long generation = mGeneration;
+        postRunAction(generation, () -> {
+            if (mDisplayId != displayId) {
                 return;
             }
             if (!mWorkspaceQueue.isRunning()
@@ -2144,11 +2083,9 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         final TaskRepository.Snapshot workspace =
                 desktopWorkspaceSnapshot(snapshot);
         if (!workspace.available) {
-            mLatestTasks = Collections.emptyList();
+            publishWorkspaceTasks(null, workspace);
             return;
         }
-        mLatestTasks = Collections.unmodifiableList(
-                new ArrayList<>(workspace.tasks));
         mAppPresentations.observe(
                 workspace.tasks,
                 DesktopTaskPresentationPolicy.displayDensityDpi(
@@ -2159,7 +2096,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         // Workspace operations remain ownership-scoped, but shell chrome must
         // follow the physical display foreground. A foreign fullscreen task
         // can be launched by SystemUI without joining the desktop workspace.
-        DesktopRuntimeBridge.syncTaskbarWithSnapshot(mDisplayId, snapshot);
+        publishWorkspaceTasks(snapshot, workspace);
         final List<TaskRepository.TaskEntry> visibleTasks = new ArrayList<>();
         boolean hasVisibleAppTask = false;
         boolean aboveDesktopHost = true;
@@ -2198,11 +2135,24 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 expectingFocus);
     }
 
+    private void publishWorkspaceTasks(final TaskRepository.Snapshot display, final TaskRepository.Snapshot workspace) {
+        if (workspace == null || !workspace.available) {
+            if (mLatestTasks == null) return;
+            mLatestTasks = null;
+            final TaskRepository.Snapshot unknown = workspace != null ? workspace
+                    : new TaskRepository.Snapshot(Collections.emptyList(), false, "desktop task observation unavailable");
+            DesktopRuntimeBridge.syncTaskbarWithSnapshot(mDisplayId, unknown, unknown);
+        } else {
+            mLatestTasks = workspace.tasks;
+            DesktopRuntimeBridge.syncTaskbarWithSnapshot(mDisplayId, display, workspace);
+        }
+    }
+
     private TaskRepository.Snapshot desktopWorkspaceSnapshot(
             final TaskRepository.Snapshot snapshot) {
         return retainOwnedSnapshot(
                 snapshot,
-                mDesktopOwnershipReady,
+                mTaskWatcherReady && mDesktopOwnershipReady,
                 mDesktopOwnedTaskIds);
     }
 
@@ -2296,8 +2246,10 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     private void clearDesktopOwnership() {
+        mObservationGeneration++;
         mDesktopOwnershipReady = false;
         mDesktopOwnedTaskIds = Collections.emptySet();
+        publishTaskObservation(null);
     }
 
     private static TaskRepository.TaskEntry findTask(

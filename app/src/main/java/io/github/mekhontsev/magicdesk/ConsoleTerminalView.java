@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Point;
-import android.text.InputType;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.InputDevice;
@@ -101,7 +100,8 @@ final class ConsoleTerminalView extends View {
             new ConsoleTerminalInput(KeyCharacterMap::getDeadChar);
 
     private ConsoleTerminalSession mSession;
-    private Object mInputAttachment;
+    private final ConsoleTerminalInputConnection.Attachment mInputAttachment =
+            new ConsoleTerminalInputConnection.Attachment();
     private Actions mActions;
     private final TerminalViewport mViewport = new TerminalViewport();
     private float mDownX;
@@ -173,9 +173,9 @@ final class ConsoleTerminalView extends View {
             resetAttachmentInput();
             clearSelection();
             mViewport.live();
-            mInputAttachment = session == null ? null : new Object();
         }
         mSession = session;
+        mInputAttachment.bind(isAttachedToWindow() ? session : null);
         refreshAppearance();
         if (mSession != null && isAttachedToWindow()) mSession.emulator().setScrollListener(mScrollListener);
         mActions = actions;
@@ -239,7 +239,7 @@ final class ConsoleTerminalView extends View {
     }
 
     private void refreshAppearance() {
-        final boolean night = AppearanceStore.resolved(getContext()).theme().palette().night();
+        final boolean night = AppearanceStore.presented(getContext()).palette().night();
         mBackgroundColor = night ? 0xff000000 : 0xffffffff;
         final int foreground = night ? 0xffffffff : 0xff000000;
         if (mSession != null) {
@@ -417,6 +417,7 @@ final class ConsoleTerminalView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        mInputAttachment.bind(mSession);
         AppearanceStore.listen(mAppearanceListener);
         refreshAppearance();
         if (mSession != null) mSession.emulator().setScrollListener(mScrollListener);
@@ -424,6 +425,7 @@ final class ConsoleTerminalView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        mInputAttachment.bind(null);
         AppearanceStore.unlisten(mAppearanceListener);
         stopFling();
         mRegionScroll.reset();
@@ -562,7 +564,7 @@ final class ConsoleTerminalView extends View {
             case MotionEvent.ACTION_MOVE:
                 if (mTerminalMousePress) {
                     emulator.sendMouseEvent(
-                            TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED,
+                            mTerminalMouseButton | TerminalEmulator.MOUSE_MOTION,
                             cell.x + 1,
                             cell.y + 1,
                             true);
@@ -793,19 +795,12 @@ final class ConsoleTerminalView extends View {
 
     @Override
     public boolean onCheckIsTextEditor() {
-        return mSession != null;
+        return mInputAttachment.active();
     }
 
     @Override
     public InputConnection onCreateInputConnection(final EditorInfo editorInfo) {
-        if (mSession == null) return null;
-        editorInfo.inputType = InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-        editorInfo.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NONE;
-        final Object attachment = mInputAttachment;
-        return new ConsoleTerminalInputConnection(this, mSession,
-                () -> mSession != null && attachment == mInputAttachment, this::scrollToBottom);
+        return mInputAttachment.connect(this, editorInfo, this::scrollToBottom);
     }
 
     private void resizeTerminal() {

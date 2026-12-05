@@ -26,12 +26,7 @@ public final class AltTabPanelContractTest {
         assertTrue("selection must use the normal focus gateway", submit >= 0);
         final String selected = finish.substring(
                 finish.indexOf("final TaskRepository.TaskEntry target"), submit);
-        assertTrue("dismiss immediately after committing the selection",
-                selected.indexOf("reset();")
-                        < selected.indexOf("mActivity.hideAllPanels();"));
-        assertTrue("dismiss on the successful path, not only missing apps",
-                selected.indexOf("mActivity.hideAllPanels();")
-                        < selected.indexOf("if (app == null)"));
+        RuntimeSourceFixture.assertOrder(selected, "reset();", "mActivity.hideAllPanels();", "if (app == null)");
         assertFalse("completion must not dismiss a later selection",
                 finish.contains("mActivity::hideAllPanels"));
     }

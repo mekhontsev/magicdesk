@@ -42,6 +42,8 @@ public final class ShellAccessSnapshotTest {
                 new RemoteException("binder failed")));
         assertFalse(ShellAccess.isServiceTransportFailure(
                 new IllegalStateException("operation rejected")));
+        assertFalse(ShellAccess.isServiceTransportFailure(
+                new android.os.TransactionTooLargeException()));
     }
 
     @Test

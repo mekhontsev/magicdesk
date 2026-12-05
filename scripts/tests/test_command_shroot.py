@@ -2,12 +2,15 @@
 import json
 import os
 from pathlib import Path
+import select
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 
@@ -45,6 +48,9 @@ class ShrootAdapter(unittest.TestCase):
                               capture_output=True, text=True, timeout=15)
 
     def delegated(self, args, binary=None):
+        return self.with_lease(lambda endpoint: self.run_adapter(args, endpoint, binary))
+
+    def with_lease(self, invoke):
         errors = []
         with socket.socket() as server:
             server.bind(('127.0.0.1', 0)); server.listen(); server.settimeout(10)
@@ -73,13 +79,37 @@ class ShrootAdapter(unittest.TestCase):
             thread = threading.Thread(target=serve)
             thread.start()
             try:
-                result = self.run_adapter(args, f'{server.getsockname()[1]}:' + 'M' * 43, binary)
+                result = invoke(f'{server.getsockname()[1]}:' + 'M' * 43)
             finally:
                 thread.join(12)
             self.assertFalse(thread.is_alive())
             if errors:
                 raise errors[0]
             return result
+
+    def test_repeated_cancellation_does_not_extend_the_host_child_grace(self):
+        def run(endpoint):
+            env = dict(os.environ, MAGICDESK_COMMAND_ENDPOINT=endpoint, MAGICDESK_COMMAND_BUILD='fixture')
+            child = ('import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
+                     'print("ready", flush=True); signal.pause()')
+            with subprocess.Popen([str(self.bridge), '--', sys.executable, '-c', child],
+                                  env=env, stdout=subprocess.PIPE) as wrapper:
+                try:
+                    self.assertTrue(select.select([wrapper.stdout], [], [], 10)[0], 'child did not start')
+                    self.assertEqual(wrapper.stdout.readline(), b'ready\n')
+                    deadline = time.monotonic() + 6
+                    while time.monotonic() < deadline:
+                        wrapper.send_signal(signal.SIGTERM)
+                        try:
+                            self.assertEqual(wrapper.wait(0.15), 128 + signal.SIGKILL)
+                            return
+                        except subprocess.TimeoutExpired:
+                            pass
+                    self.fail('repeated signals renewed the cancellation grace')
+                finally:
+                    if wrapper.poll() is None:
+                        wrapper.kill()
+        self.with_lease(run)
 
     def test_delegated_image_and_raw_launch(self):
         for prefix in (['exec', '/store'], ['login', '/store'], ['run', '/store'], ['--store', '/store']):

@@ -270,6 +270,12 @@ final class AndroidContentPayload {
         return !text.isEmpty() || !htmlText.isEmpty();
     }
 
+    String plainText() {
+        return text.isEmpty() && !htmlText.isEmpty()
+                ? android.text.Html.fromHtml(htmlText, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+                : text;
+    }
+
     boolean hasUris() {
         return !uriItems.isEmpty();
     }
@@ -302,19 +308,17 @@ final class AndroidContentPayload {
     }
 
     ClipData toClipData() {
+        return toClipData(hasText() ? text : null);
+    }
+
+    ClipData toClipData(final CharSequence clipText) {
         if (isEmpty()) {
             throw new IllegalStateException("empty content cannot become ClipData");
         }
         final ClipDescription description = new ClipDescription(
                 label.isEmpty() ? "MagicDesk content" : label,
                 mimeTypes.description.toArray(new String[0]));
-        if (sensitive) {
-            final PersistableBundle extras = new PersistableBundle();
-            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
-            description.setExtras(extras);
-        }
-        // HTML requires a non-null plain-text slot, even when its text is empty.
-        final CharSequence clipText = hasText() ? text : null;
+        markSensitive(description, sensitive);
         final String clipHtml = htmlText.isEmpty() ? null : htmlText;
         final Uri firstUri = uriItems.isEmpty() ? null : uriItems.get(0).uri;
         final ClipData clip = new ClipData(
@@ -324,6 +328,20 @@ final class AndroidContentPayload {
             clip.addItem(new ClipData.Item(uriItems.get(index).uri));
         }
         return clip;
+    }
+
+    /** The clipboard can contain one empty text item; that is not a shareable payload or a clear. */
+    static ClipData textClip(CharSequence label, CharSequence text, boolean sensitive) {
+        final ClipData clip = ClipData.newPlainText(label, text.toString());
+        markSensitive(clip.getDescription(), sensitive);
+        return clip;
+    }
+
+    private static void markSensitive(ClipDescription description, boolean sensitive) {
+        if (!sensitive) return;
+        final PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+        description.setExtras(extras);
     }
 
     private Uri webUriFromText() {

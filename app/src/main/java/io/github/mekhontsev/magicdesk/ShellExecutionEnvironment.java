@@ -1,12 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -53,19 +49,7 @@ final class ShellExecutionEnvironment {
     }
 
     static void prepareInteractiveShell(final Path target, final int uid) throws IOException {
-        final byte[] contents = interactiveShellStartup(uid).getBytes(StandardCharsets.UTF_8);
-        if (Files.isRegularFile(target) && Files.size(target) == contents.length
-                && Arrays.equals(Files.readAllBytes(target), contents)) {
-            return;
-        }
-        final Path temporary = Files.createTempFile(target.getParent(), ".shellrc-", ".tmp");
-        try {
-            Files.write(temporary, contents);
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
-        }
+        ShellScriptFile.install(target, interactiveShellStartup(uid), false);
     }
 
     static void apply(

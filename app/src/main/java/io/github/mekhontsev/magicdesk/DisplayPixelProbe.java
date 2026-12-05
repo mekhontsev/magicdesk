@@ -32,7 +32,7 @@ final class DisplayPixelProbe {
             final DisplayCaptureSource source,
             final int x,
             final int y) throws IOException {
-        final Bitmap bitmap = capture(
+        final Bitmap bitmap = captureBitmap(
                 source, new Rect(x, y, x + 1, y + 1), 1, 1);
         try {
             return bitmap.getPixel(0, 0);
@@ -58,10 +58,11 @@ final class DisplayPixelProbe {
             final Rect sourceCrop,
             final int sampleWidth,
             final int sampleHeight) throws IOException {
-        final Bitmap bitmap = capture(
+        final int pixelCount = RegionSignature.pixelCount(sampleWidth, sampleHeight);
+        final Bitmap bitmap = captureBitmap(
                 source, sourceCrop, sampleWidth, sampleHeight);
         try {
-            final int[] pixels = new int[sampleWidth * sampleHeight];
+            final int[] pixels = new int[pixelCount];
             bitmap.getPixels(
                     pixels, 0, sampleWidth,
                     0, 0, sampleWidth, sampleHeight);
@@ -75,10 +76,7 @@ final class DisplayPixelProbe {
             final int[] pixels,
             final int width,
             final int height) {
-        if (pixels == null || width <= 0 || height <= 0
-                || pixels.length != width * height) {
-            throw new IllegalArgumentException("invalid display pixel sample");
-        }
+        final RegionSignature signature = RegionSignature.fromPixels(pixels, width, height);
         final Map<Integer, Integer> counts = new HashMap<>();
         int dominantRgb = 0;
         int dominantCount = 0;
@@ -111,7 +109,7 @@ final class DisplayPixelProbe {
                 contrastingPixels,
                 maxContrast >= VISUAL_CONTRAST
                         && contrastingPixels >= minimumContrastingPixels,
-                RegionSignature.fromPixels(pixels, width, height));
+                signature);
     }
 
     static Bitmap captureBitmap(
@@ -134,14 +132,6 @@ final class DisplayPixelProbe {
                         sourceCrop,
                         outputWidth,
                         outputHeight);
-    }
-
-    private static Bitmap capture(
-            final DisplayCaptureSource source,
-            final Rect sourceCrop,
-            final int outputWidth,
-            final int outputHeight) throws IOException {
-        return captureBitmap(source, sourceCrop, outputWidth, outputHeight);
     }
 
     private static Bitmap captureLogical(
@@ -305,28 +295,23 @@ final class DisplayPixelProbe {
                 final int width,
                 final int height,
                 final String encoded) {
-            if (width <= 0 || height <= 0 || encoded == null
-                    || encoded.length() != width * height * 3) {
-                throw new IllegalArgumentException(
-                        "invalid display region signature");
-            }
-            for (int i = 0; i < encoded.length(); i++) {
-                if (Character.digit(encoded.charAt(i), 16) < 0) {
-                    throw new IllegalArgumentException(
-                            "invalid display region signature");
-                }
-            }
             this.width = width;
             this.height = height;
-            this.encoded = encoded.toLowerCase(java.util.Locale.ROOT);
+            this.encoded = encoded;
+        }
+
+        private static int pixelCount(int width, int height) {
+            long count = (long) width * height;
+            if (width <= 0 || height <= 0 || count > Integer.MAX_VALUE / 3)
+                throw new IllegalArgumentException("invalid display signature dimensions");
+            return (int) count;
         }
 
         static RegionSignature fromPixels(
                 final int[] pixels,
                 final int width,
                 final int height) {
-            if (pixels == null || width <= 0 || height <= 0
-                    || pixels.length != width * height) {
+            if (pixels == null || pixels.length != pixelCount(width, height)) {
                 throw new IllegalArgumentException(
                         "invalid display pixel sample");
             }
@@ -344,7 +329,13 @@ final class DisplayPixelProbe {
                 final int width,
                 final int height,
                 final String encoded) {
-            return new RegionSignature(width, height, encoded);
+            if (encoded == null || encoded.length() != pixelCount(width, height) * 3)
+                throw new IllegalArgumentException("invalid display region signature length");
+            for (int i = 0; i < encoded.length(); i++) {
+                if (Character.digit(encoded.charAt(i), 16) < 0)
+                    throw new IllegalArgumentException("invalid display region signature");
+            }
+            return new RegionSignature(width, height, encoded.toLowerCase(java.util.Locale.ROOT));
         }
 
         String encode() {

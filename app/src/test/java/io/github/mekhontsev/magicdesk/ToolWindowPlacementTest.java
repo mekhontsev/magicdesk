@@ -236,7 +236,7 @@ public final class ToolWindowPlacementTest {
             static class DesktopRuntimeBridge {
                 static boolean active;
                 static boolean hasWorkspace(int id) { return active; }
-                static Set<Integer> workspaceDisplayIds() { return active ? Set.of(7) : Set.of(); }
+                static ToolLaunchTarget resolveToolTarget(String placement, int display) { return new ToolLaunchTarget(placement, display); }
             }
             static class OrdinaryActivityLaunch {
                 static boolean available;

@@ -23,7 +23,7 @@ public class AndroidFoldersActivity extends Activity {
     private String scope;
     private ListView list;
     private Button add;
-    private List<FolderMounts.Mount> rows=List.of();
+    private List<FolderMounts.Status> rows=List.of();
     private Uri pending;
     private int offered;
     private boolean picking;
@@ -48,7 +48,7 @@ public class AndroidFoldersActivity extends Activity {
         });
         setContentView(layout);
         list.setOnItemClickListener((parent,v,pos,id) -> {
-            var row=rows.get(pos);
+            var row=rows.get(pos).mount();
             new AlertDialog.Builder(this).setTitle(R.string.folder_forget).setMessage(getString(R.string.folder_forget_message,row.target()))
                     .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.folder_forget,(dialog,i) ->
                         work(() -> { catalog.forget(row); changed(scope); return true; },ok -> refresh(false))).show();
@@ -63,9 +63,9 @@ public class AndroidFoldersActivity extends Activity {
     protected void changed(String scope) throws Exception { }
     private void refresh(boolean first) {
         work(() -> {
-            var entries=catalog.list(scope);
-            var labels=entries.stream().map(m -> java.util.Map.of("path",m.target(),"mode",getString(!catalog.available(m)
-                    ? R.string.folder_unavailable : m.writable() ? R.string.folder_rw : R.string.folder_ro))).toList();
+            var entries=catalog.status(scope);
+            var labels=entries.stream().map(s -> java.util.Map.of("path",s.mount().target(),"mode",getString(!s.available()
+                    ? R.string.folder_unavailable : s.mount().writable() ? R.string.folder_rw : R.string.folder_ro))).toList();
             return new Display(entries,labels);
         }, display -> {
             rows=display.rows;
@@ -75,7 +75,7 @@ public class AndroidFoldersActivity extends Activity {
             else if (first && rows.isEmpty() && !picking) pick();
         });
     }
-    private record Display(List<FolderMounts.Mount> rows,List<java.util.Map<String,String>> labels) { }
+    private record Display(List<FolderMounts.Status> rows,List<java.util.Map<String,String>> labels) { }
     private void pick() {
         picking=true;
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(

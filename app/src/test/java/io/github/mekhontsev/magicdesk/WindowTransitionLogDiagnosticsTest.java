@@ -7,6 +7,24 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class WindowTransitionLogDiagnosticsTest {
+    @Test public void displayReferencesUseACompleteFieldAndId() {
+        String prefix = "10.500 1 E TransitionChain: ";
+        for (String other : new String[]{"display=19", "Display{#10 state=ON}", "mydisplay=1"}) {
+            assertFalse(other, WindowTransitionLogDiagnostics.parse(prefix + other, 10_500, 1).testDisplayReferenced);
+        }
+        assertTrue(WindowTransitionLogDiagnostics.parse(prefix + "display=10, display=1)", 10_500, 1).testDisplayReferenced);
+        assertFalse(WindowTransitionLogDiagnostics.parse(prefix + "display=1", 10_500, -1).testDisplayReferenced);
+    }
+
+    @Test public void readsFromExactMillisecondAndMarksOnlyActualOverflow() {
+        assertTrue(WindowTransitionLogDiagnostics.logCommand(10_005).contains(" -T 10.005 -m 513 "));
+        String line = "10.006 1 E TransitionChain: Mismatch between current collecting\n";
+        String atLimit = line.repeat(512);
+        assertFalse(WindowTransitionLogDiagnostics.parse(atLimit, 10_005, 1).truncated);
+        var overflow = WindowTransitionLogDiagnostics.parse(atLimit + line, 10_005, 1);
+        assertTrue(overflow.truncated);
+        assertEquals(512, overflow.mismatchCount);
+    }
     @Test
     public void reportsOwnershipErrorsWithinSelfTestInterval() {
         final WindowTransitionLogDiagnostics.Snapshot snapshot =

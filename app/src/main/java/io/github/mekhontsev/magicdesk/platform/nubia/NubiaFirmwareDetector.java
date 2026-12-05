@@ -216,8 +216,6 @@ public final class NubiaFirmwareDetector {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             return false;
-        } finally {
-            process.destroy();
         }
     }
 

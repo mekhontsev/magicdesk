@@ -56,6 +56,10 @@ public final class McpNetworkPermissionTest {
                     static final String HOST = "127.0.0.1"; static final int PORT = 8765;
                     static final Values values = new Values();
                     static Values load(Context c) { return values; }
+                    static String activeToken(Context c, boolean network) {
+                        return values.enabled && (!network || values.networkEnabled)
+                                ? (network ? values.networkToken : values.token) : "";
+                    }
                     static class Values { boolean enabled = true, networkEnabled;
                         String token = "local", networkToken = "network", networkInterface = "wifi";
                         int networkPort = 8766; }

@@ -720,10 +720,38 @@ public final class DesktopHomeRoleLeaseTest {
         assertTrue(mBackend.secondaryCalls.isEmpty());
         assertTrue(mBackend.releaseCalls.isEmpty());
         DesktopHomeRoleLease.presentRestoredHome(presentation);
-        assertEquals(List.of("present:" + LAUNCHER), mBackend.releaseCalls);
+        assertEquals(List.of("present:<none>"), mBackend.releaseCalls);
+        assertEquals(LAUNCHER, mBackend.resolvedHomePackage);
+        assertEquals(0, mBackend.homeReads);
         assertEquals(0, mBackend.setCalls);
         assertEquals(0, mBackend.surfaceSelections);
         assertTrue(mBackend.secondaryCalls.isEmpty());
+    }
+
+    @Test public void roleServiceUnavailableFromStartDoesNotBlockReturnToHome() throws Exception {
+        mBackend.failHomeRead = true;
+        final var target = DesktopDisplayTarget.simulated(7);
+        assertFalse(acquire(target).state.homeRole);
+        assertEquals(1, mBackend.homeReads);
+        DesktopHomeRoleLease.releaseForSessionClose(target);
+        final var presentation = DesktopHomeRoleLease.finishSessionClose(target);
+        mBackend.homePackage = "com.example.newlauncher";
+        DesktopHomeRoleLease.presentRestoredHome(presentation);
+        assertEquals("com.example.newlauncher", mBackend.resolvedHomePackage);
+        assertEquals(1, mBackend.homeReads);
+        assertTrue(mBackend.secondaryCalls.isEmpty());
+        assertNull(mStorage.state);
+    }
+
+    @Test public void alreadyRelinquishedPrimaryIsNotReadToRecoverSecondary() throws Exception {
+        acquire(DesktopDisplayTarget.phone());
+        DesktopHomeRoleLease.markStartupRelinquished();
+        final int previousReads = mBackend.homeReads;
+        mBackend.failHomeRead = true;
+        assertTrue(DesktopHomeRoleLease.reconcile(false));
+        assertEquals(previousReads, mBackend.homeReads);
+        assertEquals(SECONDARY, mBackend.secondaryHome);
+        assertNull(mStorage.state);
     }
 
     @Test public void fallbackCannotHideIncompleteRoleRestoration() {
@@ -835,6 +863,7 @@ public final class DesktopHomeRoleLeaseTest {
         int homeReads;
         int surfaceSelections;
         boolean failMagicDeskClaim;
+        boolean failHomeRead;
         boolean failHomeRestore;
         boolean stateWasPreparedBeforeSet;
         boolean primaryHomePresented;
@@ -858,8 +887,9 @@ public final class DesktopHomeRoleLeaseTest {
         }
 
         @Override
-        public String getHomePackage(final int userId) {
+        public String getHomePackage(final int userId) throws IOException {
             homeReads++;
+            if (failHomeRead) { throw new IOException("HOME role service unavailable"); }
             return homePackage;
         }
 
@@ -954,7 +984,7 @@ public final class DesktopHomeRoleLeaseTest {
             presentedUserId = userId;
             presentedHomePackage = packageName;
             resolvedHomePackage = packageName == null || packageName.isEmpty()
-                    ? homeSurface == null ? "" : MAGICDESK : packageName;
+                    ? homeSurface == null ? homePackage : MAGICDESK : packageName;
             presentedSurface = homeSurface;
             if (!MAGICDESK.equals(packageName)) {
                 releaseCalls.add("present:"

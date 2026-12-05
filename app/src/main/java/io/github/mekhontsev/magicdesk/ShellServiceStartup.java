@@ -29,7 +29,7 @@ final class ShellServiceStartup {
 
     static String[] command(Context context, ShellServiceLauncher.Service service,
             String token, int userId, int uid) {
-        if (userId != FrameworkUserApi.userId(android.os.UserHandle.getUserHandleForUid(context.getApplicationInfo().uid))
+        if (userId != FrameworkUserApi.clientUserId(context)
                 || (uid != 0 && uid != 2000) || token == null
                 || !token.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")) {
             throw new IllegalArgumentException("invalid service startup identity");

@@ -28,7 +28,7 @@ final class GraphicalApplicationLaunch {
         if (taskId >= 0) {
             TaskCommandQueue.execute(() -> {
                 try {
-                    destination.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+                    destination.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
                     InteractiveActivityLaunch.requireDestination(host.context(), destination.displayId, uniqueId);
                     final var local = destination.desktop ? InteractiveActivityLaunch.OwnTaskResult.NEEDS_PLACEMENT
                             : InteractiveActivityLaunch.showOwnTask(host.context(), taskId, destination.displayId,

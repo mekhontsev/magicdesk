@@ -6,7 +6,7 @@ public final class DisplayTaskRecentsTest {
     @Test public void onlyPresentedVirtualHostsAreExcludedAndTaskFlagsSurviveRecreation() throws Exception {
         RuntimeSourceFixture.verify("""
             static class Looper { static Looper getMainLooper() { return new Looper(); } }
-            static class Handler { Handler(Looper looper) {} void post(Runnable r) {} }
+            static class Handler { static int posts; Handler(Looper looper) {} void post(Runnable r) { posts++; } }
             static class Display {
                 static final int DEFAULT_DISPLAY=0;
                 int id; boolean valid=true;
@@ -15,7 +15,9 @@ public final class DisplayTaskRecentsTest {
             }
             static class DisplayManager {
                 interface DisplayListener { void onDisplayAdded(int id); void onDisplayChanged(int id); void onDisplayRemoved(int id); }
-                void registerDisplayListener(DisplayListener listener,Handler handler) {}
+                int live;
+                void registerDisplayListener(DisplayListener listener,Handler handler) {live++;}
+                void unregisterDisplayListener(DisplayListener listener) {live--;}
             }
             static class Context {
                 DisplayManager displays=new DisplayManager(); ActivityManager manager=new ActivityManager();
@@ -56,8 +58,10 @@ public final class DisplayTaskRecentsTest {
             static class DesktopTaskDescription { static void refresh() {} }
             static class ShellAccess { static String usefulMessage(Exception e) { return e.getMessage(); } }
             static class CompatibilityDiagnostics { static int errors; static void record(String a,String b,String c) { errors++; } }
-            """ + "static " + RuntimeSourceFixture.nestedClass("DisplayTaskRecents", "DisplayTaskRecents") + """
+            """ + "static class AndroidAppTasks {" + RuntimeSourceFixture.methods("AndroidAppTasks", "info", "setExcluded") + "}"
+                + "static " + RuntimeSourceFixture.nestedClass("DisplayTaskRecents", "DisplayTaskRecents") + """
             public static void verify() {
+                DisplayTaskRecents.hostChanged(); check(Handler.posts==0,"unrelated host layout scheduled global Recents work");
                 Host host=new Host(); ActivityManager.AppTask task=new ActivityManager.AppTask(); host.manager.tasks.add(task);
                 var session=new DisplayPresentations.Session();
                 DisplayTaskRecents.presentationChanged(session); DisplayTaskRecents.update(host);
@@ -85,11 +89,16 @@ public final class DisplayTaskRecentsTest {
                 DisplayTaskRecents.update(replacement);
                 DisplayTaskRecents.observer.onDisplayRemoved(4); DisplayTaskRecents.update(replacement);
                 check(task.changes.equals(List.of(true,false)),"original exclusion overwritten");
+                check(MagicDeskApplication.context.displays.live==0,"last source retained its display listener");
                 task.info.baseIntent.flags=0; session.closed=false;
                 DisplayTaskRecents.presentationChanged(session); DisplayTaskRecents.update(replacement);
-                DisplayTaskRecents.observer.onDisplayAdded(4); DisplayTaskRecents.update(replacement);
+                check(MagicDeskApplication.context.displays.live==1,"source reuse did not renew its listener");
+                var previous=DisplayTaskRecents.observer;
+                previous.onDisplayAdded(4); DisplayTaskRecents.update(replacement);
                 check(task.changes.equals(List.of(true,false,true,false)),"display ID reuse retained hidden role");
                 DisplayTaskRecents.presentationChanged(session);
+                previous.onDisplayRemoved(4);
+                check(DisplayTaskRecents.represented(replacement),"retired listener consumed new source");
                 Activity ordinary=new Activity(); ordinary.taskId=2; ordinary.manager=host.manager;
                 check(!DisplayTaskRecents.represented(ordinary),"ordinary tool hidden");
                 DisplayTaskRecents.update(replacement); replacement.finishing=true; DisplayTaskRecents.forget(replacement);

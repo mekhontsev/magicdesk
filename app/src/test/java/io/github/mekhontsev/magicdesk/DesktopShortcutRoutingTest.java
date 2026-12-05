@@ -56,10 +56,14 @@ public final class DesktopShortcutRoutingTest {
     }
 
     @Test public void callbacksRearmGenerationObservationAndDiscardStaleReplies() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static class InputDevice {
                     static boolean materialized;
-                    static int[] getDeviceIds() { return new int[] {57}; }
+                    static boolean fail;
+                    static int[] getDeviceIds() {
+                        if (fail) throw new IllegalStateException("inventory unavailable");
+                        return new int[] {57};
+                    }
                     static InputDevice getDevice(int id) { materialized = true; return new InputDevice(); }
                 }
                 static class DesktopOperations {
@@ -75,38 +79,78 @@ public final class DesktopShortcutRoutingTest {
                     static int[] routedKeyboardDeviceIds(int display) throws IOException { return ids; }
                 }
                 static class CompatibilityDiagnostics {
-                    static void record(String a, String b, String c, Exception d) { throw new AssertionError(d); }
+                    static int failures;
+                    static void record(String a, String b, String c, Exception d) { failures++; }
                 }
                 static final Handler MAIN = new Handler();
-                static int sTargetDisplay = 41;
+                """ + RuntimeSourceFixture.nestedClass("DesktopShortcutService","Target")
+                + RuntimeSourceFixture.nestedClass("DesktopShortcutService","Route") + """
+                static Target sTarget = new Target(41, true);
                 static DesktopShortcutService sInstance;
-                static class HostedKeyboardShortcuts { void cancel() {} }
+                static class HostedKeyboardShortcuts { int releases; void cancel() { releases++; } }
+                static class KeyboardShortcutStateMachine { boolean cancelSelection() { return true; } }
+                static int selections;
+                static void cancelSelections(){selections++;}
                 static class DesktopShortcutService {
                     int mDeviceGeneration;
-                    Set<Integer> mRoutedKeyboards = Set.of();
+                    Route mRoute = new Route(sTarget,Set.of());
+                    Map<Integer, KeyboardShortcutStateMachine> mKeyboards = new HashMap<>();
                     Map<Integer, HostedKeyboardShortcuts> mHostedKeyboards = new HashMap<>();
-                """ + RuntimeSourceFixture.methods("DesktopShortcutService", "refreshRouting") + """
+                """ + RuntimeSourceFixture.methods("DesktopShortcutService", "refreshRouting", "observeRoute",
+                        "confirmed", "publish", "revokeDevice", "onInputDeviceChanged", "onInputDeviceRemoved") + """
                 }
                 public static void verify() {
                     DesktopShortcutService service = sInstance = new DesktopShortcutService();
                     service.refreshRouting();
                     check(InputDevice.materialized, "route commit callback would be suppressed");
                     DesktopOperations.work.remove(0).run();
+                    MAIN.replies.remove(0).run();
+                    check(service.confirmed(sTarget).equals(Set.of(57)), "original route not published");
+                    var hosted = new HostedKeyboardShortcuts();
+                    service.mHostedKeyboards.put(57, hosted);
+                    service.mKeyboards.put(57, new KeyboardShortcutStateMachine());
+                    service.refreshRouting();
+                    DesktopOperations.work.remove(0).run();
                     InputDevice.materialized = false;
-                    sTargetDisplay = 42;
+                    sTarget = new Target(42,true);
+                    check(service.confirmed(sTarget).isEmpty(), "route admitted before main callback");
                     service.refreshRouting();
                     check(InputDevice.materialized, "next generation was not rearmed");
+                    check(service.confirmed(sTarget).isEmpty(), "old keyboard admitted on unconfirmed target");
+                    check(hosted.releases==1 && selections==1, "route loss retained commands");
+                    sTarget = new Target(41,true);
+                    service.refreshRouting();
                     MAIN.replies.remove(0).run();
-                    check(service.mRoutedKeyboards.isEmpty(), "old-target reply published");
+                    check(service.confirmed(sTarget).isEmpty(), "old-target reply published after reselection");
+                    DesktopOperations.work.remove(0).run();
+                    MAIN.replies.remove(0).run();
+                    check(service.confirmed(sTarget).isEmpty(), "superseded reply published");
                     ShellAccess.ids = new int[] {58};
                     DesktopOperations.work.remove(0).run();
                     MAIN.replies.remove(0).run();
-                    check(service.mRoutedKeyboards.equals(Set.of(58)), "current route not published");
-                    sTargetDisplay = -1;
+                    check(service.confirmed(sTarget).equals(Set.of(58)), "current route not published");
+                    InputDevice.fail = true;
+                    service.onInputDeviceRemoved(58);
+                    check(CompatibilityDiagnostics.failures==1, "inventory failure missing from diagnostics");
+                    check(service.confirmed(sTarget).isEmpty(), "removed device survived failed refresh");
+                    InputDevice.fail = false;
                     service.refreshRouting();
-                    check(service.mRoutedKeyboards.isEmpty(), "release retained shortcut eligibility");
+                    DesktopOperations.work.remove(0).run();
+                    MAIN.replies.remove(0).run();
+                    service.onInputDeviceChanged(58);
+                    check(service.confirmed(sTarget).isEmpty(), "unconfirmed changed device admitted");
+                    DesktopOperations.work.remove(0).run();
+                    service.onInputDeviceRemoved(58);
+                    MAIN.replies.remove(0).run();
+                    check(service.confirmed(sTarget).isEmpty(), "removed device resurrected by outstanding reply");
+                    ShellAccess.ids = new int[]{};
+                    DesktopOperations.work.remove(0).run();
+                    MAIN.replies.remove(0).run();
+                    sTarget = new Target(-1,false);
+                    service.refreshRouting();
+                    check(service.confirmed(sTarget).isEmpty(), "release retained shortcut eligibility");
                     check(DesktopOperations.work.isEmpty(), "inactive target queried shell");
                 }
-                """);
+                ""","ResourceCleanup");
     }
 }

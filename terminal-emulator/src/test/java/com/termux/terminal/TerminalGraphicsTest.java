@@ -116,6 +116,32 @@ public class TerminalGraphicsTest extends TerminalTestCase {
         assertEquals(0, mTerminal.getGraphics().imageCount());
     }
 
+    public void testFullUnsignedPlacementIdThroughReplaceAndDelete() {
+        withTerminalSized(10, 5);
+        kitty("a=T,i=7,p=4294967295,f=24,s=1,v=1,C=1;" + RED);
+        assertEquals("\033_Gi=7,p=4294967295;OK" + ST, mOutput.getOutputAndClear());
+        assertEquals(0xffff_ffffL, Integer.toUnsignedLong(visible().get(0).placementId));
+        kitty("a=p,i=7,p=4294967295,C=1");
+        assertEquals(1, visible().size());
+        kitty("a=d,d=i,i=7,p=4294967295");
+        assertTrue(visible().isEmpty());
+    }
+
+    public void testRejectedReplacementRetainsImageAndDoesNotEchoMalformedPlacement() {
+        withTerminalSized(10, 5);
+        red(7);
+        TerminalGraphics.Placement original = visible().get(0);
+        mOutput.getOutputAndClear();
+        for (String option : new String[]{"p=4294967296", "p=bad", "x=1", "z=bad"}) {
+            kitty("a=T,i=7,f=24,s=1,v=1,C=1," + option + ";AAAA");
+            String response = mOutput.getOutputAndClear();
+            assertTrue(response, response.startsWith("\033_Gi=7;EINVAL:"));
+            assertSame(original, visible().get(0));
+        }
+        kitty("a=T,p=77,f=24,s=1,v=1,C=1;" + RED);
+        assertEquals(0, visible().get(1).placementId);
+    }
+
     public void testTextEraseVersusClearAndAlternateBuffer() {
         withTerminalSized(10, 5);
         red(1);
@@ -146,6 +172,51 @@ public class TerminalGraphicsTest extends TerminalTestCase {
         enterString("\033[6;1H" + "\n".repeat(10));
         enterString("\033[3J");
         assertTrue(visible().isEmpty());
+    }
+
+    public void testShrinkingAltBufferDropsLostPlacementButNotItsNamedImage() {
+        withTerminalSized(10, 5);
+        enterString("\033[?1049h");
+        red(1);
+        enterString("\033[5;1HZ");
+        resize(10, 3);
+        assertTrue(visible().isEmpty());
+        resize(10, 5);
+        assertTrue(visible().isEmpty());
+        kitty("a=p,i=1,C=1");
+        assertEquals(1, visible().size());
+    }
+
+    public void testReflowUsesCellContainingFractionalScrollbackOrigin() {
+        withTerminalSized(10, 5);
+        enterString("\033[1;3H");
+        kitty("a=T,f=24,s=1,v=1,C=1,i=1,Y=1;" + RED);
+        enterString("\033[5;1H\n");
+        var buffer = mTerminal.getScreen();
+        var graphics = mTerminal.getGraphics();
+        var p = visible().get(0);
+        assertTrue(p.row < 0 && p.row > -1);
+        float offset = p.row + 1;
+        graphics.beginReflow(buffer);
+        assertEquals(3, graphics.lastColumn(buffer, -1));
+        assertEquals(0, graphics.lastColumn(buffer, 0));
+        graphics.reflow(buffer, -1, 2, 1, 4);
+        assertEquals(1f + offset, p.row, 0.00001f);
+        assertEquals(4f, p.column);
+    }
+
+    public void testExistingHistoryMovesWithTextOnMarginScrollOnlyWhenRingAdvances() {
+        withTerminalSized(10, 5);
+        red(1);
+        enterString("A\033[5;1H\n");
+        var image = visible().get(0);
+        assertEquals(-1f, image.row);
+        enterString("\033[2;4r\033[4;1H\n");
+        assertLineIs(-2, "A         ");
+        assertEquals(-2f, image.row);
+        enterString("\033[2;1H\033[M");
+        assertLineIs(-2, "A         ");
+        assertEquals(-2f, image.row);
     }
 
     public void testSixelPaletteRepeatAndTransparency() {
@@ -251,7 +322,7 @@ public class TerminalGraphicsTest extends TerminalTestCase {
         kitty("a=T,f=24,s=1,v=1,c=1,r=1,C=1,i=1;" + RED);
         mTerminal.getScreen().blockCopy(0, 2, 10, 1, 0, 3);
         assertEquals(2f, visible().get(0).row);
-        mTerminal.getScreen().moveLines(0, 2, 10, 2, 3);
+        mTerminal.getScreen().scrollLines(0, 2, 10, 5, 1, TextStyle.NORMAL);
         assertEquals(3f, visible().get(0).row);
         enterString("\033[2;5r\033[5;1H\n");
         assertEquals(2f, visible().get(0).row);

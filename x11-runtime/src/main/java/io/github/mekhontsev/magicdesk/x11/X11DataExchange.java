@@ -22,18 +22,18 @@ public final class X11DataExchange implements AutoCloseable {
     public static final int CLIPBOARD = 0, DRAG = 1;
     public static final int ENABLE = 1, OFFER = 2, READ = 3, REQUEST = 4, REPLY = 5,
             ENTER = 6, MOVE = 7, LEAVE = 8, DROP = 9, STATUS = 10, FINISH = 11, CANCEL = 12, BEGIN = 13;
-    public static final long MAX_BYTES = 128L * 1024 * 1024;
+    public static final long MAX_BYTES = HostedDataSource.MAX_BYTES;
     private static final long REQUEST_TIMEOUT_MILLIS = 30_000;
     private static final int MAX_REQUESTS = 16;
 
     interface Sender {
-        void send(int operation, int channel, int serial, int offer, int output, int window,
+        void send(X11DataExchange owner, int operation, int channel, int serial, int offer, int output, int window,
                 int x, int y, String type, ParcelFileDescriptor descriptor);
     }
 
     public interface Listener {
         void onOffer(Offer offer);
-        void onDragEvent(int operation, int output, boolean accepted);
+        void onDragEvent(int operation, int output, int offer, boolean accepted);
     }
 
     public final class Offer implements HostedDataSource {
@@ -70,8 +70,9 @@ public final class X11DataExchange implements AutoCloseable {
     private final Map<Integer, Pending> pending = new LinkedHashMap<>();
     private final Published[] published = new Published[2];
     private int sequence;
-    private volatile long connection;
     private volatile boolean closed;
+
+    boolean isOpen() { return !closed; }
 
     X11DataExchange(Handler handler, Executor callbacks, Listener listener, Sender sender) {
         this.handler = handler; this.callbacks = callbacks; this.listener = listener; this.sender = sender;
@@ -82,7 +83,7 @@ public final class X11DataExchange implements AutoCloseable {
     public synchronized int publish(int channel, HostedDataSource source) {
         if (closed) throw new IllegalStateException("X11 exchange closed");
         if (channel < 0 || channel > 1) throw new IllegalArgumentException("Invalid selection");
-        List<String> types = validateTypes(source.types());
+        List<String> types = HostedDataSource.validateTypes(source.types());
         int id = nextId();
         published[channel] = new Published(id, source);
         try (ParcelFileDescriptor fd = HostedDataSource.bytes(String.join("\n", types).getBytes(StandardCharsets.US_ASCII))) {
@@ -118,7 +119,11 @@ public final class X11DataExchange implements AutoCloseable {
             }
         };
         pending.put(id, new Pending(offer.channel, offer.id, result, timeout));
-        handler.postDelayed(timeout, REQUEST_TIMEOUT_MILLIS);
+        // EVENT_WAIT: the selection reply cancels this deadline; a stopped looper cannot deliver either.
+        if (!handler.postDelayed(timeout, REQUEST_TIMEOUT_MILLIS)) {
+            close();
+            return result;
+        }
         send(READ, offer.channel, id, offer.id, 0, 0, 0, 0, type, null);
         return result;
     }
@@ -152,11 +157,10 @@ public final class X11DataExchange implements AutoCloseable {
                 if (fd == null || fd.getStatSize() < 0 || fd.getStatSize() > 8192) return;
                 byte[] bytes = new ParcelFileDescriptor.AutoCloseInputStream(fd).readNBytes(8193);
                 if (bytes.length > 8192) throw new IOException("Oversized selection offer");
-                List<String> types = validateTypes(bytes.length == 0 ? List.of()
+                List<String> types = HostedDataSource.validateTypes(bytes.length == 0 ? List.of()
                         : List.of(new String(bytes, StandardCharsets.US_ASCII).split("\n")));
                 Offer value = new Offer(channel, offer, output, window, types);
-                long epoch = connection;
-                callbacks.execute(() -> { if (!closed && epoch == connection) listener.onOffer(value); });
+                callbacks.execute(() -> { if (!closed) listener.onOffer(value); });
             } catch (IOException | IllegalArgumentException e) {
                 android.util.Log.w("X11Content", "Invalid selection offer", e);
             }
@@ -164,29 +168,27 @@ public final class X11DataExchange implements AutoCloseable {
             closeFd(fd);
             Published value;
             synchronized (this) { value = published[channel]; }
-            long epoch = connection;
             Runnable request = () -> {
                 try (ParcelFileDescriptor data = value != null && value.id == offer && value.source.types().contains(type)
                         ? value.source.open(type) : null) {
-                    if (epoch == connection) send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, data);
+                    send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, data);
                 } catch (IOException | RuntimeException error) {
                     android.util.Log.w("X11Content", "Selection transfer failed", error);
-                    if (epoch == connection) send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, null);
+                    send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, null);
                 }
             };
             try { io.execute(request); }
             catch (RejectedExecutionException error) { send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, null); }
         } else {
             closeFd(fd);
-            long epoch = connection;
-            callbacks.execute(() -> { if (!closed && epoch == connection) listener.onDragEvent(operation, output, x != 0); });
+            callbacks.execute(() -> { if (!closed) listener.onDragEvent(operation, output, offer, x != 0); });
         }
     }
 
     private void send(int operation, int channel, int serial, int offer, int output, int window,
             int x, int y, String type, ParcelFileDescriptor descriptor) {
         trace("send", operation, channel, serial, offer, output, window, x, y);
-        if (!closed) sender.send(operation, channel, serial, offer, output, window, x, y, type, descriptor);
+        if (!closed) sender.send(this, operation, channel, serial, offer, output, window, x, y, type, descriptor);
     }
 
     private static void trace(String direction, int operation, int channel, int serial, int offer,
@@ -197,33 +199,17 @@ public final class X11DataExchange implements AutoCloseable {
                     + " window=" + window + " x=" + x + " y=" + y);
     }
 
-    static List<String> validateTypes(List<String> values) {
-        if (values == null || values.size() > 64) throw new IllegalArgumentException("Too many X11 formats");
-        for (String value : values) {
-            // X target names can contain quoted MIME parameters with spaces.
-            // Reject framing/control bytes, not printable characters inside an opaque atom name.
-            if (value == null || value.isEmpty() || value.length() >= 128 ||
-                    !value.chars().allMatch(c -> c >= 32 && c < 127)) throw new IllegalArgumentException("Invalid X11 format");
-        }
-        return values.stream().distinct().toList();
-    }
-
     private static void closeFd(ParcelFileDescriptor fd) { if (fd != null) try { fd.close(); } catch (IOException ignored) { } }
 
-    synchronized void disconnected() {
-        connection++;
+    @Override public synchronized void close() {
+        if (closed) return;
+        closed = true;
         for (Pending request : pending.values()) {
             handler.removeCallbacks(request.timeout);
             request.result.completeExceptionally(new IOException("X11 session closed"));
         }
         pending.clear();
         published[0] = published[1] = null;
-    }
-
-    @Override public synchronized void close() {
-        if (closed) return;
-        closed = true;
-        disconnected();
         io.shutdownNow();
     }
 

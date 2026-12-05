@@ -46,6 +46,14 @@ public final class ShellThemesTest {
         assertTrue(closed[0]);
     }
 
+    @Test public void damagedUtf8InsideAValidStringIsNotReplacedDuringImport() {
+        byte[] document = "{\"resources\":{\"shader\":{\"source\":\"/*X*/ half4 main(float2 p){return half4(1);}\"}}}"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (int i = 0; i < document.length; i++) if (document[i] == 'X') document[i] = (byte) 0xff;
+        assertThrows(java.io.IOException.class,
+                () -> ShellThemes.load("workbench", path -> new ByteArrayInputStream(document)));
+    }
+
     @Test public void primaryTextRemainsLegibleAndThemesHaveDistinctLayouts() throws Exception {
         for (var entry : ShellThemes.ENTRIES) {
             for (var mode : List.of(ShellAppearance.ColorMode.LIGHT, ShellAppearance.ColorMode.DARK)) {

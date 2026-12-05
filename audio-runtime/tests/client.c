@@ -15,7 +15,7 @@ static void drained(void *data) { pw_main_loop_quit(((struct fixture *)data)->lo
 static void state(void *data, enum pw_stream_state old, enum pw_stream_state now, const char *error) {
     struct fixture *f = data;
     if (now == PW_STREAM_STATE_ERROR || (now == PW_STREAM_STATE_UNCONNECTED && old != now)) {
-        fprintf(stderr, "stream error: %s\n", error);
+        fprintf(stderr, "stream error: %s\n", error ? error : "disconnected");
         f->failed = 1;
         pw_main_loop_quit(f->loop);
     }
@@ -24,11 +24,16 @@ static void process(void *data) {
     struct fixture *f = data;
     struct pw_buffer *b = pw_stream_dequeue_buffer(f->stream);
     if (!b) return;
-    struct spa_data *d = &b->buffer->datas[0];
+    struct spa_data *d = b->buffer->n_datas ? &b->buffer->datas[0] : NULL;
+    if (!d || !d->data || !d->chunk || d->maxsize < 8) {
+        f->failed = 1;
+        pw_stream_queue_buffer(f->stream, b);
+        pw_main_loop_quit(f->loop);
+        return;
+    }
     unsigned frames = SPA_MIN(d->maxsize / 8, b->requested ? b->requested : 256);
     if (f->frames + frames > 48000) frames = 48000 - f->frames;
-    if (!d->data) { f->failed = 1; frames = 0; }
-    else memset(d->data, 0, frames * 8);
+    memset(d->data, 0, frames * 8);
     d->chunk->offset = 0;
     d->chunk->stride = 8;
     d->chunk->size = frames * 8;

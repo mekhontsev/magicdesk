@@ -109,7 +109,44 @@ public final class ConsoleContentDeliveryTest {
         assertFalse(receiver.contains("startDesktop"));
         String actions = Files.readString(Path.of("src/main/java/io/github/mekhontsev/magicdesk/ConsoleTerminalActions.java"));
         assertTrue(actions.contains("ConsoleTextDialog.show("));
-        assertTrue(actions.contains("ConsoleContentDelivery.confirm(mActivity, session, clipboard.text"));
+        assertTrue(RuntimeSourceFixture.methods("ConsoleTerminalActions", "pasteClipboard").contains("insertText(session, clipboard.text)"));
+        assertTrue(RuntimeSourceFixture.methods("ConsoleTerminalActions", "showSessionFiles").contains("insertText(session, text"));
+    }
+
+    @Test public void droppedFilesUsePasteOnTheConfirmedWindowOnly() throws Exception {
+        RuntimeSourceFixture.verify("""
+                class View { int focus,scroll; void requestFocus(){focus++;} void scrollToBottom(){scroll++;} }
+                View mTerminalView=new View(); Object mActivity=this; boolean mClosed;
+                ConsoleTerminalSession selected=new ConsoleTerminalSession();
+                java.util.function.Supplier<ConsoleTerminalSession> mSession=()->selected;
+                static class ConsoleTerminalSession { String received=""; }
+                boolean current(ConsoleTerminalSession s){return s!=null && s==selected && !mClosed;}
+                record DragEvent(int getAction) { static final int ACTION_DRAG_STARTED=1,ACTION_DROP=3; }
+                static class FileDragPayload { static List<String> absolutePaths=List.of("/one", "/two");
+                    static FileDragPayload from(DragEvent e){return new FileDragPayload();} }
+                static class ConsolePathText { static String quotePaths(List<String> paths){return "'/one' '/two'";} }
+                static class ConsoleContentDelivery {
+                    static java.util.function.Consumer<Boolean> pending;
+                    static void confirm(Object a,ConsoleTerminalSession s,String t,java.util.function.Consumer<Boolean> done,Runnable cancel){pending=done;}
+                    static void paste(ConsoleTerminalSession s,java.util.function.BooleanSupplier current,String text,boolean ok) throws IOException {
+                        if(!current.getAsBoolean()) throw new IOException("session changed");
+                        s.received+=text;
+                    }
+                }
+                static class ShellAccess { static String usefulMessage(Throwable e){return e.toString();} }
+                static class Toast { static final int LENGTH_LONG=1; static Toast makeText(Object a,String s,int t){return new Toast();}
+                    void show(){} }
+                void showPathUnavailable(Throwable e){throw new AssertionError(e);}
+                public static void verify() {
+                    Fixture w=new Fixture(); var drop=new DragEvent(DragEvent.ACTION_DROP); var original=w.selected;
+                    check(w.handleFileDrop(w.mTerminalView,drop) && original.received.isEmpty(),"drop wrote before confirmation");
+                    w.selected=new ConsoleTerminalSession(); ConsoleContentDelivery.pending.accept(true);
+                    check(original.received.isEmpty() && w.selected.received.isEmpty() && w.mTerminalView.focus==0,"stale drop committed");
+                    w.handleFileDrop(w.mTerminalView,drop); ConsoleContentDelivery.pending.accept(true);
+                    check(w.selected.received.equals("'/one' '/two' ") && w.mTerminalView.focus==1,"confirmed drop not pasted once");
+                    w.selected=null; check(!w.handleFileDrop(w.mTerminalView,new DragEvent(1)),"empty window accepted drag");
+                }
+                """ + RuntimeSourceFixture.methods("ConsoleTerminalActions", "handleFileDrop", "insertText"));
     }
 
     @Test public void newRecipientWaitsForOutputParsingAndStartupCommandOrdering() throws Exception {
@@ -144,5 +181,22 @@ public final class ConsoleContentDeliveryTest {
                     closed.drainOutput();check(!closed.mInputReady.isDone(),"closed terminal declared ready");
                 }
                 """ + RuntimeSourceFixture.methods("ConsoleTerminalSession", "drainOutput"));
+    }
+
+    @Test public void paletteUpdatesArePublishedAtBatchEndWithoutRebuildingToolbarState() throws Exception {
+        RuntimeSourceFixture.verify("""
+                final Fixture mListener=this,mTerminalView=this;
+                int views, toolbars;
+                void onTerminalChanged(){views++;}
+                void updateActions(){toolbars++;}
+                public static void verify(){
+                    var s=new Fixture();
+                    s.onColorsChanged();s.onColorsChanged();
+                    check(s.views==0,"intermediate colors published a partial screen");
+                    s.onScreenChanged();
+                    check(s.views==1 && s.toolbars==0,"screen update refreshed unrelated actions");
+                }
+                """ + RuntimeSourceFixture.methods("ConsoleTerminalSession","onColorsChanged")
+                    + RuntimeSourceFixture.methods("CommandConsoleActivity","onScreenChanged"));
     }
 }

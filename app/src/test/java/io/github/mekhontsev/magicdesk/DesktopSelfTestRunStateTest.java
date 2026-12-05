@@ -55,6 +55,26 @@ public final class DesktopSelfTestRunStateTest {
         assertTrue(completed.terminal());
     }
 
+    @Test public void reportAndLiveStateStayOrderedIfWallClockMovesBackwards() {
+        for (long requestedAt : new long[] {100L, 300L}) {
+            long runId = DesktopSelfTestRunState.beginRequest("simulated",
+                    DesktopSelfTestExecutionPolicy.FULL, requestedAt);
+            DesktopSelfTestRunState.startRun(runId, "simulated",
+                    DesktopSelfTestExecutionPolicy.FULL, 200L);
+            var run = DesktopSelfTestRunState.snapshot();
+            var result = new DesktopSelfTestResult(200L, runId);
+            result.finish(50L);
+            DesktopSelfTestRunState.complete(runId, false, true, 50L, "done", 0L);
+            assertEquals(run.startedAtMillis, result.startedAtMillis());
+            assertEquals(run.startedAtMillis, DesktopSelfTestRunState.snapshot().completedAtMillis);
+        }
+        long id = DesktopSelfTestRunState.beginRequest("phone",
+                DesktopSelfTestExecutionPolicy.FULL, 900L);
+        DesktopSelfTestRunState.complete(id, true, false, 500L, "cancelled", 0L);
+        assertEquals(0L, DesktopSelfTestRunState.snapshot().startedAtMillis);
+        assertEquals(900L, DesktopSelfTestRunState.snapshot().completedAtMillis);
+    }
+
     @Test
     public void cancellationRequiresTheExactActiveRun() {
         final long runId = DesktopSelfTestRunState.beginRequest(

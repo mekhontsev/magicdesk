@@ -26,7 +26,8 @@ def sourceFiles = rootProject.fileTree('.') {
     include 'wayland-runtime/src/main/**', 'wayland-runtime/native-deps/**', 'wayland-runtime/*.gradle', 'wayland-runtime/consumer-rules.pro'
     include 'audio-runtime/src/main/**', 'audio-runtime/native-deps/**', 'audio-runtime/*.gradle', 'audio-runtime/consumer-rules.pro'
     include 'launcher-template/src/main/**', 'launcher-template/*.gradle'
-    include 'guest-template/src/main/**', 'guest-template/*.gradle'
+    include 'guest-template/src/main/**', 'guest-template/src/offline/**', 'guest-template/*.gradle'
+    include 'third_party/**', 'LICENSE', 'LICENSES/**', 'THIRD_PARTY_NOTICES.md'
     include 'vendor/magicdesk-x11/lorie/src/main/cpp/lorie/**', 'vendor/magicdesk-x11/lorie/src/main/cpp/recipes/**'
     include 'vendor/magicdesk-x11/lorie/src/main/cpp/patches/**', 'vendor/magicdesk-x11/lorie/src/main/cpp/CMakeLists.txt'
 }.files.sort { rootProject.relativePath(it) }
@@ -54,6 +55,15 @@ if (!(debugFrameworkOverride in ['', 'android15'])) {
             'MAGICDESK_FRAMEWORK_OVERRIDE must be empty or android15')
 }
 
+def configureBuildIdentity = { type, platform, framework ->
+    def id = java.security.MessageDigest.getInstance('SHA-256')
+            .digest([sourceId, type.name, platform, framework].join('\n').getBytes('UTF-8'))
+            .encodeHex().toString()
+    type.buildConfigField 'String', 'SOURCE_ID', '"' + id + '"'
+    type.buildConfigField 'String', 'PLATFORM_OVERRIDE', '"' + platform + '"'
+    type.buildConfigField 'String', 'FRAMEWORK_OVERRIDE', '"' + framework + '"'
+}
+
 android {
     namespace = 'io.github.mekhontsev.magicdesk'
     compileSdk = 37
@@ -65,21 +75,14 @@ android {
         targetSdk = 37
         ndk { abiFilters 'arm64-v8a' }
         versionCode = baseVersionCode
-        buildConfigField 'String', 'SOURCE_ID', '"' + sourceId + '"'
         versionName = versionSuffix == null || versionSuffix.isBlank()
                 ? baseVersionName
                 : baseVersionName + '-' + versionSuffix
-        buildConfigField 'String', 'PLATFORM_OVERRIDE', '""'
-        buildConfigField 'String', 'FRAMEWORK_OVERRIDE', '""'
     }
 
     buildTypes {
-        debug {
-            buildConfigField 'String', 'PLATFORM_OVERRIDE',
-                    '"' + debugPlatformOverride + '"'
-            buildConfigField 'String', 'FRAMEWORK_OVERRIDE',
-                    '"' + debugFrameworkOverride + '"'
-        }
+        configureBuildIdentity(debug, debugPlatformOverride, debugFrameworkOverride)
+        configureBuildIdentity(release, '', '')
     }
 
     compileOptions {

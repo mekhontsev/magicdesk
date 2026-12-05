@@ -5,6 +5,33 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public final class ProcessCatalogTest {
+    private static final Comparator<SystemMonitorRepository.ProcessEntry> ORDER =
+            Comparator.comparingInt(e -> e.process().pid);
+
+    @Test public void completeTreeIsNotTruncatedAtAnArbitraryDepth() {
+        var entries = new ArrayList<SystemMonitorRepository.ProcessEntry>();
+        var expanded = new HashSet<SystemProcessSnapshot.Identity>();
+        for (int pid = 1; pid <= 2048; pid++) {
+            var entry = p(pid, 10001, pid - 1, pid);
+            entries.add(entry);
+            expanded.add(entry.process().identity());
+        }
+        var rows = new ProcessCatalog(entries).tree(process -> true, expanded, ORDER);
+        assertEquals(entries.size(), rows.size());
+        assertEquals(2047, rows.get(rows.size() - 1).depth());
+    }
+
+    @Test public void cycleRootIsAProcessInTheCycleNotItsFirstEnumeratedChild() {
+        var child = p(1,10001,10,21); var a = p(10,10001,11,20); var b = p(11,10001,10,20);
+        var catalog = new ProcessCatalog(List.of(child, b, a));
+        assertEquals(List.of(10), catalog.tree(proc -> true, Set.of(), ORDER)
+                .stream().map(row -> row.entry().process().pid).toList());
+        var shown = catalog.tree(proc -> true, Set.of(a.process().identity()), ORDER);
+        assertEquals(List.of(10, 1, 11), shown.stream().map(row -> row.entry().process().pid).toList());
+        assertFalse(shown.get(2).children());
+        assertEquals(Set.of(a.process().identity(), b.process().identity(), child.process().identity()),
+                catalog.descendants(Set.of(11), 10001));
+    }
     @Test public void cyclicAncestryStillHasOneExpandableRoot() {
         var a=p(10,10001,11,20); var b=p(11,10001,10,20);
         var catalog=new ProcessCatalog(List.of(a,b));

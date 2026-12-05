@@ -54,13 +54,8 @@
     <string name="graphics_shell_separate">独立</string>
     <string name="graphics_shell_display">デスクトップ [%1$d]</string>
     <string name="graphics_force_stop_client">保存せずにこのクライアントを切断しますか？同じ接続を使うすべてのウィンドウが閉じます。</string>
-    <string name="x11_windows">X11 ウィンドウ</string>
     <string name="x11_waiting_application">アプリのウィンドウを待機中…</string>
-    <string name="x11_permission_required">Termux の RUN_COMMAND 権限を許可してから、アプリを開き直してください。</string>
-    <string name="x11_sessions">X11 セッション</string>
     <string name="x11_open_session">X11 デスクトップを開く</string>
-    <string name="x11_new_session">新しい X11 セッション</string>
-    <string name="x11_stop_session">X11 セッションを停止しますか？</string>
     <string name="x11_stop_session_action">X11 セッションを停止</string>
     <string name="x11_run_command">コマンドを実行</string>
     <string name="x11_no_session">X11 セッションが選択されていません</string>
@@ -108,18 +103,14 @@
     <string name="settings_integration_package_invalid">有効なアプリのパッケージ名を入力してください</string>
     <string name="settings_integration_missing_manager">選択した Shizuku マネージャーを開けません：%1$s</string>
     <string name="notification_tools_ready">ツール利用可能</string>
-    <string name="control_section_tools">アプリ</string>
-    <string name="display_running_apps">実行中のアプリ</string>
     <string name="display_show_task">画面 %1$d に表示（タスク %2$d）</string>
     <string name="display_move_task">画面 %1$d から移動（タスク %2$d）</string>
-    <string name="display_no_tasks">実行中のアプリはありません</string>
     <string name="display_control">この画面を操作</string>
     <string name="display_input_setup">外部画面の入力</string>
     <string name="display_input_setup_enable">システム設定を有効にする</string>
     <string name="display_input_setup_confirm">Android 14 はシステムのポインター用画面を 1 つだけ使用します。外部画面でポインターを使うには、外部画面のシステムデスクトップモードを有効にしてください。これは MagicDesk だけでなく、すべての外部画面の Android ポリシーを変更します。\n\n有効にした後、画面を接続し直し、「この画面を操作」を再選択する必要がある場合があります。複数の画面が接続されている場合、Android がポインターの対象を選択します。\n\nこの設定は設定画面で無効にできます。MagicDesk のデスクトップは起動されません。</string>
     <string name="display_release_input">入力の割り当てを解除</string>
     <string name="display_input_active">入力接続済み</string>
-    <string name="display_input_starting">入力を接続中…</string>
     <string name="terminal_sessions">ターミナルセッション</string>
     <string name="terminal_end_session">セッションを終了</string>
     <string name="terminal_no_sessions">ターミナルセッションがありません</string>
@@ -174,7 +165,6 @@
     <string name="action_pin">タスクバーに固定</string>
     <string name="action_unpin">タスクバーから固定を解除</string>
     <string name="action_close_window">ウィンドウを閉じる</string>
-    <string name="action_new_window">新しいウィンドウ</string>
     <string name="action_force_stop">アプリを強制停止</string>
     <string name="action_app_widgets">ウィジェット</string>
     <string name="action_app_info">アプリ情報</string>
@@ -227,7 +217,7 @@
     <string-array name="command_app_linux_methods">
         <item>PRoot (proot-distro)</item>
         <item>カスタムスクリプト（chroot など）</item>
-        <item>Shroot（試験的）</item>
+        <item>Shroot</item>
     </string-array>
     <string name="command_app_guest_store">準備済みゲストストア（ホストのパス）</string>
     <string name="command_app_guest_directory">Linux 内の作業ディレクトリ</string>
@@ -251,7 +241,6 @@
     <string name="delete_shortcut_failed">ショートカットの削除を完了できません：%1$s</string>
     <string name="command_app_command_required">コマンドを入力してください</string>
     <string name="command_app_directory_invalid">ディレクトリの絶対パスを入力してください</string>
-    <string name="command_app_mime_invalid">有効な MIME タイプをセミコロンで区切って入力してください</string>
     <string-array name="command_app_backends">
         <item>Shell</item>
         <item>Termux</item>
@@ -435,14 +424,10 @@
     <string name="action_phone_screen_on">端末の画面を点灯</string>
     <string name="action_close_desktop">デスクトップを閉じる</string>
     <string name="phone_recent_unavailable">最近のアプリが利用できません：%1$s</string>
-    <string name="action_start_external_desktop">外部デスクトップを開始</string>
     <string name="action_connect_wireless_display">無線</string>
-    <string name="action_show_external_desktop">外部デスクトップを表示</string>
     <string name="external_display_resolution">解像度とリフレッシュレート</string>
-    <string name="external_display_no_modes">利用可能なモードがありません</string>
     <string name="external_display_system_native">システム / ネイティブ</string>
     <string name="external_display_current_mode">現在：%1$s</string>
-    <string name="action_desktop_this_screen">ここでデスクトップを開く</string>
     <string name="action_open_touchpad">タッチパッドを開く</string>
     <string name="action_open_control_panel">端末のコントロールパネル</string>
     <string name="action_dpi_default">推奨の画面 DPI を適用</string>
@@ -601,13 +586,9 @@
     <string name="status_phone_screen_on">端末の画面を点灯しました</string>
     <string name="status_phone_screen_failed">端末の画面操作に失敗しました</string>
     <string name="status_desktop_starting">外部デスクトップを開始中…</string>
-    <string name="status_external_display_checking">外部画面を確認中…</string>
     <string name="status_external_display_unavailable">外部画面が検出されませんでした</string>
     <string name="status_wireless_display_connecting">ワイヤレス画面を選択…</string>
-    <string name="status_wireless_desktop_starting">ワイヤレスデスクトップを開始中…</string>
-    <string name="status_desktop_opening">ここでデスクトップを開いています…</string>
     <string name="status_desktop_present_failed">デスクトップに戻れませんでした</string>
-    <string name="status_close_current_desktop_first">先に現在のデスクトップを閉じてください</string>
     <string name="status_desktop_closing">デスクトップを閉じています…</string>
     <string name="status_close_desktop_failed">外部デスクトップを閉じられませんでした</string>
     <string name="status_touchpad_opening">タッチパッドを開いています…</string>
@@ -707,7 +688,6 @@
     <string name="control_app_settings">アプリの設定</string>
     <string name="control_open_termux">Termux を開く</string>
     <string name="access_restart_required">起動設定を適用するには MagicDesk を終了して開き直してください。</string>
-    <string name="control_external_display_status">出力：%1$s</string>
     <string name="search_apps_hint">アプリ、ファイル、操作を検索</string>
     <string name="search_phone_apps_hint">アプリを検索</string>
     <string name="search_no_results">一致する結果がありません</string>
@@ -927,13 +907,13 @@
     <string name="setup_choose_display_target">デスクトップ画面</string>
     <string name="setup_status_checking">端末を確認中…</string>
     <string name="setup_status_unsupported">この Android プラットフォームでは管理対象デスクトップを実行できません。</string>
-    <string name="setup_status_configuration_required">MagicDesk を開始する前にシステムの設定が必要です。</string>
+    <string name="setup_status_configuration_required">管理対象デスクトップには追加のシステム設定が必要です。</string>
     <string name="setup_status_reboot_required">新しいウィンドウ設定を有効にするには Android を再起動してください。</string>
     <string name="setup_status_shizuku_not_installed">ビルド番号を 7 回タップして開発者向けオプションを有効にし、公式の Shizuku アプリをインストールして起動してください。</string>
     <string name="setup_status_shizuku_stopped">開発者向けオプションとワイヤレスデバッグを有効にしてから、Shizuku を起動してください。</string>
     <string name="setup_status_shizuku_permission">Shizuku で MagicDesk を許可してください。Shizuku サーバーを ADB またはワイヤレスデバッグで起動した場合、付与されるのは Android の shell 権限であり、root ではありません。</string>
     <string name="setup_status_shell_failed">特権サービスへのアクセスに失敗しました：%1$s</string>
-    <string name="setup_status_ready">MagicDesk を開始できます。</string>
+    <string name="setup_status_ready">デスクトップの設定が完了しました。</string>
     <string name="setup_status_external_unavailable">有効な外部デスクトップ画面が見つかりません。現在の画面で開きます。</string>
     <string name="setup_status_applying">システム設定を適用中…</string>
     <string name="setup_status_restoring">プラットフォームの既定値を復元中…</string>
@@ -942,7 +922,7 @@
     <string name="setup_action_configure">端末を準備</string>
     <string name="setup_action_reboot_now">端末を再起動</string>
     <string name="setup_action_later">後で</string>
-    <string name="setup_action_continue">MagicDesk を開始</string>
+    <string name="setup_action_continue">続行</string>
     <string name="setup_action_get_shizuku">公式 Shizuku を入手</string>
     <string name="setup_action_open_shizuku">Shizuku を開く</string>
     <string name="setup_action_allow_shizuku">Shizuku 経由で許可</string>
@@ -957,7 +937,7 @@
     <string name="setup_error_title">端末のセットアップに失敗しました</string>
     <string name="setup_error_with_code">%1$s\n\nエラーコード：%2$s。診断を開き、問題の報告にレポートを添付してください。</string>
     <string name="diagnostics_title">互換性診断</string>
-    <string name="diagnostics_description">共有する前にレポートを確認してください。互換性の問題を報告する際は全文を添付してください。</string>
+    <string name="diagnostics_description">共有する前にレポートを確認してください。互換性の問題を報告する際は ZIP ファイルを添付してください。</string>
     <string name="diagnostics_collecting">ファームウェアの機能と最近の MagicDesk エラーを確認中…</string>
     <string name="diagnostics_report_failed">互換性レポートの収集に失敗しました：%1$s</string>
     <string name="diagnostics_ready">レポート準備完了</string>
@@ -1018,7 +998,6 @@
     <string name="console_terminal_starting">ターミナルを起動中…</string>
     <string name="console_shell_termux">Termux</string>
     <string name="console_termux_title">Termux コンソール</string>
-    <string name="console_termux_unavailable">Termux がインストールされていません</string>
     <string name="console_termux_permission_required">コマンド実行権限が必要です</string>
     <string name="console_termux_autolaunch_blocked">ファームウェアにより Termux がブロックされました。Termux の自動起動またはバックグラウンド動作を許可してから、このウィンドウを開き直してください。</string>
     <string name="console_tmux_loading">tmux セッションを読み込み中…</string>
@@ -1041,7 +1020,6 @@
     <string name="graphics_renderer_software">ソフトウェア</string>
     <string name="settings_console_font_size">既定のフォントサイズ</string>
     <string name="console_copy_failed">クリップボードが利用できません</string>
-    <string name="console_open_working_directory">現在のフォルダをファイルで開く</string>
     <string name="console_path_unavailable">パスが利用できません：%1$s</string>
     <string name="console_files_failed">このパスをファイルで開けませんでした：%1$s</string>
     <string name="task_manager_title">タスクマネージャー</string>
@@ -1064,7 +1042,6 @@
     <string name="self_test_phone_guard_stopping_message">テスト環境をクリーンアップ中</string>
     <string name="display_selector">画面</string>
     <string name="display_start">デスクトップを開始</string>
-    <string name="desktop_android_requirement">デスクトップには Android 15 以降が必要です</string>
     <string name="display_show">デスクトップを表示</string>
     <string name="display_desktop_active">デスクトップ実行中</string>
     <string name="display_create">画面を作成</string>
@@ -1074,7 +1051,6 @@
     <string name="display_width">幅</string>
     <string name="display_height">高さ</string>
     <string name="display_scale">倍率（%）</string>
-    <string name="display_no_direct_desktop">デスクトップを直接配置しない</string>
     <string name="display_invalid_parameters">サイズ：320～8192、最大 3200 万画素。倍率：50～400%。</string>
     <string name="display_creating">画面を作成中…</string>
     <string name="display_created">画面の準備完了</string>
@@ -1095,7 +1071,6 @@
     <string name="console_output_expired">出力はターミナルのバッファに残っていません</string>
     <string name="console_progress">進捗状態 %1$d、%2$d パーセント</string>
     <string name="appearance_composition">構成</string>
-    <string name="appearance_components">パネルの構成要素</string>
     <string name="appearance_scope">適用範囲</string>
     <string name="appearance_global">全体の既定値</string>
     <string name="appearance_workspace">現在のワークスペース</string>

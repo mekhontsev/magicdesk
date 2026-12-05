@@ -3,6 +3,7 @@ package io.github.mekhontsev.magicdesk;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.After;
@@ -46,9 +47,8 @@ public final class DesktopStateStoreTest {
         assertTrue(MagicDeskSettings.load().compatibility.isEmpty());
         assertTrue(MagicDeskSettings.load().keepDesktopAwake);
         assertEquals(DesktopSystemThemeSession.Preference.LIGHT, MagicDeskSettings.load().systemTheme);
-        assertTrue(DesktopStateStore.read(state -> state.taskbarApps.contains(app("example.application")), false));
-        assertTrue(DesktopStateStore.read(state -> state.appPresentations.containsKey(
-                app("example.application").application), false));
+        assertTrue(DesktopStateStore.isPinned(app("example.application")));
+        assertNotNull(DesktopStateStore.presentation(app("example.application").application));
     }
 
     @Test
@@ -220,9 +220,7 @@ public final class DesktopStateStoreTest {
         assertTrue(complete.await(10L, TimeUnit.SECONDS));
 
         assertTrue(failures.toString(), failures.isEmpty());
-        final List<AppReference> packages = DesktopStateStore.read(
-                state -> new ArrayList<>(state.taskbarApps),
-                Collections.emptyList());
+        final List<AppReference> packages = DesktopStateStore.pins();
         assertEquals(workerCount, packages.size());
     }
 
@@ -241,9 +239,7 @@ public final class DesktopStateStoreTest {
 
         assertEquals(
                 Collections.singletonList(app("example.before")),
-                DesktopStateStore.read(
-                        state -> new ArrayList<>(state.taskbarApps),
-                        Collections.emptyList()));
+                DesktopStateStore.pins());
     }
 
     @Test
@@ -282,7 +278,8 @@ public final class DesktopStateStoreTest {
         final CountDownLatch updating = new CountDownLatch(1);
         final CountDownLatch mutated = new CountDownLatch(1);
         try {
-            final Future<Boolean> reload = worker.submit(DesktopStateStore::reload);
+            final var before = DesktopStateStore.publication();
+            final Future<DesktopStateStore.Publication> reload = worker.submit(DesktopStateStore::reload);
             assertTrue(reading.await(2L, TimeUnit.SECONDS));
             final Future<Boolean> update = worker.submit(() -> {
                 updating.countDown();
@@ -294,12 +291,11 @@ public final class DesktopStateStoreTest {
             assertTrue(updating.await(2L, TimeUnit.SECONDS));
             assertFalse(mutated.await(100L, TimeUnit.MILLISECONDS));
             releaseRead.countDown();
-            assertFalse(reload.get(2L, TimeUnit.SECONDS));
+            assertEquals(before, reload.get(2L, TimeUnit.SECONDS));
             assertTrue(update.get(2L, TimeUnit.SECONDS));
 
             final List<AppReference> expected = List.of(app("example.before"), app("example.after"));
-            assertEquals(expected, DesktopStateStore.read(
-                    state -> state.taskbarApps, List.of()));
+            assertEquals(expected, DesktopStateStore.pins());
             assertEquals(expected, DesktopStateStore.decode(storage.read()).taskbarApps);
         } finally {
             releaseRead.countDown();
@@ -316,11 +312,9 @@ public final class DesktopStateStoreTest {
 
         assertTrue(DesktopStateStore.update(state -> {
             state.taskbarApps.add(app("example.after"));
-            assertEquals(List.of(app("example.before")), DesktopStateStore.read(
-                    published -> published.taskbarApps, List.of()));
+            assertEquals(List.of(app("example.before")), DesktopStateStore.pins());
         }));
-        assertEquals(List.of(app("example.before"), app("example.after")), DesktopStateStore.read(
-                state -> state.taskbarApps, List.of()));
+        assertEquals(List.of(app("example.before"), app("example.after")), DesktopStateStore.pins());
     }
 
     @Test
@@ -337,8 +331,7 @@ public final class DesktopStateStoreTest {
             state.taskbarApps.clear();
             state.settings = null;
         }));
-        assertEquals(List.of(app("example.before")), DesktopStateStore.read(
-                state -> state.taskbarApps, List.of()));
+        assertEquals(List.of(app("example.before")), DesktopStateStore.pins());
     }
 
     @Test
@@ -351,12 +344,35 @@ public final class DesktopStateStoreTest {
         external.taskbarApps.add(app("example.external"));
         storage.write(DesktopStateStore.encode(external));
 
-        assertTrue(DesktopStateStore.reload());
-        assertFalse(DesktopStateStore.reload());
+        final var local = DesktopStateStore.publication();
+        final var imported = DesktopStateStore.reload();
+        assertEquals(local.external() + 1, imported.external());
+        assertEquals(imported, DesktopStateStore.reload());
         storage.write("{invalid");
-        assertFalse(DesktopStateStore.reload());
-        assertEquals(List.of(app("example.external")), DesktopStateStore.read(
-                state -> state.taskbarApps, List.of()));
+        assertEquals(imported, DesktopStateStore.reload());
+        assertEquals(List.of(app("example.external")), DesktopStateStore.pins());
+    }
+
+    @Test
+    public void everyConsumerSeesTheSameCommittedWorkspaceChanges() throws Exception {
+        final MemoryStorage storage = new MemoryStorage();
+        storage.write("{ \"format\" : " + DesktopStateStore.FORMAT + " }");
+        DesktopStateStore.useStorageForTests(storage);
+        final var initial = DesktopStateStore.publication();
+        final String original = storage.read();
+        assertTrue(DesktopStateStore.update(state -> {}));
+        assertEquals(original, storage.read());
+        assertTrue(DesktopPreferences.setPinned(app("example.pin"), true));
+        final var pins = DesktopStateStore.reload();
+        assertEquals(new DesktopStateStore.Publication(initial.external(), initial.pins()+1, initial.placements()), pins);
+        assertEquals(pins, DesktopStateStore.reload());
+        storage.failWrites = true;
+        assertFalse(DesktopPreferences.setPinned(app("example.pin"), false));
+        assertEquals(pins, DesktopStateStore.publication());
+        storage.failWrites = false;
+        assertTrue(DesktopLayoutStore.put("widget:3", new GlobalDesktopPlacement(0,0,1,1)));
+        assertEquals(new DesktopStateStore.Publication(pins.external(), pins.pins(), pins.placements()+1),
+                DesktopStateStore.reload());
     }
 
     @Test
@@ -398,19 +414,26 @@ public final class DesktopStateStoreTest {
     @Test
     public void readsCannotMutateStoredState() {
         DesktopStateStore.useStorageForTests(new MemoryStorage());
-        assertTrue(DesktopStateStore.update(state ->
-                state.taskbarApps.add(app("example.saved"))));
+        final var profile = new DisplayProfileStore.Profile("display");
+        profile.dpi = 180;
+        assertTrue(DesktopStateStore.update(state -> {
+            state.taskbarApps.add(app("example.saved"));
+            state.desktopPlacements.put("file:a", new GlobalDesktopPlacement(0, 0, 1, 1));
+            state.displayProfiles.put(profile.key, profile);
+            state.settings.keepDesktopAwake = true;
+        }));
 
-        DesktopStateStore.read(state -> {
-            state.taskbarApps.clear();
-            return null;
-        }, null);
+        DesktopStateStore.pins().clear();
+        DesktopStateStore.placements().clear();
+        DesktopStateStore.settings().keepDesktopAwake = false;
+        DesktopStateStore.displayProfile("display").dpi = 90;
+        assertTrue(DesktopStateStore.placements().containsKey("file:a"));
+        assertTrue(DesktopStateStore.settings().keepDesktopAwake);
+        assertEquals(180, DesktopStateStore.displayProfile("display").dpi);
 
         assertEquals(
                 Collections.singletonList(app("example.saved")),
-                DesktopStateStore.read(
-                        state -> new ArrayList<>(state.taskbarApps),
-                        Collections.emptyList()));
+                DesktopStateStore.pins());
     }
 
     @Test

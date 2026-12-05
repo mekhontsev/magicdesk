@@ -25,18 +25,25 @@ final class SystemUiDesktopRepositoryParser {
     static Set<Integer> parseTaskIds(
             final String output,
             final int targetDisplayId) {
-        final Set<Integer> taskIds = parseTaskIdsByDisplay(output).get(
-                Integer.valueOf(targetDisplayId));
-        return taskIds == null
-                ? new LinkedHashSet<>() : new LinkedHashSet<>(taskIds);
+        return parse(output).tasksOn(targetDisplayId);
     }
 
     static Map<Integer, Set<Integer>> parseTaskIdsByDisplay(
             final String output) {
-        final Map<Integer, Set<Integer>> taskIdsByDisplay =
-                new LinkedHashMap<>();
+        return parse(output).byDisplay();
+    }
+
+    record Repository(int userId, Map<Integer, Set<Integer>> byDisplay) {
+        Set<Integer> tasksOn(int displayId) {
+            return new LinkedHashSet<>(byDisplay.getOrDefault(displayId, Set.of()));
+        }
+    }
+
+    static Repository parse(String output) {
+        final Map<Integer, Set<Integer>> taskIdsByDisplay = new LinkedHashMap<>();
+        int owner = -1;
         if (output == null || output.isEmpty()) {
-            return taskIdsByDisplay;
+            return new Repository(owner, taskIdsByDisplay);
         }
 
         boolean inRepositories = false;
@@ -69,6 +76,12 @@ final class SystemUiDesktopRepositoryParser {
             }
             if (line.startsWith(CURRENT_USER)) {
                 currentUserId = parseInteger(line.substring(CURRENT_USER.length()));
+                inCurrentUserRepository = false;
+                currentDisplayId = null;
+                if (currentUserId >= 0 && currentUserId != owner) {
+                    taskIdsByDisplay.clear();
+                    owner = currentUserId;
+                }
                 continue;
             }
             if (REPOSITORY.equals(line)) {
@@ -110,7 +123,7 @@ final class SystemUiDesktopRepositoryParser {
                 }
             }
         }
-        return taskIdsByDisplay;
+        return new Repository(owner, taskIdsByDisplay);
     }
 
     private static int indentation(final String line) {

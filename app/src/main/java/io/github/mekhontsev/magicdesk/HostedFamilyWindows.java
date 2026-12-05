@@ -165,40 +165,34 @@ final class HostedFamilyWindows implements AutoCloseable {
     private void unmount() {
         var previousWindow = window;
         var previousView = view;
-        if (previousView != null && !closed && enabled && !failed && focused()) backend.focus(true, false);
+        if (previousView == null) return;
+        boolean returnFocus = !closed && enabled && !failed && focused();
         window = null; view = null; placement = null; presented = null;
-        if (previousView != null) backend.unmounted();
-        if (previousView != null) {
-            previousView.failure(null);
-            previousView.content().leaveKeyboardFamily();
-            previousView.content().focusBoundary(null);
-            previousView.close();
-        }
-        if (previousWindow != null) previousWindow.close();
-        focusChanged();
+        ResourceCleanup.run(
+                () -> { if (returnFocus) backend.focus(true, false); },
+                backend::unmounted, () -> previousView.failure(null),
+                () -> previousView.content().leaveKeyboardFamily(),
+                () -> previousView.content().focusBoundary(null), previousView::close,
+                () -> { if (previousWindow != null) previousWindow.close(); },
+                () -> { if (!closed) focusChanged(); });
     }
 
     private void release() {
-        if (output == null && window == null) return;
+        if (output == null && view == null && window == null) return;
         ++generation;
         var previous = output;
         output = null;
         geometry = null;
-        anchor.releaseFamilyInput();
-        anchor.focusBoundary(null);
-        unmount();
-        if (previous != null) previous.close();
-        backend.released();
+        ResourceCleanup.run(anchor::releaseFamilyInput, () -> anchor.focusBoundary(null), this::unmount,
+                () -> { if (previous != null) previous.close(); }, backend::released);
     }
 
     @Override public void close() {
         if (closed) return;
         closed = true;
-        anchor.removeOnLayoutChangeListener(layout);
-        anchor.getHolder().removeCallback(surfaces);
-        anchor.getViewTreeObserver().removeOnPreDrawListener(drawing);
-        anchor.focusBoundary(null);
-        release();
-        main.removeCallbacks(focusChanged);
+        ResourceCleanup.run(() -> anchor.removeOnLayoutChangeListener(layout),
+                () -> anchor.getHolder().removeCallback(surfaces),
+                () -> anchor.getViewTreeObserver().removeOnPreDrawListener(drawing),
+                this::release, () -> main.removeCallbacks(focusChanged));
     }
 }

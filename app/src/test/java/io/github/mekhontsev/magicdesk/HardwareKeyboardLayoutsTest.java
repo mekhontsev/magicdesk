@@ -14,6 +14,13 @@ public final class HardwareKeyboardLayoutsTest {
         assertEquals(snapshot, HardwareKeyboardLayouts.fromJson(snapshot.toJson()));
     }
 
+    @Test public void selectionTransportPreservesAbsenceAndLiteralLabels() throws Exception {
+        for (var selection : List.of(HardwareKeyboardLayouts.Selection.NONE,
+                new HardwareKeyboardLayouts.Selection("ime/layout", "EN", "US\nInternational"))) {
+            assertEquals(selection, HardwareKeyboardLayouts.Selection.fromJson(selection.toJson()));
+        }
+    }
+
     @Test public void noKeyboardIsAnEmptySuccessfulSnapshot() throws Exception {
         final var snapshot = HardwareKeyboardLayouts.fromJson(new HardwareKeyboardLayouts(0, List.of()).toJson());
         assertEquals(0, snapshot.physicalDevices());

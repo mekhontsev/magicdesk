@@ -126,46 +126,32 @@ final class LauncherAppRepository {
             final AppIdentity application,
             final boolean universalFreeform) {
         application.requireProfile(mProfile);
-        final String packageName = application.packageName;
         final AppItem known = findApplication(apps, application);
-        if (known != null) {
-            return known;
+        return known != null ? known : loadPackage(application.packageName, universalFreeform);
+    }
+
+    private AppItem loadPackage(String packageName, boolean universalFreeform) {
+        final LauncherActivityInfo launcher = findLauncherActivity(packageName);
+        final ActivityInfo activity;
+        final ApplicationInfo info;
+        final CharSequence label;
+        if (launcher != null) {
+            activity = launcher.getActivityInfo();
+            info = launcher.getApplicationInfo();
+            label = launcher.getLabel();
+        } else {
+            activity = null;
+            try {
+                info = mPackageManager.getApplicationInfo(packageName, 0);
+            } catch (PackageManager.NameNotFoundException error) {
+                Log.w(TAG, "Task package is not installed: " + packageName, error);
+                return null;
+            }
+            label = info.loadLabel(mPackageManager);
         }
-        final LauncherActivityInfo launcherInfo =
-                findLauncherActivity(packageName);
-        if (launcherInfo != null) {
-            final CharSequence label = launcherInfo.getLabel();
-            return new AppItem(
-                    mProfile,
-                    label == null ? packageName : label.toString(),
-                    packageName,
-                    universalFreeform,
-                    fullscreenPreference(
-                            launcherInfo.getActivityInfo(),
-                            launcherInfo.getApplicationInfo()),
-                    loadIcon(
-                            launcherInfo.getActivityInfo(),
-                            launcherInfo.getApplicationInfo()),
-                    AppLaunchTarget.packageDefault(packageName));
-        }
-        try {
-            final ApplicationInfo info =
-                    mPackageManager.getApplicationInfo(packageName, 0);
-            final ActivityInfo activityInfo =
-                    resolveLauncherActivityInfo(packageName);
-            final CharSequence label = info.loadLabel(mPackageManager);
-            return new AppItem(
-                    mProfile,
-                    label == null ? packageName : label.toString(),
-                    packageName,
-                    universalFreeform,
-                    fullscreenPreference(activityInfo, info),
-                    loadIcon(activityInfo, info),
-                    AppLaunchTarget.packageDefault(packageName));
-        } catch (PackageManager.NameNotFoundException error) {
-            Log.w(TAG, "Task package is not installed: " + packageName, error);
-            return null;
-        }
+        return new AppItem(mProfile, label == null || label.length() == 0 ? packageName : label.toString(),
+                packageName, universalFreeform, fullscreenPreference(activity, info),
+                loadIcon(activity, info), AppLaunchTarget.packageDefault(packageName));
     }
 
     AppItem findOrLoad(
@@ -185,7 +171,7 @@ final class LauncherAppRepository {
             }
         }
         if (target.activityClassName.length() == 0) {
-            return findOrLoad(apps, application, universalFreeform);
+            return loadPackage(target.packageName, universalFreeform);
         }
         try {
             final ActivityInfo activityInfo =
@@ -194,32 +180,21 @@ final class LauncherAppRepository {
                                     target.packageName,
                                     target.activityClassName),
                             0);
-            final ApplicationInfo applicationInfo =
-                    activityInfo.applicationInfo;
-            final CharSequence activityLabel =
-                    activityInfo.loadLabel(mPackageManager);
-            final CharSequence applicationLabel = applicationInfo == null
-                    ? null : applicationInfo.loadLabel(mPackageManager);
-            final String label = activityLabel != null
-                    && activityLabel.length() > 0
-                    ? activityLabel.toString()
-                    : applicationLabel != null
-                            && applicationLabel.length() > 0
-                            ? applicationLabel.toString()
-                            : target.packageName;
-            return new AppItem(
-                    mProfile,
-                    label,
-                    target.packageName,
-                    universalFreeform,
-                    fullscreenPreference(activityInfo, applicationInfo),
-                    loadIcon(activityInfo, applicationInfo),
-                    target);
+            return explicitItem(target, activityInfo, universalFreeform);
         } catch (PackageManager.NameNotFoundException error) {
             Log.w(TAG, "Launch target is not installed: "
                     + target.stableKey(), error);
             return null;
         }
+    }
+
+    private AppItem explicitItem(AppLaunchTarget target, ActivityInfo activity, boolean universalFreeform) {
+        final ApplicationInfo info = activity.applicationInfo;
+        CharSequence label = activity.loadLabel(mPackageManager);
+        if ((label == null || label.length() == 0) && info != null) label = info.loadLabel(mPackageManager);
+        return new AppItem(mProfile, label == null || label.length() == 0 ? target.packageName : label.toString(),
+                target.packageName, universalFreeform, fullscreenPreference(activity, info),
+                loadIcon(activity, info), target);
     }
 
     private void addPlatformEntryPoints(
@@ -245,25 +220,7 @@ final class LauncherAppRepository {
                         || !applicationInfo.enabled) {
                     continue;
                 }
-                final CharSequence activityLabel =
-                        activityInfo.loadLabel(mPackageManager);
-                final CharSequence applicationLabel =
-                        applicationInfo.loadLabel(mPackageManager);
-                final String label = activityLabel != null
-                                && activityLabel.length() > 0
-                        ? activityLabel.toString()
-                        : applicationLabel != null
-                                && applicationLabel.length() > 0
-                                ? applicationLabel.toString()
-                                : target.packageName;
-                result.add(new AppItem(
-                        mProfile,
-                        label,
-                        target.packageName,
-                        universalFreeform,
-                        fullscreenPreference(activityInfo, applicationInfo),
-                        loadIcon(activityInfo, applicationInfo),
-                        target));
+                result.add(explicitItem(target, activityInfo, universalFreeform));
                 addedPackages.add(mProfile.application(target.packageName));
             } catch (PackageManager.NameNotFoundException error) {
                 Log.d(TAG, "Optional platform entry point is unavailable: "
@@ -350,12 +307,6 @@ final class LauncherAppRepository {
             }
         }
         return null;
-    }
-
-    private ActivityInfo resolveLauncherActivityInfo(final String packageName) {
-        final LauncherActivityInfo launcherInfo =
-                findLauncherActivity(packageName);
-        return launcherInfo == null ? null : launcherInfo.getActivityInfo();
     }
 
     private Drawable loadIcon(

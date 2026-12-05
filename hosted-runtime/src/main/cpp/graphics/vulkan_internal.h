@@ -16,7 +16,7 @@
     X(CreatePipelineLayout) X(DestroyPipelineLayout) \
     X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout) \
     X(CreateDescriptorPool) X(DestroyDescriptorPool) X(AllocateDescriptorSets) X(UpdateDescriptorSets) \
-    X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) X(ResetCommandBuffer) \
+    X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) X(FreeCommandBuffers) X(ResetCommandBuffer) \
     X(BeginCommandBuffer) X(EndCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyBufferToImage) \
     X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdBindPipeline) X(CmdBindDescriptorSets) \
     X(CmdPushConstants) X(CmdSetViewport) X(CmdSetScissor) X(CmdDraw) \
@@ -83,6 +83,7 @@ typedef struct {
 } Pass;
 
 bool mdg_dmabuf_release(MdgImage *image, int completion_fd);
+bool mdg_vk_graphics_family(PFN_vkGetPhysicalDeviceQueueFamilyProperties get, VkPhysicalDevice device, uint32_t *family);
 void mdg_vk_dmabuf_barrier(Gpu *gpu, Pass *pass, Image *image, bool acquire);
 bool mdg_vk_dmabuf_tail(MdgImage *image, void *destination);
 #endif

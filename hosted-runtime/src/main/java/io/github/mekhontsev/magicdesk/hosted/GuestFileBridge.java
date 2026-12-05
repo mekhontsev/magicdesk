@@ -49,15 +49,25 @@ public final class GuestFileBridge implements Closeable {
     private void accept() {
         try {
             while (!closed) {
-                if (loopback != null) try (var candidate = loopback.accept()) {
-                    candidate.setTcpNoDelay(true);
-                    if (admit(ParcelFileDescriptor.fromSocket(candidate))) return;
-                } else try (LocalSocket candidate = listener.accept()) {
-                    if (admit(ParcelFileDescriptor.dup(candidate.getFileDescriptor()))) return;
-                }
+                boolean admitted = loopback != null ? acceptPeer(loopback.accept()) : acceptPeer(listener.accept());
+                if (admitted) return;
             }
         } catch (IOException failure) { ready.completeExceptionally(failure); }
         finally { closeListeners(); }
+    }
+
+    private boolean acceptPeer(java.net.Socket candidate) {
+        try {
+            candidate.setTcpNoDelay(true);
+            return admit(ParcelFileDescriptor.fromSocket(candidate));
+        } catch (IOException rejected) { return false; }
+        finally { try { candidate.close(); } catch (IOException ignored) { } }
+    }
+
+    private boolean acceptPeer(LocalSocket candidate) {
+        try { return admit(ParcelFileDescriptor.dup(candidate.getFileDescriptor())); }
+        catch (IOException rejected) { return false; }
+        finally { try { candidate.close(); } catch (IOException ignored) { } }
     }
 
     public void offer(ParcelFileDescriptor descriptor) {
@@ -69,6 +79,7 @@ public final class GuestFileBridge implements Closeable {
     }
 
     private boolean admit(ParcelFileDescriptor descriptor) {
+        if (descriptor == null) return false;
         Connection candidate;
         try { candidate = new Connection(descriptor, listener != null || loopback != null); }
         catch (IOException error) { HostedSocketAdmission.discard(descriptor); return false; }

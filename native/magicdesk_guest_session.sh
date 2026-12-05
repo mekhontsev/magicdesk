@@ -13,17 +13,22 @@ export XDG_RUNTIME_DIR XDG_SESSION_TYPE
 # /proc encodes whitespace and backslashes as octal escapes. Keep the encoded
 # records until each helper invocation; never evaluate mount-table content.
 md_session_mounts() {
-    while IFS=' ' read -r md_source md_path md_type md_options; do
-        md_target=$md_path
-        case "$md_path" in *'\'*)
-            md_target=$(printf '%b.' "$md_path") || return
-            md_target=${md_target%.} ;;
-        esac
-        case "$md_target" in
-            "$XDG_RUNTIME_DIR"|"$XDG_RUNTIME_DIR"/*)
-                printf '%s %s\n' "$md_path" "$md_type" ;;
-        esac
-    done < /proc/self/mounts
+    # Match the encoded directory in one buffered pass rather than asking a
+    # shell to read a non-seekable proc file one character at a time.
+    LC_ALL=C awk '
+        function decode(path,   result, n) {
+            while (match(path, /\\[0-7][0-7][0-7]/)) {
+                n = RSTART
+                result = result substr(path, 1, n-1) sprintf("%c",
+                    64*substr(path,n+1,1) + 8*substr(path,n+2,1) + substr(path,n+3,1))
+                path = substr(path, n+4)
+            }
+            return result path
+        }
+        BEGIN { root = ENVIRON["XDG_RUNTIME_DIR"]; prefix = root "/" }
+        { path = index($2, "\\") ? decode($2) : $2 }
+        path == root || index(path, prefix) == 1 { print $2, $3 }
+    ' < /proc/self/mounts
 }
 md_session_cleanup() {
     md_mounts=$(md_session_mounts) || return

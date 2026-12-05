@@ -127,7 +127,9 @@ public record ShellAppearance(Palette palette, Typography typography, Shape shap
         Objects.requireNonNull(feedback); Objects.requireNonNull(resources); Objects.requireNonNull(controls);
     }
     public Backdrop panelBackdrop(String id) {
-        var panel = composition.panel(id);
+        return backdropFor(id == null ? null : composition.panel(id));
+    }
+    Backdrop backdropFor(ShellPanel panel) {
         return panel == null || panel.style().backdrop() == null ? backdrop : panel.style().backdrop();
     }
     public ShellAppearance withComposition(ShellComposition value) {

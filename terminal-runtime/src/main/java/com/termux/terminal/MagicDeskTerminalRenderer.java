@@ -98,20 +98,15 @@ public final class MagicDeskTerminalRenderer {
         if (row == null) {
             return;
         }
-        int previousCharacterStart = -1;
         mPlaceholder.reset();
-        for (int column = 0; column < frame.columns; column++) {
-            final int characterStart = row.findStartOfColumn(column);
-            if (characterStart == previousCharacterStart) {
-                continue;
-            }
-            previousCharacterStart = characterStart;
+        int characterEnd = 0, endColumn = 0;
+        while (endColumn < frame.columns) {
+            final int column = endColumn, characterStart = characterEnd;
             final int codePoint = Character.codePointAt(
                     row.mText, characterStart, row.getSpaceUsed());
-            final int displayWidth = Math.max(1, WcWidth.width(codePoint));
-            final int endColumn = Math.min(
-                    frame.columns, column + displayWidth);
-            final int characterEnd = row.findStartOfColumn(endColumn);
+            final int displayWidth = row.glyphWidth(codePoint);
+            endColumn = column + displayWidth;
+            characterEnd = row.nextGlyphIndex(characterStart, codePoint);
             final long style = row.mStyle[column];
             drawCell(
                     canvas,
@@ -119,14 +114,14 @@ public final class MagicDeskTerminalRenderer {
                     row.mText,
                     characterStart,
                     characterEnd,
+                    codePoint,
                     column,
                     displayWidth,
-                    externalRow,
                     viewportRow,
                     style,
                     row.getHyperlink(column) != null,
                     isSelected(
-                            column,
+                            column, endColumn,
                             externalRow,
                             selectionStartColumn,
                             selectionStartRow,
@@ -134,7 +129,7 @@ public final class MagicDeskTerminalRenderer {
                             selectionEndRow),
                     focused
                             && externalRow == frame.cursorRow
-                            && column == frame.cursorColumn
+                            && column <= frame.cursorColumn && frame.cursorColumn < endColumn
                             && frame.cursorVisible,
                     pass);
             if (pass != 0 && mPlaceholder.read(row, column, characterStart, characterEnd))
@@ -148,9 +143,9 @@ public final class MagicDeskTerminalRenderer {
             final char[] text,
             final int textStart,
             final int textEnd,
+            final int codePoint,
             final int column,
             final int displayWidth,
-            final int externalRow,
             final int viewportRow,
             final long style,
             final boolean hyperlink,
@@ -201,7 +196,6 @@ public final class MagicDeskTerminalRenderer {
         final int face = ((effects & TextStyle.CHARACTER_ATTRIBUTE_BOLD) != 0 ? Typeface.BOLD : 0)
                 | ((effects & TextStyle.CHARACTER_ATTRIBUTE_ITALIC) != 0 ? Typeface.ITALIC : 0);
         mTextPaint.setTypeface(mFaces[face]);
-        final int codePoint = Character.codePointAt(text, textStart, textEnd);
         if (codePoint == KittyImagePlaceholder.CODEPOINT) return;
         final int saved = canvas.save();
         canvas.clipRect(left, top, right, bottom);
@@ -287,7 +281,7 @@ public final class MagicDeskTerminalRenderer {
     }
 
     private static boolean isSelected(
-            final int column,
+            final int column, final int endColumnExclusive,
             final int row,
             final int startColumn,
             final int startRow,
@@ -303,7 +297,7 @@ public final class MagicDeskTerminalRenderer {
         final long last = Math.max(
                 position(startRow, startColumn),
                 position(endRow, endColumn));
-        return cell >= first && cell <= last;
+        return position(row, endColumnExclusive - 1) >= first && cell <= last;
     }
 
     private static long position(final int row, final int column) {

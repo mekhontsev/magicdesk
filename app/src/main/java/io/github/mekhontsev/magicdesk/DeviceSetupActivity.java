@@ -26,6 +26,7 @@ public final class DeviceSetupActivity extends Activity {
     private DeviceSetupView mSetupView;
     private boolean mManual;
     private boolean mBusy;
+    private boolean mShellChangedWhileBusy;
     private boolean mContentCreated;
     private boolean mRestrictionsConfirmation;
     private DeviceSetupManager.Audit mAudit;
@@ -161,35 +162,7 @@ public final class DeviceSetupActivity extends Activity {
     }
 
     private void runAudit() {
-        if (mBusy) {
-            return;
-        }
-        setBusy(true, R.string.setup_status_checking);
-        new Thread(() -> {
-            try {
-                final DeviceSetupManager.Audit audit =
-                        DeviceSetupManager.audit(
-                                getApplicationContext(), mSessionProfile);
-                runOnUiThread(() -> {
-                    if (isActivityUnavailable()) {
-                        return;
-                    }
-                    mAudit = audit;
-                    DesktopSetupStatus.refresh(this);
-                    if (!mManual && audit.canEnterMagicDesk()) {
-                        mBusy = false;
-                        startMagicDesk();
-                        return;
-                    }
-                    ensureSetupContent();
-                    setBusy(false, 0);
-                    renderAudit(audit);
-                });
-            } catch (RuntimeException error) {
-                Log.w(TAG, "device audit failed", error);
-                showAuditFailure(error);
-            }
-        }, "MagicDeskSetupAudit").start();
+        checkSetup(R.string.setup_status_checking, null, true);
     }
 
     private void renderAudit(final DeviceSetupManager.Audit audit) {
@@ -356,8 +329,7 @@ public final class DeviceSetupActivity extends Activity {
     private void configureDevice() {
         runOperation(
                 R.string.setup_status_applying,
-                () -> DeviceSetupManager.configure(
-                        getApplicationContext(), mSessionProfile));
+                () -> DeviceSetupManager.configure(getApplicationContext()));
     }
 
     void confirmDeviceRestrictions(final View ignored) {
@@ -374,7 +346,7 @@ public final class DeviceSetupActivity extends Activity {
                 .setPositiveButton(R.string.setup_apply_restart_system_ui, (d, which) ->
                         runOperation(R.string.setup_restarting_system_ui, () -> {
                             DesktopDecorationSettings.apply(getApplicationContext(), driver, expected);
-                            return DeviceSetupManager.audit(getApplicationContext(), mSessionProfile);
+                            return DeviceSetupManager.audit(getApplicationContext());
                         })).create();
         dialog.setOnDismissListener(d -> mRestrictionsConfirmation = false);
         dialog.show();
@@ -420,7 +392,8 @@ public final class DeviceSetupActivity extends Activity {
     private void handleShellStateChanged() {
         runOnUiThread(() -> {
             if (!isActivityUnavailable() && mSessionProfile != null) {
-                runAudit();
+                if (mBusy) mShellChangedWhileBusy = true;
+                else runAudit();
             }
         });
     }
@@ -433,9 +406,7 @@ public final class DeviceSetupActivity extends Activity {
                 .setPositiveButton(R.string.setup_action_restore,
                         (dialog, which) -> runOperation(
                                 R.string.setup_status_restoring,
-                                () -> DeviceSetupManager.restoreDefaults(
-                                        getApplicationContext(),
-                                        mSessionProfile)))
+                                () -> DeviceSetupManager.restoreDefaults(getApplicationContext())))
                 .show();
     }
 
@@ -471,45 +442,54 @@ public final class DeviceSetupActivity extends Activity {
     }
 
     private void runOperation(final int statusResId, final SetupOperation operation) {
+        checkSetup(statusResId, operation, false);
+    }
+
+    private void checkSetup(final int statusResId, final SetupOperation operation,
+            final boolean continueIfReady) {
         if (mBusy) {
             return;
         }
+        mShellChangedWhileBusy = false;
         setBusy(true, statusResId);
         new Thread(() -> {
             try {
-                final DeviceSetupManager.Audit audit = operation.run();
+                final DeviceSetupManager.Audit audit = operation == null
+                        ? DeviceSetupManager.audit(getApplicationContext()) : operation.run();
                 runOnUiThread(() -> {
                     if (isActivityUnavailable()) {
+                        return;
+                    }
+                    mBusy = false;
+                    if (mShellChangedWhileBusy) {
+                        checkSetup(R.string.setup_status_checking, null, continueIfReady);
                         return;
                     }
                     mAudit = audit;
+                    DesktopSetupStatus.refresh(this);
+                    if (continueIfReady && !mManual && audit.canEnterMagicDesk()) {
+                        startMagicDesk();
+                        return;
+                    }
+                    ensureSetupContent();
                     setBusy(false, 0);
                     renderAudit(audit);
-                    DesktopSetupStatus.refresh(this);
                 });
             } catch (IOException | RuntimeException e) {
-                Log.w(TAG, "setup operation failed", e);
+                Log.w(TAG, operation == null ? "device audit failed" : "setup operation failed", e);
                 runOnUiThread(() -> {
                     if (isActivityUnavailable()) {
                         return;
                     }
+                    ensureSetupContent();
                     setBusy(false, 0);
-                    showOperationError(e);
-                    runAudit();
+                    if (operation != null || !mShellChangedWhileBusy) showOperationError(e);
+                    if (operation != null || mShellChangedWhileBusy) {
+                        checkSetup(R.string.setup_status_checking, null, continueIfReady);
+                    }
                 });
             }
-        }, "MagicDeskSetupOperation").start();
-    }
-
-    private void showAuditFailure(final Throwable error) {
-        runOnUiThread(() -> {
-            if (isActivityUnavailable()) {
-                return;
-            }
-            ensureSetupContent();
-            setBusy(false, 0);
-            showOperationError(error);
-        });
+        }, operation == null ? "MagicDeskSetupAudit" : "MagicDeskSetupOperation").start();
     }
 
     private void showOperationError(final Throwable error) {

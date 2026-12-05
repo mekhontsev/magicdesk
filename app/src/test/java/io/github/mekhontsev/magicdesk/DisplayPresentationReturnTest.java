@@ -32,7 +32,9 @@ public final class DisplayPresentationReturnTest {
                 static final Map<String, Session> SESSIONS = new LinkedHashMap<>();
                 static final Map<String, Session> LAST_OUTPUTS = new LinkedHashMap<>();
                 static Session current;
-                static DesktopDisplayInfo requireSource(int id, String uniqueId) { return new DesktopDisplayInfo(id); }
+                static class DesktopDisplayCatalog {
+                    static DesktopDisplayInfo require(int id, String uniqueId) { return new DesktopDisplayInfo(id); }
+                }
                 static Session forSource(int id) {
                     return current != null && current.source.id == id ? current : null;
                 }

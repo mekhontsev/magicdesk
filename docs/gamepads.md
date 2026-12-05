@@ -1,7 +1,7 @@
 # Linux Gamepads
 
 Shroot graphical launches receive Android gamepad input through a shared
-launch-scoped service. It works with the shell executor, without root, Termux,
+launch-scoped service. It uses the selected User or Shell executor, without root, Termux,
 Desktop or access to Android's physical `/dev/input` nodes. X11 and Wayland use
 the same Android host binding. Termux, PRoot and chroot do not consume this
 bridge.
@@ -92,6 +92,8 @@ the current gamepad contract.
 ## Verification
 
 - `GamepadWireTest`: capability framing, normalization and optional launch export.
+- `UserGamepadQualification`: on-device User socket admission, the ready frame
+  without a physical controller, and revocation without a privileged service.
 - `test_input_devices`: evdev/joydev, independent queues, copy failure,
   neutralization, hotplug, grab/revoke, overflow and rumble.
 - `test_input_uinput`: virtual-device lifetime, feedback acknowledgement/error,

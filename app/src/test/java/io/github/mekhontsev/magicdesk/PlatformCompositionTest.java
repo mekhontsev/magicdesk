@@ -13,6 +13,40 @@ import java.util.Set;
 
 public final class PlatformCompositionTest {
     @Test
+    public void onlySelectedProviderIsCalledForEachComponent() {
+        var android = new GenericAndroidPlatformDriver();
+        for (boolean overridden : new boolean[]{false, true}) {
+            final var calls = new java.util.ArrayList<String>();
+            final var accessors = Set.of("windowing", "pointer", "projection", "phoneUi",
+                    "backgroundWork", "diagnostics", "audioCapture", "additionalLaunchTargets");
+            final PlatformDriver baseline = (PlatformDriver) java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[]{PlatformDriver.class}, (proxy, method, args) -> {
+                        if (accessors.contains(method.getName())) calls.add("android:" + method.getName());
+                        return method.invoke(android, args);
+                    });
+            final PlatformExtension extension = (PlatformExtension) java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[]{PlatformExtension.class}, (proxy, method, args) -> {
+                        if (accessors.contains(method.getName())) {
+                            calls.add("extension:" + method.getName());
+                            return PlatformDriver.class.getMethod(method.getName()).invoke(android);
+                        }
+                        return switch (method.getName()) {
+                            case "components" -> overridden ? java.util.EnumSet.allOf(PlatformComponent.class) : Set.of();
+                            case "id", "componentEvidence" -> "fixture";
+                            case "extendFeatures" -> args[0];
+                            default -> throw new AssertionError(method);
+                        };
+                    });
+            var driver = ComposedPlatformDriver.compose(baseline, extension, PlatformMatch.matched("fixture"));
+            driver.windowing(); driver.pointer(); driver.projection(); driver.phoneUi(); driver.backgroundWork();
+            driver.diagnostics(); driver.audioCapture(); driver.additionalLaunchTargets();
+            assertEquals(accessors.size(), calls.size());
+            assertEquals(accessors.stream().map(n -> (overridden ? "extension:" : "android:") + n)
+                    .collect(java.util.stream.Collectors.toSet()), Set.copyOf(calls));
+        }
+    }
+
+    @Test
     public void partialExtensionOverridesOnlyDeclaredComponent() {
         final PlatformDriver baseline = new GenericAndroidPlatformDriver();
         final PlatformPointerDriver pointer = new TestPointerDriver();
@@ -66,7 +100,7 @@ public final class PlatformCompositionTest {
                 PlatformMatch.matched("fixture marker"));
 
         final PlatformCapabilitySnapshot.Entry entry =
-                PlatformCapabilitySnapshot.capture(composed).entry(
+                PlatformCapabilitySnapshot.capture(null, composed, 35).entry(
                         PlatformCapabilityId.POINTER_OBSERVATION);
 
         assertEquals(PlatformCapabilityState.BROKEN, entry.state);

@@ -28,6 +28,7 @@ final class SelfTestTaskStackInvariantAnalyzer {
     private int mDroppedSamples;
     private final Map<Integer, Integer> mFullscreenParents =
             new LinkedHashMap<>();
+    private final Map<Integer, Integer> mAnchorParents = new LinkedHashMap<>();
     private String mPendingVisibilityGapKey;
     private String mPendingVisibilityGapDetail;
 
@@ -106,7 +107,7 @@ final class SelfTestTaskStackInvariantAnalyzer {
             mEventCount++;
         }
         validateFullscreenParentContinuity(reason, snapshot);
-        validateFullscreenTaskArea(reason, snapshot);
+        validateFullscreenTaskArea(reason, snapshot, event);
         observeFullscreenParents(snapshot);
         validateUniversal(reason, snapshot);
         validateVisibilityContinuity(reason, snapshot, event);
@@ -406,8 +407,8 @@ final class SelfTestTaskStackInvariantAnalyzer {
     }
 
     private void validateFullscreenTaskArea(
-            final String reason,
-            final Snapshot snapshot) {
+            final String reason, final Snapshot snapshot, final boolean event) {
+        final TaskState host = snapshot.find(mHostTaskId);
         final Map<Integer, Integer> slotAnchorCounts =
                 new LinkedHashMap<>();
         for (final TaskState task : snapshot.tasks) {
@@ -431,6 +432,20 @@ final class SelfTestTaskStackInvariantAnalyzer {
                                 + " has no display-area feature id");
                 continue;
             }
+            final Integer installed = mAnchorParents.get(task.taskId);
+            if (installed != null && installed != task.displayAreaFeatureId) {
+                addAnomaly("fullscreen-anchor-moved:" + task.taskId,
+                        formatSample(reason, snapshot) + " anchor changed parent task=" + task.taskId
+                                + " " + installed + " -> " + task.displayAreaFeatureId);
+            }
+            // A new anchor launches behind the workspace, then enters its new plane.
+            // The workspace itself is never a slot, even while the anchor is there.
+            if (host != null && host.displayAreaFeatureId == task.displayAreaFeatureId) {
+                if (!event) addAnomaly("uninstalled-anchor:" + task.taskId,
+                        formatSample(reason, snapshot) + " anchor remained in workspace task=" + task.taskId);
+                continue;
+            }
+            mAnchorParents.putIfAbsent(task.taskId, task.displayAreaFeatureId);
             final Integer count = slotAnchorCounts.get(
                     Integer.valueOf(task.displayAreaFeatureId));
             slotAnchorCounts.put(
@@ -482,7 +497,8 @@ final class SelfTestTaskStackInvariantAnalyzer {
     private int countBackstops(
             final Snapshot snapshot,
             final int featureId) {
-        if (featureId == DISPLAY_AREA_FEATURE_UNKNOWN) {
+        final TaskState host = snapshot.find(mHostTaskId);
+        if (featureId == DISPLAY_AREA_FEATURE_UNKNOWN || (host != null && host.displayAreaFeatureId == featureId)) {
             return 0;
         }
         int count = 0;

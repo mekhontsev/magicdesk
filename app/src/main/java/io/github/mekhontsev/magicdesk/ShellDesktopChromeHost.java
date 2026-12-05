@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.Rect;
 import android.util.Log;
@@ -56,14 +55,10 @@ final class ShellDesktopChromeHost implements AutoCloseable {
                     mService,
                     displayId,
                     DesktopChromeActivity.createIntent(displayId),
-                    BuildConfig.APPLICATION_ID,
                     mArea.token());
             final Object task = HiddenTaskApi.requireTask(
                     mService, displayId, mTaskId);
-            if (!DesktopChromeActivity.isChromeComponent(
-                    HiddenTaskApi.getTaskComponent(task))
-                    || HiddenTaskApi.getTaskDisplayAreaFeatureId(task)
-                            != mArea.featureId()) {
+            if (!isOwnedTask(task)) {
                 throw new IllegalStateException(
                         "desktop chrome host resolved outside its display area");
             }
@@ -153,8 +148,8 @@ final class ShellDesktopChromeHost implements AutoCloseable {
     @Override
     public synchronized void close() {
         final TaskDisplayAreaHandle area = mArea;
-        final Set<Integer> taskIds = findOwnedTaskIds();
         try {
+            final Set<Integer> taskIds = findOwnedTaskIds();
             for (final Integer taskId : taskIds) {
                 if (!HiddenTaskApi.removeTask(mService, taskId.intValue())) {
                     Log.w(TAG, "could not remove desktop chrome task="
@@ -223,34 +218,23 @@ final class ShellDesktopChromeHost implements AutoCloseable {
         try {
             final Object task = HiddenTaskApi.findTask(
                     mService, mDisplayId, mTaskId);
-            return task != null
-                    && DesktopChromeActivity.isChromeComponent(
-                            HiddenTaskApi.getTaskComponent(task))
-                    && HiddenTaskApi.getTaskDisplayAreaFeatureId(task)
-                            == mArea.featureId()
-                            ? task : null;
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            return null;
+            return isOwnedTask(task) ? task : null;
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("cannot inspect desktop chrome task", error);
         }
     }
 
-    private Set<Integer> findOwnedTaskIds() {
+    private boolean isOwnedTask(Object task) throws ReflectiveOperationException {
+        return task != null && mArea != null
+                && DesktopChromeActivity.isChromeComponent(HiddenTaskApi.getTaskComponent(task))
+                && HiddenTaskApi.getTaskDisplayAreaFeatureId(task) == mArea.featureId();
+    }
+
+    private Set<Integer> findOwnedTaskIds() throws ReflectiveOperationException {
         final Set<Integer> taskIds = new LinkedHashSet<>();
-        if (mDisplayId == Display.INVALID_DISPLAY) {
-            return taskIds;
-        }
-        try {
-            for (final Object task : HiddenTaskApi.getTasks(
-                    mService, mDisplayId)) {
-                final int taskId = HiddenTaskApi.getTaskId(task);
-                final ComponentName component =
-                        HiddenTaskApi.getTaskComponent(task);
-                if (DesktopChromeActivity.isChromeComponent(component)) {
-                    taskIds.add(Integer.valueOf(taskId));
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            Log.w(TAG, "could not enumerate desktop chrome tasks", error);
+        if (mArea == null || mDisplayId == Display.INVALID_DISPLAY) return taskIds;
+        for (final Object task : HiddenTaskApi.getTasks(mService, mDisplayId)) {
+            if (isOwnedTask(task)) taskIds.add(HiddenTaskApi.getTaskId(task));
         }
         return taskIds;
     }

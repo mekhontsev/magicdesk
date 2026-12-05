@@ -54,23 +54,39 @@ public final class HostedShellRedrawTest {
             """);
     }
 
+    @Test public void brokenRedrawDoesNotRetainSiblingSyncOrLostOutput() throws Exception {
+        verify("""
+            var view = new Fixture(); int[] count = {0};
+            var error = new IllegalStateException("broken redraw");
+            view.synchronizeLayout(); var sync = view.resizeSync;
+            view.redrawNeeded(() -> { throw error; });
+            view.redrawNeeded(() -> count[0]++);
+            try { view.surfaceChanged(null, 0, 0); throw new AssertionError("failure lost"); }
+            catch (RuntimeException reported) { check(reported == error, "error replaced"); }
+            check(count[0] == 1 && sync.ready == 1 && view.output.detaches == 1, "surface loss stranded output");
+            view.finishRedraws();
+            check(count[0] == 1 && sync.ready == 1, "duplicate redraw");
+            """);
+    }
+
     private static void verify(String body) throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 RuntimeSourceFixture.methods("HostedShellSurfaceView", "redrawNeeded", "finishRedraws", "render",
                         "fail", "close", "surfaceChanged", "invalidatePresentation", "synchronizeLayout")
                         .replace("android.window.SurfaceSyncGroup", "SurfaceSyncGroup") + STUBS
-                + "public static void verify() throws Exception { " + body + " }", "ShellFrameAdmission");
+                + "public static void verify() throws Exception { " + body + " }", "ShellFrameAdmission", "ResourceCleanup");
     }
 
     private static final String STUBS = """
         static class Surface { }
         static class Frame { Object viewport() { return this; } }
         static class Output {
+            int detaches;
             final List<CompletableFuture<Void>> frames = new ArrayList<>();
             CompletableFuture<Void> present(Surface surface, Object viewport) {
                 var future = new CompletableFuture<Void>(); frames.add(future); return future;
             }
-            void setSurface(Surface surface, int w, int h) { }
+            void setSurface(Surface surface, int w, int h) { if (surface == null) detaches++; }
         }
         static class Content { int releases; void release() { releases++; } }
         static class SurfaceSyncGroup {

@@ -27,8 +27,7 @@ final class DesktopCaptureTarget {
         }
         final String physicalDisplayId = source.isPhysical()
                 ? source.physicalDisplayId
-                : ExternalDisplayController.getPhysicalDisplayId(
-                        source.logicalDisplayId);
+                : DisplayCaptureSource.physicalIdFromSystem(DesktopDisplayCatalog.systemUniqueId(source.logicalDisplayId));
         return new DesktopCaptureTarget(
                 desktopDisplayId,
                 physicalDisplayId);

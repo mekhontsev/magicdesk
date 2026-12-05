@@ -18,12 +18,11 @@ public final class FileManagerContractTest {
                 source.indexOf("private void clearFileListing()"));
         assertTrue(load.contains("FileDirectoryReader.read("));
         assertFalse(load.contains("ShellAccess.listShellDirectory("));
-        assertTrue(load.indexOf("new FileDirectoryReader.Request(") < load.indexOf("mWorker.execute("));
+        RuntimeSourceFixture.assertOrder(load, "stopSearchMode();", "new FileDirectoryReader.Request(", "mWorker.execute(");
         assertTrue(load.contains("path, mShowHidden, mSortMode, mSortAscending"));
         assertTrue(load.contains("request, () -> mDestroyed || generation != mLoadGeneration.get()"));
         final String delivery = load.substring(load.indexOf("runOnUiThread("));
-        assertTrue(delivery.indexOf("generation != mLoadGeneration.get()")
-                < delivery.indexOf("mCurrentPath = canonicalPath"));
+        RuntimeSourceFixture.assertOrder(delivery, "generation != mLoadGeneration.get()", "mCurrentPath = canonicalPath");
         final String failed = load.substring(load.indexOf("catch (IOException | RuntimeException error)"));
         assertTrue(failed.contains("generation == mLoadGeneration.get()"));
         assertTrue(failed.contains("clearFileListing();"));
@@ -40,8 +39,8 @@ public final class FileManagerContractTest {
         assertTrue(state.contains("clearFileListing();"));
         final String load = source.substring(source.indexOf("private void loadDirectory("),
                 source.indexOf("private void clearFileListing()"));
-        assertTrue(load.indexOf("mLoadGeneration.incrementAndGet()") < load.indexOf("if (!ShellAccess.isReady())"));
-        assertTrue(load.indexOf("closeDirectoryObserver()") < load.indexOf("if (!ShellAccess.isReady())"));
+        RuntimeSourceFixture.assertOrder(load, "mLoadGeneration.incrementAndGet()", "if (!ShellAccess.isReady())");
+        RuntimeSourceFixture.assertOrder(load, "closeDirectoryObserver()", "if (!ShellAccess.isReady())");
         final String clear = source.substring(source.indexOf("private void clearFileListing()"),
                 source.indexOf("private void renderFiles()"));
         assertTrue(clear.contains("mFiles.clear();"));
@@ -52,23 +51,44 @@ public final class FileManagerContractTest {
     }
 
     @Test
-    public void directoryObserverChecksItsOwnerAtBothQueueBoundaries() throws IOException {
-        final String source = fileManagerSource();
-        final String observe = source.substring(source.indexOf("private void observeDirectory("),
-                source.indexOf("private long selectedFileSize()"));
-        assertFalse(source.contains("mDirectoryCallback"));
-        assertTrue(observe.contains("final int observerGeneration = mDirectoryObserverGeneration;"));
-        assertTrue(observe.contains("absolutePath, observerGeneration"));
-        final String schedule = observe.substring(observe.indexOf("private void scheduleObservedRefresh("));
-        final int guard = schedule.indexOf("observerGeneration != mDirectoryObserverGeneration");
-        final int enqueue = schedule.indexOf("mView.root().post(");
-        assertTrue(guard >= 0 && guard < enqueue);
-        final String delivery = schedule.substring(enqueue, schedule.indexOf("private void closeDirectoryObserver()"));
-        assertTrue(delivery.indexOf("observerGeneration != mDirectoryObserverGeneration")
-                < delivery.indexOf("mDirectoryRefreshScheduled = false;"));
-        final String close = schedule.substring(schedule.indexOf("private void closeDirectoryObserver()"));
-        assertTrue(close.contains("mDirectoryObserverGeneration++;"));
-        assertTrue(close.contains("mDirectoryRefreshScheduled = false;"));
+    public void changesDuringAReadCoalesceAndOldObserverEventsNeverRefreshANewPath() throws Exception {
+        final String load = RuntimeSourceFixture.methods("FileManagerActivity", "loadDirectory");
+        RuntimeSourceFixture.assertOrder(load, "closeDirectoryObserver();", "mView.setLoading();",
+                "observeDirectory(path);", "FileDirectoryReader.read(", "mCurrentPath = canonicalPath;",
+                "if (mDirectoryRefreshScheduled) postObservedRefresh(");
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("FileManagerActivity",
+                "scheduleObservedRefresh", "postObservedRefresh", "closeDirectoryObserver") + """
+                boolean mDestroyed, mSearchMode, mDirectoryLoaded, mDirectoryRefreshScheduled;
+                int mDirectoryObserverGeneration = 1, mHistoryIndex;
+                String mCurrentPath = "/previous";
+                Fixture mView = this, mDirectoryObserver;
+                Fixture root() { return this; }
+                void close() {}
+                Queue<Runnable> posts = new ArrayDeque<>();
+                List<String> reads = new ArrayList<>();
+                void post(Runnable r) { posts.add(r); }
+                void loadDirectory(String path, boolean addHistory, int index) { reads.add(path); }
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    f.scheduleObservedRefresh(1);
+                    f.scheduleObservedRefresh(1);
+                    check(f.posts.isEmpty() && f.mDirectoryRefreshScheduled, "early event lost or used old path");
+                    f.mCurrentPath = "/committed";
+                    f.mDirectoryLoaded = true;
+                    f.postObservedRefresh(1);
+                    f.scheduleObservedRefresh(1);
+                    f.posts.remove().run();
+                    check(f.reads.equals(List.of("/committed")) && f.posts.isEmpty(), "did not coalesce");
+                    f.scheduleObservedRefresh(1);
+                    f.closeDirectoryObserver();
+                    f.scheduleObservedRefresh(2);
+                    f.posts.remove().run();
+                    check(f.mDirectoryRefreshScheduled && f.reads.size() == 1, "old post consumed new event");
+                    f.posts.remove().run();
+                    f.scheduleObservedRefresh(1);
+                    check(f.reads.size() == 2 && f.posts.isEmpty(), "retired observer refreshed");
+                }
+                """);
     }
 
     @Test
@@ -84,26 +104,140 @@ public final class FileManagerContractTest {
                 source.indexOf("private void startSearch("));
         assertTrue(summary.contains("mView.setSummary("));
         assertFalse(summary.contains("mView.setStatus("));
-        final String imported = source.substring(source.indexOf("mImporter ="),
-                source.indexOf("mSearch ="));
+        final String imported = RuntimeSourceFixture.methods("FileManagerActivity", "onImportFinished");
         assertTrue(imported.contains("mView.setStatus("));
         assertTrue(imported.contains("refreshContents();"));
         assertFalse(imported.contains("onRefresh();"));
     }
 
     @Test
-    public void creatingEntryCapturesDestinationBeforeQueueing() throws IOException {
-        final String source = fileManagerSource();
-        final String create = source.substring(source.indexOf("private void createEntry("),
-                source.indexOf("private void renameEntry("));
-        assertTrue(create.contains("final String destination = mCurrentPath;"));
-        assertTrue(create.indexOf("final String destination") < create.indexOf("runAsync("));
-        assertTrue(create.contains("destination, name, directory"));
-        assertFalse(create.contains("mCurrentPath, name, directory"));
+    public void createDialogKeepsDestinationUntilWorkerRuns() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("FileManagerActivity",
+                "onNewFile", "onNewFolder", "createEntry") + """
+                String mCurrentPath;
+                java.util.function.Consumer<String> submit;
+                Runnable worker;
+                static class R { static class string {
+                    static int file_manager_new_file_title, file_manager_new_folder_title, file_manager_create_failed;
+                } }
+                static class ShellAccess {
+                    static List<Object> created;
+                    static void createShellEntry(String path, String name, boolean dir) { created = List.of(path, name, dir); }
+                }
+                void showNameDialog(int title, String initial, java.util.function.Consumer<String> action) { submit = action; }
+                void runAsync(Runnable write, int error, Runnable done) { worker = write; }
+                void refreshContents() {}
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    for (boolean dir : List.of(false, true)) {
+                        f.mCurrentPath = "/original";
+                        if (dir) f.onNewFolder(); else f.onNewFile();
+                        f.mCurrentPath = "/before-submit";
+                        f.submit.accept("entry");
+                        f.mCurrentPath = "/before-worker";
+                        f.worker.run();
+                        check(ShellAccess.created.equals(List.of("/original", "entry", dir)),
+                                "create changed destination: " + ShellAccess.created);
+                    }
+                }
+                """);
+    }
+
+    @Test
+    public void deleteConfirmsOnlyTheOriginalSelection() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("FileManagerActivity", "onDelete") + """
+                Map<String, Object> mSelected = new LinkedHashMap<>();
+                List<String> deleted;
+                static class R { static class string { static int file_manager_delete_title, file_manager_delete_message, action_delete; } }
+                static class android { static class R { static class string { static int cancel; } } }
+                static class ShellFileSystem { static int OPERATION_DELETE; }
+                interface Click { void accept(Object dialog, int which); }
+                static class UiDialogs {
+                    static Click confirm;
+                    static UiDialogs builder(Fixture f) { return new UiDialogs(); }
+                    UiDialogs setTitle(int id) { return this; }
+                    UiDialogs setMessage(String text) { return this; }
+                    UiDialogs setPositiveButton(int id, Click click) { confirm = click; return this; }
+                    UiDialogs setNegativeButton(int id, Click click) { return this; }
+                    void show() {}
+                }
+                String getString(int id, int count) { return Integer.toString(count); }
+                void startOperation(int op, List<String> paths, String dest) { deleted = paths; }
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    f.mSelected.put("/first", true);
+                    f.mSelected.put("/second", true);
+                    f.onDelete();
+                    f.mSelected.clear();
+                    f.mSelected.put("/other", true);
+                    UiDialogs.confirm.accept(null, 0);
+                    check(f.deleted.equals(List.of("/first", "/second")), "delete changed selection: " + f.deleted);
+                }
+                """);
     }
 
     private static String fileManagerSource() throws IOException {
         return Files.readString(Path.of("src/main/java/io/github/mekhontsev/magicdesk/FileManagerActivity.java"));
+    }
+
+    @Test
+    public void toolbarOffersOpenWithOnlyForOneNonDirectory() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("FileManagerView", "updateActions") + """
+                static class ShellFileInfo {
+                    final boolean directory;
+                    ShellFileInfo(boolean dir) { directory = dir; }
+                }
+                static class Action { boolean enabled; void setEnabled(boolean enable) { enabled = enable; } }
+                Action mCopy = new Action(), mCut = new Action(), mPaste = new Action(),
+                        mRename = new Action(), mDelete = new Action(), mProperties = new Action(), mOpenWith = new Action();
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    ShellFileInfo file = new ShellFileInfo(false), dir = new ShellFileInfo(true);
+                    f.updateActions(List.of(file), false);
+                    check(f.mOpenWith.enabled && f.mRename.enabled, "file should support open with");
+                    f.updateActions(List.of(dir), false);
+                    check(!f.mOpenWith.enabled && f.mRename.enabled, "directory is not an open-with target");
+                    f.updateActions(List.of(dir, file), false);
+                    check(!f.mOpenWith.enabled && !f.mRename.enabled && f.mDelete.enabled, "multiple selection");
+                    f.updateActions(List.of(), true);
+                    check(!f.mOpenWith.enabled && !f.mDelete.enabled && f.mPaste.enabled, "empty selection");
+                }
+                """);
+    }
+
+    @Test
+    public void importCompletionConsumesOnlyItsOwnPendingSave() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.methods("FileManagerActivity", "onImportFinished") + """
+                static class AndroidContentPayload {}
+                static class ContentImportBatch { static class Result { int copied, total; boolean cancelled; } }
+                static class ShellAccess { static String usefulMessage(Throwable t) { return t.toString(); } }
+                static class R {
+                    static class plurals { static int file_import_cancelled, file_manager_import_partial; }
+                    static class string { static int file_manager_import_complete, file_manager_import_failed; }
+                }
+                boolean mDestroyed;
+                AndroidContentPayload mPendingSave;
+                Fixture mView = this;
+                void setStatus(String status) {}
+                String getString(int id, Object... args) { return ""; }
+                Fixture getResources() { return this; }
+                String getQuantityString(int id, int count, Object... args) { return ""; }
+                void clearPendingSave() { mPendingSave = null; }
+                void refreshContents() {}
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    AndroidContentPayload newer = new AndroidContentPayload();
+                    f.mPendingSave = newer;
+                    ContentImportBatch.Result done = new ContentImportBatch.Result();
+                    done.copied = 1;
+                    f.onImportFinished(new AndroidContentPayload(), done, null);
+                    f.onImportFinished(null, done, null);
+                    f.onImportFinished(newer, null, new IOException());
+                    check(f.mPendingSave == newer, "replaced, unrelated or failed import consumed pending save");
+                    f.onImportFinished(newer, done, null);
+                    check(f.mPendingSave == null, "successful matching save not consumed");
+                }
+                """);
     }
 
     @Test
@@ -158,28 +292,11 @@ public final class FileManagerContractTest {
     }
 
     @Test
-    public void manifestProtectsExportedFileManagerAndProvider()
-            throws IOException {
-        final String manifest = Files.readString(
-                Path.of("src/main/AndroidManifest.xml"),
-                StandardCharsets.UTF_8);
-        final int activity = manifest.indexOf(
-                "android:name=\".FileManagerActivity\"");
-        final int activityEnd = manifest.indexOf("/>", activity);
-        final String declaration = manifest.substring(activity, activityEnd);
-        assertTrue(declaration.contains("android:exported=\"true\""));
-        assertTrue(declaration.contains(
-                "android:permission=\"android.permission.MANAGE_ACTIVITY_TASKS\""));
-
-        final int provider = manifest.indexOf(
-                "android:name=\".ShellFileProvider\"");
-        final int providerEnd = manifest.indexOf("/>", provider);
-        final String providerDeclaration = manifest.substring(
-                provider, providerEnd);
-        assertTrue(providerDeclaration.contains(
-                "android:exported=\"false\""));
-        assertTrue(providerDeclaration.contains(
-                "android:grantUriPermissions=\"true\""));
+    public void manifestProtectsExportedFileManagerAndProvider() throws Exception {
+        assertProtectedActivity(".FileManagerActivity");
+        var provider = TestManifest.component("provider", ".ShellFileProvider");
+        TestManifest.assertAttribute(provider, "exported", "false");
+        TestManifest.assertAttribute(provider, "grantUriPermissions", "true");
     }
 
     @Test
@@ -193,7 +310,7 @@ public final class FileManagerContractTest {
         assertTrue(aidl.contains("cancelShellFileOperation(long operationId) = 55;"));
         assertTrue(aidl.contains("createAvailableShellEntry("));
         assertTrue(aidl.contains("boolean directory) = 57;"));
-        assertTrue(aidl.contains("long inode) = 56;"));
+        assertTrue(aidl.contains("long inode,\n        boolean followLink) = 56;"));
         assertTrue(aidl.contains("deleteVerifiedShellFile(String absolutePath, long deviceId, long inode) = 117;"));
         assertTrue(aidl.contains("IShellDirectoryObserverCallback callback) = 66;"));
         assertTrue(aidl.contains("IShellDirectoryObserverCallback callback) = 67;"));
@@ -210,8 +327,8 @@ public final class FileManagerContractTest {
         final String source = fileManagerSource();
         final String delivery = source.substring(source.indexOf("private void showAndroidErrorMessage("),
                 source.indexOf("private boolean startFileDrag("));
-        assertTrue(delivery.indexOf("runOnUiThread(") < delivery.indexOf("if (!mDestroyed)"));
-        assertTrue(delivery.indexOf("if (!mDestroyed)") < delivery.indexOf("mView.setStatus("));
+        RuntimeSourceFixture.assertOrder(delivery, "runOnUiThread(", "if (!mDestroyed)");
+        RuntimeSourceFixture.assertOrder(delivery, "if (!mDestroyed)", "mView.setStatus(");
     }
 
     @Test
@@ -234,13 +351,9 @@ public final class FileManagerContractTest {
     }
 
     @Test
-    public void shellWorkspaceActivitiesRequireTaskPermission()
-            throws IOException {
-        final String manifest = Files.readString(
-                Path.of("src/main/AndroidManifest.xml"),
-                StandardCharsets.UTF_8);
-        assertProtectedActivity(manifest, ".TaskManagerActivity");
-        assertProtectedActivity(manifest, ".AppLogViewerActivity");
+    public void shellWorkspaceActivitiesRequireTaskPermission() throws Exception {
+        assertProtectedActivity(".TaskManagerActivity");
+        assertProtectedActivity(".AppLogViewerActivity");
     }
 
     @Test
@@ -271,8 +384,7 @@ public final class FileManagerContractTest {
         }
         final String access = Files.readString(sources.resolve("ContentProviderFileAccess.java"));
         assertTrue(access.contains("signal.throwIfCanceled();"));
-        assertTrue(access.indexOf("catch (OperationCanceledException cancelled)")
-                < access.indexOf("catch (IOException | RuntimeException error)"));
+        RuntimeSourceFixture.assertOrder(access, "catch (OperationCanceledException cancelled)", "catch (IOException | RuntimeException error)");
         assertTrue(Files.readString(sources.resolve("ShellFileProvider.java"))
                 .contains("Binder.restoreCallingIdentity(identity);"));
     }
@@ -367,14 +479,9 @@ public final class FileManagerContractTest {
         assertFalse(directory.contains("Files.readAllBytes(mState)"));
     }
 
-    private static void assertProtectedActivity(
-            final String manifest, final String className) {
-        final int activity = manifest.indexOf(
-                "android:name=\"" + className + "\"");
-        final int activityEnd = manifest.indexOf("/>", activity);
-        final String declaration = manifest.substring(activity, activityEnd);
-        assertTrue(declaration.contains("android:exported=\"true\""));
-        assertTrue(declaration.contains(
-                "android:permission=\"android.permission.MANAGE_ACTIVITY_TASKS\""));
+    private static void assertProtectedActivity(String name) throws Exception {
+        var activity = TestManifest.component("activity", name);
+        TestManifest.assertAttribute(activity, "exported", "true");
+        TestManifest.assertAttribute(activity, "permission", "android.permission.MANAGE_ACTIVITY_TASKS");
     }
 }

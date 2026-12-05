@@ -57,4 +57,29 @@ public final class AppearanceSignalRegistryTest {
         assertThrows(IllegalStateException.class, () -> registry.acquire(java.util.EnumSet.of(CPU_USAGE, MEMORY_USAGE)));
         assertEquals(1, source.starts); assertEquals(1, source.stops);
     }
+
+    @Test public void failingCleanupDoesNotLeakOtherSourcesOrMaskFailedAcquisition() {
+        var stopped = java.util.EnumSet.noneOf(AppearanceSignal.class);
+        var beginFailure = new IllegalStateException("start");
+        var closeFailure = new IllegalStateException("close");
+        var registry = new AppearanceSignalRegistry((signal, sink) -> {
+            if (signal == BATTERY_LEVEL) throw beginFailure;
+            return () -> {
+                assertTrue(stopped.add(signal));
+                if (signal == CPU_USAGE) throw closeFailure;
+            };
+        });
+        var pair = java.util.EnumSet.of(CPU_USAGE, MEMORY_USAGE);
+        var both = registry.acquire(pair);
+        assertSame(closeFailure, assertThrows(IllegalStateException.class, both::close));
+        both.close();
+        assertEquals(pair, stopped);
+        assertTrue(registry.snapshot().isEmpty());
+        stopped.clear();
+        assertSame(beginFailure, assertThrows(IllegalStateException.class,
+                () -> registry.acquire(java.util.EnumSet.of(CPU_USAGE, MEMORY_USAGE, BATTERY_LEVEL))));
+        assertArrayEquals(new Throwable[]{closeFailure}, beginFailure.getSuppressed());
+        assertEquals(pair, stopped);
+        assertTrue(registry.snapshot().isEmpty());
+    }
 }

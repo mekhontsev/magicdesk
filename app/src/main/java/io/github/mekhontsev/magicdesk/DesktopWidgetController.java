@@ -109,6 +109,10 @@ final class DesktopWidgetController {
         return ensureHost() && mLease.owns(appWidgetId);
     }
 
+    AppWidgetProviderInfo ownedProvider(final int appWidgetId) {
+        return owns(appWidgetId) ? mManager.getAppWidgetInfo(appWidgetId) : null;
+    }
+
     List<WidgetEntry> widgets() {
         if (!ensureHost()) return Collections.emptyList();
         final int[] ids = mLease.host.getAppWidgetIds();
@@ -121,7 +125,7 @@ final class DesktopWidgetController {
             final AppWidgetProviderInfo info =
                     mManager.getAppWidgetInfo(appWidgetId);
             if (info != null) {
-                widgets.add(new WidgetEntry(appWidgetId, info));
+                widgets.add(new WidgetEntry(mLease, appWidgetId, info));
             } else if (appWidgetId != mPendingWidgetId) {
                 deleteWidgetId(appWidgetId);
             }
@@ -129,8 +133,9 @@ final class DesktopWidgetController {
         return widgets;
     }
 
-    AppWidgetHostView createView(final WidgetEntry widget) {
-        if (!owns(widget.appWidgetId)) throw new IllegalArgumentException("widget belongs to another workspace");
+    AppWidgetHostView createView(final WidgetEntry widget, final DesktopPlacement placement,
+            final int cellWidth, final int cellHeight) {
+        if (widget.owner != mLease || !widget.owner.isCurrent()) return null;
         AppWidgetHostView view = mViews.get(
                 Integer.valueOf(widget.appWidgetId));
         if (view == null) {
@@ -144,6 +149,7 @@ final class DesktopWidgetController {
         }
         view.setAppWidget(widget.appWidgetId, widget.info);
         view.setPadding(0, 0, 0, 0);
+        updateSize(view, placement, cellWidth, cellHeight);
         return view;
     }
 
@@ -324,9 +330,7 @@ final class DesktopWidgetController {
         if (mPendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             return;
         }
-        if (!owns(appWidgetId)) return;
-        final AppWidgetProviderInfo info =
-                mManager.getAppWidgetInfo(appWidgetId);
+        final AppWidgetProviderInfo info = ownedProvider(appWidgetId);
         if (info == null || info.configure == null) {
             return;
         }
@@ -347,17 +351,21 @@ final class DesktopWidgetController {
         }
     }
 
-    void remove(final int appWidgetId) {
-        deleteWidgetId(appWidgetId);
+    boolean remove(final int appWidgetId) {
+        if (!ensureHost()) return false;
+        if (!deleteWidgetId(appWidgetId)) {
+            mActivity.setStatus(R.string.status_widgets_unavailable);
+            return false;
+        }
         mChanged.run();
+        return true;
     }
 
-    void updateSize(
+    private void updateSize(
             final AppWidgetHostView view,
             final DesktopPlacement placement,
             final int cellWidth,
             final int cellHeight) {
-        if (!owns(view.getAppWidgetId())) return;
         final float density = mActivity.getResources()
                 .getDisplayMetrics().density;
         final int widthDp = Math.max(
@@ -384,13 +392,15 @@ final class DesktopWidgetController {
         return mPendingWidgetId;
     }
 
-    private void deleteWidgetId(final int appWidgetId) {
+    private boolean deleteWidgetId(final int appWidgetId) {
         try {
-            if (mLease == null || !mLease.owns(appWidgetId)) return;
-            mViews.remove(Integer.valueOf(appWidgetId));
+            if (mLease == null || !mLease.owns(appWidgetId)) return false;
             mLease.host.deleteAppWidgetId(appWidgetId);
+            mViews.remove(Integer.valueOf(appWidgetId));
+            return true;
         } catch (RuntimeException error) {
             Log.w(TAG, "Cannot delete widget " + appWidgetId, error);
+            return false;
         }
     }
 
@@ -410,12 +420,15 @@ final class DesktopWidgetController {
     }
 
     static final class WidgetEntry {
+        private final DesktopWidgetHosts.Lease owner;
         final int appWidgetId;
         final AppWidgetProviderInfo info;
 
-        WidgetEntry(
+        private WidgetEntry(
+                final DesktopWidgetHosts.Lease owner,
                 final int appWidgetId,
                 final AppWidgetProviderInfo info) {
+            this.owner = owner;
             this.appWidgetId = appWidgetId;
             this.info = info;
         }

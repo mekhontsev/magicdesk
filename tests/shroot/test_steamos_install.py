@@ -2,12 +2,14 @@
 """Install the official SteamOS image through the complete user-facing recipe.
 
 Retains the named test environment for runtime and graphical checks. Uses the
-installed APK's CLI; native-build testing is a separate test_steamos_runtime run.
+installed APK's CLI and the selected executor's library and download cache.
 """
 import _bootstrap
 import argparse
 from magicdesk_executor import source_root
+from fixture_cleanup import finish_scratch_suite
 import hashlib
+import os
 from pathlib import Path
 from test_oci_services import Suite
 
@@ -15,19 +17,24 @@ from test_oci_services import Suite
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', default='steamos-recipe-check')
-    parser.add_argument('--downloads', default='/data/local/tmp/magicdesk/downloads')
+    parser.add_argument('--downloads', help='Override the selected executor\'s download cache')
+    parser.add_argument('--executor', choices=('app', 'shell'), default=os.environ.get('SHROOT_TEST_EXECUTOR', 'shell'))
     parser.add_argument('--gui', choices=['plasma', 'keep'], default='plasma')
     parser.add_argument('--gpu', choices=['software', 'keep', 'auto', 'turnip'], default='software')
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
-    suite = Suite(Path('build/steamos-install-results'))
+    if args.executor not in ('app', 'shell'):
+        parser.error('The installed APK recipe requires an app or shell executor')
     installer = source_root() / 'scripts/install_linux.sh'
-    suite.report['installerSha256'] = hashlib.sha256(installer.read_bytes()).hexdigest()
-    suite.report['environment'] = args.name
+    fingerprint = hashlib.sha256(installer.read_bytes()).hexdigest()
+    suite = Suite(Path('build/steamos-install-results'), executor=args.executor)
     try:
+        suite.report.update(environment=args.name, installerSha256=fingerprint)
         suite.upload(installer, suite.base + '/install_linux.sh')
-        options = ['--distro', 'steamos', '--name', args.name, '--downloads', args.downloads,
+        options = ['--distro', 'steamos', '--name', args.name,
                    '--gui', args.gui, '--gpu', args.gpu, '--fonts', 'keep', '--yes']
+        if args.downloads:
+            options.extend(['--downloads', args.downloads])
         if args.resume:
             options.append('--resume')
         else:
@@ -42,7 +49,7 @@ def main():
                        'cat /etc/os-release; id'])
         suite.report['passed'] = True
     finally:
-        suite.finish()
+        finish_scratch_suite(suite)
 
 
 if __name__ == '__main__':

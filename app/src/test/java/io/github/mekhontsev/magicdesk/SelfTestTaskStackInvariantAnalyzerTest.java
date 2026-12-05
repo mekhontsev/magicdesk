@@ -29,6 +29,35 @@ public final class SelfTestTaskStackInvariantAnalyzerTest {
         assertEquals(0, analyzer.finish(windowed(2, true)).anomalies.length);
     }
 
+    private static SelfTestTaskStackInvariantAnalyzer.Snapshot anchorPreparation(long time, int anchorArea) {
+        return snapshot(time, taskInArea(HOST_TASK_ID, DISPLAY_ID, 1, true, false, false, HOST_FEATURE_ID),
+                taskInArea(FIXTURE_TASK_ID, DISPLAY_ID, 5, true, true, false, HOST_FEATURE_ID),
+                backstop(BACKSTOP_TASK_ID, anchorArea, false));
+    }
+
+    @Test public void newAnchorDoesNotTurnTheWorkspaceIntoAFullscreenSlot() {
+        var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-FRESH-ENTER", windowed(0, true));
+        analyzer.sample("focus-changed", anchorPreparation(1, HOST_FEATURE_ID), true);
+        assertEquals(0, analyzer.finish(anchorPreparation(2, FULLSCREEN_FEATURE_ID)).anomalies.length);
+    }
+
+    @Test public void anAnchorMustLeaveTheWorkspaceBeforeTheOperationFinishes() {
+        var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-FRESH-ENTER", windowed(0, true));
+        analyzer.sample("focus-changed", anchorPreparation(1, HOST_FEATURE_ID), true);
+        assertContains(analyzer.finish(anchorPreparation(2, HOST_FEATURE_ID)), "anchor remained in workspace");
+    }
+
+    @Test public void anInstalledAnchorCannotChangeParentEvenForOneCallback() {
+        for (int drift : new int[]{HOST_FEATURE_ID, SECOND_FULLSCREEN_FEATURE_ID}) {
+            var analyzer = analyzer();
+            analyzer.begin("WINDOW", anchorPreparation(0, FULLSCREEN_FEATURE_ID));
+            analyzer.sample("focus-changed", anchorPreparation(1, drift), true);
+            assertContains(analyzer.finish(anchorPreparation(2, FULLSCREEN_FEATURE_ID)), "anchor changed parent");
+        }
+    }
+
     @Test
     public void nativeFullscreenResidencyStartsAfterAdoption() {
         final var analyzer = analyzer();

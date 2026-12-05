@@ -30,7 +30,7 @@ final class ShellAndroidIntegrationGateway {
                     .put("data", AndroidIntentHandlerQuery.query(
                             packageManager,
                             request,
-                            args.optInt("limit", 100),
+                            AndroidIntentHandlerQuery.limit(args),
                             "shell",
                             BuildConfig.APPLICATION_ID))
                     .toString();

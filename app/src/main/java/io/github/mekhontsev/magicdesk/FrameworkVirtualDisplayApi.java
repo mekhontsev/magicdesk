@@ -89,9 +89,10 @@ final class FrameworkVirtualDisplayApi {
                 throw new IllegalStateException("Android did not create an always-unlocked display");
             }
             return new OwnedDisplay(context, display, output);
-        } catch (RuntimeException error) {
-            if (display != null) { display.release(); }
-            output.close();
+        } catch (RuntimeException | Error error) {
+            final VirtualDisplay allocated = display;
+            ResourceCleanup.rollback(error,
+                    () -> { if (allocated != null) allocated.release(); }, output::close);
             throw error;
         }
     }
@@ -103,6 +104,7 @@ final class FrameworkVirtualDisplayApi {
         private PowerManager.WakeLock mPresentationWakeLock;
         private int mPresentations;
         private boolean mReleased;
+        private boolean mDisplayReleased;
 
         OwnedDisplay(final Context context, final VirtualDisplay display, final ImageReader output) {
             mContext = context;
@@ -204,12 +206,19 @@ final class FrameworkVirtualDisplayApi {
         }
 
         synchronized void release() {
-            if (mReleased) { return; }
-            try { mDisplay.release(); }
-            finally { releasePresentationWakeLock(); }
-            mReleased = true;
-            mOutput.setOnImageAvailableListener(null, null);
-            mOutput.close();
+            if (mReleased && mDisplayReleased) return;
+            ResourceCleanup.run(() -> {
+                // An explicit removal can retry a failed Android release without reopening the sink.
+                if (!mDisplayReleased) {
+                    mDisplay.release();
+                    mDisplayReleased = true;
+                }
+            }, () -> {
+                if (mReleased) return;
+                mReleased = true;
+                ResourceCleanup.run(this::releasePresentationWakeLock,
+                        () -> mOutput.setOnImageAvailableListener(null, null), mOutput::close);
+            });
         }
     }
 

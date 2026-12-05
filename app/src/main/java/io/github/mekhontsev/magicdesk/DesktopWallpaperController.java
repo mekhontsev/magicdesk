@@ -73,8 +73,7 @@ final class DesktopWallpaperController {
         AppearanceStore.unlisten(mAppearanceChanged);
         mRendered = false;
         mLoadGeneration.incrementAndGet();
-        mWallpaperView.close();
-        mExecutor.shutdownNow();
+        ResourceCleanup.run(mWallpaperView::close, mExecutor::shutdownNow);
     }
 
     void useDefaultWallpaper() {

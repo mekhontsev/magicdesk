@@ -24,8 +24,8 @@ final class LinuxBusWire {
         out.writeInt(id); out.writeInt(op); out.writeInt(bus); out.writeInt(timeout);
         if (op == 1) {
             for (String key : new String[]{"destination", "path", "interface", "member"}) text(out, args.getString(key));
-            JSONArray values = args.optJSONArray("arguments");
-            new LinuxBusWire().writeValues(out, values == null ? new JSONArray() : values, 0);
+            if (args.has("arguments")) new LinuxBusWire().writeValues(out, args.getJSONArray("arguments"), 0);
+            else out.writeInt(0);
         } else if (op == 2 || op == 3) text(out, args.getString("rule"));
         else if (op == 5) text(out, args.getString("fd"));
         else if (op == 6) for (String key : new String[]{"argv", "environment"}) {
@@ -56,11 +56,16 @@ final class LinuxBusWire {
         return new Message(id, kind, bus, size, data);
     }
 
+    private void reserve(int count, int depth) throws IOException {
+        if (count < 0 || count > VALUES - values || (count != 0 && depth > DEPTH))
+            throw new IOException("D-Bus value limit");
+        values += count;
+    }
+
     private void writeValues(DataOutputStream out, JSONArray list, int depth) throws IOException, JSONException {
-        if (depth > DEPTH || list.length() > VALUES - values) throw new IOException("D-Bus value limit");
+        reserve(list.length(), depth);
         out.writeInt(list.length());
         for (int i = 0; i < list.length(); ++i) {
-            ++values;
             JSONObject item = list.getJSONObject(i);
             String type = item.getString("type");
             if (type.isEmpty() || type.length() > 255) throw new IOException("Invalid D-Bus type");
@@ -82,10 +87,9 @@ final class LinuxBusWire {
 
     private JSONArray readValues(DataInputStream in, int depth) throws IOException, JSONException {
         int count = in.readInt();
-        if (depth > DEPTH || count < 0 || count > VALUES - values) throw new IOException("D-Bus value limit");
+        reserve(count, depth);
         JSONArray list = new JSONArray();
         for (int i = 0; i < count; ++i) {
-            ++values;
             String type = text(in);
             if (type.isEmpty() || type.length() > 255) throw new IOException("Invalid D-Bus type");
             Object value;
@@ -103,10 +107,12 @@ final class LinuxBusWire {
 
     private static boolean container(String type) { return "a({".indexOf(type.charAt(0)) >= 0; }
     private static void text(DataOutputStream out, String value) throws IOException {
-        if (value.length() > LIMIT || value.indexOf('\0') >= 0) throw new IOException("Invalid D-Bus string");
+        int remaining = LIMIT - out.size() - Integer.BYTES;
+        if (value.length() > remaining) throw new IOException("D-Bus frame limit");
+        if (value.indexOf('\0') >= 0) throw new IOException("Invalid D-Bus string");
         ByteBuffer buffer = StandardCharsets.UTF_8.newEncoder().onMalformedInput(CodingErrorAction.REPORT)
                 .encode(java.nio.CharBuffer.wrap(value));
-        if (buffer.remaining() > LIMIT) throw new IOException("D-Bus string limit");
+        if (buffer.remaining() > remaining) throw new IOException("D-Bus frame limit");
         out.writeInt(buffer.remaining());
         out.write(buffer.array(), buffer.position(), buffer.remaining());
     }

@@ -179,7 +179,7 @@ final class DesktopSelfTestController {
                 require(result, "DISPLAY-DPI-001",
                         "Prepare standard simulated display density", () -> {
                             // Android retains WM overrides by overlay unique ID.
-                            ExternalDisplayController.applyStartupDensity(
+                            ShellAccess.applyDisplayDensity(
                                     simulatedDisplayId,
                                     android.util.DisplayMetrics.DENSITY_DEFAULT);
                             return "dpi=" + android.util.DisplayMetrics.DENSITY_DEFAULT;
@@ -200,7 +200,7 @@ final class DesktopSelfTestController {
             if (target == DesktopSelfTestTarget.SIMULATED) {
                 // Expected display destruction must not be classified as host
                 // or phone-UI instability by the lifecycle observers.
-                recordDesktopHostObservation(result, displayId);
+                recordDesktopHostObservation(result);
                 recordPhoneUiObservation(result, displayId);
                 observationsRecorded = true;
                 if (lease != null) {
@@ -280,7 +280,7 @@ final class DesktopSelfTestController {
             try {
                 DesktopSelfTestTaskStackGuard.finish(result);
                 if (!observationsRecorded) {
-                    recordDesktopHostObservation(result, displayId);
+                    recordDesktopHostObservation(result);
                     recordPhoneUiObservation(result, displayId);
                 }
                 if (!displayRemovalRecorded) {
@@ -556,7 +556,7 @@ final class DesktopSelfTestController {
         }
         try {
             final TaskStackParser.Entry desktop = findDesktopTaskOnAnyDisplay(
-                    ShellAccess.run("/system/bin/cmd activity stack list"));
+                    DesktopSelfTestTasks.readStack());
             if (desktop != null) {
                 failAndAbort(result, "SELFTEST-PRECONDITION-001",
                         "No active desktop session",
@@ -587,16 +587,14 @@ final class DesktopSelfTestController {
             final DesktopSelfTestResult result) throws AbortSelfTest {
         final int displayId = displayTarget == null ? Display.INVALID_DISPLAY
                 : displayTarget.workspaceDisplayId;
-        if (!target.matchesDisplay(displayId, displayTarget)
-                || !ExternalDisplayController.displayExists(displayId)) {
-            failAndAbort(result,
-                    "SELFTEST-TARGET-002", "Selected display is available",
-                    "display=" + displayId + ", target=" + target);
-        }
-        result.add(DesktopSelfTestResult.State.PASS,
-                "SELFTEST-TARGET-002", "Selected display is available",
-                "target=" + target + ", display=" + displayId);
-        return displayId;
+        final String detail = "target=" + target + ", display=" + displayId;
+        return require(result, "SELFTEST-TARGET-002", "Selected display is available", () -> {
+            if (!target.matchesDisplay(displayId, displayTarget)
+                    || !ExternalDisplayController.displayExists(displayId)) {
+                throw new IOException(detail);
+            }
+            return displayId;
+        }, detail);
     }
 
     private static boolean inspectConfiguredOverlay(
@@ -632,8 +630,7 @@ final class DesktopSelfTestController {
                                     FrameworkDesktopShellApi
                                             .repositoryDumpCommand()));
             final Set<Integer> liveTaskIds = new LinkedHashSet<>();
-            for (final TaskStackParser.Entry task : TaskStackParser.parse(
-                    ShellAccess.run("/system/bin/cmd activity stack list"))) {
+            for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
                 liveTaskIds.add(Integer.valueOf(task.taskId));
             }
             final Map<Integer, Set<Integer>> liveRepositoryTasks =
@@ -699,25 +696,20 @@ final class DesktopSelfTestController {
     private static int waitForOverlayDisplay() throws IOException {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
         do {
-            final int displayId = ExternalDisplayController.findFirstDisplayId(
-                    ShellAccess.run(
-                            "/system/bin/cmd display get-displays"
-                                    + " --ids-only --type overlay"));
+            final int displayId = ExternalDisplayController.findOverlayDisplayId();
             if (displayId > Display.DEFAULT_DISPLAY) {
                 return displayId;
             }
             BoundedStateAwaiter.pause(
-                    BoundedStateAwaiter.Reason.TASK_HIERARCHY,
+                    BoundedStateAwaiter.Reason.DISPLAY_STATE,
                     POLL_MILLIS);
         } while (SystemClock.uptimeMillis() < deadline);
         return -1;
     }
 
-    private static void recordDesktopHostObservation(
-            final DesktopSelfTestResult result,
-            final int displayId) {
+    private static void recordDesktopHostObservation(final DesktopSelfTestResult result) {
         final DesktopSelfTestHostObserver.Observation observation =
-                DesktopSelfTestHostObserver.finish(displayId);
+                DesktopSelfTestHostObserver.finish();
         if (!observation.hostSeen) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
                     "DESKTOP-006",
@@ -725,7 +717,7 @@ final class DesktopSelfTestController {
                     "desktop host did not render during the test");
             return;
         }
-        result.add(observation.renderedFreeform
+        result.add(observation.moved || observation.renderedFreeform
                         || observation.recreated
                         || observation.lostReadyUi
                         ? DesktopSelfTestResult.State.FAIL

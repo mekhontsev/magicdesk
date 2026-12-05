@@ -20,6 +20,7 @@ final class HostedPointerInput {
     private HostedViewport viewport = HostedViewport.EMPTY;
     private float x = .5f, y = .5f, startX, startY, previousX, previousY;
     private int buttons, physicalButtons;
+    private long buttonEpoch;
     private boolean contact, pendingTap, syntheticButton, scrolling, relative, moved, windowGesture;
     private long captureSerial;
 
@@ -31,7 +32,11 @@ final class HostedPointerInput {
         verticalFactor = Math.max(1, config.getScaledVerticalScrollFactor());
     }
 
-    void bind(HostedSurfaceOutput next) { release(); output = next; }
+    void bind(HostedSurfaceOutput next) {
+        try { release(); }
+        finally { output = null; }
+        output = next;
+    }
     void viewport(HostedViewport next) {
         if (!viewport.equals(next) && !windowGesture) release();
         viewport = next;
@@ -43,15 +48,27 @@ final class HostedPointerInput {
     void windowGesture() { windowGesture = true; view.removeCallbacks(longPress); }
 
     void release() {
-        direct.cancel(output);
-        physicalButtons = 0;
+        var recipient = output;
+        int held = buttons;
+        float atX = x, atY = y;
+        buttonEpoch++;
+        buttons = physicalButtons = 0;
         syntheticButton = false;
-        updateButtons();
         forget();
+        Throwable failure = null;
+        try { direct.cancel(recipient); }
+        catch (RuntimeException | Error e) { failure = e; }
+        if (held != 0 && recipient != null) for (var button : BUTTONS) {
+            if ((held & mask(button)) == 0) continue;
+            try { recipient.button(atX, atY, button, false); }
+            catch (RuntimeException | Error e) { failure = ResourceCleanup.combine(failure, e); }
+        }
+        ResourceCleanup.rethrowUnchecked(failure);
     }
 
     /** Android drag-and-drop now owns the pressed button and its eventual release. */
     void handoff() {
+        buttonEpoch++;
         direct.forget();
         forget();
         buttons = physicalButtons = 0;
@@ -256,18 +273,27 @@ final class HostedPointerInput {
 
     private void updateButtons() {
         int next = physicalButtons | (syntheticButton ? MotionEvent.BUTTON_PRIMARY : 0);
-        for (HostedSurfaceOutput.Button button : BUTTONS) {
-            int mask = switch (button) {
-                case PRIMARY -> MotionEvent.BUTTON_PRIMARY;
-                case MIDDLE -> MotionEvent.BUTTON_TERTIARY;
-                case SECONDARY -> MotionEvent.BUTTON_SECONDARY;
-                case BACK -> MotionEvent.BUTTON_BACK;
-                case FORWARD -> MotionEvent.BUTTON_FORWARD;
-            };
-            if (output != null && ((buttons ^ next) & mask) != 0)
-                output.button(x, y, button, (next & mask) != 0);
+        int changed = buttons ^ next;
+        if (changed == 0 || output == null) return;
+        long dispatch = ++buttonEpoch;
+        for (var button : BUTTONS) {
+            int bit = mask(button);
+            if ((changed & bit) == 0) continue;
+            buttons ^= bit;
+            output.button(x, y, button, (next & bit) != 0);
+            if (buttonEpoch != dispatch) return;
         }
         buttons = next;
+    }
+
+    private static int mask(HostedSurfaceOutput.Button button) {
+        return switch (button) {
+            case PRIMARY -> MotionEvent.BUTTON_PRIMARY;
+            case MIDDLE -> MotionEvent.BUTTON_TERTIARY;
+            case SECONDARY -> MotionEvent.BUTTON_SECONDARY;
+            case BACK -> MotionEvent.BUTTON_BACK;
+            case FORWARD -> MotionEvent.BUTTON_FORWARD;
+        };
     }
 
     private void observe(MotionEvent event, String route) {

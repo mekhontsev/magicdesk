@@ -4,8 +4,10 @@ import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
 import base64
-import json
+from graphical_fixture import FixtureCleanup
 from pathlib import Path
+from contextlib import ExitStack
+from graphical_recipe import native_recipe_tools, recipe_command
 import shlex
 import subprocess
 import tomllib
@@ -40,7 +42,10 @@ def main():
               "store": args.store, "runtime": args.runtime, "installed": args.installed,
               "passed": False, "app": before["app"]}
     console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
-    display = session = None
+    display = None
+    cleanup = FixtureCleanup(report)
+    staged = ExitStack()
+    tools = None
     owned_display = False
     log = args.runtime + "/gpu-" + tag + ".log"
     receipt = log + ".exit"
@@ -58,7 +63,7 @@ def main():
 
     try:
         if not args.installed:
-            command("ln -sf libshroot_guest_run.so " + shlex.quote(args.runtime + "/shroot"))
+            tools = staged.enter_context(native_recipe_tools(command, cleanup, args.runtime))
         runner = "shroot" if args.installed else args.runtime + "/libshroot_guest_run.so"
         report["preflight"] = command(shlex.join([runner, "--store", args.store,
             *(["--user", args.user] if args.user else []), "--", "/bin/sh", "-lec",
@@ -71,15 +76,15 @@ def main():
             display = next((d for d in displays if d["id"] == args.display), None)
             assert display and not display["defaultDisplay"] and display["state"] == 2, displays
         report["display"] = display
-        session = client.call("graphics.start", {"protocol": args.protocol, "backend": "shell", "connection": "routed",
-            "name": "Guest Vulkan " + tag, "keyboardDirectory": args.keyboard_directory})["sessionId"]
+        session = cleanup.start_session(client, {"protocol": args.protocol, "backend": "shell", "connection": "routed",
+            "name": "Guest Vulkan " + tag, "keyboardDirectory": args.keyboard_directory})
         ready = wait("graphics_ready", sessionId=session)["session"]
         assert ready["executorUid"] == 2000 and ready["serverUid"] not in (0, 2000)
         root_host = None
         if args.protocol == "x11":
             client.call("graphics.open_window", {"sessionId": session, "windowId": 0,
                 "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-            root_host = wait("graphics_host_attached", sessionId=session, windowId=0)["matchingHosts"][0]
+            root_host = wait("graphics_host_attached", sessionId=session, windowId=0, displayId=display["id"])["matchingHosts"][0]
         from graphical_recipe import compile_recipe
         report["recipeSources"] = compile_recipe(args.build / "recipe-classes")
         recipe = subprocess.check_output(["java", "-cp", str(args.build / "recipe-classes"),
@@ -94,8 +99,8 @@ def main():
         recipe_file.write_text(recipe + "\n")
         remote_recipe = args.runtime + "/" + recipe_file.name
         report["recipeUpload"] = transport.upload(client, recipe_file, remote_recipe)
-        launch = ("{ timeout 90 " + ("" if args.installed else "env PATH=" + shlex.quote(args.runtime + ":/system/bin"))
-            + " " + (shlex.quote(args.trace) + " " if args.trace else "") + "/system/bin/sh " + shlex.quote(remote_recipe)
+        launch = ("{ " + recipe_command(remote_recipe, tools,
+            prefix=["timeout", "90", *([args.trace] if args.trace else [])], file=True)
             + "; r=$?; printf '%s\\n' \"$r\" > " + shlex.quote(receipt)
             + "; } > " + shlex.quote(log) + " 2>&1")
         client.call("graphics.execute", {"sessionId": session, "command": launch})
@@ -106,7 +111,7 @@ def main():
         else:
             client.call("graphics.open_window", {"sessionId": session, "windowId": window,
                 "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-            host = wait("graphics_host_attached", sessionId=session, windowId=window)["matchingHosts"][0]
+            host = wait("graphics_host_attached", sessionId=session, windowId=window, displayId=display["id"])["matchingHosts"][0]
         assert not host["managed"]
         assert host["displayId"] == display["id"], host
         wait("app_ready", taskId=host["taskId"], displayId=display["id"])
@@ -120,7 +125,6 @@ def main():
                 assert previous != rgb, "GPU presentation did not change"
             previous = rgb
         report["exit"] = command("timeout 60 " + shlex.quote(args.runtime + "/md-await-exit") + " " + shlex.quote(receipt))
-        assert command("cat " + shlex.quote(receipt)).strip() == "0"
         wait("graphics_window_absent", sessionId=session, windowId=window)
         report["log"] = command("cat " + shlex.quote(log))
         assert "DRIVER_ID_MESA_TURNIP" in report["log"]
@@ -129,33 +133,18 @@ def main():
         report["passed"] = True
         print("PASS guest Vulkan: hardware ICD, changing WSI frames, " + str(args.frames)
             + " submissions and zero exit", flush=True)
-    except Exception as error:
-        report["failure"] = str(error)
-        raise
     finally:
-        errors = []
-        try:
-            report["log"] = command("test ! -f " + shlex.quote(log) + " || cat " + shlex.quote(log))
-        except Exception as error:
-            errors.append(str(error))
-        if session:
-            try:
-                client.call("graphics.stop", {"sessionId": session})
-                wait("graphics_session_absent", sessionId=session)
-            except Exception as error:
-                errors.append(str(error))
+        if "log" not in report:
+            with cleanup.step("collect guest log"):
+                report["log"] = command("test ! -f " + shlex.quote(log) + " || cat " + shlex.quote(log))
+        cleanup.stop_sessions(client)
         if display and owned_display:
-            try:
-                client.call("remove_display", {"displayId": display["id"], "uniqueId": display["uniqueId"]})
-                wait("display_absent", displayId=display["id"])
-            except Exception as error:
-                errors.append(str(error))
-        client.call("console.close", {"sessionId": console})
-        report["cleanupErrors"] = errors
-        report["passed"] &= not errors
-        (args.build / (args.protocol + "-gpu.json")).write_text(json.dumps(report, indent=2) + "\n")
-        if errors:
-            raise RuntimeError(errors)
+            cleanup.display(client, display)
+        with cleanup.step("release staged launcher"):
+            staged.close()
+        with cleanup.step("close console"):
+            client.call("console.close", {"sessionId": console})
+        cleanup.write(args.build / (args.protocol + "-gpu.json"))
 
 
 if __name__ == "__main__":

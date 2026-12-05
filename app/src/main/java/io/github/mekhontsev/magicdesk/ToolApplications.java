@@ -132,8 +132,7 @@ final class ToolApplications {
                 bounds = RelativeWindowBounds.from(task.bounds, FloatingWindowController.getWorkAreaBounds(display));
             }
         }
-        return new WindowPlacement(ToolLaunchTarget.resolve(managed ? "desktop" : "display", display,
-                DesktopRuntimeBridge.workspaceDisplayIds()), DesktopDisplayCatalog.require(display, null).uniqueId,
+        return new WindowPlacement(DesktopRuntimeBridge.resolveToolTarget(managed ? "desktop" : "display", display), DesktopDisplayCatalog.require(display, null).uniqueId,
                 new DesktopLaunchPresentation(mode, bounds, DesktopTaskInstancePolicy.CREATE_NEW, -1));
     }
 

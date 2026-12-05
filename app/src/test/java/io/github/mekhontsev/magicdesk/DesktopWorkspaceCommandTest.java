@@ -37,22 +37,6 @@ public final class DesktopWorkspaceCommandTest {
     }
 
     @Test
-    public void inputFocusIsRequiredOnlyForInteractiveActivation() {
-        assertTrue(command(DesktopWorkspaceCommand.ACTIVATE)
-                .requiresInputFocusCommit());
-        assertTrue(command(DesktopWorkspaceCommand.DEMOTE)
-                .requiresInputFocusCommit());
-        assertTrue(command(DesktopWorkspaceCommand.PRESENT_DESKTOP)
-                .requiresInputFocusCommit());
-        assertTrue(command(DesktopWorkspaceCommand.RESTORE_WORKSPACE)
-                .requiresInputFocusCommit());
-        assertTrue(command(DesktopWorkspaceCommand.RESTORE_SESSION)
-                .requiresInputFocusCommit());
-        assertTrue(command(DesktopWorkspaceCommand.PRESENT_WORKSPACE)
-                .requiresInputFocusCommit());
-    }
-
-    @Test
     public void namesDesktopWorkspacePresentationIndependently() {
         final DesktopWorkspaceCommand command = command(
                 DesktopWorkspaceCommand.PRESENT_WORKSPACE);
@@ -90,7 +74,7 @@ public final class DesktopWorkspaceCommandTest {
     @Test(expected = IllegalArgumentException.class)
     public void rejectsPlanWhoseTargetIsNotFrontmost() {
         DesktopWorkspaceCommand.create(
-                DesktopWorkspaceCommand.ACTIVATE,
+                DesktopWorkspaceCommand.RESTORE_WORKSPACE,
                 4,
                 20,
                 new int[]{10, 20, 30});

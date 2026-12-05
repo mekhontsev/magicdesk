@@ -67,20 +67,19 @@ final class MagicDeskExitCoordinator {
             final Runnable continuation) {
         final AtomicBoolean completed = new AtomicBoolean();
         try {
-            operation.run(success -> {
-                if (!completed.compareAndSet(false, true)) {
-                    return;
-                }
-                if (!success) {
-                    mFailures.onFailure(step, null);
-                }
-                continuation.run();
-            });
+            operation.run(success -> finishStep(completed, step, success, null, continuation));
         } catch (RuntimeException error) {
-            if (completed.compareAndSet(false, true)) {
-                mFailures.onFailure(step, error);
-                continuation.run();
-            }
+            finishStep(completed, step, false, error, continuation);
+        }
+    }
+
+    private void finishStep(AtomicBoolean completed, Step step, boolean success, Throwable failure,
+            Runnable continuation) {
+        if (!completed.compareAndSet(false, true)) return;
+        try {
+            if (!success) mFailures.onFailure(step, failure);
+        } finally {
+            continuation.run();
         }
     }
 }

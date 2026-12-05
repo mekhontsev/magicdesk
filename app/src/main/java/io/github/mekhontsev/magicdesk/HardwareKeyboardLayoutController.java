@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.io.IOException;
@@ -7,34 +9,27 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 final class HardwareKeyboardLayoutController {
     private static final String TAG = "MagicDeskDesktopOps";
-    static final String LAYOUT_STATE =
-            "magicdesk_hardware_keyboard_layout";
-    static final String LAYOUT_LABEL_STATE =
-            "magicdesk_hardware_keyboard_layout_label";
-    static final String LAYOUT_NAME_STATE =
-            "magicdesk_hardware_keyboard_layout_name";
-    private static final AtomicBoolean REFRESH_IN_PROGRESS =
-            new AtomicBoolean();
-    private HardwareKeyboardLayoutController() {
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final AtomicBoolean REFRESH_QUEUED = new AtomicBoolean();
+    private static final ShellChangeListeners listeners = new ShellChangeListeners();
+    private static HardwareKeyboardLayouts.Selection current = HardwareKeyboardLayouts.Selection.NONE;
+
+    private HardwareKeyboardLayoutController() { }
+
+    static HardwareKeyboardLayouts.Selection current() { return current; }
+
+    static void observe(UiSubscriptions.Scope scope, Runnable changed) {
+        scope.acquire(() -> listeners.add(changed), () -> listeners.remove(changed));
+    }
+
+    private static void publish(HardwareKeyboardLayouts.Selection value) {
+        if (current.equals(value)) return;
+        current = value;
+        listeners.publish();
     }
 
     static void toggle() {
-        toggle(null);
-    }
-
-    static void toggle(final Runnable completion) {
-        if (!ShellAccess.isReady()) {
-            Log.w(TAG, "hardware keyboard layout control unavailable");
-            runCompletion(completion);
-            return;
-        }
-        DesktopOperations.executeSerialized(() -> {
-            try {
-                apply("next");
-            } finally {
-                runCompletion(completion);
-            }
-        });
+        if (ShellAccess.isReady()) DesktopOperations.executeSerialized(() -> apply("next", null));
     }
 
     static void load(final java.util.function.BiConsumer<HardwareKeyboardLayouts, Throwable> completion) {
@@ -48,99 +43,33 @@ final class HardwareKeyboardLayoutController {
 
     static void select(final String descriptor, final java.util.function.Consumer<Throwable> completion) {
         DesktopOperations.executeSerialized(() -> {
-            Throwable failure = null;
-            try {
-                final String result = ShellAccess.updateHardwareKeyboardLayout("select", descriptor);
-                if (!descriptor.equals(parseOutputValue(result, "descriptor"))) {
-                    throw new IOException("Hardware keyboard selection is no longer available");
-                }
-            } catch (IOException | RuntimeException error) { failure = error; }
+            Throwable failure = apply("select", descriptor);
             completion.accept(failure);
         });
     }
 
     static void refresh() {
-        refresh(null);
-    }
-
-    static void refresh(final Runnable completion) {
-        runRefresh(completion);
-    }
-
-    private static void runRefresh(
-            final Runnable completion) {
-        if (!ShellAccess.isReady()) {
-            runCompletion(completion);
-            return;
-        }
-        if (!REFRESH_IN_PROGRESS.compareAndSet(false, true)) {
-            Log.d(TAG, "hardware keyboard layout refresh already pending");
-            if (completion != null) {
-                DesktopOperations.executeSerialized(completion);
-            }
-            return;
-        }
+        if (!ShellAccess.isReady() || !REFRESH_QUEUED.compareAndSet(false, true)) return;
         DesktopOperations.executeSerialized(() -> {
-            try {
-                apply("sync");
-            } finally {
-                REFRESH_IN_PROGRESS.set(false);
-                runCompletion(completion);
-            }
+            // An IME change during the read needs another snapshot.
+            REFRESH_QUEUED.set(false);
+            apply("sync", null);
         });
     }
 
-    private static void runCompletion(final Runnable completion) {
-        if (completion != null) {
-            completion.run();
-        }
-    }
-
-    private static void apply(final String mode) {
-        final String output;
+    private static Throwable apply(String mode, String descriptor) {
         try {
-            output = ShellAccess.updateHardwareKeyboardLayout(mode).trim();
-        } catch (IOException e) {
-            Log.w(TAG, "hardware keyboard layout command failed", e);
-            return;
-        }
-        if (isNoExternalKeyboard(output)) {
-            Log.d(TAG, "no external hardware keyboard to configure");
-            return;
-        }
-        final String descriptor =
-                parseOutputValue(output, "descriptor");
-        final String code = parseOutputValue(output, "code");
-        final String name64 = parseOutputValue(output, "name64");
-        if (descriptor == null || code == null
-                || name64 == null) {
-            Log.w(TAG,
-                    "hardware keyboard layout command failed output="
-                            + output);
-            return;
-        }
-        Log.i(TAG,
-                "hardware keyboard "
-                        + output.replace('\n', ' '));
-    }
-
-    private static String parseOutputValue(
-            final String output,
-            final String key) {
-        final String prefix = key + "=";
-        for (final String line : output.split("\\r?\\n")) {
-            if (line.startsWith(prefix)) {
-                final String value =
-                        line.substring(prefix.length()).trim();
-                return value.isEmpty() ? null : value;
+            var value = ShellAccess.updateHardwareKeyboardLayout(mode, descriptor);
+            MAIN.post(() -> publish(value));
+            if (descriptor != null && !descriptor.equals(value.descriptor())) {
+                return new IOException("Hardware keyboard selection is no longer available");
             }
+            return null;
+        } catch (IOException | RuntimeException error) {
+            if ("sync".equals(mode)) MAIN.post(() -> publish(HardwareKeyboardLayouts.Selection.NONE));
+            Log.w(TAG, "Cannot " + mode + " hardware keyboard layout", error);
+            return error;
         }
-        return null;
-    }
-
-    static boolean isNoExternalKeyboard(final String output) {
-        return HardwareKeyboardLayoutCommand.STATUS_NO_EXTERNAL_KEYBOARD.equals(
-                parseOutputValue(output, "status"));
     }
 
 }

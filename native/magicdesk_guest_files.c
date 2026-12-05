@@ -14,13 +14,15 @@
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <sys/time.h>
-#include <sys/prctl.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <unistd.h>
 #include <limits.h>
 #include "magicdesk_guest_session.inc"
+#include "magicdesk_child_fds.h"
+#include "magicdesk_parent_socket.h"
+#include "magicdesk_unix_connect.h"
 
 static int exec_session(const char *protocol, int count, char **command) {
     char **args = calloc((size_t)count + 6, sizeof(*args));
@@ -302,19 +304,8 @@ static int serve(int socket, struct imports *files) {
     }
 }
 
-static volatile sig_atomic_t worker_socket = -1;
-static void stop_worker(int signal) {
-    (void)signal;
-    int saved = errno;
-    if (worker_socket >= 0) shutdown(worker_socket, SHUT_RDWR);
-    errno = saved;
-}
-
 static int run_worker_mode(int socket, pid_t parent, int terminal) {
-    worker_socket = socket;
-    struct sigaction action = {.sa_handler = stop_worker};
-    sigemptyset(&action.sa_mask);
-    if (sigaction(SIGTERM, &action, NULL) || prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent) return 1;
+    if (md_parent_socket_watch(socket, parent)) return 1;
     // EVENT_WAIT: file requests, channel closure or command death; either owner loss releases imports.
     struct imports files = {.terminal = terminal};
     int result = serve(socket, &files);
@@ -322,7 +313,10 @@ static int run_worker_mode(int socket, pid_t parent, int terminal) {
     return result;
 }
 
-static int run_worker(int socket, pid_t parent) { return run_worker_mode(socket, parent, 0); }
+static int run_worker(int socket, pid_t parent) {
+    socket = md_child_detach(socket);
+    return socket < 0 ? 1 : run_worker_mode(socket, parent, 0);
+}
 
 static int connect_bridge(const char *endpoint, int terminal) {
     struct sockaddr_storage storage = {0};
@@ -338,12 +332,8 @@ static int connect_bridge(const char *endpoint, int terminal) {
         address->sin_port = htons((uint16_t)port);
         size = sizeof(*address);
     } else {
-        struct sockaddr_un *address = (struct sockaddr_un *)&storage;
-        size_t length = strlen(endpoint);
-        if (!length || length > sizeof(address->sun_path) - 2) { errno = EINVAL; return -1; }
-        address->sun_family = AF_UNIX;
-        memcpy(address->sun_path + 1, endpoint, length);
-        size = offsetof(struct sockaddr_un, sun_path) + 1 + length;
+        size = md_unix_address((struct sockaddr_un *)&storage, endpoint, 1);
+        if (!size) return -1;
     }
     int fd = socket(storage.ss_family, SOCK_STREAM | SOCK_CLOEXEC, 0), one = 1;
     if (fd < 0) return -1;
@@ -400,13 +390,7 @@ int main(int argc, char **argv) {
     pid_t parent = getpid();
     pid_t worker = fork();
     if (worker < 0) { perror("Guest file bridge fork"); return 1; }
-    if (!worker) {
-        // The graphical session owns this worker through its socket, not the command's pipes.
-        int null = open("/dev/null", O_RDWR);
-        for (int i = 0; i < 3; i++) { if (null >= 0) dup2(null, i); else close(i); }
-        if (null > 2) close(null);
-        _exit(run_worker(socketFd, parent));
-    }
+    if (!worker) _exit(run_worker(socketFd, parent));
     close(socketFd);
     if (protocol) exec_session(protocol, argc - at, argv + at);
     else execvp(argv[at], argv + at);

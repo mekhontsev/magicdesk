@@ -25,9 +25,11 @@ public final class MagicDeskRuntime {
             BuildConfig.APPLICATION_ID + ".action.START_TOOLS";
     private static WeakReference<MagicDeskRuntimeBackend> sBackend =
             new WeakReference<>(null);
-    private static final java.util.Map<Integer, CompletableFuture<Void>> DESKTOP_PREPARATIONS =
+    static record DesktopPreparation(long id, int displayId, CompletableFuture<Void> ready) {}
+    private static final java.util.Map<Long, DesktopPreparation> DESKTOP_PREPARATIONS =
             new java.util.HashMap<>();
-    private static final String EXTRA_PREPARING_DISPLAY = "preparingDesktopDisplayId";
+    private static long sNextPreparation;
+    private static final String EXTRA_PREPARATION = "desktopPreparation";
 
     private MagicDeskRuntime() {
     }
@@ -42,36 +44,38 @@ public final class MagicDeskRuntime {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             throw new IllegalStateException("desktop preparation must run off the UI thread");
         }
-        final CompletableFuture<Void> ready;
+        RuntimeCapabilities.requireDesktop();
+        final DesktopPreparation request;
         synchronized (MagicDeskRuntime.class) {
-            ready = DESKTOP_PREPARATIONS.computeIfAbsent(displayId, id -> new CompletableFuture<>());
+            request = new DesktopPreparation(++sNextPreparation, displayId, new CompletableFuture<>());
+            DESKTOP_PREPARATIONS.put(request.id(), request);
         }
         try {
-            RuntimeCapabilities.requireDesktop();
             context.startForegroundService(new Intent(context, MagicDeskRuntimeService.class)
-                    .putExtra(EXTRA_PREPARING_DISPLAY, displayId));
-            // The task observer's ready callback acknowledges service promotion.
-            // HOME and display policy are not changed until this event arrives.
-            ready.get(ExternalDisplayController.START_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                    .putExtra(EXTRA_PREPARATION, request.id()));
+            // EVENT_WAIT: this service request reports observer readiness or fails before HOME acquisition.
+            request.ready().get(ExternalDisplayController.START_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IOException("desktop runtime preparation interrupted", error);
-        } catch (ExecutionException | TimeoutException error) {
-            throw new IOException("desktop task observer preparation failed", error);
+        } catch (ExecutionException error) {
+            throw new IOException("desktop runtime preparation failed: " + error.getCause(), error.getCause());
+        } catch (TimeoutException error) {
+            throw new IOException("desktop task observer preparation timed out", error);
         } finally {
             synchronized (MagicDeskRuntime.class) {
-                DESKTOP_PREPARATIONS.remove(displayId, ready);
+                DESKTOP_PREPARATIONS.remove(request.id());
+                request.ready().cancel(false);
             }
         }
     }
 
-    static synchronized void desktopRuntimePrepared(final int displayId) {
-        final CompletableFuture<Void> ready = DESKTOP_PREPARATIONS.get(displayId);
-        if (ready != null) { ready.complete(null); }
+    static long preparationId(final Intent intent) {
+        return intent == null ? 0 : intent.getLongExtra(EXTRA_PREPARATION, 0);
     }
 
-    static int preparingDisplay(final Intent intent) {
-        return intent == null ? -1 : intent.getIntExtra(EXTRA_PREPARING_DISPLAY, -1);
+    static synchronized DesktopPreparation claimPreparation(long id) {
+        return DESKTOP_PREPARATIONS.remove(id);
     }
 
     static void startTools(final Context context) {
@@ -130,18 +134,15 @@ public final class MagicDeskRuntime {
             if (!finished.compareAndSet(false, true)) {
                 return;
             }
-            context.stopService(
-                    new Intent(context, MagicDeskRuntimeService.class));
-            if (completion != null) {
-                completion.run();
-            }
+            ResourceCleanup.run(() -> context.stopService(new Intent(context, MagicDeskRuntimeService.class)),
+                    () -> { if (completion != null) completion.run(); });
         };
         final MagicDeskRuntimeBackend backend = backend();
         if (backend != null) {
             try {
                 backend.prepareForStop(finish);
-            } catch (RuntimeException error) {
-                finish.run();
+            } catch (RuntimeException | Error error) {
+                ResourceCleanup.rollback(error, finish);
                 throw error;
             }
         } else {
@@ -149,24 +150,13 @@ public final class MagicDeskRuntime {
         }
     }
 
-    static void releaseDesktopWorkspace(final DesktopWorkspaceRuntime workspace,
-            final Runnable completion) {
-        final AtomicBoolean finished = new AtomicBoolean();
-        final Runnable finish = () -> {
-            if (finished.compareAndSet(false, true) && completion != null) {
-                completion.run();
-            }
-        };
+    static CompletableFuture<Void> releaseDesktopWorkspace(final DesktopWorkspaceRuntime workspace) {
         final MagicDeskRuntimeBackend backend = backend();
-        if (backend == null) {
-            finish.run();
-            return;
-        }
+        if (backend == null) return CompletableFuture.completedFuture(null);
         try {
-            backend.releaseDesktopWorkspace(workspace, finish);
-        } catch (RuntimeException error) {
-            finish.run();
-            throw error;
+            return backend.releaseDesktopWorkspace(workspace);
+        } catch (RuntimeException | Error error) {
+            return CompletableFuture.failedFuture(error);
         }
     }
 
@@ -282,9 +272,9 @@ public final class MagicDeskRuntime {
         }
     }
 
-    static boolean isPointerTransportReady() {
+    static boolean isPointerTransportReady(int displayId) {
         final MagicDeskRuntimeBackend backend = backend();
-        return backend != null && backend.isPointerTransportReady();
+        return backend != null && backend.isPointerTransportReady(displayId);
     }
 
     static boolean isFullKeyboardShortcutMode() {
@@ -691,14 +681,20 @@ public final class MagicDeskRuntime {
     static void closeTask(
             final TaskRepository.TaskEntry task,
             final TaskRepository.ActionCallback callback) {
+        closeTask(task, null, callback);
+    }
+
+    static void closeTask(final TaskRepository.TaskEntry task, final DesktopDisplayInfo independentDisplay,
+            final TaskRepository.ActionCallback callback) {
         TaskCommandQueue.execute(() -> {
             try {
                 if (task == null || DesktopOperations.isSessionTransitionInProgress()) {
                     throw new IOException("task unavailable or desktop transition in progress");
                 }
                 final TaskRepository.TaskEntry live = ApplicationTaskPlacement.requireLive(task);
+                if (independentDisplay != null) ApplicationTaskPlacement.requireIndependent(live, independentDisplay);
                 if (BuiltInWindowRegistry.requestClose(live, false, callback)) return;
-                if (!ApplicationTaskPlacement.isManaged(live)) {
+                if (independentDisplay != null || !ApplicationTaskPlacement.isManaged(live)) {
                     final TaskRepository.ActionResult result = TaskRepository.closeTaskNow(live);
                     if (callback != null) callback.onComplete(result);
                     return;
@@ -753,23 +749,13 @@ public final class MagicDeskRuntime {
         return tasks == null ? null : tasks.hasVisibleAppTaskSnapshot(displayId);
     }
 
-    static void beginFullscreenTransition(
+    static DesktopDisplayTaskState.Capture beginFullscreenTransition(
             final int displayId,
             final List<TaskRepository.TaskEntry> visibleTasks,
             final int excludedTaskId) {
         final DesktopTaskRuntime tasks = desktopTasks(displayId);
-        if (tasks != null) {
-            tasks.beginFullscreenTransition(
-                    displayId, visibleTasks, excludedTaskId);
-        }
-    }
-
-    static void finishFullscreenTransition(
-            final int displayId, final boolean success) {
-        final DesktopTaskRuntime tasks = desktopTasks(displayId);
-        if (tasks != null) {
-            tasks.finishFullscreenTransition(displayId, success);
-        }
+        return tasks == null ? null : tasks.beginFullscreenTransition(
+                displayId, visibleTasks, excludedTaskId);
     }
 
     static void forgetVisibleFreeformTasks(final int displayId) {
@@ -944,25 +930,14 @@ public final class MagicDeskRuntime {
                 && tasks.protectExplicitFullscreenTask(displayId, taskId);
     }
 
-    static void expectTouchpadDisplacement() {
-        final DesktopTaskRuntime tasks = desktopTasks(inputDisplayId());
-        if (tasks != null) {
-            tasks.expectTouchpadDisplacement();
-        }
+    static java.io.Closeable preservePhoneTouchpad(int displayId) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        return tasks == null ? null : tasks.preservePhoneTouchpad();
     }
 
-    static void finishTouchpadPreservation() {
-        final DesktopTaskRuntime tasks = desktopTasks(inputDisplayId());
-        if (tasks != null) {
-            tasks.finishTouchpadPreservation();
-        }
-    }
-
-    static void setPhoneTouchpadRequested(final boolean requested) {
-        final DesktopTaskRuntime tasks = desktopTasks(inputDisplayId());
-        if (tasks != null) {
-            tasks.setPhoneTouchpadRequested(requested);
-        }
+    static void touchpadRequestChanged(int displayId) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        if (tasks != null) tasks.syncPhoneTouchpadRequest(displayId);
     }
 
     static boolean disableExternalTaskMigrationProtection(final int displayId) {
@@ -978,6 +953,12 @@ public final class MagicDeskRuntime {
     static boolean sendSystemBack() {
         final DesktopTaskRuntime tasks = desktopTasks(inputDisplayId());
         return tasks != null && tasks.sendSystemBack();
+    }
+
+    static void backToTask(int displayId, int taskId, TaskRepository.ActionCallback callback) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        if (tasks == null) completeTaskAction(callback, false, "desktop task runtime unavailable");
+        else tasks.backToTask(displayId, taskId, callback);
     }
 
     static boolean startSelfTestTaskStackGuard(

@@ -3,10 +3,19 @@ package io.github.mekhontsev.magicdesk;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertThrows;
 
 import org.junit.Test;
 
 public final class TaskCaptionRenderCommandTest {
+    @Test public void rejectsImpossibleReportedPixelCountsAndChannelDistance() {
+        for (String fields : new String[]{"contrast=0 contrasting=0/7", "contrast=0 contrasting=3/2",
+                "contrast=256 contrasting=0/2"}) {
+            assertThrows(java.io.IOException.class, () -> TaskCaptionRenderCommand.parseObservation(
+                    "caption-render=uniform sample=2x1 dominant=ff303030 " + fields
+                            + " signature=333333 crop=[0,0][2,1]"));
+        }
+    }
     @Test
     public void resolvesTaskLocalCaptionToDisplayCoordinates() {
         final TaskLocalInsetsSourceParser.CaptionSource source =

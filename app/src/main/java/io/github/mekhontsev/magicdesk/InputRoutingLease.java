@@ -117,11 +117,7 @@ final class InputRoutingLease {
             try {
                 restore(port, current);
             } catch (IOException error) {
-                if (failure == null) {
-                    failure = error;
-                } else {
-                    failure.addSuppressed(error);
-                }
+                failure = ResourceCleanup.combine(failure, error);
             }
         }
         if (failure != null) {

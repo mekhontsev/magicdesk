@@ -17,6 +17,7 @@ final class FrameworkInputInjectionApi {
     FrameworkInputInjectionApi() throws ReflectiveOperationException {
         final IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
                 .getMethod("getService", String.class).invoke(null, "input");
+        if (binder == null) throw new IllegalStateException("input service is unavailable");
         mManager = Class.forName("android.hardware.input.IInputManager$Stub")
                 .getMethod("asInterface", IBinder.class).invoke(null, binder);
         mInject = injectionMethod();

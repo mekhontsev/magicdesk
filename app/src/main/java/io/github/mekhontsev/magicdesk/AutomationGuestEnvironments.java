@@ -19,7 +19,8 @@ final class AutomationGuestEnvironments {
                 }
                 case "guest.start" -> GuestEnvironmentOperations.get().start(args.getJSONArray("arguments"), args.optString("library", ""), execution);
                 case "guest.status" -> GuestEnvironmentOperations.get().require(args.getString("operationId"))
-                        .observe(args.optLong("afterRevision", -1), args.optInt("timeoutMillis", 0));
+                        .observe(AutomationJsonArguments.optionalLong(args, "afterRevision", -1),
+                                AutomationJsonArguments.optionalInt(args, "timeoutMillis", 0));
                 case "guest.cancel" -> {
                     var operation = GuestEnvironmentOperations.get().require(args.getString("operationId"));
                     operation.cancel(); yield operation.snapshot();

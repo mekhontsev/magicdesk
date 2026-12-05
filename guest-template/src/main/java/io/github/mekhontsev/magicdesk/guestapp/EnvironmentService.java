@@ -28,7 +28,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
     private final Handler main = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService work = Executors.newSingleThreadExecutor();
     private final java.util.concurrent.ExecutorService input = Executors.newSingleThreadExecutor();
-    private volatile NativePtyProcess terminal;
+    private NativePtyProcess terminal;
     private final OperationResources lifetime=new OperationResources();
     private OperationResources operation;
     private volatile boolean closed;
@@ -38,7 +38,11 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
     private HostConnection pendingTerminal;
     private OperationResources.Slot hostOwner;
     private long hostGeneration;
-    Runnable changed;
+    interface Observer {
+        void stateChanged();
+        void screenChanged();
+    }
+    Observer observer;
     String status = "";
 
     @Override public void onCreate() {
@@ -53,12 +57,12 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                         android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_close_clear_cancel),
                         "Stop",stop).build()).build());
         emulator = new TerminalEmulator(new TerminalOutput() {
-            @Override public void write(byte[] bytes,int offset,int count) { EnvironmentService.this.write(java.util.Arrays.copyOfRange(bytes,offset,offset+count)); }
-            @Override public void titleChanged(String old,String value) { notifyChanged(); }
+            @Override public void write(byte[] bytes,int offset,int count) { EnvironmentService.this.write(bytes,offset,count); }
+            @Override public void titleChanged(String old,String value) { }
             @Override public void onCopyTextToClipboard(String text) { }
             @Override public void onPasteTextFromClipboard() { }
             @Override public void onBell() { }
-            @Override public void onColorsChanged() { notifyChanged(); }
+            @Override public void onColorsChanged() { } // The completed append invalidates the screen.
         },80,24,8,16,2000,new TerminalSessionClient() {
             @Override public void onTerminalCursorStateChange(boolean state) { }
             @Override public Integer getTerminalCursorStyle() { return 0; }
@@ -91,6 +95,9 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         endTerminal();
     }
     @Override public TerminalEmulator emulator() { return emulator; }
+    @Override public Object inputIdentity() {
+        return terminal != null && !closed && operation != null && !operation.isClosed() ? terminal : null;
+    }
 
     private ProcessBuilder command(String... arguments) throws IOException {
         String nativeDir=getApplicationInfo().nativeLibraryDir;
@@ -181,20 +188,15 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                         Integer.toString(rows),Integer.toString(columns),getDataDir().toString(),
                         nativeDir+"/libmagicdesk_mksh.so",startup)),resources);
                 if (resources.isClosed()) { pty.close(); return; }
-                terminal=pty;
+                NativePtyProcess ready=pty;
                 main.post(() -> {
                     if (operation==resources && !resources.isClosed() && !closed) {
+                        terminal=ready;
                         status=""; resizeTerminal(); notifyChanged();
                     }
                 });
                 byte[] buffer=new byte[32768]; int n;
-                while ((n=pty.inputStream().read(buffer))>=0) {
-                    byte[] bytes=java.util.Arrays.copyOf(buffer,n);
-                    var delivered=new java.util.concurrent.CountDownLatch(1);
-                    main.post(() -> { try { emulator.append(bytes,bytes.length); notifyChanged(); } finally { delivered.countDown(); } });
-                    // EVENT_WAIT: owning UI thread consumes one bounded output chunk; service shutdown interrupts the reader.
-                    delivered.await();
-                }
+                while ((n=pty.inputStream().read(buffer))>=0) deliverOutput(buffer,n);
             } catch (Exception error) {
                 failure=error;
                 if (error instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -213,11 +215,26 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
             }
         });
     }
+    private void deliverOutput(byte[] buffer,int count) throws IOException,InterruptedException {
+        var delivered=new java.util.concurrent.CountDownLatch(1);
+        if (!main.post(() -> {
+            try {
+                if (!closed) {
+                    emulator.append(buffer,count);
+                    if (observer!=null) observer.screenChanged();
+                }
+            } finally { delivered.countDown(); }
+        })) throw new IOException("Terminal output handler stopped");
+        // EVENT_WAIT: append consumes the borrowed buffer before the reader reuses it.
+        // Service shutdown interrupts a pending delivery and terminates that reader.
+        delivered.await();
+    }
     void open() { if (!opened) startTerminal(); }
-    @Override public void write(byte[] data) {
+    @Override public void write(byte[] data) { write(data,0,data.length); }
+    private void write(byte[] data,int offset,int count) {
         NativePtyProcess pty=terminal;
         if (pty==null || closed) return;
-        byte[] captured=data.clone();
+        byte[] captured=java.util.Arrays.copyOfRange(data,offset,offset+count);
         input.execute(() -> { try { pty.write(captured); } catch (IOException error) {
             main.post(() -> {
                 if (terminal==pty && operation!=null && !operation.isClosed() && !closed) {
@@ -276,12 +293,12 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         hostGeneration++; host=null; pendingTerminal=null; replaceTerminal=false;
         if (hostOwner!=null) { hostOwner.close(); hostOwner=null; }
     }
-    private void notifyChanged() { if (changed!=null) changed.run(); }
+    private void notifyChanged() { if (observer!=null) observer.stateChanged(); }
     private void shutdown() {
         if (closed) return;
         closed=true; lifetime.close();
         work.shutdownNow(); input.shutdownNow();
-        notifyChanged(); changed=null;
+        notifyChanged(); observer=null;
     }
     @Override public void onDestroy() { shutdown(); super.onDestroy(); }
 }

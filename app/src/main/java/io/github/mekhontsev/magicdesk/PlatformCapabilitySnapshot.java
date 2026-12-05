@@ -57,26 +57,23 @@ public final class PlatformCapabilitySnapshot {
     }
 
     public static PlatformCapabilitySnapshot capture(
-            final PlatformDriver platform) {
-        return capture(null, platform);
-    }
-
-    public static PlatformCapabilitySnapshot capture(
             final Context context,
-            final PlatformDriver platform) {
+            final PlatformDriver platform,
+            final int sdk) {
         final List<Entry> entries = new ArrayList<>();
         final PlatformFeatures features = platform.features();
+        final boolean desktop = RuntimeCapabilities.supportsDesktop(sdk);
+        final String requirement = desktop ? "" : "Managed Desktop requires Android API "
+                + RuntimeCapabilities.DESKTOP_MIN_SDK;
         add(entries, platform, PlatformCapabilityId.DESKTOP_PHONE,
-                features.supportsDisplay(DesktopDisplayOutput.Kind.BUILT_IN),
-                InternalDisplayDesktopConfig.capture(context).detail);
+                desktop && features.supportsDisplay(DesktopDisplayOutput.Kind.BUILT_IN),
+                desktop ? InternalDisplayDesktopConfig.capture(context).detail : requirement);
         add(entries, platform, PlatformCapabilityId.DESKTOP_SIMULATED,
-                features.supportsDisplay(
-                        DesktopDisplayOutput.Kind.SIMULATED), "");
+                desktop && features.supportsDisplay(DesktopDisplayOutput.Kind.SIMULATED), requirement);
         add(entries, platform, PlatformCapabilityId.DESKTOP_WIRED,
-                features.supportsDisplay(DesktopDisplayOutput.Kind.WIRED), "");
+                desktop && features.supportsDisplay(DesktopDisplayOutput.Kind.WIRED), requirement);
         add(entries, platform, PlatformCapabilityId.DESKTOP_WIRELESS,
-                features.supportsDisplay(
-                        DesktopDisplayOutput.Kind.WIRELESS), "");
+                desktop && features.supportsDisplay(DesktopDisplayOutput.Kind.WIRELESS), requirement);
         probe(entries, platform, PlatformCapabilityId.OUTPUT_CONFIGURATION,
                 () -> platform.projection().supportsOutputConfiguration(),
                 () -> "");
@@ -172,16 +169,8 @@ public final class PlatformCapabilitySnapshot {
             final PlatformCapabilityId id,
             final boolean available,
             final String detail) {
-        final PlatformSelection.Provider provider =
-                platform.selection().provider(id.component);
-        entries.add(new Entry(
-                id,
-                available
-                        ? PlatformCapabilityState.AVAILABLE
-                        : PlatformCapabilityState.UNAVAILABLE,
-                provider == null ? platform.id() : provider.id,
-                provider == null ? "" : provider.evidence,
-                detail == null ? "" : detail));
+        add(entries, platform, id, available ? PlatformCapabilityState.AVAILABLE
+                : PlatformCapabilityState.UNAVAILABLE, detail);
     }
 
     private static void add(
@@ -205,23 +194,10 @@ public final class PlatformCapabilitySnapshot {
             final PlatformDriver platform,
             final PlatformCapabilityId id,
             final RuntimeException error) {
-        final PlatformSelection.Provider provider =
-                platform.selection().provider(id.component);
-        entries.add(new Entry(
-                id,
-                PlatformCapabilityState.BROKEN,
-                provider == null ? platform.id() : provider.id,
-                provider == null ? "" : provider.evidence,
-                usefulMessage(error)));
+        add(entries, platform, id, PlatformCapabilityState.BROKEN, usefulMessage(error));
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable current = error;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        final String message = current.getMessage();
-        return message == null || message.isEmpty()
-                ? current.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 }

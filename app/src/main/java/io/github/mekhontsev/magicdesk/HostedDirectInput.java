@@ -11,8 +11,9 @@ final class HostedDirectInput {
     private boolean tablet, tip;
 
     void cancel(HostedSurfaceOutput output) {
-        if (output != null && (contacts != 0 || tablet)) output.cancelContacts();
+        boolean active = contacts != 0 || tablet;
         forget();
+        if (active && output != null) output.cancelContacts();
     }
 
     void forget() {

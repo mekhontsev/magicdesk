@@ -8,7 +8,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -37,7 +36,7 @@ final class DesktopEntryFile {
     }
 
     static DesktopEntry read(final ShellFileInfo file) {
-        if (file == null || !isCandidate(
+        if (file == null || !file.isRegularFile() || !isCandidate(
                 file.name, file.size, file.directory)) {
             return null;
         }
@@ -252,7 +251,7 @@ final class DesktopEntryFile {
         ContentStreamCopy.checkCancelled(null);
         final byte[] bytes = encodeUtf8(encoded);
         try (ShellFileCreation creation = ShellAccess.beginShellFileCreation(
-                ShellDesktopDirectory.ABSOLUTE_PATH, shortcutFileName(displayName))) {
+                ProfileSharedStorage.app().desktop, shortcutFileName(displayName))) {
             try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(
                     creation.open())) {
                 output.write(bytes);
@@ -374,7 +373,7 @@ final class DesktopEntryFile {
                     "true".equalsIgnoreCase(
                             value(values, "X-MagicDesk-Default")),
                     DesktopExecBackend.parse(
-                            values.get("X-MagicDesk-ExecBackend")),
+                            values.getOrDefault("X-MagicDesk-ExecBackend", DesktopExecBackend.SHELL.wireName)),
                     "true".equalsIgnoreCase(
                             value(values, "Terminal")),
                     value(values, "Path"),
@@ -424,7 +423,7 @@ final class DesktopEntryFile {
     static String readUtf8(final InputStream input) throws IOException {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         ContentStreamCopy.copy(input, output, null, MAX_BYTES);
-        return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        return StrictUtf8.decode(output.toByteArray());
     }
 
     private static String checkedEncoding(final String encoded) {
@@ -440,7 +439,7 @@ final class DesktopEntryFile {
         if (encoded.length() > MAX_BYTES) {
             throw new IllegalArgumentException("desktop entry is too large");
         }
-        final byte[] bytes = encoded.getBytes(StandardCharsets.UTF_8);
+        final byte[] bytes = StrictUtf8.encode(encoded);
         if (bytes.length > MAX_BYTES) {
             throw new IllegalArgumentException("desktop entry is too large");
         }

@@ -2,14 +2,13 @@ package io.github.mekhontsev.magicdesk;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
@@ -447,7 +446,6 @@ public final class DiagnosticsActivity extends Activity {
                         : getString(R.string.diagnostics_self_test_complete, state.detail)
                 : status;
         showReport(report, resultStatus);
-        setActionsEnabled(true);
         renderRunState();
     }
 
@@ -629,6 +627,7 @@ public final class DiagnosticsActivity extends Activity {
     }
 
     private void collectVendorProbe() {
+        if (mLoading || DesktopSelfTestRunState.isActive() || !ShellAccess.isReady()) return;
         mLoading = true;
         setActionsEnabled(false);
         mStatus.setText(R.string.diagnostics_vendor_probe_running);
@@ -636,7 +635,7 @@ public final class DiagnosticsActivity extends Activity {
             String failure = "";
             try {
                 VendorDiscoveryReport.save(
-                        getApplicationContext(),
+                        getFilesDir(),
                         VendorDiscoveryReport.collect(
                                 getApplicationContext()));
             } catch (java.io.IOException | RuntimeException error) {
@@ -663,9 +662,10 @@ public final class DiagnosticsActivity extends Activity {
         setButtonEnabled(mRefresh, enabled);
         setButtonEnabled(mCopy, enabled && mReport != null && !mReport.text.isEmpty());
         setButtonEnabled(mShare, enabled && mReport != null && !mReport.text.isEmpty() && !mSharing);
-        setButtonEnabled(mSelfTest, enabled && ShellAccess.isReady());
+        final boolean shellReady = enabled && ShellAccess.isReady();
+        setButtonEnabled(mSelfTest, shellReady && RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT));
         setButtonEnabled(mOnboarding, enabled);
-        setButtonEnabled(mVendorProbe, enabled && ShellAccess.isReady());
+        setButtonEnabled(mVendorProbe, shellReady);
     }
 
     private static void setButtonEnabled(final Button button, final boolean enabled) {

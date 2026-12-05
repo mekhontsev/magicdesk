@@ -38,10 +38,11 @@ public final class DisplayViewerOutputTest {
             }
             static class DesktopDisplayCatalog {
                 static DisplayPresentations.Session s;
-                static DesktopDisplayInfo require(int id, String uid) throws IOException {
-                    if (!uid.equals("u"+id)) throw new IOException("stale display identity");
-                    return id==3?s.output:s.source;
+                static DesktopDisplayInfo[] read() {
+                    var output=new DesktopDisplayInfo(3);
+                    return new DesktopDisplayInfo[]{output,s.source};
                 }
+            """ + RuntimeSourceFixture.methods("DesktopDisplayCatalog", "require") + """
             }
             static class TaskCommandQueue { static void execute(Runnable r) { r.run(); } }
             static class Queue {
@@ -78,6 +79,8 @@ public final class DisplayViewerOutputTest {
                 }
                 var closing=session(); misplaced(c,closing); closing.closed=true; MAIN.drain();
                 check(DisplayViewerOutput.opens==0,"late fallback resurrected detached binding");
+                var rebound=session(); misplaced(c,rebound); rebound.source=new DesktopDisplayInfo(11); MAIN.drain();
+                check(rebound.closed && DisplayViewerOutput.opens==0,"fallback exposed an unverified source");
                 var gone=session(); misplaced(c,gone); DisplayManager.candidates[0].valid=false; MAIN.drain();
                 check(gone.closed && DisplayViewerOutput.opens==0,"removed output admitted");
                 DisplayManager.candidates[0].valid=true;

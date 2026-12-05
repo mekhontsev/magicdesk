@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, call, mock_open, patch
 import urllib.error
 
 from init_fixture import installed_boot, start_service, enable_runit_service, launch_with_completion, RUNIT_START, GUEST_PATH
@@ -364,11 +364,14 @@ class BootHelpers(unittest.TestCase):
             (root / 'installation.json').write_text(json.dumps(dict(
                 owned=[str(owned)], parents=[], backupDirectories=[str(backups)],
                 backups={str(current_file): str(saved_file), str(current_link): str(saved_link)})))
-            cleanup(root)
+            cleanup(root, 'systemd')
             self.assertEqual('original', current_file.read_text())
             self.assertEqual('missing-target', os.readlink(current_link))
             self.assertFalse(owned.exists())
             self.assertFalse(backups.exists())
+            owned.write_text('new installation')
+            cleanup(root, 'systemd')
+            self.assertEqual('new installation', owned.read_text())
 
     def test_k3s_cleanup_preserves_original_before_backup_was_moved(self):
         cleanup = runpy.run_path(str((_bootstrap.SOURCE / 'tests/shroot/fixtures/k3s-boot.py')))['cleanup']
@@ -378,8 +381,55 @@ class BootHelpers(unittest.TestCase):
             original.write_text('keep')
             (root / 'installation.json').write_text(json.dumps(dict(
                 owned=[], parents=[], backups={str(original): str(root / 'not-moved')})))
-            cleanup(root)
+            cleanup(root, 'openrc')
             self.assertEqual('keep', original.read_text())
+
+    def test_k3s_cleanup_does_not_stop_services_from_the_restored_generation(self):
+        boot = runpy.run_path(str(_bootstrap.fixture('k3s-boot.py')))['cleanup_boot']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'installation.json'
+            manifest.write_text(json.dumps(dict(owned=[], backups={}, parents=[], provider='nixos')))
+            foreign = {'/etc/systemd/system/k3s.service', '/usr/local/bin/k3s-killall.sh'}
+            exists = Path.exists
+            command, shutdown = Mock(), Mock()
+            with patch.dict(boot.__globals__, command=command, poweroff=shutdown, open=mock_open()), \
+                    patch.object(Path, 'exists', lambda path: str(path) in foreign or exists(path)):
+                boot(root, 'systemd')
+            command.assert_not_called()
+            shutdown.assert_called_once_with('systemd')
+            self.assertFalse(manifest.exists())
+
+    def test_k3s_cleanup_waits_for_owned_service_stop_before_removing_files(self):
+        cleanup = runpy.run_path(str(_bootstrap.fixture('k3s-boot.py')))['cleanup']
+        for init, service, stop in [('systemd', '/etc/systemd/system/k3s.service', ('systemctl', 'stop', 'k3s')),
+                                    ('openrc', '/etc/init.d/k3s', ('rc-service', 'k3s', 'stop'))]:
+            with self.subTest(init=init), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                sentinel = root / 'owned-data'
+                sentinel.touch()
+                manifest = root / 'installation.json'
+                manifest.write_text(json.dumps(dict(owned=[str(sentinel), service], backups={}, parents=[])))
+                exists = Path.exists
+                command = Mock(side_effect=RuntimeError('stop failed'))
+                with patch.dict(cleanup.__globals__, command=command), \
+                        patch.object(Path, 'exists', lambda path: str(path) == service or exists(path)), \
+                        self.assertRaisesRegex(RuntimeError, 'stop failed'):
+                    cleanup(root, init)
+                command.assert_called_once_with(*stop)
+                self.assertTrue(manifest.is_file() and sentinel.is_file())
+
+    def test_k3s_failure_report_reads_only_the_log_tail(self):
+        tail = runpy.run_path(str(_bootstrap.fixture('k3s-boot.py')))['print_log_tail']
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'log'
+            with log.open('wb') as stream:
+                stream.seek(32 * 1024 * 1024)
+                stream.write(b'\xffend')
+            with patch('sys.stdout', new_callable=io.StringIO) as output:
+                tail(log)
+                self.assertEqual(65536 + 1, len(output.getvalue()))
+                self.assertTrue(output.getvalue().endswith('\ufffdend\n'))
 
     def test_init_fixture_import_does_not_require_host_repository(self):
         source = (_bootstrap.SHROOT_TESTS / 'init_fixture.py').read_text()
@@ -525,6 +575,23 @@ class BootHelpers(unittest.TestCase):
             test_booted_nspawn.main()
         launch.assert_not_called()
 
+    def test_fixture_waits_for_parentless_client_before_attaching(self):
+        client = Mock()
+        child = dict(windowId=4, parentWindowId=3, mapped=True)
+        root = dict(windowId=3, parentWindowId=0, mapped=True)
+        def observe(operation, args):
+            if operation == 'wait_for_state' and args['condition'] == 'graphics_window_present':
+                # A dependent client can be published before its parent maps.
+                windows = [child, root] if args.get('parentWindowId') == 0 else [child]
+                return dict(matched=True, session=dict(windows=windows))
+            return dict(matched=True)
+        client.call.side_effect = observe
+        state = dict(sessionId='fixture', display=dict(id=7, uniqueId='display-7'))
+        attach_window(client, state, Mock())
+        self.assertEqual(3, state['windowId'])
+        self.assertIn(call('graphics.open_window', dict(sessionId='fixture', windowId=3,
+            placement='display', displayId=7, uniqueId='display-7')), client.call.call_args_list)
+
     def test_fixture_attach_reuses_only_its_live_window_on_selected_display(self):
         for hosts, opens in (([], True),
                              ([dict(attached=True, windowId=3, displayId=7)], False),
@@ -541,7 +608,8 @@ class BootHelpers(unittest.TestCase):
                 self.assertEqual([call('graphics.open_window', dict(sessionId='fixture', windowId=3,
                     placement='display', displayId=7, uniqueId='display-7'))] if opens else [], launches)
                 self.assertEqual(3, state['windowId'])
-                self.assertEqual('graphics_host_attached', client.call.call_args.args[1]['condition'])
+                self.assertEqual(call('wait_for_state', dict(condition='graphics_host_attached',
+                    sessionId='fixture', windowId=3, displayId=7, timeoutMillis=60000)), client.call.call_args)
 
     def test_editor_fixture_rejects_missing_extension_before_launch(self):
         main = runpy.run_path(str((_bootstrap.SHROOT_TESTS / 'fixtures') / 'vscode-gui.py'))['main']
@@ -864,15 +932,15 @@ class BootHelpers(unittest.TestCase):
         other = json.dumps(dict(label='other', launchId='unrelated')) + '\n'
         shell = Mock(side_effect=[owned + other, '', owned + other, other])
         client = Mock()
-        client.call.side_effect = [dict(sessions=[dict(sessionId='other')]), dict(matched=True),
-                                  dict(displays=[dict(id=13, uniqueId='other')]), dict(matched=True)]
+        client.call.side_effect = [dict(sessions=[dict(sessionId='other')]),
+                                   dict(displays=[dict(id=12, uniqueId='recycled-display')])]
         with patch('installed_desktop.threading.Event') as event:
             stop_owned_resources(client, shell, state)
         self.assertEqual([call.args[0] for call in shell.call_args_list], [
             '/runner image launches /store', '/runner image stop /store launch',
             '/runner image launches /store', '/runner image launches /store'])
         self.assertEqual([call.args[0] for call in client.call.call_args_list], [
-            'graphics.list', 'wait_for_state', 'list_displays', 'wait_for_state'])
+            'graphics.list', 'list_displays'])
         event.return_value.wait.assert_called_once()
 
     def test_launch_completion_retains_exec_status_and_final_output(self):
@@ -904,18 +972,23 @@ class BootHelpers(unittest.TestCase):
         state = dict(id='owned', environment=dict(store='/store'), runner='/runner',
                      launchCompletion='/fixture/launch.exit', sessionId='graphics')
         shell, client = Mock(return_value=''), Mock()
+        client.call.side_effect = [dict(sessions=[dict(sessionId='graphics')]), {}, dict(matched=True)]
         with patch('installed_desktop.time.monotonic', side_effect=[0, 31]):
-            with self.assertRaisesRegex(AssertionError, 'launcher did not exit'):
+            with self.assertRaisesRegex(RuntimeError, 'launcher did not exit'):
                 stop_owned_resources(client, shell, state)
-        client.call.assert_not_called()
+        self.assertNotIn('launchExitCode', state)
+        self.assertEqual([call.args[0] for call in client.call.call_args_list],
+                         ['graphics.list', 'graphics.stop', 'wait_for_state'])
+        self.assertEqual(client.call.call_args_list[1], call('graphics.stop', dict(sessionId='graphics')))
 
-    def test_stop_timeout_keeps_graphics_for_diagnosis(self):
+    def test_stop_timeout_reports_the_unretired_launch(self):
         state = dict(id='owned', environment=dict(store='/store'), runner='/runner')
         launch = json.dumps(dict(label='owned', launchId='launch'))
         shell, client = Mock(return_value=launch), Mock()
         with patch('installed_desktop.time.monotonic', side_effect=[0, 31]):
-            with self.assertRaisesRegex(AssertionError, 'did not stop'):
+            with self.assertRaisesRegex(RuntimeError, 'did not stop'):
                 stop_owned_resources(client, shell, state)
+        self.assertTrue(any('Owned guest launch did not stop' in error for error in state['resourceCleanupErrors']))
         client.call.assert_not_called()
 
     def test_stop_releases_only_its_phone_awake_lease(self):

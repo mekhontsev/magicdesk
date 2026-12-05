@@ -11,13 +11,17 @@ final class AndroidShortcutSpec {
             final AppLaunchTarget publisher,
             final String shortcutId) {
         if (publisher == null
-                || (application != null && !application.packageName.equals(publisher.packageName))
-                || shortcutId == null
-                || shortcutId.trim().isEmpty()) {
+                || (application != null && !application.packageName.equals(publisher.packageName))) {
             throw new IllegalArgumentException("invalid Android shortcut");
         }
         this.application = application;
         this.publisher = publisher;
-        this.shortcutId = shortcutId.trim();
+        this.shortcutId = requireId(shortcutId);
+    }
+
+    // ShortcutInfo IDs are opaque publisher keys, not user-entered command names.
+    static String requireId(String id) {
+        if (id == null || id.isEmpty()) throw new IllegalArgumentException("shortcut actionId is required");
+        return id;
     }
 }

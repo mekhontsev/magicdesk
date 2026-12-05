@@ -28,6 +28,7 @@ import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -369,7 +370,7 @@ final class FileManagerView {
         mStatus.setSingleLine(true);
         mRoot.addView(mStatus, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
-        updateSelection(0, false);
+        updateActions(List.of(), false);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -405,7 +406,7 @@ final class FileManagerView {
     }
 
     void setPath(final String path) {
-        if (!mPath.hasFocus()) {
+        if (!mPath.hasFocus() && !path.contentEquals(mPath.getText())) {
             mPath.setText(path);
             mPath.setSelection(mPath.length());
         }
@@ -497,16 +498,16 @@ final class FileManagerView {
         mCancelSave.setOnClickListener(view -> cancel.run());
     }
 
-    void updateSelection(final int count, final boolean hasClipboard) {
-        final boolean any = count > 0;
-        final boolean single = count == 1;
+    void updateActions(final Collection<ShellFileInfo> selection, final boolean hasClipboard) {
+        final boolean any = !selection.isEmpty();
+        final boolean single = selection.size() == 1;
         mCopy.setEnabled(any);
         mCut.setEnabled(any);
         mPaste.setEnabled(hasClipboard);
         mRename.setEnabled(single);
         mDelete.setEnabled(any);
         mProperties.setEnabled(single);
-        mOpenWith.setEnabled(single);
+        mOpenWith.setEnabled(single && !selection.iterator().next().directory);
     }
 
     void setTerminalVisible(final boolean visible) {
@@ -585,11 +586,11 @@ final class FileManagerView {
                 ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         bookmarks.setPadding(0, 0, dp(8), 0);
         addBookmark(bookmarks, R.string.file_manager_home,
-                "/storage/emulated/0", vertical);
+                ProfileSharedStorage.app().root.getPath(), vertical);
         addBookmark(bookmarks, R.string.file_manager_desktop,
-                "/storage/emulated/0/Desktop", vertical);
+                ProfileSharedStorage.app().desktop, vertical);
         addBookmark(bookmarks, R.string.file_manager_downloads,
-                "/storage/emulated/0/Download", vertical);
+                ProfileSharedStorage.app().downloads, vertical);
         addBookmark(bookmarks, R.string.file_manager_shell_access,
                 "/", vertical);
         return bookmarks;

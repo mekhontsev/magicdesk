@@ -56,14 +56,10 @@ final class DesktopNotificationMapper {
                     index++) {
                 final Notification.Action action =
                         notification.actions[index];
-                if (action == null || action.actionIntent == null
-                        || action.getRemoteInputs() != null
-                        || TextUtils.isEmpty(action.title)) {
-                    continue;
-                }
+                if (!canInvoke(action)) continue;
                 actions.add(
                         new DesktopNotificationListenerService.ActionEntry(
-                                index, trimText(action.title, 60)));
+                                index, preview(60, action.title)));
             }
         }
 
@@ -74,8 +70,7 @@ final class DesktopNotificationMapper {
                 userId,
                 loadApplicationLabel(
                         context, userId, statusBarNotification.getPackageName()),
-                trimText(
-                        extras.getCharSequence(Notification.EXTRA_TITLE), 160),
+                preview(160, extras.getCharSequence(Notification.EXTRA_TITLE)),
                 getNotificationText(extras),
                 statusBarNotification.getPostTime(),
                 importance,
@@ -98,6 +93,18 @@ final class DesktopNotificationMapper {
                 || TerminalNotifications.CHANNEL.equals(channelId);
     }
 
+    static boolean canInvoke(final Notification.Action action) {
+        return action != null && action.actionIntent != null && action.getRemoteInputs() == null
+                && !TextUtils.isEmpty(action.title);
+    }
+
+    static Notification.Action actionAt(final Notification notification, final int index) {
+        if (notification == null || notification.actions == null || index < 0
+                || index >= notification.actions.length) return null;
+        final Notification.Action action = notification.actions[index];
+        return canInvoke(action) ? action : null;
+    }
+
     private static String loadApplicationLabel(
             final Context context, final int userId, final String packageName) {
         try {
@@ -117,39 +124,35 @@ final class DesktopNotificationMapper {
         final CharSequence bigText =
                 extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if (!TextUtils.isEmpty(bigText)) {
-            return trimText(bigText, 600);
+            return preview(600, bigText);
         }
         final CharSequence text =
                 extras.getCharSequence(Notification.EXTRA_TEXT);
         if (!TextUtils.isEmpty(text)) {
-            return trimText(text, 600);
+            return preview(600, text);
         }
-        final CharSequence[] lines =
-                extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-        if (lines == null || lines.length == 0) {
-            return "";
-        }
-        final StringBuilder value = new StringBuilder();
-        for (final CharSequence line : lines) {
-            if (TextUtils.isEmpty(line)) {
-                continue;
-            }
-            if (value.length() > 0) {
-                value.append('\n');
-            }
-            value.append(line);
-        }
-        return trimText(value, 600);
+        return preview(600, extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES));
     }
 
-    static String trimText(final CharSequence text, final int maxLength) {
-        if (text == null) {
-            return "";
+    /** Equivalent to joining nonempty lines then trimming, without flattening unbounded extras. */
+    static String preview(final int limit, final CharSequence... lines) {
+        if (lines == null || limit <= 0) return "";
+        final StringBuilder prefix = new StringBuilder();
+        int end = 0;
+        for (CharSequence line : lines) {
+            if (line == null || line.length() == 0) continue;
+            if (end > 0 && prefix.length() < limit) prefix.append('\n');
+            for (int i = 0, length = line.length(); i < length; i++) {
+                char ch = line.charAt(i);
+                if (ch <= ' ' && end == 0) continue;
+                if (prefix.length() == limit) {
+                    if (ch > ' ') return BoundedText.prefix(prefix, limit - 1) + "\u2026";
+                } else {
+                    prefix.append(ch);
+                    if (ch > ' ') end = prefix.length();
+                }
+            }
         }
-        final String value = text.toString().trim();
-        if (value.length() <= maxLength) {
-            return value;
-        }
-        return value.substring(0, maxLength - 1) + "\u2026";
+        return prefix.substring(0, end);
     }
 }

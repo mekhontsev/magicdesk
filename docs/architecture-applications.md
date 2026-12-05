@@ -26,8 +26,8 @@ navigation remains an escape, not an application-enforced lock.
 
 The control panel uses `DisplayTableView`: one row per Android display with its
 identity, Desktop status, independent applications and Viewer links. The display list
-follows a full-width status and a shared row of clickable Access, Termux and Desktop
-summaries, without an extra section heading. `IntegrationStatusDialogs` separates
+follows the status and child-process limit indicator (stacked on narrow screens),
+then a row of clickable Access, Termux and Desktop summaries. `IntegrationStatusDialogs` separates
 read-only prerequisite summaries from explicit authorization/setup actions.
 Termux's `Available` summary describes the installed service and Android permission,
 not verified command execution. `TermuxConnectionStatus` starts one asynchronous,
@@ -90,9 +90,10 @@ The independent-application picker keeps one row per Android task on the selecte
 display. `LauncherAppRepository`, profile-scoped `AppReference` and `TaskTitle`
 provide the same icons and names as Start and task overview. Details identify
 terminal directories and Viewer sources; task numbers distinguish repeated
-titles instead of exposing package IDs as primary labels. Row activation and
-the separate close icon use `ApplicationTaskPlacement.controlIndependent`,
-retaining its live identity and ownership checks. Successful activation dismisses
+titles instead of exposing package IDs as primary labels. Activation and closure
+both validate the live task, original display and independent ownership. The
+close button requests closure through the same gateway as Task Manager, so a
+hosted application can confirm or decline it. Successful activation dismisses
 the picker; closing refreshes its task snapshot without closing the picker or
 adding a task observer. Empty and failed results remain explicit.
 
@@ -261,20 +262,17 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   These session settings do not modify Android's screen timeout. There is
   no boot receiver; the user starts MagicDesk manually. The notification body
   is a stable display-0 entry
-  point to Phone Control Panel; its separate touchpad action opens the
-  phone-side input panel. Both use direct, immutable Activity PendingIntents
-  with display-0 launch options, never service or broadcast trampolines.
+  point to Phone Control Panel. Console, black screen and touchpad use the same
+  panel entry with distinct actions. Each uses a direct, immutable Activity
+  PendingIntent with display-0 launch options, never a service or broadcast trampoline.
   `RuntimeNotificationContent` resolves the custom panel's dimensions and text
   sizes from the phone display before publishing `RemoteViews`. Its XML remains
   the layout owner; weight, wrapping and system decorations remain dynamic.
   Desktop density cannot become the scale of the phone's notification controls.
-  A separate **Terminal** action is present while a local PTY session exists,
-  with or without Desktop. Its Activity entry resolves the last focused terminal
-  at click time and uses `TerminalSessions.open` to activate the existing window
-  on its display or reattach a retained PTY. It never starts a replacement shell.
-  Window-focus callbacks record recency in `ConsoleTerminalRegistry`; session
-  registration and removal refresh the notification, not terminal output or polling.
-  Process-scoped PendingIntents cannot attach to a reused ID after app restart.
+  **Terminal** works with or without Desktop. Once the panel is focused and
+  unlocked, `TerminalSessions.resumeMostRecent` resolves the current session
+  from `ConsoleTerminalRegistry`. It opens the session picker when none exists.
+  The notification stores no PTY ID and never starts a replacement shell on its own.
   The touchpad action is offered for the selected external input display;
   the Activity validates its target again before requesting phone input.
   Any visible phone application suspends automatic touchpad restoration using
@@ -345,8 +343,9 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   with their existing owners. Pre-draw starts effects, and detach/theme changes
   cancel them without retaining callbacks or delaying closure.
   `ShellAppearanceSchema` supplies the
-  machine-readable contract and validation, while `AppearanceTransaction` owns
-  non-persisted preview leases shared by Settings, MCP and CLI. No theme creates
+  machine-readable contract and validation. `WorkspaceAppearance` uses
+  `AppearanceScope` for global and workspace preview leases; Settings, MCP
+  and CLI share that state through `AppearanceStore`. No theme creates
   a window manager, execution backend or service authorization.
 - `ThemeBundleStore` validates bounded, data-only archives and atomically installs
   immutable content-addressed assets. `ThemeAssets` prepares decoded resources off
@@ -361,7 +360,7 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   file.
 - `DesktopFolderController` owns asynchronous desktop-file operations and the
   lifecycle of an event-driven observer. `ShellDesktopDirectory` constrains
-  typed UserService operations to `/storage/emulated/0/Desktop` and owns its
+  typed UserService operations to `/storage/emulated/<userId>/Desktop` and owns its
   `FileObserver`. Each `DesktopWidgetController` owns its workspace's
   binding/configuration UI; `DesktopWidgetHosts` owns the Android host leases.
 - `ShellFileSystem` is the separate, general filesystem boundary used by the
@@ -739,7 +738,9 @@ optional single-click mode in Settings.
 ### Navigation And Directory Pages
 
 Files windows are separate Android tasks with independent navigation and
-selection state. `FileOperationClipboard` holds process-local shell paths and
+selection state. A confirmation uses the selection or destination from when the
+dialog opened; refreshing or navigating cannot retarget the operation.
+`FileOperationClipboard` holds process-local shell paths and
 an explicit `COPY` or `MOVE` intent; it is not a text clipboard and is never
 persisted. `FileClipboardInterop` is the only bridge to Android. A selection
 containing readable ordinary files is additionally published as read-only
@@ -800,7 +801,10 @@ the original service through a bound `ShellFileSearchHandle`. The cancellation
 is a one-way Binder signal, so closing the UI worker cannot discard it. It
 creates no persistent index or idle scanner. Each
 Files window also owns a shell-side `FileObserver` for only its current
-directory. Callback bursts are coalesced into one posted reload without a
+directory. It subscribes before the worker reads the listing; changes during
+the read trigger one refresh after the new path is published. A directory
+navigation also cancels recursive search, including navigation by shortcut.
+Callback bursts are coalesced into one posted reload without a
 polling interval or guessed delay; manual refresh remains available when a
 filesystem cannot be observed. Both the callback and the posted reload retain
 the observer's generation; closing it invalidates already queued events, so
@@ -824,9 +828,10 @@ a descriptor returned after cancellation is closed, and cancellation retains
 its Android exception type instead of becoming a file-not-found error. This
 does not interrupt an already running Binder call.
 The in-task **Open with** dialog avoids Android ResolverActivity hiding the
-desktop taskbar. It reads Android's current preferred handler. Its **Always**
-action asks the shell UserService to write the same PackageManager preferred
-activity record used by the system resolver; MagicDesk does not maintain a
+desktop taskbar. It resolves the Android default in the calling profile. A
+previous one-time choice does not bypass the chooser. Its **Always** action
+asks the shell UserService to write the system preferred activity for the
+Binder caller's Android user, not the shell user. MagicDesk does not maintain a
 second file-association database. The same dialog can include executable
 Desktop Entries from the MagicDesk desktop when their standard `MimeType`
 list matches and `Exec` accepts a file or URI field code. These command
@@ -855,7 +860,10 @@ underneath a running provider read. A failed launch response still exposes an al
 request id; an exception that prevents returning that id discards the request
 inside the integration gateway. Dropping a file or other Android content
 onto an application shortcut or a concrete taskbar instance enters the same
-gateway and preserves the source grant until delivery completes.
+gateway and preserves the source grant until delivery completes. Android drop
+targets retain their package and profile; a saved target from another profile
+does not deliver to the local copy of that package. A portable Desktop Entry
+without a saved identity resolves its recipient in the current profile.
 
 Incoming global Android URI drops are copied into the visible Files directory.
 Incomplete imports are removed when their recorded identity still matches,
@@ -1198,8 +1206,9 @@ neither HOME nor input ownership. The display catalog is read when the selector
 is opened; there is no new periodic observer. Explicit choices retain the live
 display identity and are revalidated at launch, so a disconnected destination
 cannot silently redirect an application to another screen. Changing the target
-or launch mode refreshes Recent and search without clearing the query; a managed
-mode resets to Auto when the selected destination has no Desktop. Start's application
+or launch mode refreshes Recent and search without clearing the query. Window
+resets to App default only when neither managed nor independent freeform is available.
+Fullscreen remains available without Desktop. Start's application
 context-menu launches use the same captured destination. Fullscreen remains the
 existing window presentation, not a separate task-ownership mode.
 

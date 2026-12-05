@@ -22,7 +22,7 @@ public final class ShellDesktopTaskReleaseTest {
                     FrameworkTaskSnapshot(int id) { taskId = id; task = id; windowingMode = id == 21 ? 1 : 5; }
                 }
                 static class FrameworkTaskSnapshotSource {
-                    static List<FrameworkTaskSnapshot> readWindowState(Object s, int d, int limit) {
+                    static List<FrameworkTaskSnapshot> readWindowState(Object s, int d) {
                         return List.of(new FrameworkTaskSnapshot(21), new FrameworkTaskSnapshot(99),
                                 new FrameworkTaskSnapshot(22));
                     }

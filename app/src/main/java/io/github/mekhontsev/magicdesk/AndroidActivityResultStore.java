@@ -10,6 +10,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -234,8 +235,28 @@ final class AndroidActivityResultStore {
             this.entry = entry;
         }
 
-        JSONObject toJson() throws JSONException {
-            return entry.toJson();
+        /** Null means the user cancelled. A partial or empty document selection is not success. */
+        List<Uri> selectedUris(final Uri cameraOutput) throws IOException {
+            if (!"completed".equals(entry.state)) {
+                throw new IOException(entry.error.isEmpty() ? "Selection failed" : entry.error);
+            }
+            if (entry.resultCode != android.app.Activity.RESULT_OK) return null;
+            if (cameraOutput != null) return List.of(cameraOutput);
+            if (entry.data.optBoolean("clipUrisTruncated")) {
+                throw new IOException("Too many selected files; select at most "
+                        + AndroidActivityResultData.MAX_CLIP_ITEMS + " at a time");
+            }
+            final var uris = AndroidActivityResultData.returnedUris(entry.data);
+            if (uris.isEmpty()) throw new IOException("File picker returned no content URI");
+            final var selected = new ArrayList<Uri>(uris.size());
+            for (final String address : uris) {
+                final Uri uri = Uri.parse(address);
+                if (!"content".equals(uri.getScheme()) || uri.getAuthority() == null || uri.getAuthority().isEmpty()) {
+                    throw new IOException("File picker returned an invalid document URI");
+                }
+                selected.add(uri);
+            }
+            return selected;
         }
 
         @Override
@@ -273,7 +294,7 @@ final class AndroidActivityResultStore {
         if (modeFlags == 0) {
             return persisted;
         }
-        for (final String uri : result.returnedUris) {
+        for (final String uri : AndroidActivityResultData.returnedUris(result.json)) {
             if (!"content".equalsIgnoreCase(Uri.parse(uri).getScheme())) {
                 continue;
             }

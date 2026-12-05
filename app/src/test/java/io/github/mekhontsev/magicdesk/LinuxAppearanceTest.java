@@ -38,11 +38,62 @@ public final class LinuxAppearanceTest {
     }
 
     @Test public void lifecycleUsesConfigurationEventsAndReleasesTheSubscription() throws Exception {
-        String source = java.nio.file.Files.readString(java.nio.file.Path.of(RuntimeSourceFixture.MAIN, "LinuxAppearance.java"));
-        assertTrue(source.contains("registerComponentCallbacks(this)"));
-        assertTrue(source.contains("unregisterComponentCallbacks(this)"));
-        assertTrue(source.contains("value != current"));
-        assertFalse(source.contains("postDelayed"));
-        assertFalse(source.contains("ShellAccess"));
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+                interface IntConsumer extends java.util.function.IntConsumer {}
+                interface ComponentCallbacks {
+                    void onConfigurationChanged(Configuration value);
+                    void onLowMemory();
+                }
+                static final class Configuration {
+                    static final int UI_MODE_NIGHT_MASK=48, UI_MODE_NIGHT_YES=32, UI_MODE_NIGHT_NO=16;
+                    int uiMode=UI_MODE_NIGHT_NO;
+                }
+                static final class HostedColorScheme { static final int NONE=0,DARK=1,LIGHT=2; }
+                static class android { static class util { static class Log {
+                    static void w(String t,String m,Throwable error) {}
+                } } }
+                static final class Context {
+                    final Configuration config=new Configuration();
+                    ComponentCallbacks callback;
+                    int starts,stops;
+                    Context getApplicationContext(){return this;}
+                    Context getResources(){return this;}
+                    Configuration getConfiguration(){return config;}
+                    void registerComponentCallbacks(ComponentCallbacks cb) {
+                        check(callback==null, "duplicate subscription"); starts++; callback=cb;
+                    }
+                    void unregisterComponentCallbacks(ComponentCallbacks cb) {
+                        check(callback==cb, "removed another subscription"); callback=null; stops++;
+                    }
+                }
+                """ + "static " + RuntimeSourceFixture.nestedClass("LinuxAppearance", "LinuxAppearance") + """
+                public static void verify() {
+                    Context ctx=new Context();
+                    var owner=new OperationResources();
+                    LinuxAppearance.follow(ctx,owner,scheme -> { throw new IllegalStateException("initial notification"); });
+                    check(ctx.callback==null && ctx.stops==1, "failed initial delivery leaked subscription");
+                    List<Integer> values=new ArrayList<>();
+                    boolean[] fail={false};
+                    LinuxAppearance.follow(ctx,owner,scheme -> {
+                        if(fail[0]) throw new IllegalStateException("renderer unavailable");
+                        values.add(scheme);
+                    });
+                    var saved=ctx.callback;
+                    saved.onConfigurationChanged(ctx.config);
+                    check(values.equals(List.of(2)), "duplicated initial notification");
+                    ctx.config.uiMode=Configuration.UI_MODE_NIGHT_YES;
+                    fail[0]=true; saved.onConfigurationChanged(ctx.config);
+                    fail[0]=false; saved.onConfigurationChanged(ctx.config);
+                    check(values.equals(List.of(2,1)), "failure marked theme delivered");
+                    owner.close(); owner.close();
+                    ctx.config.uiMode=Configuration.UI_MODE_NIGHT_NO;
+                    saved.onConfigurationChanged(ctx.config);
+                    LinuxAppearance.follow(ctx,owner,values::add);
+                    check(ctx.starts==2 && ctx.stops==2 && values.equals(List.of(2,1)), "retired subscription revived");
+                    var closing=new OperationResources();
+                    LinuxAppearance.follow(ctx,closing,scheme -> closing.close());
+                    check(ctx.starts==3 && ctx.stops==3 && ctx.callback==null,"owner closed during handoff");
+                }
+                """, "OperationResources", "ResourceCleanup");
     }
 }

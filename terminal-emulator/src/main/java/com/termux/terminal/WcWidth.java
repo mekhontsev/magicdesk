@@ -534,8 +534,7 @@ public final class WcWidth {
 
     /** The width at an index position in a java char array. */
     public static int width(char[] chars, int index) {
-        char c = chars[index];
-        return Character.isHighSurrogate(c) ? width(Character.toCodePoint(c, chars[index + 1])) : width(c);
+        return width(Character.codePointAt(chars, index));
     }
 
     /**
@@ -547,18 +546,11 @@ public final class WcWidth {
             return 0;
 
         int count = 0;
-        for (int i = start; i < end && i < chars.length;) {
-            if (Character.isHighSurrogate(chars[i])) {
-                if (width(Character.toCodePoint(chars[i], chars[i + 1])) <= 0) {
-                    count++;
-                }
-                i += 2;
-            } else {
-                if (width(chars[i]) <= 0) {
-                    count++;
-                }
-                i++;
-            }
+        int limit = Math.min(end, chars.length);
+        for (int i = start; i < limit;) {
+            int point = Character.codePointAt(chars, i, limit);
+            if (width(point) == 0) count++;
+            i += Character.charCount(point);
         }
         return count;
     }

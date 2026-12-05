@@ -10,6 +10,7 @@ import android.view.Display;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 /** On-demand capture. Callers own selection and publication, not a second capture backend. */
 final class CaptureService {
@@ -21,21 +22,30 @@ final class CaptureService {
     Image capture(final CaptureRequest request) throws IOException {
         if (request == null) throw new IllegalArgumentException("capture request is required");
         if (request.target() == CaptureRequest.Target.TASK) return captureTask(request);
+        final var output = new ByteArrayOutputStream();
+        final Frame display = writeDisplay(request, output, MAX_CAPTURE_BYTES);
+        return new Image(request, display.width(), display.height(), display.rotation(),
+                request.regionFor(display.width(), display.height()), output.toByteArray(), null);
+    }
+
+    void writeDisplayPng(int displayId, OutputStream output) throws IOException {
+        writeDisplay(new CaptureRequest(CaptureRequest.Target.DISPLAY, displayId, null),
+                output, Long.MAX_VALUE);
+    }
+
+    private Frame writeDisplay(CaptureRequest request, OutputStream output, long limit) throws IOException {
         final Frame display = resolve(request.id());
         final CaptureRequest.Region region = request.regionFor(display.width(), display.height());
-        if (region.width() > 8192 || region.height() > 8192) {
-            throw new IllegalArgumentException("capture dimensions exceed 8192 pixels");
-        }
-        final byte[] png;
+        CaptureRequest.requireDisplayOutput(region.width(), region.height());
         try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(
                 ShellAccess.openDisplayCapture(display.source(),
                         new Rect(region.left(), region.top(), region.right(), region.bottom()),
                         region.width(), region.height()))) {
-            png = readBounded(input);
+            copyPng(input, output, limit);
         }
         // Reject an observed geometry change instead of returning stale coordinate metadata.
         display.requireSameGeometry(resolve(display.displayId()));
-        return new Image(request, display.width(), display.height(), display.rotation(), region, png, null);
+        return display;
     }
 
     private Image captureTask(final CaptureRequest request) throws IOException {
@@ -52,11 +62,9 @@ final class CaptureService {
     }
 
     Samples samplePixels(final int displayId, final int[] x, final int[] y) throws IOException {
-        if (x == null || y == null || x.length == 0 || x.length != y.length || x.length > 64) {
-            throw new IllegalArgumentException("points must contain 1 to 64 coordinates");
-        }
+        var bounds = CaptureRequest.pixelBounds(x, y);
         final Frame display = resolve(displayId);
-        for (int i = 0; i < x.length; i++) display.requirePixel(x[i], y[i]);
+        display.requirePixel(bounds.right() - 1, bounds.bottom() - 1);
         final int[] colors = ShellAccess.captureDisplayPixels(display.source(), x, y);
         display.requireSameGeometry(resolve(displayId));
         return new Samples(display, colors);
@@ -78,14 +86,20 @@ final class CaptureService {
 
     private static byte[] readBounded(final InputStream input) throws IOException {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        copyPng(input, output, MAX_CAPTURE_BYTES);
+        return output.toByteArray();
+    }
+
+    static void copyPng(InputStream input, OutputStream output, long limit) throws IOException {
         final byte[] buffer = new byte[32 * 1024];
+        long bytes = 0;
         int read;
         while ((read = input.read(buffer)) >= 0) {
-            if (read > MAX_CAPTURE_BYTES - output.size()) throw new IOException("capture is too large");
+            if (read > limit - bytes) throw new IOException("capture is too large");
+            bytes += read;
             output.write(buffer, 0, read);
         }
-        if (output.size() == 0) throw new IOException("capture returned no image");
-        return output.toByteArray();
+        if (bytes == 0) throw new IOException("capture returned no image");
     }
 
     record Frame(int displayId, int width, int height, int rotation) {

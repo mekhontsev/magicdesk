@@ -100,7 +100,11 @@ public final class DesktopCloseFailureTest {
                     static boolean isLocalDesktopActiveOrStarting() { return false; }
                 }
                 static class ExternalDisplayController {
-                    static boolean displayExists(int id) { return !failure.equals("removed-display"); }
+                    static boolean displayExists(int id) throws IOException {
+                        check(expectedRecovery, "unused recovery still probed the display");
+                        if (failure.equals("unknown-display")) throw new IOException("catalog lost");
+                        return !failure.equals("removed-display");
+                    }
                 }
                 static class PhoneDesktopTaskRecovery {
                     static class Result { boolean success = true, cancelled; String message = ""; }
@@ -144,7 +148,7 @@ public final class DesktopCloseFailureTest {
                             "protection-result",
                             "screen-unowned", "protection", "park", "close",
                             "recover", "projection", "projection-result", "display-mode", "display-mode-io",
-                            "surfaces", "present", "panel", "remove", "removed-display", "recovery-result")) {
+                            "surfaces", "present", "panel", "remove", "removed-display", "unknown-display", "recovery-result")) {
                         failure = fail; active = 7; completions = 0; events.clear();
                         selectedRecovery = expectedRecovery = true;
                         Fixture f = new Fixture();
@@ -159,6 +163,8 @@ public final class DesktopCloseFailureTest {
                                 .contains(fail);
                         check(succeeded[0] == expectedSuccess, "incorrect close result after " + fail);
                         check(active == -1, "session retained after " + fail);
+                        check(events.containsAll(List.of("home", "input", "close", "display-mode")),
+                                "missing teardown stage: " + events);
                         check(events.indexOf("home") < events.indexOf("input"), "HOME was not first");
                         if (fail.equals("screen-unowned")) {
                             check(!events.contains("phone"), "changed unowned phone power");
@@ -182,6 +188,7 @@ public final class DesktopCloseFailureTest {
                         check(events.indexOf("display-mode") < events.indexOf("surfaces"),
                                 "display default survived teardown: " + events);
                         if (events.contains("released")) {
+                            check(events.contains("captured"), "handoff without snapshot: " + events);
                             check(events.indexOf("captured") < events.indexOf("display-mode")
                                     && events.indexOf("display-mode") < events.indexOf("released"),
                                     "display default must change between snapshot and task handoff: " + events);

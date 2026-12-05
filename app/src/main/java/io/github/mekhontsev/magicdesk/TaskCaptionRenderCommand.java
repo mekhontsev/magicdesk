@@ -227,13 +227,7 @@ public final class TaskCaptionRenderCommand {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable current = error;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        final String message = current.getMessage();
-        return message == null || message.isEmpty()
-                ? current.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     static final class Observation {
@@ -257,6 +251,10 @@ public final class TaskCaptionRenderCommand {
                 final int totalPixels,
                 final DisplayPixelProbe.RegionSignature signature,
                 final String crop) {
+            if (totalPixels != (long) width * height || contrastingPixels < 0
+                    || contrastingPixels > totalPixels || maxContrast < 0 || maxContrast > 255) {
+                throw new IllegalArgumentException("inconsistent caption render statistics");
+            }
             this.visuallyVaried = visuallyVaried;
             this.width = width;
             this.height = height;

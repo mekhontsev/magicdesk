@@ -60,7 +60,7 @@ final class DesktopSelfTestShellProbe {
         for (Panel panel : panels) {
             final var bounds = panel.content().intersect(content);
             if (bounds.isEmpty()) throw new IllegalArgumentException("Empty panel: " + panel.id());
-            // Keep samples away from the fixture's centered editor and its lower underline.
+            // Sample away from the fixture's centered text and caret.
             final int x = bounds.left() + bounds.width() / (panel.edge().vertical() ? 4 : 8);
             final int y = bounds.top() + bounds.height() / (panel.edge().vertical() ? 8 : 4);
             result.add(new Point(x, y));

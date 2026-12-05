@@ -2,6 +2,7 @@
 #include "../magicdesk_guest_files.c"
 #undef main
 #include <assert.h>
+#include <poll.h>
 #include <sys/wait.h>
 
 static void send_request(int socket, unsigned char operation, const char *path) {
@@ -176,12 +177,18 @@ int main(void) {
     fd = open(large, O_WRONLY | O_CREAT | O_EXCL, 0600);
     assert(fd >= 0 && !ftruncate(fd, 128LL * 1024 * 1024 + 1)); close(fd);
     int sockets[2]; assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
+    int command_pipe[2]; assert(!pipe(command_pipe));
     pid_t worker = fork(); assert(worker >= 0);
     if (!worker) {
+        sigset_t mask; sigemptyset(&mask); sigaddset(&mask, SIGTERM);
+        assert(!sigprocmask(SIG_BLOCK, &mask, NULL));
         close(sockets[0]); _exit(run_worker(sockets[1], getppid()));
     }
-    close(sockets[1]);
+    close(sockets[1]); close(command_pipe[1]);
     fd = request(sockets[0], link, 0);
+    struct pollfd writer_gone = {.fd = command_pipe[0], .events = POLLIN};
+    assert(poll(&writer_gone, 1, 1000) == 1 && (writer_gone.revents & POLLHUP));
+    close(command_pipe[0]);
     assert(!unlink(file));
     char bytes[4]; assert(read(fd, bytes, sizeof(bytes)) == 4 && !memcmp(bytes, "data", 4)); close(fd);
     request(sockets[0], file, ENOENT);
@@ -205,6 +212,8 @@ int main(void) {
     fd = request(sockets[0], imported, 0);
     assert(read(fd, bytes, 4) == 4 && !memcmp(bytes, "body", 4)); close(fd);
     assert(!kill(worker, SIGTERM));
+    struct timeval stop_timeout = {.tv_sec = 2};
+    assert(!setsockopt(sockets[0], SOL_SOCKET, SO_RCVTIMEO, &stop_timeout, sizeof(stop_timeout)));
     assert(read(sockets[0], bytes, sizeof(bytes)) == 0);
     close(sockets[0]);
     int status; assert(waitpid(worker, &status, 0) == worker && WIFEXITED(status) && !WEXITSTATUS(status));

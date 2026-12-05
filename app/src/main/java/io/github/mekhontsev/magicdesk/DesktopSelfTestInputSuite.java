@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.view.Display;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 
@@ -55,7 +56,7 @@ final class DesktopSelfTestInputSuite {
         while (true) {
             DesktopSelfTestRunState.checkpoint();
             if (DesktopRuntimeBridge.hasWorkspace(displayId)
-                    && MagicDeskRuntime.isPointerTransportReady()) {
+                    && MagicDeskRuntime.isPointerTransportReady(displayId)) {
                 return "display=" + displayId + ", virtual mouse and routing ready";
             }
             final long remaining = deadline - SystemClock.uptimeMillis();
@@ -152,7 +153,7 @@ final class DesktopSelfTestInputSuite {
                 + STEP_TIMEOUT_MILLIS;
         String lastDetail = "caption remained visually uniform";
         do {
-            final ShellAccess.CommandResult response;
+            final ShellCommandResult response;
             try {
                 response = ShellAccess.executeCommand(
                         TaskCaptionRenderCommand.createCommand(
@@ -174,7 +175,7 @@ final class DesktopSelfTestInputSuite {
                 try {
                     final TaskCaptionRenderCommand.Observation observation =
                             TaskCaptionRenderCommand.parseObservation(
-                                    response.output);
+                                    response.completeOutput());
                     final DisplayPixelProbe.RegionDifference difference =
                             reference.observation == null
                                     ? null : observation.signature.compare(
@@ -207,7 +208,7 @@ final class DesktopSelfTestInputSuite {
             final DesktopSelfTestGeometry geometry) {
         final Rect crop = geometry.captionRenderSample(windowBounds);
         try {
-            final ShellAccess.CommandResult response =
+            final ShellCommandResult response =
                     ShellAccess.executeCommand(
                             TaskCaptionRenderCommand.createReferenceCommand(
                                     captureSource, crop));
@@ -218,7 +219,7 @@ final class DesktopSelfTestInputSuite {
             return CaptionReference.available(
                     crop,
                     TaskCaptionRenderCommand.parseObservation(
-                            response.output));
+                            response.completeOutput()));
         } catch (IOException | IllegalArgumentException error) {
             return CaptionReference.unavailable(
                     crop, usefulMessage(error));
@@ -318,14 +319,14 @@ final class DesktopSelfTestInputSuite {
         TaskCaptionSurfaceCommand.State lastState =
                 TaskCaptionSurfaceCommand.State.ABSENT;
         do {
-            final ShellAccess.CommandResult response =
+            final ShellCommandResult response =
                     ShellAccess.executeCommand(
                             TaskCaptionSurfaceCommand.createCommand(taskId));
             if (response.exitCode != 0) {
                 throw new IOException(response.output.trim());
             }
             lastState = TaskCaptionSurfaceCommand.parseResult(
-                    response.output, taskId).get(Integer.valueOf(taskId));
+                    response.completeOutput(), taskId).get(Integer.valueOf(taskId));
             if (lastState == TaskCaptionSurfaceCommand.State.VISIBLE) {
                 return "task=" + taskId + ", surface=" + lastState.label;
             }
@@ -441,8 +442,7 @@ final class DesktopSelfTestInputSuite {
                         displayId,
                         firstTaskId,
                         firstToken,
-                        leftBounds,
-                        "2"));
+                        leftBounds, rightBounds, geometry, "2"));
         check(result,
                 "FOCUS-003",
                 "Restore right text focus through desktop focus service",
@@ -458,7 +458,7 @@ final class DesktopSelfTestInputSuite {
                 "Switch mouse focus back to right window",
                 () -> focusFieldThroughMouse(
                         context, displayId, secondTaskId,
-                        secondToken, rightBounds, "5"));
+                        secondToken, rightBounds, leftBounds, geometry, "5"));
         runNativeCaptionPlacementFocusTests(
                 context,
                 result,
@@ -536,28 +536,19 @@ final class DesktopSelfTestInputSuite {
             final String secondToken,
             final DesktopSelfTestGeometry geometry) {
         final String preparationCode = "MAXIMIZED-ALT-TAB-001";
-        DesktopSelfTestHostObserver.stage(preparationCode);
-        final MaximizedTaskPair pair;
-        try {
+        final MaximizedTaskPair pair = check(result, preparationCode, "Prepare two maximized windows", () -> {
             // Native caption maximize uses the live WMS work area, so refresh
             // geometry after the preceding focus operations have settled.
             final DesktopSelfTestGeometry currentGeometry =
                     DesktopSelfTestViewportProbe.await(
                             context, displayId, geometry);
-            pair = prepareMaximizedPair(
+            return prepareMaximizedPair(
                     displayId,
                     firstTaskId,
                     secondTaskId,
                     currentGeometry);
-            result.add(DesktopSelfTestResult.State.PASS,
-                    preparationCode,
-                    "Prepare two maximized windows",
-                    pair.describe());
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    preparationCode,
-                    "Prepare two maximized windows",
-                    usefulMessage(error));
+        }, MaximizedTaskPair::describe);
+        if (pair == null) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
                     "MAXIMIZED-ALT-TAB-002",
                     "Switch between two maximized windows",
@@ -695,8 +686,7 @@ final class DesktopSelfTestInputSuite {
             final Rect otherBounds) throws IOException {
         TaskStackParser.Entry target = null;
         TaskStackParser.Entry other = null;
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(
-                ShellAccess.run("/system/bin/cmd activity stack list"))) {
+        for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
             if (task.displayId != displayId) {
                 continue;
             }
@@ -735,8 +725,7 @@ final class DesktopSelfTestInputSuite {
             final DesktopSelfTestGeometry geometry) throws IOException {
         TaskStackParser.Entry first = null;
         TaskStackParser.Entry second = null;
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(
-                ShellAccess.run("/system/bin/cmd activity stack list"))) {
+        for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
             if (task.displayId != displayId) {
                 continue;
             }
@@ -783,21 +772,8 @@ final class DesktopSelfTestInputSuite {
             final String secondToken,
             final DesktopSelfTestGeometry geometry) {
         final String preparationCode = "FULLSCREEN-ALT-TAB-001";
-        DesktopSelfTestHostObserver.stage(preparationCode);
-        try {
-            result.add(DesktopSelfTestResult.State.PASS,
-                    preparationCode,
-                    "Prepare two fullscreen windows",
-                    prepareFullscreenPair(
-                            displayId,
-                            firstTaskId,
-                            secondTaskId,
-                            geometry));
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    preparationCode,
-                    "Prepare two fullscreen windows",
-                    usefulMessage(error));
+        if (check(result, preparationCode, "Prepare two fullscreen windows",
+                () -> prepareFullscreenPair(displayId, firstTaskId, secondTaskId, geometry)) == null) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
                     "FULLSCREEN-ALT-TAB-002",
                     "Switch between two fullscreen windows",
@@ -905,16 +881,12 @@ final class DesktopSelfTestInputSuite {
             final DesktopSelfTestResult result,
             final int displayId,
             final DisplayCaptureSource captureSource,
-            final DesktopSelfTestGeometry geometry) {
+            final DesktopSelfTestGeometry geometry) throws DesktopSelfTestSteps.AbortSelfTest {
         final String code = "FULLSCREEN-MIXED-001";
-        MixedFreeformFixture fixture = null;
-        MixedFreeformFixture first = null;
-        MixedFreeformFixture second = null;
-        try {
-            DesktopSelfTestRunState.checkpoint();
+        final String observed = check(result, code, "Activate selected fullscreen above covering freeform", () -> {
             DesktopSelfTestHostObserver.stage(
                     "FULLSCREEN-MIXED-001-LAUNCH-FREEFORM");
-            fixture = launchMixedFreeformFixture(
+            final MixedFreeformFixture fixture = launchMixedFreeformFixture(
                     context,
                     displayId,
                     geometry.primaryWindow(),
@@ -922,7 +894,7 @@ final class DesktopSelfTestInputSuite {
             DesktopSelfTestRunState.checkpoint();
             DesktopSelfTestHostObserver.stage(
                     "FULLSCREEN-MIXED-001-LAUNCH-FIRST");
-            first = launchMixedFreeformFixture(
+            final MixedFreeformFixture first = launchMixedFreeformFixture(
                     context,
                     displayId,
                     geometry.captionControlsWindow(false),
@@ -930,7 +902,7 @@ final class DesktopSelfTestInputSuite {
             DesktopSelfTestRunState.checkpoint();
             DesktopSelfTestHostObserver.stage(
                     "FULLSCREEN-MIXED-001-LAUNCH-SECOND");
-            second = launchMixedFreeformFixture(
+            final MixedFreeformFixture second = launchMixedFreeformFixture(
                     context,
                     displayId,
                     geometry.captionControlsWindow(true),
@@ -1034,18 +1006,12 @@ final class DesktopSelfTestInputSuite {
                     DesktopSelfTestFixtureAppearance.SECONDARY);
 
             DesktopSelfTestRunState.checkpoint();
-            // The simulated-display removal suite requires every remaining
-            // fixture to be fullscreen. This is a normal user transition and
-            // also leaves the other targets in one cleanup-friendly state.
+            // Leave the formerly covered task focused and fullscreen before display removal.
             focusTaskThroughDesktop(displayId, fixture.taskId);
             waitForFrontTask(displayId, fixture.taskId);
             waitForTaskInputFocus(displayId, fixture.taskId);
             enterFullscreenThroughShortcut(displayId, fixture.taskId);
-            result.add(
-                    DesktopSelfTestResult.State.PASS,
-                    code,
-                    "Activate selected fullscreen above covering freeform",
-                    freeformFocus
+            return freeformFocus
                             + ", backgrounds="
                             + DesktopTransitionSurfaceProbe.formatColor(
                                     initialBackgroundColor)
@@ -1069,47 +1035,14 @@ final class DesktopSelfTestInputSuite {
                                     concealedTaskbarColor)
                             + ", fullscreen=" + second.taskId
                             + ", older=" + first.taskId
-                            + ", freeform-on-fullscreen=occluded");
-        } catch (DesktopSelfTestRunState.Cancelled cancelled) {
-            throw cancelled;
-        } catch (Exception error) {
-            result.add(
-                    DesktopSelfTestResult.State.FAIL,
-                    code,
-                    "Activate selected fullscreen above covering freeform",
-                    usefulMessage(error));
-        } finally {
-            // Display removal is only reliable after every surviving fixture
-            // has left the default freeform workspace. Preserve the assertion
-            // result above, but always reach the same production cleanup state.
-            normalizeMixedFixtureForCleanup(displayId, fixture);
-            normalizeMixedFixtureForCleanup(displayId, first);
-            normalizeMixedFixtureForCleanup(displayId, second);
-        }
-    }
-
-    private static void normalizeMixedFixtureForCleanup(
-            final int displayId,
-            final MixedFreeformFixture fixture) {
-        if (fixture == null) {
-            return;
-        }
-        try {
-            final TaskStackParser.Entry task =
-                    DesktopSelfTestTasks.findTaskById(
-                            ShellAccess.run(
-                                    "/system/bin/cmd activity stack list"),
-                            fixture.taskId);
-            if (task == null || task.displayId != displayId
-                    || !"freeform".equals(task.windowingMode)) {
-                return;
-            }
-            focusTaskThroughDesktop(displayId, fixture.taskId);
-            waitForFrontTask(displayId, fixture.taskId);
-            waitForTaskInputFocus(displayId, fixture.taskId);
-            enterFullscreenThroughShortcut(displayId, fixture.taskId);
-        } catch (Exception ignored) {
-            // The global cleanup reports any task that could not be normalized.
+                            + ", freeform-on-fullscreen=occluded";
+        });
+        if (observed == null) {
+            DesktopSelfTestSteps.require(result, "FULLSCREEN-MIXED-CLEANUP",
+                    "Close fixtures after a failed mixed-window check", () -> {
+                DesktopSelfTestCleanup.removeFixtureTasks();
+                return "closed";
+            });
         }
     }
 
@@ -1130,7 +1063,6 @@ final class DesktopSelfTestInputSuite {
         final DesktopTaskLaunchProbe.Observation launch =
                 DesktopSelfTestTasks.launchWindowedAndObserve(
                         displayId, bounds, FIXTURE_CLASS, intent);
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(launch.taskId);
         DesktopSelfTestFixtureState.awaitFirstFrame(
                 context, token, displayId);
         waitForTask(
@@ -1193,11 +1125,8 @@ final class DesktopSelfTestInputSuite {
                 + STEP_TIMEOUT_MILLIS;
         int actualColor = 0;
         do {
-            final String output = ShellAccess.run(
-                    DesktopTransitionSurfaceProbe.createCaptureCommand(
-                            captureSource, x, y));
-            actualColor = DesktopTransitionSurfaceProbe.parseReference(
-                    captureSource, x, y, output).color;
+            DesktopSelfTestRunState.checkpoint();
+            actualColor = ShellAccess.captureDisplayPixel(captureSource, x, y);
             if (matches.test(actualColor)) {
                 return actualColor;
             }
@@ -1322,8 +1251,7 @@ final class DesktopSelfTestInputSuite {
             final String secondToken,
             final DesktopSelfTestGeometry geometry) {
         final String restoreCode = "FULLSCREEN-LIFECYCLE-001";
-        DesktopSelfTestHostObserver.stage(restoreCode);
-        try {
+        if (check(result, restoreCode, "Restore one task without changing its fullscreen peer", () -> {
             inspectFullscreenPair(displayId, secondTaskId, firstTaskId);
             if (!MagicDeskRuntime.handleActiveTaskShortcut(
                     DesktopWindowAction.RESTORE)) {
@@ -1342,25 +1270,17 @@ final class DesktopSelfTestInputSuite {
                     FIXTURE_CLASS,
                     task -> task.taskId == firstTaskId
                             && "fullscreen".equals(task.windowingMode));
-            result.add(DesktopSelfTestResult.State.PASS,
-                    restoreCode,
-                    "Restore one task without changing its fullscreen peer",
-                    "restored=" + secondTaskId + "/freeform/"
-                            + DesktopSelfTestGeometry.format(restored.bounds)
-                            + ", peer=" + peer.taskId + "/fullscreen");
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    restoreCode,
-                    "Restore one task without changing its fullscreen peer",
-                    usefulMessage(error));
+            return "restored=" + secondTaskId + "/freeform/"
+                    + DesktopSelfTestGeometry.format(restored.bounds)
+                    + ", peer=" + peer.taskId + "/fullscreen";
+        }) == null) {
             addSkippedFullscreenLifecycleResults(
                     result, "fullscreen restore failed");
             return;
         }
 
         final String closeCode = "FULLSCREEN-LIFECYCLE-002";
-        DesktopSelfTestHostObserver.stage(closeCode);
-        try {
+        if (check(result, closeCode, "Close the active task inside a fullscreen task area", () -> {
             enterFullscreenThroughShortcut(displayId, secondTaskId);
             focusFullscreenPairThroughAltTab(
                     context,
@@ -1377,15 +1297,8 @@ final class DesktopSelfTestInputSuite {
                         "MagicDesk fullscreen close is unavailable");
             }
             waitForTaskAbsent(firstTaskId);
-            result.add(DesktopSelfTestResult.State.PASS,
-                    closeCode,
-                    "Close the active task inside a fullscreen task area",
-                    "closed=" + firstTaskId);
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    closeCode,
-                    "Close the active task inside a fullscreen task area",
-                    usefulMessage(error));
+            return "closed=" + firstTaskId;
+        }) == null) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
                     "FULLSCREEN-LIFECYCLE-003",
                     "Keep the surviving fullscreen task focused",
@@ -1463,9 +1376,7 @@ final class DesktopSelfTestInputSuite {
             final DesktopSelfTestResult result,
             final int displayId) {
         final String launchCode = "FULLSCREEN-LIFECYCLE-005";
-        DesktopSelfTestHostObserver.stage(launchCode);
-        final int taskId;
-        try {
+        final Integer taskId = check(result, launchCode, "Launch a fullscreen task directly", () -> {
             final String token = "direct-fullscreen-"
                     + Long.toHexString(System.nanoTime());
             final Intent intent = TaskDisplayAreaLaunchCommand
@@ -1474,24 +1385,18 @@ final class DesktopSelfTestInputSuite {
                             token,
                             false,
                             DesktopSelfTestFixtureAppearance.TRANSITION);
-            taskId = MagicDeskRuntime.launchFullscreenTask(
+            final int launchedId = MagicDeskRuntime.launchFullscreenTask(
                     displayId, intent, DesktopTaskDensity.INHERIT);
             waitForTask(
                     displayId,
                     FIXTURE_CLASS,
-                    task -> task.taskId == taskId
+                    task -> task.taskId == launchedId
                             && task.visible
                             && "fullscreen".equals(task.windowingMode));
-            waitForFrontTask(displayId, taskId);
-            result.add(DesktopSelfTestResult.State.PASS,
-                    launchCode,
-                    "Launch a fullscreen task directly",
-                    "task=" + taskId + "/fullscreen/visible");
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    launchCode,
-                    "Launch a fullscreen task directly",
-                    usefulMessage(error));
+            waitForFrontTask(displayId, launchedId);
+            return launchedId;
+        }, id -> "task=" + id + "/fullscreen/visible");
+        if (taskId == null) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
                     "FULLSCREEN-LIFECYCLE-006",
                     "Return from a directly launched fullscreen task",
@@ -1549,27 +1454,9 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int taskId,
             final Rect bounds) throws IOException {
-        final CountDownLatch complete = new CountDownLatch(1);
-        final AtomicBoolean success = new AtomicBoolean();
-        final StringBuilder message = new StringBuilder();
-        MagicDeskRuntime.setWindowBounds(
-                displayId,
-                taskId,
-                bounds,
-                action -> {
-                    success.set(action.success);
-                    message.append(action.message);
-                    complete.countDown();
-                });
         try {
-            if (!complete.await(
-                    STEP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
-                throw new IOException("desktop task resize timed out");
-            }
-            if (!success.get()) {
-                throw new IOException(
-                        "desktop task resize failed: " + message);
-            }
+            awaitDesktopAction("desktop task resize", callback ->
+                    MagicDeskRuntime.setWindowBounds(displayId, taskId, bounds, callback));
             waitForTask(
                     displayId,
                     FIXTURE_CLASS,
@@ -1585,15 +1472,9 @@ final class DesktopSelfTestInputSuite {
                             && "freeform".equals(task.windowingMode)
                             && DesktopSelfTestGeometry.matches(
                                     task.bounds, bounds));
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new IOException(
-                    "could not establish windowed bounds for task "
-                            + taskId + ": desktop task resize interrupted",
-                    error);
         } catch (IOException error) {
             throw new IOException("could not establish windowed bounds for task "
-                    + taskId + ": " + usefulMessage(error));
+                    + taskId + ": " + usefulMessage(error), error);
         }
     }
 
@@ -1820,6 +1701,8 @@ final class DesktopSelfTestInputSuite {
             complete.countDown();
         });
         try {
+            // EVENT_WAIT: the runtime action callback reports completion; expiry fails this step.
+            EventDrivenWaits.noteFrameworkWait(EventDrivenWaits.Reason.WINDOW_TRANSITION_COMMIT);
             if (!complete.await(
                     STEP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
                 throw new IOException(operation + " timed out");
@@ -1837,29 +1720,8 @@ final class DesktopSelfTestInputSuite {
     private static void toggleTaskbarTaskThroughDesktop(
             final int displayId,
             final int taskId) throws IOException {
-        final CountDownLatch complete = new CountDownLatch(1);
-        final AtomicBoolean success = new AtomicBoolean();
-        final StringBuilder message = new StringBuilder();
-        MagicDeskRuntime.toggleTaskbarTask(
-                displayId,
-                taskId,
-                action -> {
-                    success.set(action.success);
-                    message.append(action.message);
-                    complete.countDown();
-                });
-        try {
-            if (!complete.await(
-                    STEP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
-                throw new IOException("taskbar task toggle timed out");
-            }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new IOException("taskbar task toggle interrupted", error);
-        }
-        if (!success.get()) {
-            throw new IOException("taskbar task toggle failed: " + message);
-        }
+        awaitDesktopAction("taskbar task toggle", callback ->
+                MagicDeskRuntime.toggleTaskbarTask(displayId, taskId, callback));
     }
 
     private static String focusFullscreenPairThroughAltTab(
@@ -1943,8 +1805,7 @@ final class DesktopSelfTestInputSuite {
             final String stage) throws IOException {
         TaskStackParser.Entry target = null;
         TaskStackParser.Entry other = null;
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(
-                ShellAccess.run("/system/bin/cmd activity stack list"))) {
+        for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
             if (task.displayId != displayId) {
                 continue;
             }
@@ -1971,8 +1832,7 @@ final class DesktopSelfTestInputSuite {
             final int otherTaskId) throws IOException {
         TaskStackParser.Entry target = null;
         TaskStackParser.Entry other = null;
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(
-                ShellAccess.run("/system/bin/cmd activity stack list"))) {
+        for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
             if (task.displayId != displayId) {
                 continue;
             }
@@ -2058,8 +1918,7 @@ final class DesktopSelfTestInputSuite {
                         displayId,
                         firstTaskId,
                         firstToken,
-                        leftBounds,
-                        "6"));
+                        leftBounds, rightBounds, geometry, "6"));
         check(result,
                 "FOCUS-007",
                 "Restore focus after native caption placement",
@@ -2111,7 +1970,7 @@ final class DesktopSelfTestInputSuite {
             final int taskId,
             final boolean left,
             final DesktopSelfTestGeometry geometry) {
-        try {
+        return check(result, code, label, () -> {
             TaskStackParser.Entry before = waitForTask(
                     displayId,
                     FIXTURE_CLASS,
@@ -2183,17 +2042,8 @@ final class DesktopSelfTestInputSuite {
                         + ", input=" + inputSpace.name().toLowerCase(Locale.ROOT)
                         + ", click=" + x + "," + y);
             }
-            result.add(DesktopSelfTestResult.State.PASS,
-                    code,
-                    label,
-                    "task=" + taskId + ", bounds="
-                            + DesktopSelfTestGeometry.format(placed.bounds));
             return placed;
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    code, label, usefulMessage(error));
-            return null;
-        }
+        }, placed -> "task=" + taskId + ", bounds=" + DesktopSelfTestGeometry.format(placed.bounds));
     }
 
     private static void openNativeMaximizeMenu(
@@ -2209,38 +2059,7 @@ final class DesktopSelfTestInputSuite {
     }
 
     private static float defaultDisplayDensity() throws IOException {
-        final String output = ShellAccess.run("/system/bin/wm density -d 0");
-        int densityDpi = -1;
-        for (final String line : output.split("\\r?\\n")) {
-            final String trimmed = line.trim();
-            final String prefix;
-            if (trimmed.startsWith("Override density:")) {
-                prefix = "Override density:";
-            } else if (trimmed.startsWith("Physical density:")) {
-                prefix = "Physical density:";
-            } else {
-                continue;
-            }
-            final int parsed;
-            try {
-                parsed = Integer.parseInt(
-                        trimmed.substring(prefix.length()).trim());
-            } catch (NumberFormatException ignored) {
-                continue;
-            }
-            if (parsed <= 0) {
-                continue;
-            }
-            densityDpi = parsed;
-            if (trimmed.startsWith("Override density:")) {
-                break;
-            }
-        }
-        if (densityDpi <= 0) {
-            throw new IOException("default display density is unavailable: "
-                    + output.trim());
-        }
-        return densityDpi / (float) DisplayMetrics.DENSITY_DEFAULT;
+        return ShellAccess.readDisplayDensity(Display.DEFAULT_DISPLAY) / (float) DisplayMetrics.DENSITY_DEFAULT;
     }
 
     private static TaskInputWindowParser.Entry waitForMaximizeMenu(
@@ -2302,10 +2121,16 @@ final class DesktopSelfTestInputSuite {
             final int taskId,
             final String token,
             final Rect bounds,
+            final Rect peer,
+            final DesktopSelfTestGeometry geometry,
             final String digit) throws IOException {
+        final Rect exposed = geometry.exposedEditor(bounds, peer);
+        if (exposed == null) {
+            throw new IOException("No exposed fixture editor: target=" + bounds + ", peer=" + peer);
+        }
         DesktopSelfTestFixtureState.clearText(context);
-        final int x = bounds.centerX();
-        final int y = bounds.top + bounds.height() / 3;
+        final int x = exposed.centerX();
+        final int y = exposed.centerY();
         requireProductionPointerClick(displayId, x, y);
         typeAndVerifyText(context, displayId, taskId, token, digit);
         return "token=" + token + ", click=" + x + "," + y;

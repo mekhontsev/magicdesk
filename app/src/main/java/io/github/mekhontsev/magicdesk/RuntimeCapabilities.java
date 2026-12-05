@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import java.util.function.Supplier;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -34,8 +35,7 @@ final class RuntimeCapabilities {
 
     private final int mSdk;
     private final boolean mShell;
-    private final boolean mTermuxInstalled;
-    private final boolean mTermuxAuthorized;
+    private final Supplier<String> mTermuxStatus;
     private final DesktopSetupStatus.State mDesktopSetup;
     private final FrameworkDesktopShellApi.Mode mDesktopShellMode;
     private final RuntimeLimits.Values mLimits;
@@ -43,10 +43,14 @@ final class RuntimeCapabilities {
     RuntimeCapabilities(final int sdk, final boolean shell, final boolean termuxInstalled,
             final boolean termuxAuthorized, final DesktopSetupStatus.State desktopSetup,
             final FrameworkDesktopShellApi.Mode desktopShellMode, final RuntimeLimits.Values limits) {
+        this(sdk, shell, () -> termuxStatus(termuxInstalled, termuxAuthorized), desktopSetup, desktopShellMode, limits);
+    }
+
+    RuntimeCapabilities(int sdk, boolean shell, Supplier<String> termuxStatus, DesktopSetupStatus.State desktopSetup,
+            FrameworkDesktopShellApi.Mode desktopShellMode, RuntimeLimits.Values limits) {
         mSdk = sdk;
         mShell = shell;
-        mTermuxInstalled = termuxInstalled;
-        mTermuxAuthorized = termuxAuthorized;
+        mTermuxStatus = termuxStatus;
         mDesktopSetup = desktopSetup;
         mDesktopShellMode = supportsDesktop(sdk) && limits.desktopAllowed() && shell
                 ? desktopShellMode : FrameworkDesktopShellApi.Mode.UNKNOWN;
@@ -54,10 +58,24 @@ final class RuntimeCapabilities {
     }
 
     static RuntimeCapabilities current(final android.content.Context context) {
-        final TermuxIntegration.Endpoint termux = TermuxIntegration.inspect(context);
+        return current(ShellAccess.currentSnapshot(), () -> termuxStatus(TermuxIntegration.inspect(context)));
+    }
+
+    static RuntimeCapabilities current(ShellAccess.Snapshot shell, TermuxIntegration.Endpoint termux) {
+        return current(shell, () -> termuxStatus(termux));
+    }
+
+    private static String termuxStatus(TermuxIntegration.Endpoint termux) {
+        return termuxStatus(termux.installed, termux.available());
+    }
+
+    private static String termuxStatus(boolean installed, boolean authorized) {
+        return !installed ? "termux" : authorized ? "" : "termux_run_command";
+    }
+
+    private static RuntimeCapabilities current(ShellAccess.Snapshot shell, Supplier<String> termuxStatus) {
         final DesktopSetupStatus.Snapshot setup = DesktopSetupStatus.current();
-        return new RuntimeCapabilities(android.os.Build.VERSION.SDK_INT, ShellAccess.isReady(),
-                termux.installed, termux.available(), setup.state(),
+        return new RuntimeCapabilities(android.os.Build.VERSION.SDK_INT, shell.isReady(), termuxStatus, setup.state(),
                 setup.audit() == null ? FrameworkDesktopShellApi.Mode.UNKNOWN : setup.audit().desktopShell.mode(),
                 RuntimeLimits.active());
     }
@@ -68,7 +86,7 @@ final class RuntimeCapabilities {
         return switch (service) {
             case AUTOMATION, BUILTIN_UI, DISPLAYS, TERMINAL, GRAPHICS -> "";
             case SHELL, VIRTUAL_DISPLAY -> !mLimits.privilegedAllowed() ? "privileged_disabled" : mShell ? "" : "privileged_service";
-            case TERMUX -> !mLimits.termux() ? "termux_disabled" : !mTermuxInstalled ? "termux" : !mTermuxAuthorized ? "termux_run_command" : "";
+            case TERMUX -> !mLimits.termux() ? "termux_disabled" : mTermuxStatus.get();
             case DESKTOP -> !supportsDesktop(mSdk) ? "android_15"
                     : !mLimits.desktop() ? "desktop_disabled" : !mLimits.privilegedAllowed() ? "privileged_disabled"
                     : !mShell ? "privileged_service" : switch (mDesktopSetup) {
@@ -107,8 +125,9 @@ final class RuntimeCapabilities {
     JSONObject toJson() throws JSONException {
         final JSONObject result = new JSONObject();
         for (final Service service : Service.values()) {
-            final JSONObject state = new JSONObject().put("ready", missing(service).isEmpty())
-                    .put("missing", missing(service)).put("requiresDesktopSession", false);
+            final String missing = missing(service);
+            final JSONObject state = new JSONObject().put("ready", missing.isEmpty())
+                    .put("missing", missing).put("requiresDesktopSession", false);
             if (service == Service.DESKTOP) {
                 state.put("minimumSdk", DESKTOP_MIN_SDK);
                 state.put("shellMode", mDesktopShellMode.name().toLowerCase(java.util.Locale.ROOT));

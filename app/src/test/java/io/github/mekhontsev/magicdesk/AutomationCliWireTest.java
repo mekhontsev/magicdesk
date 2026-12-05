@@ -49,6 +49,13 @@ public class AutomationCliWireTest {
         var literal = run("", "list_tasks", "--query", "--args", "--field", "data.query");
         assertNull(literal.requested); assertEquals("--args" + System.lineSeparator(), literal.out);
     }
+    @Test public void delegatedClientOnlySeesAndDispatchesApplicationCommands() throws Exception {
+        assertFalse(run("", "--help").out.contains("magicdesk download"));
+        var reply = run("", "download", "--help");
+        assertEquals(2, reply.status);
+        assertEquals("", reply.out);
+        assertNull(reply.requested);
+    }
     @Test public void invalidOptionsNeverBecomeHostFileReads() throws Exception {
         var reply = run("{}", "get_state", "--wrong", "@/host/secret");
         assertNull(reply.requested); assertEquals(2, reply.status); assertEquals("", reply.out);
@@ -72,5 +79,22 @@ public class AutomationCliWireTest {
         assertThrows(IOException.class, () -> AutomationCliWire.serve(new DataInputStream(new ByteArrayInputStream(request.toByteArray())),
                 new DataOutputStream(broken), (n,a) -> { calls.incrementAndGet(); return DesktopAutomationResult.success("ok", a).toJson(); }));
         assertEquals(1, calls.get());
+    }
+
+    @Test public void malformedWireTextCannotBecomeAnotherArgumentOrObjectValue() throws Exception {
+        byte[] invalid = {(byte)0xc0, (byte)0xaf};
+        var request = new ByteArrayOutputStream();
+        var writer = new DataOutputStream(request);
+        writer.writeInt(invalid.length); writer.write(invalid);
+        assertThrows(IOException.class, () -> AutomationCliWire.read(
+                new DataInputStream(new ByteArrayInputStream(request.toByteArray())), 10));
+        request.reset();
+        writer.writeInt(10); writer.writeBytes("{\"x\":\""); writer.write(invalid); writer.writeBytes("\"}");
+        assertThrows(IOException.class, () -> AutomationCommandWire.read(
+                new ByteArrayInputStream(request.toByteArray()), 10));
+        request.reset();
+        AutomationCliWire.write(writer, "\ufffd");
+        assertEquals("\ufffd", AutomationCliWire.read(
+                new DataInputStream(new ByteArrayInputStream(request.toByteArray())), 3));
     }
 }

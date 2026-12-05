@@ -1,6 +1,6 @@
 # Desktop Entry Files
 
-MagicDesk reads `.desktop` files from `/storage/emulated/0/Desktop` and from
+MagicDesk reads `.desktop` files from `/storage/emulated/<userId>/Desktop` and from
 directories opened in built-in Files. It supports a bounded subset of the
 [freedesktop Desktop Entry specification](https://specifications.freedesktop.org/desktop-entry/latest/)
 for folder links, web links, Android applications, Android-shell commands,
@@ -31,7 +31,7 @@ Desktop or Files background menu and from the Console toolbar. Creating an app
 from Console preselects that Console's User, Shell or Termux backend and its
 current directory. An executable file or shell script can prefill the editor
 through **Add as terminal app**. Ordinary command entries are stored under
-`/storage/emulated/0/Desktop` and appear in Start. Linux launchers use the save
+`/storage/emulated/<userId>/Desktop` and appear in Start. Linux launchers use the save
 locations described below; all remain editable Desktop Entry files.
 
 Select **Linux (Termux)** to create a guest launcher. **PRoot (proot-distro)**
@@ -61,8 +61,8 @@ so the editor and shared launch services need Termux integration, not MagicDesk'
 shell/root service or Desktop. A custom chroot script may separately require
 root authorization for its own setup and entry. User and Shell Linux entries
 are saved as ordinary Desktop files, without Termux. These custom entries need
-shell file access to save, independently of their launch executor. Graphical
-entries also specify an Android-visible XKB data directory from the prepared environment.
+shell file access to save, independently of their launch executor. An XKB
+directory from the prepared environment can override the built-in keyboard data.
 Start refreshes after saving; Recent retains the launch recipe and its selected
 executor, including the package identity for Termux. Identical saves do not
 create duplicates, and a different entry with the same name is not overwritten.
@@ -70,7 +70,7 @@ These launchers use ordinary
 `Exec`, `Terminal`, `X-MagicDesk-Graphics` and `X-MagicDesk-GraphicsMode`;
 PRoot and custom scripts use their selected executor, not a separate command backend.
 
-**Shroot (experimental)** selects a named environment or an explicitly prepared
+**Shroot** selects a named environment or an explicitly prepared
 store through the selected User or Shell executor. Each has its own library.
 Identical distribution names do not identify the same installation. Shroot shares
 the terminal/application/desktop, user and directory controls. Named environments
@@ -189,7 +189,7 @@ Expanded values are shell-quoted individually. Multi-value codes must occupy a
 complete argument. Unknown codes, malformed quoting, and an expanded command
 over the size limit reject that launch.
 
-An executable entry placed directly in `/storage/emulated/0/Desktop` can also
+An executable entry placed directly in `/storage/emulated/<userId>/Desktop` can also
 act as an **Open with** target. It must accept at least one file or URI field
 code and declare the standard semicolon-separated `MimeType` list:
 
@@ -285,8 +285,8 @@ Termux `.desktop` entries automatically. The standalone Termux:X11 APK is not
 required. Graphical recipes follow desktop-entry argument expansion even without
 field codes; shell constructs require explicit `sh -c`. Non-graphical entries
 may also select literal argv with `X-MagicDesk-ExecSyntax=argv`. `Terminal=true`
-omits graphical options and selects the executor's Console path. Shell graphical recipes
-also set `X-MagicDesk-KeyboardDirectory=/host/path/to/X11/xkb`. See
+omits graphical options and selects the executor's Console path. To override
+the built-in XKB data, set `X-MagicDesk-KeyboardDirectory=/host/path/to/X11/xkb`. See
 [Embedded X11](x11.md) for retention, multiple windows and container commands.
 
 For a complete Linux desktop, use `X-MagicDesk-GraphicsMode=desktop` instead of

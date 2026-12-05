@@ -3,7 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Map;
@@ -18,8 +17,7 @@ final class ThemeBundleFormat {
     static String theme(byte[] bytes) throws IOException {
         final String text;
         try {
-            text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+            text = StrictUtf8.decode(bytes);
         } catch (CharacterCodingException error) { throw new IOException("theme.json is not UTF-8", error); }
         try {
             JSONTokener parser = new JSONTokener(text) {

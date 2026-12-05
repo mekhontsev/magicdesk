@@ -52,7 +52,7 @@ final class FileItemContextMenu {
                     file.name,
                     file.mimeType,
                     file.directory,
-                    file.directory && !ShellDesktopDirectory.ABSOLUTE_PATH
+                    file.directory && !ProfileSharedStorage.app().desktop
                             .equals(file.absolutePath),
                     !file.directory && (file.executable
                             || ShellScriptLauncher.supports(file)));

@@ -33,11 +33,11 @@ public final class LinuxAudioService extends Service {
     private final HandlerThread thread = new HandlerThread("LinuxAudioControl");
     private Handler control;
     private AudioManager manager;
-    private AudioFocusRequest focus;
+    private Focus focus;
     private AudioEngine engine;
     private ParcelFileDescriptor event;
     private Path directory;
-    private boolean focusHeld, focusRequested, interrupted, foreground, failed, ducked, stopping;
+    private boolean focusHeld, interrupted, foreground, failed, ducked, stopping;
     private int routeRetries;
     private long rendered;
     private final HashSet<Lease> leases = new HashSet<>();
@@ -47,11 +47,6 @@ public final class LinuxAudioService extends Service {
         thread.start();
         control = new Handler(thread.getLooper());
         manager = getSystemService(AudioManager.class);
-        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setAcceptsDelayedFocusGain(true)
-                .setOnAudioFocusChangeListener(this::focusChanged, control).build();
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
                 CHANNEL, getString(R.string.linux_audio), NotificationManager.IMPORTANCE_LOW));
     }
@@ -156,9 +151,7 @@ public final class LinuxAudioService extends Service {
     private void updatePlayback(boolean active) {
         if (!active) {
             if (engine != null) engine.playback(false, false);
-            if (focusRequested) manager.abandonAudioFocusRequest(focus);
-            focusHeld = false;
-            focusRequested = false;
+            abandonFocus();
             interrupted = false;
             ducked = false;
             if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
@@ -174,11 +167,14 @@ public final class LinuxAudioService extends Service {
                 startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
                 foreground = true;
             }
-            if (!focusRequested && !interrupted) {
-                int result = manager.requestAudioFocus(focus);
-                focusRequested = result != AudioManager.AUDIOFOCUS_REQUEST_FAILED;
+            if (focus == null && !interrupted) {
+                focus = new Focus();
+                int result = manager.requestAudioFocus(focus.request);
                 focusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-                interrupted = !focusRequested;
+                if (result == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
+                    focus = null;
+                    interrupted = true;
+                }
             }
             engine.playback(focusHeld, ducked);
         } catch (RuntimeException error) {
@@ -188,6 +184,29 @@ public final class LinuxAudioService extends Service {
         }
     }
 
+    private final class Focus implements AudioManager.OnAudioFocusChangeListener {
+        final AudioFocusRequest request = createFocusRequest(this);
+
+        @Override public void onAudioFocusChange(int change) {
+            if (focus == this) focusChanged(change);
+        }
+    }
+
+    private AudioFocusRequest createFocusRequest(AudioManager.OnAudioFocusChangeListener listener) {
+        return new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener(listener, control).build();
+    }
+
+    private void abandonFocus() {
+        Focus previous = focus;
+        focus = null;
+        focusHeld = false;
+        if (previous != null) manager.abandonAudioFocusRequest(previous.request);
+    }
+
     private void focusChanged(int change) {
         if (engine == null) return;
         if (change == AudioManager.AUDIOFOCUS_GAIN) { focusHeld = true; ducked = false; }
@@ -195,8 +214,7 @@ public final class LinuxAudioService extends Service {
         else {
             focusHeld = false;
             if (change == AudioManager.AUDIOFOCUS_LOSS) {
-                manager.abandonAudioFocusRequest(focus);
-                focusRequested = false;
+                abandonFocus();
                 interrupted = true;
             }
         }
@@ -251,13 +269,20 @@ public final class LinuxAudioService extends Service {
             closeInput(input);
             throw new IllegalStateException("Audio service stopped");
         }
+        return await(result, discard);
+    }
+    private <T> T await(CompletableFuture<T> result, java.util.function.Consumer<T> discard) {
         try {
             // EVENT_WAIT: serialized audio operation; expiry fails the Binder request.
             return result.get(15, TimeUnit.SECONDS);
-        } catch (InterruptedException error) {
-            result.cancel(false); Thread.currentThread().interrupt(); throw new IllegalStateException(error);
-        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
-            result.cancel(false); throw new IllegalStateException("Audio operation failed", error);
+        } catch (InterruptedException | java.util.concurrent.TimeoutException error) {
+            if (error instanceof InterruptedException) Thread.currentThread().interrupt();
+            // If publication won the race, the Binder caller still did not take the lease.
+            // Its release belongs to the control thread (or service destruction).
+            if (!result.cancel(false)) result.thenAccept(value -> control.post(() -> discard.accept(value)));
+            throw new IllegalStateException("Audio operation failed", error);
+        } catch (java.util.concurrent.ExecutionException error) {
+            throw new IllegalStateException("Audio operation failed", error);
         }
     }
     private static void closeInput(java.io.Closeable input) {

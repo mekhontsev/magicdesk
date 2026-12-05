@@ -20,11 +20,10 @@ public final class AndroidFilePublicationContractTest {
         for (final String source : new String[] {open, share}) {
             assertTrue(source.contains("ShellFileGrantStore.Preparation"));
             assertFalse(source.contains("ShellFileGrantStore.create("));
-            final int publish = source.indexOf("grants.publish();");
-            assertTrue(publish > source.indexOf("AndroidIntegrationRequest.activity("));
-            assertTrue(publish > source.indexOf("launchTarget(args)"));
-            assertTrue(publish > source.indexOf("requireLaunchTarget(placement, request.presentation)"));
-            assertTrue(publish < source.indexOf("return execute("));
+            for (String preparation : new String[]{"AndroidIntegrationRequest.activity(", "launchTarget(args)",
+                    "requireLaunchTarget(placement, request.presentation)"}) {
+                RuntimeSourceFixture.assertOrder(source, preparation, "grants.publish();", "return execute(");
+            }
             assertFalse(source.contains("discardUnpublished("));
         }
     }

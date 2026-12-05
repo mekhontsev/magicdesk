@@ -15,7 +15,7 @@ public final class PhoneControlPanelControllerTest {
         final String header = RuntimeSourceFixture.methods("PhoneControlPanelController", "createHeader");
         assertTrue(header.contains("R.drawable.ic_file_console, R.string.terminal_sessions"));
         assertTrue(header.contains("terminals.setOnClickListener(view -> TerminalSessionsDialog.showDropdown(mActivity, view))"));
-        assertTrue(header.indexOf("header.addView(terminals,") < header.indexOf("header.addView(settings,"));
+        RuntimeSourceFixture.assertOrder(header, "header.addView(terminals,", "header.addView(settings,");
         assertFalse(header.contains("setEnabled"));
         assertFalse(header.contains("TerminalSessions.open"));
         assertFalse(header.contains("ConsoleTerminalRegistry"));
@@ -97,7 +97,7 @@ public final class PhoneControlPanelControllerTest {
         assertTrue(render.contains("mLocalApps.setVisibility(state.displays.length > 0 ? View.GONE : View.VISIBLE)"));
         final String commands = RuntimeSourceFixture.methods("DisplayTableView", "renderCommands");
         assertTrue(commands.contains("final boolean enabled = display != null && shellReady && !busy;"));
-        assertTrue(commands.contains("R.drawable.ic_sections, R.string.section_apps, display != null && !busy,"));
+        assertTrue(commands.contains("updateButton(mApps, display != null && !busy,"));
         assertTrue(commands.contains("mActions.openApplications(display)"));
     }
 
@@ -114,8 +114,8 @@ public final class PhoneControlPanelControllerTest {
         assertFalse(render.contains("if (!shellReady) { return; }"));
         final String commands = RuntimeSourceFixture.methods("DisplayTableView", "renderCommands");
         assertTrue(commands.contains("final boolean enabled = display != null && shellReady && !busy;"));
-        assertTrue(commands.contains("R.string.display_independent_apps, enabled,"));
-        assertTrue(commands.contains("input ? R.string.display_input_active : R.string.display_control"));
+        assertTrue(commands.contains("updateButton(mIndependent, enabled,"));
+        assertTrue(commands.contains("updateActionLabels(active, input)"));
         assertTrue(commands.contains("MagicDeskRuntime.readyInputDisplayId() == display.id"));
         assertTrue(commands.contains("enabled && !input && !inputPending"));
         assertTrue(commands.contains("enabled && display.canRemove()"));
@@ -375,8 +375,8 @@ public final class PhoneControlPanelControllerTest {
         assertTrue(source.contains("GridLayout.spec(GridLayout.UNDEFINED, 1f)"));
         assertTrue(buttons.contains("params.height = dp(52)"));
         final String update = RuntimeSourceFixture.methods("DisplayTableView", "updateButton");
-        assertTrue(update.contains("mUi.setControlIcon(button, icon)"));
-        assertTrue(update.contains("button.setText(label)"));
+        assertFalse(update.contains("setControlIcon"));
+        assertFalse(update.contains("setText("));
         assertTrue(update.contains("button.setEnabled(enabled)"));
         assertTrue(source.contains("button.setOnClickListener(view -> action.run())"));
         final String shared = RuntimeSourceFixture.methods("DesktopUiFactory", "controlAction");
@@ -416,7 +416,7 @@ public final class PhoneControlPanelControllerTest {
                 Actions mActions = new Actions();
                 Button mShowDisplay = new Button(), mStopShowing = new Button(), mPortable = new Button();
                 DesktopDisplayInfo[] mDisplays = {new DesktopDisplayInfo(72), new DesktopDisplayInfo(73)};
-                void updateButton(Button b, int icon, int label, boolean enabled, Runnable action) {
+                void updateButton(Button b, boolean enabled, Runnable action) {
                     b.enabled = enabled; b.action = action;
                 }
                 public static void verify() {
@@ -445,6 +445,43 @@ public final class PhoneControlPanelControllerTest {
                     check(!f.mShowDisplay.enabled, "Show offered a nonexistent source");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayTableView", "renderPresentationActions"));
+    }
+
+    @Test public void catalogRefreshRebindsOnlyChangedCommandPresentation() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class R {
+                    static class drawable { static int ic_eye = 1, ic_play = 2; }
+                    static class string { static int display_show=3, display_start=4, display_input_active=5, display_control=6; }
+                }
+                static class Button {
+                    int changes, text, icon; CharSequence description, tooltip;
+                    void setText(int id) { text = id; changes++; }
+                    String getText() { return String.valueOf(text); }
+                    void setContentDescription(CharSequence value) { description = value; }
+                    void setTooltipText(CharSequence value) { tooltip = value; }
+                }
+                static class UI {
+                    int draws;
+                    void setControlIcon(Button b, int id) { b.icon = id; draws++; }
+                }
+                UI mUi = new UI(); Button mStart = new Button(), mInput = new Button();
+                boolean mStartShowsDesktop, mInputActive;
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    f.updateActionLabels(false, false);
+                    f.updateActionLabels(true, false);
+                    f.updateActionLabels(true, false);
+                    check(f.mUi.draws == 1 && f.mStart.changes == 1 && f.mInput.changes == 0, "unchanged toolbar rebound");
+                    check(f.mStart.icon == R.drawable.ic_eye && f.mStart.text == R.string.display_show, "show state");
+                    f.updateActionLabels(true, true);
+                    check(f.mUi.draws == 1 && f.mInput.text == R.string.display_input_active, "input changed artwork");
+                    f.updateActionLabels(false, false);
+                    check(f.mUi.draws == 2 && f.mStart.icon == R.drawable.ic_play && f.mStart.text == R.string.display_start, "start state");
+                    check(f.mInput.changes == 2 && f.mInput.text == R.string.display_control, "input restore");
+                    for (Button b : new Button[]{f.mStart,f.mInput})
+                        check(b.getText().equals(b.description) && b.getText().equals(b.tooltip), "stale accessibility label");
+                }
+                """ + RuntimeSourceFixture.methods("DisplayTableView", "updateActionLabels", "updateLabel", "describeButton"));
     }
 
     @Test
@@ -652,7 +689,7 @@ public final class PhoneControlPanelControllerTest {
         assertFalse(dialog.contains("Spinner kind"));
         assertTrue(dialog.contains("final CheckBox preview = new CheckBox(mActivity)"));
         assertTrue(dialog.contains("preview.setText(R.string.display_preview)"));
-        assertTrue(dialog.indexOf("content.addView(preview)") > dialog.indexOf("content.addView(warning)"));
+        RuntimeSourceFixture.assertOrder(dialog, "content.addView(warning)", "content.addView(preview)");
         assertFalse(dialog.contains("preview.setChecked(true)"));
         assertTrue(dialog.contains("final boolean withPreview = preview.isChecked()"));
         assertTrue(dialog.contains("if (withPreview) { spec.requireOverlayCompatible(); }"));
@@ -748,25 +785,21 @@ public final class PhoneControlPanelControllerTest {
 
     @Test
     public void closeDesktopRequiresReadySession() {
-        assertTrue(PhoneControlPanelController.canCloseDesktop(
+        assertTrue(DisplayTableView.canClose(
                 true, true, false));
-        assertFalse(PhoneControlPanelController.canCloseDesktop(
+        assertFalse(DisplayTableView.canClose(
                 true, false, false));
-        assertFalse(PhoneControlPanelController.canCloseDesktop(
+        assertFalse(DisplayTableView.canClose(
                 false, true, false));
-        assertFalse(PhoneControlPanelController.canCloseDesktop(
+        assertFalse(DisplayTableView.canClose(
                 true, true, true));
     }
 
     @Test
-    public void displaySelectionDoesNotDependOnOtherWorkspaces() {
+    public void startRequiresAnEligibleSelectedDisplayAndReadyShell() {
         final DesktopDisplayInfo phone = display(0, "phone", true, false);
         final DesktopDisplayInfo external = display(5, "virtual", true, true);
         assertTrue(DisplayTableView.canStart(phone, true, false, RuntimeCapabilities.supportsDesktop(35)));
-        assertTrue(DisplayTableView.canStart(phone, true, false, RuntimeCapabilities.supportsDesktop(35)));
-        assertTrue(DisplayTableView.canStart(phone, true, false, RuntimeCapabilities.supportsDesktop(35)));
-        assertTrue(DisplayTableView.canStart(external, true, false, RuntimeCapabilities.supportsDesktop(35)));
-        assertTrue(DisplayTableView.canStart(external, true, false, RuntimeCapabilities.supportsDesktop(35)));
         assertTrue(DisplayTableView.canStart(external, true, false, RuntimeCapabilities.supportsDesktop(35)));
         assertFalse(DisplayTableView.canStart(external, false, false, RuntimeCapabilities.supportsDesktop(35)));
         assertFalse(DisplayTableView.canStart(external, true, true, RuntimeCapabilities.supportsDesktop(35)));

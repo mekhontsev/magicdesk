@@ -1,7 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Persists explicit per-application presentation profiles. */
@@ -13,24 +11,11 @@ final class AppPresentationProfileStore {
         if (!isUserApplication(application)) {
             return null;
         }
-        return DesktopStateStore.read(
-                state -> copy(state.appPresentations.get(application)),
-                null);
+        return DesktopStateStore.presentation(application);
     }
 
     static Map<AppIdentity, AppPresentationProfile> loadAll() {
-        return DesktopStateStore.read(state -> {
-            final Map<AppIdentity, AppPresentationProfile> profiles =
-                    new LinkedHashMap<>();
-            for (final Map.Entry<AppIdentity, AppPresentationProfile> entry
-                    : state.appPresentations.entrySet()) {
-                final AppPresentationProfile profile = copy(entry.getValue());
-                if (isUserApplication(entry.getKey()) && profile != null) {
-                    profiles.put(entry.getKey(), profile);
-                }
-            }
-            return Collections.unmodifiableMap(profiles);
-        }, Collections.emptyMap());
+        return DesktopStateStore.presentations();
     }
 
     static boolean setScale(
@@ -54,12 +39,6 @@ final class AppPresentationProfileStore {
         requireApplication(application);
         return DesktopStateStore.update(state ->
                 state.appPresentations.remove(application));
-    }
-
-    private static AppPresentationProfile copy(
-            final AppPresentationProfile profile) {
-        return profile == null
-                ? null : new AppPresentationProfile(profile.scalePercent);
     }
 
     private static void requireApplication(final AppIdentity application) {

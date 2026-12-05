@@ -2,7 +2,6 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <linux/dma-buf.h>
-#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -139,29 +138,19 @@ MdgSubmitResult mdg_dmabuf_ready(MdgImage *image, int *wait_fd) {
     int fd = image->dmabuf_fd;
     if (!image->lease.retain && !mdg_dmabuf_acquire(image, &fd)) return MDG_SUBMIT_FAILED;
     if (fd < 0) return MDG_SUBMIT_OK;
-    struct pollfd event = {.fd = fd, .events = POLLIN};
-    int result;
-    do result = poll(&event, 1, 0); while (result < 0 && errno == EINTR);
+    int result = mdg_fence_status(fd, 0);
     if (!result) {
         *wait_fd = image->lease.retain ? fcntl(fd, F_DUPFD_CLOEXEC, 0) : fd;
         return *wait_fd < 0 ? MDG_SUBMIT_FAILED : MDG_SUBMIT_DEFERRED;
     }
     if (!image->lease.retain) close(fd);
-    return result > 0 && (event.revents & POLLIN) && !(event.revents & (POLLERR | POLLHUP | POLLNVAL))
-        ? MDG_SUBMIT_OK : MDG_SUBMIT_FAILED;
+    return result > 0 ? MDG_SUBMIT_OK : MDG_SUBMIT_FAILED;
 }
 
-MdgSubmitResult mdg_vk_prepare(MdgPass *pass, int *wait_fd) {
-    *wait_fd = -1;
-    for (unsigned i = 0; i < pass->count; ++i) {
-        MdgImage *image = pass->commands[i].draw.image;
-        if (!image || image->dmabuf_fd < 0) continue;
-        Image *native = image->gpu;
-        if (!native || (!native->dma_mapping && !image->lease.retain)) continue;
-        MdgSubmitResult result = mdg_dmabuf_ready(image, wait_fd);
-        if (result != MDG_SUBMIT_OK) return result;
-    }
-    return MDG_SUBMIT_OK;
+MdgSubmitResult mdg_prepare_dmabuf(MdgImage *image, int *wait_fd) {
+    Image *native = image->gpu;
+    if (!native || (!native->dma_mapping && !image->lease.retain)) return MDG_SUBMIT_OK;
+    return mdg_dmabuf_ready(image, wait_fd);
 }
 
 bool mdg_vk_dmabuf_tail(MdgImage *image, void *destination) {

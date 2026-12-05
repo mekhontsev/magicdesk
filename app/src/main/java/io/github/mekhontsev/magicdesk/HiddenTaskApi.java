@@ -10,13 +10,12 @@ import android.view.Display;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @SuppressLint("BlockedPrivateApi")
 final class HiddenTaskApi {
-    private static final int MAX_TASKS = 100;
-
     private HiddenTaskApi() {
     }
 
@@ -40,7 +39,9 @@ final class HiddenTaskApi {
     static List<?> getTasks(
             final Object service,
             final int displayId) throws ReflectiveOperationException {
-        return getTasks(service, displayId, MAX_TASKS);
+        // A partial live inventory cannot establish absence for cleanup or exact task lookup.
+        // Observers and diagnostics supply their own explicit sampling limits.
+        return getTasks(service, displayId, Integer.MAX_VALUE);
     }
 
     static List<?> getTasks(
@@ -71,6 +72,49 @@ final class HiddenTaskApi {
     static List<?> getAllTasks(final Object service)
             throws ReflectiveOperationException {
         return getTasks(service, Display.INVALID_DISPLAY);
+    }
+
+    /** One preparation phase. Do not retain across a submission or a wait. */
+    static final class DisplayTasks {
+        private final Object service;
+        private final int displayId;
+        private List<?> tasks;
+        private final Map<Integer, Object> byId = new HashMap<>();
+        private int indexed;
+
+        DisplayTasks(Object service, int displayId) {
+            this.service = service;
+            this.displayId = displayId;
+        }
+
+        List<?> all() throws ReflectiveOperationException {
+            if (tasks == null) tasks = getTasks(service, displayId);
+            return tasks;
+        }
+
+        Object find(int id) throws ReflectiveOperationException {
+            Object known = byId.get(id);
+            if (known != null) return known;
+            List<?> list = all();
+            while (indexed < list.size()) {
+                Object task = list.get(indexed);
+                int taskId = getTaskId(task);
+                indexed++;
+                byId.putIfAbsent(taskId, task);
+                if (taskId == id) return task;
+            }
+            return null;
+        }
+
+        Object require(int id) throws ReflectiveOperationException {
+            Object task = find(id);
+            if (task == null) throw missingTask(displayId, id);
+            return task;
+        }
+
+        Object token(int id) throws ReflectiveOperationException {
+            return getTaskToken(require(id));
+        }
     }
 
     static Object takeTaskSnapshot(final int taskId) throws ReflectiveOperationException {
@@ -111,39 +155,32 @@ final class HiddenTaskApi {
                     .getMethod("getAllRootTaskInfosOnDisplay", Integer.TYPE)
                     .invoke(service, Integer.valueOf(displayId));
         }
-        if (result == null) {
-            if (displayId == Display.INVALID_DISPLAY) {
-                throw new IllegalStateException("global root task inventory is unavailable");
-            }
-            return Collections.emptyList();
-        }
         if (!(result instanceof List)) {
-            throw new IllegalStateException(
-                    "root task query returned no task list");
+            throw new IllegalStateException("root task inventory unavailable for display " + displayId);
         }
         return (List<?>) result;
     }
 
-    static List<?> getRecentTasks(final Object service)
+    static List<?> getRecentTasks(final Object service, final int userId)
             throws ReflectiveOperationException {
-        return getRecentTasks(service, 0, 0);
+        return getRecentTasks(service, 0, userId);
     }
 
-    static List<?> getCallerRecentTasksIncludingExcluded(Object service)
+    static List<?> getRecentTasksIncludingExcluded(Object service, int userId)
             throws ReflectiveOperationException {
-        return getRecentTasks(service, android.app.ActivityManager.RECENT_WITH_EXCLUDED,
-                FrameworkUserApi.userId(android.os.Process.myUserHandle()));
+        return getRecentTasks(service, android.app.ActivityManager.RECENT_WITH_EXCLUDED, userId);
     }
 
     private static List<?> getRecentTasks(Object service, int flags, int userId)
             throws ReflectiveOperationException {
+        if (userId < 0) throw new IllegalArgumentException("Recents requires an explicit user");
         final Object slice = service.getClass()
                 .getMethod(
                         "getRecentTasks",
                         Integer.TYPE,
                         Integer.TYPE,
                         Integer.TYPE)
-                .invoke(service, Integer.valueOf(MAX_TASKS),
+                .invoke(service, Integer.valueOf(Integer.MAX_VALUE),
                         Integer.valueOf(flags), Integer.valueOf(userId));
         if (slice == null) {
             throw new IllegalStateException("getRecentTasks returned no result");
@@ -191,11 +228,13 @@ final class HiddenTaskApi {
             final int taskId) throws ReflectiveOperationException {
         final Object task = findTask(service, displayId, taskId);
         if (task == null) {
-            throw new IllegalStateException(
-                    "task " + taskId
-                            + " not found on display " + displayId);
+            throw missingTask(displayId, taskId);
         }
         return task;
+    }
+
+    private static IllegalStateException missingTask(int displayId, int taskId) {
+        return new IllegalStateException("task " + taskId + " not found on display " + displayId);
     }
 
     static Object requireTaskToken(
@@ -207,19 +246,21 @@ final class HiddenTaskApi {
 
     static void resizeTaskBounds(
             final Object service,
-            final int displayId,
-            final int taskId,
+            final Object task,
             final Rect bounds) throws ReflectiveOperationException {
         if (bounds == null || bounds.isEmpty()) {
             throw new IllegalArgumentException("invalid bounds");
         }
-        requireTask(service, displayId, taskId);
         // Match `am task resize`: ATM coordinates with native caption
         // transitions, unlike a competing synchronous bounds-only WCT.
-        service.getClass().getMethod(
-                "resizeTask", Integer.TYPE, Rect.class, Integer.TYPE)
-                .invoke(service, Integer.valueOf(taskId), new Rect(bounds),
-                        Integer.valueOf(0));
+        final Method resize = service.getClass().getMethod("resizeTask", int.class, Rect.class, int.class);
+        final Class<?> resultType = resize.getReturnType();
+        if (resultType != void.class && resultType != boolean.class) {
+            throw new IllegalStateException("unrecognized resizeTask result: " + resultType.getName());
+        }
+        final int id = getTaskId(task);
+        final Object result = resize.invoke(service, id, new Rect(bounds), 0);
+        if (Boolean.FALSE.equals(result)) throw new IllegalStateException("resizeTask refused task " + id);
     }
 
     static Object requireRootTaskToken(final Object service, final int displayId,
@@ -241,6 +282,12 @@ final class HiddenTaskApi {
     static int getTaskDisplayAreaFeatureId(final Object task)
             throws ReflectiveOperationException {
         return getIntField(task, "displayAreaFeatureId");
+    }
+
+    static int requireTaskDisplayAreaFeatureId(Object task) throws ReflectiveOperationException {
+        final int feature = getTaskDisplayAreaFeatureId(task);
+        if (feature < 0) throw new IllegalStateException("Unknown display area for task " + getTaskId(task));
+        return feature;
     }
 
     static int[] getRootTaskChildTaskIds(final Object rootTask)
@@ -315,6 +362,12 @@ final class HiddenTaskApi {
                 && cookies.contains(cookie);
     }
 
+    static Object findByLaunchCookie(List<?> tasks, android.os.IBinder cookie) throws ReflectiveOperationException {
+        java.util.Objects.requireNonNull(cookie);
+        for (Object task : tasks) if (hasTaskLaunchCookie(task, cookie)) return task;
+        return null;
+    }
+
     static boolean isEmptyTask(final Object task) throws ReflectiveOperationException {
         return getIntField(task, "numActivities") == 0
                 && getTaskBaseActivity(task) == null && getTaskTopActivity(task) == null;
@@ -348,18 +401,11 @@ final class HiddenTaskApi {
 
     static boolean removeTask(final Object service, final int taskId)
             throws ReflectiveOperationException {
-        for (final Method method : service.getClass().getMethods()) {
-            final Class<?>[] parameterTypes = method.getParameterTypes();
-            if ("removeTask".equals(method.getName())
-                    && parameterTypes.length == 1
-                    && parameterTypes[0] == Integer.TYPE) {
-                final Object result = method.invoke(
-                        service, Integer.valueOf(taskId));
-                return !(result instanceof Boolean)
-                        || ((Boolean) result).booleanValue();
-            }
+        final Method remove = service.getClass().getMethod("removeTask", int.class);
+        if (remove.getReturnType() != boolean.class) {
+            throw new IllegalStateException("unrecognized removeTask result: " + remove.getReturnType().getName());
         }
-        throw new NoSuchMethodException("removeTask(int)");
+        return (boolean) remove.invoke(service, taskId);
     }
 
     static Object getField(

@@ -6,7 +6,6 @@ import android.view.Display;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -65,7 +64,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
     private int mFocusConfirmationTaskId = -1;
     private int mMissingWindowRepairTaskId = -1;
     private boolean mDrainScheduled;
-    private boolean mAcceptingEvents = true;
+    private Future<?> mClosing;
     private final FocusObservation mFocusObservation = new FocusObservation();
     private final java.util.function.BooleanSupplier mRepairEnabled;
     private long mTaskSampleGeneration;
@@ -141,7 +140,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
     private CommitTarget watchCommitTarget(final int taskId) {
         synchronized (mPendingLock) {
             final CommitTarget target = new CommitTarget(taskId);
-            target.cancelled = !mAcceptingEvents || mRemovingTasks.contains(taskId);
+            target.cancelled = mClosing != null || mRemovingTasks.contains(taskId);
             mCommitTargets.add(target);
             return target;
         }
@@ -154,7 +153,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
     /** Explicit transitions supersede observation-driven repair until they finish. */
     FocusTransfer beginFocusTransfer() {
         synchronized (mPendingLock) {
-            if (!mAcceptingEvents) {
+            if (mClosing != null) {
                 throw new IllegalStateException("focus controller is closed");
             }
             mFocusObservation.beginTransfer();
@@ -255,21 +254,6 @@ final class ShellDesktopFocusController implements AutoCloseable {
         InputFocusCommitAwaiter.recordFailure(detail.toString());
     }
 
-    /** Completes a structural task commit without claiming input focus. */
-    boolean convergeTaskAfterCommit(
-            final int taskId,
-            final CommitBarrier barrier) {
-        if (taskId < 0 || barrier == null) {
-            return false;
-        }
-        final CommitTarget target = watchCommitTarget(taskId);
-        try {
-            return call(() -> convergeTaskAfterCommitOnWorker(target, barrier));
-        } finally {
-            releaseCommitTarget(target);
-        }
-    }
-
     void onTasksSampled(final List<FrameworkTaskSnapshot> tasks) {
         final int confirmationTaskId;
         final long confirmationGeneration;
@@ -344,7 +328,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
             return;
         }
         synchronized (mPendingLock) {
-            if (!mAcceptingEvents || mRemovingTasks.contains(taskId)) {
+            if (mClosing != null || mRemovingTasks.contains(taskId)) {
                 return;
             }
             if (mFocusObservation.transfers > 0) {
@@ -368,27 +352,24 @@ final class ShellDesktopFocusController implements AutoCloseable {
 
     @Override
     public void close() {
+        final Future<?> cleanup;
+        final boolean first;
         synchronized (mPendingLock) {
-            if (!mAcceptingEvents) {
-                return;
+            first = mClosing == null;
+            if (first) {
+                mClosing = mExecutor.submit(this::clearConfigurationOnWorker);
+                mExecutor.shutdown();
+                mFocusObservation.clear();
+                mPendingFocusedTaskId = -1;
+                mPendingConfirmationRequested = false;
+                mFocusConfirmationTaskId = -1;
+                for (final CommitTarget target : mCommitTargets) target.cancelled = true;
+                mPendingLock.notifyAll();
             }
-            mAcceptingEvents = false;
-            mFocusObservation.clear();
-            mPendingFocusedTaskId = -1;
-            mPendingConfirmationRequested = false;
-            mFocusConfirmationTaskId = -1;
-            for (final CommitTarget target : mCommitTargets) target.cancelled = true;
-            mPendingLock.notifyAll();
+            cleanup = mClosing;
         }
-        if (mInputWindowObservations != null) mInputWindowObservations.wakeWaiters();
-        try {
-            call(() -> {
-                clearConfigurationOnWorker();
-                return null;
-            });
-        } finally {
-            mExecutor.shutdownNow();
-        }
+        if (first && mInputWindowObservations != null) mInputWindowObservations.wakeWaiters();
+        AcceptedCommandResult.await(cleanup);
     }
 
     private void configureOnWorker(final int displayId) {
@@ -427,14 +408,14 @@ final class ShellDesktopFocusController implements AutoCloseable {
                 requestConfirmation = mPendingConfirmationRequested;
                 mPendingFocusedTaskId = -1;
                 mPendingConfirmationRequested = false;
-                if (taskId < 0 || !mAcceptingEvents) {
+                if (taskId < 0 || mClosing != null) {
                     mDrainScheduled = false;
                     return;
                 }
             }
             repairFocus(taskId, requestConfirmation, generation);
             synchronized (mPendingLock) {
-                if (mPendingFocusedTaskId < 0 || !mAcceptingEvents) {
+                if (mPendingFocusedTaskId < 0 || mClosing != null) {
                     mDrainScheduled = false;
                     return;
                 }
@@ -476,23 +457,21 @@ final class ShellDesktopFocusController implements AutoCloseable {
                 return;
             }
             taskObserved = true;
-            if (TaskInputWindowParser.isTaskFocused(
-                    inputState, displayId, focusedTaskId)) {
+            final TaskInputWindowParser.WindowSnapshot windows =
+                    TaskInputWindowParser.readWindowSnapshot(inputState);
+            if (windows.isTaskFocused(displayId, focusedTaskId)) {
                 synchronized (mPendingLock) {
                     mMissingWindowRepairTaskId = -1;
                 }
                 return;
             }
-            final int inputTaskId = TaskInputWindowParser.findFocusedTaskId(
-                    inputState, displayId);
+            final int inputTaskId = windows.focusedTaskId(displayId);
             if (!isObservationCurrent(focusedTaskId, generation)) {
                 return;
             }
             if (!requiresInputFocusRefresh(
-                    displayId, focusedDisplayId,
-                    focusedTaskId, inputTaskId,
-                    inputTaskId >= 0 && HiddenTaskApi.findTask(
-                            mTaskService, displayId, inputTaskId) != null)) {
+                    windows, displayId, focusedTaskId,
+                    id -> HiddenTaskApi.findTask(mTaskService, displayId, id) != null)) {
                 return;
             }
             boolean hierarchyRepair = false;
@@ -660,33 +639,6 @@ final class ShellDesktopFocusController implements AutoCloseable {
         }
     }
 
-    private boolean convergeTaskAfterCommitOnWorker(
-            final CommitTarget target,
-            final CommitBarrier barrier) {
-        final int taskId = target.taskId;
-        final int displayId = mDisplayId;
-        if (displayId == Display.INVALID_DISPLAY || target.cancelled) {
-            return false;
-        }
-        try {
-            if (!awaitTaskSample(barrier.taskSampleGeneration, target)) {
-                if (target.cancelled) return false;
-                Log.w(TAG, "desktop task commit sample expired display="
-                        + displayId + " task=" + taskId);
-                return false;
-            }
-            final Object task = HiddenTaskApi.findTask(
-                    mTaskService, displayId, taskId);
-            return !target.cancelled && task != null && HiddenTaskApi.isTaskVisible(task);
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            Log.w(TAG, "could not confirm committed desktop task", error);
-            return false;
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
-    }
-
     private long inputWindowGeneration() {
         return mInputWindowObservations == null
                 ? 0L : mInputWindowObservations.checkpoint();
@@ -717,7 +669,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
         synchronized (mPendingLock) {
             // EVENT_WAIT: shared task observer sample or task removal; expiry
             // leaves the task commit unconfirmed.
-            while (mAcceptingEvents && !target.cancelled
+            while (mClosing == null && !target.cancelled
                     && mTaskSampleGeneration <= previousGeneration) {
                 final long remainingNanos = deadlineNanos - System.nanoTime();
                 if (remainingNanos <= 0L) {
@@ -758,7 +710,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
         synchronized (mPendingLock) {
             // EVENT_WAIT: desktop host relayout acknowledgement or task removal;
             // expiry does not confirm input focus.
-            while (mAcceptingEvents && !target.cancelled
+            while (mClosing == null && !target.cancelled
                     && (mInputFocusRefreshGeneration <= previousGeneration
                             || mInputFocusRefreshTaskId != taskId)) {
                 final long remainingNanos = deadlineNanos - System.nanoTime();
@@ -784,15 +736,11 @@ final class ShellDesktopFocusController implements AutoCloseable {
             final CommitTarget target)
             throws IOException, ReflectiveOperationException,
             InterruptedException {
-        final String inputState = FrameworkInputSnapshotSource.readLocal();
-        final int inputTaskId = TaskInputWindowParser.findFocusedTaskId(
-                inputState, displayId);
-        final boolean inputTaskExists = inputTaskId >= 0
-                && HiddenTaskApi.findTask(
-                        mTaskService, displayId, inputTaskId) != null;
-        if (!requiresInputFocusRefresh(
-                displayId, TaskInputWindowParser.findFocusedDisplayId(inputState),
-                taskId, inputTaskId, inputTaskExists)) {
+        final TaskInputWindowParser.WindowSnapshot windows =
+                TaskInputWindowParser.readWindowSnapshot(FrameworkInputSnapshotSource.readLocal());
+        final int inputTaskId = windows.focusedTaskId(displayId);
+        if (!requiresInputFocusRefresh(windows, displayId, taskId,
+                id -> HiddenTaskApi.findTask(mTaskService, displayId, id) != null)) {
             return false;
         }
         synchronized (mPendingLock) {
@@ -810,7 +758,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
 
     private boolean isObservationCurrent(final int taskId, final long generation) {
         synchronized (mPendingLock) {
-            return mAcceptingEvents && mFocusObservation.isCurrent(taskId, generation);
+            return mClosing == null && mFocusObservation.isCurrent(taskId, generation);
         }
     }
 
@@ -877,38 +825,26 @@ final class ShellDesktopFocusController implements AutoCloseable {
                 && activityType == DesktopHostComponents.activityTypeForClass(className);
     }
 
-    static boolean requiresInputFocusRefresh(
-            final int displayId,
-            final int focusedDisplayId,
-            final int focusedTaskId,
-            final int inputTaskId,
-            final boolean inputTaskExists) {
-        if (displayId < 0 || focusedDisplayId != displayId
-                || focusedTaskId < 0 || inputTaskId == focusedTaskId) {
-            return false;
-        }
-        // A missing focused window is the other stale-focus state observed on
-        // secondary displays. Relayout the desktop host just as when focus is
-        // still attached to a different live task.
-        return inputTaskId < 0 || inputTaskExists;
+    interface TaskPresence {
+        boolean exists(int taskId) throws ReflectiveOperationException;
+    }
+
+    static boolean requiresInputFocusRefresh(TaskInputWindowParser.WindowSnapshot windows,
+            int displayId, int targetTaskId, TaskPresence tasks) throws ReflectiveOperationException {
+        if (displayId < 0 || windows.focusedDisplayId != displayId || targetTaskId < 0) return false;
+        final TaskInputWindowParser.FocusedWindow window = windows.focusedWindow(displayId);
+        if (window == null) return true;
+        if (window.isSystemDialog() || window.effectiveTaskId() == targetTaskId) return false;
+        return window.taskId < 0 || tasks.exists(window.taskId);
     }
 
     private <T> T call(final Operation<T> operation) {
-        final Future<T> result = mExecutor.submit(operation::run);
-        try {
-            return result.get();
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(
-                    "desktop focus operation interrupted", error);
-        } catch (ExecutionException error) {
-            final Throwable cause = error.getCause();
-            if (cause instanceof RuntimeException) {
-                throw (RuntimeException) cause;
-            }
-            throw new IllegalStateException(
-                    "desktop focus operation failed", cause);
+        final Future<T> accepted;
+        synchronized (mPendingLock) {
+            if (mClosing != null) throw new IllegalStateException("focus controller is closed");
+            accepted = mExecutor.submit(operation::run);
         }
+        return AcceptedCommandResult.await(accepted);
     }
 
     private interface Operation<T> {

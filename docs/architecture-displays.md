@@ -49,6 +49,12 @@ external workspaces can coexist. `DesktopWorkspaceSnapshot` publishes its UUID,
 binding and registered host atomically. `DesktopWorkspaceRuntime` owns that
 residency: Activity recreation retains its identity; Close invalidates it, and
 a later start creates a new identity even on the same Android display.
+Desktop startup waits for the Activity to attach to that residency. An explicit
+launch must attach the task returned by Android; primary HOME attaches through
+the role holder. Losing the residency or reaching the deadline fails startup.
+Display removal and disconnected-task recovery require the privileged display
+catalog. An unavailable catalog is not evidence that the display was removed;
+the app-visible catalog remains sufficient for ordinary tool placement.
 `DesktopSessionSnapshot` adds the residency's policy. Isolated self-tests cannot
 join user workspaces or another test workspace.
 
@@ -125,23 +131,26 @@ Desktop eligibility remain independent.
 
 `DesktopDisplayInfo.canHostDesktop` admits direct managed workspaces, not
 presentation outputs. Android rejects organizer-created task areas on untrusted
-displays even for privileged callers. Such a display can still receive an
-ordinary Viewer through the privileged Activity launcher: a portable workspace
-keeps its HOME, task areas and input on MagicDesk's trusted virtual source.
+displays even for privileged callers. A portable workspace keeps its HOME, task
+areas and input on MagicDesk's trusted virtual source and shows the Viewer on
+the selected output. If Android denies or misplaces the fullscreen Viewer
+Activity, an eligible external presentation display can host the same content
+in an Android `Presentation` window.
 The catalog publishes `requiresPortableDesktop` separately from direct eligibility:
 a known public external output lacking TRUSTED uses the portable launch path when
 Start Desktop is requested. Private, unknown and unverified additional built-in
 displays are not automatically admitted this way. Other direct-start failures
 are reported without falling back to portable startup.
 
-`DisplayPresentations` maps a live source display to an ordinary
-`DisplayViewerActivity` on another live display. This is a separate presentation
+`DisplayPresentations` maps a live source display to a Viewer on another live
+display. This is a separate presentation
 edge, not a mutation of the workspace's immutable `DesktopDisplayTarget`, HOME
 lease or task ownership. The existing direct target continues to describe the
 Android display containing those tasks. A source need not host Desktop.
 Output attachment placement is explicitly independent and fullscreen, even
-when the output has a managed workspace. Reopening uses its exact Android
-AppTask, never the output's Desktop focus gateway. Ordinary Display Viewer
+when the output has a managed workspace. Reopening reuses the output's Viewer;
+an Activity host uses its exact Android AppTask, never the output's Desktop
+focus gateway. Ordinary Display Viewer
 applications instead use the shared Start/tool placement, including managed
 windows or independent fullscreen. They can choose a source inside the window
 or receive it through `open_builtin`'s `viewer` options. Mirror mode creates
@@ -159,11 +168,11 @@ launches. Omitting bounds lets Android's launch-parameter modifier restore a
 persisted freeform mode on a freeform-default display, overriding the requested
 fullscreen mode. This is launch configuration, not a post-launch Viewer repair
 or a change to Desktop task-area ownership.
-The presentation snapshot includes the Viewer's Android task ID, populated by
-its Activity, so automation closes it with the standard `close_task` operation.
-Activity teardown releases the binding; there is no separate MCP attach/detach
-protocol or CLI implementation. `select_display_viewer` remains the operation
-for changing a live binding's source or returning to its previous source.
+The presentation snapshot identifies the host in `windowHost`. A registered
+Activity supplies its Android task ID for `close_task`; a presentation window
+has no task (`taskId=-1`). **Stop showing** on the selected output releases
+either kind of output binding without closing the source. `select_display_viewer`
+changes a live binding's source or returns to its previous source.
 
 `DisplayPresentationMode` distinguishes direct presentation of a MagicDesk-owned
 virtual source from mirroring an existing display, including an owned virtual
@@ -393,8 +402,9 @@ Without HOME, `IndependentDesktopActivity` supplies the same `DesktopShellActivi
 UI in an explicit standard fullscreen task on either the phone or another display.
 The common launcher verifies its type and destination, and the same workspace,
 focus, input and close owners remain responsible. System Home/Recents and
-secondary-HOME selection are untouched. Recovery and release do not restore or
-present a launcher that the session never acquired.
+secondary-HOME selection are untouched. There is no role to restore. When the
+last workspace closes to HOME, an ordinary unscoped HOME intent presents the
+phone's launcher without changing that selection.
 
 With HOME, MagicDesk temporarily becomes the package-wide Android HOME holder
 and remembers the previous role state plus complete target membership. Further
@@ -539,8 +549,8 @@ touchable region. Synthetic events target an explicit display; physical pointer
 dragging additionally exercises InputReader's device associations.
 
 - A normal launch on display 0 opens the phone control panel.
-- Desktop hosts are excluded from Recents. With HOME, the phone uses a dedicated
-  primary HOME task; without HOME, either target uses a standard fullscreen task.
+- With HOME, the phone uses a dedicated primary HOME task. Without HOME, the
+  independent desktop is a standard fullscreen task, including in Recents.
 - With HOME, an external desktop is a display-sized secondary HOME Activity. Its stack
   position separates exposed workspace tasks from tasks below HOME. The phone
   uses `PhoneHomeActivity`, showing its own Desktop if active or ordinary Start.
@@ -605,6 +615,10 @@ the later presentation avoids asking Android to start HOME through an
 organizer hierarchy that is being removed. It also prevents Android from
 leaving the now-inactive `PhoneHomeActivity` task visible after the role itself
 has already changed.
+An independent workspace never borrowed the role. Its final Close uses an
+unscoped HOME intent on the phone, so returning to the launcher does not
+require the role service. If Android selects MagicDesk's regular launcher,
+the intent presents Start without opening another Desktop.
 Both session HOME components are disabled when no workspace is owned,
 including their manifest defaults. First preparation enables `PhoneHomeActivity`
 and `DesktopActivity` in the same component batch, before role acquisition and
@@ -649,15 +663,16 @@ Each desktop target has a profile keyed by its Android display identity, never
 by the transient logical display ID. Profiles store DPI and wired output timing;
 created virtual displays also retain their creation size and flattened origin.
 The stored size describes creation, not a live resolution override. Files and `.desktop` shortcuts under
-`/storage/emulated/0/Desktop`, taskbar pins, file placement, application window state,
+`/storage/emulated/<userId>/Desktop`, taskbar pins, file placement, application window state,
 and recent-app history are global across displays. Widget instances belong to
 individual workspaces, with independent provider configuration and size.
 Desktop items and freeform windows store fixed-point relative anchors rather
 than monitor pixels, so the same layout follows the user between the phone, a
 tablet, and every monitor while adapting to each viewport.
+
 ## External Desktop Activation
 
-When starting Desktop on a selected external display, MagicDesk:
+When starting Desktop directly on a selected external display, MagicDesk:
 
 1. resolves the selected live display and its stable identity;
 2. loads the profile keyed by that display's stable identity;
@@ -667,8 +682,8 @@ When starting Desktop on a selected external display, MagicDesk:
 6. focuses the desktop and restores the last visible window layout.
 
 The target's workspace identifies the Android display that actually hosts the
-tasks; its output identifies the selected presentation endpoint. The current
-presenter binds them directly. MagicDesk does not create a vendor projection
+tasks. For direct activation that display is also the output. Portable Desktop
+instead presents a trusted virtual workspace on a separate output. MagicDesk does not create a vendor projection
 display, infer lifecycle state from vendor settings, or return the physical
 transport to another mode when the desktop closes.
 

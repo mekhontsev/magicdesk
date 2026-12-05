@@ -17,14 +17,13 @@ static struct wl_display *display;
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *wm;
-static unsigned activated;
 struct window {
     struct wl_surface *surface;
     struct xdg_surface *xdg;
     struct xdg_toplevel *toplevel;
     struct xdg_popup *popup;
     struct wl_buffer *buffer;
-    bool configured;
+    bool configured, activated;
 };
 
 static void ping(void *data, struct xdg_wm_base *base, uint32_t serial)
@@ -64,11 +63,12 @@ static const struct xdg_surface_listener surface_listener = {configure};
 static void top_configure(void *data, struct xdg_toplevel *top, int32_t width,
                           int32_t height, struct wl_array *states)
 {
-    (void)data; (void)top; (void)width; (void)height;
+    struct window *w = data;
+    (void)top; (void)width; (void)height;
     uint32_t *state;
     wl_array_for_each(state, states)
         if (*state == XDG_TOPLEVEL_STATE_ACTIVATED)
-            activated++;
+            w->activated = true;
 }
 static void top_close(void *data, struct xdg_toplevel *top) { (void)data; (void)top; }
 static const struct xdg_toplevel_listener top_listener = {
@@ -112,8 +112,9 @@ static void create_window(struct window *w, struct window *parent, uint32_t colo
         xdg_toplevel_set_title(w->toplevel, "Weston popup guard probe");
     }
     wl_surface_commit(w->surface);
-    // EVENT_WAIT: compositor configure; the host enforces the failure deadline.
-    while (!w->configured) assert(wl_display_dispatch(display) >= 0);
+    // EVENT_WAIT: map the popup or activate this specific toplevel; the host owns the deadline.
+    while (!w->configured || (w->toplevel && !w->activated))
+        assert(wl_display_dispatch(display) >= 0);
     assert(wl_display_roundtrip(display) >= 0);
 }
 int main(void)
@@ -128,9 +129,8 @@ int main(void)
     create_window(&windows[1], &windows[0], 0xff40d040);
     create_window(&windows[2], NULL, 0xff4040d0);
     assert(wl_display_roundtrip(display) >= 0);
-    printf("popup and focus handoff ready; activated=%u\n", activated);
+    puts("popup and focus handoff ready");
     fflush(stdout);
-    assert(activated >= 2);
     const char *ready = getenv("MD_POPUP_READY");
     assert(ready);
     int marker = open(ready, O_CREAT | O_WRONLY | O_TRUNC, 0600);

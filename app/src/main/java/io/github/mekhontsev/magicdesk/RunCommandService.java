@@ -26,6 +26,7 @@ public final class RunCommandService extends Service {
     private final ExecutorService cleanup = Executors.newSingleThreadExecutor();
     private final HashMap<String, Job> jobs = new HashMap<>();
     private int lastStart;
+    private boolean destroyed;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -48,9 +49,10 @@ public final class RunCommandService extends Service {
         try {
             if (intent == null || !(getPackageName() + ".RUN_COMMAND").equals(intent.getAction()))
                 throw new IllegalArgumentException("Unknown command action");
-            callback = intent.getParcelableExtra("result", PendingIntent.class);
-            if (intent.hasExtra("result") && (callback == null || callback.isImmutable()))
+            PendingIntent requested = intent.getParcelableExtra("result", PendingIntent.class);
+            if (intent.hasExtra("result") && (requested == null || requested.isImmutable()))
                 throw new IllegalArgumentException("Result must be a mutable PendingIntent");
+            callback = requested;
             if (!RunCommandPreferences.enabled(this)) throw new SecurityException("External commands are disabled");
             if (jobs.size() >= 4) throw new IllegalStateException("Too many active external commands");
             var request = RunCommandRequest.parse(intent.getStringExtra("request"));
@@ -58,9 +60,10 @@ public final class RunCommandService extends Service {
             jobs.put(id, job);
             // EVENT_WAIT: command exit or window handoff; expiry cancels this request's unhanded resources.
             main.postDelayed(job.timeout, request.timeoutMillis());
-            workers.execute(job::start);
+            try { workers.execute(job::start); }
+            catch (RuntimeException error) { job.finish("failed", null, error); }
         } catch (Exception error) {
-            deliver(callback, id, "failed", null, "", false, error);
+            deliver(callback, id, "failed", null, null, error);
             idle();
         }
         return START_NOT_STICKY;
@@ -68,6 +71,7 @@ public final class RunCommandService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public void onDestroy() {
+        destroyed = true;
         for (var job : java.util.List.copyOf(jobs.values())) job.finish("cancelled", null, new IOException("Command service stopped"));
         workers.shutdown();
         cleanup.shutdown();
@@ -75,7 +79,7 @@ public final class RunCommandService extends Service {
     }
 
     private void idle() {
-        if (jobs.isEmpty()) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelfResult(lastStart); }
+        if (!destroyed && jobs.isEmpty()) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelfResult(lastStart); }
     }
 
     private final class Job {
@@ -103,14 +107,16 @@ public final class RunCommandService extends Service {
                     synchronized (this) { if (!done) { execution = handle; return; } }
                     handle.close();
                 } else {
-                    var target = ToolLaunchTarget.resolve("auto", request.displayId(), DesktopRuntimeBridge.workspaceDisplayIds());
+                    var target = DesktopRuntimeBridge.resolveToolTarget("auto", request.displayId());
                     var display = DesktopDisplayCatalog.require(target.displayId, null);
                     main.post(() -> {
                         if (!active()) return;
-                        ApplicationEntryLauncher.launch(RunCommandService.this,
-                                ApplicationEntryLauncher.present(plan.request(), target, DesktopLaunchPresentation.automatic()),
-                                target, display.uniqueId, cancellation, this::active,
-                                error -> finish(error == null ? "launched" : "failed", null, error));
+                        try {
+                            ApplicationEntryLauncher.launch(RunCommandService.this,
+                                    ApplicationEntryLauncher.present(plan.request(), target, DesktopLaunchPresentation.automatic()),
+                                    target, display.uniqueId, cancellation, this::active,
+                                    error -> finish(error == null ? "launched" : "failed", null, error));
+                        } catch (RuntimeException error) { finish("failed", null, error); }
                     });
                 }
             } catch (Exception error) { main.post(() -> finish("failed", null, error)); }
@@ -124,27 +130,35 @@ public final class RunCommandService extends Service {
             main.removeCallbacks(timeout);
             // Closing a shell relay may wait for its process. Never hold the Android UI thread there.
             cleanup.execute(() -> {
-                if (!status.equals("launched")) cancellation.cancel();
-                if (handle != null) try { handle.close(); } catch (IOException ignored) { }
+                Throwable outcome = releaseExecution(status.equals("launched") ? null : cancellation::cancel, handle, error);
                 main.post(() -> {
                     jobs.remove(id);
-                    deliver(callback, id, status, result, output.text(), output.truncated, error);
-                    idle();
+                    try { deliver(callback, id, error == null && outcome != null ? "failed" : status, result, output, outcome); }
+                    finally { idle(); }
                 });
             });
         }
     }
 
+    static Throwable releaseExecution(Runnable cancel, Closeable handle, Throwable error) {
+        if (cancel != null) try { cancel.run(); }
+        catch (RuntimeException failure) { error = ResourceCleanup.combine(error, failure); }
+        if (handle != null) try { handle.close(); }
+        catch (IOException | RuntimeException failure) { error = ResourceCleanup.combine(error, failure); }
+        return error;
+    }
+
     private void deliver(PendingIntent callback, String id, String status, ShellCommandOutput.Result result,
-            String stdout, boolean stdoutTruncated, Throwable error) {
+            BoundedText output, Throwable error) {
         if (callback == null) return;
         try {
+            Captured stdout = output == null ? new Captured("", false) : output.snapshot();
             BoundedText stderr = new BoundedText();
             if (result != null) stderr.accept(result.stderr());
             else if (error instanceof ShellCommandOutput.Failure failure) stderr.accept(failure.stderr);
             Intent value = new Intent().putExtra("requestId", id).putExtra("status", status)
-                    .putExtra("stdout", stdout).putExtra("stderr", stderr.text())
-                    .putExtra("stdoutTruncated", stdoutTruncated)
+                    .putExtra("stdout", stdout.text()).putExtra("stderr", stderr.text())
+                    .putExtra("stdoutTruncated", stdout.truncated())
                     .putExtra("stderrTruncated", stderr.truncated || result != null && result.stderrTruncated()
                             || error instanceof ShellCommandOutput.Failure failure && failure.stderrTruncated);
             if (result != null) value.putExtra("exitCode", result.exitCode());
@@ -158,6 +172,8 @@ public final class RunCommandService extends Service {
         }
     }
 
+    record Captured(String text, boolean truncated) { }
+
     static final class BoundedText {
         final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
         boolean truncated;
@@ -165,7 +181,23 @@ public final class RunCommandService extends Service {
             int accepted = Math.min(count, RunCommandRequest.MAX_OUTPUT_BYTES - bytes.size());
             bytes.write(input, offset, accepted); truncated |= accepted != count;
         }
-        void accept(String text) { byte[] input = text.getBytes(java.nio.charset.StandardCharsets.UTF_8); write(input, 0, input.length); }
+        void accept(String text) {
+            int remaining = RunCommandRequest.MAX_OUTPUT_BYTES - bytes.size();
+            if (text.isEmpty()) return;
+            if (remaining == 0) { truncated = true; return; }
+            if (text.length() <= remaining / 3) {
+                byte[] input = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                write(input, 0, input.length);
+                return;
+            }
+            var buffer = java.nio.ByteBuffer.allocate(remaining);
+            var encoder = java.nio.charset.StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE);
+            var status = encoder.encode(java.nio.CharBuffer.wrap(text), buffer, true);
+            write(buffer.array(), 0, buffer.position());
+            truncated |= status.isOverflow();
+        }
+        synchronized Captured snapshot() { return new Captured(text(), truncated); }
         synchronized String text() { return bytes.toString(java.nio.charset.StandardCharsets.UTF_8); }
     }
 }

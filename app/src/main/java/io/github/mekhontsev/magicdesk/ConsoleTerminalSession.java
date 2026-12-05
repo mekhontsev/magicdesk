@@ -225,7 +225,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     }
 
     void awaitInputReady() throws Exception {
-        // EVENT_WAIT: first PTY output and startup command ordering, or terminal failure.
+        // EVENT_WAIT: transport-launched command, parsed prompt for shell input, or terminal failure.
         mInputReady.get(30, java.util.concurrent.TimeUnit.SECONDS);
         if (!isReady()) throw new IOException("Terminal session closed");
     }
@@ -268,6 +268,25 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         synchronized (mLock) {
             return mForegroundProcess;
         }
+    }
+
+    boolean needsStart() {
+        synchronized (mLock) {
+            return !mStarted && !mClosed;
+        }
+    }
+
+    void rejectStart(IOException error) {
+        synchronized (mLock) {
+            if (mStarted || mClosed) return;
+            mStarted = true;
+        }
+        startFailed(error);
+    }
+
+    private void startFailed(IOException error) {
+        mInputReady.completeExceptionally(error);
+        postError(error);
     }
 
     void start() {
@@ -478,11 +497,11 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         try {
             transport = mTransportFactory.open(
                     directory, rows, columns, mStartupCommand);
-        } catch (IOException error) {
-            mInputReady.completeExceptionally(error);
-            postError(error);
+        } catch (IOException | RuntimeException failure) {
+            startFailed(transportFailure(failure));
             return;
         }
+        final boolean launchedCommand = !mStartupCommand.isEmpty() && transport.consumesStartupCommand();
         final byte[] pending;
         final int currentRows;
         final int currentColumns;
@@ -491,7 +510,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         try {
             processId = transport.processId();
             outputEndpoint = transport.outputEndpoint();
-        } catch (IOException ignored) {
+        } catch (IOException | SecurityException ignored) {
             // Process metadata is useful to automation but not required for
             // an otherwise healthy interactive terminal.
         }
@@ -504,8 +523,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
             mProcessId = processId;
             mOutputEndpoint = outputEndpoint;
             mReady = true;
-            mStartupCommandSent = mStartupCommand.isEmpty()
-                    || transport.consumesStartupCommand();
+            mStartupCommandSent = mStartupCommand.isEmpty() || launchedCommand;
             currentRows = mRows;
             currentColumns = mColumns;
             pending = mPendingInput.toByteArray();
@@ -519,6 +537,8 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         if (pending.length > 0) {
             writeNow(pending);
         }
+        // A program launched by the transport can wait for stdin without printing a prompt.
+        if (launchedCommand) mInputReady.complete(null);
         mMainHandler.post(mListener::onReady);
         scheduleForegroundProcessRefresh();
         final Thread reader = new Thread(
@@ -539,28 +559,33 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
                     queueOutput(buffer, count);
                 }
             }
-        } catch (IOException error) {
-            synchronized (mLock) {
-                if (!mClosed) {
-                    failure = error;
-                }
-            }
+        } catch (IOException | RuntimeException error) {
+            failure = transportFailure(error);
         } finally {
+            final boolean owned;
             synchronized (mLock) {
-                if (mTransport == transport) {
+                owned = mTransport == transport;
+                if (owned) {
                     mTransport = null;
                     mReady = false;
                     mProcessId = -1L;
                     mForegroundProcess = TerminalProcessInfo.unknown();
                 }
             }
-            transport.close();
+            if (owned) {
+                mInputReady.completeExceptionally(failure == null ? new IOException("Terminal session ended") : failure);
+                transport.close();
+            }
         }
         if (failure != null) {
             postError(failure);
         } else {
             mMainHandler.post(mListener::onFinished);
         }
+    }
+
+    private static IOException transportFailure(Exception failure) {
+        return failure instanceof IOException io ? io : new IOException(failure);
     }
 
     private void queueOutput(final byte[] bytes, final int count) throws IOException {
@@ -741,8 +766,6 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         }
 
         @Override
-        public void onColorsChanged() {
-            mListener.onScreenChanged();
-        }
+        public void onColorsChanged() { } // Publish the completed append, not intermediate palette changes.
     }
 }

@@ -19,12 +19,12 @@ final class ShellBackgroundWork implements AutoCloseable {
     private final Context mContext;
     private final ShellVirtualDisplays mDisplays;
     private final PlatformBackgroundWork mPlatform;
-    private final BackgroundWorkProtection mProtection;
+    private final BackgroundWorkProtection<Lease> mProtection;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Set<Lease> mLeases = new LinkedHashSet<>();
     private DisplayManager mDisplayManager;
     private boolean mClosed;
-    private final Runnable mRefresh = this::refresh;
+    private Runnable mRefresh;
     private final DisplayManager.DisplayListener mDisplayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { }
         @Override public void onDisplayChanged(int id) { }
@@ -39,7 +39,7 @@ final class ShellBackgroundWork implements AutoCloseable {
         mContext = context;
         mDisplays = displays;
         mPlatform = platform;
-        mProtection = new BackgroundWorkProtection(platform);
+        mProtection = new BackgroundWorkProtection<>(platform);
     }
 
     // The lease owns expiry/renewal and Binder death; CPU power must last through resource cleanup.
@@ -60,8 +60,9 @@ final class ShellBackgroundWork implements AutoCloseable {
             owner.linkToDeath(lease.death, 0);
             lease.linked = true;
             if (mLeases.isEmpty()) {
-                mDisplayManager = ShellIdentityContext.create(mContext).getSystemService(DisplayManager.class);
-                mDisplayManager.registerDisplayListener(mDisplayListener, mHandler);
+                var manager = ShellIdentityContext.create(mContext).getSystemService(DisplayManager.class);
+                manager.registerDisplayListener(mDisplayListener, mHandler);
+                mDisplayManager = manager;
             }
             mLeases.add(lease);
             final Context context = ShellIdentityContext.create(mContext);
@@ -79,10 +80,7 @@ final class ShellBackgroundWork implements AutoCloseable {
                 fail(lease, error);
             }
             lease.renew(durationMillis);
-            if (mPlatform.refreshIntervalMillis() > 0) {
-                mHandler.removeCallbacks(mRefresh);
-                scheduleRefresh();
-            }
+            scheduleRefresh();
             return lease;
         } catch (Exception error) {
             lease.close();
@@ -101,23 +99,31 @@ final class ShellBackgroundWork implements AutoCloseable {
         lease.failure = ShellAccess.usefulMessage(error);
         lease.release(lease.observation);
         lease.observation = null;
-        mProtection.release(lease);
+        lease.release(() -> mProtection.release(lease));
     }
 
-    private synchronized void refresh() {
-        if (mLeases.stream().noneMatch(lease -> lease.failure.isEmpty())) return;
-        try { mProtection.refresh(); }
-        catch (Exception error) {
-            for (Lease lease : new ArrayList<>(mLeases)) fail(lease, error);
-            return;
-        }
-        // Transient firmware protocol renewal, never a task/state polling loop.
-        scheduleRefresh();
+    private synchronized void refresh(Runnable owner, long interval) {
+        if (mRefresh != owner) return;
+        mProtection.refresh().forEach(this::fail);
+        if (!mProtection.hasSessions()) { mRefresh = null; return; }
+        RuntimeDelays.schedule(mHandler, owner, RuntimeDelays.Reason.WORKING_STATE_REFRESH, interval);
     }
 
     private void scheduleRefresh() {
-        RuntimeDelays.schedule(mHandler, mRefresh, RuntimeDelays.Reason.WORKING_STATE_REFRESH,
-                mPlatform.refreshIntervalMillis());
+        if (mRefresh != null || !mProtection.hasSessions()) return;
+        final long interval = mPlatform.refreshIntervalMillis();
+        if (interval <= 0) return;
+        // A new lease shares the pending renewal; it must not postpone an existing UID's expiry.
+        mRefresh = new Runnable() {
+            @Override public void run() { refresh(this, interval); }
+        };
+        RuntimeDelays.schedule(mHandler, mRefresh, RuntimeDelays.Reason.WORKING_STATE_REFRESH, interval);
+    }
+
+    private void cancelRefresh() {
+        if (mRefresh == null) return;
+        mHandler.removeCallbacks(mRefresh);
+        mRefresh = null;
     }
 
     static void validateDuration(long duration, boolean allowUnbounded) {
@@ -188,15 +194,20 @@ final class ShellBackgroundWork implements AutoCloseable {
                     if (closed) return;
                     closed = true;
                     mHandler.removeCallbacks(expiry);
-                    if (linked) { linked = false; owner.unlinkToDeath(death, 0); }
+                    if (linked) { linked = false; release(() -> owner.unlinkToDeath(death, 0)); }
                     release(observation);
                     release(displayPower);
-                    mProtection.release(this);
-                    if (cpu != null && cpu.isHeld()) cpu.release();
+                    observation = null;
+                    displayPower = null;
+                    release(() -> mProtection.release(this));
+                    if (cpu != null) {
+                        release(() -> { if (cpu.isHeld()) cpu.release(); });
+                        cpu = null;
+                    }
                     mLeases.remove(this);
                     if (mLeases.isEmpty()) {
-                        mHandler.removeCallbacks(mRefresh);
-                        if (mDisplayManager != null) mDisplayManager.unregisterDisplayListener(mDisplayListener);
+                        cancelRefresh();
+                        if (mDisplayManager != null) release(() -> mDisplayManager.unregisterDisplayListener(mDisplayListener));
                         mDisplayManager = null;
                     }
                 }

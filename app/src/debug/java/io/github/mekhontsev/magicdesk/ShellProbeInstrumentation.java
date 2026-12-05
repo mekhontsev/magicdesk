@@ -5,13 +5,10 @@ import android.app.Instrumentation;
 import android.os.Bundle;
 
 import java.io.IOException;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ShellProbeInstrumentation extends Instrumentation {
     private static final long SERVICE_TIMEOUT_MILLIS = 60_000;
-    private static final long OPERATION_TIMEOUT_SECONDS = 10;
     private boolean mProbePhoneScreen;
     private boolean mProbeWaylandFd;
     private boolean mProbeUnixListener;
@@ -35,7 +32,7 @@ public final class ShellProbeInstrumentation extends Instrumentation {
         final Thread thread = new Thread(() -> {
             final Bundle result = new Bundle();
             try {
-                if (mWaylandBackend != DesktopExecBackend.TERMUX || !mProbeWaylandFd) {
+                if (mProbeUnixListener || mProbePhoneScreen || !mProbeWaylandFd || mWaylandBackend == DesktopExecBackend.SHELL) {
                     ShellAccess.initialize();
                     awaitShellService();
                 }
@@ -151,7 +148,7 @@ public final class ShellProbeInstrumentation extends Instrumentation {
         if (execution.uid == android.os.Process.myUid()) throw new IOException("Cross-UID test requires distinct UIDs");
         final var pair = android.os.ParcelFileDescriptor.createSocketPair();
         final var completed = new java.util.concurrent.CompletableFuture<Void>();
-        try (var input = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pair[0]);
+        try (var input = pair[0];
              var launch = new io.github.mekhontsev.magicdesk.wayland.WaylandClientLaunch(getTargetContext(), pair[1], execution.uid)) {
             final String helper = getTargetContext().getApplicationInfo().nativeLibraryDir
                     + "/libmagicdesk_wayland_client.so";
@@ -167,15 +164,28 @@ public final class ShellProbeInstrumentation extends Instrumentation {
                                 new IOException("Client exit " + exitCode + ": " + output));
                         else completed.complete(null);
                     })) {
+                // EVENT_WAIT: successful client exit and FD handoff; timeout fails this probe.
                 completed.get(15, TimeUnit.SECONDS);
                 launch.transferred().toCompletableFuture().get(15, TimeUnit.SECONDS);
                 if (pair[1].getFileDescriptor().valid()) throw new IOException("Completion preceded FD cleanup");
-                if (input.read() != 'W' || input.read() != -1) throw new IOException("Incorrect client bytes or retained FD");
+                verifyClosedPeer(input.getFileDescriptor());
             } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
                 throw new IOException("Cross-UID FD transfer failed: " + error, error);
             }
         } finally { pair[1].close(); }
         return "passed | appUid=" + android.os.Process.myUid() + " | clientUid=" + execution.uid;
+    }
+
+    static void verifyClosedPeer(java.io.FileDescriptor fd) throws IOException {
+        // After client exit there must be one byte followed immediately by EOF. A live writer is a failure.
+        try {
+            int flags = android.system.Os.fcntlInt(fd, android.system.OsConstants.F_GETFL, 0);
+            android.system.Os.fcntlInt(fd, android.system.OsConstants.F_SETFL, flags | android.system.OsConstants.O_NONBLOCK);
+            byte[] data = new byte[2];
+            if (android.system.Os.read(fd, data, 0, 2) != 1 || data[0] != 'W'
+                    || android.system.Os.read(fd, data, 0, 1) != 0)
+                throw new IOException("Incorrect client bytes or retained FD");
+        } catch (android.system.ErrnoException error) { throw new IOException("Client FD did not reach EOF", error); }
     }
 
     public static final class FdSink {
@@ -200,7 +210,7 @@ public final class ShellProbeInstrumentation extends Instrumentation {
         }
 
         final String restore = DisplayPowerCommands.resolveSupportedRestoreOperation(
-                operation -> ShellAccess.executeCommand("/system/bin/cmd display " + operation).output);
+                operation -> ShellAccess.executeCommand("/system/bin/cmd display " + operation).completeOutput());
         if (restore == null || ShellAccess.executeCommand("/system/bin/cmd display " + restore + " 0").exitCode != 0) {
             throw new IOException("phone-screen safe probe failed");
         }

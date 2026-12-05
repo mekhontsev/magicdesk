@@ -201,7 +201,9 @@ public final class HostedInputInstrumentation extends Instrumentation {
     private static void verifyHoverClick(HostedSurfaceView view, Output output) {
         int presses = output.presses, releases = output.releases;
         send(view, InputDevice.SOURCE_MOUSE, 3, MotionEvent.ACTION_HOVER_ENTER, 0, 1, 200, 200);
+        require(output.x == .2f, "hover enter reaches the guest");
         send(view, InputDevice.SOURCE_MOUSE, 3, MotionEvent.ACTION_HOVER_MOVE, 0, 1, 300, 200);
+        require(output.x == .3f, "hover move updates the guest position without a press");
         send(view, InputDevice.SOURCE_MOUSE, 3, MotionEvent.ACTION_HOVER_EXIT, 1, 1, 300, 200);
         require(output.presses == presses && output.releases == releases, "hover exit is not a press");
         send(view, InputDevice.SOURCE_MOUSE, 3, MotionEvent.ACTION_DOWN, 1, 1, 300, 200);
@@ -265,9 +267,14 @@ public final class HostedInputInstrumentation extends Instrumentation {
         MotionEvent event = MotionEvent.obtain(now, now, action, count, properties, coords, 0, buttons,
                 1, 1, 0, 0, source, 0);
         try {
-            if ((source & InputDevice.SOURCE_CLASS_POSITION) != 0 || action >= MotionEvent.ACTION_SCROLL)
-                view.onGenericMotionEvent(event);
-            else view.onTouchEvent(event);
+            boolean touch = event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) && switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE,
+                        MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL,
+                        MotionEvent.ACTION_OUTSIDE -> true;
+                default -> false;
+            };
+            if (touch) view.dispatchTouchEvent(event);
+            else view.dispatchGenericMotionEvent(event);
         } finally { event.recycle(); }
     }
 

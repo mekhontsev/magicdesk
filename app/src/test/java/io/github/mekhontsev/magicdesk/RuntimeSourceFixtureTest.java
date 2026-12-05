@@ -8,6 +8,14 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class RuntimeSourceFixtureTest {
+    @Test public void sourceOrderRequiresEveryMarkerAndUsesItsFirstOccurrence() {
+        RuntimeSourceFixture.assertOrder("begin validate publish", "begin", "validate", "publish");
+        assertThrows(AssertionError.class, () -> RuntimeSourceFixture.assertOrder("publish", "validate", "publish"));
+        assertThrows(AssertionError.class, () -> RuntimeSourceFixture.assertOrder("validate", "validate", "publish"));
+        assertThrows(AssertionError.class, () -> RuntimeSourceFixture.assertOrder(
+                "publish validate publish", "validate", "publish"));
+    }
+
     @Test public void extractionOmitsInterfaceDeclarationsWithoutBodies() throws Exception {
         final String methods = RuntimeSourceFixture.methods("WaylandSessions", "changed");
         assertTrue(methods.contains("public void changed() {"));

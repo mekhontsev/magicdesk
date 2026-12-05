@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk.platform.nubia;
 
 import io.github.mekhontsev.magicdesk.UiColor;
 import io.github.mekhontsev.magicdesk.UiAppearance;
+import io.github.mekhontsev.magicdesk.UiSubscriptions;
 
 import io.github.mekhontsev.magicdesk.DesktopShellActivity;
 import io.github.mekhontsev.magicdesk.DesktopUiFactory;
@@ -39,20 +40,13 @@ final class NubiaSystemControls implements PlatformSystemControls {
     }
 
     @Override
-    public void start() {
-        mChargeSeparation.start();
-        mHardware.start();
+    public void observeDesktop(UiSubscriptions.Scope scope) {
+        mChargeSeparation.observe(scope);
     }
 
     @Override
-    public void stop() {
-        mChargeSeparation.stop();
-        mHardware.stop();
-    }
-
-    @Override
-    public void setPanelVisible(final boolean visible) {
-        mHardware.setMonitoringActive(visible);
+    public void observePanel(UiSubscriptions.Scope scope) {
+        mHardware.observe(scope);
     }
 
     @Override
@@ -93,7 +87,7 @@ final class NubiaSystemControls implements PlatformSystemControls {
     @Override
     public void onBatteryChanged(final Intent battery) {
         mLastBatteryIntent = battery;
-        updateBatteryStatus(battery);
+        mChargeSeparation.onBatteryChanged(battery);
     }
 
     private void updateBatteryStatus(final Intent battery) {

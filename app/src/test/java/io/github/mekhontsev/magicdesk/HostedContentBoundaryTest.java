@@ -64,6 +64,107 @@ public final class HostedContentBoundaryTest {
         return Files.readString(Path.of(RuntimeSourceFixture.MAIN + name + ".java"));
     }
 
+    @Test public void failedProtocolTeardownStillReleasesGrantsAndPointerOwnership() throws Exception {
+        String owner = "HostedContentExchange";
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+            interface HostedContentBackend { interface DragOffer { void finish(boolean accepted); } }
+            static class AndroidContentPayload {
+                enum Origin { DRAG }
+                static AndroidContentPayload fromClipData(Object clip, Origin origin) {
+                    if (clip instanceof String) throw new IllegalArgumentException("invalid clip");
+                    return new AndroidContentPayload();
+                }
+                boolean truncated;
+                boolean isEmpty() { return false; }
+            }
+            static class View {}
+            record DragEvent(Object clip) {
+                static final int ACTION_DRAG_STARTED=1, ACTION_DRAG_ENTERED=2, ACTION_DRAG_LOCATION=3,
+                        ACTION_DRAG_EXITED=4, ACTION_DROP=5, ACTION_DRAG_ENDED=6;
+                int getAction() { return ACTION_DROP; }
+                Object getClipData() { return clip; }
+                boolean getResult() { return true; }
+            }
+            static class Surface {
+                int releases;
+                void endContentDrag() { releases++; }
+            }
+            static class Scheduler {
+                boolean accepts = true;
+                boolean postDelayed(Runnable deadline, long timeout) { return accepts; }
+                void removeCallbacks(Runnable deadline) {}
+            }
+            static class Permission {
+                int releases;
+                void release() { releases++; }
+            }
+            interface Target {
+                void close();
+                default void leave() {}
+                default void drop() { throw new IllegalStateException("disconnected"); }
+            }
+            static class Incoming {
+                Incoming() {}
+                Incoming(DragEvent event) {}
+                boolean entered, finished, dropped; Permission permissions; Outgoing local;
+                final CompletableFuture<AndroidContentPayload> available = new CompletableFuture<>();
+                Runnable deadline; Target target;
+            }
+            final Surface surface = new Surface();
+            static final Scheduler MAIN = new Scheduler();
+            static final long DROP_DEADLINE_MILLIS = 30000;
+            boolean closed;
+            static class Activity {
+                final Permission grant = new Permission();
+                Permission requestDragAndDropPermissions(DragEvent event) { return grant; }
+            }
+            final Activity activity = new Activity();
+            void enter(Incoming value) { value.entered = true; }
+            void point(Incoming value, DragEvent event) {}
+            Incoming incoming; Outgoing outgoing; static Outgoing activeDrag;
+            int reports;
+            void report(Exception error) { reports++; }
+            """ + RuntimeSourceFixture.nestedClass(owner, "Outgoing").replace(owner, "Fixture")
+                + RuntimeSourceFixture.methods(owner, "onDrag", "handleDrag", "finishIncoming", "cleanup") + """
+            public static void verify() {
+                var host = new Fixture();
+                var grant = new Permission();
+                var drop = new Incoming();
+                drop.permissions = grant;
+                drop.dropped = true;
+                var acknowledgments = new ArrayList<Boolean>();
+                drop.local = host.outgoing = activeDrag = new Outgoing(host, ok -> {
+                    acknowledgments.add(ok);
+                    throw new IllegalStateException("offer disconnected");
+                }, new AndroidContentPayload());
+                host.incoming = drop;
+                drop.target = () -> {
+                    host.finishIncoming(drop, false);
+                    throw new IllegalStateException("target disconnected");
+                };
+                host.finishIncoming(drop, false);
+                host.finishIncoming(drop, true);
+                check(grant.releases==1, "protocol failure retained Android grant");
+                check(acknowledgments.equals(List.of(false)), "completion lost or repeated");
+                check(host.surface.releases==1 && host.incoming==null && host.outgoing==null && activeDrag==null,
+                        "retained pointer or drag owner");
+                check(drop.available.isCompletedExceptionally(), "waiting read not cancelled");
+                check(host.reports==2, "each protocol failure should be reported");
+                for (int i=0; i<3; i++) {
+                    var target = new Fixture();
+                    var external = target.incoming = new Incoming();
+                    int[] closes = {0};
+                    external.target = () -> closes[0]++;
+                    MAIN.accepts = i != 2;
+                    check(!target.onDrag(null, new DragEvent(i==0 ? "bad" : new Object())), "failed DROP accepted");
+                    check(target.activity.grant.releases==1 && closes[0]==1 && target.incoming==null,
+                            "failed DROP retained ownership: " + i);
+                    check(target.reports==(i==2 ? 0 : 1), "unexpected DROP failure report");
+                }
+            }
+            """, "ResourceCleanup");
+    }
+
     @Test public void repeatedDropCoordinatesDoNotRestartNegotiation() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 RuntimeSourceFixture.methods("HostedContentExchange", "enter", "point") + """
@@ -101,16 +202,48 @@ public final class HostedContentBoundaryTest {
                 var fixture = new Fixture();
                 var value = fixture.incoming;
                 fixture.enter(value);
-                fixture.point(new DragEvent(20, 30));
-                fixture.point(new DragEvent(20, 30));
+                fixture.point(value, new DragEvent(20, 30));
+                fixture.point(value, new DragEvent(20, 30));
                 check(value.target.moves == 1, "identical drop must reuse negotiated position");
-                fixture.point(new DragEvent(25, 30));
+                fixture.point(value, new DragEvent(25, 30));
                 check(value.target.moves == 2 && value.target.x == .25f,
                         "changed release position must still be delivered");
                 fixture.enter(value);
-                fixture.point(new DragEvent(25, 30));
+                fixture.point(value, new DragEvent(25, 30));
                 check(value.target.moves == 3 && value.target.entries == 2,
                         "reentry must negotiate even at the same position");
+            }
+            """);
+    }
+
+    @Test public void waylandLeaveFailureStillAbortsOwnedOfferExactlyOnce() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
+                RuntimeSourceFixture.methods("WaylandContentExchange", "end") + """
+            static final int LEAVE=1, ABORT=2;
+            long offer=17; Object local;
+            boolean entered=true, dropped;
+            static class Output { long id=12; }
+            final Output output = new Output();
+            interface Exchange { void drag(long id, int action, long offer, float x, float y, boolean accepted); }
+            final List<Integer> calls = new ArrayList<>();
+            final Exchange exchange = (id, action, token, x, y, accepted) -> {
+                check(id==12 && token==17 && !entered, "transaction attribution");
+                calls.add(action);
+                if (action==LEAVE) throw new IllegalStateException("disconnected");
+            };
+            public static void verify() {
+                for (boolean borrowed : new boolean[]{false,true}) {
+                    for (boolean dropped : new boolean[]{false,true}) {
+                        var f=new Fixture(); f.local=borrowed ? new Object() : null; f.dropped=dropped;
+                        try { f.end(false); throw new AssertionError("lost protocol failure"); }
+                        catch (IllegalStateException expected) {}
+                        check(f.calls.equals(!borrowed && !dropped ? List.of(LEAVE,ABORT) : List.of(LEAVE)),
+                                "wrong ownership on leave");
+                        f.end(true); f.end(true);
+                        check(f.offer==0 && f.calls.equals(borrowed ? List.of(LEAVE) : List.of(LEAVE,ABORT)),
+                                "wrong ownership on close");
+                    }
+                }
             }
             """);
     }
@@ -130,8 +263,12 @@ public final class HostedContentBoundaryTest {
         for (String forbidden : new String[]{"openOutput", "hostDensity", "claimClipboard", "closeWindow", "SurfaceView", "releaseHost"})
             assertFalse(forbidden, manager.contains(forbidden));
         String destroy = RuntimeSourceFixture.methods("GraphicalSessionsActivity", "onDestroy");
-        assertTrue(manager.contains("GraphicalSessions.listen(listener)"));
-        assertTrue(destroy.contains("GraphicalSessions.unlisten(listener)"));
+        String start = RuntimeSourceFixture.methods("GraphicalSessionsActivity", "onStart");
+        String stop = RuntimeSourceFixture.methods("GraphicalSessionsActivity", "onStop");
+        assertTrue(start.contains("GraphicalSessions.listen(listener)"));
+        assertTrue(stop.contains("GraphicalSessions.unlisten(listener)"));
+        assertTrue(stop.contains("GraphicalShells.unlisten(listener)"));
+        assertFalse(stop.contains("session.unwatch("));
         assertFalse(manager.contains("session.listen(listener)"));
         assertFalse(destroy.contains("session.close()"));
         assertFalse(source("X11Activity").contains("createSessionControls"));
@@ -187,7 +324,7 @@ public final class HostedContentBoundaryTest {
                 interface Listener {
                     void onChanged();
                     default void onDataOffer(X11DataExchange.Offer offer) { }
-                    default void onDragEvent(int operation, int output, boolean accepted) { }
+                    default void onDragEvent(int operation, int output, int offer, boolean accepted) { }
                 }
                 static class Session {
                     final String id;
@@ -261,12 +398,14 @@ public final class HostedContentBoundaryTest {
                 same.enter();
                 check(session.exchange.publishes == 0 && session.exchange.lastOffer == 22 && session.exchange.lastAccepted, "same server reuses native offer");
                 same.move(.2f, .3f); same.leave(); same.enter(); same.drop();
-                second.onDragEvent(X11DataExchange.FINISH, 1, true);
+                second.onDragEvent(X11DataExchange.FINISH, 1, 22, true);
                 check(secondEvents.finished == null, "foreign output finish");
-                second.onDragEvent(X11DataExchange.FINISH, 2, true);
+                second.onDragEvent(X11DataExchange.FINISH, 2, 21, false);
+                check(secondEvents.finished == null, "late finish from an older offer on the same output");
+                second.onDragEvent(X11DataExchange.FINISH, 2, 22, true);
                 check(secondEvents.finished == same && secondEvents.accepted, "drop identity and result");
                 same.close(); secondEvents.finished = null;
-                second.onDragEvent(X11DataExchange.FINISH, 2, true);
+                second.onDragEvent(X11DataExchange.FINISH, 2, 22, true);
                 check(secondEvents.finished == null, "closed transaction cannot finish again");
                 final int[] reads = {0};
                 var foreign = other.createDrop(List.of("text/plain"), payload, () -> { reads[0]++; return payload; }, drag);
@@ -305,13 +444,13 @@ public final class HostedContentBoundaryTest {
                 check(other.createDrop(List.of(), null, () -> payload, null) == null, "unsupported offer rejected");
                 drag.finish(true);
                 check(session.exchange.lastOperation == X11DataExchange.FINISH && session.exchange.lastOutput == 1, "source acknowledgement");
-                first.onDragEvent(X11DataExchange.CANCEL, 2, false);
+                first.onDragEvent(X11DataExchange.CANCEL, 2, 23, false);
                 check(events.cancellations == 0, "foreign output cancellation");
-                first.onDragEvent(X11DataExchange.CANCEL, 1, false);
+                first.onDragEvent(X11DataExchange.CANCEL, 1, 23, false);
                 check(events.cancellations == 1, "source cancellation");
                 first.close(); second.close(); other.close();
                 check(session.listeners.isEmpty() && session.owner == null, "listener and clipboard cleanup");
-                first.onDragEvent(X11DataExchange.CANCEL, 1, false);
+                first.onDragEvent(X11DataExchange.CANCEL, 1, 24, false);
                 check(events.cancellations == 1, "closed adapter ignores late callbacks");
             }
             """);

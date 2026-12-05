@@ -42,16 +42,15 @@ final class ApplicationTaskPlacement {
 
     static TaskRepository.TaskEntry requireLive(final TaskRepository.TaskEntry requested)
             throws IOException {
-        final TaskRepository.Snapshot snapshot = TaskRepository.loadAllNow();
-        if (!snapshot.available) { throw new IOException(snapshot.error); }
-        for (final TaskRepository.TaskEntry task : snapshot.tasks) {
-            if (task.taskId == requested.taskId && task.userId == requested.userId
-                    && task.packageName.equals(requested.packageName)
-                    && task.displayId == requested.displayId && TaskRepository.isTransferable(task)) {
-                return task;
-            }
+        final TaskRepository.TaskEntry task = TaskRepository.findLiveTask(requested.displayId, requested.taskId);
+        if (task == null || task.taskId != requested.taskId || task.userId != requested.userId
+                || !task.packageName.equals(requested.packageName) || task.displayId != requested.displayId) {
+            throw new IOException("task moved or closed");
         }
-        throw new IOException("task moved or closed before placement");
+        if (!TaskRepository.isTransferable(task)) {
+            throw new IOException("task is not controllable in the current profile");
+        }
+        return task;
     }
 
     static void release(final TaskRepository.TaskEntry task) throws IOException {
@@ -63,7 +62,7 @@ final class ApplicationTaskPlacement {
         if (DesktopOperations.isSessionTransitionInProgress()) {
             throw new IOException("desktop transition is in progress");
         }
-        target.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+        target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
         DesktopDisplayCatalog.require(target.displayId, uniqueId);
         final TaskRepository.TaskEntry task = requireLive(requested);
         final boolean managed = isManaged(task);
@@ -117,8 +116,16 @@ final class ApplicationTaskPlacement {
         });
     }
 
-    static void controlIndependent(final TaskRepository.TaskEntry requested,
-            final String displayUniqueId, final boolean close,
+    static void requireIndependent(final TaskRepository.TaskEntry task, final DesktopDisplayInfo display)
+            throws IOException {
+        if (display != null) {
+            if (task.displayId != display.id) throw new IOException("task moved to another display");
+            DesktopDisplayCatalog.require(display.id, display.uniqueId);
+        }
+        if (isManaged(task)) throw new IOException("task now belongs to Desktop");
+    }
+
+    static void showIndependent(final TaskRepository.TaskEntry requested, final DesktopDisplayInfo display,
             final TaskRepository.ActionCallback callback) {
         TaskCommandQueue.execute(() -> {
             try {
@@ -126,16 +133,14 @@ final class ApplicationTaskPlacement {
                     throw new IOException("desktop transition is in progress");
                 }
                 final var task = requireLive(requested);
-                DesktopDisplayCatalog.require(task.displayId, displayUniqueId);
-                if (isManaged(task)) { throw new IOException("task now belongs to Desktop"); }
-                if (close) { ShellAccess.run(TaskRepository.createTaskControlCommand("remove", task.taskId)); }
-                else { ShellAccess.moveOrdinaryTask(task, task.displayId,
-                        task.isFreeform() && task.hasBounds() ? new Rect(task.bounds) : null); }
+                requireIndependent(task, display);
+                ShellAccess.moveOrdinaryTask(task, task.displayId,
+                        task.isFreeform() && task.hasBounds() ? new Rect(task.bounds) : null);
             } catch (IOException | RuntimeException error) {
                 callback.onComplete(new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error)));
                 return;
             }
-            callback.onComplete(new TaskRepository.ActionResult(true, close ? "close requested" : "show requested"));
+            callback.onComplete(new TaskRepository.ActionResult(true, "show requested"));
         });
     }
 

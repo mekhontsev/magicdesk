@@ -7,7 +7,7 @@ import android.util.Log;
 import android.view.DragAndDropPermissions;
 
 import java.io.IOException;
-import java.util.Collections;
+import java.util.Map;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,12 +19,11 @@ final class DesktopFolderController {
     private static final long CHANGE_DEBOUNCE_MILLIS = 200L;
 
     interface Listener {
-        void onFilesChanged(List<DesktopFile> files, boolean successfulRead);
+        void onFilesChanged(List<DesktopFile> files, Map<String, GlobalDesktopPlacement> observedPlacements);
     }
 
     interface MetadataListener {
-        void onMetadataChanged(
-                boolean stateChanged, boolean wallpaperChanged);
+        void onMetadataChanged(DesktopStateStore.Publication publication, boolean wallpaperChanged);
     }
 
     private final DesktopShellActivity mActivity;
@@ -41,7 +40,7 @@ final class DesktopFolderController {
     private volatile boolean mStarted;
     private boolean mLoaded;
     private volatile boolean mReleased;
-    private ShellDesktopFolderHandle mObserverHandle;
+    private ShellObserverRegistration mObserverHandle;
     private volatile int mObserverGeneration;
     private boolean mObservedStateChanged;
     private boolean mObservedWallpaperChanged;
@@ -50,7 +49,9 @@ final class DesktopFolderController {
             refresh(true, mThumbnailLimit);
         }
     };
-    private final Runnable mObservedMetadataRefresh = () -> {
+    private final Runnable mObservedMetadataRefresh = this::refreshObservedMetadata;
+
+    private void refreshObservedMetadata() {
         final int generation = mObserverGeneration;
         if (!isCurrentObserver(generation)) {
             return;
@@ -63,15 +64,15 @@ final class DesktopFolderController {
             if (!isCurrentObserver(generation)) {
                 return;
             }
-            final boolean stateChanged = reloadState && DesktopStateStore.reload();
+            if (reloadState) DesktopStateStore.reload();
             mHandler.post(() -> {
                 if (isCurrentObserver(generation)) {
-                    notifyMetadataChanged(
-                            stateChanged, wallpaperChanged);
+                    mMetadataListener.onMetadataChanged(
+                            reloadState ? DesktopStateStore.publication() : null, wallpaperChanged);
                 }
             });
         });
-    };
+    }
 
     private IDesktopFolderObserverCallback observerCallback(final int generation) {
         return new IDesktopFolderObserverCallback.Stub() {
@@ -118,13 +119,6 @@ final class DesktopFolderController {
                 mObservedMetadataRefresh, CHANGE_DEBOUNCE_MILLIS);
     }
 
-    private void notifyMetadataChanged(
-            final boolean stateChanged,
-            final boolean wallpaperChanged) {
-        mMetadataListener.onMetadataChanged(
-                stateChanged, wallpaperChanged);
-    }
-
     DesktopFolderController(
             final DesktopShellActivity activity,
             final DesktopFileRepository filesRepository,
@@ -150,23 +144,19 @@ final class DesktopFolderController {
         mStarted = false;
         mLoadGeneration++;
         mLoaded = false;
-        if (mOperations != null) {
-            mOperations.close();
-            mOperations = null;
-        }
-        closeObserver();
+        final FileManagerOperationController operations = mOperations;
+        mOperations = null;
         mHandler.removeCallbacks(mObservedRefresh);
         mHandler.removeCallbacks(mObservedMetadataRefresh);
         mObservedStateChanged = false;
         mObservedWallpaperChanged = false;
+        ResourceCleanup.run(() -> { if (operations != null) operations.close(); }, this::closeObserver);
     }
 
     void release() {
         mReleased = true;
-        stop();
-        mHandler.removeCallbacksAndMessages(null);
-        mImports.close();
-        mExecutor.shutdownNow();
+        ResourceCleanup.run(this::stop, () -> mHandler.removeCallbacksAndMessages(null),
+                mImports::close, mExecutor::shutdownNow);
     }
 
     void refresh(final boolean force, final int thumbnailLimit) {
@@ -182,7 +172,10 @@ final class DesktopFolderController {
         final int requestedThumbnailLimit = mThumbnailLimit;
         mExecutor.execute(() -> {
             final List<DesktopFile> files;
+            final Map<String, GlobalDesktopPlacement> observedPlacements;
             try {
+                // A later directory result cannot invalidate a placement added during this read.
+                observedPlacements = DesktopLayoutStore.snapshot();
                 files = mFilesRepository.load(requestedThumbnailLimit);
             } catch (IOException | RuntimeException error) {
                 Log.w(TAG, "Cannot load desktop directory", error);
@@ -195,7 +188,7 @@ final class DesktopFolderController {
                     return;
                 }
                 mLoaded = true;
-                mListener.onFilesChanged(files, true);
+                mListener.onFilesChanged(files, observedPlacements);
             });
         });
     }
@@ -265,7 +258,7 @@ final class DesktopFolderController {
         importFiles(
                 uris,
                 permissions,
-                ShellDesktopDirectory.ABSOLUTE_PATH,
+                ProfileSharedStorage.app().desktop,
                 null);
     }
 
@@ -275,7 +268,7 @@ final class DesktopFolderController {
         importContent(
                 content,
                 permissions,
-                ShellDesktopDirectory.ABSOLUTE_PATH,
+                ProfileSharedStorage.app().desktop,
                 null);
     }
 
@@ -338,7 +331,7 @@ final class DesktopFolderController {
                 paths,
                 copy,
                 clipboardGeneration,
-                ShellDesktopDirectory.ABSOLUTE_PATH,
+                ProfileSharedStorage.app().desktop,
                 null);
     }
 
@@ -479,6 +472,9 @@ final class DesktopFolderController {
                             mObserverHandle = null;
                         }
                     }));
+            // Register before re-reading: a write while this workspace was stopped
+            // has no callback to replay, and a concurrent write will now be observed.
+            scheduleMetadataRefresh(ShellDesktopDirectory.STATE_RELATIVE_PATH);
         } catch (IOException error) {
             Log.d(TAG, "Desktop directory observation unavailable", error);
         }
@@ -486,7 +482,7 @@ final class DesktopFolderController {
 
     private void closeObserver() {
         mObserverGeneration++;
-        final ShellDesktopFolderHandle handle = mObserverHandle;
+        final ShellObserverRegistration handle = mObserverHandle;
         mObserverHandle = null;
         if (handle != null) {
             handle.close();
@@ -501,13 +497,12 @@ final class DesktopFolderController {
                 return;
             }
             mLoaded = false;
-            mListener.onFilesChanged(Collections.emptyList(), false);
             mActivity.setErrorStatus(
                     "FILES-002",
                     mActivity.getString(
                             R.string.status_desktop_folder_failed,
                             ShellAccess.usefulMessage(error)),
-                    "path=" + ShellDesktopDirectory.ABSOLUTE_PATH,
+                    "path=" + ProfileSharedStorage.app().desktop,
                     error);
         });
     }
@@ -522,7 +517,7 @@ final class DesktopFolderController {
                     mActivity.getString(
                             R.string.status_desktop_file_operation_failed,
                             ShellAccess.usefulMessage(error)),
-                    "path=" + ShellDesktopDirectory.ABSOLUTE_PATH,
+                    "path=" + ProfileSharedStorage.app().desktop,
                     error);
         });
     }
@@ -603,7 +598,7 @@ final class DesktopFolderController {
     }
 
     private static String absolutePath(final DesktopFile file) {
-        return ShellDesktopDirectory.ABSOLUTE_PATH
+        return ProfileSharedStorage.app().desktop
                 + "/" + file.relativePath;
     }
 

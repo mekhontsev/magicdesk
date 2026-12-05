@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.check;
-import static io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.usefulMessage;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.findTaskOnAnyDisplay;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.sendSystemBack;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.waitForFrontTask;
@@ -121,15 +120,7 @@ final class DesktopSelfTestBackNavigationSuite {
             DesktopSelfTestFixtureState.clearChildResult(context);
             final int taskbarGeneration =
                     DesktopSelfTestHostObserver.taskbarHiddenGeneration();
-            ShellAccess.run("/system/bin/am broadcast --user 0 -a "
-                    + ShellCommandLine.quote(DesktopSelfTestActivity.ACTION_LAUNCH_CHILD)
-                    + " -p " + ShellCommandLine.quote(BuildConfig.APPLICATION_ID)
-                    + " --es " + ShellCommandLine.quote(
-                            DesktopSelfTestActivity.EXTRA_TARGET_TOKEN)
-                    + " " + ShellCommandLine.quote(parent.token)
-                    + " --es " + ShellCommandLine.quote(
-                            DesktopSelfTestActivity.EXTRA_CHILD_TOKEN)
-                    + " " + ShellCommandLine.quote(childToken));
+            DesktopSelfTestActivity.requestChild(context, parent.token, childToken);
             DesktopSelfTestFixtureState.awaitFirstFrame(
                     context, childToken, displayId);
             waitForTask(displayId, FIXTURE_CLASS,
@@ -166,7 +157,7 @@ final class DesktopSelfTestBackNavigationSuite {
             final int hostTaskId,
             final Rect bounds) {
         final String code = "BACK-NAVIGATION-002";
-        try {
+        return check(result, code, "Return from one freeform window to the desktop", () -> {
             DesktopSelfTestHostObserver.stage(
                     "BACK-NAVIGATION-PREPARE-002");
             final Fixture fixture = launchFixture(
@@ -182,18 +173,8 @@ final class DesktopSelfTestBackNavigationSuite {
             final String host = waitForReadyDesktopHost(
                     displayId, hostTaskId);
             requireTaskbarStayedVisible(taskbarGeneration);
-            result.add(DesktopSelfTestResult.State.PASS,
-                    code,
-                    "Return from one freeform window to the desktop",
-                    "closed=" + fixture.taskId + ", " + host);
-            return true;
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    code,
-                    "Return from one freeform window to the desktop",
-                    usefulMessage(error));
-            return false;
-        }
+            return "closed=" + fixture.taskId + ", " + host;
+        }) != null;
     }
 
     private static Fixture runTwoWindowBack(
@@ -203,7 +184,8 @@ final class DesktopSelfTestBackNavigationSuite {
             final Rect firstBounds,
             final Rect secondBounds) {
         final String code = "BACK-NAVIGATION-003";
-        try {
+        record Transition(int closed, Fixture survivor) {}
+        final Transition transition = check(result, code, "Close only the active one of two freeform windows", () -> {
             DesktopSelfTestHostObserver.stage(
                     "BACK-NAVIGATION-PREPARE-003");
             final Fixture first = launchFixture(
@@ -221,7 +203,7 @@ final class DesktopSelfTestBackNavigationSuite {
                     DesktopSelfTestHostObserver.taskbarHiddenGeneration();
             sendSystemBack(displayId);
             waitForTaskAbsent(second.taskId);
-            final TaskStackParser.Entry survivor = waitForTask(
+            waitForTask(
                     displayId,
                     FIXTURE_CLASS,
                     task -> task.taskId == first.taskId
@@ -230,20 +212,9 @@ final class DesktopSelfTestBackNavigationSuite {
                             && DesktopSelfTestGeometry.matches(
                                     task.bounds, first.bounds));
             requireTaskbarStayedVisible(taskbarGeneration);
-            result.add(DesktopSelfTestResult.State.PASS,
-                    code,
-                    "Close only the active one of two freeform windows",
-                    "closed=" + second.taskId
-                            + ", survivor=" + survivor.taskId
-                            + "/freeform/visible");
-            return first;
-        } catch (Exception error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    code,
-                    "Close only the active one of two freeform windows",
-                    usefulMessage(error));
-            return null;
-        }
+            return new Transition(second.taskId, first);
+        }, value -> "closed=" + value.closed() + ", survivor=" + value.survivor().taskId + "/freeform/visible");
+        return transition == null ? null : transition.survivor();
     }
 
     private static String verifySurvivorInput(
@@ -300,8 +271,6 @@ final class DesktopSelfTestBackNavigationSuite {
         final DesktopTaskLaunchProbe.Observation observation =
                 DesktopSelfTestTasks.launchWindowedAndObserve(
                         displayId, bounds, FIXTURE_CLASS, intent);
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(
-                observation.taskId);
         DesktopSelfTestFixtureState.awaitFirstFrame(
                 context, token, displayId);
         waitForTask(
@@ -317,8 +286,7 @@ final class DesktopSelfTestBackNavigationSuite {
     }
 
     private static void requireNoFixtureTasks() throws IOException {
-        final String stack = ShellAccess.run(
-                "/system/bin/cmd activity stack list");
+        final var stack = DesktopSelfTestTasks.readStack();
         final TaskStackParser.Entry fixture = findTaskOnAnyDisplay(
                 stack, FIXTURE_CLASS);
         final TaskStackParser.Entry browserFixture = findTaskOnAnyDisplay(

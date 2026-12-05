@@ -140,14 +140,7 @@ final class HostedDependentWindow implements AutoCloseable {
                         lastX = origin[0] + bounds.left(); lastY = origin[1] + bounds.top();
                         transaction.setPosition(surfacePackage.getSurfaceControl(), lastX, lastY);
                         transaction.setVisibility(surfacePackage.getSurfaceControl(), true);
-                        transaction.addTransactionCommittedListener(main::post, () -> {
-                            if (closed) return;
-                            attached = true;
-                            main.removeCallbacks(timeout);
-                            position();
-                            if (placementChanged != null) placementChanged.run();
-                            ready.complete(null);
-                        });
+                        transaction.addTransactionCommittedListener(main::post, this::attachmentCommitted);
                         transaction.apply();
                     } catch (RuntimeException error) { fail(error); }
                 });
@@ -155,14 +148,29 @@ final class HostedDependentWindow implements AutoCloseable {
         } catch (RuntimeException error) { target.release(); relative.release(); fail(error); }
     }
 
-    private void position() {
+    private void attachmentCommitted() {
+        if (closed || attached) return;
+        attached = true;
+        position(true);
+        if (!closed) {
+            main.removeCallbacks(timeout);
+            ready.complete(null);
+        }
+    }
+
+    private void position() { position(false); }
+
+    private void position(boolean firstPlacement) {
         if (closed || !attached) return;
-        anchor.getLocationOnScreen(origin);
-        int x = origin[0] + bounds.left(), y = origin[1] + bounds.top();
-        if (x == lastX && y == lastY) return;
-        try (var transaction = new SurfaceControl.Transaction()) {
-            transaction.setPosition(surfacePackage.getSurfaceControl(), x, y).apply();
-            lastX = x; lastY = y;
+        try {
+            anchor.getLocationOnScreen(origin);
+            int x = origin[0] + bounds.left(), y = origin[1] + bounds.top();
+            if (x != lastX || y != lastY) {
+                try (var transaction = new SurfaceControl.Transaction()) {
+                    transaction.setPosition(surfacePackage.getSurfaceControl(), x, y).apply();
+                }
+                lastX = x; lastY = y;
+            } else if (!firstPlacement) return;
             if (placementChanged != null) placementChanged.run();
         } catch (RuntimeException error) { fail(error); }
     }

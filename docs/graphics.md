@@ -49,7 +49,8 @@ borrowed output; render workers never read preferences or a global current mode.
   row stride and acquire fences are explicit. Imported images retain their
   contents across partial updates.
 - `MdgPass` records clipped textured quads and solid rectangles, with premultiplied
-  alpha, nearest/bilinear filtering and all eight orthogonal transforms. Three
+  alpha, nearest/bilinear filtering and all eight orthogonal transforms. A draw
+  outside the target or clip takes no command slot or source-buffer lease. Three
   reusable command slots retain their images through GPU completion. Descriptor
   sets and staging storage are reused, growing only when capacity is insufficient.
 - `MdgSurface` owns Android WSI presentation. Buffer acquisition and presentation

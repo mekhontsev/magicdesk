@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -33,8 +32,10 @@ final class LauncherManifest {
         if (count < 0 || count > 4096 || styles != 0 || in.getInt(pool + 24) != 0
                 || start != 28 + count * 4 || start > size) throw invalid();
         boolean utf8 = (flags & 0x100) != 0;
-        var strings = new ByteArrayOutputStream();
-        var offsets = new int[count];
+        String[] strings = new String[count];
+        int bytes = 0;
+        // Reserve the surrounding chunks, offsets and final four-byte alignment first.
+        int budget = (MAX_BYTES - (xml.length - size + start)) & ~3;
         var found = new HashSet<String>();
         for (int i = 0; i < count; i++) {
             int offset = in.getInt(pool + 28 + i * 4);
@@ -43,23 +44,25 @@ final class LauncherManifest {
                     .slice().order(ByteOrder.LITTLE_ENDIAN);
             String text = readString(value, utf8);
             if (replacements.containsKey(text)) { found.add(text); text = replacements.get(text); }
-            if (text == null || text.indexOf('\0') >= 0 || text.length() > 16383) throw invalid();
-            offsets[i] = strings.size();
-            // Always emit UTF-16, retaining exactly the same indices for XML/resource-map references.
-            strings.write(text.length() & 255); strings.write(text.length() >>> 8);
-            strings.writeBytes(text.getBytes(StandardCharsets.UTF_16LE));
-            strings.write(0); strings.write(0);
+            if (text == null || text.length() > 16383 || text.indexOf('\0') >= 0) throw invalid();
+            bytes += 4 + text.length() * 2;
+            if (bytes > budget) throw invalid();
+            strings[i] = text;
         }
         if (!found.equals(replacements.keySet())) throw new IOException("Launcher template markers are missing");
-        while ((strings.size() & 3) != 0) strings.write(0);
-        int updatedSize = start + strings.size(), total = xml.length - size + updatedSize;
-        if (total > MAX_BYTES) throw invalid();
+        int updatedSize = start + ((bytes + 3) & ~3), total = xml.length - size + updatedSize;
         var out = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN);
         out.put(xml, 0, pool);
         out.putShort((short) 1).putShort((short) 28).putInt(updatedSize).putInt(count).putInt(0);
         out.putInt(flags & ~0x101).putInt(start).putInt(0); // Order may change; clear SORTED and UTF8.
-        for (int offset : offsets) out.putInt(offset);
-        out.put(strings.toByteArray()).put(xml, pool + size, xml.length - pool - size);
+        out.position(pool + start);
+        for (int i = 0; i < strings.length; i++) {
+            String text = strings[i];
+            out.putInt(pool + 28 + i * 4, out.position() - (pool + start));
+            out.putShort((short) text.length()).put(text.getBytes(StandardCharsets.UTF_16LE)).putShort((short) 0);
+        }
+        out.position(pool + updatedSize);
+        out.put(xml, pool + size, xml.length - pool - size);
         out.putInt(4, total);
         return out.array();
     }

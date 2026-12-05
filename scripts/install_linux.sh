@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from a saved file in MagicDesk's Shell console; stdin is used for questions.
+# Run from a saved file in a MagicDesk User or Shell console; stdin is used for questions.
 set -eu
 
 # Raise this floor only when recipes require newer APK behavior.
@@ -103,8 +103,37 @@ configurations() {
         'GNOME devkit requires a Linux system bus.'
 }
 
+config_publication() {
+    cat <<'CONFIG_PUBLICATION'
+publish_config() (
+    dest=$1 mode=$2 checker=$3
+    shift 3
+    temporary=$(mktemp "$dest.XXXXXXXX") || exit $?
+    trap 'rm -f -- "$temporary"' 0
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    "$@" > "$temporary" || exit $?
+    if [ "$checker" != - ]; then "$checker" -n "$temporary" || exit $?; fi
+    if [ "$mode" = preserve ]; then
+        cmp -s "$dest" "$temporary" && exit 0
+        if [ -L "$dest" ]; then
+            printf 'Cannot update %s without replacing its symbolic link. Update the managed configuration and resume.\n' "$dest" >&2
+            exit 1
+        fi
+        chown --reference="$dest" "$temporary" || exit $?
+        chmod --reference="$dest" "$temporary" || exit $?
+    else
+        chmod "$mode" "$temporary" || exit $?
+    fi
+    mv -fT -- "$temporary" "$dest"
+)
+CONFIG_PUBLICATION
+}
+
 # Package-manager differences stay here; setup and the Mesa recipe share them.
 distribution_support() {
+    config_publication
     cat <<'DISTRO'
 set -eu
 umask 022
@@ -174,16 +203,16 @@ INITRAMFS_CONFIG
     cat > /usr/local/libexec/magicdesk-initramfs-config <<'INITRAMFS_HELPER'
 #!/bin/sh
 set -eu
+DISTRO
+    config_publication
+    cat <<'DISTRO'
 config=/etc/mkinitcpio.conf
 [ -f "$config" ] || exit 0
 line='[ ! -r /etc/magicdesk/mkinitcpio.conf ] || . /etc/magicdesk/mkinitcpio.conf'
 grep -qxF "$line" "$config" && exit 0
 # Presets with ALL_config bypass mkinitcpio.conf.d, so use the main config.
-trap 'rm -f "$config.magicdesk-new"' 0
-cp -p "$config" "$config.magicdesk-new"
-printf '\n%s\n' "$line" >> "$config.magicdesk-new"
-bash -n "$config.magicdesk-new"
-mv "$config.magicdesk-new" "$config"
+with_hook() { cat "$config" && printf '\n%s\n' "$line"; }
+publish_config "$config" preserve bash with_hook
 INITRAMFS_HELPER
     chmod 755 /usr/local/libexec/magicdesk-initramfs-config
     /usr/local/libexec/magicdesk-initramfs-config
@@ -3384,8 +3413,7 @@ work=/var/cache/magicdesk/weston/$version-$recipe
 mkdir -p /var/lib/magicdesk /etc/magicdesk "$work"
 exec 9>/var/lib/magicdesk/installer.lock
 flock -n 9 || { echo 'Another graphics setup is running in this environment.' >&2; exit 1; }
-candidate=/etc/magicdesk/weston.sh.new
-trap 'status=$?; rm -f "$candidate"; package_cleanup; exit "$status"' 0
+trap 'status=$?; package_cleanup; exit "$status"' 0
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if [ ! -f "$prefix/.complete" ]; then
@@ -3458,8 +3486,7 @@ if [ ! -f "$prefix/.complete" ]; then
 fi
 [ "$build_phase" != dependencies ] || exit 0
 [ "$(cat "$prefix/.complete")" = "$recipe" ] || { echo 'Weston build identity mismatch.' >&2; exit 1; }
-printf "weston_prefix='%s'\n" "$prefix" > "$candidate"
-mv "$candidate" /etc/magicdesk/weston.sh
+publish_config /etc/magicdesk/weston.sh 644 - printf "weston_prefix='%s'\n" "$prefix"
 WESTON
 }
 
@@ -3487,8 +3514,7 @@ work=/var/cache/magicdesk/kwin/$version-$recipe
 mkdir -p /var/lib/magicdesk /etc/magicdesk "$work"
 exec 9>/var/lib/magicdesk/installer.lock
 flock -n 9 || { echo 'Another graphics setup is running in this environment.' >&2; exit 1; }
-candidate=/etc/magicdesk/plasma-kwin.sh.new
-trap 'status=$?; rm -f "$candidate"; package_cleanup; exit "$status"' 0
+trap 'status=$?; package_cleanup; exit "$status"' 0
 trap 'exit 130' INT
 trap 'exit 143' TERM
 cat > "$work/dmaheap.patch" <<'KWIN_PATCH'
@@ -3566,8 +3592,7 @@ if [ ! -f "$prefix/.complete" ]; then
 fi
 [ "$build_phase" != dependencies ] || exit 0
 [ "$(cat "$prefix/.complete")" = "$recipe" ] || { echo 'KWin build identity mismatch.' >&2; exit 1; }
-printf "kwin_prefix='%s'\n" "$prefix" > "$candidate"
-mv "$candidate" /etc/magicdesk/plasma-kwin.sh
+publish_config /etc/magicdesk/plasma-kwin.sh 644 - printf "kwin_prefix='%s'\n" "$prefix"
 KWIN_BODY
 }
 
@@ -3653,7 +3678,7 @@ CONFIG = Path('/etc/magicdesk/mesa-prefix')
 BUILD_CONFIG = Path('/etc/magicdesk/mesa-build.json')
 PROBE = Path('/usr/local/libexec/magicdesk-mesa-probe')
 EXTENSION = 'org.freedesktop.Platform.GL.host'
-FORMAT = '5'
+FORMAT = '6'
 
 
 class MesaABIError(ValueError):
@@ -3746,17 +3771,24 @@ def relocate_json(source, target, root):
     if not (target.parents[2] / 'lib' / name).is_file():
         raise ValueError('Missing Mesa ICD library: ' + name)
     data['ICD']['library_path'] = root + '/lib/' + name
-    target.parent.mkdir(parents=True, exist_ok=True)
+    public_directory(target.parent.parent)
+    public_directory(target.parent)
     target.write_text(json.dumps(data) + '\n')
+    target.chmod(0o644)
 
 
 def stage_bundle(prefix, directory, layout):
     shutil.copytree(prefix / 'lib', directory / 'lib', symlinks=True)
-    # Store outputs can be read-only. The unpublished copy must remain removable
-    # on admission failure; never change permissions in the source prefix.
-    for path in [directory / 'lib', *(directory / 'lib').rglob('*')]:
-        if path.is_dir() and not path.is_symlink():
+    # The sandbox user reads the copy; the installer must also be able to
+    # remove a rejected copy of a read-only store output. Leave the source alone.
+    libraries = directory / 'lib'
+    libraries.chmod(0o755)
+    for path in libraries.rglob('*'):
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
             path.chmod(0o755)
+        elif stat.S_ISREG(mode):
+            path.chmod(0o755 if mode & 0o111 else 0o644)
     # Development files are not part of a runtime extension.
     shutil.rmtree(directory / 'lib/pkgconfig', ignore_errors=True)
     root = '/usr/' + layout + '/host'
@@ -4389,8 +4421,9 @@ mkdir -p /var/lib/magicdesk /etc/profile.d
 exec 9>/var/lib/magicdesk/installer.lock
 flock -n 9 || { echo 'Another graphics setup is running in this environment.' >&2; exit 1; }
 profile=/etc/profile.d/magicdesk-graphics.sh
-candidate=$profile.new
-trap 'status=$?; rm -f "$candidate"; package_cleanup; exit "$status"' 0
+candidate=
+trap 'status=$?; if [ -n "$candidate" ]; then rm -f -- "$candidate"; fi; package_cleanup; exit "$status"' 0
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -4635,15 +4668,12 @@ EGL_MANIFEST
         mv "$work/stage$prefix" "$prefix"
     fi
     [ "$(cat "$prefix/.complete")" = "$recipe" ] || { echo 'Mesa build identity mismatch.' >&2; exit 1; }
-    python3 - "$work/source" "$recipe" "$jobs" <<'MESA_BUILD_CONFIG'
+    publish_config /etc/magicdesk/mesa-build.json 644 - python3 - "$work/source" "$recipe" "$jobs" <<'MESA_BUILD_CONFIG'
 import json
 from pathlib import Path
 import sys
-path = Path('/etc/magicdesk/mesa-build.json')
-temporary = path.with_suffix('.new')
-temporary.write_text(json.dumps(dict(source=sys.argv[1], identity=sys.argv[2], jobs=int(sys.argv[3]),
-    options=Path('/etc/magicdesk/mesa-options').read_text().splitlines())) + '\n')
-temporary.replace(path)
+print(json.dumps(dict(source=sys.argv[1], identity=sys.argv[2], jobs=int(sys.argv[3]),
+    options=Path('/etc/magicdesk/mesa-options').read_text().splitlines())))
 MESA_BUILD_CONFIG
     cat > "$work/flatpak-gl-probe.c" <<'PROBE'
 GPU_BODY
@@ -4661,6 +4691,7 @@ GPU_BODY
     cat <<'GPU_BODY'
 PROFILE
 }
+candidate=$(mktemp "$profile.XXXXXXXX")
 reset_profile > "$candidate"
 if [ "$gpu" = turnip ]; then
     printf 'export MAGICDESK_MESA_PREFIX=%s\n' "$prefix" >> "$candidate"
@@ -4729,10 +4760,16 @@ chmod 644 "$candidate"
 (
     vulkan_manifest=/etc/vulkan/icd.d/magicdesk-turnip.aarch64.json
     egl_manifest=/etc/glvnd/egl_vendor.d/10_magicdesk.json
-    trap 'rm -f "$vulkan_manifest.new" "$egl_manifest.new"' 0
     if [ "$gpu" = turnip ]; then
         mkdir -p "${vulkan_manifest%/*}" "${egl_manifest%/*}"
-        python3 - "$prefix" "$vulkan_manifest.new" "$egl_manifest.new" <<'DRIVER_MANIFESTS'
+        egl_stage=
+        vulkan_stage=$(mktemp "$vulkan_manifest.XXXXXXXX")
+        trap 'rm -f -- "$vulkan_stage"; if [ -n "$egl_stage" ]; then rm -f -- "$egl_stage"; fi' 0
+        trap 'exit 129' HUP
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        egl_stage=$(mktemp "$egl_manifest.XXXXXXXX")
+        python3 - "$prefix" "$vulkan_stage" "$egl_stage" <<'DRIVER_MANIFESTS'
 import json
 from pathlib import Path
 import sys
@@ -4747,9 +4784,9 @@ for source, destination in zip(('vulkan/icd.d/freedreno_icd.aarch64.json',
     manifest['ICD']['library_path'] = str(library)
     Path(destination).write_text(json.dumps(manifest, indent=2) + '\n')
 DRIVER_MANIFESTS
-        chmod 644 "$vulkan_manifest.new" "$egl_manifest.new"
-        mv -f "$vulkan_manifest.new" "$vulkan_manifest"
-        mv -f "$egl_manifest.new" "$egl_manifest"
+        chmod 644 "$vulkan_stage" "$egl_stage"
+        mv -fT -- "$vulkan_stage" "$vulkan_manifest"
+        mv -fT -- "$egl_stage" "$egl_manifest"
     else
         rm -f "$vulkan_manifest" "$egl_manifest"
     fi
@@ -4758,7 +4795,7 @@ DRIVER_MANIFESTS
         # musl retains pointers into the initial environment. Programs which
         # rewrite argv/environ (including Chromium's zygote) need system lookup
         # too, as do protected programs which cannot use LD_LIBRARY_PATH.
-        python3 - "$gpu" "${prefix:-}" <<'MUSL_GRAPHICS_PATH'
+        publish_config /etc/ld-musl-aarch64.path 644 - python3 - "$gpu" "${prefix:-}" <<'MUSL_GRAPHICS_PATH'
 from pathlib import Path
 import sys
 
@@ -4772,26 +4809,18 @@ paths = [item for item in contents.replace(':', '\n').split('\n')
          if item and item not in (previous, selected)]
 if selected:
     paths.insert(0, selected)
-temporary = path.with_name(path.name + '.new')
-try:
-    temporary.write_text('\n'.join(paths) + '\n')
-    temporary.chmod(0o644)
-    temporary.replace(path)
-finally:
-    temporary.unlink(missing_ok=True)
+print('\n'.join(paths))
 MUSL_GRAPHICS_PATH
     fi
 )
 # Disable old discovery before replacing its profile. A failed activation may
 # leave discovery off, but must never advertise it for a software profile.
 rm -f /etc/shroot/render-node
-mv -f "$candidate" "$profile"
+mv -fT -- "$candidate" "$profile"
 if [ "$gpu" = turnip ]; then
     mkdir -p /etc/shroot
-    printf 'turnip-completion-v1\n' > /etc/shroot/render-node.new
-    mv /etc/shroot/render-node.new /etc/shroot/render-node
-    printf '%s\n' "$prefix" > /etc/magicdesk/mesa-prefix.new
-    mv /etc/magicdesk/mesa-prefix.new /etc/magicdesk/mesa-prefix
+    publish_config /etc/magicdesk/mesa-prefix 644 - printf '%s\n' "$prefix"
+    publish_config /etc/shroot/render-node 644 - printf 'turnip-completion-v1\n'
     mkdir -p /usr/share/flatpak/triggers
     cat > /usr/share/flatpak/triggers/magicdesk-gl.trigger <<'TRIGGER'
 #!/bin/sh
@@ -5461,6 +5490,7 @@ nixos_bootstrap() {
 
 nixos_setup() {
     nixos_environment
+    config_publication
     cat <<'NIXOS_SETUP'
 mkdir -p /var/lib/magicdesk /etc/nixos /run /tmp /var/tmp
 exec 9>/var/lib/magicdesk/installer.lock
@@ -5502,7 +5532,11 @@ user_list=
 [ -z "$new_user" ] || user_list="\"$new_user\""
 desktop_list=
 case "$gui" in none|keep) ;; *) desktop_list="\"$gui\"" ;; esac
-trap 'rm -f magicdesk-settings.json.new' 0
+settings=$(mktemp "$PWD/magicdesk-settings.json.XXXXXXXX")
+trap 'rm -f -- "$settings"' 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 nix-instantiate --eval --strict --json --expr "
 let defaults = { desktops = []; users = []; packages = []; locale = \"keep\"; timezone = \"keep\"; fonts = \"keep\"; gpu = \"software\"; protocol = \"both\"; jobs = 4; };
     old = defaults // (if builtins.pathExists ./magicdesk-settings.json then builtins.fromJSON (builtins.readFile ./magicdesk-settings.json) else {});
@@ -5517,17 +5551,17 @@ in old // {
     gpu = if \"$gpu\" == \"keep\" then old.gpu else \"$gpu\";
     protocol = if \"$protocol\" == \"keep\" then old.protocol else \"$protocol\";
     jobs = if \"$jobs\" == \"keep\" then old.jobs else builtins.fromJSON \"$jobs\";
-}" > magicdesk-settings.json.new
+}" > "$settings"
+chmod 644 "$settings"
 if [ "$jobs" = keep ]; then
-    jobs=$(nix-instantiate --eval --strict --json --expr '(builtins.fromJSON (builtins.readFile ./magicdesk-settings.json.new)).jobs')
+    jobs=$(nix-instantiate -I "magicdesk-installer-settings=$settings" --eval --strict --json --expr '(builtins.fromJSON (builtins.readFile <magicdesk-installer-settings>)).jobs')
 fi
 mkdir -p magicdesk-files
-cat > magicdesk.nix.new <<'NIXOS_MODULE'
+publish_config magicdesk.nix 644 - cat <<'NIXOS_MODULE'
 NIXOS_SETUP
     nixos_module
     cat <<'NIXOS_SETUP'
 NIXOS_MODULE
-mv magicdesk.nix.new magicdesk.nix
 cat > magicdesk-files/magicdesk-init <<'NIXOS_INIT'
 NIXOS_SETUP
     init_session
@@ -5620,9 +5654,9 @@ PY
 NIXOS_MESA
 if [ ! -e configuration.nix ] && [ ! -L configuration.nix ]; then
     # LXC exports contain a system closure, not a user's rebuild configuration.
-    printf '%s\n' '{ ... }: {' \
+    publish_config configuration.nix 644 - printf '%s\n' '{ ... }: {' \
         '  imports = [ <nixpkgs/nixos/modules/virtualisation/lxc-container.nix> ./magicdesk.nix ];' \
-        '}' > configuration.nix
+        '}'
 fi
 if ! grep -Fq './magicdesk.nix' configuration.nix; then
     # Also accept the minimal upstream LXC configuration. Never guess at an
@@ -5631,9 +5665,7 @@ if ! grep -Fq './magicdesk.nix' configuration.nix; then
     grep -Fxq "$stock" configuration.nix || {
         echo 'Add ./magicdesk.nix to the imports in /etc/nixos/configuration.nix, then resume.' >&2; exit 1;
     }
-    sed '\|^  imports = \[ <nixpkgs/nixos/modules/virtualisation/lxc-container.nix> \];$|c\  imports = [ <nixpkgs/nixos/modules/virtualisation/lxc-container.nix> ./magicdesk.nix ];' \
-        configuration.nix > configuration.nix.new
-    mv configuration.nix.new configuration.nix
+    publish_config configuration.nix preserve - sed '\|^  imports = \[ <nixpkgs/nixos/modules/virtualisation/lxc-container.nix> \];$|c\  imports = [ <nixpkgs/nixos/modules/virtualisation/lxc-container.nix> ./magicdesk.nix ];' configuration.nix
 fi
 echo 'Building the NixOS system generation (packages and selected graphics)...'
 # Installers do not own PID1. boot selects the next generation without trying
@@ -5641,9 +5673,9 @@ echo 'Building the NixOS system generation (packages and selected graphics)...'
 # Only this trusted installer build opts out. The installed Nix configuration
 # retains sandboxing; activation and later user builds do not inherit overrides.
 # Only this rebuild sees the candidate. Ordinary rebuilds and retries use the last success.
-nixos-rebuild boot --no-reexec -I "magicdesk-installer-settings=$PWD/magicdesk-settings.json.new" --max-jobs 1 --cores "$jobs" \
+nixos-rebuild boot --no-reexec -I "magicdesk-installer-settings=$settings" --max-jobs 1 --cores "$jobs" \
     --option sandbox false --option filter-syscalls false
-mv magicdesk-settings.json.new magicdesk-settings.json
+mv -fT -- "$settings" magicdesk-settings.json
 echo 'Activating the installed NixOS generation...'
 /nix/var/nix/profiles/system/activate
 ln -sfn "$(readlink -f /nix/var/nix/profiles/system)" /run/current-system
@@ -6039,16 +6071,14 @@ MD_AUDIO_INSTALL
     printf 'MD_STEAM_GAME\nchmod 755 /usr/local/bin/magicdesk-steam-game\n}\n'
     cat <<'SETUP'
 arch_mirror_fallback() {
-    [ -f "$1" ] || return 0
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
     # The ARM rootfs ships only a geo-redirector. Retain it after the official
     # HTTPS mirror used for the rootfs; do not replace a user's mirror selection.
     servers=$(awk '/^[[:space:]]*Server[[:space:]]*=/ {
         sub(/^[[:space:]]*Server[[:space:]]*=[[:space:]]*/, ""); print
     }' "$1")
     [ "$servers" = 'http://mirror.archlinuxarm.org/$arch/$repo' ] || return 0
-    awk '{ if ($0 ~ /^[[:space:]]*Server[[:space:]]*=/) print "Server = https://de3.mirror.archlinuxarm.org/$arch/$repo"; print }' \
-        "$1" > "$1.magicdesk-new"
-    mv "$1.magicdesk-new" "$1"
+    publish_config "$1" preserve - awk '{ if ($0 ~ /^[[:space:]]*Server[[:space:]]*=/) print "Server = https://de3.mirror.archlinuxarm.org/$arch/$repo"; print }' "$1"
 }
 gui=$1
 protocol=$2
@@ -6358,23 +6388,28 @@ if [ -d /etc/runit ]; then
     cat > /usr/local/libexec/magicdesk-container-services <<'CONTAINER_SERVICES'
 #!/bin/sh
 set -eu
-publish() {
-    IFS= read -r interpreter < "$1"
-    case "$interpreter" in *bash*) bash -n "$1.magicdesk-new" ;; *) sh -n "$1.magicdesk-new" ;; esac
-    if ! cmp -s "$1" "$1.magicdesk-new"; then
-        chmod --reference="$1" "$1.magicdesk-new"
-        chown --reference="$1" "$1.magicdesk-new"
-        mv "$1.magicdesk-new" "$1"
-    else
-        rm "$1.magicdesk-new"
-    fi
+SETUP
+    config_publication
+    cat <<'SETUP'
+publish_service() {
+    # Rewrite only a local shell service, never a foreign program or a
+    # symlink managed by another package. Validate with its shell dialect.
+    [ ! -L "$service" ] || return 0
+    read -r interpreter argument rest < "$service" || return 0
+    case "$interpreter" in
+        '#!'/*/env) interpreter=$argument ;;
+        '#!'/*) interpreter=${interpreter##*/} ;;
+        *) return 0 ;;
+    esac
+    case "$interpreter" in sh|dash|ash) checker=sh ;; bash) checker=bash ;; *) return 0 ;; esac
+    publish_config "$service" preserve "$checker" awk "$1" "$service"
 }
     for service in /etc/sv/*/run /etc/runit/sv/*/run; do
         [ -f "$service" ] || continue
         # Preserve the packaged daemon and its options. Only standalone host
         # module preparation becomes conditional, as with systemd above.
         # runit may clear its services' environment; PID 1 retains the contract.
-        awk '
+        publish_service '
             function guard() {
                 print "if [ -z \"${container:-}\" ] && ! tr \"\\000\" \"\\n\" 2>/dev/null < /proc/1/environ | grep -q \"^container=.\"; then"
             }
@@ -6386,15 +6421,14 @@ publish() {
                 print; print "fi"; next
             }
             { print }
-        ' "$service" > "$service.magicdesk-new"
-        publish "$service"
+        '
     done
     # These stages manage the host RTC, kernel modules, virtual consoles or
     # kernel log. Keep them on native boot, as systemd's container conditions do.
     for name in hwclock console-setup modules kmod-static-nodes dmesg; do
         service=/usr/lib/rc/sv.d/$name
         [ -f "$service" ] || continue
-        awk '
+        publish_service '
             NR==1 {
                 print
                 print "# MagicDesk host hardware policy"
@@ -6406,8 +6440,7 @@ publish() {
             /^# MagicDesk host hardware policy$/ { skip=3; next }
             skip { --skip; next }
             { print }
-        ' "$service" > "$service.magicdesk-new"
-        publish "$service"
+        '
     done
 CONTAINER_SERVICES
     chmod 755 /usr/local/libexec/magicdesk-container-services

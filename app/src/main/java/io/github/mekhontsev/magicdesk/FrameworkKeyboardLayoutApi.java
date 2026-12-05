@@ -59,17 +59,29 @@ final class FrameworkKeyboardLayoutApi {
 
     void apply(InputDevice keyboard, int userId, InputMethodInfo ime,
             InputMethodSubtype subtype, String descriptor) throws ReflectiveOperationException {
-        final Method override = mApi.getMethod("setKeyboardLayoutOverrideForInputDevice",
-                mIdentifierClass, String.class);
-        final Method set = mApi.getMethod("setKeyboardLayoutForInputDevice", mIdentifierClass,
-                int.class, InputMethodInfo.class, InputMethodSubtype.class, String.class);
         if (descriptor.equals(selectedDescriptor(keyboard, userId, ime, subtype))) return;
+        final Method override = overrideMethod();
+        final Method set = setMethod();
         final Object identifier = identifier(keyboard);
         override.invoke(mService, identifier, descriptor);
         set.invoke(mService, identifier, userId, ime, subtype, descriptor);
         if (!descriptor.equals(selectedDescriptor(keyboard, userId, ime, subtype))) {
             throw new IllegalStateException("keyboard layout did not change to " + descriptor);
         }
+    }
+
+    void requireWriteApi() throws NoSuchMethodException {
+        overrideMethod();
+        setMethod();
+    }
+
+    private Method overrideMethod() throws NoSuchMethodException {
+        return mApi.getMethod("setKeyboardLayoutOverrideForInputDevice", mIdentifierClass, String.class);
+    }
+
+    private Method setMethod() throws NoSuchMethodException {
+        return mApi.getMethod("setKeyboardLayoutForInputDevice", mIdentifierClass,
+                int.class, InputMethodInfo.class, InputMethodSubtype.class, String.class);
     }
 
     private static Object identifier(InputDevice keyboard) throws ReflectiveOperationException {

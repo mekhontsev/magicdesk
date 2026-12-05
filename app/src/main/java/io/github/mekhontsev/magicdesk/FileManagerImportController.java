@@ -5,19 +5,16 @@ import android.net.Uri;
 import android.view.DragAndDropPermissions;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 final class FileManagerImportController implements AutoCloseable {
     interface Listener {
-        void onImportFinished(ContentImportBatch.Result result, Throwable failure);
+        void onImportFinished(AndroidContentPayload source, ContentImportBatch.Result result, Throwable failure);
     }
 
     private final Activity mActivity;
@@ -67,7 +64,7 @@ final class FileManagerImportController implements AutoCloseable {
                     mActivity.runOnUiThread(() -> onPickerLaunched(destination, "", failure));
                 }
             });
-        } catch (RejectedExecutionException failure) {
+        } catch (RuntimeException failure) {
             onPickerLaunched(destination, "", failure);
         }
     }
@@ -76,11 +73,8 @@ final class FileManagerImportController implements AutoCloseable {
             final String destination, final String id, final Throwable failure) {
         mPickerOpening = false;
         if (mClosed || failure != null || id.isEmpty()) {
-            AndroidActivityResultStore.discard(id);
-            if (!mClosed) {
-                mListener.onImportFinished(null, failure != null ? failure
-                        : new IOException("file picker returned no result request"));
-            }
+            endPicker(id, null, failure == null && id.isEmpty() && !mClosed
+                    ? new IOException("file picker returned no result request") : failure, !mClosed);
             return;
         }
         mPickerRequestId = id;
@@ -101,24 +95,13 @@ final class FileManagerImportController implements AutoCloseable {
                     if (owned == null) {
                         throw new IOException("file selection result is no longer available");
                     }
-                    final JSONObject result = owned.toJson();
-                    if (!"completed".equals(result.optString("state"))) {
-                        throw new IOException(result.optString("error", "file selection did not complete"));
-                    }
-                    final List<Uri> uris = result.getInt("resultCode") == Activity.RESULT_OK
-                            ? resultUris(result.optJSONObject("data")) : null;
-                    if (uris != null && uris.isEmpty()) {
-                        throw new IOException("file picker returned no content URI");
-                    }
+                    final List<Uri> uris = owned.selectedUris(null);
                     mActivity.runOnUiThread(() -> onPickerResult(destination, id, owned, uris, null));
-                } catch (IOException | JSONException | RuntimeException failure) {
-                    if (owned != null) {
-                        owned.close();
-                    }
-                    mActivity.runOnUiThread(() -> onPickerResult(destination, id, null, null, failure));
+                } catch (IOException | RuntimeException failure) {
+                    mActivity.runOnUiThread(() -> onPickerResult(destination, id, owned, null, failure));
                 }
             });
-        } catch (RejectedExecutionException failure) {
+        } catch (RuntimeException failure) {
             mActivity.runOnUiThread(() -> onPickerResult(destination, id, null, null, failure));
         }
     }
@@ -128,31 +111,35 @@ final class FileManagerImportController implements AutoCloseable {
             final AndroidActivityResultStore.ClaimedResult owned,
             final List<Uri> uris, final Throwable failure) {
         if (mClosed || !id.equals(mPickerRequestId)) {
-            if (owned != null) {
-                owned.close();
-            }
-            AndroidActivityResultStore.discard(id);
+            endPicker(id, owned, failure, false);
             return;
         }
         // Ownership passes to the import: closing Files must not revoke a grant
         // underneath its running provider read.
         mPickerRequestId = null;
         if (failure != null || uris == null) {
-            if (owned != null) {
-                owned.close();
-            }
-            AndroidActivityResultStore.discard(id);
-            if (failure != null) {
-                mListener.onImportFinished(null, failure);
-            }
+            endPicker(id, owned, failure, true);
             return;
         }
         try {
             importFiles(destination, uris, null, owned::close);
         } catch (RuntimeException | Error failureToStart) {
-            owned.close();
+            endPicker(id, owned, failureToStart, false);
             throw failureToStart;
         }
+    }
+
+    private void endPicker(final String id, final AndroidActivityResultStore.ClaimedResult owned,
+                           Throwable failure, final boolean notify) {
+        try {
+            if (owned != null) owned.close();
+            else AndroidActivityResultStore.discard(id);
+        } catch (RuntimeException cleanup) {
+            if (failure == null) failure = cleanup;
+            else if (failure != cleanup) failure.addSuppressed(cleanup);
+            if (!notify) android.util.Log.w("MagicDesk", "Could not release file selection", cleanup);
+        }
+        if (notify && failure != null) mListener.onImportFinished(null, null, failure);
     }
 
     private void importFiles(
@@ -160,7 +147,7 @@ final class FileManagerImportController implements AutoCloseable {
             final List<Uri> uris,
             final DragAndDropPermissions permissions,
             final Runnable completed) {
-        startImport(() -> ContentUriTransfer.prepareUris(
+        startImport(null, () -> ContentUriTransfer.prepareUris(
                 mActivity.getContentResolver(), uris, destination), permissions, completed);
     }
 
@@ -172,11 +159,12 @@ final class FileManagerImportController implements AutoCloseable {
             release(permissions, null);
             return;
         }
-        startImport(() -> ContentUriTransfer.prepareContent(
+        startImport(content, () -> ContentUriTransfer.prepareContent(
                 mActivity.getContentResolver(), content, destination), permissions, null);
     }
 
     private void startImport(
+            final AndroidContentPayload source,
             final Supplier<ContentImportBatch<?>> prepare,
             final DragAndDropPermissions permissions, final Runnable completed) {
         if (mClosed) {
@@ -190,26 +178,31 @@ final class FileManagerImportController implements AutoCloseable {
             request = prepare.get();
             accepted = mOperations.beginImport(request.size());
         } catch (RuntimeException failure) {
-            release(permissions, completed);
-            mListener.onImportFinished(null, failure);
+            try { release(permissions, completed); }
+            catch (RuntimeException cleanup) {
+                if (failure != cleanup) failure.addSuppressed(cleanup);
+            }
+            mListener.onImportFinished(source, null, failure);
             return;
         }
         if (!accepted) {
             release(permissions, completed);
+            mListener.onImportFinished(source, null,
+                    new IOException(mActivity.getString(R.string.file_manager_operation_busy)));
             return;
         }
         mImports.submit(cancelled -> request.run(
                 () -> cancelled.getAsBoolean() || mOperations.isImportCancelled(),
                 processed -> mOperations.updateImportProgress(processed, request.size())),
                 () -> release(permissions, completed)).thenAccept(completion ->
-                        onFinished(request.finish(completion.value, completion.failure)));
+                        onFinished(source, request.finish(completion.value, completion.failure)));
     }
 
-    private void onFinished(final ContentImportBatch.Result result) {
+    private void onFinished(final AndroidContentPayload source, final ContentImportBatch.Result result) {
         mActivity.runOnUiThread(() -> {
             if (!mClosed) {
                 mOperations.finishImport();
-                mListener.onImportFinished(result, result.firstFailure);
+                mListener.onImportFinished(source, result, result.firstFailure);
             }
         });
     }
@@ -217,32 +210,12 @@ final class FileManagerImportController implements AutoCloseable {
     @Override
     public void close() {
         mClosed = true;
-        if (mPickerRequestId != null) {
-            AndroidActivityResultStore.discard(mPickerRequestId);
+        try {
+            if (mPickerRequestId != null) endPicker(mPickerRequestId, null, null, false);
+        } finally {
             mPickerRequestId = null;
+            mImports.close();
         }
-        mImports.close();
-    }
-
-    private static List<Uri> resultUris(final JSONObject data) {
-        final List<Uri> uris = new ArrayList<>();
-        if (data == null) {
-            return uris;
-        }
-        final String primary = data.optString("dataUri", "");
-        if (!primary.isEmpty()) {
-            uris.add(Uri.parse(primary));
-        }
-        final JSONArray clip = data.optJSONArray("clipUris");
-        if (clip != null) {
-            for (int index = 0; index < clip.length(); index++) {
-                final Uri uri = Uri.parse(clip.optString(index, ""));
-                if (!Uri.EMPTY.equals(uri) && !uris.contains(uri)) {
-                    uris.add(uri);
-                }
-            }
-        }
-        return uris;
     }
 
     private static void release(

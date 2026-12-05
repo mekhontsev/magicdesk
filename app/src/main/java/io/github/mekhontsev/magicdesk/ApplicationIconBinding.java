@@ -17,8 +17,8 @@ final class ApplicationIconBinding implements View.OnAttachStateChangeListener {
         var binding = new ApplicationIconBinding(view, shortcut, termuxPackage);
         view.setTag(R.id.application_icon_binding, binding);
         view.addOnAttachStateChangeListener(binding);
-        binding.render();
         if (view.isAttachedToWindow()) binding.onViewAttachedToWindow(view);
+        else binding.render();
     }
 
     static void clear(ImageView view) {

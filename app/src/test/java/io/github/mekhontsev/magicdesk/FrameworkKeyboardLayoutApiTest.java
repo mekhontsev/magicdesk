@@ -24,6 +24,13 @@ public final class FrameworkKeyboardLayoutApiTest {
                 public static class Selection {
                     public String getLayoutDescriptor() { return selected; }
                 }
+                public static class ReadOnly {
+                    public Selection getKeyboardLayoutForInputDevice(Identifier id, int user,
+                            InputMethodInfo method, InputMethodSubtype sub) {
+                        check(id == keyboard.id && user == 10 && method == ime && sub == subtype, "read-only target");
+                        calls.add("read-only"); return new Selection();
+                    }
+                }
                 static final InputDevice keyboard = new InputDevice();
                 static final InputMethodInfo ime = new InputMethodInfo();
                 static final InputMethodSubtype subtype = new InputMethodSubtype();
@@ -56,10 +63,13 @@ public final class FrameworkKeyboardLayoutApiTest {
                         if (!stalled) selected = value;
                     }
                 }
-                final Object mService = new Service();
-                final Class<?> mApi = Service.class, mIdentifierClass = Identifier.class, mLayoutClass = Layout.class;
+                Object mService = new Service();
+                Class<?> mApi = Service.class;
+                final Class<?> mIdentifierClass = Identifier.class, mLayoutClass = Layout.class;
                 public static void verify() throws Exception {
                     Fixture api = new Fixture();
+                    api.requireWriteApi();
+                    check(calls.isEmpty(), "probing the writer touched keyboard state");
                     var layouts = api.layouts(keyboard, 10, ime, subtype);
                     check(layouts.size() == 1 && layouts.get(0).descriptor.equals("en")
                             && layouts.get(0).label.equals("English") && layouts.get(0).locales != null
@@ -82,9 +92,18 @@ public final class FrameworkKeyboardLayoutApiTest {
                     try { api.apply(keyboard, 10, ime, subtype, "de"); throw new AssertionError("denied accepted"); }
                     catch (InvocationTargetException error) { check(error.getCause() instanceof SecurityException, "cause"); }
                     check(calls.equals(List.of("read", "override")), "continued after denied write");
+                    api.mService = new ReadOnly(); api.mApi = ReadOnly.class;
+                    try { api.requireWriteApi(); throw new AssertionError("read-only writer reported"); }
+                    catch (NoSuchMethodException expected) { }
+                    calls.clear(); selected = "en";
+                    api.apply(keyboard, 10, ime, subtype, "en");
+                    try { api.apply(keyboard, 10, ime, subtype, "de"); throw new AssertionError("missing writer"); }
+                    catch (NoSuchMethodException expected) { }
+                    check(calls.equals(List.of("read-only","read-only")), "no-op required a writer");
                 }
                 """ + RuntimeSourceFixture.methods("FrameworkKeyboardLayoutApi",
-                        "layouts", "selectedDescriptor", "apply", "identifier")
+                        "layouts", "selectedDescriptor", "apply", "identifier",
+                        "overrideMethod", "setMethod", "requireWriteApi")
                 + RuntimeSourceFixture.nestedClass("FrameworkKeyboardLayoutApi", "ResolvedLayout"));
     }
 }

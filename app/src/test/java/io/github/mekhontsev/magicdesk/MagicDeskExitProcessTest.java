@@ -3,17 +3,44 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class MagicDeskExitProcessTest {
+    @Test public void rejectedAndroidStopStillDeliversExitExactlyOnce() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+            static class MagicDeskRuntimeService {}
+            static class Intent {Intent(Context c,Class<?> type){}}
+            static class Context {int stops;void stopService(Intent intent){stops++;throw new SecurityException("stop");}}
+            static class MagicDeskRuntimeBackend {
+                Runnable pending;void prepareForStop(Runnable completion){pending=completion;completion.run();}
+            }
+            static MagicDeskRuntimeBackend active;
+            static MagicDeskRuntimeBackend backend(){return active;}
+            """ + RuntimeSourceFixture.topLevelMethods("MagicDeskRuntime","stop")
+                    .replace("new AtomicBoolean()", "new java.util.concurrent.atomic.AtomicBoolean()")
+                    .replace("final AtomicBoolean ", "final java.util.concurrent.atomic.AtomicBoolean ") + """
+            public static void verify(){
+                for(boolean hasService:List.of(false,true)){
+                    var context=new Context();int[] calls={0};active=hasService?new MagicDeskRuntimeBackend():null;
+                    try{stop(context,()->calls[0]++);throw new AssertionError("lost failure");}
+                    catch(SecurityException expected){check("stop".equals(expected.getMessage()),"wrong failure");}
+                    if(active!=null)active.pending.run();
+                    check(context.stops==1 && calls[0]==1,"stop lost or repeated completion");
+                }
+            }
+            """, "ResourceCleanup");
+    }
+
     @Test public void exitDisablesGraphicalPresentationBeforeRemovingAnyHost() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
             static final List<String> events = new ArrayList<>();
+            static boolean fail;
             static class Host { void showSessionStatus(String status) { } }
             static class Activity { String getString(int id) { return "exit"; } }
             static class R { static class string { static int status_exiting; } }
             static class Log { static void i(String tag, String text) { } }
-            static class MagicDeskRuntime { static void clearParkedDesktopTasks() { } }
-            static class GraphicalSessions { static void prepareForExit() { events.add("stop-presentation"); } }
+            static class MagicDeskRuntime { static void clearParkedDesktopTasks() { events.add("unpark"); } }
+            static class GraphicalSessions { static void prepareForExit() { events.add("stop-presentation");
+                if(fail) throw new IllegalStateException("presentation"); } }
             static class BuiltInWindowRegistry {
-                static void finishAll(Runnable next) { events.add("finish-windows"); next.run(); }
+                static void finishAll() { events.add("finish-windows"); }
             }
             static class Controller {
                 boolean mOperationInProgress;
@@ -21,18 +48,24 @@ public final class MagicDeskExitProcessTest {
                 final Activity mActivity = new Activity();
                 final String TAG = "test";
                 void startExit() { events.add("cleanup"); }
+                void reportExitFailure(String code, String message, Throwable e) { events.add("failure:"+e.getMessage()); }
             """ + RuntimeSourceFixture.methods("MagicDeskSessionController", "exit") + """
             }
             public static void verify() {
-                var controller = new Controller();
-                controller.exit(); controller.exit();
-                check(events.equals(List.of("stop-presentation", "finish-windows", "cleanup")), "exit ordering: " + events);
+                for(boolean reject : List.of(false,true)) {
+                    fail=reject; events.clear(); var controller = new Controller();
+                    controller.exit(); controller.exit();
+                    var expected = new ArrayList<>(List.of("unpark","stop-presentation","finish-windows"));
+                    if(fail) expected.add("failure:presentation");
+                    expected.add("cleanup");
+                    check(events.equals(expected), "exit ordering: " + events);
+                }
             }
-            """);
+            """, "ResourceCleanup");
     }
 
     @Test public void stopCompletesOnlyAfterSharedResourcesCloseOnce() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final List<String> events = new ArrayList<>();
                 static class Resource {
                     final String name;
@@ -64,16 +97,21 @@ public final class MagicDeskExitProcessTest {
                     Resource mDisplayCoordinator = new Resource("displays");
                     Resource mDisplayInput = new Resource("input");
                     Resource mMcpRuntime = new Resource("mcp");
-                    Runnable released;
-                    void releaseDesktopTaskSession(Runnable completion) { released = completion; }
-                    void destroyDesktopRuntime() { events.add("desktop"); }
-                """ + RuntimeSourceFixture.methods("MagicDeskRuntimeService", "prepareForStop", "closeRuntime") + """
+                    static final String TAG="service";
+                    static class Log {static void w(String tag,String message,Throwable failure){}}
+                    final CompletableFuture<Void> released=new CompletableFuture<>();
+                    Executor getMainExecutor(){return mHandler::post;}
+                    CompletableFuture<Void> releaseTaskRuntime(Object workspace){return released;}
+                    boolean failDesktop;
+                    void destroyDesktopRuntime() { events.add("desktop"); if(failDesktop) throw new IllegalStateException("release"); }
+                """ + RuntimeSourceFixture.methods("MagicDeskRuntimeService", "prepareForStop", "closeRuntime",
+                        "releaseInputRuntime", "afterObserverRelease") + """
                 }
                 public static void verify() {
                     Service service = new Service();
                     service.prepareForStop(() -> events.add("complete"));
                     check(events.isEmpty(), "shutdown skipped task release acknowledgement");
-                    service.released.run();
+                    service.released.complete(null);
                     check(events.isEmpty(), "service cleanup ran on task worker");
                     service.mHandler.dispatch();
                     check(events.equals(List.of("detach", "listener", "phone-restore", "displays", "desktop", "input",
@@ -82,8 +120,11 @@ public final class MagicDeskExitProcessTest {
                     check(events.size() == 14, "onDestroy repeated completed cleanup");
                     check(service.mDestroyed && service.mDisplayInput == null && service.mMcpRuntime == null,
                             "runtime retained resources");
+                    var normal=List.copyOf(events);events.clear();var failing=new Service();failing.failDesktop=true;
+                    failing.prepareForStop(()->events.add("complete"));failing.released.complete(null);failing.mHandler.dispatch();
+                    check(events.equals(normal),"failed desktop prevented independent teardown: "+events);
                 }
-                """);
+                """, "ResourceCleanup");
     }
 
     @Test public void exitAlwaysEndsProcessAfterTasksAndHomeHandoff() throws Exception {
@@ -119,6 +160,7 @@ public final class MagicDeskExitProcessTest {
                 } } }
                 static class R { static class string { static int status_exit_failed; } }
                 static class Log { static void w(String tag, String text, Throwable error) {} }
+                """ + "static class AndroidAppTasks {" + RuntimeSourceFixture.methods("AndroidAppTasks", "remove") + "}" + """
                 static class Controller {
                     final Host mActivity = new Host();
                     final String TAG = "test";

@@ -54,10 +54,9 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
         void complete(boolean success) {
             if (completed) return;
             completed = true;
-            offer.finish(success);
-            source.surface.endContentDrag();
-            source.outgoing = null;
+            if (source.outgoing == this) source.outgoing = null;
             if (activeDrag == this) activeDrag = null;
+            source.cleanup(source.surface::endContentDrag, () -> offer.finish(success));
         }
     }
 
@@ -97,7 +96,11 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
     }
 
     void focus(boolean value) {
-        if (closed || focused == value) return;
+        if (!closed) setFocused(value);
+    }
+
+    private void setFocused(boolean value) {
+        if (focused == value) return;
         focused = value;
         cancelClipboardRead();
         clipboardRevision++;
@@ -148,7 +151,7 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
     }
 
     @Override public void dragOffered(HostedContentBackend.DragOffer offer) {
-        if (!closed && outgoing == null && surface.canStartContentDrag()) {
+        if (!closed && activeDrag == null && surface.canStartContentDrag()) {
             cancelDragRead();
             pendingDrag = offer;
             try { dragRead = io.submit(() -> {
@@ -171,13 +174,28 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
     }
 
     private void startOutgoing(HostedContentBackend.DragOffer offer, AndroidContentPayload payload, AndroidContentPayload transport) {
-        if (closed || pendingDrag != offer || outgoing != null || payload.isEmpty() || !surface.canStartContentDrag()) return;
+        if (closed || pendingDrag != offer) return;
         pendingDrag = null;
+        if (activeDrag != null || payload.isEmpty() || !surface.canStartContentDrag()) return;
         Outgoing next = new Outgoing(this, offer, payload);
         outgoing = next;
         activeDrag = next;
+        boolean started = false;
+        try {
+            started = startAndroidDrag(next, transport);
+            if (!started) next.complete(false);
+            else if (!next.completed) offer.begin();
+        } catch (RuntimeException error) {
+            report(error);
+            if (started && outgoing == next) dragCancelled();
+            else next.complete(false);
+        }
+    }
+
+    private boolean startAndroidDrag(Outgoing next, AndroidContentPayload transport) {
         surface.beginContentDrag();
         android.widget.TextView preview = new android.widget.TextView(activity);
+        var payload = next.content;
         preview.setText(payload.uriItems.isEmpty() ? "Text" : payload.uriItems.size() == 1 ? "File" : "Files");
         preview.setTextColor(android.graphics.Color.WHITE);
         preview.setBackgroundColor(0xcc333333);
@@ -185,60 +203,67 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
         preview.setPadding(padding, padding / 2, padding, padding / 2);
         preview.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         preview.layout(0, 0, preview.getMeasuredWidth(), preview.getMeasuredHeight());
-        boolean started;
-        try {
-            var clip = transport.toClipData();
-            var metadata = clip.getDescription().getExtras();
-            metadata = metadata == null ? new android.os.PersistableBundle() : new android.os.PersistableBundle(metadata);
-            metadata.putString(DRAG_ID, next.id);
-            clip.getDescription().setExtras(metadata);
-            started = surface.startDragAndDrop(clip, new View.DragShadowBuilder(preview), next,
-                    View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ);
-        } catch (RuntimeException error) { report(error); next.complete(false); return; }
-        if (!started) { next.complete(false); return; }
-        offer.begin();
+        var clip = transport.toClipData();
+        var metadata = clip.getDescription().getExtras();
+        metadata = metadata == null ? new android.os.PersistableBundle() : new android.os.PersistableBundle(metadata);
+        metadata.putString(DRAG_ID, next.id);
+        clip.getDescription().setExtras(metadata);
+        return surface.startDragAndDrop(clip, new View.DragShadowBuilder(preview), next,
+                View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ);
     }
 
     @Override public boolean onDrag(View view, DragEvent event) {
         if (closed) return false;
+        Incoming value = incoming;
+        try { return handleDrag(value, event); }
+        catch (RuntimeException error) {
+            report(error);
+            if (value != null) finishIncoming(value, false);
+            return false;
+        }
+    }
+
+    private boolean handleDrag(Incoming value, DragEvent event) {
         switch (event.getAction()) {
             case DragEvent.ACTION_DRAG_STARTED:
-                if (incoming != null) finishIncoming(incoming, false);
+                if (value != null) finishIncoming(value, false);
                 Incoming next = new Incoming(event);
                 if (next.target == null) return false;
                 incoming = next;
                 return true;
             case DragEvent.ACTION_DRAG_ENTERED:
-                if (incoming == null) return false;
-                enter(incoming);
+                if (value == null) return false;
+                enter(value);
                 return true;
             case DragEvent.ACTION_DRAG_LOCATION:
-                if (incoming == null) return false;
-                if (!incoming.entered) enter(incoming);
-                point(event);
+                if (value == null) return false;
+                if (!value.entered) enter(value);
+                if (!value.finished) point(value, event);
                 return true;
             case DragEvent.ACTION_DRAG_EXITED:
-                if (incoming != null && incoming.entered) {
-                    incoming.target.leave();
-                    incoming.entered = false;
+                if (value != null && value.entered) {
+                    value.entered = false;
+                    value.target.leave();
                 }
                 return true;
             case DragEvent.ACTION_DROP:
-                if (incoming == null || event.getClipData() == null) return false;
-                if (!incoming.entered) enter(incoming);
-                incoming.permissions = activity.requestDragAndDropPermissions(event);
+                if (value == null || value.dropped || event.getClipData() == null) return false;
+                if (!value.entered) enter(value);
+                if (value.finished) return false;
+                value.permissions = activity.requestDragAndDropPermissions(event);
                 AndroidContentPayload payload = AndroidContentPayload.fromClipData(event.getClipData(), AndroidContentPayload.Origin.DRAG);
-                if (payload.isEmpty() || payload.truncated) { finishIncoming(incoming, false); return false; }
-                incoming.dropped = true;
-                if (incoming.local != null) incoming.local.hostedTarget = true;
-                incoming.available.complete(payload);
+                if (payload.isEmpty() || payload.truncated) { finishIncoming(value, false); return false; }
+                value.dropped = true;
+                if (value.local != null) value.local.hostedTarget = true;
+                value.available.complete(payload);
                 // EVENT_WAIT: backend transfer completion; expiry releases grants and cancels the drop.
-                MAIN.postDelayed(incoming.deadline, DROP_DEADLINE_MILLIS);
-                point(event);
-                incoming.target.drop();
+                if (!MAIN.postDelayed(value.deadline, DROP_DEADLINE_MILLIS)) { finishIncoming(value, false); return false; }
+                point(value, event);
+                if (value.finished) return false;
+                value.target.drop();
                 return true;
             case DragEvent.ACTION_DRAG_ENDED:
-                if (incoming != null && !incoming.dropped) finishIncoming(incoming, false);
+                if (value != null && !value.dropped) finishIncoming(value, false);
                 if (outgoing != null && !outgoing.hostedTarget) outgoing.complete(event.getResult());
                 return true;
             default: return true;
@@ -246,18 +271,18 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
     }
 
     private void enter(Incoming value) {
-        value.target.enter();
         value.entered = true;
         value.lastX = value.lastY = Float.NaN;
+        value.target.enter();
     }
 
-    private void point(DragEvent event) {
+    private void point(Incoming value, DragEvent event) {
         android.graphics.PointF point = surface.contentPoint(event.getX(), event.getY());
         // DROP commonly repeats the last LOCATION; do not renegotiate it.
-        if (incoming.lastX == point.x && incoming.lastY == point.y) return;
-        incoming.lastX = point.x;
-        incoming.lastY = point.y;
-        incoming.target.move(point.x, point.y);
+        if (value.lastX == point.x && value.lastY == point.y) return;
+        value.lastX = point.x;
+        value.lastY = point.y;
+        value.target.move(point.x, point.y);
     }
 
     @Override public void dropFinished(HostedContentBackend.Drop drop, boolean accepted) {
@@ -266,21 +291,20 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
 
     @Override public void dragCancelled() {
         cancelDragRead();
-        if (outgoing != null) {
-            surface.cancelDragAndDrop();
-            outgoing.complete(false);
-        }
+        final Outgoing value = outgoing;
+        if (value != null) cleanup(surface::cancelDragAndDrop, () -> value.complete(false));
     }
 
     private void finishIncoming(Incoming value, boolean success) {
         if (value.finished) return;
         value.finished = true;
+        if (incoming == value) incoming = null;
         MAIN.removeCallbacks(value.deadline);
         value.available.completeExceptionally(new IOException("Drag ended"));
-        value.target.close();
-        if (value.permissions != null) value.permissions.release();
-        if (value.local != null && value.dropped) value.local.complete(success);
-        if (incoming == value) incoming = null;
+        final var grant = value.permissions;
+        value.permissions = null;
+        cleanup(value.target::close, () -> { if (grant != null) grant.release(); },
+                () -> { if (value.local != null && value.dropped) value.local.complete(success); });
     }
 
     private static List<String> dragTypes(ClipDescription description) {
@@ -291,20 +315,21 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
     }
 
     private void report(Exception error) {
-        if (!Thread.currentThread().isInterrupted()) android.util.Log.w("MagicDesk", "Hosted content transfer: " + ShellAccess.usefulMessage(error));
+        if (!Thread.currentThread().isInterrupted()) android.util.Log.w("MagicDesk", "Hosted content transfer", error);
+    }
+
+    private void cleanup(Runnable... actions) {
+        try { ResourceCleanup.run(actions); }
+        catch (RuntimeException error) { report(error); }
     }
 
     @Override public void close() {
         if (closed) return;
-        focus(false);
-        cancelDragRead();
-        if (outgoing != null) { surface.cancelDragAndDrop(); outgoing.complete(false); }
-        if (incoming != null) finishIncoming(incoming, false);
         closed = true;
-        surface.setOnDragListener(null);
-        surface.beforeInteraction(null);
-        backend.close();
-        io.shutdownNow();
+        cleanup(() -> setFocused(false), this::dragCancelled,
+                () -> { if (incoming != null) finishIncoming(incoming, false); },
+                () -> surface.setOnDragListener(null), () -> surface.beforeInteraction(null),
+                backend::close, io::shutdownNow);
     }
 
     private AndroidContentPayload dragPayload(AndroidContentPayload payload) throws IOException {

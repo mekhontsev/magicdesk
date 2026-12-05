@@ -26,15 +26,17 @@ final class RecentApplications {
 
     private static void notifyChanged(RecentLaunchScope scope) {
         MAIN.post(() -> {
-            for (var listener : List.copyOf(listeners)) listener.accept(scope);
+            for (var listener : List.copyOf(listeners)) ObserverDelivery.notify(listener, scope);
         });
     }
 
     static List<RecentApplicationStore.Entry> entries(RecentLaunchScope scope) {
-        return snapshots.getOrDefault(scope, new Snapshot(List.of(), "")).entries();
+        var snapshot = snapshots.get(scope);
+        return snapshot == null ? List.of() : snapshot.entries();
     }
     static String error(RecentLaunchScope scope) {
-        return snapshots.getOrDefault(scope, new Snapshot(List.of(), "")).error();
+        var snapshot = snapshots.get(scope);
+        return snapshot == null ? "" : snapshot.error();
     }
 
     // Only the serial IO owner publishes snapshots, including read/write failures.
@@ -66,11 +68,7 @@ final class RecentApplications {
     }
 
     static void record(Context context, RecentApplicationStore.Entry entry, RecentLaunchScope scope) {
-        Context app = context.getApplicationContext();
-        IO.execute(() -> {
-            try { publish(scope, store(app, scope).record(entry), ""); }
-            catch (java.io.IOException | RuntimeException failure) { failed(scope, failure); }
-        });
+        edit(context, scope, history -> history.record(entry), null);
     }
 
     static void removeSource(Context context, String termuxPackage, String sourcePath,
@@ -79,9 +77,9 @@ final class RecentApplications {
         IO.execute(() -> {
             Throwable error = null;
             for (var scope : RecentLaunchScope.values()) {
-                try { publish(scope, store(app, scope).removeSource(termuxPackage, sourcePath), ""); }
-                catch (java.io.IOException | RuntimeException failure) { failed(scope, failure); error = failure; }
-                notifyChanged(scope);
+                var failure = applyEdit(app, scope, history -> history.removeSource(termuxPackage, sourcePath));
+                if (error == null) error = failure;
+                else if (failure != null && failure != error) error.addSuppressed(failure);
             }
             final Throwable result = error;
             MAIN.post(() -> complete.accept(result));
@@ -105,19 +103,24 @@ final class RecentApplications {
             java.util.function.Consumer<Throwable> complete) {
         Context app = context.getApplicationContext();
         IO.execute(() -> {
-            Throwable error = null;
-            try { publish(scope, edit.apply(store(app, scope)), ""); }
-            catch (java.io.IOException | RuntimeException failure) {
-                // A multi-record clear may have partially succeeded. Reconcile before publishing failure.
-                try { publish(scope, store(app, scope).read(), ""); }
-                catch (java.io.IOException | RuntimeException readFailure) { failure.addSuppressed(readFailure); }
-                failed(scope, failure);
-                error = failure;
-            }
-            notifyChanged(scope);
-            final Throwable result = error;
-            MAIN.post(() -> complete.accept(result));
+            final Throwable result = applyEdit(app, scope, edit);
+            if (complete != null) MAIN.post(() -> complete.accept(result));
         });
+    }
+
+    private static Throwable applyEdit(Context app, RecentLaunchScope scope, Edit edit) {
+        try {
+            publish(scope, edit.apply(store(app, scope)), "");
+            return null;
+        } catch (java.io.IOException | RuntimeException failure) {
+            // Pruning and deleting multiple records can fail after changing the directory.
+            try { publish(scope, store(app, scope).read(), ""); }
+            catch (java.io.IOException | RuntimeException readFailure) {
+                if (readFailure != failure) failure.addSuppressed(readFailure);
+            }
+            failed(scope, failure);
+            return failure;
+        } finally { notifyChanged(scope); }
     }
 
     static void record(Context context, DesktopLaunchRequest request, RecentLaunchScope scope) {

@@ -125,10 +125,20 @@ public final class ClipboardAutomationGatewayTest {
     }
 
     @Test public void clipboardWaitRemainsContentPermissionGated() throws Exception {
-        AutomationCommandArguments.check("clipboard.read_text", new org.json.JSONObject()
+        AutomationCommandCatalog.check("clipboard.read_text", new org.json.JSONObject()
                 .put("expectedText", "sample").put("timeoutMillis", 1000));
         var observe = new McpAccessPolicy(java.util.Set.of("observe"));
         assertFalse(observe.allows("clipboard.read_text"));
+    }
+
+    @Test public void releaseFailureDoesNotReplaceTheReadFailure() {
+        var readFailure = new IllegalStateException("read failed");
+        var closeFailure = new java.io.IOException("release failed");
+        var thrown = org.junit.Assert.assertThrows(IllegalStateException.class, () ->
+                ClipboardAutomationGateway.awaitText(() -> { throw readFailure; },
+                        changed -> () -> { throw closeFailure; }, "", 0));
+        org.junit.Assert.assertSame(readFailure, thrown);
+        org.junit.Assert.assertArrayEquals(new Throwable[]{closeFailure}, thrown.getSuppressed());
     }
 
     private static AndroidClipboardGateway.TextReadResult read(

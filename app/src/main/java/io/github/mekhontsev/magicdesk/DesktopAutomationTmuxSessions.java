@@ -61,14 +61,13 @@ final class DesktopAutomationTmuxSessions {
                         endpoint.packageName + ": " + endpoint.error,
                         false);
             }
-            final var session = TmuxSessionProvider.prepareBlocking(mContext,
+            final var selected = TmuxSessionProvider.prepareBlocking(mContext,
                     sessionId.isEmpty() ? null : sessionId, requestedName.isEmpty() ? null : requestedName);
-            final var snapshot = TmuxSessionProvider.listBlocking(mContext);
-            final DesktopAutomationResult terminal = mTerminals.openTmux(args, session, snapshot);
+            final DesktopAutomationResult terminal = mTerminals.openTmux(args, selected);
             if (!terminal.success) return terminal;
             return DesktopAutomationResult.success("tmux terminal window launch accepted",
-                    new JSONObject(terminal.data.toString()).put("tmuxSessionId", session.id)
-                            .put("tmuxSessionName", session.name));
+                    new JSONObject(terminal.data.toString()).put("tmuxSessionId", selected.session().id)
+                            .put("tmuxSessionName", selected.session().name));
         } catch (IllegalArgumentException | JSONException error) {
             return DesktopAutomationResult.failure(
                     DesktopAutomationErrorCode.INVALID_ARGUMENT,

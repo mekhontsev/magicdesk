@@ -20,7 +20,7 @@ public final class LauncherEntryActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     try {
                         LauncherExports.requireIdentity(this, export.target());
-                        var target = ToolLaunchTarget.resolve("auto", displayId, DesktopRuntimeBridge.workspaceDisplayIds());
+                        var target = DesktopRuntimeBridge.resolveToolTarget("auto", displayId);
                         var request = DesktopLaunchRequest.from(shortcut, DesktopLaunchArguments.empty(), export.target().path());
                         request = ApplicationEntryLauncher.present(request, target, DesktopLaunchPresentation.automatic());
                         ApplicationEntryLauncher.launch(this, request, target, uniqueId, () -> current(export.target()),

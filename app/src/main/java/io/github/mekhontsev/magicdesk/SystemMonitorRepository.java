@@ -16,17 +16,20 @@ final class SystemMonitorRepository implements AutoCloseable {
         static final Resources UNKNOWN = new Resources(-1, -1);
     }
     record Snapshot(boolean available, long totalMemoryKb, long availableMemoryKb,
-            float cpuPercent, float loadAverage, List<ProcessEntry> processes, String error) {
-        static Snapshot unavailable(String error) { return new Snapshot(false, -1, -1, -1, -1, List.of(), error); }
+            float cpuPercent, float loadAverage, ProcessCatalog catalog, String error) {
+        static Snapshot unavailable(String error) {
+            return new Snapshot(false, -1, -1, -1, -1, new ProcessCatalog(List.of()), error);
+        }
+        List<ProcessEntry> processes() { return catalog.entries(); }
         Resources resources(java.util.Set<SystemProcessSnapshot.Identity> ids) {
-            float cpu = 0; long memory = 0; int found = 0; boolean cpuKnown = true, memoryKnown = true;
-            for (var entry : processes) {
-                if (!ids.contains(entry.process.identity())) continue;
-                found++;
+            if (ids.isEmpty()) return Resources.UNKNOWN;
+            float cpu = 0; long memory = 0; boolean cpuKnown = true, memoryKnown = true;
+            for (var id : ids) {
+                var entry = catalog.find(id);
+                if (entry == null) return Resources.UNKNOWN;
                 if (entry.cpuPercent < 0) cpuKnown = false; else cpu += entry.cpuPercent;
                 if (entry.process.rssKb < 0) memoryKnown = false; else memory += entry.process.rssKb;
             }
-            if (found == 0 || found != ids.size()) return Resources.UNKNOWN;
             return new Resources(cpuKnown ? cpu : -1, memoryKnown ? memory : -1);
         }
     }
@@ -70,7 +73,7 @@ final class SystemMonitorRepository implements AutoCloseable {
             rows.add(new ProcessEntry(p, cpu));
         }
         previous = next; previousTime = raw.sampledAtMillis; previousTicks = raw.ticksPerSecond;
-        return new Snapshot(true, raw.totalMemoryKb, raw.availableMemoryKb, total, raw.loadAverage, List.copyOf(rows), raw.error);
+        return new Snapshot(true, raw.totalMemoryKb, raw.availableMemoryKb, total, raw.loadAverage, new ProcessCatalog(rows), raw.error);
     }
 
     @Override public void close() { closed = true; worker.shutdownNow(); }

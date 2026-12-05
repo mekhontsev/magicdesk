@@ -1,5 +1,5 @@
 name: Firmware compatibility problem
-description: Report a reproducible MagicDesk failure on an Android 15+ device or firmware
+description: Report a reproducible MagicDesk failure on Android 14 or newer
 title: "[Compatibility] "
 labels:
   - compatibility
@@ -7,17 +7,17 @@ body:
   - type: markdown
     attributes:
       value: |
-        Reproduce the problem, open **Tools > Diagnostics**, press **Refresh**,
-        and attach the complete report below. Review it before publishing.
+        Reproduce the problem, open **Tools > Diagnostics** and press **Refresh**.
+        Use **Share report** for a ZIP or **Copy report** for text. Review it before publishing.
   - type: textarea
     id: steps
     attributes:
       label: Reproduction steps
       description: List the exact actions from a clean MagicDesk start.
       placeholder: |
-        1. Connect ...
-        2. Start the relevant desktop session ...
-        3. Open ...
+        1. Open ...
+        2. Select ...
+        3. Observe ...
     validations:
       required: true
   - type: textarea
@@ -41,6 +41,7 @@ body:
         - The same operation works in the stock UI
         - The same operation also fails in the stock UI
         - The stock UI does not provide this operation
+        - Not applicable (no desktop or projection involved)
         - Not tested
     validations:
       required: true
@@ -53,7 +54,6 @@ body:
     id: report
     attributes:
       label: MagicDesk diagnostics report
-      render: text
-      description: Paste the complete report from Tools > Diagnostics.
+      description: Attach the diagnostics ZIP or paste the complete report.
     validations:
       required: true

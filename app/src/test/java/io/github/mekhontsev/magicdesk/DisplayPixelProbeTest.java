@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
@@ -9,6 +10,15 @@ import java.util.Arrays;
 import org.junit.Test;
 
 public final class DisplayPixelProbeTest {
+    @Test public void rejectsUnrepresentableImageAndSignatureDimensions() {
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayPixelProbe.analyze(new int[0], 65536, 65536));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayPixelProbe.RegionSignature.decode(1431655766, 1, "ab"));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayPixelProbe.RegionSignature.decode(Integer.MAX_VALUE, Integer.MAX_VALUE, "abc"));
+        assertEquals("abc", DisplayPixelProbe.RegionSignature.decode(1, 1, "AbC").encode());
+    }
     @Test
     public void rejectsUniformRegion() {
         final int[] pixels = new int[96 * 16];

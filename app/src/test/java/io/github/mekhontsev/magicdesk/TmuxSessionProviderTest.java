@@ -8,9 +8,50 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class TmuxSessionProviderTest {
+    @Test public void completedListDoesNotRedeliverWhenItsConsumerThrows() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class Context { Context getApplicationContext(){return this;} }
+                static class Snapshot { static Snapshot unavailable(String detail){return new Snapshot();} }
+                interface Callback { void onResult(Snapshot snapshot,Throwable error); }
+                static class TermuxIntegration {
+                    static class Endpoint {
+                        boolean installed=true; String homeDirectory="",packageName="",error="";
+                        boolean available(){return true;}
+                    }
+                    static class Result {
+                        String stdout="valid"; boolean success(){return true;} String usefulMessage(){return "";}
+                    }
+                    static java.util.function.BiConsumer<Result,Throwable> deliver;
+                    static Endpoint inspect(Context c){return new Endpoint();}
+                    static void runBackgroundShellCommandForResult(Context c,Endpoint e,String cmd,String name,
+                            String dir,long timeout,java.util.function.BiConsumer<Result,Throwable> callback){deliver=callback;}
+                }
+                static final String LIST_COMMAND=""; static final long RESULT_TIMEOUT_MILLIS=5000;
+                static Snapshot parse(String text){
+                    if (!text.equals("valid")) throw new IllegalArgumentException("bad record");
+                    return new Snapshot();
+                }
+                static void reconcileFiles(TermuxIntegration.Endpoint e,Snapshot s){}
+                """ + RuntimeSourceFixture.methods("TmuxSessionProvider","list") + """
+                public static void verify() {
+                    int[] deliveries={0};
+                    list(new Context(),(value,error)->{ deliveries[0]++; throw new IllegalArgumentException("consumer"); });
+                    var response=new TermuxIntegration.Result();
+                    try { TermuxIntegration.deliver.accept(response,null); throw new AssertionError("swallowed"); }
+                    catch(IllegalArgumentException expected){ check(expected.getMessage().equals("consumer"),"wrong failure"); }
+                    check(deliveries[0]==1,"consumer called "+deliveries[0]+" times");
+                    list(new Context(),(value,error)->{
+                        check(value==null && error instanceof IllegalArgumentException,"missing parse failure"); deliveries[0]++;
+                    });
+                    response.stdout="invalid"; TermuxIntegration.deliver.accept(response,null);
+                    check(deliveries[0]==2,"parse failure not delivered once");
+                }
+                """);
+    }
+
     @Test public void realServerRetainsFieldSeparatorsInCLocale() throws Exception {
-        var available = new ProcessBuilder("sh", "-c", "command -v tmux >/dev/null").start();
-        org.junit.Assume.assumeTrue("tmux not installed on build host", available.waitFor() == 0);
+        var available = new ProcessBuilder("sh", "-c", "command -v tmux >/dev/null");
+        org.junit.Assume.assumeTrue("tmux not installed on build host", FixtureCommand.run(available, 5000).exitCode == 0);
         var dir = java.nio.file.Files.createTempDirectory("md-tmux-");
         String socket = dir.resolve("server").toString();
         try {
@@ -21,15 +62,12 @@ public final class TmuxSessionProviderTest {
                     """ + TmuxSessionProvider.SESSIONS_COMMAND, "sh", socket).redirectErrorStream(true);
             command.environment().remove("TMUX");
             command.environment().put("LC_ALL", "C");
-            var process = command.start();
-            assertTrue(process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS));
-            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(output, 0, process.exitValue());
+            String output = FixtureCommand.output(command, 0, 10_000);
             var list = TmuxSessionProvider.parse(output);
             assertTrue(list.complete);
             assertEquals("locale test", list.sessions.get(0).name);
         } finally {
-            new ProcessBuilder("tmux", "-S", socket, "kill-server").start().waitFor();
+            FixtureCommand.run(new ProcessBuilder("tmux", "-S", socket, "kill-server"), 5000);
             java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(socket));
             java.nio.file.Files.deleteIfExists(dir);
         }

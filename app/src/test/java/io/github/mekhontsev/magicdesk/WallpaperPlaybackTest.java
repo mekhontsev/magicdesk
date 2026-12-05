@@ -3,6 +3,37 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class WallpaperPlaybackTest {
+    @Test public void refusedDecodeOrUiAttachmentFallsBackWithoutStrandingOwner() throws Exception {
+        verify("""
+            for(var kind:List.of(WallpaperAsset.Kind.ANIMATED_IMAGE,WallpaperAsset.Kind.SHADER)){
+                for(boolean refused:List.of(true,false)){
+                    fixture.failed=false;fixture.asset.kind=kind;work.reject=refused;fixture.rejectImage=!refused;
+                    int before=failures.size();fixture.refresh();work.run();main.run();
+                    check(failures.size()==before+1 && fixture.failed && !fixture.preparing && fixture.playback==null,
+                            "did not recover from "+kind+" refused="+refused);
+                    if(!refused){
+                        check(kind==WallpaperAsset.Kind.SHADER ? ShaderWallpaperDrawable.last.closed : fixture.asset.last.stopped,
+                                "leaked refused playback "+kind);
+                    }
+                }
+            }
+            """);
+    }
+    @Test public void policyChangeAtHandoffDoesNotStrandPreparation() throws Exception {
+        verify("""
+            for (var kind : List.of(WallpaperAsset.Kind.ANIMATED_IMAGE, WallpaperAsset.Kind.SHADER)) {
+                fixture.asset.kind = kind;
+                fixture.refresh(); work.run();
+                fixture.visible = false; main.run();
+                check(!fixture.preparing && fixture.playback == null, "lost preparation after policy change: " + kind);
+                fixture.visible = true; fixture.refresh();
+                check(work.pending.size() == 1, "visible host could not resume: " + kind);
+                work.run(); main.run();
+                check(fixture.playback != null, "visible host has no playback");
+                fixture.endPlayback();
+            }
+            """);
+    }
     @Test public void shadersUseTheSameCancellationAndCommittedFrameLifecycle() throws Exception {
         verify("""
             fixture.asset.kind = WallpaperAsset.Kind.SHADER;
@@ -83,7 +114,9 @@ public final class WallpaperPlaybackTest {
             interface Playback { void close(); }
             static class Queue implements java.util.concurrent.Executor {
                 final List<Runnable> pending = new ArrayList<>();
-                public void execute(Runnable r) { pending.add(r); } void post(Runnable r) { pending.add(r); }
+                boolean reject;
+                public void execute(Runnable r) { if(reject)throw new RejectedExecutionException();pending.add(r); }
+                void post(Runnable r) { pending.add(r); }
                 void run() { var copy = List.copyOf(pending); pending.clear(); copy.forEach(Runnable::run); }
             }
             static class AnimatedImageDrawable {
@@ -135,10 +168,11 @@ public final class WallpaperPlaybackTest {
             static final Image image = new Image();
             static AnimatedImageDrawable displayed; static int posters;
             boolean shouldPlay() { return visible && !closed && !failed; }
-            void setImage(AnimatedImageDrawable value) { displayed = value; }
-            void setImage(ShaderWallpaperDrawable value) { }
+            boolean rejectImage;
+            void setImage(AnimatedImageDrawable value) { if(rejectImage)throw new IllegalStateException();displayed = value; }
+            void setImage(ShaderWallpaperDrawable value) { if(rejectImage)throw new IllegalStateException(); }
             void showPoster() { posters++; }
-            """ + RuntimeSourceFixture.methods("WallpaperView", "refresh", "prepareShader", "endPlayback", "failed")
+            """ + RuntimeSourceFixture.methods("WallpaperView", "refresh", "prepareShader", "decode", "acceptPlayback", "endPlayback", "failed")
                 + "public static void verify() { var fixture = new Fixture();\n" + body + "\n}");
     }
 }

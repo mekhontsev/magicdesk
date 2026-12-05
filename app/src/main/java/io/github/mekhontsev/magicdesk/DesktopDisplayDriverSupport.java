@@ -35,11 +35,13 @@ final class DesktopDisplayDriverSupport {
                         context, preparedTarget, policy);
         if (profile != null) {
             try {
-                ExternalDisplayController.applyStartupDensity(
+                ShellAccess.applyDisplayDensity(
                         preparedTarget.workspaceDisplayId, profile.dpi);
-            } catch (RuntimeException error) {
+            } catch (IOException | RuntimeException error) {
                 Log.w(TAG, "Could not prepare secondary display density",
                         error);
+                CompatibilityDiagnostics.record("DISPLAY-DPI-001", "Could not prepare secondary display density",
+                        "display=" + preparedTarget.workspaceDisplayId + " dpi=" + profile.dpi, error);
             }
         }
         return showPrepared(preparedTarget, policy);

@@ -13,6 +13,8 @@ final class UiPanelWindow implements AutoCloseable {
     private final UiAppearance.Paint paint;
     private final Window window;
     private final android.graphics.Rect insets = new android.graphics.Rect();
+    private boolean insetsApplied = true;
+    private boolean closed;
 
     UiPanelWindow(View content) {
         this.content = content;
@@ -22,15 +24,20 @@ final class UiPanelWindow implements AutoCloseable {
         window.setCallback(null);
         window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_PANEL);
         window.setDecorFitsSystemWindows(false);
-        content.setBackground(null);
-        window.setContentView(content);
-        window.getDecorView().setPadding(0, 0, 0, 0);
-        window.getDecorView().setClipToOutline(true);
-        // ViewGroup does not forward outside notifications to child touch targets.
-        window.getDecorView().setOnTouchListener((view, event) ->
-                event.getActionMasked() == MotionEvent.ACTION_OUTSIDE
-                        && content.dispatchTouchEvent(event));
-        UiBackdrop.bind(window, paint);
+        try {
+            window.setContentView(content);
+            content.setBackground(null);
+            window.getDecorView().setPadding(0, 0, 0, 0);
+            window.getDecorView().setClipToOutline(true);
+            // ViewGroup does not forward outside notifications to child touch targets.
+            window.getDecorView().setOnTouchListener((view, event) ->
+                    event.getActionMasked() == MotionEvent.ACTION_OUTSIDE
+                            && content.dispatchTouchEvent(event));
+            UiBackdrop.bind(window, paint);
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.rollback(failure, this::close);
+            throw failure;
+        }
     }
 
     View view() { return window.getDecorView(); }
@@ -38,8 +45,8 @@ final class UiPanelWindow implements AutoCloseable {
     void attributes(WindowManager.LayoutParams params) { window.setAttributes(params); }
 
     void backdropInsets(int left, int top, int right, int bottom) {
-        if (insets.left == left && insets.top == top && insets.right == right && insets.bottom == bottom) return;
-        insets.set(left, top, right, bottom);
+        if (insetsApplied && insets.left == left && insets.top == top && insets.right == right && insets.bottom == bottom) return;
+        insetsApplied = false;
         boolean expanded = left != 0 || top != 0 || right != 0 || bottom != 0;
         window.setBackgroundDrawable(expanded ? new android.graphics.drawable.InsetDrawable(paint, left, top, right, bottom) {
             @Override public boolean getPadding(android.graphics.Rect padding) {
@@ -53,6 +60,8 @@ final class UiPanelWindow implements AutoCloseable {
             parent.setClipChildren(!expanded); parent.setClipToPadding(!expanded);
         }
         if (window.getDecorView() instanceof ViewGroup group) { group.setClipChildren(!expanded); group.setClipToPadding(!expanded); }
+        insets.set(left, top, right, bottom);
+        insetsApplied = true;
     }
 
     void presented(boolean visible) {
@@ -61,9 +70,23 @@ final class UiPanelWindow implements AutoCloseable {
     }
 
     @Override public void close() {
-        window.getDecorView().setOnTouchListener(null);
-        UiBackdrop.unbind(window);
-        if (content.getParent() instanceof ViewGroup parent) parent.removeView(content);
-        content.setBackground(paint);
+        if (closed) return;
+        closed = true;
+        ResourceCleanup.run(() -> window.getDecorView().setOnTouchListener(null),
+                () -> UiBackdrop.unbind(window), this::returnContent);
+    }
+
+    private void returnContent() {
+        if (!(content.getParent() instanceof ViewGroup parent)) return;
+        // PhoneWindow can place intermediate containers between the decor and content.
+        for (View current = parent; ; ) {
+            if (current == window.getDecorView()) {
+                parent.removeView(content);
+                if (content.getParent() == null && content.getBackground() == null) content.setBackground(paint);
+                return;
+            }
+            if (!(current.getParent() instanceof ViewGroup ancestor)) return;
+            current = ancestor;
+        }
     }
 }

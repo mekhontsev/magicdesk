@@ -37,19 +37,15 @@ public final class HardwareKeyboardLayoutCommand {
         }
 
         try {
-            System.out.print(execute(args[0]).format());
+            System.out.print(executeSelection(args[0], null,
+                    FrameworkUserApi.userId(android.os.Process.myUserHandle())).format());
         } catch (ReflectiveOperationException | RuntimeException e) {
             e.printStackTrace(System.err);
             System.exit(1);
         }
     }
 
-    static Result execute(final String mode)
-            throws ReflectiveOperationException {
-        return executeSelection(mode, null);
-    }
-
-    static Result executeSelection(final String mode, final String targetDescriptor)
+    static Result executeSelection(final String mode, final String targetDescriptor, final int userId)
             throws ReflectiveOperationException {
         if (!"next".equals(mode)
                 && !"sync".equals(mode) && !"select".equals(mode)) {
@@ -66,7 +62,8 @@ public final class HardwareKeyboardLayoutCommand {
         }
         final FrameworkKeyboardLayoutApi inputManager = new FrameworkKeyboardLayoutApi();
         final boolean advance = "next".equals(mode);
-        ImeState imeState = getImeState();
+        final FrameworkInputMethodCatalogApi inputMethods = new FrameworkInputMethodCatalogApi();
+        ImeState imeState = getImeState(inputMethods, userId);
         int remainingSwitches = advance || selecting
                 ? Math.max(1, imeState.layoutMappings.size())
                 : 0;
@@ -75,7 +72,7 @@ public final class HardwareKeyboardLayoutCommand {
         String initialDescriptor = null;
         while (true) {
             layouts = resolveConfiguredLayouts(
-                    inputManager, physicalKeyboards.get(0), imeState);
+                    inputManager, physicalKeyboards.get(0), imeState, userId);
             if (layouts.isEmpty()) {
                 throw new IllegalStateException(
                         "no configured hardware keyboard layouts found");
@@ -103,12 +100,12 @@ public final class HardwareKeyboardLayoutCommand {
             // taskbar label. Different IMEs may expose the same layout.
             initialDescriptor = descriptor;
             remainingSwitches--;
-            new FrameworkInputMethodCatalogApi().switchSubtype(Display.DEFAULT_DISPLAY);
-            imeState = getImeState();
+            inputMethods.switchSubtype(Display.DEFAULT_DISPLAY);
+            imeState = getImeState(inputMethods, userId);
         }
         final LayoutInfo selected = layouts.get(selectedIndex);
         for (final InputDevice keyboard : physicalKeyboards) {
-            inputManager.apply(keyboard, 0, selected.inputMethod, selected.subtype, selected.descriptor);
+            inputManager.apply(keyboard, userId, selected.inputMethod, selected.subtype, selected.descriptor);
         }
 
         return new Result(
@@ -120,12 +117,12 @@ public final class HardwareKeyboardLayoutCommand {
                 imeState.imeId);
     }
 
-    static HardwareKeyboardLayouts snapshot() throws ReflectiveOperationException {
+    static HardwareKeyboardLayouts snapshot(int userId) throws ReflectiveOperationException {
         final List<InputDevice> keyboards = getExternalAlphabeticKeyboards();
         if (keyboards.isEmpty()) return new HardwareKeyboardLayouts(0, List.of());
         final FrameworkKeyboardLayoutApi manager = new FrameworkKeyboardLayoutApi();
-        final ImeState ime = getImeState();
-        final List<LayoutInfo> layouts = resolveConfiguredLayouts(manager, keyboards.get(0), ime);
+        final ImeState ime = getImeState(new FrameworkInputMethodCatalogApi(), userId);
+        final List<LayoutInfo> layouts = resolveConfiguredLayouts(manager, keyboards.get(0), ime, userId);
         layouts.sort(Comparator.comparing(layout -> layout.descriptor));
         return new HardwareKeyboardLayouts(keyboards.size(), layouts.stream().map(layout ->
                 new HardwareKeyboardLayouts.Choice(layout.descriptor, layout.label,
@@ -135,12 +132,12 @@ public final class HardwareKeyboardLayoutCommand {
     private static List<LayoutInfo> resolveConfiguredLayouts(
             final FrameworkKeyboardLayoutApi inputManager,
             final InputDevice keyboard,
-            final ImeState imeState) throws ReflectiveOperationException {
+            final ImeState imeState, final int userId) throws ReflectiveOperationException {
         final List<LayoutInfo> layouts = new ArrayList<>();
         final Set<String> seenDescriptors = new LinkedHashSet<>();
         for (final ImeSubtypeState mapping : imeState.layoutMappings) {
             final List<ResolvedLayout> resolvedLayouts =
-                    inputManager.layouts(keyboard, 0, mapping.inputMethod, mapping.subtype);
+                    inputManager.layouts(keyboard, userId, mapping.inputMethod, mapping.subtype);
             ResolvedLayout resolved = findBestLayout(
                     resolvedLayouts,
                     localeOf(mapping.subtype),
@@ -149,7 +146,7 @@ public final class HardwareKeyboardLayoutCommand {
             if (resolved == null) {
                 final String configuredDescriptor =
                         inputManager.selectedDescriptor(
-                                keyboard, 0,
+                                keyboard, userId,
                                 mapping.inputMethod,
                                 mapping.subtype);
                 resolved = findResolvedLayout(
@@ -247,9 +244,8 @@ public final class HardwareKeyboardLayoutCommand {
                 && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
-    private static ImeState getImeState() throws ReflectiveOperationException {
-        final FrameworkInputMethodCatalogApi inputMethods = new FrameworkInputMethodCatalogApi();
-        final int userId = 0;
+    private static ImeState getImeState(FrameworkInputMethodCatalogApi inputMethods, int userId)
+            throws ReflectiveOperationException {
         final InputMethodInfo inputMethod = inputMethods.currentInputMethod(userId);
         final InputMethodSubtype currentSubtype = inputMethods.currentSubtype(userId);
         if (inputMethod == null || currentSubtype == null) {

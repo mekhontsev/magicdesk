@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntConsumer;
@@ -35,6 +36,8 @@ final class AppearanceSettings implements AutoCloseable {
     private volatile boolean mClosed;
     private String mPanelId;
     private String mWorkspaceKey;
+    private Spinner mScopeChoice;
+    private String mAvailableWorkspace;
     private volatile int mGeneration;
     private record EditTarget(String workspaceKey, long revision, int generation) {}
     private record FileRequest(int code, EditTarget target, ShellAppearance appearance, String document) {}
@@ -55,13 +58,7 @@ final class AppearanceSettings implements AutoCloseable {
         page.setPadding(mUi.dp(16), mUi.dp(8), mUi.dp(16), mUi.dp(8));
         systemThemeControls(page);
         heading(page, R.string.appearance_shell);
-        final String workspace = AppearanceScopeBindings.find(mActivity);
-        choice(page, R.string.appearance_scope, workspace == null ? new int[] {R.string.appearance_global}
-                        : new int[] {R.string.appearance_global, R.string.appearance_workspace},
-                () -> mWorkspaceKey == null ? 0 : 1, index -> {
-                    dismissChildren(); invalidateFiles(); mWorkspaceKey = index == 0 ? null : workspace;
-                    mPanelId = null; refresh();
-                });
+        scopeControls(page);
         final Button inherit = mUi.menuItem(R.string.appearance_inherit, UiColor.TEXT);
         inherit.setOnClickListener(v -> reset());
         mRefreshers.add(() -> inherit.setVisibility(mWorkspaceKey == null ? View.GONE : View.VISIBLE));
@@ -91,16 +88,12 @@ final class AppearanceSettings implements AutoCloseable {
         page.addView(contrast);
         label(page, R.string.appearance_custom_colors);
         final LinearLayout swatches = new LinearLayout(mActivity);
+        final var paints = new EnumMap<UiColor, android.graphics.drawable.GradientDrawable>(UiColor.class);
         for (UiColor role : UiColor.values()) {
             if (role == UiColor.TRANSPARENT) continue;
             final View swatch = new View(mActivity);
             swatch.setBackground(mUi.rounded(role, mUi.dp(2), UiColor.MUTED));
-            mRefreshers.add(() -> {
-                var palette = SystemAppearancePalette.resolve(current()).palette();
-                var paint = (android.graphics.drawable.GradientDrawable) swatch.getBackground();
-                paint.setColor(palette.color(role));
-                paint.setStroke(mUi.dp(1), palette.color(UiColor.OUTLINE));
-            });
+            paints.put(role, (android.graphics.drawable.GradientDrawable) swatch.getBackground());
             swatch.setContentDescription(mActivity.getString(colorLabel(role)));
             swatch.setTooltipText(swatch.getContentDescription());
             swatch.setFocusable(true);
@@ -109,6 +102,14 @@ final class AppearanceSettings implements AutoCloseable {
             p.setMargins(mUi.dp(2), mUi.dp(4), mUi.dp(2), mUi.dp(4));
             swatches.addView(swatch, p);
         }
+        mRefreshers.add(() -> {
+            var palette = SystemAppearancePalette.resolve(current()).palette();
+            int outline = palette.color(UiColor.OUTLINE), stroke = mUi.dp(1);
+            paints.forEach((role, paint) -> {
+                paint.setColor(palette.color(role));
+                paint.setStroke(stroke, outline);
+            });
+        });
         final android.widget.HorizontalScrollView colorScroll = new android.widget.HorizontalScrollView(mActivity);
         colorScroll.addView(swatches);
         page.addView(colorScroll);
@@ -259,6 +260,46 @@ final class AppearanceSettings implements AutoCloseable {
 
     boolean isOpen() { return mPage != null; }
 
+    private void scopeControls(LinearLayout page) {
+        label(page, R.string.appearance_scope);
+        final Spinner choice = mUi.spinner(new String[0]);
+        mScopeChoice = choice;
+        choice.setContentDescription(mActivity.getString(R.string.appearance_scope));
+        choice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (choice != mScopeChoice || !activeChoice(choice, position) || refreshWorkspaceIfChanged()) return;
+                String next = position == 0 ? null : mAvailableWorkspace;
+                if (!Objects.equals(next, mWorkspaceKey)) { selectScope(next); refresh(); }
+            }
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        page.addView(choice, new LinearLayout.LayoutParams(-1, mUi.dp(48)));
+    }
+
+    boolean refreshWorkspaceIfChanged() {
+        if (mPage == null || Objects.equals(mAvailableWorkspace, AppearanceScopeBindings.find(mActivity))) return false;
+        refresh();
+        return true;
+    }
+
+    private void renderScope(String available) {
+        if (!Objects.equals(mAvailableWorkspace, available) || mScopeChoice.getCount() == 0) {
+            mAvailableWorkspace = available;
+            if (mWorkspaceKey != null && !mWorkspaceKey.equals(available)) selectScope(null);
+            String global = mActivity.getString(R.string.appearance_global);
+            UiChoiceAdapter.bind(mScopeChoice, available == null ? List.of(global)
+                    : List.of(global, mActivity.getString(R.string.appearance_workspace)));
+        }
+        mScopeChoice.setSelection(mWorkspaceKey == null ? 0 : 1);
+    }
+
+    private void selectScope(String next) {
+        mWorkspaceKey = next;
+        mPanelId = null;
+        invalidateFiles();
+        dismissChildren();
+    }
+
     private void systemThemeControls(LinearLayout page) {
         heading(page, R.string.appearance_android);
         mSystemThemeChoice = choice(page, R.string.settings_system_theme,
@@ -284,11 +325,13 @@ final class AppearanceSettings implements AutoCloseable {
     }
 
     void dismissPage() {
+        AppearanceStore.unlisten(mChanged);
+        mPage = null;
+        mScopeChoice = null;
+        mAvailableWorkspace = null;
         invalidateFiles();
         dismissChildren();
-        AppearanceStore.unlisten(mChanged);
         mRefreshers.clear();
-        mPage = null;
         mSystemThemeChoice = null;
     }
 
@@ -374,8 +417,8 @@ final class AppearanceSettings implements AutoCloseable {
         text.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         text.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(ShellAppearanceJson.MAX_BYTES)});
-        try { text.setText((mWorkspaceKey == null ? ShellAppearanceJson.encode(current())
-                : new org.json.JSONObject(AppearanceStore.snapshot(mWorkspaceKey).patch())).toString(2)); }
+        try { text.setText(ShellAppearanceJson.formatDocument(mWorkspaceKey == null ? ShellAppearanceJson.encode(current())
+                : new org.json.JSONObject(AppearanceStore.snapshot(mWorkspaceKey).patch()))); }
         catch (org.json.JSONException error) { throw new IllegalArgumentException(error); }
         UiAppearance.text(text, UiColor.TEXT);
         final ScrollView scroll = new ScrollView(mActivity); scroll.addView(text);
@@ -401,10 +444,27 @@ final class AppearanceSettings implements AutoCloseable {
         final String scope = target.workspaceKey();
         final String id;
         requireCurrent(target);
-        try { id = scope == null ? AppearanceStore.preview(ShellAppearanceJson.parse(document), target.revision())
-                : AppearanceStore.preview(scope, document, target.revision()); }
+        try { id = scope == null
+                ? AppearanceStore.preview(ShellAppearanceJson.parse(document), target.revision()).snapshot().previewId()
+                : AppearanceStore.preview(scope, document, target.revision()).snapshot(scope).previewId(); }
         catch (org.json.JSONException error) { throw new IllegalArgumentException(error.getMessage(), error); }
-        mPreviewDialog = UiDialogs.builder(mActivity).setTitle(R.string.appearance_preview)
+        try { showPreviewConfirmation(scope, id); }
+        catch (RuntimeException | Error failure) {
+            mPreviewDialog = null;
+            try { cancelPreview(scope, id); }
+            catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
+        }
+    }
+
+    private void cancelPreview(String scope, String id) {
+        if (id.equals(previewId(scope))) {
+            if (scope == null) AppearanceStore.cancel(id); else AppearanceStore.cancel(scope, id);
+        }
+    }
+
+    private void showPreviewConfirmation(String scope, String id) {
+        final AlertDialog dialog = UiDialogs.builder(mActivity).setTitle(R.string.appearance_preview)
                 .setPositiveButton(R.string.appearance_keep, (d, which) -> {
                     try {
                         if (id.equals(previewId(scope))) {
@@ -412,15 +472,12 @@ final class AppearanceSettings implements AutoCloseable {
                         }
                     } catch (Exception error) { showError(error); }
                 }).setNegativeButton(android.R.string.cancel, null).create();
-        mPreviewDialog.setOnDismissListener(d -> {
-            try {
-                if (id.equals(previewId(scope))) {
-                    if (scope == null) AppearanceStore.cancel(id); else AppearanceStore.cancel(scope, id);
-                }
-            } catch (Exception error) { showError(error); }
-            mPreviewDialog = null;
+        dialog.setOnDismissListener(d -> {
+            if (mPreviewDialog == dialog) mPreviewDialog = null;
+            try { cancelPreview(scope, id); } catch (Exception error) { showError(error); }
         });
-        mPreviewDialog.show();
+        mPreviewDialog = dialog;
+        dialog.show();
     }
 
     private void chooseTheme() {
@@ -576,7 +633,7 @@ final class AppearanceSettings implements AutoCloseable {
         });
         select.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!mRendering && position < ids.size() && !ids.get(position).equals(mPanelId)) {
+                if (activeChoice(select, position) && position < ids.size() && !ids.get(position).equals(mPanelId)) {
                     mPanelId = ids.get(position); refresh();
                 }
             }
@@ -775,13 +832,15 @@ final class AppearanceSettings implements AutoCloseable {
     private EditTarget target() { return new EditTarget(mWorkspaceKey, revision(mWorkspaceKey), mGeneration); }
     private boolean isCurrent(EditTarget target) {
         return !mClosed && mPage != null && target.generation() == mGeneration
-                && java.util.Objects.equals(target.workspaceKey(), mWorkspaceKey)
+                && Objects.equals(target.workspaceKey(), mWorkspaceKey)
+                && (mWorkspaceKey == null || mWorkspaceKey.equals(AppearanceScopeBindings.find(mActivity)))
                 && target.revision() == revision(target.workspaceKey());
     }
     private void requireCurrent(EditTarget target) {
         if (!isCurrent(target)) throw new IllegalStateException(mActivity.getString(R.string.appearance_changed));
     }
     private void apply(ShellAppearance value) {
+        if (mWorkspaceKey != null && refreshWorkspaceIfChanged()) return;
         try {
             if (mWorkspaceKey == null) AppearanceStore.apply(value);
             else {
@@ -791,6 +850,7 @@ final class AppearanceSettings implements AutoCloseable {
         } catch (Exception error) { showError(error); refresh(); }
     }
     private void reset() {
+        if (mWorkspaceKey != null && refreshWorkspaceIfChanged()) return;
         try {
             if (mWorkspaceKey == null) AppearanceStore.apply(ShellAppearance.defaults());
             else AppearanceStore.removeOverride(mWorkspaceKey);
@@ -827,6 +887,11 @@ final class AppearanceSettings implements AutoCloseable {
         TextView text = new TextView(mActivity); text.setText(title); text.setTextSize(14);
         UiAppearance.text(text, UiColor.TEXT); page.addView(text); return text;
     }
+    private boolean activeChoice(Spinner spinner, int position) {
+        return !mRendering && mPage != null && spinner.isAttachedToWindow() && position >= 0
+                && position < spinner.getCount() && position == spinner.getSelectedItemPosition();
+    }
+
     private Spinner choice(LinearLayout page, int title, int[] names, IntSupplier get, IntConsumer set) {
         label(page, title);
         final String[] labels = new String[names.length];
@@ -836,7 +901,7 @@ final class AppearanceSettings implements AutoCloseable {
         mRefreshers.add(() -> spinner.setSelection(get.getAsInt()));
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!mRendering && position != get.getAsInt()) set.accept(position);
+                if (activeChoice(spinner, position) && position != get.getAsInt()) set.accept(position);
             }
             public void onNothingSelected(AdapterView<?> parent) {}
         });
@@ -849,7 +914,7 @@ final class AppearanceSettings implements AutoCloseable {
         UiAppearance.progress(seek, UiColor.ACCENT);
         seek.setMin(min); seek.setMax(max); seek.setContentDescription(mActivity.getString(title));
         final java.util.function.IntConsumer show = v -> label.setText(mActivity.getString(title) + ": " + v);
-        mRefreshers.add(() -> { seek.setProgress(get.getAsInt()); show.accept(get.getAsInt()); });
+        mRefreshers.add(() -> { int value = get.getAsInt(); seek.setProgress(value); show.accept(value); });
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 show.accept(progress);
@@ -867,16 +932,20 @@ final class AppearanceSettings implements AutoCloseable {
         return button;
     }
     private void refresh() {
-        if (mClosed) return;
+        if (mClosed || mPage == null) return;
+        boolean rendering = mRendering;
         mRendering = true;
-        try { for (Runnable action : mRefreshers) action.run(); }
-        finally { mRendering = false; }
+        try {
+            renderScope(AppearanceScopeBindings.find(mActivity));
+            for (Runnable action : mRefreshers) action.run();
+        } finally { mRendering = rendering; }
     }
     private void showChild(AlertDialog dialog) {
         if (mClosed || mPage == null) return;
         mChildren.add(dialog);
         dialog.setOnDismissListener(d -> mChildren.remove(dialog));
-        dialog.show();
+        try { dialog.show(); }
+        catch (RuntimeException | Error failure) { mChildren.remove(dialog); throw failure; }
     }
     private void dismissChildren() {
         if (mPreviewDialog != null) mPreviewDialog.dismiss();
@@ -895,11 +964,15 @@ final class AppearanceSettings implements AutoCloseable {
         boolean importing = request == IMPORT || request == IMPORT_BUNDLE;
         boolean bundle = request == IMPORT_BUNDLE || request == EXPORT_BUNDLE;
         try {
-            var global = AppearanceStore.snapshot();
             var local = mWorkspaceKey == null ? null : AppearanceStore.snapshot(mWorkspaceKey);
+            var global = local == null ? AppearanceStore.snapshot() : null;
             ShellAppearance value = local == null ? global.current() : local.current();
-            String document = (request == SCHEMA ? ShellAppearanceSchema.document()
-                    : local == null ? ShellAppearanceJson.encode(value) : new org.json.JSONObject(local.patch())).toString(2);
+            String document = switch (request) {
+                case SCHEMA -> ShellAppearanceSchema.document().toString(2);
+                case EXPORT -> ShellAppearanceJson.formatDocument(local == null
+                        ? ShellAppearanceJson.encode(value) : new org.json.JSONObject(local.patch()));
+                default -> null;
+            };
             EditTarget target = new EditTarget(mWorkspaceKey, local == null ? global.revision() : local.revision(), mGeneration);
             mPendingFile = new FileRequest(request, target, value, document);
             Intent intent = new Intent(importing ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_CREATE_DOCUMENT)
@@ -938,9 +1011,7 @@ final class AppearanceSettings implements AutoCloseable {
                             if (request == IMPORT_BUNDLE) {
                                 document = ShellAppearanceJson.encode(AppearanceBundles.read(input)).toString();
                             } else {
-                                byte[] bytes = input.readNBytes(ShellAppearanceJson.MAX_BYTES + 1);
-                                if (bytes.length > ShellAppearanceJson.MAX_BYTES) throw new java.io.IOException("Appearance document exceeds 32 KiB");
-                                document = new String(bytes, StandardCharsets.UTF_8);
+                                document = ShellAppearanceJson.readDocument(input);
                             }
                         }
                     }

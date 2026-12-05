@@ -66,6 +66,16 @@ public final class DesktopWindowObservationTest {
     }
 
     @Test
+    public void dialogWithAnActivityRecordIsNotFocusedAppContent() {
+        String dump = normalDump(4321).replace("app1 " + PACKAGE + "/.MainActivity",
+                "app1 Application Error: " + PACKAGE);
+        final DesktopWindowObservation.TaskHealth health = DesktopWindowObservation.fromDump(dump).health(task());
+        assertTrue(health.blockedBySystemDialog);
+        assertFalse(health.inputFocused);
+        assertFalse(health.rendered);
+    }
+
+    @Test
     public void taskScopedDialogQueryUsesTheTasksDisplay() {
         final DesktopWindowObservation observation =
                 DesktopWindowObservation.fromDump(crashDump(4321));
@@ -94,6 +104,22 @@ public final class DesktopWindowObservationTest {
     }
 
     @Test
+    public void packageFilterDoesNotSubstituteForAnUnobservedTask() {
+        DesktopWindowObservation observation = DesktopWindowObservation.fromDump(crashDump(4321));
+        assertFalse(observation.hasBlockingSystemDialog(DISPLAY_ID, TASK_ID + 1, PACKAGE, snapshot()));
+        assertTrue(observation.hasBlockingSystemDialog(null, TASK_ID, PACKAGE, snapshot()));
+    }
+
+    @Test
+    public void aFailureForAnAbsentTaskRetainsItsReportedDisplay() {
+        DesktopProcessHealthRegistry.record(DesktopProcessFailure.ANR, PACKAGE + ":renderer",
+                4321, TASK_ID, DISPLAY_ID, "hung");
+        assertNull(DesktopProcessHealthRegistry.find(TASK_ID, 0));
+        assertEquals(PACKAGE, DesktopProcessHealthRegistry.find(TASK_ID, DISPLAY_ID).processPackage);
+        assertTrue(DesktopProcessHealthRegistry.find(TASK_ID, null).notResponding());
+    }
+
+    @Test
     public void clearsFailureWhenSameTaskHasAReplacementProcess() {
         DesktopProcessHealthRegistry.record(
                 DesktopProcessFailure.CRASH,
@@ -110,7 +136,7 @@ public final class DesktopWindowObservationTest {
         assertNull(health.failure);
         assertEquals(Boolean.TRUE, health.processAlive);
         assertTrue(health.ready);
-        assertNull(DesktopProcessHealthRegistry.find(TASK_ID));
+        assertNull(DesktopProcessHealthRegistry.find(TASK_ID, null));
     }
 
     @Test

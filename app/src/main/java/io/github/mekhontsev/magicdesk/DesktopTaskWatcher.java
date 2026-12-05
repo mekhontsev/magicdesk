@@ -19,12 +19,14 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 final class DesktopTaskWatcher {
     interface Listener {
+        long currentDesktopRun(); // Zero when the workspace controller is stopped.
         boolean isActive(int generation);
         void onReady(int generation);
         void onChanged(int generation);
@@ -70,8 +72,8 @@ final class DesktopTaskWatcher {
     private long mLifecycleGeneration;
     private ShellTaskObserverHandle mHandle;
     private TaskObserverCallback mCallback;
-    private boolean mPhoneTouchpadRequested;
     private boolean mDestroyed;
+    private CompletableFuture<Void> mDrain = CompletableFuture.completedFuture(null);
 
     DesktopTaskWatcher(final Handler handler, final Listener listener) {
         mHandler = handler;
@@ -85,52 +87,47 @@ final class DesktopTaskWatcher {
             }
             final long lifecycleGeneration = ++mLifecycleGeneration;
             mExecutor.execute(() -> open(displayId, generation, lifecycleGeneration));
+            mDrain = null;
         }
     }
 
-    void stop() {
-        stop(null);
+    CompletableFuture<Void> stop() {
+        return detachObserver(false);
     }
 
-    void stop(final Runnable completion) {
+    CompletableFuture<Void> destroy() {
+        return detachObserver(true);
+    }
+
+    private CompletableFuture<Void> detachObserver(final boolean terminal) {
         final List<TaskRepository.ActionCallback> callbacks;
-        final ShellTaskObserverHandle handle;
+        final CompletableFuture<Void> notified;
+        final CompletableFuture<Void> drained;
         synchronized (this) {
+            if (terminal) mDestroyed = true;
+            if (mDrain != null) {
+                if (terminal) mExecutor.shutdown();
+                return mDrain;
+            }
             mLifecycleGeneration++;
             mConfigurationOperations.invalidate();
             callbacks = drainPendingWorkspaceCallbacksLocked();
-            handle = detachHandleLocked();
+            final ShellTaskObserverHandle handle = detachHandleLocked();
+            // Queue the release behind any in-flight open before a cancellation callback can reenter.
+            final var closed = CompletableFuture.runAsync(() -> {
+                if (handle != null) handle.close();
+            }, mExecutor);
+            notified = new CompletableFuture<>();
+            drained = mDrain = CompletableFuture.allOf(closed, notified);
+            if (terminal) mExecutor.shutdown();
         }
-        completeActionCallbacks(
-                callbacks, false, "task observer stopped");
         try {
-            mExecutor.execute(() -> {
-                try {
-                    if (handle != null) {
-                        handle.close();
-                    }
-                } catch (RuntimeException error) {
-                    Log.w(TAG, "failed to close task observer", error);
-                } finally {
-                    completeStop(completion);
-                }
-            });
-        } catch (RejectedExecutionException error) {
-            Log.w(TAG, "task observer cleanup executor stopped", error);
-            completeStop(completion);
+            completeActionCallbacks(callbacks, false, "task observer stopped");
+            notified.complete(null);
+        } catch (RuntimeException | Error failure) {
+            notified.completeExceptionally(failure);
         }
-    }
-
-    void destroy() {
-        synchronized (this) {
-            if (mDestroyed) {
-                return;
-            }
-            mDestroyed = true;
-        }
-        stop();
-        // Let the serialized observer close queued by stop() finish.
-        mExecutor.shutdown();
+        return drained;
     }
 
     boolean configure(
@@ -180,36 +177,24 @@ final class DesktopTaskWatcher {
 
     void configureDesktopHomeDelegate(final int displayId, final int taskId,
             final IBinder activityToken, final TaskRepository.ActionCallback callback) {
-        final ShellTaskObserverHandle handle = currentHandle();
-        if (handle == null) {
-            mHandler.post(() -> callback.onComplete(new TaskRepository.ActionResult(
-                    false, "task observer is unavailable")));
-            return;
-        }
-        TaskCommandQueue.execute(() -> {
-            TaskRepository.ActionResult result;
-            try {
-                boolean auxiliary = handle.configureDesktopHomeDelegate(displayId, taskId, activityToken);
-                result = new TaskRepository.ActionResult(auxiliary,
-                        auxiliary ? "HOME delegate configured" : "Primary launcher surface");
-            } catch (IOException | RuntimeException error) {
-                result = new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error));
-            }
-            final TaskRepository.ActionResult completed = result;
-            mHandler.post(() -> callback.onComplete(completed));
+        submitChromePreparation("configure HOME delegate", callback, handle -> {
+            boolean auxiliary = handle.configureDesktopHomeDelegate(displayId, taskId, activityToken);
+            return new TaskRepository.ActionResult(auxiliary,
+                    auxiliary ? "HOME delegate configured" : "Primary launcher surface");
         });
     }
 
     void configureDesktopActivityInput(
             final int displayId,
             final IBinder activityToken) {
-        final ShellTaskObserverHandle handle = currentHandle();
-        if (handle == null || activityToken == null) {
+        final CommandTarget target = commandTarget();
+        if (target == null || activityToken == null) {
             return;
         }
         TaskCommandQueue.execute(() -> {
+            if (!isCurrent(target)) return;
             try {
-                handle.configureDesktopActivityInput(
+                target.handle.configureDesktopActivityInput(
                         displayId, activityToken);
             } catch (IOException error) {
                 Log.w(TAG, "failed to configure desktop activity input", error);
@@ -219,23 +204,10 @@ final class DesktopTaskWatcher {
 
     void setDesktopChromeFocusable(final int displayId, final int taskId,
             final boolean focusable, final TaskRepository.ActionCallback callback) {
-        final ShellTaskObserverHandle handle = currentHandle();
-        if (handle == null) {
-            completeChromeHostPreparation(
-                    callback, false, "task observer is unavailable");
-            return;
-        }
         // Enqueue before the panel's caller can submit an application launch.
-        // No main-thread Binder wait or independent focus worker is needed.
-        TaskCommandQueue.execute(() -> {
-            try {
-                handle.setDesktopChromeFocusable(displayId, taskId, focusable);
-                completeChromeHostPreparation(callback, true, "chrome focus updated");
-            } catch (IOException | RuntimeException error) {
-                Log.w(TAG, "failed to update desktop chrome focus", error);
-                completeChromeHostPreparation(
-                        callback, false, ShellAccess.usefulMessage(error));
-            }
+        submitChromePreparation("update chrome focus", callback, handle -> {
+            handle.setDesktopChromeFocusable(displayId, taskId, focusable);
+            return new TaskRepository.ActionResult(true, "chrome focus updated");
         });
     }
 
@@ -243,34 +215,36 @@ final class DesktopTaskWatcher {
             final int displayId,
             final boolean requireTrustedOverlay,
             final TaskRepository.ActionCallback callback) {
-        final ShellTaskObserverHandle handle = currentHandle();
-        if (handle == null) {
-            completeChromeHostPreparation(
-                    callback, false, "task observer is unavailable");
-            return;
-        }
-        TaskCommandQueue.execute(() -> {
-            try {
-                final int taskId = handle.prepareDesktopChromeHost(displayId, requireTrustedOverlay);
-                completeChromeHostPreparation(
-                        callback, true, "task=" + taskId);
-            } catch (IOException | RuntimeException error) {
-                Log.w(TAG, "failed to prepare desktop chrome host", error);
-                completeChromeHostPreparation(
-                        callback, false, ShellAccess.usefulMessage(error));
-            }
+        submitChromePreparation("prepare chrome host", callback, handle -> {
+            int taskId = handle.prepareDesktopChromeHost(displayId, requireTrustedOverlay);
+            return new TaskRepository.ActionResult(true, "task=" + taskId);
         });
     }
 
-    private void completeChromeHostPreparation(
-            final TaskRepository.ActionCallback callback,
-            final boolean success,
-            final String message) {
-        if (callback == null) {
+    private interface ChromePreparation {
+        TaskRepository.ActionResult apply(ShellTaskObserverHandle handle) throws IOException;
+    }
+
+    private void submitChromePreparation(String operation, TaskRepository.ActionCallback callback,
+            ChromePreparation preparation) {
+        final CommandTarget target = commandTarget();
+        if (target == null) {
+            postMutationResult(callback, false, "task observer is unavailable");
             return;
         }
-        mHandler.post(() -> callback.onComplete(
-                new TaskRepository.ActionResult(success, message)));
+        TaskCommandQueue.execute(() -> {
+            if (!isCurrent(target)) {
+                postMutationResult(callback, false, "task observer changed");
+                return;
+            }
+            try {
+                TaskRepository.ActionResult result = preparation.apply(target.handle);
+                postCommandResult(target, callback, result);
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "failed to " + operation, error);
+                postMutationResult(callback, false, ShellAccess.usefulMessage(error));
+            }
+        });
     }
 
     void clearConfiguration(final int expectedDisplayId) {
@@ -287,6 +261,11 @@ final class DesktopTaskWatcher {
             ticket = mConfigurationOperations.supersede();
         }
         try {
+            handle.phoneTouchpad.reset();
+        } catch (IOException error) {
+            Log.w(TAG, "failed to release phone touchpad on stop", error);
+        }
+        try {
             mExecutor.execute(() -> {
                 try {
                     mConfigurationOperations.executeIfCurrent(ticket, () ->
@@ -299,12 +278,6 @@ final class DesktopTaskWatcher {
             });
         } catch (RejectedExecutionException error) {
             Log.w(TAG, "task observer cleanup executor stopped", error);
-        }
-    }
-
-    private static void completeStop(final Runnable completion) {
-        if (completion != null) {
-            completion.run();
         }
     }
 
@@ -424,11 +397,11 @@ final class DesktopTaskWatcher {
     void sendWorkspaceCommand(
             final DesktopWorkspaceCommand command,
             final TaskRepository.ActionCallback callback) {
-        final ShellTaskObserverHandle handle;
+        final CommandTarget target;
         final long sequence;
         synchronized (this) {
-            handle = mHandle;
-            if (handle == null) {
+            target = commandTarget();
+            if (target == null) {
                 sequence = -1L;
             } else {
                 sequence = ++mNextWorkspaceSequence;
@@ -437,15 +410,22 @@ final class DesktopTaskWatcher {
                 }
             }
         }
-        if (handle == null) {
+        if (target == null) {
             completeActionCallback(
                     callback, false, "task observer unavailable");
             return;
         }
         try {
             mExecutor.execute(() -> {
+                if (!isCurrent(target)) {
+                    // Detach may already have delivered this cancellation.
+                    final TaskRepository.ActionCallback stale;
+                    synchronized (this) { stale = mWorkspaceCallbacks.remove(sequence); }
+                    postMutationResult(stale, false, "desktop task runtime changed");
+                    return;
+                }
                 try {
-                    handle.executeWorkspaceCommand(sequence, command);
+                    target.handle.executeWorkspaceCommand(sequence, command);
                 } catch (IOException error) {
                     failWorkspaceCommand(sequence, command, error);
                 }
@@ -456,16 +436,17 @@ final class DesktopTaskWatcher {
     }
 
     void notifyInputFocusRefreshComplete(final int taskId) {
-        final ShellTaskObserverHandle handle = currentHandle();
-        if (handle == null || taskId < 0) {
+        final CommandTarget target = commandTarget();
+        if (target == null || taskId < 0) {
             return;
         }
         // Workspace submission occupies the observer command executor until
         // shell-side convergence completes. Send the frame acknowledgement on
         // the independent task queue so the convergence barrier can wake.
         TaskCommandQueue.execute(() -> {
+            if (!isCurrent(target)) return;
             try {
-                handle.notifyInputFocusRefreshComplete(taskId);
+                target.handle.notifyInputFocusRefreshComplete(taskId);
             } catch (IOException error) {
                 Log.w(TAG, "failed to acknowledge input focus relayout", error);
             }
@@ -481,7 +462,7 @@ final class DesktopTaskWatcher {
             failedCallback = mWorkspaceCallbacks.remove(
                     Long.valueOf(sequence));
         }
-        completeActionCallback(
+        postMutationResult(
                 failedCallback, false, "workspace command failed");
         Log.w(TAG, "failed to execute workspace command", error);
         recordFailure(
@@ -598,30 +579,18 @@ final class DesktopTaskWatcher {
             final int taskId,
             final TaskMutation mutation,
             final TaskRepository.ActionCallback callback) {
-        final ShellTaskObserverHandle handle;
-        final long lifecycleGeneration;
-        synchronized (this) {
-            handle = mHandle;
-            lifecycleGeneration = mLifecycleGeneration;
-            if (mDestroyed || handle == null) {
-                return false;
-            }
-        }
+        final CommandTarget target = commandTarget();
+        if (target == null) return false;
         try {
             mExecutor.execute(() -> {
-                synchronized (DesktopTaskWatcher.this) {
-                    if (mDestroyed
-                            || lifecycleGeneration != mLifecycleGeneration
-                            || handle != mHandle) {
-                        postMutationResult(
-                                callback, false, "task observer changed");
-                        return;
-                    }
+                if (!isCurrent(target)) {
+                    postMutationResult(callback, false, "task observer changed");
+                    return;
                 }
                 boolean success = false;
                 String message = operation + " rejected";
                 try {
-                    success = mutation.apply(handle);
+                    success = mutation.apply(target.handle);
                     if (success) {
                         message = operation + " completed";
                     }
@@ -630,7 +599,8 @@ final class DesktopTaskWatcher {
                     Log.w(TAG, "failed to " + operation
                             + " task=" + taskId, error);
                 }
-                postMutationResult(callback, success, message);
+                if (callback != null) postCommandResult(target, callback,
+                        new TaskRepository.ActionResult(success, message));
             });
             return true;
         } catch (RejectedExecutionException error) {
@@ -643,6 +613,7 @@ final class DesktopTaskWatcher {
             final TaskRepository.ActionCallback callback,
             final boolean success,
             final String message) {
+        if (callback == null) return;
         mHandler.post(() -> completeActionCallback(
                 callback, success, message));
     }
@@ -711,35 +682,24 @@ final class DesktopTaskWatcher {
         }
     }
 
-    boolean setPhoneTouchpadPreservation(
-            final boolean enabled) {
+    java.io.Closeable preservePhoneTouchpad() {
         final ShellTaskObserverHandle handle = currentHandle();
-        if (handle == null) {
-            return false;
-        }
+        if (handle == null || handle.isClosed()) return null;
         try {
-            handle.setPhoneTouchpadPreservation(enabled);
-            return true;
+            return handle.phoneTouchpad.acquire();
         } catch (IOException error) {
-            Log.w(TAG, "failed to "
-                    + (enabled ? "start" : "finish")
-                    + " phone touchpad preservation", error);
-            return false;
+            Log.w(TAG, "failed to preserve phone touchpad", error);
+            return null;
         }
     }
 
-    synchronized boolean setPhoneTouchpadRequested(
-            final boolean requested) {
-        mPhoneTouchpadRequested = requested;
-        if (mHandle == null) {
-            return false;
-        }
+    void syncPhoneTouchpadRequest() {
+        final ShellTaskObserverHandle handle = currentHandle();
+        if (handle == null) return;
         try {
-            mHandle.setPhoneTouchpadRequested(requested);
-            return true;
+            handle.phoneTouchpad.refresh();
         } catch (IOException error) {
             Log.w(TAG, "failed to update phone touchpad request", error);
-            return false;
         }
     }
 
@@ -815,18 +775,16 @@ final class DesktopTaskWatcher {
                         && active
                         && !handle.isClosed();
                 if (installed) {
-                    handle.setPhoneTouchpadRequested(
-                            mPhoneTouchpadRequested);
                     mHandle = handle;
                     mCallback = callback;
                 }
             }
             if (!installed) {
-                handle.close();
                 if (!destroyed && active) {
                     throw new IOException(
                             "task observer disconnected during startup");
                 }
+                handle.close();
                 return;
             }
             postIfActive(generation, () -> mListener.onReady(generation));
@@ -865,13 +823,39 @@ final class DesktopTaskWatcher {
             if (!mListener.isActive(generation)) {
                 return;
             }
-            failPendingWorkspaceCallbacks("task observer disconnected");
-            mListener.onDisconnected(generation);
+            try {
+                failPendingWorkspaceCallbacks("task observer disconnected");
+            } catch (RuntimeException error) {
+                Log.w(TAG, "workspace cancellation callback failed", error);
+            } finally {
+                if (mListener.isActive(generation)) mListener.onDisconnected(generation);
+            }
         });
     }
 
     private synchronized ShellTaskObserverHandle currentHandle() {
         return mHandle;
+    }
+
+    private record CommandTarget(ShellTaskObserverHandle handle, long observerGeneration, long desktopRun) {}
+
+    private synchronized CommandTarget commandTarget() {
+        long run = mListener.currentDesktopRun();
+        return mDestroyed || run == 0 || mHandle == null ? null
+                : new CommandTarget(mHandle, mLifecycleGeneration, run);
+    }
+
+    private synchronized boolean isCurrent(CommandTarget target) {
+        return !mDestroyed && target.handle == mHandle && target.observerGeneration == mLifecycleGeneration
+                && target.desktopRun == mListener.currentDesktopRun();
+    }
+
+    private void postCommandResult(CommandTarget target,
+            TaskRepository.ActionCallback callback, TaskRepository.ActionResult result) {
+        if (callback != null) mHandler.post(() -> {
+            if (isCurrent(target)) callback.onComplete(result);
+            else completeActionCallback(callback, false, "desktop task runtime changed");
+        });
     }
 
     private ShellTaskObserverHandle detachHandleLocked() {
@@ -1111,9 +1095,7 @@ final class DesktopTaskWatcher {
             final List<TaskRepository.ActionCallback> callbacks,
             final boolean success,
             final String message) {
-        for (final TaskRepository.ActionCallback callback : callbacks) {
-            completeActionCallback(callback, success, message);
-        }
+        ResourceCleanup.all(callbacks, callback -> completeActionCallback(callback, success, message), null);
     }
 
     private static void completeActionCallback(

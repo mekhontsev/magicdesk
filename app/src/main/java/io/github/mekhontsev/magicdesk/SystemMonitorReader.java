@@ -8,11 +8,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.regex.Pattern;
 
 /** Bounded procfs observation under the already selected service identity. */
 final class SystemMonitorReader {
     private static final int MAX_PROCESSES = 2048;
     private static final int MAX_FILE_BYTES = 16 * 1024;
+    private static final int MAX_LABEL_CHARS = 256;
+    private static final Pattern PID_DIRECTORY = Pattern.compile("[0-9]+");
+    private static final Pattern LABEL_CONTROLS = Pattern.compile("\\p{Cntrl}");
 
     static SystemMonitorSnapshot read() {
         try {
@@ -25,7 +29,8 @@ final class SystemMonitorReader {
             final var processes = new ArrayList<SystemProcessSnapshot>();
             int denied = 0;
             boolean truncated = false;
-            try (var dirs = Files.newDirectoryStream(Path.of("/proc"), p -> p.getFileName().toString().matches("[0-9]+"))) {
+            try (var dirs = Files.newDirectoryStream(Path.of("/proc"),
+                    p -> PID_DIRECTORY.matcher(p.getFileName().toString()).matches())) {
                 for (Path dir : dirs) {
                     if (processes.size() == MAX_PROCESSES) { truncated = true; break; }
                     try {
@@ -33,7 +38,8 @@ final class SystemMonitorReader {
                         final String stat = read(dir.resolve("stat"));
                         final String status = read(dir.resolve("status"));
                         String command = "";
-                        try { command = read(dir.resolve("cmdline")).split("\u0000", 2)[0]; }
+                        // Four bytes per label unit also covers a UTF-8 scalar straddling the limit.
+                        try { command = read(dir.resolve("cmdline"), MAX_LABEL_CHARS * 4); }
                         catch (IOException ignored) { /* comm remains a valid display label. */ }
                         final var row = parseProcess(pid, stat, status, command, pageKb);
                         // A reused PID must not combine metadata from different processes.
@@ -58,11 +64,14 @@ final class SystemMonitorReader {
         final Stat s = parseStat(pid, stat);
         final long uid = counter(status, "Uid:");
         if (uid < 0 || uid > Integer.MAX_VALUE || pageKb <= 0) throw new IOException("invalid process owner/units");
-        final String name = (command == null || command.isEmpty() ? s.name : command)
-                .replaceAll("[\\p{Cntrl}]", " ");
+        String label = command == null || command.isEmpty() || command.charAt(0) == 0 ? s.name : command;
+        int nul = label.indexOf('\0');
+        int length = Math.min(MAX_LABEL_CHARS, nul >= 0 ? nul : label.length());
+        if (length > 0 && Character.isHighSurrogate(label.charAt(length - 1))) length--;
+        String name = LABEL_CONTROLS.matcher(label.substring(0, length)).replaceAll(" ");
         return new SystemProcessSnapshot(pid, (int) uid, s.parent, s.startTicks, s.cpuTicks,
                 s.rssPages < 0 ? -1 : Math.multiplyExact(s.rssPages, pageKb),
-                name.substring(0, Math.min(256, name.length())), s.state);
+                name, s.state);
     }
 
     record Stat(String name, String state, int parent, long startTicks, long cpuTicks, long rssPages) { }
@@ -93,8 +102,11 @@ final class SystemMonitorReader {
     }
 
     private static String read(Path file) throws IOException {
+        return read(file, MAX_FILE_BYTES);
+    }
+    private static String read(Path file, int limit) throws IOException {
         try (var in = Files.newInputStream(file)) {
-            return new String(in.readNBytes(MAX_FILE_BYTES), StandardCharsets.UTF_8);
+            return new String(in.readNBytes(limit), StandardCharsets.UTF_8);
         }
     }
     private SystemMonitorReader() { }

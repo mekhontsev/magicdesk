@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
+import java.util.HashMap;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -14,6 +16,53 @@ final class AutomationCommandCatalog {
     }
 
     static JSONArray create() throws JSONException {
+        final JSONArray tools = definitions();
+        for (int i = 0; i < tools.length(); ++i) withOutput(tools.getJSONObject(i));
+        return tools;
+    }
+
+    static JSONObject describe(String name) throws JSONException {
+        // Adapters may annotate or otherwise edit their copy, never the validation schema.
+        return withOutput(new JSONObject(definition(name).toString()));
+    }
+
+    static JSONObject inputSchema(String name) throws JSONException {
+        return new JSONObject(definition(name).getJSONObject("inputSchema").toString());
+    }
+
+    static void check(String name, JSONObject arguments) throws JSONException {
+        AutomationCommandArguments.check(definition(name).getJSONObject("inputSchema"), arguments);
+    }
+
+    private static JSONObject withOutput(JSONObject tool) throws JSONException {
+        return tool.put("outputSchema", resultSchema(tool.getString("name")));
+    }
+
+    private static JSONObject definition(String name) {
+        final JSONObject tool = Index.tools.get(name);
+        if (tool == null) throw new IllegalArgumentException("Unknown command: " + name);
+        return tool;
+    }
+
+    private static final class Index {
+        static final Map<String, JSONObject> tools = build();
+        private static Map<String, JSONObject> build() {
+            try {
+                final JSONArray definitions = definitions();
+                final var result = new HashMap<String, JSONObject>();
+                for (int i = 0; i < definitions.length(); ++i) {
+                    final JSONObject tool = definitions.getJSONObject(i);
+                    final String name = tool.getString("name");
+                    if (result.put(name, tool) != null) throw new IllegalStateException("Duplicate command: " + name);
+                }
+                return result;
+            } catch (JSONException error) {
+                throw new ExceptionInInitializerError(error);
+            }
+        }
+    }
+
+    static JSONArray definitions() throws JSONException {
         final JSONArray tools = new JSONArray()
                 .put(readTool("guest.list", "List guest environments", "Read the selected executor's named environment catalog, as shroot does in that console. No Desktop or Termux requirement.",
                         objectSchema(guestExecutorProperties().put("library", stringProperty("Optional absolute library root.")))))
@@ -27,13 +76,13 @@ final class AutomationCommandCatalog {
                         objectSchema(guestExecutorProperties().put("name", stringProperty("Environment name."))
                                 .put("launchId", stringProperty("Exact launchId returned by guest.launches."))
                                 .put("library", stringProperty("Optional absolute library root.")), "name", "launchId")))
-                .put(actionTool("guest.start", "Start guest operation", "Run the shared shroot CLI asynchronously under the selected shell/root identity. Arguments begin with install, restore, backup, remove, prune, dns, exec or run. Returns an operationId, not completion. Observe guest.status. Does not require Termux or Desktop. Cancellation can leave published resources: inspect before retrying.",
+                .put(destructiveTool("guest.start", "Start guest operation", "Run the shared shroot CLI asynchronously as User (app) or the connected Shell service. Arguments begin with install, restore, backup, remove, prune, dns, exec or run. Returns an operationId, not completion. Observe guest.status. Does not require Termux or Desktop. Cancellation can leave published resources: inspect before retrying.",
                         objectSchema(guestExecutorProperties().put("arguments", arrayProperty("Literal CLI arguments; no shell parsing.", stringProperty("Argument.")))
                                 .put("library", stringProperty("Optional absolute library root for this operation only.")), "arguments")))
                 .put(readTool("guest.status", "Observe guest operation", "Read bounded output and exact completion, or event-wait after a revision. A timeout only ends observation. Results survive client disconnect, not app restart; up to 64 operations retained.",
                         objectSchema(new JSONObject().put("operationId", stringProperty("Exact accepted operation ID."))
                                 .put("afterRevision", integerProperty("Wait for a greater revision; default -1 returns immediately."))
-                                .put("timeoutMillis", integerProperty("Observation bound 0-30000 ms, default 0.")), "operationId")))
+                                .put("timeoutMillis", integerRangeProperty("Observation bound in milliseconds, default 0.", 0, 30000)), "operationId")))
                 .put(destructiveTool("guest.cancel", "Cancel guest operation", "Cancel only this operation's owned command tree. Observe completion; already committed files are not rolled back. Never infer safe replay from cancellation.",
                         objectSchema(new JSONObject().put("operationId", stringProperty("Exact accepted operation ID.")), "operationId")))
                 .put(readTool("appearance.get", "Read shell appearance",
@@ -583,7 +632,7 @@ final class AutomationCommandCatalog {
                                 "appIdentity", stringProperty(
                                         "Profile-scoped Android identity returned by list_apps."))
                                 .put("taskId", integerProperty("Task whose Android application or hosted client should be stopped.")))
-                                .put("oneOf", new JSONArray().put(requiredOnly("appIdentity")).put(requiredOnly("taskId")))))
+                                .put("oneOf", eitherField("appIdentity", "taskId"))))
                 .put(actionTool(
                         "send_broadcast",
                         "Send Android broadcast",
@@ -689,8 +738,10 @@ final class AutomationCommandCatalog {
         tools.put(destructiveTool("app.update", "Update MagicDesk",
                 "Install a same-package, same-signer APK with no downgrade or data reset. Requires an inactive desktop. A one-operation privileged worker restores enabled MCP, bridges active phone keep-awake without extending its lease, and restores active black-screen mode through Control Panel. Reconnect and query app.update_status with the same updateId; wait for powerRestore to leave pending. Do not retry using a new id after a lost response.",
                 objectSchema(new JSONObject().put("updateId", stringProperty("Unique client operation id, 16-64 letters, digits, underscores or hyphens."))
-                        .put("path", stringProperty("Absolute shell-readable APK path, typically from files.upload_commit."))
-                        .put("sha256", stringProperty("Expected APK SHA-256 digest.")), "updateId", "path", "sha256")))
+                        .put("path", stringProperty("Borrow an existing shell-readable APK without removing it. Exclusive with uploadId."))
+                        .put("uploadId", stringProperty("Consume a fully transmitted, uncommitted upload. Requires files_write as well as update. The upload's destination is never published or removed."))
+                        .put("sha256", stringProperty("Expected APK SHA-256 digest.")), "updateId", "sha256")
+                        .put("oneOf", eitherField("path", "uploadId"))))
                 .put(readTool("app.update_status", "MagicDesk update status", "Read the durable installer result for an exact update operation.",
                         objectSchema(new JSONObject().put("updateId", stringProperty("Id passed to app.update.")), "updateId")));
         addOffscreenTargets(tools);
@@ -725,7 +776,7 @@ final class AutomationCommandCatalog {
                     .put(new JSONObject().put("not", requiredOnly("graphicsSessionId", "taskId")))
                     .put(new JSONObject().put("if", requiredOnly("windowId")).put("then", requiredOnly("graphicsSessionId"))));
             if (tool.getString("name").startsWith("input."))
-                schema.put("oneOf", new JSONArray().put(requiredOnly("displayId")).put(requiredOnly("graphicsSessionId")));
+                schema.put("oneOf", eitherField("displayId", "graphicsSessionId"));
         }
     }
 
@@ -870,9 +921,11 @@ final class AutomationCommandCatalog {
                     .put("wait", booleanProperty("Wait for an event up to timeoutMillis; default false. Returns session events across its subscribed buses."));
             if (operation.equals("release")) properties.put("subscriptionId", stringProperty("Subscription to remove; excludes fd."))
                     .put("fd", stringProperty("Retained UNIX_FD handle to close; excludes subscriptionId."));
+            JSONObject input = objectSchema(properties, required.toArray(String[]::new));
+            if (operation.equals("release")) input.put("oneOf", eitherField("subscriptionId", "fd"));
             tools.put(actionTool("dbus." + operation, "Linux D-Bus " + operation,
                     "Typed diagnostic access to the selected guest bus. Requires shell permission, including observation because arbitrary services can expose private data. No host-bus fallback. Connections die with the guest agent. Limits: 1 MiB frame, 16384 values, depth 32, 64 retained FDs, 32 explicit subscriptions. Release resources when done.",
-                    objectSchema(properties, required.toArray(String[]::new))));
+                    input));
         }
     }
 
@@ -923,7 +976,7 @@ final class AutomationCommandCatalog {
                                 "shell_surface_present", "shell_surface_absent", "task_state"))
                         .put("sessionId", stringProperty("Exact graphical session ID for graphics conditions or shell surface filter."))
                         .put("windowId", integerProperty("Native graphical window ID, not Android task id. Omit for graphics_window_present to await any mapped client; zero selects a whole-desktop viewer for host/state conditions."))
-                        .put("parentWindowId", integerProperty("Optional positive native parent ID for graphics_window_present, scoped to sessionId. Matches direct dependent catalog windows, not toolkit widgets or all descendants."))
+                        .put("parentWindowId", integerProperty("Native parent ID for graphics_window_present. Zero selects parentless catalog windows; a positive ID selects direct dependents in the same session. Omit for any parent."))
                         .put("windowTitle", stringProperty("Optional exact client title for graphics_window_present, at most 4096 characters. Catalog observation, not proof of rendered pixels or document contents."))
                         .put("memberId", integerProperty("Native family-member ID from graphics.inspect_window for graphics_family_present/absent; windowId selects the inspected owner. Absence means no mapped match in a complete family."))
                         .put("memberType", stringProperty("Native member type from graphics.inspect_window for graphics_family_present/absent, such as dialog (X11) or popup (Wayland). Exact match; may be combined with memberId."))
@@ -1021,12 +1074,13 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "console.open",
                         "Open headless shell session",
-                        "Open a bounded persistent headless shell. Omit linuxSessionId for Android shell; select an exact linux.list session for native Termux, PRoot or Shroot, retaining its user, namespaces and display environment. Does not start or switch distributions.",
+                        "Open a persistent non-PTY console. Select backend for a host console (default shell), or linuxSessionId from linux.list to retain a connected Linux session's user, namespaces and display environment. Does not start or switch distributions.",
                         objectSchema(new JSONObject().put(
                                 "directory", stringProperty(
                                         "Initial absolute working directory; defaults to the selected environment."))
                                 .put("backend", enumProperty("Executor for a new host console; default shell. Do not combine with linuxSessionId.", "app", "shell", "termux"))
-                                .put("linuxSessionId", stringProperty("Exact connected Linux session; omit for a host console.")))))
+                                .put("linuxSessionId", stringProperty("Exact connected Linux session; omit for a host console.")))
+                                .put("not", requiredOnly("backend", "linuxSessionId"))))
                 .put(readTool("console.list", "List headless consoles", "List retained console identities, environment and current directory.", emptySchema()))
                 .put(actionTool("console.cancel", "Cancel console command", "Cancel the current command and its owned jobs. Retain the console id; the next command starts a fresh shell in the same captured environment and last known directory.", sessionSchema()))
                 .put(actionTool(
@@ -1041,7 +1095,8 @@ final class AutomationCommandCatalog {
                                         .put("stdout", objectSchema(new JSONObject()
                                                 .put("terminalId", stringProperty("Retained terminal destination; exclusive with tmuxTarget."))
                                                 .put("tmuxTarget", stringProperty("Exact target from tmux.panes; exclusive with terminalId. PNG requires tmux allow-passthrough."))
-                                                .put("mimeType", enumProperty("Omit for raw terminal bytes; image/png encodes Kitty.", "image/png")))),
+                                                .put("mimeType", enumProperty("Omit for raw terminal bytes; image/png encodes Kitty.", "image/png")))
+                                                .put("oneOf", eitherField("terminalId", "tmuxTarget"))),
                                 "sessionId", "command")))
                 .put(readTool(
                         "console.status",
@@ -1166,7 +1221,8 @@ final class AutomationCommandCatalog {
     private static JSONObject outputBytesSchema(String target, String description) throws JSONException {
         return objectSchema(new JSONObject().put(target, stringProperty(description))
                 .put("text", stringProperty("UTF-8 output, including ANSI/OSC controls; exclusive with dataBase64."))
-                .put("dataBase64", stringProperty("Base64-encoded raw output bytes; exclusive with text.")), target);
+                .put("dataBase64", stringProperty("Base64-encoded raw output bytes; exclusive with text.")), target)
+                .put("oneOf", eitherField("text", "dataBase64"));
     }
 
     private static JSONObject toolPlacementProperties() throws JSONException {
@@ -1319,9 +1375,7 @@ final class AutomationCommandCatalog {
                 .put("chooserTitle", stringProperty("Chooser title."))
                 .put("expectResult", booleanProperty(
                         "Create an asynchronous Activity result request.")));
-        return schema.put("oneOf", new JSONArray()
-                .put(requiredOnly("path"))
-                .put(requiredOnly("uri")));
+        return schema.put("oneOf", eitherField("path", "uri"));
     }
 
     private static JSONObject shareSchema() throws JSONException {
@@ -1346,9 +1400,7 @@ final class AutomationCommandCatalog {
                         "Initial bounds within the work area, or display bounds without Desktop; requires windowed mode."))
                 .put("chooser", booleanProperty("Show Android chooser."))
                 .put("chooserTitle", stringProperty("Chooser title.")));
-        return schema.put("anyOf", new JSONArray()
-                .put(requiredOnly("text"))
-                .put(requiredOnly("files")));
+        return schema.put("anyOf", eitherField("text", "files"));
     }
 
     private static JSONObject androidActionSchema() throws JSONException {
@@ -1491,7 +1543,6 @@ final class AutomationCommandCatalog {
                 .put("title", title)
                 .put("description", description)
                 .put("inputSchema", schema)
-                .put("outputSchema", resultSchema(name))
                 .put("annotations", new JSONObject()
                         .put("readOnlyHint", readOnly)
                         .put("destructiveHint", destructive)
@@ -1622,6 +1673,7 @@ final class AutomationCommandCatalog {
                 properties.put("operationId", stringProperty("Exact process-local operation identity."))
                         .put("state", enumProperty("Observed operation state.", "running", "completed", "failed", "cancelled"))
                         .put("revision", integerProperty("Output/lifecycle revision for event-driven observation."))
+                        .put("backend", enumProperty("Captured guest executor.", "app", "shell"))
                         .put("executorUid", integerProperty("Captured command identity."))
                         .put("cancelRequested", booleanProperty("Cancellation requested; not proof of completion."))
                         .put("exitCode", nullableIntegerProperty("Command exit code, or null when unobserved."))
@@ -1897,14 +1949,13 @@ final class AutomationCommandCatalog {
                                 "system", "custom"))
                         .put("scalePercent", nullableIntegerProperty(
                                 "Saved custom interface scale."))
-                        .put("activeDisplayId", nullableIntegerProperty(
-                                "Active desktop display id."))
-                        .put("displayDensityDpi", nullableIntegerProperty(
-                                "Active display density."))
-                        .put("expectedDensityDpi", nullableIntegerProperty(
-                                "Expected effective task density."))
-                        .put("overrideDensityDpi", nullableIntegerProperty(
-                                "Density override sent to Android; zero inherits."));
+                        .put("displays", arrayProperty("Density per active desktop display; empty without Desktop.",
+                                objectSchema(new JSONObject()
+                                        .put("displayId", integerProperty("Desktop display id."))
+                                        .put("displayDensityDpi", integerProperty("Display density."))
+                                        .put("expectedDensityDpi", integerProperty("Expected effective task density."))
+                                        .put("overrideDensityDpi", integerProperty("Density override; zero inherits.")),
+                                        "displayId", "displayDensityDpi", "expectedDensityDpi", "overrideDensityDpi")));
                 break;
             case "list_ui_elements":
                 properties.put("available", booleanProperty(
@@ -1949,7 +2000,7 @@ final class AutomationCommandCatalog {
             case "files.upload_commit": case "files.upload_abort": case "files.download_begin":
             case "files.download_chunk": case "files.download_finish":
                 properties.put("transferId", stringProperty("Transfer identity."))
-                        .put("state", stringProperty("active, completed or aborted."))
+                        .put("state", stringProperty("active, completed, consumed or aborted."))
                         .put("path", stringProperty("Destination or source path."))
                         .put("size", integerProperty("File bytes."))
                         .put("sha256", stringProperty("Complete file digest."))
@@ -1961,13 +2012,20 @@ final class AutomationCommandCatalog {
                 break;
             case "app.update": case "app.update_status":
                 properties.put("updateId", stringProperty("Exact operation id."))
-                        .put("state", stringProperty("unknown, preparing, submitted, submission_unknown, installed, user_action_required or failed."))
+                        .put("state", enumProperty("Update outcome. Do not automatically retry an uncertain submission or commit.",
+                                "unknown", "submitted", "submission_unknown", "completion_unknown",
+                                "installed", "user_action_required", "failed"))
                         .put("sessionId", integerProperty("Android PackageInstaller session id."))
                         .put("sha256", stringProperty("Verified APK digest."))
                         .put("versionCode", integerProperty("Expected installed version code."))
                         .put("versionName", stringProperty("Expected installed version name."))
                         .put("installerStatus", integerProperty("Android PackageInstaller result."))
-                        .put("detail", nullableStringProperty("Installer detail."));
+                        .put("detail", nullableStringProperty("Installer detail."))
+                        .put("powerRestore", enumProperty("Power restoration after installation.",
+                                "not_requested", "pending", "restored", "failed"))
+                        .put("powerRestoreError", nullableStringProperty("Power restoration detail."))
+                        .put("runtimeStartError", nullableStringProperty("Failed to restart automation after installation."))
+                        .put("receiptError", nullableStringProperty("Invalid worker result; not an installation outcome."));
                 break;
             case "run_self_test":
                 selfTestStateProperties(properties);
@@ -2215,6 +2273,8 @@ final class AutomationCommandCatalog {
             case "console.close":
                 properties.put("sessionId", stringProperty("Session id."))
                         .put("linuxSessionId", nullableStringProperty("Captured Linux session, null for Android."))
+                        .put("backend", nullableStringProperty("Host executor: app, shell or termux; null for a connected Linux session."))
+                        .put("executorUid", nullableIntegerProperty("Host executor UID; null for a connected Linux session."))
                         .put("available", booleanProperty("Captured execution context remains available."))
                         .put("workingDirectory", stringProperty(
                                 "Current directory."));
@@ -2523,6 +2583,10 @@ final class AutomationCommandCatalog {
             throws JSONException {
         return new JSONObject().put(
                 "required", new JSONArray(java.util.List.of(properties)));
+    }
+
+    private static JSONArray eitherField(String first, String second) throws JSONException {
+        return new JSONArray().put(requiredOnly(first)).put(requiredOnly(second));
     }
 
     private static JSONObject stringProperty(final String description)

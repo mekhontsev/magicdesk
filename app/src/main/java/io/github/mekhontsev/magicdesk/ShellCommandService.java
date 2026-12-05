@@ -38,6 +38,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     private final Context mContext;
     private final Map<Long, OwnedStreamSession> mStreams =
             new ConcurrentHashMap<>();
+    private final java.util.Set<Long> mOpeningStreams = ConcurrentHashMap.newKeySet();
     private final ShellTaskObserverManager mTaskObserverManager;
     private final PlatformPointerDriver mPointerDriver;
     private final ShellDisplayRecordingSession mDisplayRecording;
@@ -61,7 +62,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         mPointerDriver = platform.pointer();
         mTaskObserverManager = new ShellTaskObserverManager(context);
         mDisplayRecording = new ShellDisplayRecordingSession(context);
-        mDesktopDirectory = new ShellDesktopDirectory();
+        mDesktopDirectory = new ShellDesktopDirectory(java.nio.file.Path.of(ProfileSharedStorage.forClient(context).desktop));
         mFileSystem = new ShellFileSystem();
         mVirtualDisplays = new ShellVirtualDisplays(context);
         mUiAutomation = new ShellUiAutomation(context);
@@ -176,6 +177,24 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
+    public int readDisplayDensity(int displayId) {
+        try {
+            return FrameworkRuntime.current().displayDensity().read(displayId);
+        } catch (ReflectiveOperationException error) {
+            throw FailureDiagnostics.binderFailure("cannot read display density display=" + displayId, error);
+        }
+    }
+
+    @Override
+    public void applyDisplayDensity(int displayId, int dpi) {
+        try {
+            FrameworkRuntime.current().displayDensity().apply(displayId, dpi);
+        } catch (ReflectiveOperationException error) {
+            throw FailureDiagnostics.binderFailure("cannot apply display density display=" + displayId, error);
+        }
+    }
+
+    @Override
     public DisplayWindowingSnapshot readDisplayWindowing(final int displayId) {
         try {
             return FrameworkRuntime.current().displayWindowing().read(displayId);
@@ -207,27 +226,22 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public String execute(final String command) {
+    public ShellCommandResult execute(final String command) {
         if (command == null || command.isEmpty()) {
-            return "-1\nempty command";
+            return new ShellCommandResult(-1, "empty command");
         }
-        Process process = null;
         try {
-            process = ShellExecutionEnvironment.command(mContext, command)
+            final Process process = ShellExecutionEnvironment.command(mContext, command)
                     .redirectErrorStream(true)
                     .start();
             final BoundedProcessRunner.Result result =
                     BoundedProcessRunner.run(process);
-            return result.exitCode + "\n" + result.output;
+            return new ShellCommandResult(result.exitCode, result.output, result.truncated);
         } catch (IOException error) {
-            return "-1\n" + usefulMessage(error);
+            return new ShellCommandResult(-1, usefulMessage(error));
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            return "-1\ncommand interrupted";
-        } finally {
-            if (process != null) {
-                process.destroy();
-            }
+            return new ShellCommandResult(-1, "command interrupted");
         }
     }
 
@@ -365,7 +379,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     public android.app.PendingIntent getShortcutLaunchIntent(
             final String packageName, final String shortcutId) {
         return ShellShortcutGateway.launchIntent(mContext, ShellShortcutGateway.require(
-                mContext, packageName, shortcutId, android.os.Process.myUserHandle()));
+                mContext, packageName, shortcutId, FrameworkUserApi.clientUserHandle(mContext)));
     }
 
     @Override
@@ -385,10 +399,10 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         final DisplayCaptureSource source =
                 DisplayCaptureSource.parse(captureSource);
         final Rect crop = new Rect(left, top, right, bottom);
-        if (crop.isEmpty() || outputWidth <= 0 || outputHeight <= 0
-                || outputWidth > 8192 || outputHeight > 8192) {
+        if (crop.isEmpty()) {
             throw new IllegalArgumentException("invalid display capture size");
         }
+        CaptureRequest.requireDisplayOutput(outputWidth, outputHeight);
         try {
             return CapturePngPipe.open(() -> DisplayPixelProbe.captureBitmap(
                     source, crop, outputWidth, outputHeight));
@@ -405,7 +419,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             frame = FrameworkRuntime.current().taskCapture().capture(taskId, region);
             final Bitmap bitmap = frame.bitmap();
             return new TaskCapture(frame.info(), CapturePngPipe.open(() -> bitmap));
-        } catch (IllegalArgumentException error) {
+        } catch (IllegalArgumentException | Error error) {
             if (frame != null) frame.bitmap().recycle();
             throw error;
         } catch (ReflectiveOperationException | IOException | RuntimeException error) {
@@ -419,37 +433,18 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             final String captureSource,
             final int[] xCoordinates,
             final int[] yCoordinates) {
-        if (xCoordinates == null || yCoordinates == null
-                || xCoordinates.length == 0
-                || xCoordinates.length != yCoordinates.length
-                || xCoordinates.length > 64) {
-            throw new IllegalArgumentException("invalid pixel coordinates");
-        }
-        int left = Integer.MAX_VALUE;
-        int top = Integer.MAX_VALUE;
-        int right = 0;
-        int bottom = 0;
-        for (int index = 0; index < xCoordinates.length; index++) {
-            if (xCoordinates[index] < 0 || yCoordinates[index] < 0) {
-                throw new IllegalArgumentException("invalid pixel coordinate");
-            }
-            left = Math.min(left, xCoordinates[index]);
-            top = Math.min(top, yCoordinates[index]);
-            right = Math.max(right, xCoordinates[index] + 1);
-            bottom = Math.max(bottom, yCoordinates[index] + 1);
-        }
+        final var bounds = CaptureRequest.pixelBounds(xCoordinates, yCoordinates);
         Bitmap bitmap = null;
         try {
             bitmap = DisplayPixelProbe.captureBitmap(
                     DisplayCaptureSource.parse(captureSource),
-                    new Rect(left, top, right, bottom),
-                    right - left,
-                    bottom - top);
+                    new Rect(bounds.left(), bounds.top(), bounds.right(), bounds.bottom()),
+                    bounds.width(), bounds.height());
             final int[] colors = new int[xCoordinates.length];
             for (int index = 0; index < colors.length; index++) {
                 colors[index] = bitmap.getPixel(
-                        xCoordinates[index] - left,
-                        yCoordinates[index] - top);
+                        xCoordinates[index] - bounds.left(),
+                        yCoordinates[index] - bounds.top());
             }
             return colors;
         } catch (IOException error) {
@@ -467,14 +462,10 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     public String updateHardwareKeyboardLayout(final String mode, final String descriptor) {
         try {
             final HardwareKeyboardLayoutCommand.Result result =
-                    HardwareKeyboardLayoutCommand.executeSelection(mode, descriptor);
-            if (result.isAvailable()) {
-                persistHardwareKeyboardLayout(result);
-            }
-            return result.format();
-        } catch (ReflectiveOperationException
-                | IOException
-                | RuntimeException error) {
+                    HardwareKeyboardLayoutCommand.executeSelection(mode, descriptor, FrameworkUserApi.clientUserId(mContext));
+            return (result.isAvailable() ? new HardwareKeyboardLayouts.Selection(result.descriptor, result.code, result.name)
+                    : HardwareKeyboardLayouts.Selection.NONE).toJson();
+        } catch (ReflectiveOperationException | org.json.JSONException | RuntimeException error) {
             throw new IllegalStateException(
                     "cannot update hardware keyboard layout: "
                             + usefulMessage(error),
@@ -485,7 +476,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     @Override
     public String getHardwareKeyboardLayouts() {
         try {
-            return HardwareKeyboardLayoutCommand.snapshot().toJson();
+            return HardwareKeyboardLayoutCommand.snapshot(FrameworkUserApi.clientUserId(mContext)).toJson();
         } catch (ReflectiveOperationException | org.json.JSONException | RuntimeException error) {
             throw new IllegalStateException("Cannot read hardware keyboard layouts: " + usefulMessage(error), error);
         }
@@ -500,43 +491,6 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             Log.w(TAG, "Could not hide current input method", error);
         } finally {
             Binder.restoreCallingIdentity(identity);
-        }
-    }
-
-    private void persistHardwareKeyboardLayout(
-            final HardwareKeyboardLayoutCommand.Result result)
-            throws IOException {
-        final String command =
-                "/system/bin/settings put global "
-                        + HardwareKeyboardLayoutController.LAYOUT_LABEL_STATE
-                        + " " + ShellCommandLine.quote(result.code) + "; "
-                        + "/system/bin/settings put global "
-                        + HardwareKeyboardLayoutController.LAYOUT_NAME_STATE
-                        + " " + ShellCommandLine.quote(result.name) + "; "
-                        + "/system/bin/settings put global "
-                        + HardwareKeyboardLayoutController.LAYOUT_STATE
-                        + " " + ShellCommandLine.quote(result.descriptor);
-        Process process = null;
-        try {
-            process = ShellExecutionEnvironment.command(mContext, command)
-                    .redirectErrorStream(true)
-                    .start();
-            final BoundedProcessRunner.Result output =
-                    BoundedProcessRunner.run(process);
-            if (output.exitCode != 0) {
-                throw new IOException(
-                        "settings command failed "
-                                + output.exitCode + ": "
-                                + output.output.trim());
-            }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new IOException(
-                    "settings command interrupted", error);
-        } finally {
-            if (process != null) {
-                process.destroy();
-            }
         }
     }
 
@@ -565,48 +519,13 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         if (mContext == null) {
             throw new IllegalStateException("UserService context is unavailable");
         }
-        if (workingDirectory == null || !workingDirectory.startsWith("/")
-                || workingDirectory.indexOf('\n') >= 0
-                || workingDirectory.indexOf('\r') >= 0) {
-            throw new IllegalArgumentException("invalid PTY working directory");
-        }
-        if (rows < 2 || rows > 65535 || columns < 2 || columns > 65535) {
-            throw new IllegalArgumentException("invalid PTY dimensions");
-        }
-        closeStream(requestId);
-
-        ParcelFileDescriptor readSide = null;
-        ParcelFileDescriptor writeSide = null;
-        Process process = null;
         try {
-            final ParcelFileDescriptor[] pipe =
-                    ParcelFileDescriptor.createPipe();
-            readSide = pipe[0];
-            writeSide = pipe[1];
-            ProcessBuilder builder = ProcessPtyTransport.builder(mContext, workingDirectory, rows, columns,
+            var builder = ProcessPtyTransport.builder(mContext, workingDirectory, rows, columns,
                     TerminalLaunchEnvironment.decode(environment));
-            process = builder.redirectErrorStream(true).start();
-            final PtyStreamSession session = new PtyStreamSession(
-                    requestId, process, writeSide, ownerToken);
-            mStreams.put(Long.valueOf(requestId), session);
-            try {
-                session.start();
-            } catch (RemoteException error) {
-                mStreams.remove(Long.valueOf(requestId), session);
-                session.stop();
-                throw error;
-            }
-            Log.i(TAG, "PTY opened id=" + requestId
-                    + " rows=" + rows + " columns=" + columns);
-            return readSide;
+            return admitStream(requestId, builder, (process, output) ->
+                    new PtyStreamSession(requestId, process, output, ownerToken));
         } catch (IOException | RemoteException error) {
-            if (process != null) {
-                process.destroyForcibly();
-            }
-            closeQuietly(writeSide);
-            closeQuietly(readSide);
-            throw new IllegalStateException(
-                    "cannot open PTY: " + usefulMessage(error), error);
+            throw new IllegalStateException("cannot open PTY: " + usefulMessage(error), error);
         }
     }
 
@@ -951,15 +870,15 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public FrameworkTaskSnapshot[] readTaskSnapshots(
+    public FrameworkTaskInventory readTaskSnapshots(
             final int displayId,
             final int limit) {
         try {
-            return FrameworkTaskSnapshotSource.readArray(
+            return new FrameworkTaskInventory(FrameworkTaskSnapshotSource.readArray(
                     HiddenTaskApi.getService(),
                     displayId,
                     Math.max(1, Math.min(limit, 200)),
-                    FrameworkRuntime.current().windowingCompat());
+                    FrameworkRuntime.current().windowingCompat()));
         } catch (ReflectiveOperationException | RuntimeException error) {
             throw new IllegalStateException(
                     "cannot read framework task snapshots: "
@@ -969,15 +888,35 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public FrameworkTaskSnapshot[] readDiagnosticTaskSnapshots(
+    public FrameworkTaskInventory readTaskInventory(int displayId) {
+        try {
+            return FrameworkTaskSnapshotSource.readInventory(HiddenTaskApi.getService(), displayId,
+                    FrameworkRuntime.current().windowingCompat());
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("cannot read framework task inventory: " + usefulMessage(error), error);
+        }
+    }
+
+    @Override
+    public FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) {
+        if (taskId < 0) throw new IllegalArgumentException("task id is required");
+        try {
+            return FrameworkTaskSnapshotSource.findTask(HiddenTaskApi.getService(), displayId, taskId);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("cannot resolve framework task: " + usefulMessage(error), error);
+        }
+    }
+
+    @Override
+    public FrameworkTaskInventory readDiagnosticTaskSnapshots(
             final int displayId,
             final int limit) {
         try {
-            return FrameworkTaskSnapshotSource.readDiagnosticArray(
+            return new FrameworkTaskInventory(FrameworkTaskSnapshotSource.readDiagnosticArray(
                     HiddenTaskApi.getService(),
                     displayId,
                     Math.max(1, Math.min(limit, 200)),
-                    FrameworkRuntime.current().windowingCompat());
+                    FrameworkRuntime.current().windowingCompat()));
         } catch (ReflectiveOperationException | RuntimeException error) {
             throw new IllegalStateException(
                     "cannot read diagnostic framework task snapshots: "
@@ -1013,19 +952,8 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public void setPhoneTouchpadPreservation(
-            final ITaskObserverCallback callback,
-            final boolean enabled) {
-        mTaskObserverManager.setPhoneTouchpadPreservation(
-                callback, enabled);
-    }
-
-    @Override
-    public void setPhoneTouchpadRequested(
-            final ITaskObserverCallback callback,
-            final boolean requested) {
-        mTaskObserverManager.setPhoneTouchpadRequested(
-                callback, requested);
+    public void setPhoneTouchpadTask(ITaskObserverCallback callback, int taskId) {
+        mTaskObserverManager.setPhoneTouchpadTask(callback, taskId);
     }
 
     @Override
@@ -1096,30 +1024,22 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         synchronized (mInputRoutingLock) {
             stopInputRoutingLocked(null);
             DisplayInputRoutingSession session = null;
-            IBinder.DeathRecipient ownerDeath = null;
-            boolean ownerLinked = false;
+            final IBinder.DeathRecipient ownerDeath = () -> stopInputRoutingForOwner(ownerToken);
             try {
                 session = DisplayInputRoutingSession.open(
                         displayId, desktopShortcuts);
-                ownerDeath = () -> stopInputRoutingForOwner(ownerToken);
+                final int[] result = { session.displayId(), session.associationCount() };
                 ownerToken.linkToDeath(ownerDeath, 0);
-                ownerLinked = true;
                 mInputRoutingSession = session;
                 mInputRoutingOwner = ownerToken;
                 mInputRoutingOwnerDeath = ownerDeath;
-                return new int[] {
-                        session.displayId(),
-                        session.associationCount()
-                };
+                return result;
             } catch (Exception error) {
-                if (ownerLinked) {
-                    ownerToken.unlinkToDeath(ownerDeath, 0);
-                }
                 if (session != null) {
                     try {
                         session.close();
-                    } catch (IOException cleanup) {
-                        error.addSuppressed(cleanup);
+                    } catch (IOException | RuntimeException cleanup) {
+                        ResourceCleanup.combine(error, cleanup);
                     }
                 }
                 throw new IllegalStateException(
@@ -1248,8 +1168,8 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public DesktopFileInfo[] listDesktopFiles() {
-        return mDesktopDirectory.list();
+    public DesktopFileInventory listDesktopFiles() {
+        return new DesktopFileInventory(mDesktopDirectory.list());
     }
 
     @Override
@@ -1293,13 +1213,26 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public String readDesktopState() {
-        return mDesktopDirectory.readState();
+    public BinderPayload readInputSnapshot() {
+        try {
+            return FrameworkInputSnapshotSource.capture();
+        } catch (IOException error) {
+            throw new IllegalStateException(usefulMessage(error), error);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("input snapshot interrupted", error);
+        }
     }
 
     @Override
-    public void writeDesktopState(final String encodedState) {
-        mDesktopDirectory.writeState(encodedState);
+    public BinderPayload readDesktopState() {
+        byte[] bytes = mDesktopDirectory.readState();
+        return bytes == null ? null : new BinderPayload(bytes);
+    }
+
+    @Override
+    public void writeDesktopState(final BinderPayload encodedState) {
+        mDesktopDirectory.writeState(encodedState == null ? null : encodedState.bytes);
     }
 
     @Override
@@ -1419,9 +1352,10 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             final String absolutePath,
             final String mode,
             final long deviceId,
-            final long inode) {
+            final long inode,
+            final boolean followLink) {
         return mFileSystem.openVerified(
-                absolutePath, mode, deviceId, inode);
+                absolutePath, mode, deviceId, inode, followLink);
     }
 
     @Override
@@ -1436,9 +1370,8 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         return mFileSystem.publishVerifiedFile(source, deviceId, inode, target, overwrite);
     }
 
-    @Override public String prepareMagicDeskUpdate(String source, long deviceId,
-            long inode, String sha256, int userId) {
-        return ShellAppUpdate.prepare(mContext, mFileSystem, source, deviceId, inode, sha256, userId);
+    @Override public StagedAppUpdate prepareMagicDeskUpdate(ParcelFileDescriptor apk, String sha256, int userId) {
+        return ShellAppUpdate.prepare(mContext, apk, sha256, userId);
     }
 
     @Override public void abandonMagicDeskUpdate(int sessionId, int userId) {
@@ -1463,13 +1396,8 @@ public final class ShellCommandService extends IShellCommandService.Stub {
                 mimeType,
                 candidateComponents,
                 selectedComponent,
-                match);
-    }
-
-    @Override
-    public String getSelectedFileHandler(
-            final String mimeType, final String dataUri) {
-        return PreferredFileHandlerCommand.getSelected(mimeType, dataUri);
+                match,
+                FrameworkUserApi.userId(UserHandle.getUserHandleForUid(Binder.getCallingUid())));
     }
 
     @Override
@@ -1491,44 +1419,52 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         if (command == null || command.isEmpty()) {
             throw new IllegalArgumentException("empty stream command");
         }
-        closeStream(requestId);
-
-        ParcelFileDescriptor readSide = null;
-        ParcelFileDescriptor writeSide = null;
-        Process process = null;
         try {
-            final ParcelFileDescriptor[] pipe =
-                    ParcelFileDescriptor.createPipe();
-            readSide = pipe[0];
-            writeSide = pipe[1];
-            process = ShellExecutionEnvironment.command(mContext, command)
-                    .redirectErrorStream(true)
-                    .start();
-            final StreamSession session = new StreamSession(
-                    requestId,
-                    process,
-                    writeSide,
-                    ownerToken,
-                    heartbeatEnabled);
-            mStreams.put(Long.valueOf(requestId), session);
-            try {
-                session.start();
-            } catch (RemoteException error) {
-                mStreams.remove(Long.valueOf(requestId), session);
-                session.stop();
-                throw error;
-            }
-            Log.i(TAG, "stream opened id=" + requestId);
-            return readSide;
+            var builder = ShellExecutionEnvironment.command(mContext, command).redirectErrorStream(true);
+            return admitStream(requestId, builder, (process, output) ->
+                    new StreamSession(requestId, process, output, ownerToken, heartbeatEnabled));
         } catch (IOException | RemoteException error) {
-            if (process != null) {
-                process.destroyForcibly();
+            throw new IllegalStateException("cannot open command stream: " + usefulMessage(error), error);
+        }
+    }
+
+    private ParcelFileDescriptor admitStream(long requestId, ProcessBuilder builder,
+            java.util.function.BiFunction<CommandInputProcess, ParcelFileDescriptor, OwnedStreamSession> create)
+            throws IOException, RemoteException {
+        if (!mOpeningStreams.add(requestId)) throw new IllegalStateException("stream is opening: " + requestId);
+        try {
+            if (mStreams.containsKey(requestId)) throw new IllegalStateException("stream is active: " + requestId);
+            return startReservedStream(requestId, builder, create);
+        } finally { mOpeningStreams.remove(requestId); }
+    }
+
+    private ParcelFileDescriptor startReservedStream(long requestId, ProcessBuilder builder,
+            java.util.function.BiFunction<CommandInputProcess, ParcelFileDescriptor, OwnedStreamSession> create)
+            throws IOException, RemoteException {
+        final var pipe = ParcelFileDescriptor.createPipe();
+        CommandInputProcess child = null;
+        OwnedStreamSession session = null;
+        boolean admitted = false;
+        try {
+            child = CommandInputProcess.start(builder);
+            session = create.apply(child, pipe[1]);
+            mStreams.put(requestId, session);
+            session.start();
+            admitted = true;
+            return pipe[0];
+        } finally {
+            if (!admitted) {
+                closeQuietly(pipe[0]);
+                try {
+                    if (child != null) {
+                        closeQuietly(child.input());
+                        child.process().destroyForcibly();
+                    }
+                } finally {
+                    if (session == null) closeQuietly(pipe[1]);
+                    else session.finish();
+                }
             }
-            closeQuietly(writeSide);
-            closeQuietly(readSide);
-            throw new IllegalStateException(
-                    "cannot open command stream: " + usefulMessage(error),
-                    error);
         }
     }
 
@@ -1634,20 +1570,19 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
     @Override
     public void destroy() {
-        mBackgroundWork.close();
-        mUiAutomation.close();
-        mVirtualDisplays.close();
-        Log.i(TAG, "command service stopped");
-        mDisplayRecording.close();
-        mDesktopDirectory.close();
-        mFileSystem.close();
-        stopInputRoutingForOwner(null);
-        mTaskObserverManager.close();
-        for (final OwnedStreamSession session
-                : new ArrayList<>(mStreams.values())) {
-            closeStream(session.requestId);
+        int status = 0;
+        try {
+            ResourceCleanup.run(mBackgroundWork::close, mUiAutomation::close, mVirtualDisplays::close,
+                    mDisplayRecording::close, mDesktopDirectory::close, mFileSystem::close,
+                    () -> stopInputRoutingForOwner(null), mTaskObserverManager::close,
+                    () -> ResourceCleanup.all(new ArrayList<>(mStreams.values()), OwnedStreamSession::finish, null));
+            Log.i(TAG, "command service stopped");
+        } catch (RuntimeException | Error error) {
+            status = 1;
+            Log.e(TAG, "command service shutdown failed", error);
+        } finally {
+            System.exit(status);
         }
-        System.exit(0);
     }
 
     private void stopInputRoutingForOwner(final IBinder ownerToken) {
@@ -1705,6 +1640,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     private abstract class OwnedStreamSession implements Runnable {
         final long requestId;
         final Process process;
+        final Closeable commandInput;
         final ParcelFileDescriptor writeSide;
         final Thread thread;
         final IBinder ownerToken;
@@ -1714,27 +1650,34 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
         OwnedStreamSession(
                 final long requestId,
-                final Process process,
+                final CommandInputProcess child,
                 final ParcelFileDescriptor writeSide,
                 final IBinder ownerToken,
                 final String threadName) {
             this.requestId = requestId;
-            this.process = process;
+            this.process = child.process();
+            commandInput = child.input();
             this.writeSide = writeSide;
             this.ownerToken = ownerToken;
             thread = new Thread(this, threadName + requestId);
             thread.setDaemon(true);
             ownerDeathRecipient = () -> {
                 Log.i(TAG, "stream owner died id=" + requestId);
-                closeStream(requestId);
+                finish();
             };
         }
 
         synchronized void start() throws RemoteException {
+            if (stopped) throw new IllegalStateException("stream closed before startup");
             ownerToken.linkToDeath(ownerDeathRecipient, 0);
             ownerLinked = true;
             thread.start();
             onStarted();
+        }
+
+        void finish() {
+            mStreams.remove(requestId, this);
+            stop();
         }
 
         synchronized void stop() {
@@ -1742,18 +1685,15 @@ public final class ShellCommandService extends IShellCommandService.Stub {
                 return;
             }
             stopped = true;
-            if (ownerLinked) {
-                ownerToken.unlinkToDeath(ownerDeathRecipient, 0);
-                ownerLinked = false;
+            try {
+                ResourceCleanup.run(
+                        () -> { if (ownerLinked) ownerToken.unlinkToDeath(ownerDeathRecipient, 0); },
+                        this::interruptAuxiliaryThreads, () -> closeQuietly(commandInput), this::awaitProcessExit,
+                        () -> closeQuietly(writeSide), () -> { if (process.isAlive()) process.destroy(); },
+                        thread::interrupt);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "stream cleanup failed id=" + requestId, error);
             }
-            interruptAuxiliaryThreads();
-            closeCommandInput();
-            awaitProcessExit();
-            closeQuietly(writeSide);
-            if (process.isAlive()) {
-                process.destroy();
-            }
-            thread.interrupt();
         }
 
         void writeLine(final String line) throws IOException {
@@ -1765,8 +1705,6 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
         void interruptAuxiliaryThreads() {
         }
-
-        abstract void closeCommandInput();
 
         private void awaitProcessExit() {
             try {
@@ -1792,8 +1730,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
                             error);
                 }
             } finally {
-                mStreams.remove(Long.valueOf(requestId), this);
-                stop();
+                finish();
             }
         }
 
@@ -1813,14 +1750,14 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
         StreamSession(
                 final long requestId,
-                final Process process,
+                final CommandInputProcess child,
                 final ParcelFileDescriptor writeSide,
                 final IBinder ownerToken,
                 final boolean heartbeatEnabled) {
-            super(requestId, process, writeSide, ownerToken,
+            super(requestId, child, writeSide, ownerToken,
                     "MagicDeskShellStream-");
             commandWriter = new BufferedWriter(new OutputStreamWriter(
-                    process.getOutputStream(), StandardCharsets.UTF_8));
+                    child.writer(), StandardCharsets.UTF_8));
             if (heartbeatEnabled) {
                 heartbeatThread = new Thread(
                         this::runHeartbeat,
@@ -1846,18 +1783,13 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         }
 
         @Override
-        void closeCommandInput() {
-            closeQuietly(commandWriter);
-        }
-
-        @Override
-        synchronized void writeLine(final String line) throws IOException {
-            if (stopped) {
-                throw new IOException("stream is stopped");
+        void writeLine(final String line) throws IOException {
+            synchronized (commandWriter) {
+                if (stopped) throw new IOException("stream is stopped");
+                commandWriter.write(line == null ? "" : line);
+                commandWriter.newLine();
+                commandWriter.flush();
             }
-            commandWriter.write(line == null ? "" : line);
-            commandWriter.newLine();
-            commandWriter.flush();
         }
 
         private void runHeartbeat() {
@@ -1872,7 +1804,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
                         Log.w(TAG,
                                 "stream heartbeat failed id=" + requestId,
                                 error);
-                        closeStream(requestId);
+                        finish();
                     }
                     return;
                 } catch (InterruptedException error) {
@@ -1890,37 +1822,29 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
         PtyStreamSession(
                 final long requestId,
-                final Process process,
+                final CommandInputProcess child,
                 final ParcelFileDescriptor writeSide,
                 final IBinder ownerToken) {
-            super(requestId, process, writeSide, ownerToken,
+            super(requestId, child, writeSide, ownerToken,
                     "MagicDeskShellPty-");
-            commandWriter = new DataOutputStream(process.getOutputStream());
+            commandWriter = new DataOutputStream(child.writer());
         }
 
-        @Override
-        void closeCommandInput() {
-            closeQuietly(commandWriter);
+        void writeBytes(final byte[] data) throws IOException {
+            synchronized (commandWriter) {
+                if (stopped) throw new IOException("PTY is stopped");
+                if (data == null || data.length == 0) return;
+                PtyControlProtocol.writeData(commandWriter, data);
+                commandWriter.flush();
+            }
         }
 
-        synchronized void writeBytes(final byte[] data) throws IOException {
-            if (stopped) {
-                throw new IOException("PTY is stopped");
+        void resize(final int rows, final int columns) throws IOException {
+            synchronized (commandWriter) {
+                if (stopped) throw new IOException("PTY is stopped");
+                PtyControlProtocol.writeResize(commandWriter, rows, columns);
+                commandWriter.flush();
             }
-            if (data == null || data.length == 0) {
-                return;
-            }
-            PtyControlProtocol.writeData(commandWriter, data);
-            commandWriter.flush();
-        }
-
-        synchronized void resize(final int rows, final int columns)
-                throws IOException {
-            if (stopped) {
-                throw new IOException("PTY is stopped");
-            }
-            PtyControlProtocol.writeResize(commandWriter, rows, columns);
-            commandWriter.flush();
         }
 
         @Override

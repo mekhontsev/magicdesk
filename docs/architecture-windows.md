@@ -22,7 +22,10 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   existing worker, with copied geometry and latest-request cancellation shared
   with cleanup. The UI thread never waits for topology configuration: shell
   transitions can hold that topology while awaiting an application frame.
-  External-task protection is applied with the configuration; the background
+  Queued workspace commands and chrome preparations target the observer that
+  accepted them. Retiring the observer cancels work not yet dispatched; it
+  does not undo a command already in Shell. External-task protection is applied
+  with the configuration; the background
   close owner supersedes queued configuration before disabling protection.
 - `ShellTaskObserverManager` owns one Binder-scoped observer session inside the
   shell UserService. `ShellTaskObserver` registers the framework listener, and
@@ -106,13 +109,11 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   external, simulated, or phone desktops. Mode, relative bounds, visibility,
   and stacking order survive without relaunching tasks Android or the user
   closed.
-- `ShellExternalTaskMigrationGuard` intercepts launcher requests for a task
-  hosted on an external desktop. It also observes already completed system
-  moves, including `Alt+Tab`, and scans display 0 when protection starts and
-  after task-stack changes. Every observed freeform task is normalized while
-  an external session is active. This invariant applies to
-  MagicDesk and third-party tasks alike, so display 0 never retains transient
-  freeform state from those transitions.
+- When phone-task isolation is enabled, `ShellExternalTaskMigrationGuard`
+  intercepts launcher requests for a task on its external desktop. One external
+  workspace owns normalization of freeform tasks observed on display 0. It
+  does not normalize tasks on another display or while the phone has its own
+  Desktop. The rule applies equally to MagicDesk and third-party tasks.
 - `DesktopWindowTransitionController` owns shortcut and immersive policy. It
   emits immutable `DesktopWindowTransitionRequest` values through
   `DesktopWindowTransitionGateway`; `DesktopTaskController` is the sole adapter
@@ -170,7 +171,11 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   `ExistingTaskController` performs only task discovery and normalization. A
   single `WindowedTaskLaunchLease` spans each operation so startup-window
   protection and phone-touchpad preservation cannot be entered twice by the
-  launcher and reuse path.
+  launcher and reuse path. Concurrent reservations share the captured
+  observer; a later input-route change cannot release another observer.
+  The phone Activity owns the requested task ID. Only while a launch holds
+  a reservation does Shell need that ID. Changing or releasing the request
+  updates the active reservation; closing the last reservation clears it.
   `ShellTaskLauncher` explicitly requests `ACTIVITY_TYPE_STANDARD` for ordinary
   application launches. Direct and app-created PendingIntent launches retain
   their exact component identity through the shell boundary; selection
@@ -247,7 +252,7 @@ retried through another transport or privilege identity.
 Windowed or Fullscreen choice and, independently, the last confirmed freeform
 bounds. Auto launch honors an explicit choice first and otherwise retains the
 existing application-compatibility policy. The existing Shell task watcher
-emits an event when a task\'s observed freeform bounds or identity change;
+emits an event when a task's observed freeform bounds or identity change;
 `AppWindowStateTracker` converts that event to relative bounds and coalesces a
 completed move or resize into one state write. This adds no polling loop.
 Bounds are resolved against the active desktop work area when a task is
@@ -271,13 +276,16 @@ Observer reconnection, a profile edit, or a display-density change creates a
 new bounded attempt. When a task leaves the desktop or the session closes,
 MagicDesk clears its task and plane overrides to Android's inherited density.
 
-MagicDesk temporarily owns Android's HOME role while any Desktop is active.
+Workspaces share one residency record. They borrow Android's HOME role only
+when role acquisition is enabled and succeeds. Otherwise they use
+`IndependentDesktopActivity` without changing the user's launcher.
+See [Workspace boundaries](fullscreen-transitions.md#workspace-boundaries).
 The primary `PhoneHomeActivity` keeps the same identity across workspace changes;
 its content follows local Desktop residency.
 The crash-recovery lease is an exact, versioned snapshot. An incomplete or
 unsupported lease is discarded by startup recovery rather than interpreted as
 state from an older MagicDesk build.
-For an external session, `DesktopActivity` is launched and verified as the root
+For an external session that owns HOME, `DesktopActivity` is launched and verified as the root
 secondary HOME task on the selected desktop display. The desktop host is an
 opaque, display-sized fullscreen Activity; it
 does not need a force-translucent override or a post-launch window-mode repair.
@@ -358,7 +366,7 @@ caption/input surfaces. The simulated driver
 deliberately uses this same path to model external-display behavior without
 connected hardware.
 
-`PhoneHomeActivity` is primary HOME in Android's default task area.
+With a borrowed HOME role, `PhoneHomeActivity` is primary HOME in Android's default task area.
 Freeform applications remain standard root-workspace tasks above that HOME.
 Its `singleTop` launch mode lets Android reuse HOME inside the standard HOME
 root. Android may also create HOME in an organizer task area. Those instances

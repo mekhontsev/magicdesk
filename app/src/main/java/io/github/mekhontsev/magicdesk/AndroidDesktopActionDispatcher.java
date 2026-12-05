@@ -45,11 +45,17 @@ final class AndroidDesktopActionDispatcher {
                 callback);
     }
 
+    static void notification(final Context context, final DesktopNotificationListenerService.Entry entry,
+            final Integer actionIndex, final int displayId, final Callback callback) {
+        dispatch(context, gateway -> gateway.sendNotification(entry, actionIndex,
+                AndroidIntegrationGateway.automaticPlacement(displayId)), callback);
+    }
+
     static void deliverContent(
             final ContentRequestScope owner,
             final Context context,
             final AndroidContentPayload content,
-            final AppLaunchTarget target,
+            final AppIdentity target,
             final DesktopLaunchPresentation presentation,
             final int displayId,
             final Runnable release,

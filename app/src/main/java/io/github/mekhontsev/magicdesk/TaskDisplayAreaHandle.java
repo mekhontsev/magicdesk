@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.util.Log;
+import android.view.SurfaceControl;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -28,7 +29,7 @@ final class TaskDisplayAreaHandle {
 
     private final Object mOrganizer;
     private final Object mToken;
-    private final Object mLeash;
+    private final SurfaceControl mLeash;
     private final int mFeatureId;
     private boolean mClosed;
     private boolean mLeashReleased;
@@ -36,7 +37,7 @@ final class TaskDisplayAreaHandle {
     private TaskDisplayAreaHandle(
             final Object organizer,
             final Object token,
-            final Object leash,
+            final SurfaceControl leash,
             final int featureId) {
         mOrganizer = organizer;
         mToken = token;
@@ -87,9 +88,7 @@ final class TaskDisplayAreaHandle {
                 .invoke(appeared);
         final Object token = HiddenTaskApi.getContainerToken(areaInfo);
         final int featureId = HiddenTaskApi.getContainerFeatureId(areaInfo);
-        final Object leash = appeared.getClass()
-                .getMethod("getLeash")
-                .invoke(appeared);
+        final SurfaceControl leash = surfaceLeashOf(appeared);
         if (!retainLeash) {
             releaseSurface(leash);
         }
@@ -111,7 +110,7 @@ final class TaskDisplayAreaHandle {
         return mClosed;
     }
 
-    synchronized Object surfaceLeash() {
+    synchronized SurfaceControl surfaceLeash() {
         if (mLeash == null || mLeashReleased) {
             throw new IllegalStateException(
                     "task display area has no retained surface leash");
@@ -133,76 +132,19 @@ final class TaskDisplayAreaHandle {
                 service, transactionClass, transaction);
     }
 
-    /** Reparents any live child tasks before this organizer area is deleted. */
-    void detachChildTasks(
-            final Object service,
-            final int displayId,
-            final Collection<Integer> ownedTaskIds)
+    /** Returns the plane's application to the default workspace at teardown. */
+    void detachChildTask(final Object service, final int displayId, final int taskId)
             throws ReflectiveOperationException {
-        detachChildTasks(service, displayId, ownedTaskIds, null);
-    }
-
-    /** Reparents live child tasks to a specific parent or the default area. */
-    void detachChildTasks(
-            final Object service,
-            final int displayId,
-            final Collection<Integer> ownedTaskIds,
-            final Object targetParentToken)
-            throws ReflectiveOperationException {
-        detachChildTasks(
-                service,
-                displayId,
-                ownedTaskIds,
-                targetParentToken,
-                true);
-    }
-
-    /** Reparents live child tasks with explicit destination ordering. */
-    void detachChildTasks(
-            final Object service,
-            final int displayId,
-            final Collection<Integer> ownedTaskIds,
-            final Object targetParentToken,
-            final boolean onTop)
-            throws ReflectiveOperationException {
-        if (service == null || displayId < 0
-                || ownedTaskIds == null || ownedTaskIds.isEmpty()) {
+        final Object task = HiddenTaskApi.findTask(service, displayId, taskId);
+        if (task == null || HiddenTaskApi.getTaskDisplayAreaFeatureId(task) != mFeatureId) {
             return;
         }
-        final List<Integer> childTaskIds = new ArrayList<>();
-        final List<Object> childTaskTokens = new ArrayList<>();
-        for (final Object task : HiddenTaskApi.getTasks(service, displayId)) {
-            final Integer taskId = Integer.valueOf(
-                    HiddenTaskApi.getTaskId(task));
-            if (!ownedTaskIds.contains(taskId)
-                    || HiddenTaskApi.getTaskDisplayAreaFeatureId(task) != mFeatureId) {
-                continue;
-            }
-            childTaskIds.add(taskId);
-            childTaskTokens.add(HiddenTaskApi.requireTaskToken(
-                    service, displayId, taskId.intValue()));
-        }
-        if (childTaskIds.isEmpty()) {
-            return;
-        }
-
-        final FrameworkWindowingApi windowing =
-                FrameworkRuntime.current().windowing();
-        final Class<?> transactionClass = windowing.transactionClass();
+        final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
         final Object transaction = windowing.newTransaction();
-        // Running tasks are returned top-first. Reparent bottom-first so their
-        // relative z-order remains unchanged in the destination parent.
-        for (int index = childTaskTokens.size() - 1; index >= 0; index--) {
-            windowing.reparent(
-                    transaction,
-                    childTaskTokens.get(index),
-                    targetParentToken,
-                    onTop);
-        }
+        windowing.reparent(transaction, HiddenTaskApi.getTaskToken(task), null, true);
         ShellWindowTransitionExecutor.applySynchronized(
-                service, transactionClass, transaction);
-        Log.i(TAG, "detached tasks=" + childTaskIds
-                + " from feature=" + mFeatureId);
+                service, windowing.transactionClass(), transaction);
+        Log.i(TAG, "detached task=" + taskId + " from feature=" + mFeatureId);
     }
 
     synchronized boolean closeIfEmpty(
@@ -291,7 +233,7 @@ final class TaskDisplayAreaHandle {
             // Android may populate every organizer area with HOME. These
             // system roots are removed by deleteTaskDisplayArea itself, not
             // migrated like application tasks or finished ahead of teardown.
-            if (HiddenTaskApi.getTaskDisplayAreaFeatureId(task) == mFeatureId
+            if (HiddenTaskApi.requireTaskDisplayAreaFeatureId(task) == mFeatureId
                     && HiddenTaskApi.getTaskActivityType(task)
                             != FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME) {
                 taskIds.add(Integer.valueOf(
@@ -319,10 +261,7 @@ final class TaskDisplayAreaHandle {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
+        final Throwable cause = FailureDiagnostics.deepest(error);
         final String message = cause.getMessage();
         return message == null || message.trim().isEmpty()
                 ? cause.getClass().getSimpleName() : message;
@@ -330,10 +269,7 @@ final class TaskDisplayAreaHandle {
 
     private static void releaseLeash(final Object appeared) {
         try {
-            final Object leash = appeared.getClass()
-                    .getMethod("getLeash")
-                    .invoke(appeared);
-            releaseSurface(leash);
+            releaseSurface(surfaceLeashOf(appeared));
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             // No caller retains the organizer surface handle.
         }
@@ -347,13 +283,18 @@ final class TaskDisplayAreaHandle {
         mLeashReleased = true;
     }
 
-    private static void releaseSurface(final Object leash) {
+    private static SurfaceControl surfaceLeashOf(final Object appeared)
+            throws ReflectiveOperationException {
+        return (SurfaceControl) appeared.getClass().getMethod("getLeash").invoke(appeared);
+    }
+
+    private static void releaseSurface(final SurfaceControl leash) {
         if (leash == null) {
             return;
         }
         try {
-            leash.getClass().getMethod("release").invoke(leash);
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            leash.release();
+        } catch (RuntimeException ignored) {
             // Releasing a local SurfaceControl handle is best-effort.
         }
     }

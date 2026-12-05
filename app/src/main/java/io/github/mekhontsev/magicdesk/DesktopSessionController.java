@@ -1,20 +1,13 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Intent;
-import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Focuses or creates the desktop after its target display is ready. */
 final class DesktopSessionController {
     private static final String TAG = "MagicDeskDesktopSession";
-    private static final String TASK_CONTROL_COMMAND =
-            "io.github.mekhontsev.magicdesk.TaskControlCommand";
-    private static final Pattern DESKTOP_TASK_ID_PATTERN =
-            Pattern.compile("desktop-task-id=(-?\\d+)");
 
     private DesktopSessionController() {
     }
@@ -75,6 +68,13 @@ final class DesktopSessionController {
                     preparedTarget, resolvedPolicy);
             SecondaryDisplayWindowing.prepare(preparedTarget.workspaceDisplayId);
             DesktopSystemTheme.prepare();
+            if (preparedTarget.isDefaultWorkspace()) {
+                LocalDesktopSessionState.markCleanupPending(MagicDeskApplication.applicationContext(),
+                        homeAcquisition.state.compatibility.enabled(DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY));
+            }
+            final DesktopWorkspaceRuntime workspace =
+                    DesktopRuntimeBridge.getWorkspaceRuntime(preparedTarget.workspaceDisplayId);
+            if (workspace == null) throw new IOException("desktop workspace was closed during preparation");
             homeAcquisition = DesktopHomeRoleLease.activate(homeAcquisition);
             final Boolean visibleTaskSnapshot =
                     MagicDeskRuntime.hasVisibleAppTaskSnapshot(
@@ -82,17 +82,17 @@ final class DesktopSessionController {
             final boolean restoreWindows = resolvedPolicy.restoreWorkspace
                     && visibleTaskSnapshot != null
                     && !visibleTaskSnapshot.booleanValue();
-            final int desktopTaskId = findDesktopTask(preparedTarget.workspaceDisplayId);
             if (preparedTarget.isDefaultWorkspace() && homeAcquisition.state.homeRole) {
                 return showPrimaryHome(
                         preparedTarget,
                         resolvedPolicy,
                         restoreWindows,
                         homeAcquisition,
-                        desktopTaskId);
+                        workspace.awaitHostTask(-1, ExternalDisplayController.START_TIMEOUT_MS));
             }
-            if (desktopTaskId >= 0 && DesktopRuntimeBridge.getSessionSnapshot(
-                    preparedTarget.workspaceDisplayId).hasHost()) {
+            final DesktopSessionSnapshot current = DesktopRuntimeBridge.getSessionSnapshot(preparedTarget.workspaceDisplayId);
+            if (current.hasHost() && workspace.id.equals(current.workspace().id)) {
+                final int desktopTaskId = current.hostTaskId();
                 Log.i(TAG, "restoring desktop kind=" + preparedTarget.output.kind
                         + " display=" + preparedTarget.workspaceDisplayId
                         + " task=" + desktopTaskId);
@@ -119,16 +119,9 @@ final class DesktopSessionController {
                     + " display=" + preparedTarget.workspaceDisplayId
                     + " task=" + hostTaskId
                     + " homeRole=" + homeAcquisition.state.homeRole);
-            final boolean ready = waitForDesktopReady(preparedTarget.workspaceDisplayId);
-            if (!ready) {
-                SecondaryDisplayWindowing.release(preparedTarget.workspaceDisplayId);
-                DesktopHomeRoleLease.releaseAfterFailedStart(
-                        homeAcquisition);
-                DesktopRuntimeBridge.clearDesktopTarget(preparedTarget);
-                MagicDeskRuntime.reconcileFailedDesktopLaunch(
-                        preparedTarget.workspaceDisplayId);
-            }
-            return new ShowResult(ready, true);
+            if (hostTaskId < 0) throw new IOException("desktop host launch returned no task");
+            workspace.awaitHostTask(hostTaskId, ExternalDisplayController.START_TIMEOUT_MS);
+            return new ShowResult(true, true);
         } catch (IOException | RuntimeException error) {
             try {
                 SecondaryDisplayWindowing.release(preparedTarget.workspaceDisplayId);
@@ -211,23 +204,10 @@ final class DesktopSessionController {
             final boolean restoreWindows,
             final DesktopHomeRoleLease.AcquireResult homeAcquisition,
             final int desktopTaskId) throws IOException {
-        // Claiming HOME starts the selected primary host in Android's default
-        // task area. Launching it again would race that HOME task.
-        if (desktopTaskId < 0) {
-            throw new IOException(
-                    "primary HOME did not create the phone desktop task");
-        }
         Log.i(TAG, (homeAcquisition.created ? "launched" : "restoring")
                 + " primary Home desktop kind=" + target.output.kind
                 + " display=" + target.workspaceDisplayId
                 + " task=" + desktopTaskId);
-        final boolean ready = waitForDesktopReady(target.workspaceDisplayId);
-        if (!ready) {
-            DesktopHomeRoleLease.releaseAfterFailedStart(homeAcquisition);
-            DesktopRuntimeBridge.clearDesktopTarget(target);
-            MagicDeskRuntime.reconcileFailedDesktopLaunch(target.workspaceDisplayId);
-            return new ShowResult(false, homeAcquisition.created);
-        }
         if (policy.restoreWorkspace) {
             if (restoreWindows) {
                 MagicDeskRuntime.restoreLastVisibleWindows(target.workspaceDisplayId);
@@ -265,36 +245,4 @@ final class DesktopSessionController {
         return intent;
     }
 
-    private static int findDesktopTask(final int displayId)
-            throws IOException {
-        final String output = ShellAccess.run(
-                AppProcessCommand.run(
-                        TASK_CONTROL_COMMAND,
-                        "desktop-task-id " + displayId));
-        final Matcher matcher = DESKTOP_TASK_ID_PATTERN.matcher(output);
-        if (!matcher.find()) {
-            throw new IOException(
-                    "could not query MagicDesk desktop task: "
-                            + output.trim());
-        }
-        return Integer.parseInt(matcher.group(1));
-    }
-
-    private static boolean waitForDesktopReady(final int displayId)
-            throws IOException {
-        final long deadline = SystemClock.uptimeMillis()
-                + ExternalDisplayController.START_TIMEOUT_MS;
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (!ExternalDisplayController.displayExists(displayId)) {
-                return false;
-            }
-            if (findDesktopTask(displayId) >= 0) {
-                return true;
-            }
-            BoundedStateAwaiter.pause(
-                    BoundedStateAwaiter.Reason.DISPLAY_STATE,
-                    ExternalDisplayController.STATE_POLL_MS);
-        }
-        return false;
-    }
 }

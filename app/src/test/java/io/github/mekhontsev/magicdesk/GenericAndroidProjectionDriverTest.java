@@ -2,9 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 import static org.junit.Assert.assertEquals;
 
-import java.nio.file.Path;
-
-import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPathFactory;
 
 import org.junit.Test;
@@ -47,8 +44,7 @@ public final class GenericAndroidProjectionDriverTest {
 
     @Test
     public void manifestAllowsCastSettingsDiscovery() throws Exception {
-        final var document = DocumentBuilderFactory.newInstance()
-                .newDocumentBuilder().parse(Path.of("src/main/AndroidManifest.xml").toFile());
+        final var document = TestManifest.document();
         assertEquals("1", XPathFactory.newInstance().newXPath().evaluate(
                 "count(/manifest/queries/intent/action["
                         + "@*[name()='android:name']='android.settings.CAST_SETTINGS'])",

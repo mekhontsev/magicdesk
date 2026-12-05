@@ -115,6 +115,17 @@ public final class ShellProcessFailureTrackerTest {
     }
 
     @Test
+    public void laterEarlyAnrOutsideDesktopSupersedesAbandonedDesktopContext() {
+        var listener = new RecordingListener();
+        var tracker = tracker(listener);
+        tracker.onProcessEarlyNotResponding(APP_PACKAGE, 123, "abandoned");
+        tracker.observeTasks(DISPLAY_ID, List.of());
+        tracker.onProcessEarlyNotResponding(APP_PACKAGE, 123, "on another display");
+        tracker.onProcessNotResponding(APP_PACKAGE, 123);
+        assertNull(listener.failure);
+    }
+
+    @Test
     public void ignoresFinalAnrWithoutDesktopContext() {
         final RecordingListener listener = new RecordingListener();
         final ShellProcessFailureTracker tracker = tracker(listener);

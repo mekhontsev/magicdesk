@@ -29,20 +29,15 @@ public final class DesktopInputDeviceDiscoveryTest {
                         + "product=0xf605, version=0x0101\n"
                         + "Input Reader State (Nums of device: 2):\n";
 
-        final List<DesktopMouseDevice> mice =
-                DesktopInputDeviceDiscovery.findMice(dump);
-        final List<DesktopMouseDevice> routable =
-                DesktopInputDeviceDiscovery.findRoutableMice(dump);
+        final var inventory = DesktopInputDeviceDiscovery.read(dump);
+        final List<DesktopMouseDevice> mice = inventory.physicalMice;
 
         assertEquals(1, mice.size());
         assertEquals("/dev/input/event12", mice.get(0).path);
         assertEquals("dc:f0:90:67:42:3d", mice.get(0).location);
         assertEquals(0x3554, mice.get(0).vendorId);
         assertEquals(0xf605, mice.get(0).productId);
-        assertEquals(2, routable.size());
-        assertEquals(
-                "magicdesk-mouse",
-                routable.get(0).location);
+        assertEquals(1, inventory.virtualMice);
     }
 
     @Test
@@ -67,20 +62,20 @@ public final class DesktopInputDeviceDiscoveryTest {
                         + "Input Reader State (Nums of device: 2):\n";
 
         final List<DesktopKeyboardDevice> physical =
-                DesktopInputDeviceDiscovery.findKeyboards(dump);
+                DesktopInputDeviceDiscovery.read(dump).keyboards;
         assertEquals(1, physical.size());
         assertEquals("/dev/input/event10", physical.get(0).path);
     }
 
     @Test(expected = java.io.IOException.class)
     public void truncatedInventoryIsNotAnEmptyDeviceList() throws Exception {
-        DesktopInputDeviceDiscovery.findKeyboards("Event Hub State:\n  Devices:\n");
+        DesktopInputDeviceDiscovery.read("Event Hub State:\n  Devices:\n");
     }
 
     @Test
     public void recognizesSingleAndMultiTouchIncludingDisabledViewport() throws Exception {
-        final List<DesktopTouchscreenDevice> screens = DesktopInputDeviceDiscovery.findTouchscreens(
-                InputDeviceDiscoveryFixture.TOUCHSCREENS);
+        final List<DesktopTouchscreenDevice> screens = DesktopInputDeviceDiscovery.read(
+                InputDeviceDiscoveryFixture.TOUCHSCREENS).touchscreens();
         assertEquals(2, screens.size());
         assertEquals("/dev/input/event21", screens.get(0).path);
         assertEquals("usb-monitor", screens.get(0).location);
@@ -93,7 +88,7 @@ public final class DesktopInputDeviceDiscoveryTest {
     public void readerIdentityCannotBeInferredFromNamesOrAndroidIds() throws Exception {
         final String dump = InputDeviceDiscoveryFixture.TOUCHSCREENS
                 .replace("EventHub Devices: [ 21 22 ]", "EventHub Devices: [ 121 122 ]");
-        final List<DesktopTouchscreenDevice> screens = DesktopInputDeviceDiscovery.findTouchscreens(dump);
+        final List<DesktopTouchscreenDevice> screens = DesktopInputDeviceDiscovery.read(dump).touchscreens();
         assertEquals(1, screens.size());
         assertEquals("usb-single-touch", screens.get(0).location);
     }
@@ -103,14 +98,14 @@ public final class DesktopInputDeviceDiscoveryTest {
         final String dump = InputDeviceDiscoveryFixture.TOUCHSCREENS
                 .replace("Classes: TOUCH | TOUCH_MT\n", "Classes: TOUCH | TOUCH_MT | EXTERNAL\n")
                 .replace("IsExternal: true", "IsExternal: unknown");
-        assertEquals(List.of(), DesktopInputDeviceDiscovery.findTouchscreens(dump));
+        assertEquals(List.of(), DesktopInputDeviceDiscovery.read(dump).touchscreens());
     }
 
     @Test
     public void externalTouchClassAloneDoesNotImplyTouchscreen() throws Exception {
         final String dump = InputDeviceDiscoveryFixture.TOUCHSCREENS
                 .replace("DeviceType: TOUCH_SCREEN", "DeviceType: POINTER");
-        assertEquals(List.of(), DesktopInputDeviceDiscovery.findTouchscreens(dump));
+        assertEquals(List.of(), DesktopInputDeviceDiscovery.read(dump).touchscreens());
     }
 
     @Test
@@ -118,8 +113,8 @@ public final class DesktopInputDeviceDiscoveryTest {
         final String dump = InputDeviceDiscoveryFixture.TOUCHSCREENS
                 .replace("Classes: TOUCH | EXTERNAL_STYLUS",
                         "Classes: KEYBOARD | ALPHAKEY | CURSOR | EXTERNAL_STYLUS");
-        assertEquals(List.of(), DesktopInputDeviceDiscovery.findMice(dump));
-        final List<DesktopKeyboardDevice> keyboards = DesktopInputDeviceDiscovery.findKeyboards(dump);
+        assertEquals(List.of(), DesktopInputDeviceDiscovery.read(dump).physicalMice);
+        final List<DesktopKeyboardDevice> keyboards = DesktopInputDeviceDiscovery.read(dump).keyboards;
         assertEquals(1, keyboards.size());
         assertEquals("usb-monitor", keyboards.get(0).location);
     }
@@ -128,7 +123,7 @@ public final class DesktopInputDeviceDiscoveryTest {
     public void touchscreenNeedsAnAssociableLocation() throws Exception {
         final String dump = InputDeviceDiscoveryFixture.TOUCHSCREENS
                 .replace("Location: usb-single-touch", "Location:");
-        final List<DesktopTouchscreenDevice> screens = DesktopInputDeviceDiscovery.findTouchscreens(dump);
+        final List<DesktopTouchscreenDevice> screens = DesktopInputDeviceDiscovery.read(dump).touchscreens();
         assertEquals(1, screens.size());
         assertEquals("usb-monitor", screens.get(0).location);
     }
@@ -141,6 +136,15 @@ public final class DesktopInputDeviceDiscoveryTest {
     }
 
     @Test
+    public void incompleteReaderKeepsKnownDevicesButCannotAuthorizeTouchRouting() throws Exception {
+        final String dump = InputDeviceDiscoveryFixture.TOUCHSCREENS;
+        var devices = DesktopInputDeviceDiscovery.read(dump.substring(0, dump.indexOf("Input Dispatcher State:")));
+        assertEquals(1, devices.keyboards.size());
+        assertEquals(0, devices.physicalMice.size());
+        assertThrows(IOException.class, devices::touchscreens);
+    }
+
+    @Test
     public void doesNotReadStaleDeviceStateAfterReaderSection() throws Exception {
         final String dump = InputDeviceDiscoveryFixture.TOUCHSCREENS + """
                   Device 128: Unknown touch device
@@ -148,6 +152,6 @@ public final class DesktopInputDeviceDiscoveryTest {
                     IsExternal: true
                     DeviceType: TOUCH_SCREEN
                 """;
-        assertEquals(2, DesktopInputDeviceDiscovery.findTouchscreens(dump).size());
+        assertEquals(2, DesktopInputDeviceDiscovery.read(dump).touchscreens().size());
     }
 }

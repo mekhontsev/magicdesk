@@ -23,17 +23,17 @@ final class ShellCommandOutput {
     static final class Failure extends IOException {
         final String stderr;
         final boolean stderrTruncated;
-        Failure(IOException cause, Capture diagnostics) {
+        Failure(IOException cause, DiagnosticCapture diagnostics) {
             super(cause.getMessage(), cause);
             stderr = diagnostics.text();
-            stderrTruncated = diagnostics.truncated;
+            stderrTruncated = diagnostics.truncated();
         }
     }
 
     static Result read(InputStream source, String marker, Sink destination) throws IOException {
-        final Capture combined = new Capture();
-        final Capture diagnostic = new Capture();
-        final Channel stdout = new Channel(marker, destination == null ? combined : destination);
+        final var combined = new DiagnosticCapture(BoundedProcessRunner.DEFAULT_MAX_OUTPUT_BYTES);
+        final var diagnostic = new DiagnosticCapture(BoundedProcessRunner.DEFAULT_MAX_OUTPUT_BYTES);
+        final Channel stdout = new Channel(marker, destination == null ? combined::write : destination);
         final Channel stderr = new Channel(marker, (bytes, offset, count) -> {
             diagnostic.write(bytes, offset, count);
             if (destination == null) combined.write(bytes, offset, count);
@@ -54,7 +54,7 @@ final class ShellCommandOutput {
                 throw new IOException("shell output boundaries disagree");
             }
             return new Result(stdout.completion.exitCode, stdout.completion.directory,
-                    combined.text(), diagnostic.text(), diagnostic.truncated);
+                    combined.text(), diagnostic.text(), diagnostic.truncated());
         } catch (IOException error) { throw new Failure(error, diagnostic); }
     }
 
@@ -127,53 +127,6 @@ final class ShellCommandOutput {
             final byte[] bytes = pending.toByteArray();
             pending.reset();
             sink.write(bytes, 0, bytes.length);
-        }
-    }
-
-    private static final class Capture implements Sink {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        byte[] retained;
-        int tail;
-        boolean truncated;
-
-        @Override public void write(byte[] input, int offset, int length) {
-            if (length == 0) return;
-            if (retained == null) {
-                final int accepted = Math.min(length,
-                        BoundedProcessRunner.DEFAULT_MAX_OUTPUT_BYTES - bytes.size());
-                bytes.write(input, offset, accepted);
-                offset += accepted;
-                length -= accepted;
-                if (length == 0) return;
-                retained = bytes.toByteArray();
-                bytes = null;
-                tail = retained.length / 2;
-                truncated = true;
-            }
-            // Keep the startup prefix and a ring containing the most recent diagnostics.
-            final int start = retained.length / 2;
-            final int capacity = retained.length - start;
-            if (length >= capacity) {
-                System.arraycopy(input, offset + length - capacity, retained, start, capacity);
-                tail = start;
-                return;
-            }
-            final int first = Math.min(length, retained.length - tail);
-            System.arraycopy(input, offset, retained, tail, first);
-            System.arraycopy(input, offset + first, retained, start, length - first);
-            tail = start + (tail - start + length) % capacity;
-        }
-
-        String text() {
-            if (retained == null) return bytes.toString(StandardCharsets.UTF_8);
-            final int start = retained.length / 2;
-            final byte[] ordered = new byte[retained.length - start];
-            final int first = retained.length - tail;
-            System.arraycopy(retained, tail, ordered, 0, first);
-            System.arraycopy(retained, start, ordered, first, tail - start);
-            return new String(retained, 0, start, StandardCharsets.UTF_8)
-                    + "\n[MagicDesk: command output truncated]\n"
-                    + new String(ordered, StandardCharsets.UTF_8);
         }
     }
 }

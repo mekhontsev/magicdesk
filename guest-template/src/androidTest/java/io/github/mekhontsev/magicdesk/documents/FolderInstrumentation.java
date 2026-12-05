@@ -48,6 +48,10 @@ public final class FolderInstrumentation extends Instrumentation {
             byte[] body=bytes(40).putLong(handle).putLong(0).putInt(9).array();
             check(new String(call(s,15,node,body,0).array(),StandardCharsets.UTF_8).equals("read-only"),"read token");
             if (rw) {
+                byte[] same="token\0token\0".getBytes(StandardCharsets.UTF_8);
+                call(s,12,1,bytes(8+same.length).putLong(1).put(same).array(),0);
+                call(s,45,1,bytes(16+same.length).putLong(1).putInt(1).putInt(0).put(same).array(),
+                        -android.system.OsConstants.EEXIST);
                 var write=bytes(49); write.put(body).put("rewritten".getBytes(StandardCharsets.UTF_8));
                 check(call(s,16,node,write.array(),0).getInt()==9,"write count");
                 check(new String(call(s,15,node,body,0).array(),StandardCharsets.UTF_8).equals("rewritten"),"read after write");
@@ -101,6 +105,8 @@ public final class FolderInstrumentation extends Instrumentation {
             var a=catalog.remember("test",read,"Same",3,false);
             var b=catalog.remember("test",write,"Same",3,true);
             check(a.target().equals("/mnt/android/Same") && b.target().equals("/mnt/android/Same (2)"),"unique paths");
+            check(catalog.status("test").equals(java.util.List.of(
+                    new FolderMounts.Status(a,true),new FolderMounts.Status(b,true))),"folder list scopes and permissions");
             try (var mounted=FolderMountLease.open(app,"test",android.os.Process.myUid(),(name,uid,timeout,receiver) ->
                     new UnixSocketEndpoint(name,uid,timeout,receiver,app.getCacheDir().toPath()))) {
                 var args=mounted.arguments(); check(args.size()==6,"two trees");
@@ -118,6 +124,8 @@ public final class FolderInstrumentation extends Instrumentation {
             }
             app.getContentResolver().call(FixtureDocuments.TARGET+".test.grants","revokeReadTree",null,null);
             check(!catalog.available(a),"revoked grant detected");
+            check(catalog.status("test").equals(java.util.List.of(new FolderMounts.Status(a,false))),
+                    "folder list sees revocation and forget");
             try (var mounts=FolderMountLease.open(app,"test",android.os.Process.myUid(),(name,uid,timeout,r) ->
                     new UnixSocketEndpoint(name,uid,timeout,r,app.getCacheDir().toPath())); var s=new LocalSocket()) {
                 s.connect(new LocalSocketAddress(mounts.arguments().get(1).substring(1)));

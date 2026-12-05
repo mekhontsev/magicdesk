@@ -3,8 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.database.ContentObserver;
-import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 
@@ -16,7 +14,8 @@ import java.util.concurrent.TimeoutException;
 
 /** App-process owner; recovery never starts Desktop or acquires privileges. */
 final class DesktopSystemTheme {
-    private static DesktopSystemTheme sInstance;
+    private static volatile DesktopSystemTheme sInstance;
+    private final UiSubscriptions mObservation = new UiSubscriptions();
     private final DesktopSystemThemeSession mSession;
     private volatile String mStatus = "idle";
 
@@ -24,19 +23,24 @@ final class DesktopSystemTheme {
         mSession = new DesktopSystemThemeSession(new DesktopSystemThemeSession.Access() {
             @Override public SystemNightMode read() throws IOException { return ShellAccess.readSystemNightMode(); }
             @Override public void write(final SystemNightMode mode) throws IOException { ShellAccess.setSystemNightMode(mode); }
-        }, new Journal(context));
-        final ContentObserver observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
-            @Override public void onChange(final boolean selfChange) {
-                TaskCommandQueue.execute(() -> run(() -> mSession.systemChanged()));
+            @Override public void setObserving(boolean enabled) {
+                if (!enabled) {
+                    mObservation.stop();
+                    return;
+                }
+                mObservation.start(scope -> scope.observeOn(context.getContentResolver(), TaskCommandQueue::execute,
+                        DesktopSystemTheme.this::systemChanged, Settings.Secure.getUriFor("ui_night_mode"),
+                        Settings.Secure.getUriFor("ui_night_mode_custom_type")));
             }
-        };
-        context.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor("ui_night_mode"), false, observer);
-        context.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor("ui_night_mode_custom_type"), false, observer);
+        }, new Journal(context));
+    }
+
+    private void systemChanged() {
+        run(mSession::systemChanged);
     }
 
     static void initialize(final Context context) {
+        if (sInstance != null) return;
         sInstance = new DesktopSystemTheme(context);
         ShellAccess.addStateListener(state -> {
             if (state.isReady()) refresh();

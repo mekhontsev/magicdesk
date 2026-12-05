@@ -3,277 +3,116 @@ package io.github.mekhontsev.magicdesk;
 import android.graphics.Point;
 import android.os.SystemClock;
 import android.view.InputDevice;
-import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.MotionEvent;
 
 /** Injects display-targeted pointer actions. */
 public final class DesktopPointerInjector {
-    private static final int INJECTION_MODE_WAIT_FOR_RESULT = 1;
+    private static final int WAIT_FOR_RESULT = 1;
+    private static final int DRAG_STEPS = 8;
 
-    private static volatile InjectionContext sInjectionContext;
+    private DesktopPointerInjector() { }
 
-    private DesktopPointerInjector() {
-    }
-
-    public static void injectClickAt(
-            final int displayId,
-            final Point position,
-            final int button) {
-        validateDisplay(displayId);
-        if (button != MotionEvent.BUTTON_PRIMARY
-                && button != MotionEvent.BUTTON_SECONDARY) {
-            throw new IllegalArgumentException(
-                    "unsupported pointer button: " + button);
-        }
+    public static void injectClickAt(int displayId, Point position, int button) {
+        if (button != MotionEvent.BUTTON_PRIMARY && button != MotionEvent.BUTTON_SECONDARY)
+            throw new IllegalArgumentException("unsupported pointer button: " + button);
         try {
-            final InjectionContext context = injectionContext();
-            final long downTime = SystemClock.uptimeMillis();
-            context.injectMouse(displayId, position, downTime,
-                    MotionEvent.ACTION_DOWN,
-                    button, 0);
-            context.injectMouse(displayId, position, downTime,
-                    MotionEvent.ACTION_BUTTON_PRESS,
-                    button, button);
-            context.injectMouse(displayId, position, downTime,
-                    MotionEvent.ACTION_BUTTON_RELEASE,
-                    0, button);
-            context.injectMouse(displayId, position, downTime,
-                    MotionEvent.ACTION_UP, 0, 0);
+            new Stream(displayId, true).press(position, null, button, 0);
         } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException(
-                    "could not inject pointer click", error);
+            throw new IllegalStateException("could not inject pointer click", error);
         }
     }
 
-    static void injectMouseHover(
-            final int displayId,
-            final Point position) throws ReflectiveOperationException {
-        validateDisplay(displayId);
-        injectionContext().injectMouseHover(displayId, position);
+    static void injectMouseHover(int displayId, Point position) throws ReflectiveOperationException {
+        new Stream(displayId, true).send(position.x, position.y, MotionEvent.ACTION_HOVER_MOVE, 0, 0);
     }
 
-    static void injectSyntheticTouchLongPress(
-            final int displayId,
-            final Point position,
-            final long durationMillis) throws ReflectiveOperationException {
-        validateDisplay(displayId);
-        if (durationMillis < 0L) {
-            throw new IllegalArgumentException("negative press duration");
-        }
-        final InjectionContext context = injectionContext();
-        final long downTime = SystemClock.uptimeMillis();
-        boolean pressed = false;
-        try {
-            context.injectSyntheticTouch(displayId, position, downTime,
-                    MotionEvent.ACTION_DOWN, 1.0f);
-            pressed = true;
-            RuntimeDelays.pause(
-                    RuntimeDelays.Reason.INPUT_GESTURE, durationMillis);
-        } finally {
-            if (pressed) {
-                context.injectSyntheticTouch(displayId, position, downTime,
-                        MotionEvent.ACTION_UP, 0.0f);
-            }
-        }
-    }
-
-    static void injectMouseDrag(
-            final int displayId,
-            final Point start,
-            final Point end,
-            final long durationMillis) throws ReflectiveOperationException {
-        validateDisplay(displayId);
-        if (durationMillis < 0L) {
-            throw new IllegalArgumentException("negative drag duration");
-        }
-        final InjectionContext context = injectionContext();
-        final long downTime = SystemClock.uptimeMillis();
-        boolean dragStarted = false;
-        try {
-            context.injectMouse(displayId, start, downTime,
-                    MotionEvent.ACTION_DOWN,
-                    MotionEvent.BUTTON_PRIMARY, 0);
-            dragStarted = true;
-            context.injectMouse(displayId, start, downTime,
-                    MotionEvent.ACTION_BUTTON_PRESS,
-                    MotionEvent.BUTTON_PRIMARY,
-                    MotionEvent.BUTTON_PRIMARY);
-            final int steps = 8;
-            for (int step = 1; step <= steps; step++) {
-                if (durationMillis > 0L) {
-                    RuntimeDelays.pause(
-                            RuntimeDelays.Reason.INPUT_GESTURE,
-                            durationMillis / steps);
-                }
-                context.injectMouse(displayId,
-                        interpolate(start, end, step, steps),
-                        downTime, MotionEvent.ACTION_MOVE,
-                        MotionEvent.BUTTON_PRIMARY, 0);
-            }
-        } finally {
-            if (dragStarted) {
-                try {
-                    context.injectMouse(displayId, end, downTime,
-                            MotionEvent.ACTION_BUTTON_RELEASE,
-                            0, MotionEvent.BUTTON_PRIMARY);
-                } finally {
-                    context.injectMouse(displayId, end, downTime,
-                            MotionEvent.ACTION_UP, 0, 0);
-                }
-            }
-        }
-    }
-
-    private static Point interpolate(
-            final Point start,
-            final Point end,
-            final int step,
-            final int steps) {
-        return new Point(
-                start.x + (end.x - start.x) * step / steps,
-                start.y + (end.y - start.y) * step / steps);
-    }
-
-    private static void validateDisplay(final int displayId) {
-        if (displayId < 0) {
-            throw new IllegalArgumentException("missing target display");
-        }
-    }
-
-    private static InjectionContext injectionContext()
+    static void injectSyntheticTouchLongPress(int displayId, Point position, long durationMillis)
             throws ReflectiveOperationException {
-        InjectionContext context = sInjectionContext;
-        if (context != null) {
-            return context;
-        }
-        synchronized (DesktopPointerInjector.class) {
-            context = sInjectionContext;
-            if (context == null) {
-                context = new InjectionContext();
-                sInjectionContext = context;
-            }
-        }
-        return context;
+        if (durationMillis < 0) throw new IllegalArgumentException("negative press duration");
+        new Stream(displayId, false).press(position, null, 0, durationMillis);
     }
 
-    private static final class InjectionContext {
-        private final FrameworkInputInjectionApi mApi;
+    static void injectMouseDrag(int displayId, Point start, Point end, long durationMillis)
+            throws ReflectiveOperationException {
+        if (durationMillis < 0 || end == null) throw new IllegalArgumentException("invalid drag");
+        new Stream(displayId, true).press(start, end, MotionEvent.BUTTON_PRIMARY, durationMillis);
+    }
 
-        InjectionContext() throws ReflectiveOperationException {
-            mApi = FrameworkRuntime.current().inputInjection();
+    /** A gesture keeps its device and downTime even across hotplug and lost Binder replies. */
+    private static final class Stream {
+        final FrameworkInputInjectionApi api;
+        final int display, device, source;
+        final long downTime;
+        final MotionEvent.PointerProperties[] properties = { new MotionEvent.PointerProperties() };
+        final MotionEvent.PointerCoords[] coords = { new MotionEvent.PointerCoords() };
+
+        Stream(int display, boolean mouse) throws ReflectiveOperationException {
+            if (display < 0) throw new IllegalArgumentException("missing target display");
+            this.display = display;
+            api = FrameworkRuntime.current().inputInjection();
+            source = mouse ? InputDevice.SOURCE_MOUSE : InputDevice.SOURCE_TOUCHSCREEN;
+            // A physical touchscreen is routed to the phone, not to this synthetic touch's display.
+            device = mouse ? mouseDeviceId() : KeyCharacterMap.VIRTUAL_KEYBOARD;
+            properties[0].id = 0;
+            properties[0].toolType = mouse ? MotionEvent.TOOL_TYPE_MOUSE : MotionEvent.TOOL_TYPE_FINGER;
+            coords[0].size = 1;
+            downTime = SystemClock.uptimeMillis();
         }
 
-        void injectMouse(
-                final int displayId,
-                final Point position,
-                final long downTime,
-                final int action,
-                final int buttonState,
-                final int actionButton)
-                throws ReflectiveOperationException {
-            inject(displayId, position, downTime, action,
-                    MotionEvent.TOOL_TYPE_MOUSE,
-                    InputDevice.SOURCE_MOUSE,
-                    buttonState,
-                    actionButton,
-                    0.0f,
-                    INJECTION_MODE_WAIT_FOR_RESULT,
-                    inputDeviceId(InputDevice.SOURCE_MOUSE),
-                    1.0f);
-        }
-
-
-        void injectSyntheticTouch(
-                final int displayId,
-                final Point position,
-                final long downTime,
-                final int action,
-                final float pressure) throws ReflectiveOperationException {
-            // Match Android's display-targeted input command. A physical
-            // touchscreen id remains associated with display 0 on Nubia.
-            inject(displayId, position, downTime, action,
-                    MotionEvent.TOOL_TYPE_FINGER,
-                    InputDevice.SOURCE_TOUCHSCREEN,
-                    0,
-                    0,
-                    pressure,
-                    INJECTION_MODE_WAIT_FOR_RESULT,
-                    KeyCharacterMap.VIRTUAL_KEYBOARD,
-                    1.0f);
-        }
-
-        void injectMouseHover(
-                final int displayId,
-                final Point position) throws ReflectiveOperationException {
-            final long eventTime = SystemClock.uptimeMillis();
-            inject(displayId, position, eventTime,
-                    MotionEvent.ACTION_HOVER_MOVE,
-                    MotionEvent.TOOL_TYPE_MOUSE,
-                    InputDevice.SOURCE_MOUSE,
-                    0,
-                    0,
-                    0.0f,
-                    INJECTION_MODE_WAIT_FOR_RESULT,
-                    inputDeviceId(InputDevice.SOURCE_MOUSE),
-                    1.0f);
-        }
-
-        private void inject(
-                final int displayId,
-                final Point position,
-                final long downTime,
-                final int action,
-                final int toolType,
-                final int source,
-                final int buttonState,
-                final int actionButton,
-                final float pressure,
-                final int injectionMode,
-                final int deviceId,
-                final float precision)
-                throws ReflectiveOperationException {
-            final MotionEvent.PointerProperties properties =
-                    new MotionEvent.PointerProperties();
-            properties.id = 0;
-            properties.toolType = toolType;
-            final MotionEvent.PointerCoords coordinates =
-                    new MotionEvent.PointerCoords();
-            coordinates.x = position.x;
-            coordinates.y = position.y;
-            coordinates.pressure = pressure;
-            coordinates.size = 1.0f;
-            final MotionEvent event = MotionEvent.obtain(
-                    downTime, SystemClock.uptimeMillis(), action, 1,
-                    new MotionEvent.PointerProperties[] {properties},
-                    new MotionEvent.PointerCoords[] {coordinates},
-                    0, buttonState, precision, precision,
-                    deviceId, 0, source, 0);
+        void press(Point start, Point end, int button, long duration) throws ReflectiveOperationException {
+            int x = start.x, y = start.y;
             try {
-                mApi.actionButton(event, actionButton);
-                injectEvent(displayId, event, injectionMode);
+                send(x, y, MotionEvent.ACTION_DOWN, button, 0);
+                if (button != 0) send(x, y, MotionEvent.ACTION_BUTTON_PRESS, button, button);
+                if (end != null) {
+                    for (int step = 1; step <= DRAG_STEPS; step++) {
+                        // Keep the requested duration even when it isn't divisible by the step count.
+                        long offset = duration / DRAG_STEPS * step + duration % DRAG_STEPS * step / DRAG_STEPS;
+                        if (offset > 0) awaitOffset(offset);
+                        x = (int) (start.x + ((long) end.x - start.x) * step / DRAG_STEPS);
+                        y = (int) (start.y + ((long) end.y - start.y) * step / DRAG_STEPS);
+                        send(x, y, MotionEvent.ACTION_MOVE, button, 0);
+                    }
+                } else if (duration > 0) {
+                    awaitOffset(duration);
+                }
+                if (button != 0) send(x, y, MotionEvent.ACTION_BUTTON_RELEASE, 0, button);
+            } catch (ReflectiveOperationException | RuntimeException | Error failure) {
+                try { send(x, y, MotionEvent.ACTION_CANCEL, 0, 0); }
+                catch (ReflectiveOperationException | RuntimeException | Error cleanup) {
+                    ResourceCleanup.combine(failure, cleanup);
+                }
+                throw failure;
+            }
+            send(x, y, MotionEvent.ACTION_UP, 0, 0);
+        }
+
+        private void awaitOffset(long offset) {
+            long remaining = offset - (SystemClock.uptimeMillis() - downTime);
+            if (remaining > 0) RuntimeDelays.pause(RuntimeDelays.Reason.INPUT_GESTURE, remaining);
+        }
+
+        void send(int x, int y, int action, int buttons, int changedButton) throws ReflectiveOperationException {
+            coords[0].x = x;
+            coords[0].y = y;
+            coords[0].pressure = source == InputDevice.SOURCE_TOUCHSCREEN && action == MotionEvent.ACTION_DOWN ? 1 : 0;
+            MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1,
+                    properties, coords, 0, buttons, 1, 1, device, 0, source, 0);
+            try {
+                api.actionButton(event, changedButton);
+                api.inject(display, event, WAIT_FOR_RESULT);
             } finally {
                 event.recycle();
             }
         }
-
-        private void injectEvent(
-                final int displayId,
-                final InputEvent event,
-                final int injectionMode)
-                throws ReflectiveOperationException {
-            mApi.inject(displayId, event, injectionMode);
-        }
     }
 
-    private static int inputDeviceId(final int source) {
-        for (final int deviceId : InputDevice.getDeviceIds()) {
-            final InputDevice device = InputDevice.getDevice(deviceId);
-            if (device != null && device.supportsSource(source)) {
-                return deviceId;
-            }
+    private static int mouseDeviceId() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && device.supportsSource(InputDevice.SOURCE_MOUSE)) return id;
         }
         return 0;
     }
-
 }

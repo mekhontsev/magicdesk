@@ -1,9 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 /** Serializes TaskRepository commands with phone-desktop recovery. */
 final class TaskCommandQueue {
@@ -29,21 +27,7 @@ final class TaskCommandQueue {
         if (Thread.currentThread() == sWorkerThread) {
             return operation.run();
         }
-        final Future<T> result = EXECUTOR.submit(operation::run);
-        try {
-            return result.get();
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(
-                    "task command queue interrupted", error);
-        } catch (ExecutionException error) {
-            final Throwable cause = error.getCause();
-            if (cause instanceof RuntimeException) {
-                throw (RuntimeException) cause;
-            }
-            throw new IllegalStateException(
-                    "task command queue failed", cause);
-        }
+        return AcceptedCommandResult.await(EXECUTOR.submit(operation::run));
     }
 
     interface Operation<T> {

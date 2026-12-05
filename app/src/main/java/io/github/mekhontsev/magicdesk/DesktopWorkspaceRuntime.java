@@ -37,15 +37,41 @@ final class DesktopWorkspaceRuntime {
         return mClosed ? null : mHost.get();
     }
 
-    void attachHost(final DesktopShellActivity activity) {
+    synchronized void attachHost(final DesktopShellActivity activity) {
         if (mClosed || activity.getCurrentDisplayId() != displayId
                 || activity.getTaskId() != mSnapshot.hostTaskId) {
             throw new IllegalStateException("UI host does not own this workspace");
         }
         mHost = new WeakReference<>(activity);
+        notifyAll();
     }
 
-    void detachHost() {
+    synchronized int awaitHostTask(final int expectedTaskId, final long timeoutMillis)
+            throws java.io.IOException {
+        final long deadline = System.nanoTime()
+                + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        while (!mClosed) {
+            final int attachedTaskId = mSnapshot.hostTaskId;
+            if (attachedTaskId >= 0 && mHost.get() != null
+                    && (expectedTaskId < 0 || attachedTaskId == expectedTaskId)) {
+                return attachedTaskId;
+            }
+            final long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) break;
+            try {
+                // EVENT_WAIT: matching Activity attachment or residency close; timeout fails startup.
+                EventDrivenWaits.await(this, EventDrivenWaits.Reason.TASK_CREATION,
+                        Math.max(1L, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(remaining)));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new java.io.IOException("interrupted waiting for desktop host", error);
+            }
+        }
+        throw new java.io.IOException((mClosed ? "workspace closed" : "desktop host registration timed out")
+                + ": display=" + displayId + ", expectedTask=" + expectedTaskId);
+    }
+
+    synchronized void detachHost() {
         mHost.clear();
     }
 
@@ -53,8 +79,9 @@ final class DesktopWorkspaceRuntime {
         return mClosed;
     }
 
-    void close() {
+    synchronized void close() {
         mClosed = true;
         detachHost();
+        notifyAll();
     }
 }

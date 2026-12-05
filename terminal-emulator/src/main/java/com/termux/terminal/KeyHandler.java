@@ -120,8 +120,8 @@ public final class KeyHandler {
         TERMCAP_TO_KEYCODE.put("kDN", KEYMOD_SHIFT | KEYCODE_DPAD_DOWN); // non-standard shifted arrow down
         TERMCAP_TO_KEYCODE.put("kF", KEYMOD_SHIFT | KEYCODE_DPAD_DOWN); // terminfo=kind, scroll-forward key
         TERMCAP_TO_KEYCODE.put("kI", KEYCODE_INSERT);
-        TERMCAP_TO_KEYCODE.put("kN", KEYCODE_PAGE_UP);
-        TERMCAP_TO_KEYCODE.put("kP", KEYCODE_PAGE_DOWN);
+        TERMCAP_TO_KEYCODE.put("kN", KEYCODE_PAGE_DOWN);
+        TERMCAP_TO_KEYCODE.put("kP", KEYCODE_PAGE_UP);
         TERMCAP_TO_KEYCODE.put("kR", KEYMOD_SHIFT | KEYCODE_DPAD_UP); // terminfo=kri, scroll-backward key
         TERMCAP_TO_KEYCODE.put("kUP", KEYMOD_SHIFT | KEYCODE_DPAD_UP); // non-standard shifted up
 
@@ -226,10 +226,20 @@ public final class KeyHandler {
             case KEYCODE_FORWARD_DEL:
                 return transformForModifiers("\033[3", keyMode, '~');
 
+            case KEYCODE_NUMPAD_9:
+                if (numLockOn) {
+                    return keypadApplication ? transformForModifiers("\033O", keyMode, 'y') : "9";
+                }
+                // Num Lock off: fall through to the navigation key.
             case KEYCODE_PAGE_UP:
-                return "\033[5~";
+                return keyMode == 0 ? "\033[5~" : transformForModifiers("\033[5", keyMode, '~');
+            case KEYCODE_NUMPAD_3:
+                if (numLockOn) {
+                    return keypadApplication ? transformForModifiers("\033O", keyMode, 's') : "3";
+                }
+                // Num Lock off: fall through to the navigation key.
             case KEYCODE_PAGE_DOWN:
-                return "\033[6~";
+                return keyMode == 0 ? "\033[6~" : transformForModifiers("\033[6", keyMode, '~');
             case KEYCODE_DEL:
                 String prefix = ((keyMode & KEYMOD_ALT) == 0) ? "" : "\033";
                 // Just do what xterm and gnome-terminal does:
@@ -290,13 +300,6 @@ public final class KeyHandler {
                     // DOWN
                     return (keyMode == 0) ? (cursorApp ? "\033OB" : "\033[B") : transformForModifiers("\033[1", keyMode, 'B');
                 }
-            case KEYCODE_NUMPAD_3:
-                if (numLockOn) {
-                    return keypadApplication ? transformForModifiers("\033O", keyMode, 's') : "3";
-                } else {
-                    // PGDN
-                    return "\033[6~";
-                }
             case KEYCODE_NUMPAD_4:
                 if (numLockOn) {
                     return keypadApplication ? transformForModifiers("\033O", keyMode, 't') : "4";
@@ -326,13 +329,6 @@ public final class KeyHandler {
                 } else {
                     // UP
                     return (keyMode == 0) ? (cursorApp ? "\033OA" : "\033[A") : transformForModifiers("\033[1", keyMode, 'A');
-                }
-            case KEYCODE_NUMPAD_9:
-                if (numLockOn) {
-                    return keypadApplication ? transformForModifiers("\033O", keyMode, 'y') : "9";
-                } else {
-                    // PGUP
-                    return "\033[5~";
                 }
             case KEYCODE_NUMPAD_EQUALS:
                 return keypadApplication ? transformForModifiers("\033O", keyMode, 'X') : "=";

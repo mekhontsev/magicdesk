@@ -31,27 +31,30 @@ public final class MagicDeskCli {
     interface ArgumentSource { String read(String value) throws IOException; }
 
     static int run(String[] argv, InputStream input, PrintStream out, PrintStream err, Executor executor) {
-        return run(argv, value -> readArguments(value, input), out, err, executor);
+        if (argv.length > 0 && argv[0].equals("download")) {
+            return DownloadCommand.run(argv, out, err, HttpGet.SYSTEM);
+        }
+        return runApplication(argv, value -> readArguments(value, input), out, err, executor, true);
     }
 
-    static int run(String[] argv, ArgumentSource source, PrintStream out, PrintStream err, Executor executor) {
+    static int runApplication(String[] argv, ArgumentSource source, PrintStream out, PrintStream err,
+            Executor executor, boolean showAndroidHelp) {
         try {
             if (argv.length == 0 || argv[0].equals("--help")) {
-                out.print(help(null));
+                out.print(help(null, showAndroidHelp));
                 return 0;
             }
             final String name = argv[0];
-            if (name.equals("download")) return DownloadCommand.run(argv, out, err, HttpGet.SYSTEM);
-            final JSONObject command = AutomationCommandArguments.command(name);
             if (argv.length == 2 && argv[1].equals("--help")) {
-                out.print(help(command));
+                out.print(help(AutomationCommandCatalog.describe(name), showAndroidHelp));
                 return 0;
             }
             if (argv.length == 2 && argv[1].equals("--schema")) {
-                out.println(command.toString(2));
+                out.println(AutomationCommandCatalog.describe(name).toString(2));
                 return 0;
             }
-            final JSONObject schema = command.getJSONObject("inputSchema").getJSONObject("properties");
+            final JSONObject inputSchema = AutomationCommandCatalog.inputSchema(name);
+            final JSONObject schema = inputSchema.getJSONObject("properties");
             JSONObject args = new JSONObject();
             boolean dryRun = false;
             boolean wholeObject = false;
@@ -70,7 +73,7 @@ public final class MagicDeskCli {
                     if (wholeObject || args.length() != 0 || ++i == argv.length) {
                         throw new IllegalArgumentException("Use --args JSON|@file|- without named arguments");
                     }
-                    args = AutomationCommandWire.object(source.read(argv[i]));
+                    args = AutomationCommandArguments.parseObject(source.read(argv[i]));
                     wholeObject = true;
                     continue;
                 }
@@ -90,7 +93,7 @@ public final class MagicDeskCli {
                 else throw new IllegalArgumentException("Missing value for " + key);
                 args.put(key, parse(type, value));
             }
-            AutomationCommandArguments.check(name, args);
+            AutomationCommandArguments.check(inputSchema, args);
             if (dryRun && field != null) throw new IllegalArgumentException("--field cannot be combined with --dry-run");
             if (dryRun) {
                 out.println(new JSONObject().put("name", name).put("arguments", args));
@@ -151,19 +154,19 @@ public final class MagicDeskCli {
     private static String readText(InputStream input) throws IOException {
         final byte[] bytes = input.readNBytes(AutomationCommandWire.REQUEST_LIMIT + 1);
         if (bytes.length > AutomationCommandWire.REQUEST_LIMIT) throw new IOException("Arguments exceed size limit");
-        return new String(bytes, StandardCharsets.UTF_8);
+        return AutomationCommandWire.decodeText(bytes);
     }
 
-    static String help(JSONObject command) throws JSONException {
+    private static String help(JSONObject command, boolean showAndroidHelp) throws JSONException {
         final StringBuilder out = new StringBuilder();
         if (command == null) {
             out.append("Usage: magicdesk COMMAND [--argument VALUE] [--args JSON|@file|-]\n")
-                    .append("       magicdesk COMMAND --help|--schema\n")
-                    .append("       magicdesk download [--sha256 HASH] URL FILE\n\n")
+                    .append("       magicdesk COMMAND --help|--schema\n");
+            if (showAndroidHelp) out.append("       magicdesk download [--sha256 HASH] URL FILE\n\n")
                     .append("Local commands (no command channel):\n")
-                    .append("download  Download and atomically replace a file\n\n")
-                    .append("Application commands:\n");
-            final JSONArray catalog = AutomationCommandCatalog.create();
+                    .append("download  Download and atomically replace a file\n");
+            out.append("\nApplication commands:\n");
+            final JSONArray catalog = AutomationCommandCatalog.definitions();
             final List<String> rows = new ArrayList<>();
             for (int i = 0; i < catalog.length(); i++) {
                 final JSONObject item = catalog.getJSONObject(i);

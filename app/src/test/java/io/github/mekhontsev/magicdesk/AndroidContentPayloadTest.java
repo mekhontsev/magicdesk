@@ -7,8 +7,6 @@ import static org.junit.Assert.assertTrue;
 
 import android.net.Uri;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.AbstractList;
 import java.util.List;
 
@@ -16,18 +14,13 @@ import org.junit.Test;
 
 public final class AndroidContentPayloadTest {
     @Test
-    public void htmlOnlyClipRetainsTheRequiredEmptyPlainTextSlot() throws Exception {
+    public void htmlOnlyPayloadRetainsOriginalContentWithoutEagerConversion() {
         final var content = AndroidContentPayload.create(AndroidContentPayload.Origin.INTENT,
                 "HTML", "", "", "<b>content</b>", List.of(), List.of("text/html"), false);
         assertTrue(content.hasText());
         assertTrue(content.canShare());
         assertEquals("", content.text);
         assertEquals("<b>content</b>", content.htmlText);
-        final String source = Files.readString(Path.of(
-                "src/main/java/io/github/mekhontsev/magicdesk/AndroidContentPayload.java"));
-        final String conversion = source.substring(source.indexOf("ClipData toClipData()"));
-        assertTrue(conversion.contains("final CharSequence clipText = hasText() ? text : null;"));
-        assertTrue(conversion.contains("new ClipData.Item(clipText, clipHtml, null, firstUri)"));
     }
 
     @Test

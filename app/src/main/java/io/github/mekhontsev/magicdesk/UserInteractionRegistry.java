@@ -4,7 +4,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -62,7 +64,6 @@ final class UserInteractionRegistry implements AutoCloseable {
             catch (JSONException invalid) { throw new IllegalArgumentException(invalid); }
             entry.state = state;
             entry.error = error == null ? "" : error;
-            notifyAll();
         }
         // Closing a window can call back into the registry. Never notify UI under its lock.
         entry.finished.complete(null);
@@ -77,24 +78,30 @@ final class UserInteractionRegistry implements AutoCloseable {
         return finished.thenRun(callback);
     }
 
-    synchronized JSONObject result(String id, long waitMillis) throws JSONException {
+    JSONObject result(String id, long waitMillis) throws JSONException {
         if (waitMillis < 0 || waitMillis > 30_000) {
             throw new IllegalArgumentException("waitMillis must be between 0 and 30000");
         }
-        final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
-        Entry entry = entries.get(id);
-        while (entry != null && entry.state.equals("pending") && waitMillis > 0) {
-            final long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) break;
-            try {
-                EventDrivenWaits.await(this, EventDrivenWaits.Reason.USER_INTERACTION,
-                        Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining)));
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            }
+        final Entry entry;
+        synchronized (this) {
             entry = entries.get(id);
+            if (waitMillis == 0 || entry == null || !entry.state.equals("pending")) return snapshot(id, entry);
         }
+        try {
+            // EVENT_WAIT: this request ended; expiry returns its current state without cancelling it.
+            EventDrivenWaits.noteFrameworkWait(EventDrivenWaits.Reason.USER_INTERACTION);
+            entry.finished.get(waitMillis, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            // The result remains observable after the caller's deadline.
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException failure) {
+            throw new IllegalStateException("interaction completion failed", failure.getCause());
+        }
+        synchronized (this) { return snapshot(id, entry); }
+    }
+
+    private static JSONObject snapshot(String id, Entry entry) throws JSONException {
         final JSONObject result = new JSONObject().put("requestId", id)
                 .put("state", entry == null ? "not_found" : entry.state);
         if (entry != null) result.put("kind", entry.request.kind()).put("presented", entry.presented)

@@ -29,6 +29,11 @@ final class AndroidUiSnapshot implements AutoCloseable {
             Map.entry("scroll_left", AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.getId()),
             Map.entry("scroll_right", AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.getId()),
             Map.entry("show_on_screen", AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId()));
+    private static final android.util.SparseArray<String> ACTION_NAMES = new android.util.SparseArray<>(ACTIONS.size());
+    static { ACTIONS.forEach((name, code) -> ACTION_NAMES.put(code, name)); }
+
+    private static final long HANDLE_LIFETIME_MILLIS = 60_000;
+    private long mExpiresAt;
     final String id = UUID.randomUUID().toString();
     final long createdAt = SystemClock.uptimeMillis();
     final JSONArray windows = new JSONArray();
@@ -123,7 +128,7 @@ final class AndroidUiSnapshot implements AutoCloseable {
                         retained = true;
                         previewField(observed, "text");
                         previewField(observed, "description");
-                        nodes.put(observed.put("elementId", elementId).put("depth", next.depth)
+                        nodes.put(observed.put("actions", actions(node)).put("elementId", elementId).put("depth", next.depth)
                                 .put("parentId", next.parent == null ? JSONObject.NULL : next.parent));
                     }
                     if (next.depth >= 40) {
@@ -148,10 +153,6 @@ final class AndroidUiSnapshot implements AutoCloseable {
     private JSONObject describe(final AccessibilityNodeInfo node) throws JSONException {
         final Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
-        final JSONArray actions = new JSONArray();
-        for (final var entry : ACTIONS.entrySet()) {
-            if (supports(node, entry.getValue())) actions.put(entry.getKey());
-        }
         return new JSONObject().put("windowId", node.getWindowId())
                 .put("package", raw(node.getPackageName())).put("className", raw(node.getClassName()))
                 .put("resourceId", raw(node.getViewIdResourceName())).put("uniqueId", raw(node.getUniqueId()))
@@ -162,13 +163,25 @@ final class AndroidUiSnapshot implements AutoCloseable {
                 .put("enabled", node.isEnabled()).put("visible", node.isVisibleToUser())
                 .put("focused", node.isFocused()).put("selected", node.isSelected())
                 .put("checked", node.isChecked()).put("editable", node.isEditable())
-                .put("scrollable", node.isScrollable()).put("actions", actions);
+                .put("scrollable", node.isScrollable());
+    }
+
+    private static JSONArray actions(final AccessibilityNodeInfo node) {
+        final JSONArray actions = new JSONArray();
+        for (final var action : node.getActionList()) {
+            final String name = ACTION_NAMES.get(action.getId());
+            if (name != null) actions.put(name);
+        }
+        return actions;
     }
 
     void observedBetween(final long start, final long end) {
         mGenerationStart = start;
         mGenerationEnd = end;
     }
+
+    void publishedAt(long now) { mExpiresAt = now + HANDLE_LIFETIME_MILLIS; }
+    boolean expiredAt(long now) { return now >= mExpiresAt; }
 
     boolean stable() { return mCacheCleared && mGenerationStart == mGenerationEnd; }
 
@@ -184,7 +197,7 @@ final class AndroidUiSnapshot implements AutoCloseable {
                 .put("stable", stable()).put("cacheCleared", mCacheCleared)
                 .put("generationStart", mGenerationStart).put("generationEnd", mGenerationEnd)
                 .put("textTruncated", mTextTruncated).put("redactedMatchPossible", mRedactedMatch)
-                .put("visitedNodes", mVisited).put("handleLifetimeMillis", 60000)
+                .put("visitedNodes", mVisited).put("handleLifetimeMillis", HANDLE_LIFETIME_MILLIS)
                 .put("capturedAtUptimeMillis", createdAt);
     }
 

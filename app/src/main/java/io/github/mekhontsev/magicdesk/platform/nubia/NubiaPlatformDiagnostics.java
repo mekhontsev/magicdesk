@@ -7,6 +7,7 @@ import io.github.mekhontsev.magicdesk.DisplayProfileController;
 import io.github.mekhontsev.magicdesk.DisplayProfileStore;
 import io.github.mekhontsev.magicdesk.PlatformDiagnostics;
 import io.github.mekhontsev.magicdesk.ShellAccess;
+import io.github.mekhontsev.magicdesk.ShellCommandResult;
 import android.content.Context;
 import android.provider.Settings;
 
@@ -60,8 +61,13 @@ final class NubiaPlatformDiagnostics implements PlatformDiagnostics {
                 .append(", batteryMilliC=")
                 .append(hardware.batteryMilliCelsius)
                 .append('\n');
-        final int physicalDisplayId =
-                ExternalDisplayController.findExternalDisplayId();
+        final int physicalDisplayId;
+        try {
+            physicalDisplayId = ExternalDisplayController.findExternalDisplayId();
+        } catch (java.io.IOException error) {
+            report.append("External display profile: unavailable: ").append(error.getMessage()).append('\n');
+            return;
+        }
         final DisplayProfileStore.Profile displayProfile =
                 DisplayProfileController.prepareExternalProfile(
                         context, physicalDisplayId);
@@ -99,7 +105,7 @@ final class NubiaPlatformDiagnostics implements PlatformDiagnostics {
 
     private static String runDisplayCommand(final String arguments) {
         try {
-            final ShellAccess.CommandResult result =
+            final ShellCommandResult result =
                     ShellAccess.executeCommand(
                             "/system/bin/cmd display " + arguments);
             final String output = result.output == null

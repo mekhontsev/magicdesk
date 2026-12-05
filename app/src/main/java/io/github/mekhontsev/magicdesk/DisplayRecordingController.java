@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.media.MediaScannerConnection;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
@@ -8,8 +7,6 @@ import android.os.Looper;
 import android.util.Log;
 
 import java.io.IOException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -18,8 +15,6 @@ import java.util.concurrent.Executors;
 
 final class DisplayRecordingController implements ShellAccess.StateListener {
     private static final String TAG = "MagicDeskRecording";
-    private static final String OUTPUT_DIRECTORY =
-            "/storage/emulated/0/Movies/MagicDesk";
     private static final DisplayRecordingController INSTANCE =
             new DisplayRecordingController();
 
@@ -89,22 +84,26 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
     }
 
     void toggle(final int displayId) {
-        requestTransition(snapshot().state, displayId);
+        toggle(snapshot(), displayId);
+    }
+
+    void toggle(final Snapshot observed, final int displayId) {
+        requestTransition(observed.state, displayId, observed);
     }
 
     boolean requestStart(final int displayId) {
-        return requestTransition(State.IDLE, displayId);
+        return requestTransition(State.IDLE, displayId, null);
     }
 
     boolean requestStop() {
-        return requestTransition(State.RECORDING, -1);
+        return requestTransition(State.RECORDING, -1, null);
     }
 
-    private boolean requestTransition(final State operation, final int displayId) {
+    private boolean requestTransition(final State operation, final int displayId, final Snapshot observed) {
         final Snapshot snapshot;
         final long generation;
         synchronized (this) {
-            if (mSnapshot.state != operation) {
+            if (mSnapshot.state != operation || (observed != null && mSnapshot != observed)) {
                 return false;
             }
             switch (operation) {
@@ -188,7 +187,7 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
                     width = scaled.width;
                     height = scaled.height;
                 }
-                outputPath = nextOutputPath();
+                outputPath = DesktopCaptureFile.RECORDING.createPath(ProfileSharedStorage.app().root).getPath();
                 Log.i(TAG, "recording start requested path=" + outputPath
                         + " " + capture.diagnosticDetail()
                         + " size=" + width + "x" + height
@@ -252,11 +251,7 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
             try {
                 final String outputPath =
                         ShellAccess.stopDisplayRecording(mOwnerToken);
-                MediaScannerConnection.scanFile(
-                        MagicDeskApplication.applicationContext(),
-                        new String[] {outputPath},
-                        new String[] {"video/mp4"},
-                        null);
+                DesktopCaptureFile.RECORDING.notifyGallery(MagicDeskApplication.applicationContext(), outputPath);
                 final String message = "Saved to " + outputPath;
                 final String captureDetail;
                 synchronized (this) {
@@ -362,12 +357,6 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
     private void showStatus(final String message, final boolean longDuration) {
         mMainHandler.post(() -> DesktopRuntimeBridge.showTransientStatus(
                 message, longDuration));
-    }
-
-    private static String nextOutputPath() {
-        final String timestamp = new SimpleDateFormat(
-                "yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date());
-        return OUTPUT_DIRECTORY + "/MagicDesk_" + timestamp + ".mp4";
     }
 
     private static DisplayRecordingSettings.Dimensions displayDimensions(

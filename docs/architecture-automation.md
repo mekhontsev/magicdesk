@@ -142,8 +142,10 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   `AutomationCommandRuntime` owns `AutomationCommands`, including retained
   headless shells, UI automation and transfers, independently of MCP enablement.
   `AutomationCommandCatalog` describes the commands for both MCP and the built-in
-  CLI. `AutomationCommandArguments` checks basic argument shape; individual
-  services own semantic validation. `MagicDeskMcpBackend` adapts results and
+  CLI. `AutomationCommandArguments` checks the catalog's declared field types,
+  nested objects, array items, numeric bounds and target combinations before
+  dispatch. Services validate runtime state and domain-specific payloads.
+  `MagicDeskMcpBackend` adapts results and
   adds MCP permission descriptions. `McpAuthorizedBackend` checks a live, listener-specific
   `McpAccessPolicy` before every command. The complete catalog and permission
   descriptions remain stable when grants change; unknown tools fail closed.
@@ -387,7 +389,9 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   references to their optional windows. It exposes immutable task, display, PTY,
   dimensions, foreground-process, title, directory, viewport, and transcript
   state without retaining Activities. Reattachment replaces the presentation,
-  not the shell; detached sessions continue accepting input and collecting output.
+  not the shell. Detached ordinary PTYs continue accepting input and collecting
+  output. Detaching a managed tmux window releases only its client PTY; the
+  tmux server owns the session and its programs.
   Detach releases the old View's input and resize ownership before Activity
   destruction. Its expired IME connection cannot write into a retained session.
   `DesktopAutomationTerminalWindows` maps the gated MCP
@@ -482,7 +486,7 @@ wallpaper, the controller reads the shared Desktop media file or decodes bundled
 is shared across displays. MagicDesk Files offers **Set as
 desktop wallpaper** for local images and MP4/WebM video. The selected file is reopened
 through its verified device/inode identity, validated by `WallpaperAsset`, and atomically copied to
-`/storage/emulated/0/Desktop/.magicdesk/wallpaper`;
+`/storage/emulated/<userId>/Desktop/.magicdesk/wallpaper`;
 selecting **Use MagicDesk wallpaper** clears wallpaper/shader selection in the
 current appearance scope and removes the shared file. Other scopes keep their
 theme selections. Unavailable or undecodable shared media falls back to the last
@@ -509,7 +513,7 @@ cached or bundled wallpaper. Source observation adds no polling loop.
 `CommandConsoleActivity` is a permission-protected, multi-instance window
 over a retained `ConsoleTerminalSession`. The registry owns each independent
 interactive PTY, terminal emulator, current-directory state, and selectable
-scrollback; an Activity attaches only its view. Android-shell and Termux transports share this UI and
+scrollback; an Activity attaches only its view. User, Shell and Termux transports share this UI and
 session layer. Input is a byte stream rather than discrete command jobs, so shell
 editing, signals, ANSI output, alternate-screen applications, and terminal
 mouse protocols retain their normal semantics. Closing the Activity detaches

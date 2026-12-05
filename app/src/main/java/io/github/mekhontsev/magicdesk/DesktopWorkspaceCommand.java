@@ -114,12 +114,6 @@ public final class DesktopWorkspaceCommand implements Parcelable {
         return operation == PRESENT_DESKTOP || operation == PRESENT_WORKSPACE;
     }
 
-    boolean requiresInputFocusCommit() {
-        // Every workspace command selects one concrete input owner. This also
-        // applies when demotion or desktop presentation selects the host.
-        return true;
-    }
-
     private static boolean isKnownOperation(final int operation) {
         return operation >= ACTIVATE
                 && operation <= PRESENT_WORKSPACE;

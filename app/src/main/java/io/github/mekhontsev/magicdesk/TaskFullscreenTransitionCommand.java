@@ -36,10 +36,7 @@ public final class TaskFullscreenTransitionCommand {
                             : (captionRefreshed
                                     ? "refreshed" : "not-present")));
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Throwable cause = e;
-            while (cause.getCause() != null && cause.getCause() != cause) {
-                cause = cause.getCause();
-            }
+            final Throwable cause = FailureDiagnostics.deepest(e);
             System.err.println("fullscreen transition failed: " + cause);
             System.exit(1);
         }

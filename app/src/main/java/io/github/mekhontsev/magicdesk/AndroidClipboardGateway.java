@@ -162,15 +162,9 @@ final class AndroidClipboardGateway {
         if (text == null) {
             return failure("write_text", "text is required");
         }
-        return writeContent(
-                AndroidContentPayload.text(
-                        safeLabel(label),
-                        text,
-                        sensitive,
-                        AndroidContentPayload.Origin.APPLICATION),
-                -1L,
-                "write_text",
-                false);
+        try {
+            return setPrimaryClip(AndroidContentPayload.textClip(safeLabel(label), text, sensitive), "write_text", false);
+        } catch (RuntimeException error) { return failure("write_text", error); }
     }
 
     OperationResult writeUris(
@@ -209,11 +203,14 @@ final class AndroidClipboardGateway {
                 read.content == null ? "" : read.content.text);
     }
 
-    AutoCloseable observe(Runnable changed) {
+    java.io.Closeable observe(Runnable changed) {
         if (mClipboard == null) return () -> { };
         ClipboardManager.OnPrimaryClipChangedListener listener = changed::run;
         mClipboard.addPrimaryClipChangedListener(listener);
-        return () -> mClipboard.removePrimaryClipChangedListener(listener);
+        return () -> {
+            try { mClipboard.removePrimaryClipChangedListener(listener); }
+            catch (RuntimeException error) { throw new java.io.IOException("Could not release clipboard observation", error); }
+        };
     }
 
     ContentReadResult readContent() {

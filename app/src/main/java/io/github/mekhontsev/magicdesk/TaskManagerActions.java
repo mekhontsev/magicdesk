@@ -21,20 +21,16 @@ final class TaskManagerActions {
     void open(TaskManagerApplications.Entry entry) {
         if (!entry.windows().isEmpty()) { chooseWindow(entry, WindowAction.OPEN); return; }
         try {
-            final var target = ToolLaunchTarget.resolve("auto", activity.getDisplay().getDisplayId(),
-                    DesktopRuntimeBridge.workspaceDisplayIds());
+            final var target = DesktopRuntimeBridge.resolveToolTarget("auto", activity.getDisplay().getDisplayId());
             if (entry.target() instanceof TaskManagerApplications.Terminal terminal) {
                 final var live = ConsoleTerminalRegistry.status(terminal.session().id);
                 if (live == null) throw new IOException("Terminal session has ended");
                 TerminalSessions.open(activity, CommandConsoleActivity.attachIntent(activity, live), target, null, this::result);
             } else if (entry.target() instanceof TaskManagerApplications.Tmux tmux) {
-                TmuxSessionProvider.list(activity, (snapshot, error) -> activity.runOnUiThread(() -> {
+                TmuxSessionProvider.resolve(activity, tmux.session(), (selected, error) -> activity.runOnUiThread(() -> {
                     if (activity.isDestroyed() || activity.isFinishing()) return;
-                    final var live = snapshot == null ? null : snapshot.find(tmux.session().id);
-                    if (error != null || live == null || live.createdSeconds != tmux.session().createdSeconds) {
-                        result(error != null ? error : new IOException("tmux session has ended")); return;
-                    }
-                    TerminalSessions.open(activity, TerminalSessions.tmuxIntent(activity, live, snapshot), target, null, this::result);
+                    if (error != null) { result(error); return; }
+                    TerminalSessions.open(activity, TerminalSessions.tmuxIntent(activity, selected), target, null, this::result);
                 }));
             } else if (entry.target() instanceof TaskManagerApplications.Graphics graphics) openGraphics(graphics.sessionId());
         } catch (IOException | RuntimeException error) { result(error); }
@@ -149,7 +145,7 @@ final class TaskManagerActions {
                 final var live = ApplicationTaskPlacement.requireLive(task);
                 if (ApplicationTaskPlacement.isManaged(live))
                     MagicDeskRuntime.focusDesktopTask(live.displayId, live.taskId, this::taskResult);
-                else ApplicationTaskPlacement.controlIndependent(live, null, false, this::taskResult);
+                else ApplicationTaskPlacement.showIndependent(live, null, this::taskResult);
             } catch (IOException | RuntimeException error) { result(error); }
         });
     }

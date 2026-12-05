@@ -17,6 +17,7 @@ final class ShellTaskObserverManager implements Closeable {
 
     private final Object mLock = new Object();
     private final Context mContext;
+    private boolean mClosed;
     private final ShellWorkspaceMembership mMembership = new ShellWorkspaceMembership();
 
     private final java.util.Map<IBinder, Session> mSessions = new java.util.LinkedHashMap<>();
@@ -33,46 +34,42 @@ final class ShellTaskObserverManager implements Closeable {
             throw new IllegalArgumentException(
                     "missing task observer callbacks");
         }
+        if (displayId < 0) throw new IllegalArgumentException("missing task observer display");
+        final Session session = new Session(displayId, callback.asBinder());
         synchronized (mLock) {
-            final Session previous = mSessions.remove(callback.asBinder());
-            if (previous != null) {
-                publishMembership();
-                previous.stop();
+            if (mClosed) throw new IllegalStateException("task observer manager is closed");
+            if (mSessions.containsKey(session.ownerToken)) {
+                throw new IllegalStateException("client already has a task observer");
             }
             if (mSessions.values().stream().anyMatch(value -> value.displayId == displayId)) {
                 throw new IllegalStateException("display already has a task observer: " + displayId);
             }
-            Session session = null;
-            try {
-                session = new Session(displayId, callback, activityLauncher);
-                mSessions.put(session.ownerToken, session);
-                publishMembership();
-                session.start();
-                Log.i(TAG, "task observer started");
-            } catch (ReflectiveOperationException | RemoteException
-                    | RuntimeException error) {
-                if (session != null) {
-                    mSessions.remove(session.ownerToken, session);
-                    publishMembership();
-                }
-                if (session != null) {
-                    session.stop();
-                }
-                throw new IllegalStateException(
-                        "cannot start task observer: "
-                                + usefulMessage(error),
-                        error);
-            }
+            mSessions.put(session.ownerToken, session);
         }
+        try {
+            session.ownerToken.linkToDeath(session.ownerDeathRecipient, 0);
+            session.ownerLinked = true;
+            synchronized (mLock) { session.requireOpening(); }
+            session.observer = new ShellTaskObserver(mContext, callback, activityLauncher,
+                    mMembership, session::disconnected);
+            session.observer.start();
+            synchronized (mLock) {
+                session.requireOpening();
+                session.phase = Session.Phase.ACTIVE;
+                publishMembership();
+            }
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException error) {
+            ResourceCleanup.rollback(error, () -> release(session));
+            throw new IllegalStateException("cannot start task observer: " + usefulMessage(error), error);
+        } catch (Error error) {
+            ResourceCleanup.rollback(error, () -> release(session));
+            throw error;
+        }
+        Log.i(TAG, "task observer started");
     }
 
     void releaseDesktopTasks(final int displayId, final int[] taskIds) {
-        final Session session;
-        synchronized (mLock) {
-            session = mSessions.values().stream().filter(value -> value.displayId == displayId)
-                    .findFirst().orElseThrow(() -> new IllegalStateException("Desktop is not running"));
-        }
-        session.observer.releaseDesktopTasks(taskIds);
+        requireDisplay(displayId).observer.releaseDesktopTasks(taskIds);
     }
 
     void configure(
@@ -161,15 +158,16 @@ final class ShellTaskObserverManager implements Closeable {
     int launchDesktopHost(
             final int displayId,
             final String intentUri) {
-        final Session session;
+        return requireDisplay(displayId).observer.launchDesktopHost(displayId, intentUri);
+    }
+
+    private Session requireDisplay(int displayId) {
         synchronized (mLock) {
-            session = mSessions.values().stream()
-                    .filter(value -> value.displayId == displayId).findFirst()
-                    .orElseThrow(() -> new IllegalStateException(
-                            "task observer is not active on display " + displayId));
+            for (Session session : mSessions.values()) {
+                if (!mClosed && session.displayId == displayId && session.phase == Session.Phase.ACTIVE) return session;
+            }
+            throw new IllegalStateException("task observer is not active on display " + displayId);
         }
-        return session.observer.launchDesktopHost(
-                displayId, intentUri);
     }
 
     boolean restoreFullscreenTask(
@@ -327,18 +325,8 @@ final class ShellTaskObserverManager implements Closeable {
         return requireSession(callback).observer.stopSelfTestTaskStackGuard();
     }
 
-    void setPhoneTouchpadPreservation(
-            final ITaskObserverCallback callback,
-            final boolean enabled) {
-        requireSession(callback).observer
-                .setPhoneTouchpadPreservation(enabled);
-    }
-
-    void setPhoneTouchpadRequested(
-            final ITaskObserverCallback callback,
-            final boolean requested) {
-        requireSession(callback).observer
-                .setPhoneTouchpadRequested(requested);
+    void setPhoneTouchpadTask(ITaskObserverCallback callback, int taskId) {
+        requireSession(callback).observer.setPhoneTouchpadTask(taskId);
     }
 
     void setExternalTaskMigrationProtection(
@@ -366,116 +354,96 @@ final class ShellTaskObserverManager implements Closeable {
     void stop(final ITaskObserverCallback callback) {
         final Session session;
         synchronized (mLock) {
-            session = callback == null ? null : mSessions.remove(callback.asBinder());
-            if (session == null) {
-                return;
-            }
-            publishMembership();
+            session = callback == null ? null : mSessions.get(callback.asBinder());
         }
-        session.stop();
-        Log.i(TAG, "task observer stopped");
+        if (session != null) retire(session);
     }
 
     @Override
     public void close() {
         final java.util.List<Session> sessions;
         synchronized (mLock) {
+            mClosed = true;
             sessions = java.util.List.copyOf(mSessions.values());
-            mSessions.clear();
             publishMembership();
         }
-        for (final Session session : sessions) {
-            session.stop();
-        }
+        ResourceCleanup.all(sessions, this::retire, null);
     }
 
     private Session requireSession(final ITaskObserverCallback callback) {
         synchronized (mLock) {
             final Session session = callback == null ? null : mSessions.get(callback.asBinder());
-            if (session == null) {
-                throw new IllegalStateException(
-                        "task observer is not active for this client");
+            if (mClosed || session == null || session.phase != Session.Phase.ACTIVE) {
+                throw new IllegalStateException("task observer is not active for this client");
             }
             return session;
         }
     }
 
-    private void ownerDisconnected(final Session session) {
+    private void retire(Session session) {
+        retire(session, false);
+        // EVENT_WAIT: the opening, disconnect or stop owner finishes releasing this observer.
+        session.released.join();
+    }
+
+    private void retire(Session session, boolean disconnected) {
         synchronized (mLock) {
-            if (!mSessions.remove(session.ownerToken, session)) {
-                return;
-            }
+            if (mSessions.get(session.ownerToken) != session || session.phase == Session.Phase.RETIRING) return;
+            final boolean active = session.phase == Session.Phase.ACTIVE;
+            session.phase = Session.Phase.RETIRING;
+            if (!active) return; // The opening thread owns partial acquisitions until it unwinds.
             publishMembership();
         }
-        session.stop();
-        Log.i(TAG, "task observer owner disconnected");
+        Runnable cleanup = () -> {
+            try { release(session); }
+            catch (RuntimeException error) { Log.w(TAG, "task observer cleanup failed", error); }
+        };
+        // A failed Binder callback can be running on the very worker that close() drains.
+        if (disconnected) new Thread(cleanup, "MagicDeskObserverRelease").start();
+        else cleanup.run();
+    }
+
+    private void release(Session session) {
+        try {
+            ResourceCleanup.run(
+                    () -> { if (session.ownerLinked) session.ownerToken.unlinkToDeath(session.ownerDeathRecipient, 0); },
+                    () -> { if (session.observer != null) session.observer.close(); });
+        } finally {
+            synchronized (mLock) { mSessions.remove(session.ownerToken, session); }
+            session.released.complete(null);
+        }
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     private void publishMembership() {
-        mMembership.update(mSessions.values().stream().map(session -> session.displayId)
+        mMembership.update(mClosed ? java.util.Set.of() : mSessions.values().stream()
+                .filter(session -> session.phase == Session.Phase.ACTIVE).map(session -> session.displayId)
                 .collect(java.util.stream.Collectors.toSet()));
     }
 
     private final class Session {
+        enum Phase { OPENING, ACTIVE, RETIRING }
+
         final int displayId;
         final IBinder ownerToken;
-        final IBinder.DeathRecipient ownerDeathRecipient;
-        final ShellTaskObserver observer;
-
+        final java.util.concurrent.CompletableFuture<Void> released = new java.util.concurrent.CompletableFuture<>();
+        final IBinder.DeathRecipient ownerDeathRecipient = this::disconnected;
+        Phase phase = Phase.OPENING;
         boolean ownerLinked;
-        boolean stopped;
+        ShellTaskObserver observer;
 
-        Session(
-                final int displayId,
-                final ITaskObserverCallback callback,
-                final IActivityLaunchCallback activityLauncher)
-                throws ReflectiveOperationException {
+        Session(int displayId, IBinder ownerToken) {
             this.displayId = displayId;
-            ownerToken = callback.asBinder();
-            ownerDeathRecipient = this::ownerDisconnected;
-            observer = new ShellTaskObserver(
-                    mContext,
-                    callback,
-                    activityLauncher,
-                    mMembership,
-                    this::ownerDisconnected);
+            this.ownerToken = ownerToken;
         }
 
-        synchronized void start()
-                throws RemoteException, ReflectiveOperationException {
-            ownerToken.linkToDeath(ownerDeathRecipient, 0);
-            ownerLinked = true;
-            observer.start();
-        }
+        void disconnected() { retire(this, true); }
 
-        synchronized void stop() {
-            if (stopped) {
-                return;
-            }
-            stopped = true;
-            if (ownerLinked) {
-                ownerToken.unlinkToDeath(ownerDeathRecipient, 0);
-                ownerLinked = false;
-            }
-            try {
-                observer.close();
-            } catch (RuntimeException error) {
-                Log.w(TAG, "task observer cleanup failed", error);
-            }
-        }
-
-        private void ownerDisconnected() {
-            ShellTaskObserverManager.this.ownerDisconnected(this);
+        void requireOpening() {
+            if (mClosed || phase != Phase.OPENING) throw new IllegalStateException("task observer startup cancelled");
         }
     }
 }

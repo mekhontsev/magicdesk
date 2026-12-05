@@ -40,10 +40,7 @@ public final class TaskCaptionInsetsCommand {
                             : "unsupported")
                     + " task=" + taskId + " display=" + displayId);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Throwable cause = e;
-            while (cause.getCause() != null && cause.getCause() != cause) {
-                cause = cause.getCause();
-            }
+            final Throwable cause = FailureDiagnostics.deepest(e);
             System.err.println("caption inset update failed: " + cause);
             System.exit(1);
         }

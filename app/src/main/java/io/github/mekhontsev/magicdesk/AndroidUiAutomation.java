@@ -10,6 +10,7 @@ import org.json.JSONObject;
 final class AndroidUiAutomation implements AutoCloseable {
     private final AutomationAwakeLease mAwake;
     private ShellUiAutomationHandle mHandle;
+    private boolean mClosed;
 
     AndroidUiAutomation(final Context context) { mAwake = new AutomationAwakeLease(context); }
 
@@ -19,7 +20,7 @@ final class AndroidUiAutomation implements AutoCloseable {
             case "input.key_chord": {
                 final boolean single = operation.equals("send_key");
                 final int display = single && !args.has("displayId")
-                        ? DesktopRuntimeBridge.requireSingleDesktopDisplay() : args.getInt("displayId");
+                        ? DesktopRuntimeBridge.requireSingleDesktopDisplay() : AutomationJsonArguments.requiredInt(args, "displayId");
                 final String key = single ? args.getString("keyCode").toUpperCase(java.util.Locale.ROOT) : null;
                 DisplayOperations.sendKeys(display, AutomationInputSequence.keyCodes(
                         single ? new org.json.JSONArray().put(key) : args.getJSONArray("keys")));
@@ -30,9 +31,7 @@ final class AndroidUiAutomation implements AutoCloseable {
             case "device.keep_awake": return mAwake.acquire(args);
             case "device.release_awake": return mAwake.release(args.getString("leaseId"));
             case "ui.release": {
-                final ShellUiAutomationHandle handle;
-                synchronized (this) { handle = mHandle; }
-                if (handle != null && handle.isAlive()) handle.close();
+                releaseHandle();
                 return new JSONObject().put("released", true);
             }
             default: return handle().execute(operation, args);
@@ -44,16 +43,22 @@ final class AndroidUiAutomation implements AutoCloseable {
     void restoreUpdatePower(AppUpdatePowerState state) { mAwake.restoreAfterUpdate(state); }
 
     private synchronized ShellUiAutomationHandle handle() throws IOException {
+        if (mClosed) throw new IOException("UI automation closed");
         if (mHandle == null || !mHandle.isAlive()) mHandle = ShellAccess.openUiAutomation();
         return mHandle;
     }
 
-    @Override public synchronized void close() {
-        mAwake.close();
-        if (mHandle != null) {
-            try { mHandle.close(); }
+    private synchronized void releaseHandle() throws IOException {
+        final var handle = mHandle;
+        mHandle = null;
+        if (handle != null) handle.close();
+    }
+
+    @Override public void close() {
+        synchronized (this) { mClosed = true; }
+        ResourceCleanup.run(mAwake::close, () -> {
+            try { releaseHandle(); }
             catch (IOException | RuntimeException error) { Log.w("MagicDeskUiAutomation", "UI connection cleanup failed", error); }
-            mHandle = null;
-        }
+        });
     }
 }

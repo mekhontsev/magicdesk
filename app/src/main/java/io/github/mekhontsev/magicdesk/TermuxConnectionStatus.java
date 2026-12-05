@@ -67,15 +67,15 @@ final class TermuxConnectionStatus {
     }
 
     void addListener(Runnable listener) {
-        listeners.add(listener);
-        listener.run();
+        if (listeners.add(listener)) ObserverDelivery.notify(listener);
     }
 
     void removeListener(Runnable listener) { listeners.remove(listener); }
 
     void check(Context context, TermuxIntegration.Endpoint endpoint, boolean retry) {
         final EndpointKey key = EndpointKey.of(endpoint);
-        if (!Objects.equals(endpointKey, key)) {
+        final boolean changed = !Objects.equals(endpointKey, key);
+        if (changed) {
             ++generation;
             if (cancel != null) cancel.run();
             cancel = null;
@@ -83,13 +83,14 @@ final class TermuxConnectionStatus {
             snapshot = UNCHECKED;
         }
         if (!endpoint.available()) {
-            notifyListeners();
+            if (changed) notifyListeners();
             return;
         }
         if (snapshot.state() == State.CHECKING || (!retry && snapshot.state() != State.UNCHECKED)) return;
         final long request = ++generation;
         snapshot = new Snapshot(State.CHECKING, "");
         notifyListeners();
+        if (request != generation) return;
         try {
             final Runnable cancellation = probe.start(context, endpoint, (reply, error) -> complete(request, reply, error));
             if (generation == request && snapshot.state() == State.CHECKING) cancel = cancellation;
@@ -110,6 +111,6 @@ final class TermuxConnectionStatus {
     }
 
     private void notifyListeners() {
-        for (Runnable listener : listeners) listener.run();
+        for (Runnable listener : listeners) ObserverDelivery.notify(listener);
     }
 }

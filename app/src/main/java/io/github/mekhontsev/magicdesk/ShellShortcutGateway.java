@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
 import android.os.UserHandle;
-import android.os.Process;
 
 import java.util.Collections;
 import java.util.List;
@@ -34,7 +33,7 @@ final class ShellShortcutGateway {
                 .setPackage(packageName.trim())
                 .setQueryFlags(QUERY_FLAGS);
         final List<ShortcutInfo> shortcuts = launcherApps.getShortcuts(
-                query, Process.myUserHandle());
+                query, FrameworkUserApi.clientUserHandle(context));
         return shortcuts == null
                 ? new ShortcutInfo[0]
                 : shortcuts.toArray(new ShortcutInfo[0]);
@@ -45,11 +44,10 @@ final class ShellShortcutGateway {
             final String packageName,
             final String shortcutId,
             final UserHandle user) {
-        if (packageName == null || packageName.trim().isEmpty()
-                || shortcutId == null || shortcutId.trim().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "shortcut package and id are required");
+        if (packageName == null || packageName.trim().isEmpty()) {
+            throw new IllegalArgumentException("shortcut package is required");
         }
+        AndroidShortcutSpec.requireId(shortcutId);
         if (user == null) {
             throw new IllegalArgumentException("shortcut user is required");
         }

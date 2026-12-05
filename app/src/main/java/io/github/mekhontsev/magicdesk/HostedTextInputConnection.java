@@ -14,7 +14,6 @@ import android.view.inputmethod.SurroundingText;
 import android.view.inputmethod.TextSnapshot;
 import android.view.inputmethod.CursorAnchorInfo;
 import io.github.mekhontsev.magicdesk.hosted.HostedTextState;
-import io.github.mekhontsev.magicdesk.HostedEditorEdits.Text;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -229,8 +228,14 @@ final class HostedTextInputConnection extends BaseInputConnection {
         }
         if (binding.edits.pending()) return false;
         if (output.deleteText(state, before, after, codePoints, preview, cursor)) return true;
-        for (int i = 0; i < Math.min(1024, before); i++) press(KeyEvent.KEYCODE_DEL);
-        for (int i = 0; i < Math.min(1024, after); i++) press(KeyEvent.KEYCODE_FORWARD_DEL);
+        return deleteWithKeys(before, after);
+    }
+
+    private boolean deleteWithKeys(int before, int after) {
+        // Do not acknowledge a partial edit when the guest has no range-deletion protocol.
+        if (before > 1024 || after > 1024) return false;
+        for (int i = 0; i < before; i++) press(KeyEvent.KEYCODE_DEL);
+        for (int i = 0; i < after; i++) press(KeyEvent.KEYCODE_FORWARD_DEL);
         return true;
     }
 
@@ -332,8 +337,7 @@ final class HostedTextInputConnection extends BaseInputConnection {
     @Override public boolean requestCursorUpdates(int mode) { return requestCursorUpdates(mode, 0); }
 
     @Override public boolean requestCursorUpdates(int mode, int filter) {
-        if (!sameEditor() || !(view instanceof HostedSurfaceView)
-                || output.textState() == null
+        if (!(view instanceof HostedSurfaceView) || guestState() == null
                 || (mode & ~(CURSOR_UPDATE_IMMEDIATE | CURSOR_UPDATE_MONITOR)) != 0
                 || (filter & ~CURSOR_UPDATE_FILTER_INSERTION_MARKER) != 0) return false;
         if ((mode & CURSOR_UPDATE_MONITOR) != 0) binding.cursorObserver = this;

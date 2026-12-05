@@ -10,6 +10,7 @@ public class HostedTaskRequestsTest {
                         .replace("Consumer<", "java.util.function.Consumer<")
                         .replace("android.util.Log", "Log")
                         .replace("HostedWindowInteraction", "io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction")
+                + "static class AndroidAppTasks {" + RuntimeSourceFixture.methods("AndroidAppTasks", "info", "find", "raise") + "}"
                 + """
             static class Log {static void w(String tag,String message,Throwable error){}}
             static class Activity {
@@ -22,8 +23,9 @@ public class HostedTaskRequestsTest {
             }
             static class ActivityManager {
                 List<AppTask> getAppTasks(){return List.of(new AppTask());}
-                static class AppTask {
-                    int taskId=42; AppTask getTaskInfo(){return this;} void moveToFront(){}
+                static class RecentTaskInfo { int taskId=42; }
+                static class AppTask extends RecentTaskInfo {
+                    RecentTaskInfo getTaskInfo(){return this;} void moveToFront(){}
                 }
             }
             static class TaskRepository {

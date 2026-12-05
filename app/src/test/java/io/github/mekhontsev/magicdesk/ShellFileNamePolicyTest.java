@@ -14,6 +14,7 @@ public final class ShellFileNamePolicyTest {
 
     @Test
     public void rejectsPathComponentsAndEmptyNames() {
+        assertThrows(IllegalArgumentException.class, () -> ShellFileNamePolicy.validate("\0name"));
         assertThrows(IllegalArgumentException.class,
                 () -> ShellFileNamePolicy.validate("../notes.txt"));
         assertThrows(IllegalArgumentException.class,

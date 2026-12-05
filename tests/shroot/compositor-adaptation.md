@@ -33,7 +33,11 @@ python tests/shroot/test_kwin_binary_desktop.py --name steamos --directory WORK 
 python tests/shroot/test_kwin_binary_desktop.py --name steamos --directory WORK --case egl --cleanup
 ```
 
-Use the retained directory printed by the module driver for `WORK`. On NixOS
+Use the retained directory printed by the module driver for `WORK`. Rebuilding
+in that directory invalidates the previous adaptation; pass `--adapt` again to
+qualify it for a desktop launch. Local build artifacts are grouped by run ID.
+Ninja uses each fragment's compiler-reported headers, including generated Qt
+metadata, for incremental compilation. On NixOS
 use the Vulkan case instead of EGL. No other launch of the tested environment
 or competing display lease should be active.
 

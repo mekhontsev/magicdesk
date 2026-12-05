@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.util.Log;
+import android.view.Display;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -56,7 +57,7 @@ final class PhoneDesktopTaskRecovery {
         public TaskReadResult readTasks() {
             try {
                 return TaskReadResult.success(indexPhoneTasks(
-                        ShellAccess.readTaskSnapshots(-1, 200)));
+                        ShellAccess.readTaskInventory(Display.DEFAULT_DISPLAY)));
             } catch (IOException error) {
                 return TaskReadResult.failure(usefulMessage(error));
             }
@@ -178,12 +179,7 @@ final class PhoneDesktopTaskRecovery {
             return Result.cancelled();
         }
         final TaskReadResult stack = readTasks(continuation, environment);
-        if (stack.cancelled) {
-            return Result.cancelled();
-        }
-        if (!stack.success) {
-            return Result.failure(stack.output.trim());
-        }
+        if (!stack.success) return stack.failureResult();
         final CommandResult repository = runRead(
                 FrameworkDesktopShellApi.repositoryDumpCommand(), continuation, environment);
         if (repository.cancelled) {
@@ -192,11 +188,10 @@ final class PhoneDesktopTaskRecovery {
         if (!repository.success) {
             return Result.failure(repository.output.trim());
         }
+        final var retained = SystemUiDesktopRepositoryParser.parse(repository.output);
+        final Set<Integer> removedTasks = retained.tasksOn(removedDisplayId);
         final boolean removedDisplaySettled = removedDisplayId <= 0
-                || removedDisplayTransitionSettled(
-                        stack.tasks,
-                        repository.output,
-                        removedDisplayId);
+                || stack.tasks.keySet().containsAll(removedTasks);
         if (!removedDisplaySettled && !allowUnsettledRemoval) {
             return Result.pending(
                     "waiting for tasks from removed display "
@@ -205,14 +200,10 @@ final class PhoneDesktopTaskRecovery {
         Map<Integer, PhoneTask> liveTasks = stack.tasks;
         final Set<Integer> unavailableRemovedTaskIds = new LinkedHashSet<>();
         if (!removedDisplaySettled) {
-            unavailableRemovedTaskIds.addAll(
-                    SystemUiDesktopRepositoryParser.parseTaskIds(
-                            repository.output, removedDisplayId));
+            unavailableRemovedTaskIds.addAll(removedTasks);
             unavailableRemovedTaskIds.removeAll(liveTasks.keySet());
         }
-        final Set<Integer> phoneRepositoryTaskIds = new LinkedHashSet<>(
-                SystemUiDesktopRepositoryParser.parseTaskIds(
-                        repository.output, 0));
+        final Set<Integer> phoneRepositoryTaskIds = retained.tasksOn(0);
         excludeNonRecoverableTasks(phoneRepositoryTaskIds, liveTasks);
         final Set<Integer> missingTaskIds = new LinkedHashSet<>(
                 phoneRepositoryTaskIds);
@@ -220,15 +211,16 @@ final class PhoneDesktopTaskRecovery {
         final Set<Integer> unavailablePhoneTaskIds = new LinkedHashSet<>();
         if (!missingTaskIds.isEmpty()) {
             final CommandResult revived = runMutation(
-                    createReviveCommand(missingTaskIds),
+                    createReviveCommand(retained.userId(), missingTaskIds),
                     continuation,
                     environment);
             if (revived.cancelled) {
                 return Result.cancelled();
             }
             if (revived.success) {
-                liveTasks = waitForPhoneTasks(
-                        missingTaskIds, continuation, environment);
+                final TaskReadResult observed = waitForPhoneTasks(missingTaskIds, continuation, environment);
+                if (!observed.success) return observed.failureResult();
+                liveTasks = observed.tasks;
             }
             if (cancelled(continuation)) {
                 return Result.cancelled();
@@ -243,26 +235,20 @@ final class PhoneDesktopTaskRecovery {
 
         if (!unavailableRemovedTaskIds.isEmpty()) {
             final CommandResult revived = runMutation(
-                    createReviveCommand(unavailableRemovedTaskIds),
+                    createReviveCommand(retained.userId(), unavailableRemovedTaskIds),
                     continuation,
                     environment);
             if (revived.cancelled) {
                 return Result.cancelled();
             }
             if (revived.success) {
-                liveTasks = waitForPhoneTasks(
-                        unavailableRemovedTaskIds,
-                        continuation,
-                        environment);
+                final TaskReadResult observed = waitForPhoneTasks(unavailableRemovedTaskIds, continuation, environment);
+                if (!observed.success) return observed.failureResult();
+                liveTasks = observed.tasks;
             } else {
                 final TaskReadResult currentStack = readTasks(
                         continuation, environment);
-                if (currentStack.cancelled) {
-                    return Result.cancelled();
-                }
-                if (!currentStack.success) {
-                    return Result.failure(currentStack.output.trim());
-                }
+                if (!currentStack.success) return currentStack.failureResult();
                 liveTasks = currentStack.tasks;
             }
             unavailableRemovedTaskIds.removeAll(liveTasks.keySet());
@@ -271,7 +257,7 @@ final class PhoneDesktopTaskRecovery {
         final Set<Integer> taskIds = new LinkedHashSet<>(
                 phoneRepositoryTaskIds);
         taskIds.retainAll(liveTasks.keySet());
-        taskIds.addAll(retainedPhoneTasks(repository.output, liveTasks));
+        taskIds.addAll(retainedPhoneTasks(retained, liveTasks));
         for (final PhoneTask task : liveTasks.values()) {
             if (task.freeform && isRecoverable(task)) {
                 taskIds.add(Integer.valueOf(task.taskId));
@@ -362,9 +348,8 @@ final class PhoneDesktopTaskRecovery {
                         ? currentStack.output.trim()
                         : currentRepository.output.trim());
             }
-            final Set<Integer> remaining = new LinkedHashSet<>(
-                    SystemUiDesktopRepositoryParser.parseTaskIds(
-                            currentRepository.output, 0));
+            final var retainedNow = SystemUiDesktopRepositoryParser.parse(currentRepository.output);
+            final Set<Integer> remaining = retainedNow.tasksOn(0);
             final Map<Integer, PhoneTask> currentTasks =
                     currentStack.tasks;
             excludeNonRecoverableTasks(remaining, currentTasks);
@@ -374,16 +359,11 @@ final class PhoneDesktopTaskRecovery {
             unavailablePhoneTaskIds.addAll(unavailablePhoneTaskIdsNow);
             unavailablePhoneTaskIds.removeAll(currentTasks.keySet());
             remaining.retainAll(currentTasks.keySet());
-            remaining.addAll(retainedPhoneTasks(
-                    currentRepository.output, currentTasks));
+            remaining.addAll(retainedPhoneTasks(retainedNow, currentTasks));
             final Set<Integer> unavailableRemovedTaskIdsNow =
                     new LinkedHashSet<>();
             if (removedDisplayId > 0) {
-                final Set<Integer> removedDisplayTaskIds =
-                        new LinkedHashSet<>(
-                                SystemUiDesktopRepositoryParser.parseTaskIds(
-                                        currentRepository.output,
-                                        removedDisplayId));
+                final Set<Integer> removedDisplayTaskIds = retainedNow.tasksOn(removedDisplayId);
                 remaining.addAll(removedDisplayTaskIds);
                 unavailableRemovedTaskIdsNow.addAll(removedDisplayTaskIds);
                 unavailableRemovedTaskIdsNow.removeAll(currentTasks.keySet());
@@ -439,14 +419,9 @@ final class PhoneDesktopTaskRecovery {
                 : environment.readTasks();
     }
 
-    private static String createReviveCommand(final Set<Integer> taskIds) {
-        final StringBuilder arguments = new StringBuilder();
-        for (final Integer taskId : taskIds) {
-            if (arguments.length() > 0) {
-                arguments.append(' ');
-            }
-            arguments.append(taskId.intValue());
-        }
+    private static String createReviveCommand(final int userId, final Set<Integer> taskIds) {
+        final StringBuilder arguments = new StringBuilder().append(userId);
+        for (final int taskId : taskIds) arguments.append(' ').append(taskId);
         return AppProcessCommand.run(RECOVERY_COMMAND, arguments.toString());
     }
 
@@ -455,12 +430,11 @@ final class PhoneDesktopTaskRecovery {
                 FULLSCREEN_COMMAND, "0 " + taskId);
     }
 
-    private static Map<Integer, PhoneTask> waitForPhoneTasks(
+    private static TaskReadResult waitForPhoneTasks(
             final Set<Integer> taskIds,
             final Continuation continuation,
             final Environment environment) {
-        Map<Integer, PhoneTask> tasks = Collections.emptyMap();
-        final TaskReadResult result = BoundedStateAwaiter.awaitUnchecked(
+        return BoundedStateAwaiter.awaitUnchecked(
                 BoundedStateAwaiter.Reason.TASK_APPEARANCE,
                 2_000L,
                 100L,
@@ -468,7 +442,6 @@ final class PhoneDesktopTaskRecovery {
                 current -> current.cancelled
                         || !current.success
                         || current.tasks.keySet().containsAll(taskIds));
-        return result == null ? tasks : result.tasks;
     }
 
     private static boolean waitForTaskMode(
@@ -556,17 +529,6 @@ final class PhoneDesktopTaskRecovery {
         return phoneTaskIds.containsAll(removedTaskIds);
     }
 
-    private static boolean removedDisplayTransitionSettled(
-            final Map<Integer, PhoneTask> phoneTasks,
-            final String repositoryOutput,
-            final int removedDisplayId) {
-        final Set<Integer> removedTaskIds =
-                SystemUiDesktopRepositoryParser.parseTaskIds(
-                        repositoryOutput, removedDisplayId);
-        return removedTaskIds.isEmpty()
-                || phoneTasks.keySet().containsAll(removedTaskIds);
-    }
-
     private static void excludeNonRecoverableTasks(
             final Set<Integer> taskIds,
             final Map<Integer, PhoneTask> liveTasks) {
@@ -577,14 +539,13 @@ final class PhoneDesktopTaskRecovery {
     }
 
     private static Set<Integer> retainedPhoneTasks(
-            final String repositoryOutput,
+            final SystemUiDesktopRepositoryParser.Repository retained,
             final Map<Integer, PhoneTask> phoneTasks) {
         final Set<Integer> result = new LinkedHashSet<>();
         // WM can finish moving a task home while WMShell still indexes it
         // under its old display. Inspect every group, but mutate only tasks
         // whose current framework snapshot proves they are on the phone.
-        for (final Set<Integer> taskIds : SystemUiDesktopRepositoryParser
-                .parseTaskIdsByDisplay(repositoryOutput).values()) {
+        for (final Set<Integer> taskIds : retained.byDisplay().values()) {
             for (final Integer taskId : taskIds) {
                 if (isRecoverable(phoneTasks.get(taskId))) {
                     result.add(taskId);
@@ -648,13 +609,7 @@ final class PhoneDesktopTaskRecovery {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     interface Continuation {
@@ -698,6 +653,10 @@ final class PhoneDesktopTaskRecovery {
             this.output = output == null ? "" : output;
             this.tasks = tasks == null
                     ? Collections.emptyMap() : tasks;
+        }
+
+        Result failureResult() {
+            return cancelled ? Result.cancelled() : Result.failure(output.trim());
         }
 
         static TaskReadResult success(

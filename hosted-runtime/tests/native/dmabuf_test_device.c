@@ -8,17 +8,16 @@
 static pid_t producer_pid;
 __attribute__((constructor)) static void capture_producer(void) { producer_pid = getpid(); }
 
-MdgDevice *__real_mdg_device_create(bool software);
+bool __real_mdg_vk_create(MdgDevice *device);
 
 /* Optional test-only headless loader: guest Mesa need not expose Android
  * surfaces/AHardwareBuffer. The default still uses the production device. */
-MdgDevice *__wrap_mdg_device_create(bool software) {
+bool __wrap_mdg_vk_create(MdgDevice *d) {
     bool producer = getpid() == producer_pid;
     const char *path = getenv(producer ? "MDG_TEST_PRODUCER_VULKAN" : "MDG_TEST_CONSUMER_VULKAN");
-    if (!path || !*path) return __real_mdg_device_create(software);
-    assert(!software && path[0] == '/');
-    MdgDevice *d = calloc(1, sizeof(*d));
-    Gpu *g = calloc(1, sizeof(*g)); assert(d && g); d->gpu = g;
+    if (!path || !*path) return __real_mdg_vk_create(d);
+    assert(path[0] == '/');
+    Gpu *g = calloc(1, sizeof(*g)); assert(g); d->gpu = g;
     g->library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!g->library) fprintf(stderr, "%s\n", dlerror());
     assert(g->library);
@@ -35,16 +34,16 @@ MdgDevice *__wrap_mdg_device_create(bool software) {
     LOAD_INSTANCE(CreateDevice);
     LOAD_INSTANCE(GetDeviceProcAddr);
 #undef LOAD_INSTANCE
-    uint32_t count = 1;
-    assert(EnumeratePhysicalDevices(g->instance, &count, &g->physical) == VK_SUCCESS && count == 1);
+    uint32_t count = 0;
+    assert(EnumeratePhysicalDevices(g->instance, &count, NULL) == VK_SUCCESS && count);
+    count = 1;
+    VkResult enumerated = EnumeratePhysicalDevices(g->instance, &count, &g->physical);
+    assert((enumerated == VK_SUCCESS || enumerated == VK_INCOMPLETE) && count == 1 && g->physical);
     VkPhysicalDeviceProperties properties; GetPhysicalDeviceProperties(g->physical, &properties);
     snprintf(d->name, sizeof(d->name), "%.240s", properties.deviceName);
     printf("%s headless GPU=%s driver=%08x\n", producer ? "producer" : "consumer", d->name, properties.driverVersion);
     fflush(stdout);
-    VkQueueFamilyProperties queues[32]; count = 32;
-    GetPhysicalDeviceQueueFamilyProperties(g->physical, &count, queues);
-    while (g->family < count && !(queues[g->family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) ++g->family;
-    assert(g->family < count);
+    assert(mdg_vk_graphics_family(GetPhysicalDeviceQueueFamilyProperties, g->physical, &g->family));
     float priority = 1;
     VkDeviceQueueCreateInfo queue = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = g->family,
         .queueCount = 1, .pQueuePriorities = &priority};
@@ -64,5 +63,5 @@ MdgDevice *__wrap_mdg_device_create(bool software) {
     VkCommandPoolCreateInfo pool = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = g->family};
     assert(g->CreateCommandPool(g->device, &pool, NULL, &g->pool) == VK_SUCCESS);
-    return d;
+    return true;
 }

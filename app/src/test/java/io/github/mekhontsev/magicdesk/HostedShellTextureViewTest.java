@@ -95,21 +95,37 @@ public final class HostedShellTextureViewTest {
             """);
     }
 
+    @Test public void detachFailureStillReleasesTextureSurface() throws Exception {
+        verify("""
+            var output = new HostedShellOutput();
+            var view = new HostedShellTextureView(new Context(), output, ignored -> {});
+            var texture = new SurfaceTexture();
+            view.onSurfaceTextureAvailable(texture, 80, 40); var previous = view.surface;
+            output.detachFailure = new IllegalStateException("detach");
+            try { view.onSurfaceTextureDestroyed(texture); throw new AssertionError("failure lost"); }
+            catch (RuntimeException error) { check(error == output.detachFailure, "error replaced"); }
+            check(previous.releases == 1, "surface retained until close");
+            view.close();
+            check(previous.releases == 1 && view.surface == null, "surface retained or released twice");
+            """);
+    }
+
     private static void verify(String body) throws Exception {
         String source = Files.readString(Path.of(RuntimeSourceFixture.MAIN + "HostedShellTextureView.java"));
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 "static " + source.substring(source.indexOf("final class HostedShellTextureView")) + STUBS
                 + "public static void verify() throws Exception { " + body + " }",
-                "HostedShellFrame", "ShellBounds", "HostedViewport", "ShellFrameAdmission");
+                "HostedShellFrame", "ShellBounds", "HostedViewport", "ShellFrameAdmission", "ResourceCleanup");
     }
 
     private static final String STUBS = """
         static class Context { }
         static class SurfaceTexture { }
         static class Surface {
+            int releases;
             Surface(SurfaceTexture texture) { }
             boolean isValid() { return true; }
-            void release() { }
+            void release() { releases++; }
         }
         static class Looper { static Object getMainLooper() { return null; } }
         static final ArrayDeque<Runnable> events = new ArrayDeque<>();
@@ -170,12 +186,13 @@ public final class HostedShellTextureViewTest {
             boolean navigationHeld() { return navigation; }
         }
         static class HostedShellOutput {
+            RuntimeException detachFailure;
             int closes, detaches;
             final List<CompletableFuture<Void>> submissions = new ArrayList<>();
             CompletableFuture<Void> present(Surface surface, ShellBounds viewport) {
                 var result = new CompletableFuture<Void>(); submissions.add(result); return result;
             }
-            void setSurface(Surface surface, int w, int h) { detaches++; }
+            void setSurface(Surface surface, int w, int h) { detaches++; if (detachFailure != null) throw detachFailure; }
             void close() { closes++; }
         }
         static HostedShellFrame frame() { return new HostedShellFrame(new ShellBounds(0,0,80,40), true,

@@ -7,13 +7,13 @@ import java.util.List;
 
 /** Guest paths never become Android file paths; recipes capture immutable store identities. */
 final class GuestApplicationRecords {
+    static final int MAX_RECORDS = 1024;
     record Snapshot(List<DesktopApplicationRepository.Entry> entries, String error) { }
 
-
     static Snapshot parse(String text, DesktopExecBackend backend) throws Exception {
-        if (text.length() > GuestImageFiles.JSON_LIMIT) throw new IllegalArgumentException("Guest catalog too large");
+        if (text.length() > GuestCommandReply.JSON_LIMIT) throw new IllegalArgumentException("Guest catalog too large");
         JSONArray records = new JSONArray(text);
-        if (records.length() > 1024) throw new IllegalArgumentException("Too many guest applications");
+        if (records.length() > MAX_RECORDS) throw new IllegalArgumentException("Too many guest applications");
         var entries = new ArrayList<DesktopApplicationRepository.Entry>();
         var errors = new ArrayList<String>();
         var ids = new HashSet<String>();
@@ -21,7 +21,7 @@ final class GuestApplicationRecords {
             String context = "Guest record " + (i + 1);
             try {
                 var record = records.getJSONObject(i);
-                var environment = GuestEnvironmentCatalog.parse(new JSONArray().put(record.getJSONObject("environment")).toString(), backend).get(0);
+                var environment = GuestEnvironmentCatalog.parseEntry(record.getJSONObject("environment"), backend);
                 context = environment.name();
                 if (record.has("error")) {
                     errors.add(environment.name() + ": " + record.getString("error"));

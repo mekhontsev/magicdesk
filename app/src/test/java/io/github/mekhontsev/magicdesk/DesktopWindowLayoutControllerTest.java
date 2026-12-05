@@ -56,6 +56,41 @@ public final class DesktopWindowLayoutControllerTest {
         assertFalse(states.state(10).isWindowedTransition());
     }
 
+    @Test public void supersededSuccessCannotInstallItsPolicyContinuation() {
+        final var tasks = List.of(task(10, "freeform"));
+        final var workspace = controller.workspace(3, AREA, tasks, Set.of(), 10);
+        final var plan = new WindowLayoutPolicy.Plan(List.of(new WindowLayoutPolicy.Placement(
+                10, TILE, WindowLayoutPolicy.Retention.ARRANGEMENT)),
+                (next, request) -> WindowLayoutPolicy.Plan.EMPTY);
+        controller.execute(workspace, plan, tasks, () -> current, result -> results.add(result.success));
+        execute(tasks, WindowLayoutPolicy.Retention.ARRANGEMENT);
+        submissions.get(0).onComplete(new TaskRepository.ActionResult(true, "late"));
+        assertEquals(List.of(false), results);
+        assertFalse(controller.observesWorkspace());
+        assertTrue(states.state(10).isWindowedTransition());
+        submissions.get(1).onComplete(new TaskRepository.ActionResult(true, "current"));
+        assertEquals(List.of(false, true), results);
+    }
+
+    @Test public void observedBoundsDoNotPreventRejectedArrangementRollback() {
+        execute(List.of(task(10, "freeform")), WindowLayoutPolicy.Retention.ARRANGEMENT);
+        var state = states.state(10);
+        state.clearBoundsTransition(state.boundsTransition());
+        submissions.get(0).onComplete(new TaskRepository.ActionResult(false, "rejected"));
+        assertNull(state.arrangedWindowBounds());
+        assertFalse(state.isWindowedTransition());
+        assertEquals(List.of(false), results);
+    }
+
+    @Test public void rejectedPlacementCannotOverwriteLaterNativeArrangement() {
+        execute(List.of(task(10, "freeform")), WindowLayoutPolicy.Retention.ARRANGEMENT);
+        var state = states.state(10);
+        state.clearBoundsTransition(state.boundsTransition());
+        state.setArrangedWindowBounds(DesktopWindowLayoutController.rect(ORIGINAL));
+        submissions.get(0).onComplete(new TaskRepository.ActionResult(false, "rejected"));
+        assertEquals(ORIGINAL, DesktopWindowLayoutController.bounds(state.arrangedWindowBounds()));
+    }
+
     @Test public void batchFailureRestoresAllGeometryOwnership() {
         execute(List.of(task(10, "freeform"), task(20, "freeform")), WindowLayoutPolicy.Retention.LAYOUT);
         assertEquals(2, batches.get(0).size());

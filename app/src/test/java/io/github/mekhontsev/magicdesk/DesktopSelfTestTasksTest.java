@@ -9,11 +9,26 @@ import org.junit.Test;
 
 public final class DesktopSelfTestTasksTest {
     @Test
+    public void displayRemovalRequiresObservableHierarchyAndTracksOnlyItsOwnPlanes() throws Exception {
+        String root = "ACTIVITY MANAGER CONTAINERS (dumpsys activity containers)\n ROOT type=undefined\n";
+        String other = root + " " + ShellFullscreenTaskPlanes.slotNamePrefix(10) + "0 type=undefined\n";
+        assertFalse(DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1, other));
+        assertTrue(DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1,
+                other + " " + ShellFullscreenTaskPlanes.slotNamePrefix(1) + "2 type=undefined\n"));
+        for (String invalid : new String[] {"", "permission denied", "ACTIVITY MANAGER CONTAINERS", root + "DUMP TIMEOUT"}) {
+            org.junit.Assert.assertThrows(java.io.IOException.class,
+                    () -> DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1, invalid));
+        }
+    }
+
+    @Test
     public void resolvesAbbreviatedActivityAgainstRequestedClassPackage() {
-        assertTrue(DesktopSelfTestTasks.hasClass(
-                "com.example/.Fixture", "com.example.Fixture"));
-        assertFalse(DesktopSelfTestTasks.hasClass(
-                "com.other/.Fixture", "com.example.Fixture"));
+        String owner = DesktopSelfTestComponents.PACKAGE_NAME;
+        String fixture = DesktopSelfTestComponents.FIXTURE_CLASS;
+        assertTrue(DesktopSelfTestTasks.hasClass(owner + "/.DesktopSelfTestActivity", fixture));
+        assertTrue(DesktopSelfTestTasks.hasClass(owner + "/" + fixture, fixture));
+        assertFalse(DesktopSelfTestComponents.isFixtureComponent("com.other/" + fixture));
+        assertFalse(DesktopSelfTestComponents.isFixtureComponent("com.other/.DesktopSelfTestActivity"));
     }
 
     @Test
@@ -35,10 +50,10 @@ public final class DesktopSelfTestTasksTest {
                         + ".DesktopSelfTestActivity} visible=true\n";
 
         assertEquals(22, DesktopSelfTestTasks.findTask(
-                stack, 8,
+                TaskStackParser.parse(stack), 8,
                 "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity").taskId);
         assertNull(DesktopSelfTestTasks.findTask(
-                stack, 3,
+                TaskStackParser.parse(stack), 3,
                 "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity"));
     }
 
@@ -55,7 +70,7 @@ public final class DesktopSelfTestTasksTest {
                         + "visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findDesktopTaskOnAnyDisplay(
-                stack).taskId);
+                TaskStackParser.parse(stack)).taskId);
     }
 
     @Test
@@ -77,7 +92,7 @@ public final class DesktopSelfTestTasksTest {
                         + ".DesktopSelfTestActivity} visible=true\n";
 
         assertEquals(23, DesktopSelfTestTasks.findTask(
-                stack, 8, fixture, task -> task.taskId == 23).taskId);
+                TaskStackParser.parse(stack), 8, fixture, task -> task.taskId == 23).taskId);
     }
 
     @Test
@@ -103,7 +118,7 @@ public final class DesktopSelfTestTasksTest {
                         + ".DesktopSelfTestActivity} visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findFrontTask(
-                stack, 8).taskId);
+                TaskStackParser.parse(stack), 8).taskId);
     }
 
     @Test
@@ -124,7 +139,7 @@ public final class DesktopSelfTestTasksTest {
                         + "visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findFrontTask(
-                stack, 8).taskId);
+                TaskStackParser.parse(stack), 8).taskId);
     }
 
     @Test
@@ -145,7 +160,7 @@ public final class DesktopSelfTestTasksTest {
                         + "visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findFrontTask(
-                stack, 8).taskId);
+                TaskStackParser.parse(stack), 8).taskId);
     }
 
 }

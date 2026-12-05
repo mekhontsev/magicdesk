@@ -87,7 +87,7 @@ final class DesktopLayoutController {
             mRuntimeState.onImeVisibilityChanged(imeVisible);
             applyViewport(mRuntimeState.displayId() == Display.DEFAULT_DISPLAY
                     ? DesktopViewport.fromPhoneDesktopWindowMetrics(
-                            metrics, windowInsets)
+                            mActivity.getResources(), metrics, windowInsets)
                     : DesktopViewport.fromDisplayBounds(metrics.getBounds()));
             return windowInsets;
         });
@@ -125,9 +125,10 @@ final class DesktopLayoutController {
     }
 
     void refreshShellLayout() {
+        final var previous = mAppliedLayout;
         updateShellLayout();
-        applyViewportPadding();
-        updatePanelBounds();
+        // A geometry commit notified us synchronously. Style-only changes still affect panel overflow.
+        if (mAppliedLayout == previous) updatePanelBounds();
     }
 
     private void updateShellLayout() {
@@ -165,7 +166,8 @@ final class DesktopLayoutController {
         final ShellLayout.Snapshot next = mShellLayout.snapshot();
         mAppliedLayout = next;
         if (previous == next) return;
-        if (previous == null || !previous.panelArea().equals(next.panelArea())) applyViewportPadding();
+        if (previous == null || !previous.panelArea().equals(next.panelArea())
+                || !previous.output().equals(next.output())) applyViewportPadding();
         updatePanelBounds();
         if (previous != null && !previous.workArea().equals(next.workArea())) mRuntimeState.onWorkAreaChanged();
     }
@@ -175,7 +177,8 @@ final class DesktopLayoutController {
             final WindowMetrics metrics =
                     mActivity.getWindowManager().getCurrentWindowMetrics();
             return mRuntimeState.displayId() == Display.DEFAULT_DISPLAY
-                    ? DesktopViewport.fromPhoneDesktopWindowMetrics(metrics)
+                    ? DesktopViewport.fromPhoneDesktopWindowMetrics(
+                            mActivity.getResources(), metrics, metrics.getWindowInsets())
                     : DesktopViewport.fromDisplayBounds(metrics.getBounds());
         } catch (RuntimeException e) {
             Log.w(TAG, "failed to read desktop viewport", e);
@@ -194,9 +197,7 @@ final class DesktopLayoutController {
         }
         mViewport = viewport;
         updateShellLayout();
-        applyViewportPadding();
         updateSystemBarBackdrops();
-        updatePanelBounds();
         mRuntimeState.onViewportChanged();
     }
 
@@ -213,14 +214,15 @@ final class DesktopLayoutController {
 
     private List<DesktopTaskbarHost.Panel> hostPanels() {
         final List<DesktopTaskbarHost.Panel> result = new ArrayList<>();
-        for (ShellPanel panel : AppearanceStore.current(mActivity).composition().panels()) {
+        final var appearance = AppearanceStore.current(mActivity);
+        final float density = mActivity.getResources().getDisplayMetrics().density;
+        final boolean animate = !appearance.motion().reduced() && android.animation.ValueAnimator.areAnimatorsEnabled();
+        for (ShellPanel panel : appearance.composition().panels()) {
             final ShellLayout.Surface surface = mShellLayout.panel(panel.id());
             final View view = mPanels.panelView(panel.id());
             if (surface == null || view == null) continue;
-            var motion = AppearanceStore.current(mActivity).motion();
-            int overflow = motion.reduced() || !android.animation.ValueAnimator.areAnimatorsEnabled() ? 0
-                    : panel.style().hover().overflow(panel.edge().vertical() ? surface.content().width() : surface.content().height(),
-                            mActivity.getResources().getDisplayMetrics().density);
+            int overflow = animate ? panel.style().hover().overflow(
+                    panel.edge().vertical() ? surface.content().width() : surface.content().height(), density) : 0;
             result.add(new DesktopTaskbarHost.Panel(panel.id(), view, panel.edge(),
                     rect(surface.content()), rect(surface.paint()), rect(mViewport.outputGeometry()), overflow));
         }

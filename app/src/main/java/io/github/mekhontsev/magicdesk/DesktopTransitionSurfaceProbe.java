@@ -6,45 +6,12 @@ import java.util.Collections;
 import java.util.List;
 
 /** Samples one desktop pixel around a self-test task transition. */
-public final class DesktopTransitionSurfaceProbe {
+final class DesktopTransitionSurfaceProbe {
     // Window composition can shift an unchanged wallpaper by a few channel
     // levels. Keep that noise distinct from a replaced desktop surface.
     private static final int COLOR_TOLERANCE = 8;
 
     private DesktopTransitionSurfaceProbe() {
-    }
-
-    static String createCaptureCommand(
-            final DisplayCaptureSource captureSource,
-            final int x,
-            final int y) {
-        validatePoint(captureSource, x, y);
-        return AppProcessCommand.run(
-                DesktopTransitionSurfaceProbe.class.getName(),
-                "capture " + captureSource.commandArgument()
-                        + " " + x + " " + y);
-    }
-
-    static Reference parseReference(
-            final DisplayCaptureSource captureSource,
-            final int x,
-            final int y,
-            final String output) throws IOException {
-        final java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("(?m)^desktop-pixel=([0-9a-fA-F]{8})$")
-                .matcher(output == null ? "" : output);
-        if (!matcher.find()) {
-            throw new IOException("desktop pixel capture returned no color");
-        }
-        try {
-            return new Reference(
-                    captureSource,
-                    x,
-                    y,
-                    (int) Long.parseLong(matcher.group(1), 16));
-        } catch (NumberFormatException error) {
-            throw new IOException("invalid desktop pixel color", error);
-        }
     }
 
     static boolean parseReportedSurfaceChange(final String output)
@@ -88,35 +55,6 @@ public final class DesktopTransitionSurfaceProbe {
 
     static Observation begin(final Reference reference) {
         return new Observation(reference);
-    }
-
-    public static void main(final String[] args) {
-        if (args.length != 4 || !"capture".equals(args[0])) {
-            System.err.println("usage: DesktopTransitionSurfaceProbe "
-                    + "capture <capture-source> <x> <y>");
-            System.exit(64);
-            return;
-        }
-        try {
-            final DisplayCaptureSource captureSource =
-                    DisplayCaptureSource.parse(args[1]);
-            final int x = Integer.parseInt(args[2]);
-            final int y = Integer.parseInt(args[3]);
-            validatePoint(captureSource, x, y);
-            System.out.println("desktop-pixel="
-                    + formatColor(capturePixel(captureSource, x, y)));
-        } catch (IOException | RuntimeException error) {
-            System.err.println("desktop pixel capture failed: "
-                    + usefulMessage(error));
-            System.exit(1);
-        }
-    }
-
-    private static int capturePixel(
-            final DisplayCaptureSource captureSource,
-            final int x,
-            final int y) throws IOException {
-        return DisplayPixelProbe.capturePixel(captureSource, x, y);
     }
 
     private static void validatePoint(
@@ -247,7 +185,7 @@ public final class DesktopTransitionSurfaceProbe {
                 return;
             }
             try {
-                final int color = capturePixel(
+                final int color = DisplayPixelProbe.capturePixel(
                         mReference.captureSource,
                         mReference.x,
                         mReference.y);

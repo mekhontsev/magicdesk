@@ -27,7 +27,7 @@ public final class DesktopFocusVerificationTest {
                     final Executor mExecutor = new Executor();
                     long mTaskSampleGeneration = 11;
                     int mPendingFocusedTaskId = -1, mFocusConfirmationTaskId = -1;
-                    boolean mAcceptingEvents = true, mPendingConfirmationRequested, mDrainScheduled;
+                    Future<?> mClosing; boolean mPendingConfirmationRequested, mDrainScheduled;
                     void drainFocusChanges() {}
                 """ + RuntimeSourceFixture.nestedClass("ShellDesktopFocusController", "FocusObservation")
                 + RuntimeSourceFixture.methods("ShellDesktopFocusController",
@@ -78,7 +78,6 @@ public final class DesktopFocusVerificationTest {
                     static ComponentName getTaskTopActivity(Object task) { return new ComponentName(); }
                     static int getTaskActivityType(Object task) { return homeTarget ? 2 : 1; }
                     static int getTaskWindowingMode(Object task) { return 1; }
-                    static boolean isTaskVisible(Object task) { return taskVisible; }
                 }
                 static class FrameworkInputSnapshotSource {
                     static String readLocal() throws IOException, InterruptedException { return "input"; }
@@ -96,7 +95,7 @@ public final class DesktopFocusVerificationTest {
                 final InputWindows mInputWindowObservations = new InputWindows();
                 java.util.function.BooleanSupplier mRepairEnabled = () -> false;
                 int mDisplayId = -1, mMissingWindowRepairTaskId = -1;
-                static boolean focused, taskExists = true, taskVisible = true, sampleReady = true,
+                static boolean focused, taskExists = true, sampleReady = true,
                         homeTarget, repairSucceeds;
                 static int probes, repairs, reorders, samples;
                 void clearConfigurationOnWorker() { mDisplayId = -1; }
@@ -149,34 +148,21 @@ public final class DesktopFocusVerificationTest {
                         check(!fixture.convergeAfterCommitOnWorker(target, barrier, requestSample),
                                 "unobserved task commit acknowledged");
                         check(probes == 0, "input checked before task commit");
-                        check(!fixture.convergeTaskAfterCommitOnWorker(target, barrier),
-                                "unobserved structural commit acknowledged");
                         sampleReady = true;
-                        taskVisible = false;
-                        check(!fixture.convergeTaskAfterCommitOnWorker(target, barrier),
-                                "invisible structural target acknowledged");
-                        taskVisible = true;
-                        check(fixture.convergeTaskAfterCommitOnWorker(target, barrier),
-                                "visible committed structural target rejected");
                         target.cancelled = true;
                         probes = repairs = reorders = samples = 0;
                         check(!fixture.convergeAfterCommitOnWorker(target, barrier, requestSample),
                                 "cancelled input target acknowledged");
-                        check(!fixture.convergeTaskAfterCommitOnWorker(target, barrier),
-                                "cancelled structural target acknowledged");
                         check(probes == 0 && repairs == 0 && reorders == 0 && samples == 0,
                                 "cancelled target performed convergence work");
                         target.cancelled = false;
                         fixture.configureOnWorker(-1);
                         check(!fixture.convergeAfterCommitOnWorker(target, barrier, requestSample),
                                 "inactive focus controller acknowledged success");
-                        check(!fixture.convergeTaskAfterCommitOnWorker(target, barrier),
-                                "inactive structural controller acknowledged success");
                     }
                 }
                 """ + RuntimeSourceFixture.nestedClass("ShellDesktopFocusController", "CommitTarget")
                 + RuntimeSourceFixture.methods("ShellDesktopFocusController",
-                "configureOnWorker", "convergeAfterCommitOnWorker",
-                "convergeTaskAfterCommitOnWorker"));
+                "configureOnWorker", "convergeAfterCommitOnWorker"));
     }
 }

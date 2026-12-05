@@ -21,8 +21,8 @@ final class AutomationGraphicsObservation {
         String identity = workspace ? "workspaceId" : "sessionId";
         if (args.optString(identity, "").isBlank()) throw new IllegalArgumentException("Expected " + identity);
         if (args.has("parentWindowId") && (!condition.equals("graphics_window_present")
-                || AutomationJsonArguments.requiredLong(args, "parentWindowId") <= 0))
-            throw new IllegalArgumentException("parentWindowId requires graphics_window_present and a positive native ID");
+                || AutomationJsonArguments.requiredLong(args, "parentWindowId") < 0))
+            throw new IllegalArgumentException("parentWindowId requires graphics_window_present and a nonnegative native ID");
         if (args.has("windowTitle") && (!condition.equals("graphics_window_present")
                 || !(args.opt("windowTitle") instanceof String title) || title.length() > 4096))
             throw new IllegalArgumentException("windowTitle requires graphics_window_present and a string of at most 4096 characters");
@@ -31,7 +31,7 @@ final class AutomationGraphicsObservation {
         if (condition.startsWith("shell_surface_") && args.optString("surfaceId", "").isBlank()
                 && args.optString("sessionId", "").isBlank()) throw new IllegalArgumentException("Select surfaceId or sessionId");
         if (condition.equals("graphics_window_absent") || condition.equals("graphics_window_state") || condition.equals("graphics_host_attached")
-                || condition.equals("graphics_window_present") && args.has("windowId")) {
+                || (condition.equals("graphics_window_present") || condition.equals("graphics_output_ready")) && args.has("windowId")) {
             long window = AutomationJsonArguments.requiredLong(args, "windowId");
             if (window < 0 || window == 0 && condition.startsWith("graphics_window_") && !condition.equals("graphics_window_state"))
                 throw new IllegalArgumentException("Expected native windowId");
@@ -76,28 +76,24 @@ final class AutomationGraphicsObservation {
         var catalog = session.windows();
         var snapshot = AutomationGraphics.describe(session, catalog);
         result.put("session", snapshot);
-        if (condition.equals("graphics_ready")) return result.put("matched", session.ready());
-        if (condition.equals("graphics_output_ready")) return result.put("matched", session.offscreen().outputs().stream()
-                .anyMatch(output -> output.image.ready() && (!args.has("windowId") || output.window == args.optLong("windowId"))));
-        if (!session.ready()) return result;
+        boolean ready = snapshot.getBoolean("ready");
+        if (condition.equals("graphics_ready")) return result.put("matched", ready);
+        if (condition.equals("graphics_output_ready")) {
+            var outputs = snapshot.getJSONObject("offscreen").getJSONArray("outputs");
+            return result.put("matched", hasReadyOutput(outputs, args));
+        }
+        if (!ready) return result;
         if (condition.equals("graphics_window_present"))
             return result.put("matched", catalog.stream().anyMatch(window -> presentMatches(window, args)));
         long window = AutomationJsonArguments.requiredLong(args, "windowId");
-        var selected = catalog.stream().filter(item -> item.id() == window).findFirst().orElse(null);
         switch (condition) {
-            case "graphics_window_absent" -> { return result.put("matched", selected == null); }
+            case "graphics_window_absent" -> { return result.put("matched", catalog.stream().noneMatch(item -> item.id() == window)); }
             case "graphics_host_attached", "graphics_window_state" -> {
-                var matching = new JSONArray();
-                var hosts = snapshot.getJSONArray("hosts");
-                for (int i = 0; i < hosts.length(); ++i) {
-                    var host = hosts.getJSONObject(i);
-                    if ((window == 0 ? !host.getBoolean("wholeDesktop") : host.getLong("windowId") != window)
-                            || args.has("taskId") && host.getInt("taskId") != args.getInt("taskId")) continue;
-                    matching.put(host);
-                }
+                boolean attachedOnly = condition.equals("graphics_host_attached");
+                var matching = matchingHosts(snapshot.getJSONArray("hosts"), window, args, attachedOnly);
                 result.put("matchingHosts", matching);
-                if (condition.equals("graphics_host_attached")) {
-                    for (int i = 0; i < matching.length(); ++i) if (matching.getJSONObject(i).getBoolean("attached")) return result.put("matched", true);
+                if (attachedOnly) {
+                    return result.put("matched", matching.length() != 0);
                 } else if (matching.length() == 1) {
                     var state = matching.getJSONObject(0).optJSONObject("state");
                     if (state != null) return result.put("matched", stateMatches(state, args));
@@ -106,6 +102,27 @@ final class AutomationGraphicsObservation {
             }
             default -> throw new IllegalArgumentException("Unknown graphical condition");
         }
+    }
+    static boolean hasReadyOutput(JSONArray outputs, JSONObject args) throws JSONException {
+        Long window = args.has("windowId") ? AutomationJsonArguments.requiredLong(args, "windowId") : null;
+        for (int i = 0; i < outputs.length(); i++) {
+            var output = outputs.getJSONObject(i);
+            if ((window == null || output.getLong("windowId") == window) && output.getBoolean("ready")) return true;
+        }
+        return false;
+    }
+    static JSONArray matchingHosts(JSONArray hosts, long window, JSONObject args, boolean attachedOnly) throws JSONException {
+        Integer display = args.has("displayId") ? AutomationJsonArguments.requiredInt(args, "displayId") : null;
+        Integer task = args.has("taskId") ? AutomationJsonArguments.requiredInt(args, "taskId") : null;
+        var matching = new JSONArray();
+        for (int i = 0; i < hosts.length(); i++) {
+            var host = hosts.getJSONObject(i);
+            if ((window == 0 ? host.getBoolean("wholeDesktop") : host.getLong("windowId") == window)
+                    && (!attachedOnly || host.getBoolean("attached"))
+                    && (display == null || host.getInt("displayId") == display)
+                    && (task == null || host.getInt("taskId") == task)) matching.put(host);
+        }
+        return matching;
     }
     static boolean presentMatches(GraphicalSessions.Window window, JSONObject args) {
         return window.mapped() && (!args.has("windowId") || window.id() == args.optLong("windowId"))

@@ -65,11 +65,13 @@ struct engine {
 
 static void signal_fd(int fd) {
     uint64_t one = 1;
-    if (write(fd, &one, sizeof(one)) < 0 && errno != EAGAIN) { /* Owner closes after callbacks stop. */ }
+    /* EAGAIN means a wakeup is already pending. Ownership outlives the callbacks. */
+    (void)TEMP_FAILURE_RETRY(write(fd, &one, sizeof(one)));
 }
 static void drain_fd(int fd) {
     uint64_t count;
-    while (read(fd, &count, sizeof(count)) > 0) { }
+    /* One read takes the entire eventfd count. Later writes are new notifications. */
+    (void)TEMP_FAILURE_RETRY(read(fd, &count, sizeof(count)));
 }
 static aaudio_data_callback_result_t output_data(AAudioStream *stream, void *data,
         void *audio, int32_t frames) {
@@ -503,19 +505,27 @@ JNIEXPORT void JNICALL JNI(destroy)(JNIEnv *env, jclass type, jlong handle) {
 }
 
 #ifdef MD_AUDIO_TEST_HOST
-static volatile sig_atomic_t stopped;
-static void stop_test(int signal) { stopped = 1; }
+#include <sys/signalfd.h>
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
-    signal(SIGTERM, stop_test);
-    signal(SIGINT, stop_test);
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGTERM);
+    sigaddset(&signals, SIGINT);
+    if (pthread_sigmask(SIG_BLOCK, &signals, NULL) != 0) return 1;
+    int stop_fd = signalfd(-1, &signals, SFD_CLOEXEC);
+    if (stop_fd < 0) return 1;
     struct engine *e = create_engine(argv[1], argv[2]);
-    if (!e) return 1;
-    fprintf(stderr, "audio-ready\n");
-    while (!stopped) {
-        struct pollfd fd = { e->event_fd, POLLIN, 0 };
-        /* EVENT_WAIT: graph demand or SIGTERM; test runner owns the failure deadline. */
-        if (poll(&fd, 1, -1) < 0) { if (errno == EINTR) continue; break; }
+    if (!e) { close(stop_fd); return 1; }
+    struct pollfd fds[] = { { stop_fd, POLLIN, 0 }, { e->event_fd, POLLIN, 0 } };
+    int result = 0;
+    fputc('+', stdout);
+    fflush(stdout);
+    for (;;) {
+        /* EVENT_WAIT: graph demand or pending termination; runner owns the failure deadline. */
+        if (TEMP_FAILURE_RETRY(poll(fds, 2, -1)) < 0) { result = 1; break; }
+        if (fds[0].revents & POLLIN) break;
+        if (fds[1].revents != POLLIN || fds[0].revents != 0) { result = 1; break; }
         drain_fd(e->event_fd);
         bool active = atomic_load(&e->active);
         fprintf(stderr, "active=%d received=%lu rendered=%lu nonzero=%lu error=%d\n", active,
@@ -523,10 +533,11 @@ int main(int argc, char **argv) {
                 atomic_load(&e->output_error));
         JNI(playback)(NULL, NULL, (jlong)(intptr_t)e, active, false);
     }
-    fprintf(stderr, "final received=%lu rendered=%lu nonzero=%lu callbacks=%lu overruns=%lu\n",
+    printf("final received=%lu rendered=%lu nonzero=%lu callbacks=%lu overruns=%lu\n",
             atomic_load(&e->received), atomic_load(&e->rendered), atomic_load(&e->nonzero),
             atomic_load(&e->callbacks), atomic_load(&e->overruns));
     release_engine(e);
-    return 0;
+    close(stop_fd);
+    return result;
 }
 #endif

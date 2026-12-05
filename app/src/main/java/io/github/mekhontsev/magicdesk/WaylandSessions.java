@@ -52,18 +52,24 @@ final class WaylandSessions {
             DesktopExecBackend backend, GraphicalLaunchOptions graphics, RecentApplicationStore.Entry recipe, boolean application) {
         if (name == null || name.isBlank() || name.length() > 128)
             throw new IllegalArgumentException("Session name must contain 1 to 128 characters");
+        String cwd = DesktopExecWorkingDirectory.normalize(directory);
         Session session = new Session(context.getApplicationContext(), name.trim(), new WaylandExecution(context, backend, graphics.keyboardDirectory(),
                 graphics.fileEnvironment(), graphics.desktop(), graphics.connectionMode()), recipe, graphics.desktop(), application);
-        synchronized (SESSIONS) { SESSIONS.put(session.id(), session); }
-        MAIN.post(() -> session.start(command, directory));
+        synchronized (SESSIONS) {
+            SESSIONS.put(session.id(), session);
+            if (!MAIN.post(() -> session.start(command, cwd))) {
+                SESSIONS.remove(session.id(), session);
+                throw new IllegalStateException("Wayland startup queue is unavailable");
+            }
+        }
         return session;
     }
 
     static Session find(String id) { synchronized (SESSIONS) { return SESSIONS.get(id); } }
     static List<Session> list() { synchronized (SESSIONS) { return List.copyOf(SESSIONS.values()); } }
     static int count() { synchronized (SESSIONS) { return SESSIONS.size(); } }
-    static void closeAll() { for (var session : list()) session.close(); }
-    static void prepareForExit() { for (var session : list()) session.presentation.close(); }
+    static void closeAll() { ResourceCleanup.all(list(), Session::close, null); }
+    static void prepareForExit() { ResourceCleanup.all(list(), session -> session.presentation.close(), null); }
     static void forgetLaunchSource(String termuxPackage, String path) {
         for (var session : list()) session.forgetRecipe(termuxPackage, path);
     }
@@ -149,10 +155,10 @@ final class WaylandSessions {
             if (stopped()) return;
             socket = endpoint;
             state = "READY";
-            if (!desktop) resources.reserve().attach(new LinuxAppearance(context, value -> {
+            if (!desktop) LinuxAppearance.follow(context, resources, value -> {
                 var connection = renderer;
                 if (!stopped() && connection != null) connection.setColorScheme(value);
-            }));
+            });
             MAIN.removeCallbacks(timeout);
             // EVENT_WAIT: first client map after an application launch; expiry fails the launch.
             if (application) MAIN.postDelayed(applicationTimeout, 60_000);
@@ -215,7 +221,7 @@ final class WaylandSessions {
         private void start(String command, String directory) {
             if (stopped()) return;
             startupCommand = command;
-            startupDirectory = DesktopExecWorkingDirectory.normalize(directory);
+            startupDirectory = directory;
             try {
                 MagicDeskRuntime.startTools(context, false);
                 context.registerReceiver(admission, new IntentFilter(WaylandServer.ACTION), null, MAIN, Context.RECEIVER_EXPORTED);
@@ -288,8 +294,8 @@ final class WaylandSessions {
         @Override public void dragEvent(long output, long offer, boolean finished, boolean accepted) {
             if (!stopped()) for (var listener : listeners) listener.dragEvent(output, offer, finished, accepted);
         }
-        synchronized void host(int taskId, long window) { hosts.put(taskId, window); presentation.claim(window); }
-        synchronized void releaseHost(int taskId) { hosts.remove(taskId); }
+        @Override public synchronized void host(int taskId, long window, boolean focused) { hosts.put(taskId, window); presentation.claim(window); }
+        @Override public synchronized void releaseHost(int taskId) { hosts.remove(taskId); }
         @Override public synchronized int hostTaskId(long window) {
             return hosts.entrySet().stream().filter(entry -> window == 0 || entry.getValue() == window)
                     .map(Map.Entry::getKey).findFirst().orElse(-1);
@@ -486,16 +492,15 @@ final class WaylandSessions {
         private void end(String next, String message) {
             if (stopped()) return;
             state = next; error = message;
-            presentation.close();
-            offscreen.close();
+            synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
             MAIN.removeCallbacks(timeout);
             MAIN.removeCallbacks(applicationTimeout);
-            unregister();
-            if (renderer != null) renderer.close();
-            resources.close();
-            synchronized (SESSIONS) { SESSIONS.remove(id()); }
-            DesktopAutomationEventJournal.record("wayland", "session_ended", message.isEmpty(), "session=" + id() + " " + message);
-            changed();
+            ResourceCleanup.run(presentation::close, offscreen::close, this::unregister, () -> {
+                var connection = renderer;
+                renderer = null;
+                if (connection != null) connection.close();
+            }, resources::close, () -> DesktopAutomationEventJournal.record(
+                    "wayland", "session_ended", message.isEmpty(), "session=" + id() + " " + message), this::changed);
         }
     }
 

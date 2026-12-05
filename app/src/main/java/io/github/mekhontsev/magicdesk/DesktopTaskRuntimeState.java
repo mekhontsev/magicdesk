@@ -5,10 +5,20 @@ import android.graphics.Rect;
 
 /** Transient window-management state owned by one Android task id. */
 final class DesktopTaskRuntimeState {
-    private enum FullscreenTransition {
-        NONE,
-        ENTERING,
-        RESTORING
+    final class FullscreenTransition {
+        private final boolean restoring;
+        DesktopDisplayTaskState.Capture workspace;
+
+        private FullscreenTransition(boolean restoring) { this.restoring = restoring; }
+
+        boolean finish(boolean success) {
+            synchronized (DesktopTaskRuntimeState.this) {
+                if (mFullscreenTransition != this) return false;
+                mFullscreenTransition = null;
+            }
+            if (workspace != null) workspace.finish(success);
+            return true;
+        }
     }
 
     static final class BoundsTransition {
@@ -84,8 +94,7 @@ final class DesktopTaskRuntimeState {
     private int mRequestedOrientation =
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private boolean mAppRequestedFullscreen;
-    private FullscreenTransition mFullscreenTransition =
-            FullscreenTransition.NONE;
+    private FullscreenTransition mFullscreenTransition;
     private boolean mManualImmersiveOverride;
     private boolean mStartupWindowed;
     private long mStartupWindowedDeadlineUptimeMillis = Long.MAX_VALUE;
@@ -133,20 +142,16 @@ final class DesktopTaskRuntimeState {
         return mBoundsTransition;
     }
 
-    synchronized boolean isBoundsTransition(
-            final BoundsTransition transition) {
-        return mBoundsTransition == transition;
+    synchronized boolean clearBoundsTransition(final BoundsTransition transition) {
+        if (transition == null || mBoundsTransition != transition) return false;
+        mBoundsTransition = null;
+        return true;
     }
 
-    synchronized void clearBoundsTransition(
-            final BoundsTransition transition) {
-        if (mBoundsTransition == transition) {
-            mBoundsTransition = null;
-        }
-    }
-
-    synchronized void finishBoundsCommand(final BoundsTransition command) {
-        if (mBoundsCommand == command) mBoundsCommand = null;
+    synchronized boolean finishBoundsCommand(final BoundsTransition command) {
+        if (command == null || mBoundsCommand != command) return false;
+        mBoundsCommand = null;
+        return true;
     }
 
     synchronized boolean isBoundsCommand(final BoundsTransition command) {
@@ -196,6 +201,15 @@ final class DesktopTaskRuntimeState {
 
     synchronized void setArrangedWindowBounds(final Rect bounds) {
         mArrangedWindowBounds = copy(bounds);
+    }
+
+    synchronized void stageArrangement(final BoundsTransition transition) {
+        mArrangedWindowBounds = transition.mTargetBounds;
+    }
+
+    synchronized void rollbackArrangement(final BoundsTransition transition, final Rect previous) {
+        // A native move can replace the staged geometry before the executor replies.
+        if (mArrangedWindowBounds == transition.mTargetBounds) setArrangedWindowBounds(previous);
     }
 
     synchronized Rect pendingSnapBounds() {
@@ -260,37 +274,34 @@ final class DesktopTaskRuntimeState {
         mAppRequestedFullscreen = requested;
     }
 
-    synchronized boolean beginFullscreenTransition() {
-        return beginFullscreenTransition(FullscreenTransition.ENTERING);
+    synchronized FullscreenTransition beginFullscreenTransition() {
+        return beginFullscreenTransition(false);
     }
 
-    synchronized boolean beginFullscreenRestoreTransition() {
-        return beginFullscreenTransition(FullscreenTransition.RESTORING);
+    synchronized FullscreenTransition beginFullscreenRestoreTransition() {
+        return beginFullscreenTransition(true);
     }
 
-    private boolean beginFullscreenTransition(
-            final FullscreenTransition transition) {
-        if (mFullscreenTransition != FullscreenTransition.NONE) {
-            return false;
-        }
-        mFullscreenTransition = transition;
-        return true;
+    private FullscreenTransition beginFullscreenTransition(boolean restoring) {
+        if (mFullscreenTransition != null) return null;
+        mFullscreenTransition = new FullscreenTransition(restoring);
+        return mFullscreenTransition;
     }
 
     synchronized boolean isFullscreenTransition() {
-        return mFullscreenTransition != FullscreenTransition.NONE;
+        return mFullscreenTransition != null;
     }
 
     synchronized boolean isFullscreenEntryTransition() {
-        return mFullscreenTransition == FullscreenTransition.ENTERING;
+        return mFullscreenTransition != null && !mFullscreenTransition.restoring;
     }
 
     synchronized boolean isFullscreenRestoreTransition() {
-        return mFullscreenTransition == FullscreenTransition.RESTORING;
+        return mFullscreenTransition != null && mFullscreenTransition.restoring;
     }
 
-    synchronized void finishFullscreenTransition() {
-        mFullscreenTransition = FullscreenTransition.NONE;
+    synchronized FullscreenTransition fullscreenTransition() {
+        return mFullscreenTransition;
     }
 
     synchronized boolean hasManualImmersiveOverride() {

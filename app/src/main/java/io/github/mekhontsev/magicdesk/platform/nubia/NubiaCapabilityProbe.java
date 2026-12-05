@@ -72,9 +72,8 @@ final class NubiaCapabilityProbe {
 
     private static String runCoolingSettingsRead(final Context context, final String command)
             throws IOException {
-        Process process = null;
         try {
-            process = AndroidShell.command(context, command)
+            final Process process = AndroidShell.command(context, command)
                     .redirectErrorStream(true)
                     .start();
             final BoundedProcessRunner.Result result =
@@ -92,10 +91,6 @@ final class NubiaCapabilityProbe {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IOException("cooling settings read interrupted", error);
-        } finally {
-            if (process != null) {
-                process.destroy();
-            }
         }
     }
 

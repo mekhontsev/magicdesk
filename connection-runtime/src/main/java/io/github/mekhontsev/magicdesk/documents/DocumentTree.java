@@ -36,14 +36,16 @@ final class DocumentTree {
     void requireWrite() throws ErrnoException { if (!writable()) throw error(EROFS); }
     static ErrnoException error(int errno) { return new ErrnoException("Document tree", errno); }
     private Uri uri(String id) { return DocumentsContract.buildDocumentUriUsingTree(mount.tree(), id); }
-    private Cursor query(Uri uri) throws IOException {
-        Cursor cursor = resolver.query(uri, COLUMNS, null, null, null, cancel);
-        if (cursor == null) throw new IOException("Document provider unavailable");
-        if (cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING)
-                || cursor.getExtras().getString(DocumentsContract.EXTRA_ERROR) != null) {
-            cursor.close(); throw new IOException("Document provider has not supplied the directory");
+    private interface CursorReader<T> { T read(Cursor cursor) throws Exception; }
+    private <T> T query(Uri uri, CursorReader<T> read) throws Exception {
+        try (Cursor cursor = resolver.query(uri, COLUMNS, null, null, null, cancel)) {
+            if (cursor == null) throw new IOException("Document provider unavailable");
+            var extras = cursor.getExtras();
+            if (extras.getBoolean(DocumentsContract.EXTRA_LOADING)
+                    || extras.getString(DocumentsContract.EXTRA_ERROR) != null)
+                throw new IOException("Document provider has not supplied the directory");
+            return read.read(cursor);
         }
-        return cursor;
     }
     static boolean validName(String name) {
         return name != null && !name.isEmpty() && !name.equals(".") && !name.equals("..")
@@ -57,36 +59,36 @@ final class DocumentTree {
                 Math.max(0,c.getLong(4)), c.getInt(5));
     }
     Item stat(String id) throws Exception {
-        try (var c = query(uri(id))) {
+        return query(uri(id), c -> {
             if (!c.moveToFirst()) throw error(ENOENT);
             Item result = item(c);
             if (!id.equals(result.id())) throw new IOException("Document identity changed");
             return result;
-        }
+        });
     }
     List<Item> children(String dir) throws Exception {
-        var result = new ArrayList<Item>();
-        var names = new HashSet<String>();
-        try (var c = query(DocumentsContract.buildChildDocumentsUriUsingTree(mount.tree(), dir))) {
+        return query(DocumentsContract.buildChildDocumentsUriUsingTree(mount.tree(), dir), c -> {
+            var result = new ArrayList<Item>();
+            var names = new HashSet<String>();
             while (c.moveToNext()) {
                 var item = item(c);
                 if (!validName(item.name()) || !names.add(item.name())) throw error(EIO);
                 result.add(item);
             }
-        }
-        return result;
+            return result;
+        });
     }
     Item child(String dir, String name) throws Exception {
         if (!validName(name)) throw error(EINVAL);
-        Item selected=null;
-        try (var c=query(DocumentsContract.buildChildDocumentsUriUsingTree(mount.tree(),dir))) {
+        return query(DocumentsContract.buildChildDocumentsUriUsingTree(mount.tree(),dir), c -> {
+            Item selected=null;
             while (c.moveToNext()) if (name.equals(c.getString(1))) {
                 if (selected!=null) throw error(EIO);
                 selected=item(c);
             }
-        }
-        if (selected==null) throw error(ENOENT);
-        return selected;
+            if (selected==null) throw error(ENOENT);
+            return selected;
+        });
     }
     private void absent(String dir, String name) throws Exception {
         try { child(dir, name); }
@@ -117,7 +119,10 @@ final class DocumentTree {
     Renamed rename(String from, String fromName, String to, String toName, boolean noReplace) throws Exception {
         requireWrite();
         Item src=child(from,fromName);
-        if (from.equals(to) && fromName.equals(toName)) return new Renamed(src.id(),src.id());
+        if (from.equals(to) && fromName.equals(toName)) {
+            if (noReplace) throw error(EEXIST);
+            return new Renamed(src.id(),src.id());
+        }
         try { absent(to,toName); }
         catch (ErrnoException e) {
             // SAF has no atomic replace. Never delete the destination to fake POSIX rename.

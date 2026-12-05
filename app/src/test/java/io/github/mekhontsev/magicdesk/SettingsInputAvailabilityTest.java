@@ -6,6 +6,31 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class SettingsInputAvailabilityTest {
+    @Test public void geometryRestartNoticeRequiresASavedPendingChange() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class WindowGeometrySettings { static boolean saved; static boolean save(Fixture f,boolean e) {return saved;} }
+                static class FrameworkWindowGeometry { static boolean enabled() {return true;} }
+                static class R { static class string { static int access_restart_required; } }
+                static class Toast { static int LENGTH_LONG, shown;
+                    static Toast makeText(Fixture f, int id, int duration) {return new Toast();}
+                    void show() {shown++;}
+                }
+                boolean result;
+                void saveStartupSetting(boolean saved) {result=saved;}
+                """ + RuntimeSourceFixture.methods("SettingsActivity", "setWindowGeometry") + """
+                public static void verify() {
+                    var f = new Fixture();
+                    f.setWindowGeometry(false);
+                    check(!f.result && Toast.shown==0, "claimed restart on failed write");
+                    WindowGeometrySettings.saved=true;
+                    f.setWindowGeometry(true);
+                    check(f.result && Toast.shown==0, "claimed restart for active value");
+                    f.setWindowGeometry(false);
+                    check(f.result && Toast.shown==1, "missing restart for pending change");
+                }
+                """);
+    }
+
     @Test public void keyboardPlacementDoesNotUseDesktopAvailability() throws Exception {
         final String render = RuntimeSourceFixture.methods("SettingsView", "render");
         assertTrue(render.contains("mKeyboardOnAppDisplay.setEnabled(settings != null)"));

@@ -3,11 +3,12 @@
 import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
+from graphical_recipe import compile_recipe
+from prepared_graphics import qualified_manifest, run_prepared
 import base64
 import hashlib
 import json
 from pathlib import Path
-import re
 import shlex
 import subprocess
 import tomllib
@@ -37,19 +38,10 @@ def main():
         if args.backend == "direct":
             parser.error("The installed CLI uses the namespace backend")
         args.backend = "namespace"
-    previous = json.loads((args.build / "device-results.json").read_text())
-    manifest = json.loads((args.build / "manifest.json").read_text())
-    if manifest.get("profile") not in ("graphics", "gtk", "applications") or manifest != previous["manifest"]:
-        raise RuntimeError("Run the graphics-profile device fixture from this exact build first")
-    if args.gtk and manifest["profile"] not in ("gtk", "applications"):
-        raise RuntimeError("GTK requires its authenticated toolkit profile")
-    if args.application and manifest["profile"] != "applications":
-        raise RuntimeError("Prepare the authenticated application profile first")
-    if not previous["checks"] or not all(item["passed"] for item in previous["checks"]):
-        raise RuntimeError("The prepared device fixture must have passed")
-    root = previous["directory"]
-    if not re.fullmatch(r"/data/local/tmp/md-guest-lab-[0-9a-f]{32}", root):
-        raise RuntimeError("Unexpected retained fixture directory")
+    profiles = ("applications",) if args.application else ("gtk", "applications") if args.gtk else ("graphics", "gtk", "applications")
+    manifest = qualified_manifest(args.build, profiles)
+    if args.routed or args.application:
+        compile_recipe(args.build / "recipe-classes")
     transport = load_transport()
     config = tomllib.loads(args.config.read_text())["mcp_servers"][args.server]
     client = transport.Client(config["url"], config["http_headers"]["Authorization"].removeprefix("Bearer "))
@@ -58,19 +50,29 @@ def main():
     if (state.get("shell", {}).get("uid") != 2000 or not readiness["interactive"]
             or readiness["deviceLocked"] or readiness["keyguardLocked"]):
         raise RuntimeError("Requires selected UID 2000 and an awake, unlocked device")
-    console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
-    display = None
-    sessions = []
     tag = uuid.uuid4().hex
-    results = {"directory": root, "runId": tag, "app": state["app"], "device": state["device"],
+    results = {"runId": tag, "app": state["app"], "device": state["device"],
                "manifest": manifest, "binaries": {}, "cases": []}
     results["installedRuntime"] = args.installed
     results["connection"] = "routed" if args.routed else "auto"
     results["protocol"] = args.protocol
+    receipt = args.application + "-results.json" if args.application else "gtk-results.json" if args.gtk else "graphics-results.json"
+    if args.routed:
+        receipt = args.protocol + "-routed-" + receipt
+    run_prepared(args, transport, client, results, receipt,
+                 lambda console, root, cleanup: exercise(args, transport, client, results, console, root, cleanup),
+                 import_store=args.backend != "direct")
 
-    def command(value):
+
+def exercise(args, transport, client, results, console, root, cleanup):
+    tag = results["runId"]
+    display = None
+    guest_dir = "/home/shell/md-graphics-" + tag
+    owns_guest_dir = False
+
+    def command(value, expected=0):
         result = client.call("console.execute", {"sessionId": console, "command": value})
-        if result["exitCode"] != 0:
+        if result["exitCode"] != expected:
             raise RuntimeError(result["output"])
         return result["output"]
 
@@ -105,12 +107,10 @@ def main():
             expected = hashlib.sha256((args.build / "bundle" / name).read_bytes()).hexdigest()
             assert command("sha256sum " + shlex.quote(root + "/" + name)).split()[0] == expected, name
             results["binaries"][name] = expected
-        awaiter = root + "/md-await-" + tag
-        transport.upload(client, args.build / "bundle/md-await-exit", awaiter)
-        command("chmod 700 " + shlex.quote(awaiter))
+        awaiter = root + "/md-await-exit"
         cli = command("command -v shroot").strip() if args.installed else ""
         home = " --home /home/shell" if args.application else ""
-        installed = shlex.quote(cli) + " --store " + root + "/rootfs/tmp/imported-rootfs" + home + " -- "
+        installed = shlex.quote(cli) + " --store " + root + "/store" + home + " -- "
 
         def session_script(program):
             return subprocess.check_output(["java", "-cp", str(args.build / "recipe-classes"),
@@ -121,9 +121,14 @@ def main():
                 "set -eu; if test ! -e /etc/passwd; then /bin/sh /usr/bin/md-prepare-applications; fi; "
                 "getent passwd 2000; getent group 2000; cat /proc/self/comm"))
             assert "shell:x:2000:" in results["preparation"] and "\ncat\n" in results["preparation"], results["preparation"]
+            command("timeout 15 " + installed + "/bin/mkdir " + guest_dir)
+            owns_guest_dir = True
+            app_config = "export XDG_CONFIG_HOME=" + guest_dir + "/config; "
             for operation in ["gsettings set org.xfce.mousepad.preferences.view show-line-numbers true",
                               "gsettings get org.xfce.mousepad.preferences.view show-line-numbers"]:
-                result = command("timeout 30 " + installed + "/bin/sh -c " + shlex.quote(session_script(operation)))
+                # dbus-run-session and its activated settings writer need the same
+                # config home as the client, not just the shell running gsettings.
+                result = command("timeout 30 " + installed + "/bin/sh -c " + shlex.quote(app_config + session_script(operation)))
                 results.setdefault("settings", []).append(result)
             assert results["settings"][-1].rstrip().endswith("true"), results["settings"]
             if args.network:
@@ -131,7 +136,7 @@ def main():
                     "set -eu; getent hosts deb.debian.org; "
                     "curl --silent --show-error --fail --connect-timeout 8 --max-time 15 --head https://deb.debian.org/debian/README"))
                 assert "200" in results["network"], results["network"]
-            document = "/home/shell/md-" + tag + ".txt"
+            document = guest_dir + "/md-" + tag + ".txt"
             if args.application == "mousepad":
                 command("timeout 15 " + installed + "/bin/sh -c " + shlex.quote("printf 'seed\\n' > " + document))
         display = client.call("create_display", {"type": "virtual", "width": 1000, "height": 700, "densityDpi": 160})
@@ -144,11 +149,10 @@ def main():
                 results["cases"].append(case)
                 session = retained_session
                 if session is None:
-                    session = client.call("graphics.start", {"protocol": args.protocol, "backend": "shell",
-                        "name": "Debian lab " + backend + " " + buffer,
+                    session = cleanup.start_session(client, {"protocol": args.protocol, "backend": "shell",
+                        "name": "Debian lab " + tag + " " + backend + " " + buffer,
                         "connection": "routed" if args.routed else "auto",
-                        "keyboardDirectory": root + "/rootfs/usr/share/X11/xkb"})["sessionId"]
-                    sessions.append(session)
+                        "keyboardDirectory": root + "/rootfs/usr/share/X11/xkb"})
                     if args.routed:
                         retained_session = session
                 info = wait("graphics_ready", session)["session"]
@@ -159,7 +163,7 @@ def main():
                     negative_exit = negative_log + ".exit"
                     negative = subprocess.check_output(["java", "-cp", str(args.build / "recipe-classes"),
                         "io.github.mekhontsev.magicdesk.GraphicalRecipe", "routed", "x11",
-                        root + "/rootfs/tmp/imported-rootfs", "/home/shell", "/usr/bin/galculator"], text=True, timeout=20)
+                        root + "/store", "/home/shell", "/usr/bin/galculator"], text=True, timeout=20)
                     cookie = b"MIT-MAGIC-COOKIE-1"
                     authority = b"\xff\xff\x00\x00\x00\x00" + len(cookie).to_bytes(2, "big") + cookie + b"\x00\x10" + bytes(16)
                     script = ("{ export MAGICDESK_X11_AUTHORITY=" + shlex.quote(base64.b64encode(authority).decode())
@@ -167,15 +171,13 @@ def main():
                               + "; result=$?; printf '%s\\n' \"$result\" > " + shlex.quote(negative_exit) + "; } >"
                               + shlex.quote(negative_log) + " 2>&1")
                     client.call("graphics.execute", {"sessionId": session, "command": script})
-                    receipt = client.call("console.execute", {"sessionId": console,
-                        "command": "timeout 20 " + shlex.quote(awaiter) + " " + shlex.quote(negative_exit)})
-                    negative_text = command("cat " + shlex.quote(negative_exit)).strip()
-                    case["authorization"] = {"exit": negative_text, "log": read_log(negative_log)}
-                    assert negative_text == "1" and "cannot open display" in case["authorization"]["log"], case["authorization"]
+                    negative_text = command("timeout 20 " + shlex.quote(awaiter) + " " + shlex.quote(negative_exit), expected=1)
+                    case["authorization"] = {"exit": 1, "completion": negative_text, "log": read_log(negative_log)}
+                    assert "cannot open display" in case["authorization"]["log"], case["authorization"]
                     assert not next(s for s in client.call("graphics.list")["sessions"] if s["sessionId"] == session)["windows"]
                     print("PASS X11 rejects an incorrect MIT cookie before mapping a client", flush=True)
                 prefix = (root + "/libshroot_guest_supervisor.so " + root + "/libshroot_guest_bootstrap.so " + root + "/rootfs " if backend == "direct"
-                          else root + "/libshroot_guest_run.so --store " + root + "/rootfs/tmp/imported-rootfs -- ")
+                          else root + "/libshroot_guest_run.so --store " + root + "/store -- ")
                 if args.installed:
                     if not cli.startswith("/") or "\n" in cli:
                         raise RuntimeError("Installed guest CLI is unavailable")
@@ -198,8 +200,9 @@ def main():
                 program = ("/usr/bin/gtk3-demo-application" if args.gtk else
                            "/usr/bin/md-wayland-fixture " + shlex.quote("Debian " + backend + " " + buffer) + " " + buffer)
                 if args.application:
-                    program = "/bin/sh -c " + shlex.quote(session_script(
-                        "/usr/bin/" + args.application + (" " + document if args.application == "mousepad" else "")))
+                    app_command = "/usr/bin/" + args.application + (" " + document if args.application == "mousepad" else "")
+                    program = (app_config + app_command if args.routed else
+                               "/bin/sh -c " + shlex.quote(app_config + session_script(app_command)))
                 elif backend == "namespace":
                     program = "/bin/sh -c " + shlex.quote(
                         "set -eu; umask 077; XDG_RUNTIME_DIR=$(mktemp -d /tmp/magicdesk-runtime.XXXXXX); "
@@ -207,13 +210,11 @@ def main():
                 script = ("timeout 90 env PATH=/usr/bin:/bin HOME=/tmp TMPDIR=/tmp XDG_RUNTIME_DIR=/tmp LC_ALL=C "
                           + ("GSETTINGS_BACKEND=keyfile " if args.gtk and not args.application else "") + prefix + program)
                 if args.routed:
-                    program = ("/usr/bin/" + args.application + (" " + document if args.application == "mousepad" else "")) if args.application else program
                     routed = subprocess.check_output(["java", "-cp", str(args.build / "recipe-classes"),
                         "io.github.mekhontsev.magicdesk.GraphicalRecipe", "routed", args.protocol,
-                        root + "/rootfs/tmp/imported-rootfs", "/home/shell" if args.application else "/tmp", program], text=True, timeout=20)
+                        root + "/store", "/home/shell" if args.application else "/tmp", program], text=True, timeout=20)
                     script = "timeout 90 sh -c " + shlex.quote(routed)
-                if args.gtk:
-                    script = "{\n" + script + '\nresult=$?\nprintf "%s\\n" "$result" > ' + shlex.quote(receipt) + '\nprintf "MD_GTK_EXIT=%s\\n" "$result"\nexit "$result"\n}'
+                script = "{\n" + script + '\nresult=$?\n' + ('printf "MD_GTK_EXIT=%s\\n" "$result"\n' if args.gtk else '') + 'printf "%s\\n" "$result" > ' + shlex.quote(receipt) + '\nexit "$result"\n}'
                 script += " >" + shlex.quote(logfile) + " 2>&1"
                 client.call("graphics.execute", {"sessionId": session, "command": script})
                 try:
@@ -298,6 +299,7 @@ def main():
                     client.call("input.key_chord", {"displayId": display["id"], "keys": ["A"]})
                     client.call("graphics.close_window", {"sessionId": session, "windowId": window})
                     wait("graphics_window_absent", session, windowId=window)
+                    command("timeout 20 " + shlex.quote(awaiter) + " " + shlex.quote(receipt))
                     case["log"] = read_log(logfile)
                     for marker in ["CONNECTED clientUid=2000 peerUid=" + str(info["serverUid"]),
                                    "EVENT server keymap FD readable", "EVENT pointer button 272 1",
@@ -307,39 +309,19 @@ def main():
                     case["passed"] = True
                     print("PASS " + backend + " " + buffer + ": cross-UID pixels, pointer/key input and protocol close", flush=True)
                 finally:
-                    case["log"] = read_log(logfile)
-                    if not args.routed:
-                        client.call("graphics.stop", {"sessionId": session})
-                        wait("graphics_session_absent", session)
-                        sessions.remove(session)
+                    if "log" not in case:
+                        with cleanup.step("collect " + logfile):
+                            case["log"] = read_log(logfile)
+                    if not args.routed and case["passed"]:
+                        cleanup.stop_session(client, session)
+        results["passed"] = True
     finally:
-        errors = []
-        for session in sessions:
-            try:
-                client.call("graphics.stop", {"sessionId": session})
-                wait("graphics_session_absent", session)
-            except Exception as error:
-                errors.append(str(error))
+        cleanup.stop_sessions(client)
         if display:
-            try:
-                client.call("remove_display", {"displayId": display["id"], "uniqueId": display["uniqueId"]})
-                absent = client.call("wait_for_state", {"condition": "display_absent",
-                    "displayId": display["id"], "timeoutMillis": 10000})
-                if not absent.get("matched"):
-                    raise RuntimeError("Owned virtual display was not removed")
-            except Exception as error:
-                errors.append(str(error))
-        try:
-            client.call("console.close", {"sessionId": console})
-        except Exception as error:
-            errors.append(str(error))
-        results["cleanupErrors"] = errors
-        report = args.application + "-results.json" if args.application else "gtk-results.json" if args.gtk else "graphics-results.json"
-        if args.routed:
-            report = args.protocol + "-routed-" + report
-        (args.build / report).write_text(json.dumps(results, indent=2) + "\n")
-        if errors:
-            raise RuntimeError("Incomplete cleanup: " + repr(errors))
+            cleanup.display(client, display)
+        if owns_guest_dir:
+            with cleanup.step("remove guest graphics files"):
+                command("timeout 15 " + installed + "/bin/rm -rf -- " + guest_dir)
 
 
 if __name__ == "__main__":

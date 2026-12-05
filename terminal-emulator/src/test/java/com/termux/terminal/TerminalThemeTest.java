@@ -76,7 +76,7 @@ public final class TerminalThemeTest extends TerminalTestCase {
         assertColor(1, 0xff112233);
         mTerminal.reset();
         assertColor(TextStyle.COLOR_INDEX_BACKGROUND, 0xffffffff);
-        assertColor(1, new TerminalColorScheme().mDefaultColors[1]);
+        assertColor(1, TerminalColorScheme.newPalette()[1]);
         mTerminal.mColors.setDefaultColor(TextStyle.COLOR_INDEX_BACKGROUND, 0xff000000);
         assertColor(TextStyle.COLOR_INDEX_BACKGROUND, 0xff000000);
     }

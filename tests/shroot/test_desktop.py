@@ -4,8 +4,10 @@ import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
 import base64
-import json
+from graphical_fixture import FixtureCleanup
 from pathlib import Path
+from contextlib import ExitStack
+from graphical_recipe import native_recipe_tools, recipe_command
 import shlex
 import subprocess
 import tomllib
@@ -30,11 +32,17 @@ def main():
     tag = uuid.uuid4().hex
     report = {"id": tag, "passed": False, "app": before["app"]}
     console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
-    display = session = None
+    display = None
+    cleanup = FixtureCleanup(report)
+    staged = ExitStack()
+    tools = None
     log = args.runtime + "/desktop-" + tag + ".log"
     receipt = log + ".exit"
-    bus_file = "/tmp/desktop-" + tag + ".bus"
-    profile = "/tmp/desktop-" + tag + ".profile"
+    directory = "/tmp/desktop-" + tag
+    owns_directory = False
+    bus_file = directory + "/bus"
+    document = directory + "/note.txt"
+    profile = directory + "/profile"
     runner = "shroot" if args.installed else args.runtime + "/libshroot_guest_run.so"
 
     def command(text):
@@ -51,32 +59,32 @@ def main():
     def launch(command_text, completion):
         recipe = subprocess.check_output(["java", "-cp", str(args.build / "recipe-classes"),
             "io.github.mekhontsev.magicdesk.GraphicalRecipe", "routed", "x11", args.store, "/home/shell", command_text], text=True)
-        script = ("{ timeout 180 " + ("" if args.installed else "env PATH=" + shlex.quote(args.runtime + ":/system/bin"))
-            + " " + (shlex.quote(args.trace) + " " if args.trace else "") + "/system/bin/sh -c " + shlex.quote(recipe)
+        script = ("{ " + recipe_command(recipe, tools,
+            prefix=["timeout", "180", *([args.trace] if args.trace else [])])
             + "; r=$?; printf '%s\\n' \"$r\" > " + shlex.quote(completion)
             + "; } >> " + shlex.quote(log) + " 2>&1")
         client.call("graphics.execute", {"sessionId": session, "command": script})
 
     def completed(completion):
         result = command("timeout 30 " + shlex.quote(args.runtime + "/md-await-exit") + " " + shlex.quote(completion))
-        assert command("cat " + shlex.quote(completion)).strip() == "0"
         return result
 
     try:
         if not args.installed:
-            command("ln -sf libshroot_guest_run.so " + shlex.quote(args.runtime + "/shroot"))
+            tools = staged.enter_context(native_recipe_tools(command, cleanup, args.runtime))
         display = client.call("create_display", {"type": "virtual", "width": 1200, "height": 800, "densityDpi": 160})
-        session = client.call("graphics.start", {"protocol": "x11", "backend": "shell", "connection": "routed",
-            "name": "Guest Xfce " + tag, "keyboardDirectory": args.keyboard_directory})["sessionId"]
+        session = cleanup.start_session(client, {"protocol": "x11", "backend": "shell", "connection": "routed",
+            "name": "Guest Xfce " + tag, "keyboardDirectory": args.keyboard_directory})
         ready = wait("graphics_ready", sessionId=session)["session"]
         assert ready["executorUid"] == 2000 and ready["serverUid"] not in (0, 2000)
         client.call("graphics.open_window", {"sessionId": session, "windowId": 0,
             "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-        host = wait("graphics_host_attached", sessionId=session, windowId=0)["matchingHosts"][0]
+        host = wait("graphics_host_attached", sessionId=session, windowId=0, displayId=display["id"])["matchingHosts"][0]
         assert host["wholeDesktop"] and not host["managed"]
         task = host["taskId"]
         wait("task_focused", taskId=task, displayId=display["id"])
-        document = "/tmp/desktop-" + tag + ".txt"
+        command(shlex.join([runner, "--store", args.store, "--", "/bin/mkdir", directory]))
+        owns_directory = True
         script = ("export XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_TYPE=x11 XFSM_VERBOSE=1 "
             "LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=softpipe; "
             "export XDG_CONFIG_HOME=" + shlex.quote(profile + "/config") + " XDG_CACHE_HOME="
@@ -116,48 +124,34 @@ def main():
         report["retained"] = retained
         client.call("graphics.open_window", {"sessionId": session, "windowId": 0,
             "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-        wait("graphics_host_attached", sessionId=session, windowId=0)
+        wait("graphics_host_attached", sessionId=session, windowId=0, displayId=display["id"])
         launch("export DBUS_SESSION_BUS_ADDRESS=$(cat " + shlex.quote(bus_file) + "); "
             "export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=softpipe; "
             "xfce4-session-logout --logout --fast", receipt + ".logout")
         completed(receipt + ".logout")
         report["exit"] = completed(receipt)
-        command(shlex.join([runner, "--store", args.store,
-            "--", "/bin/rm", "-rf", "--", profile, bus_file, document]))
         after = client.call("get_state")
         assert before["homeLease"] == after["homeLease"] and before["workspaces"] == after["workspaces"]
         report["passed"] = True
         print("PASS guest Xfce: shell, apps, save, resize, retained viewer and graceful logout", flush=True)
-    except Exception as error:
-        report["failure"] = str(error)
-        raise
     finally:
-        errors = []
-        try:
+        with cleanup.step("collect guest log"):
             report["log"] = command("test ! -f " + shlex.quote(log) + " || cat " + shlex.quote(log))
+        with cleanup.step("collect guest process snapshot"):
             processes = command("ps -A -o PID,PPID,NAME,WCHAN")
             report["processes"] = [line for line in processes.splitlines()
                 if any(name in line for name in ("guest", "xfce", "xfwm", "xfdesktop", "dbus", "mousepad"))]
-        except Exception as error:
-            errors.append(str(error))
-        if session:
-            try:
-                client.call("graphics.stop", {"sessionId": session})
-                wait("graphics_session_absent", sessionId=session)
-            except Exception as error:
-                errors.append(str(error))
+        cleanup.stop_sessions(client)
         if display:
-            try:
-                client.call("remove_display", {"displayId": display["id"], "uniqueId": display["uniqueId"]})
-                wait("display_absent", displayId=display["id"])
-            except Exception as error:
-                errors.append(str(error))
-        client.call("console.close", {"sessionId": console})
-        report["cleanupErrors"] = errors
-        report["passed"] &= not errors
-        (args.build / "desktop.json").write_text(json.dumps(report, indent=2) + "\n")
-        if errors:
-            raise RuntimeError(errors)
+            cleanup.display(client, display)
+        if owns_directory:
+            with cleanup.step("remove guest desktop files"):
+                command(shlex.join([runner, "--store", args.store, "--", "/bin/rm", "-rf", "--", directory]))
+        with cleanup.step("release staged launcher"):
+            staged.close()
+        with cleanup.step("close console"):
+            client.call("console.close", {"sessionId": console})
+        cleanup.write(args.build / ("desktop.json"))
 
 
 if __name__ == "__main__":

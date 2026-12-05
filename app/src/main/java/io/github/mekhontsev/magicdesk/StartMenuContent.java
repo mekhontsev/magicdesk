@@ -44,6 +44,7 @@ final class StartMenuContent {
         void open(StartMenuEntry result, StartDisplaySelector.Target destination,
                 DesktopLaunchPresentation presentation);
         void dismiss();
+        default void clearAppContext(View view) { }
         default void appContext(View view, StartMenuEntry entry, Runnable removeRecent) { }
         default void fileActions(ApplicationContextMenu menu, DesktopFile file) { }
         default void populateTools(LinearLayout parent, int spacing, boolean capture) { }
@@ -68,7 +69,7 @@ final class StartMenuContent {
     private ApplicationCatalog.Snapshot mObservedCatalog;
 
     private LinearLayout mPanel;
-    private LinearLayout mContent;
+    private LinearLayout mTabs;
     private LinearLayout mBody;
     private EditText mSearch;
     private LinearLayout mSearchRow;
@@ -91,7 +92,7 @@ final class StartMenuContent {
 
     private void recentChanged(RecentLaunchScope scope) {
         if (mReleased || !mPrepared || scope != mLaunchControls.recentScope()) return;
-        mSearchController.update(mSearchQuery, entries(mMode, true));
+        mSearchController.update(mSearchQuery);
         renderBody();
     }
 
@@ -109,7 +110,7 @@ final class StartMenuContent {
         mCatalog = ApplicationCatalog.get(activity);
         mUi = ui;
         mSearchController = new StartSearchController(
-                activity, scope,
+                activity, scope, () -> entries(mMode, true),
                 this::onSearchResultsChanged);
     }
 
@@ -191,9 +192,7 @@ final class StartMenuContent {
                 mSearchQuery = text == null ? "" : text.toString();
                 clearSearch.setVisibility(mSearchQuery.isEmpty() ? View.GONE : View.VISIBLE);
                 mSearchSelection = 0;
-                mSearchController.update(
-                        mSearchQuery,
-                        entries(mMode, true));
+                mSearchController.update(mSearchQuery);
                 renderBody();
             }
 
@@ -219,7 +218,7 @@ final class StartMenuContent {
                 "text_field",
                 mActivity.getString(searchHint));
 
-        mContent = new LinearLayout(mActivity);
+        final LinearLayout content = new LinearLayout(mActivity);
         mSearchRow = new LinearLayout(mActivity);
         mSearchRow.setGravity(Gravity.CENTER_VERTICAL);
         final var field = new FrameLayout(mActivity);
@@ -233,11 +232,24 @@ final class StartMenuContent {
                 "start.recent.clear", this::confirmClearRecent);
         mSearchRow.addView(mClearRecent, new LinearLayout.LayoutParams(dp(48), dp(48)));
         mLaunchControls = new StartLaunchControls(mActivity, mUi, mHost.automation(), this::destinationChanged);
-        mContent.setOrientation(LinearLayout.VERTICAL);
+        content.setOrientation(LinearLayout.VERTICAL);
+        mTabs = new LinearLayout(mActivity);
+        mTabs.setOrientation(LinearLayout.HORIZONTAL);
+        mTabs.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(mTabs, new LinearLayout.LayoutParams(-1, -2));
+        final var searchParams = new LinearLayout.LayoutParams(-1, -2);
+        searchParams.topMargin = dp(10);
+        content.addView(mSearchRow, searchParams);
+        final var launchParams = new LinearLayout.LayoutParams(-1, dp(52));
+        launchParams.topMargin = dp(8);
+        content.addView(mLaunchControls.view(), launchParams);
+        mBody = new LinearLayout(mActivity);
+        mBody.setOrientation(LinearLayout.VERTICAL);
+        content.addView(mBody, new LinearLayout.LayoutParams(-1, 0, 1));
         final LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
         contentParams.setMargins(0, dp(10), 0, 0);
-        menu.addView(mContent, contentParams);
+        menu.addView(content, contentParams);
         mPanel = menu;
         AppearanceStore.listen(mAppearanceChanged);
         mHost.automation().register(
@@ -258,15 +270,8 @@ final class StartMenuContent {
     }
 
     void render() {
-        if (mContent == null) {
-            return;
-        }
-        mContent.removeAllViews();
-        mBody = null;
-
-        final LinearLayout tabs = new LinearLayout(mActivity);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        if (mTabs == null) return;
+        mTabs.removeAllViews();
         for (var section : mAppearance.sections()) {
             if (section == ShellComposition.Section.RUNNING && !mHost.hasRunningSection()) continue;
             if (section == ShellComposition.Section.TOOLS && mScope != StartMenuScope.DESKTOP) continue;
@@ -276,37 +281,17 @@ final class StartMenuContent {
             };
             final var params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
             params.setMargins(dp(2), 0, dp(2), 0);
-            tabs.addView(createTab(title, sectionMode(section)), params);
+            mTabs.addView(createTab(title, sectionMode(section)), params);
         }
-        mContent.addView(tabs, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        if (mMode == MENU_TOOLS) {
-            addTools();
+        final boolean utility = isUtilityMode(mMode);
+        mSearchRow.setVisibility(utility ? View.GONE : View.VISIBLE);
+        mLaunchControls.view().setVisibility(utility ? View.GONE : View.VISIBLE);
+        if (utility) {
+            mEntriesView = null;
+            mBody.removeAllViews();
+            addTools(mMode == MENU_CAPTURE);
             return;
         }
-        if (mMode == MENU_CAPTURE) {
-            addCapture();
-            return;
-        }
-
-        if (mSearch != null) {
-            final LinearLayout.LayoutParams searchParams =
-                    new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT);
-            searchParams.setMargins(0, dp(10), 0, 0);
-            mContent.addView(mSearchRow, searchParams);
-            final var launchParams = new LinearLayout.LayoutParams(-1, dp(52));
-            launchParams.topMargin = dp(8);
-            mContent.addView(mLaunchControls.view(), launchParams);
-        }
-
-        mBody = new LinearLayout(mActivity);
-        mBody.setOrientation(LinearLayout.VERTICAL);
-        mContent.addView(mBody, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         renderBody();
     }
 
@@ -335,8 +320,7 @@ final class StartMenuContent {
         mFocusable = focusable;
         mLaunchControls.refresh();
         mSearch.setShowSoftInputOnFocus(false);
-        mSearchController.update(
-                mSearchQuery, entries(mMode, true));
+        mSearchController.update(mSearchQuery);
         if (!mPrepared) {
             mPrepared = true;
             mCatalog.subscribe(mCatalogListener);
@@ -345,8 +329,8 @@ final class StartMenuContent {
             mObservedCatalog = mCatalog.snapshot();
             RecentApplications.refresh(mActivity, () -> {
                 if (mReleased || !mPrepared) return;
-                mSearchController.update(mSearchQuery, entries(mMode, true));
-                render();
+                mSearchController.update(mSearchQuery);
+                renderBody();
             });
         }
         render();
@@ -389,7 +373,7 @@ final class StartMenuContent {
     private void destinationChanged() {
         mPage = 0;
         mSearchSelection = 0;
-        mSearchController.update(mSearchQuery, entries(mMode, true));
+        mSearchController.update(mSearchQuery);
         renderBody();
     }
 
@@ -406,11 +390,12 @@ final class StartMenuContent {
                         && previous.android().error().equals(next.android().error())))) {
             return;
         }
-        mSearchController.update(mSearchQuery, entries(mMode, true));
+        mSearchController.update(mSearchQuery);
         renderBody();
     }
 
     void pause() {
+        if (!mPrepared) return;
         mPrepared = false;
         mCatalog.unsubscribe(mCatalogListener);
         RecentApplications.unsubscribe(mRecentChanged);
@@ -440,12 +425,7 @@ final class StartMenuContent {
         if (next.equals(mAppearance)) return;
         mAppearance = next;
         if (next.sections().stream().noneMatch(section -> sectionMode(section) == (mMode == MENU_CAPTURE ? MENU_TOOLS : mMode))) mMode = MENU_APPS;
-        if (mPrepared) {
-            boolean focused = mSearch.hasFocus();
-            int selection = mSearch.getSelectionStart();
-            render();
-            if (focused) { mSearch.requestFocus(); mSearch.setSelection(Math.max(0, Math.min(selection, mSearch.length()))); }
-        }
+        if (mPrepared) render();
     }
 
     StartDisplaySelector.Target destination() { return mLaunchControls.target(); }
@@ -466,7 +446,7 @@ final class StartMenuContent {
             mClearRecent.setEnabled(enabled);
             mClearRecent.setAlpha(enabled ? 1f : .4f);
         }
-        if (mBody == null) {
+        if (mBody == null || isUtilityMode(mMode)) {
             return;
         }
         String anchor = null;
@@ -611,7 +591,7 @@ final class StartMenuContent {
                 }
             }
             if (!mFocusable && !isUtilityMode(mode)) {
-                mPanel.post(mHost::requestSearchFocus);
+                mHost.requestSearchFocus();
                 return;
             }
             prepare(mFocusable);
@@ -625,34 +605,16 @@ final class StartMenuContent {
         return button;
     }
 
-    private void addTools() {
+    private void addTools(boolean capture) {
         final LinearLayout tools = new LinearLayout(mActivity);
         tools.setOrientation(LinearLayout.VERTICAL);
         tools.setPadding(0, dp(14), 0, 0);
-        mHost.populateTools(tools, dp(10), false);
+        mHost.populateTools(tools, dp(10), capture);
 
         final ScrollView scroll = new ScrollView(mActivity);
         scroll.setFillViewport(true);
-        scroll.addView(tools, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.WRAP_CONTENT));
-        mContent.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
-    }
-
-    private void addCapture() {
-        final LinearLayout capture = new LinearLayout(mActivity);
-        capture.setOrientation(LinearLayout.VERTICAL);
-        capture.setPadding(0, dp(14), 0, 0);
-        mHost.populateTools(capture, dp(10), true);
-
-        final ScrollView scroll = new ScrollView(mActivity);
-        scroll.setFillViewport(true);
-        scroll.addView(capture, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.WRAP_CONTENT));
-        mContent.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        scroll.addView(tools, new ScrollView.LayoutParams(-1, -2));
+        mBody.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
     private boolean tabSelected(final int mode) {
@@ -851,14 +813,12 @@ final class StartMenuContent {
         row.setFocusable(true);
 
         final ImageView icon = new ImageView(mActivity);
-        bindIcon(icon, result);
         row.addView(icon, new LinearLayout.LayoutParams(dp(mAppearance.iconSizeDp()), dp(mAppearance.iconSizeDp())));
 
         final LinearLayout labels = new LinearLayout(mActivity);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(10), 0, 0, 0);
         final TextView name = new TextView(mActivity);
-        name.setText(result.label);
         UiAppearance.text(name, UiColor.TEXT);
         name.setTextSize(14);
         labels.setDuplicateParentStateEnabled(true);
@@ -866,7 +826,6 @@ final class StartMenuContent {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         final TextView detail = new TextView(mActivity);
-        detail.setText(result.detail);
         UiAppearance.text(detail, UiColor.MUTED);
         detail.setTextSize(10);
         detail.setSingleLine(true);
@@ -887,6 +846,7 @@ final class StartMenuContent {
         view.setSelected(selected);
         view.setContentDescription(entry.label + ", " + entry.detail);
         view.setOnClickListener(v -> openSearchResult(entry));
+        mHost.clearAppContext(view);
         view.setOnLongClickListener(null); view.setOnContextClickListener(null);
         bindContextMenu(view, entry);
         mHost.automation().register(view, "start.app." + DesktopAutomationUiRegistry.identitySegment(entry.stableKey()),

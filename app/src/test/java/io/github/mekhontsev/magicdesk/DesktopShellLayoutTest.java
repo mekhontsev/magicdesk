@@ -57,6 +57,23 @@ public final class DesktopShellLayoutTest {
         assertEquals(new ShellBounds(0, 0, 1, 1), layout.snapshot().workArea());
     }
 
+    @Test public void releaseListenerCanPopulateReplacementEvenWhenAnotherListenerFails() {
+        var layout = layout(800, 600, 0, 0, 40, false);
+        var viewport = new DesktopViewport(0, 0, 800, 600, 0, 0, 0, 0);
+        var broken = new IllegalStateException("failed subscriber");
+        Runnable failing = () -> { throw broken; };
+        layout.listen(failing);
+        layout.listen(() -> {
+            if (layout.taskbar() == null) ShellLayoutTestSupport.update(layout, viewport, 50, false);
+        });
+        assertSame(broken, assertThrows(IllegalStateException.class, layout::release));
+        assertEquals(50, layout.taskbar().content().height());
+        layout.unlisten(failing);
+        ShellLayoutTestSupport.update(layout, viewport, 60, false);
+        assertEquals(1, layout.snapshot().surfaces().size());
+        assertEquals(60, layout.taskbar().content().height());
+    }
+
     @Test public void fourEdgesShareOneWorkAreaAndResolveComponentsToTheirPanel() {
         final var viewport = new DesktopViewport(0, 0, 1000, 800, 0, 0, 0, 0);
         final var layout = new DesktopShellLayout();

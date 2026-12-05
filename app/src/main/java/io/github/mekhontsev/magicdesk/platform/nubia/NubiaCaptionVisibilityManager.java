@@ -272,8 +272,6 @@ public final class NubiaCaptionVisibilityManager {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IOException("SurfaceFlinger command interrupted", error);
-        } finally {
-            process.destroy();
         }
     }
 

@@ -20,7 +20,8 @@ public final class DesktopSelfTestPointerReadinessTest {
                     }
                     static class MagicDeskRuntime {
                         static boolean ready;
-                        static boolean isPointerTransportReady() { return ready; }
+                        static int pointerDisplay = 4;
+                        static boolean isPointerTransportReady(int id) { return ready && pointerDisplay == id; }
                     }
                     static class DesktopAutomationEventJournal {
                         static int waits;
@@ -50,6 +51,9 @@ public final class DesktopSelfTestPointerReadinessTest {
                         DesktopRuntimeBridge.display = 5;
                         expectFailure("did not become ready");
                         DesktopRuntimeBridge.display = 4;
+                        MagicDeskRuntime.pointerDisplay = 9;
+                        expectFailure("did not become ready");
+                        MagicDeskRuntime.pointerDisplay = 4;
                         MagicDeskRuntime.ready = false;
                         DesktopAutomationEventJournal.publishReady = false;
                         expectFailure("did not become ready");

@@ -45,6 +45,7 @@ public final class DesktopPresentationLauncherTest {
                 DisplayProfileStore.origins.put(c.uniqueId, "origin:3");
                 start();
                 check(DesktopOperations.source == c && TaskRepository.reads == 1, "count/origin/shared snapshot failed");
+                check(DesktopDisplayCatalog.reads == 1,"portable workspace and output used separate catalogs");
                 complete(true);
                 check(c.densityDpi == 320 && DisplayOperations.created == 0, "reused configuration changed");
                 DisplayPresentations.outputs.clear(); DisplayProfileStore.origins.clear();
@@ -130,12 +131,11 @@ public final class DesktopPresentationLauncherTest {
                 }
                 static class DesktopDisplayCatalog {
                     static Map<Integer, DesktopDisplayInfo> displays = new LinkedHashMap<>();
-                    static DesktopDisplayInfo[] read() { return displays.values().toArray(DesktopDisplayInfo[]::new); }
-                    static DesktopDisplayInfo require(int id, String uid) throws IOException {
-                        var d = displays.get(id);
-                        if (d == null || !d.uniqueId.equals(uid)) throw new IOException("stale display");
-                        return d;
+                    static int reads;
+                    static DesktopDisplayInfo[] read() {
+                        reads++; return displays.values().toArray(DesktopDisplayInfo[]::new);
                     }
+                """ + RuntimeSourceFixture.methods("DesktopDisplayCatalog", "require") + """
                 }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> active = new HashSet<>();

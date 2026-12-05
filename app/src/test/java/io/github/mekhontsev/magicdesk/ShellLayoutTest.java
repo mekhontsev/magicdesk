@@ -58,6 +58,19 @@ public final class ShellLayoutTest {
         assertEquals(new ShellBounds(30, 40, 1870, 1020), snapshot.workArea());
     }
 
+    @Test public void absoluteRangesAreClippedBeforeRepresentingTheirSpan() {
+        ShellBounds output = new ShellBounds(-90, -50, 160, 200);
+        var reservations = new ArrayList<ShellReservation>();
+        for (var edge : ShellReservation.Edge.values())
+            reservations.add(ShellReservation.absolute(edge, 10, Integer.MIN_VALUE, Integer.MAX_VALUE));
+        reservations.add(ShellReservation.absolute(ShellReservation.Edge.TOP, 50, 180, 200));
+        var owner = surface("dock", ShellSurface.Reference.OUTPUT, ShellSurface.TOP, 20, 10,
+                ShellSurface.Margins.NONE, reservations.toArray(ShellReservation[]::new));
+        var result = layout(output, output, owner).snapshot();
+        assertEquals(4, result.exclusions().size());
+        assertEquals(new ShellBounds(-80,-40,150,190), result.workArea());
+    }
+
     @Test public void nonExclusiveSurfaceAvoidsAllReservationsRegardlessOfInsertionOrder() {
         final ShellSurface overlay = surface("overlay", ShellSurface.Reference.AVAILABLE,
                 ShellSurface.BOTTOM, 100, 20, ShellSurface.Margins.NONE);

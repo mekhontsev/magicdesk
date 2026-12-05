@@ -459,11 +459,17 @@ public final class ThemeBundleStoreTest {
 
     @Test public void invalidExportBudgetLeavesCallerStreamUntouched() throws Exception {
         ThemeBundle original = store.importBundle(stream(zip(assets(), false)));
-        Budget budget = new Budget(); budget.archive = 32;
-        ThemeBundleStore limited = new ThemeBundleStore(root, budget.build(), HEADER);
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        assertThrows(IOException.class, () -> limited.exportBundle(original.digest(), output));
-        assertEquals(0, output.size());
+        // The second limit allows the first entry to be staged before the next one fails.
+        for (int limit : new int[]{32, 190}) {
+            Budget budget = new Budget(); budget.archive = limit;
+            ThemeBundleStore limited = new ThemeBundleStore(root, budget.build(), HEADER);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            assertThrows(IOException.class, () -> limited.exportBundle(original.digest(), output));
+            assertEquals(0, output.size());
+            try (var files = Files.newDirectoryStream(root, ".import-*")) {
+                assertFalse(files.iterator().hasNext());
+            }
+        }
         assertEquals(original.digest(), store.open(original.digest()).digest());
     }
 

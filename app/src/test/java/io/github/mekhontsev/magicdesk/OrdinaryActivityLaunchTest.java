@@ -97,6 +97,7 @@ public final class OrdinaryActivityLaunchTest {
                     }
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass("DisplayActivityDeniedException", "DisplayActivityDeniedException")
+                + "static class AndroidAppTasks {" + RuntimeSourceFixture.methods("AndroidAppTasks", "info", "find", "raise") + "}"
                 + RuntimeSourceFixture.nestedClass("InteractiveActivityLaunch", "OwnTaskResult")
                 + RuntimeSourceFixture.methods("InteractiveActivityLaunch", "canLaunchLocally",
                         "isPhoneActivity", "requireDestination", "requirePublicLaunch", "launch", "launchLocally", "showOwnTask")

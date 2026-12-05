@@ -51,7 +51,7 @@ final class AutomationGraphicsInspection {
             })).thenCompose(value -> value).thenCompose(data -> pending.start(() -> AutomationMainThread.submit(() -> {
                 if (GraphicalSessions.find(sessionId) == null || !session.ready())
                     throw new IllegalStateException("Session ended during inspection");
-                return data.put("hosts", AutomationGraphics.hosts(session)).put("catalog", AutomationGraphics.describe(session).getJSONArray("windows"))
+                return data.put("hosts", AutomationGraphics.hosts(session)).put("catalog", AutomationGraphics.windows(session, session.windows()))
                         .put("atomicWithHosts", false);
             })));
             return AutomationMainThread.await(request, "graphics.inspect_window", true);
@@ -59,22 +59,34 @@ final class AutomationGraphicsInspection {
     }
 
     record Selection(java.util.Map<Long, Long> parents, boolean truncated) { }
+    private static final int MAX_CATALOG_WINDOWS = 4096;
+
     static Selection selectFamily(java.util.List<GraphicalSessions.Window> catalog, long root, int limit) {
         var parents = new java.util.LinkedHashMap<Long, Long>();
+        var children = new java.util.HashMap<Long, java.util.ArrayList<Long>>();
         parents.put(root, 0L);
         int visited = 0;
-        boolean expanded, truncated = false;
-        traversal: do {
-            expanded = false;
-            for (var item : catalog) {
-                if (++visited > 4096) { truncated = true; break traversal; }
-                if (item.id() == root) parents.put(root, item.layout().parent());
-                if (parents.containsKey(item.id()) || !parents.containsKey(item.layout().parent())) continue;
-                if (parents.size() == limit) { truncated = true; break traversal; }
-                parents.put(item.id(), item.layout().parent());
-                expanded = true;
+        for (var item : catalog) {
+            if (visited == MAX_CATALOG_WINDOWS) break;
+            visited++;
+            long parent = item.layout().parent();
+            if (item.id() == root) parents.put(root, parent);
+            else if (parent != 0) children.computeIfAbsent(parent, key -> new java.util.ArrayList<>()).add(item.id());
+        }
+        boolean truncated = visited < catalog.size();
+        var pending = new java.util.ArrayDeque<Long>();
+        pending.add(root);
+        traversal: while (!pending.isEmpty()) {
+            long parent = pending.removeFirst();
+            var family = children.get(parent);
+            if (family == null) continue;
+            for (long child : family) {
+                if (parents.containsKey(child)) continue;
+                if (parents.size() >= limit) { truncated = true; break traversal; }
+                parents.put(child, parent);
+                pending.addLast(child);
             }
-        } while (expanded);
+        }
         return new Selection(java.util.Collections.unmodifiableMap(parents), truncated);
     }
 

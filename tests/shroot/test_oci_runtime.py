@@ -6,13 +6,13 @@ Inputs are immutable OCI layouts; report retains their digests and exact outputs
 """
 import _bootstrap
 import argparse
-from magicdesk_executor import load_transport
+from magicdesk_executor import connect
+from shell_workspace import shell_workspace
 import json
 from pathlib import Path
 import shlex
 import tarfile
 import tempfile
-import tomllib
 import uuid
 
 
@@ -21,26 +21,23 @@ def main():
     parser.add_argument('build', type=Path)
     parser.add_argument('layouts', type=Path, nargs='+')
     args = parser.parse_args()
-    transport = load_transport()
-    config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
-    client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '))
+    client, transport = connect()
     state = client.call('get_state')
     assert state['shell']['uid'] == 2000
     tag = uuid.uuid4().hex
-    directory = '/data/local/tmp/md-oci-runtime-' + tag
-    console = client.call('console.open', {'directory': '/data/local/tmp'})['sessionId']
-    report = {'id': tag, 'directory': directory, 'app': state['app'], 'device': state['device'],
+
+    report = {'id': tag, 'app': state['app'], 'device': state['device'],
               'uid': 2000, 'checks': [], 'uploads': [], 'passed': False}
 
-    def command(argv, timeout=120):
-        text = shlex.join(['timeout', str(timeout), *map(str, argv)])
-        result = client.call('console.execute', {'sessionId': console, 'command': text})
-        report['checks'].append({'command': text, **result})
-        print(result['output'], end='', flush=True)
-        assert result['exitCode'] == 0, result
-        return result['output']
+    with shell_workspace(client, report, "oci-runtime", args.build / ('oci-runtime-' + tag + '.json')) as (console, directory):
+        def command(argv, timeout=120):
+            text = shlex.join(['timeout', str(timeout), *map(str, argv)])
+            result = client.call('console.execute', {'sessionId': console, 'command': text})
+            report['checks'].append({'command': text, **result})
+            print(result['output'], end='', flush=True)
+            assert result['exitCode'] == 0, result
+            return result['output']
 
-    try:
         command(['mkdir', '-p', directory + '/layers'])
         for name in ('bootstrap', 'supervisor', 'run', 'service', 'image', 'test_snapshot', 'test_mounts'):
             filename = 'libshroot_guest_' + name + '.so'
@@ -114,16 +111,6 @@ def main():
                               'test "$(cat /tmp/independent)" = first\nprintf "PASS independent restored userspace\\n"'])
             assert 'PASS independent restored userspace' in output
         report['passed'] = True
-    except Exception as error:
-        report['failure'] = str(error)
-        raise
-    finally:
-        try:
-            client.call('console.close', {'sessionId': console})
-        finally:
-            path = args.build / ('oci-runtime-' + tag + '.json')
-            path.write_text(json.dumps(report, indent=2) + '\n')
-            print('Report:', path, flush=True)
 
 
 if __name__ == '__main__':

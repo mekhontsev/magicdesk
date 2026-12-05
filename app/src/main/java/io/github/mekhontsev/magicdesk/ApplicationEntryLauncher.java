@@ -17,33 +17,36 @@ final class ApplicationEntryLauncher {
 
     static void launch(Context context, DesktopLaunchRequest request, ToolLaunchTarget target,
             String uniqueId, android.os.CancellationSignal cancellation, BooleanSupplier alive, Consumer<Throwable> complete) {
+        Consumer<Throwable> finish = finishOnMain(alive, complete);
         TaskCommandQueue.execute(() -> {
             try {
-                target.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+                target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
                 InteractiveActivityLaunch.requireDestination(context, target.displayId, uniqueId);
-                if (!alive.getAsBoolean()) return;
-                if (target.desktop) {
-                    boolean accepted = DesktopRuntimeBridge.launchAutomationRequest(request, target.displayId);
-                    MAIN.post(() -> {
-                        if (alive.getAsBoolean()) complete.accept(accepted ? null
-                                : new IllegalStateException("application launch was rejected"));
-                    });
-                } else {
-                    MAIN.post(() -> {
-                        if (!alive.getAsBoolean()) return;
-                        try {
-                            new DesktopLaunchCoordinator(new StandaloneDesktopLaunchContext(
-                                    context, target.displayId, uniqueId, cancellation)).launch(request, result -> {
-                                if (alive.getAsBoolean()) complete.accept(result.succeeded() ? null
-                                        : new IllegalStateException(result.error));
-                            });
-                        } catch (RuntimeException error) { complete.accept(error); }
-                    });
-                }
+                MAIN.post(() -> {
+                    if (!alive.getAsBoolean()) return;
+                    DesktopActivityLaunchResult.Completion done = result -> finish.accept(result.succeeded()
+                            ? null : new IllegalStateException(result.error));
+                    try {
+                        if (target.desktop) DesktopRuntimeBridge.launchAutomationRequest(request, target.displayId, done);
+                        else new DesktopLaunchCoordinator(new StandaloneDesktopLaunchContext(
+                                context, target.displayId, uniqueId, cancellation)).launch(request, done);
+                    } catch (RuntimeException error) { finish.accept(error); }
+                });
             } catch (java.io.IOException | RuntimeException error) {
-                MAIN.post(() -> { if (alive.getAsBoolean()) complete.accept(error); });
+                finish.accept(error);
             }
         });
+    }
+
+    private static Consumer<Throwable> finishOnMain(BooleanSupplier alive, Consumer<Throwable> complete) {
+        var recipient = new java.util.concurrent.atomic.AtomicReference<>(complete);
+        return error -> {
+            var callback = recipient.getAndSet(null);
+            if (callback == null) return;
+            Runnable deliver = () -> { if (alive.getAsBoolean()) callback.accept(error); };
+            if (Looper.myLooper() == Looper.getMainLooper()) deliver.run();
+            else MAIN.post(deliver);
+        };
     }
 
     static DesktopLaunchRequest present(DesktopLaunchRequest request, ToolLaunchTarget target,

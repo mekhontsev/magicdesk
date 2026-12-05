@@ -16,6 +16,7 @@ if [ ! -f "$core_apk" ]; then
 fi
 
 core_contents=$(unzip -Z1 "$core_apk")
+project_dir=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 
 unsupported_abis=$(printf '%s\n' "$core_contents" \
     | awk -F/ '$1 == "lib" && NF == 3 && $2 != "arm64-v8a" {print $2}' \
@@ -25,21 +26,25 @@ if [ -n "$unsupported_abis" ]; then
     exit 1
 fi
 
-for helper in uinput_bridge pty_bridge mksh service_launcher process_signal guest_files command_client command_bridge \
+require_library() {
+    if ! printf '%s\n' "$core_contents" | grep -Fxq "lib/arm64-v8a/$1"; then
+        printf 'Core APK is missing %s\n' "$1" >&2
+        exit 1
+    fi
+}
+
+require_library libXlorie.so
+while IFS= read -r library; do
+    require_library "$library"
+done < "$project_dir/audio-runtime/native-libraries.txt"
+
+for helper in uinput_bridge pty_bridge mksh service_launcher process_signal screenrecord guest_files command_client command_bridge linux_settings \
         wayland_executor wayland_client graphics_host; do
-    printf '%s\n' "$core_contents" \
-        | grep -Fxq "lib/arm64-v8a/libmagicdesk_$helper.so" \
-        || {
-            printf 'Core APK is missing libmagicdesk_%s.so\n' "$helper" >&2
-            exit 1
-        }
+    require_library "libmagicdesk_$helper.so"
 done
 
 for helper in guest_bootstrap guest_supervisor guest_run guest_service guest_image cli; do
-    printf '%s\n' "$core_contents" | grep -Fxq "lib/arm64-v8a/libshroot_$helper.so" || {
-        printf 'Core APK is missing libshroot_%s.so\n' "$helper" >&2
-        exit 1
-    }
+    require_library "libshroot_$helper.so"
 done
 
 if printf '%s\n' "$core_contents" | grep -Eq 'libmagicdesk_(shroot|guest_(bootstrap|supervisor|run|service|image))\.so$'; then
@@ -58,7 +63,6 @@ if [ -n "$kernel_fixes_apk" ]; then
         exit 1
     fi
 
-    project_dir=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
     reviewed_module="$project_dir/kernel-fixes/src/main/res/raw/dp_mode_reset.ko"
     kernel_fixes_contents=$(unzip -Z1 "$kernel_fixes_apk")
 

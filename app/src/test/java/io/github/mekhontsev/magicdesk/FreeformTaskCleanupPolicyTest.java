@@ -50,6 +50,16 @@ public final class FreeformTaskCleanupPolicyTest {
                 decide(false, null, -1, false, true, null, -1));
     }
 
+    @Test public void reusedTaskIdInRelatedProfileIsNeitherKeptNorRemoved() {
+        for (boolean live : new boolean[]{true, false}) {
+            for (int observedUser : new int[]{0, -1}) {
+                assertEquals(FreeformTaskCleanupPolicy.Action.FORGET,
+                        FreeformTaskCleanupPolicy.decide(PACKAGE, 0, 10, observedUser,
+                                live, PACKAGE, 0, true, true, PACKAGE, 0));
+            }
+        }
+    }
+
     private static FreeformTaskCleanupPolicy.Action decide(
             final boolean live,
             final String livePackage,
@@ -59,7 +69,7 @@ public final class FreeformTaskCleanupPolicyTest {
             final String recentPackage,
             final int recentDisplayId) {
         return FreeformTaskCleanupPolicy.decide(
-                PACKAGE, 0,
+                PACKAGE, 0, 10, 10,
                 live, livePackage, liveDisplayId, liveFreeform,
                 recent, recentPackage, recentDisplayId);
     }

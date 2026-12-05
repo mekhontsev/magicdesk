@@ -3,6 +3,7 @@
 import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
+from graphical_fixture import EntryPublication, FixtureCleanup, read_restorable_clip, restore_clip
 import base64
 import json
 from pathlib import Path
@@ -22,10 +23,10 @@ def main():
     parser.add_argument('--stage', choices=['prepare', 'accounts', 'files', 'graphics', 'backup', 'all'], default='all')
     args = parser.parse_args()
     assert args.tag.isalnum() and len(args.tag) <= 32
-    repo = _bootstrap.SHROOT
+    build = _bootstrap.integration_build()
     if args.stage in ('graphics', 'backup', 'all'):
         from graphical_recipe import compile_recipe
-        compile_recipe(repo / 'build/guest-workflow-recipes')
+        compile_recipe(build / 'guest-workflow-recipes')
     transport = load_transport()
     config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
     client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '),
@@ -35,13 +36,14 @@ def main():
     state = client.call('get_state')
     assert state['shell']['uid'] == 2000 and not state['workspaces']
     report = {'tag': args.tag, 'stage': args.stage, 'app': state['app'], 'checks': [], 'passed': False}
-    report_path = repo / 'build' / ('environment-workflow-' + args.tag + '-' + args.stage + '.json')
+    report_path = build / ('environment-workflow-' + args.tag + '-' + args.stage + '.json')
     root = '/data/local/tmp/md-workflow-' + args.tag
     names = {distro: 'check-' + distro + '-' + args.tag for distro in ('debian', 'alpine')}
     console, display, lease = None, None, None
     sessions = []
     operations = set()
     clipboard = None
+    publication = None
 
     def save():
         report_path.write_text(json.dumps(report, indent=2) + '\n')
@@ -85,8 +87,9 @@ def main():
         client.call('input.key_chord', {'displayId': display['id'], 'keys': list(values)})
 
     def launch(name, protocol):
+        nonlocal publication
         entry = next(e for e in client.call('guest.list')['environments'] if e['name'] == name)
-        recipe = subprocess.check_output(['java', '-cp', str(repo / 'build/guest-workflow-recipes'),
+        recipe = subprocess.check_output(['java', '-cp', str(build / 'guest-workflow-recipes'),
             'io.github.mekhontsev.magicdesk.GraphicalRecipe', 'managed', protocol, entry['store'],
             'export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; exec mousepad /tmp/workflow.txt'],
             text=True, timeout=20)
@@ -101,25 +104,17 @@ def main():
         desktop = '[Desktop Entry]\n' + ''.join(k + '=' + v.replace('\\', '\\\\').replace('\n', '\\n') + '\n' for k, v in values.items())
         path = root + '/' + name + '-' + protocol + '.desktop'
         command('/system/bin/sh', '-c', 'printf %s ' + shlex.quote(desktop) + ' > ' + shlex.quote(path))
-        previous = {s['sessionId'] for s in client.call('graphics.list')['sessions']}
+        publication = EntryPublication(client, values['Name'])
         client.call('launch_desktop_entry', {'desktopPath': path, 'placement': 'display', 'displayId': display['id'], 'instance': 'new'})
-        # BOUNDED_STATE_WAIT: recipe launch publishes a session asynchronously; no catalog event endpoint.
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            found = [s for s in client.call('graphics.list')['sessions'] if s['sessionId'] not in previous and s['name'] == values['Name']]
-            if found:
-                break
-        else:
-            raise AssertionError('No session published for ' + path)
-        assert len(found) == 1, found
-        session = found[0]['sessionId']
+        session = publication.wait()
         sessions.append(session)
+        publication = None
         wait('graphics_ready', sessionId=session)
-        mapped = wait('graphics_window_present', sessionId=session)['session']
+        mapped = wait('graphics_window_present', sessionId=session, parentWindowId=0)['session']
         windows = [w for w in mapped['windows'] if w['mapped'] and not w['parentWindowId']]
         assert len(windows) == 1, windows
         window = windows[0]['windowId']
-        hosts = wait('graphics_host_attached', sessionId=session, windowId=window)['matchingHosts']
+        hosts = wait('graphics_host_attached', sessionId=session, windowId=window, displayId=display['id'])['matchingHosts']
         assert len(hosts) == 1 and not hosts[0]['managed'], hosts
         wait('task_focused', taskId=hosts[0]['taskId'], displayId=display['id'])
         wait('app_ready', taskId=hosts[0]['taskId'], displayId=display['id'])
@@ -130,9 +125,7 @@ def main():
         session, window, task = launched
         text = name + '-' + protocol + '\n'
         if clipboard is None:
-            clipboard = client.call('clipboard.read_text')
-            assert clipboard.get('access') in ('available', 'empty') and not clipboard.get('truncated'), clipboard
-            assert not clipboard.get('itemCount') or clipboard.get('mimeTypes') == ['text/plain'], 'Cannot preserve non-text clipboard'
+            clipboard = read_restorable_clip(client)
         client.call('clipboard.write_text', {'text': text})
         keys('CTRL_LEFT', 'A')
         keys('CTRL_LEFT', 'V')
@@ -149,7 +142,7 @@ def main():
         assert output == text, repr(output)
         image = client.call_result('capture_screenshot', {'taskId': task})
         png = base64.b64decode(next(c['data'] for c in image['content'] if c['type'] == 'image'))
-        image_path = repo / 'build' / (name + '-' + protocol + '.png')
+        image_path = build / (name + '-' + protocol + '.png')
         image_path.write_bytes(png)
         report['checks'].append({'environment': name, 'protocol': protocol, 'session': session,
                                  'task': task, 'text': text, 'screenshot': str(image_path)})
@@ -173,9 +166,12 @@ def main():
                 packages = 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mousepad thunar dbus-x11 xkb-data fonts-dejavu-core ca-certificates python3-gi' if distro == 'debian' else 'apk add mousepad thunar dbus xkeyboard-config font-dejavu ca-certificates py3-gobject3'
                 shell(name, 'set -eu; ' + packages)
             # Same store-independent command at the same pathname, two supervised trees.
-            held = [client.call('guest.start', {'arguments': ['exec', name, '--', '/bin/sh', '-c',
-                    'printf ready; exec tail -f /dev/null']}) for name in names.values()]
-            operations.update(operation['operationId'] for operation in held)
+            held = []
+            for name in names.values():
+                operation = client.call('guest.start', {'arguments': ['exec', name, '--', '/bin/sh', '-c',
+                                        'printf ready; exec tail -f /dev/null']})
+                operations.add(operation['operationId'])
+                held.append(operation)
             for operation in held:
                 deadline = time.monotonic() + 30
                 while 'ready' not in operation['output']:
@@ -239,30 +235,29 @@ def main():
         report['failure'] = str(error)
         raise
     finally:
+        cleanup = FixtureCleanup(report)
         for operation in operations.copy():
-            try:
+            with cleanup.step('cancel ' + str(operation)):
                 client.call('guest.cancel', {'operationId': operation})
                 finish(client.call('guest.status', {'operationId': operation}), success=False, bound=30)
-            except Exception as error:
-                report.setdefault('cleanupErrors', []).append(str(error))
-        for session in sessions:
-            try:
-                client.call('graphics.stop', {'sessionId': session})
-                wait('graphics_session_absent', sessionId=session)
-            except Exception as error:
-                report.setdefault('cleanupErrors', []).append(str(error))
+        if publication is not None:
+            with cleanup.step('recover pending entry'):
+                pending = publication.current()
+                if pending is not None:
+                    sessions.append(pending)
+        cleanup.sessions(client, sessions)
         if display:
-            client.call('remove_display', {'displayId': display['id'], 'uniqueId': display['uniqueId']})
+            cleanup.display(client, display)
         if console:
-            client.call('console.close', {'sessionId': console})
+            with cleanup.step('close console'):
+                client.call('console.close', {'sessionId': console})
         if clipboard is not None:
-            if clipboard.get('text'):
-                client.call('clipboard.write_text', {'text': clipboard['text'], 'sensitive': clipboard.get('sensitive', False)})
-            else:
-                client.call('clipboard.clear')
+            with cleanup.step('restore clipboard'):
+                restore_clip(client, clipboard)
         if lease and not args.lease:
-            client.call('device.release_awake', {'leaseId': lease})
-        save()
+            with cleanup.step('release awake lease'):
+                client.call('device.release_awake', {'leaseId': lease})
+        cleanup.write(report_path)
         print(report_path, flush=True)
 
 

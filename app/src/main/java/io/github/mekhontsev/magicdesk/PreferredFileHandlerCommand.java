@@ -3,11 +3,7 @@ package io.github.mekhontsev.magicdesk;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.net.Uri;
 import android.os.IBinder;
-import android.os.Process;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -21,7 +17,8 @@ final class PreferredFileHandlerCommand {
             final String mimeType,
             final String[] encodedCandidates,
             final String encodedSelected,
-            final int match) {
+            final int match,
+            final int userId) {
         if (mimeType == null || encodedCandidates == null
                 || encodedCandidates.length == 0) {
             throw new IllegalArgumentException("missing file handlers");
@@ -63,7 +60,7 @@ final class PreferredFileHandlerCommand {
                     match,
                     candidates,
                     selected,
-                    Process.myUid() / 100000,
+                    userId,
                     true);
         } catch (InvocationTargetException error) {
             final Throwable cause = error.getCause();
@@ -75,49 +72,6 @@ final class PreferredFileHandlerCommand {
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException(
                     "preferred-handler API is unavailable", error);
-        }
-    }
-
-    static String getSelected(
-            final String mimeType, final String dataUri) {
-        if (mimeType == null || mimeType.isEmpty()) {
-            return null;
-        }
-        final Intent intent = new Intent(Intent.ACTION_VIEW)
-                .addCategory(Intent.CATEGORY_DEFAULT);
-        if (dataUri == null || dataUri.isEmpty()) {
-            intent.setType(mimeType);
-        } else {
-            intent.setDataAndType(Uri.parse(dataUri), mimeType);
-        }
-        try {
-            final Object packageManager = packageManager();
-            final Method getLastChosen = packageManager.getClass().getMethod(
-                    "getLastChosenActivity",
-                    Intent.class,
-                    String.class,
-                    int.class);
-            final ResolveInfo resolved = (ResolveInfo) getLastChosen.invoke(
-                    packageManager,
-                    intent,
-                    mimeType,
-                    PackageManager.MATCH_DEFAULT_ONLY);
-            if (resolved == null || resolved.activityInfo == null) {
-                return null;
-            }
-            return new ComponentName(
-                    resolved.activityInfo.packageName,
-                    resolved.activityInfo.name).flattenToString();
-        } catch (InvocationTargetException error) {
-            final Throwable cause = error.getCause();
-            if (cause instanceof RuntimeException) {
-                throw (RuntimeException) cause;
-            }
-            throw new IllegalStateException(
-                    "PackageManager rejected handler lookup", cause);
-        } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException(
-                    "selected-handler API is unavailable", error);
         }
     }
 

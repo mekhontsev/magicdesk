@@ -12,31 +12,43 @@ public final class ApplicationEntryLauncherTest {
                 static class DesktopLaunchRequest { }
                 static class ToolLaunchTarget {
                     int displayId = 7; boolean desktop;
-                    void requireCurrent(Set<Integer> s) { }
+                    void requireCurrent(java.util.function.IntPredicate active) { }
                 }
                 static class DesktopRuntimeBridge {
-                    static Set<Integer> workspaceDisplayIds() { return Set.of(); }
-                    static boolean launchAutomationRequest(DesktopLaunchRequest r, int d) { return true; }
+                    static boolean hasWorkspace(int id) { return false; }
+                    static DesktopActivityLaunchResult.Completion pending;
+                    static void launchAutomationRequest(DesktopLaunchRequest r, int d, DesktopActivityLaunchResult.Completion done) {
+                        pending = done;
+                    }
                 }
                 static class InteractiveActivityLaunch {
                     static void requireDestination(Context c, int d, String u) throws IOException { }
                 }
-                static class Queue { void post(Runnable r) { r.run(); } }
+                static class Looper {
+                    static Object main = new Object(), current = main;
+                    static Object getMainLooper() { return main; }
+                    static Object myLooper() { return current; }
+                }
+                static class Queue {
+                    Runnable pending;
+                    void post(Runnable r) { if (Looper.current == Looper.main) r.run(); else pending = r; }
+                }
                 static final Queue MAIN = new Queue();
                 static class TaskCommandQueue { static void execute(Runnable r) { r.run(); } }
                 static class StandaloneDesktopLaunchContext {
                     static CancellationSignal cancellation;
                     StandaloneDesktopLaunchContext(Context c, int d, String id, CancellationSignal signal) { cancellation = signal; }
                 }
-                static class Result {
+                static class DesktopActivityLaunchResult {
+                    interface Completion { void onComplete(DesktopActivityLaunchResult result); }
                     String error;
-                    Result(String error) { this.error = error; }
+                    DesktopActivityLaunchResult(String error) { this.error = error; }
                     boolean succeeded() { return error == null; }
                 }
                 static class DesktopLaunchCoordinator {
-                    static java.util.function.Consumer<Result> completion;
+                    static DesktopActivityLaunchResult.Completion completion;
                     DesktopLaunchCoordinator(StandaloneDesktopLaunchContext c) { }
-                    boolean launch(DesktopLaunchRequest r, java.util.function.Consumer<Result> done) {
+                    boolean launch(DesktopLaunchRequest r, DesktopActivityLaunchResult.Completion done) {
                         completion = done; return true;
                     }
                 }
@@ -46,26 +58,42 @@ public final class ApplicationEntryLauncherTest {
                     launch(new Context(), new DesktopLaunchRequest(), new ToolLaunchTarget(), "display-7",
                             () -> alive[0], events::add);
                     check(events.isEmpty(), "acceptance closed the caller before asynchronous handoff");
-                    DesktopLaunchCoordinator.completion.accept(new Result(null));
+                    DesktopLaunchCoordinator.completion.onComplete(new DesktopActivityLaunchResult(null));
                     check(events.size() == 1 && events.get(0) == null, "window completion lost");
                     events.clear();
                     launch(new Context(), new DesktopLaunchRequest(), new ToolLaunchTarget(), "display-7",
                             () -> alive[0], events::add);
-                    DesktopLaunchCoordinator.completion.accept(new Result("client exited"));
+                    DesktopLaunchCoordinator.completion.onComplete(new DesktopActivityLaunchResult("client exited"));
                     check(events.size() == 1 && events.get(0).getMessage().equals("client exited"), "failure lost");
                     events.clear();
                     launch(new Context(), new DesktopLaunchRequest(), new ToolLaunchTarget(), "display-7",
                             () -> alive[0], events::add);
                     alive[0] = false;
-                    DesktopLaunchCoordinator.completion.accept(new Result(null));
+                    DesktopLaunchCoordinator.completion.onComplete(new DesktopActivityLaunchResult(null));
                     check(events.isEmpty(), "closed caller received a late completion");
                     alive[0] = true;
                     var cancellation = new CancellationSignal();
                     launch(new Context(), new DesktopLaunchRequest(), new ToolLaunchTarget(), "display-7",
                             cancellation, () -> alive[0], events::add);
                     check(StandaloneDesktopLaunchContext.cancellation == cancellation, "launch cancellation lost at host boundary");
+                    var desktop = new ToolLaunchTarget(); desktop.desktop = true;
+                    launch(new Context(), new DesktopLaunchRequest(), desktop, "display-7", () -> true, events::add);
+                    check(events.isEmpty(), "managed launch reported success before its result");
+                    DesktopRuntimeBridge.pending.onComplete(new DesktopActivityLaunchResult("host refused"));
+                    check(events.size() == 1 && events.get(0).getMessage().equals("host refused"), "managed refusal lost");
+                    DesktopRuntimeBridge.pending.onComplete(new DesktopActivityLaunchResult(null));
+                    check(events.size() == 1, "duplicate result delivered");
+                    events.clear();
+                    launch(new Context(), new DesktopLaunchRequest(), desktop, "display-7", () -> alive[0], events::add);
+                    Looper.current = null;
+                    DesktopRuntimeBridge.pending.onComplete(new DesktopActivityLaunchResult(null));
+                    check(events.isEmpty() && MAIN.pending != null, "worker delivered result to UI caller");
+                    alive[0] = false;
+                    Looper.current = Looper.main;
+                    MAIN.pending.run();
+                    check(events.isEmpty(), "result delivered to caller closed before UI delivery");
                 }
-                """ + RuntimeSourceFixture.methods("ApplicationEntryLauncher", "launch")
+                """ + RuntimeSourceFixture.methods("ApplicationEntryLauncher", "launch", "finishOnMain")
                         .replace("android.os.CancellationSignal", "CancellationSignal"));
     }
 }

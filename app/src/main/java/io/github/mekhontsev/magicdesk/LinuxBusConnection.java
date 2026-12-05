@@ -11,7 +11,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** One guest process generation. A lost connection invalidates handles rather than reconnecting to another bus. */
-final class LinuxBusConnection implements Closeable {
+final class LinuxBusConnection implements Closeable, DbusSubscriptions.Peer {
     final String id = "linux-" + java.util.UUID.randomUUID();
     private final ExecutorSocketChannel channel;
     private final DataInputStream input;
@@ -24,27 +24,32 @@ final class LinuxBusConnection implements Closeable {
     private final ArrayDeque<JSONObject> events = new ArrayDeque<>();
     private final ArrayDeque<Integer> eventSizes = new ArrayDeque<>();
     private int eventBytes;
-    private CompletableFuture<Long> changed = new CompletableFuture<>();
     private long generation, discarded;
     private int serial;
-    private final Runnable disconnected;
+    private final java.util.function.Consumer<LinuxBusConnection> disconnected;
     private final OperationResources resources = new OperationResources();
 
-    LinuxBusConnection(ParcelFileDescriptor socket, byte[] token, Runnable disconnected) throws IOException {
+    LinuxBusConnection(ParcelFileDescriptor socket, java.util.function.Consumer<LinuxBusConnection> disconnected) throws IOException {
         this.disconnected = disconnected;
-        var admission = new DataInputStream(new FileInputStream(socket.getFileDescriptor()));
-        byte[] supplied = new byte[token.length]; admission.readFully(supplied);
-        if (!java.security.MessageDigest.isEqual(token, supplied)) throw new IOException("Invalid Linux automation admission");
         channel = new ExecutorSocketChannel(socket);
+        channel.readTimeout(5000);
         input = new DataInputStream(channel.input);
         output = new DataOutputStream(channel.output);
-        try {
-            output.writeByte(0); output.flush();
-            new Thread(this::read, "Linux automation events").start();
-        } catch (IOException | RuntimeException error) { channel.close(); throw error; }
     }
 
-    boolean alive() { return !closed.get() && hello.isDone() && !hello.isCompletedExceptionally(); }
+    void admit(byte[] token) throws IOException {
+        byte[] supplied = new byte[token.length];
+        input.readFully(supplied);
+        if (!java.security.MessageDigest.isEqual(token, supplied)) throw new IOException("Invalid Linux automation admission");
+        output.writeByte(0); output.flush();
+        new Thread(this::read, "Linux automation events").start();
+        awaitReady();
+    }
+
+    @Override public boolean alive() { return !closed.get() && hello.isDone() && !hello.isCompletedExceptionally(); }
+    @Override public void changeMatch(boolean add, int bus, String rule, int timeout) throws IOException, JSONException {
+        request(add ? 2 : 3, bus, new JSONObject().put("rule", rule), timeout);
+    }
     String privateBusAddress() { return alive() ? context.optString("privateBusAddress") : ""; }
     void awaitReady() throws IOException { await(hello, 5000); }
     JSONObject context() throws IOException, JSONException {
@@ -73,6 +78,7 @@ final class LinuxBusConnection implements Closeable {
             CompletableFuture<LinuxBusWire.Message> completion = new CompletableFuture<>();
             pending.put(requestId, completion);
             try {
+                if (closed.get()) throw new IOException("Linux session ended");
                 output.writeInt(frame.length); output.write(frame); output.flush();
                 var message = await(completion, timeout + 5000L);
                 if (message.kind() == 1) throw new BusError(message.data().optString("errorName"), message.data().optString("errorDetail"));
@@ -96,10 +102,24 @@ final class LinuxBusConnection implements Closeable {
     }
 
     synchronized long generation() { return generation; }
-    synchronized CompletableFuture<Long> after(long observed) {
-        if (closed.get()) return CompletableFuture.failedFuture(new IOException("Linux session ended"));
-        return generation != observed ? CompletableFuture.completedFuture(generation) : changed;
+    synchronized boolean awaitChange(long observed, long deadline, java.util.function.BooleanSupplier released)
+            throws IOException {
+        for (;;) {
+            if (closed.get()) throw new IOException("Linux session ended");
+            if (released != null && released.getAsBoolean()) throw new IOException("UI observation released");
+            if (observed != generation) return true;
+            long remaining = deadline - android.os.SystemClock.uptimeMillis();
+            if (remaining <= 0) return false;
+            try {
+                // EVENT_WAIT: signal, peer shutdown or explicit release; expiry is not an observed change.
+                EventDrivenWaits.await(this, EventDrivenWaits.Reason.AUTOMATION_EVENT, remaining);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Linux event wait interrupted", error);
+            }
+        }
     }
+    synchronized void wakeWaiters() { notifyAll(); }
     synchronized JSONObject events(long after) throws JSONException {
         JSONArray list = new JSONArray();
         for (JSONObject event : events) if (event.getLong("sequence") > after) list.put(event);
@@ -120,7 +140,6 @@ final class LinuxBusConnection implements Closeable {
                     hello.complete(null);
                 }
                 else if (message.kind() == 2 && message.id() == 0) {
-                    CompletableFuture<Long> notify;
                     long sequence;
                     synchronized (this) {
                         sequence = ++generation;
@@ -129,9 +148,8 @@ final class LinuxBusConnection implements Closeable {
                         while (events.size() > 256 || eventBytes > LinuxBusWire.LIMIT) {
                             discarded = events.removeFirst().getLong("sequence"); eventBytes -= eventSizes.removeFirst();
                         }
-                        notify = changed; changed = new CompletableFuture<>();
+                        notifyAll();
                     }
-                    notify.complete(sequence);
                 } else {
                     var completion = pending.get(message.id());
                     if (completion == null || !completion.complete(message)) throw new IOException("Unexpected Linux automation response");
@@ -157,10 +175,8 @@ final class LinuxBusConnection implements Closeable {
         IOException error = new IOException("Linux session ended");
         hello.completeExceptionally(error);
         pending.values().forEach(future -> future.completeExceptionally(error));
-        synchronized (this) { changed.completeExceptionally(error); events.clear(); eventSizes.clear(); eventBytes = 0; }
-        channel.close();
-        resources.close();
-        disconnected.run();
+        synchronized (this) { notifyAll(); events.clear(); eventSizes.clear(); eventBytes = 0; }
+        ResourceCleanup.run(channel::close, resources::close, () -> disconnected.accept(this));
     }
     static final class BusError extends IOException {
         final String name;

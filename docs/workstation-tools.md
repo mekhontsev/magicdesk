@@ -21,14 +21,14 @@ Implementation boundaries are in [Architecture](architecture.md).
 
 ## Desktop Workspace
 
-`/storage/emulated/0/Desktop` is the normal desktop filesystem. Files and
+`/storage/emulated/<userId>/Desktop` is the normal desktop filesystem. Files and
 folders created there are visible as desktop items and can be opened, renamed,
 deleted, moved, or dragged to compatible application windows.
 
 Desktop layout and per-display configuration are stored atomically in:
 
 ```text
-/storage/emulated/0/Desktop/.magicdesk/desktop.json
+/storage/emulated/<userId>/Desktop/.magicdesk/desktop.json
 ```
 
 An optional shared wallpaper media file is stored beside that file. Theme
@@ -358,6 +358,8 @@ command and graphical recipes. Running applications is a separate live-task view
 Every Start surface offers the same destination, managed/independent placement
 and new-window controls. Independent tasks stay outside Desktop's Alt+Tab and
 taskbar, and can be selected from the control panel's display row actions.
+In **Independent applications**, closing a Linux application window requests
+closure from its client. Closing a whole-desktop viewer leaves its session running.
 
 Task Manager provides:
 
@@ -390,6 +392,9 @@ The desktop also integrates:
 - optional platform hardware controls such as charging separation, fan, pump,
   and temperature readings.
 
+A screenshot captures the selected workspace, including a virtual display,
+and saves a PNG in Pictures/Screenshots. Video recording requires a physical
+compositor output; it does not substitute the phone screen for a virtual workspace.
 Recording supports `Auto`, `Microphone`, and `No audio`. Auto uses a declared
 platform internal-audio backend when available and otherwise records video
 without sound.
@@ -449,8 +454,10 @@ Create display and input/power controls follow; Exit requires confirmation.
 tools too. The display section uses public inventory without shell access;
 interactive launches use Android's app-specific display permission checks.
 Privileged actions retain their slots and are disabled until access is ready.
-Status occupies one full-width row. The underlined **Access**, **Termux** and
-**Desktop** controls open setup/status dialogs. Desktop checks API level, access,
+**Process limit** appears beside the current status, or below it when space
+is tight. Tap it to inspect Android's child-process restrictions. **Access**,
+**Termux** and **Desktop** have a separate row of setup/status controls.
+Desktop checks API level, access,
 device setup and pending reboot without starting a session. **Limited** identifies
 configured windowing without an advertised framework Desktop provider; it is
 separate from missing setup. Access reports

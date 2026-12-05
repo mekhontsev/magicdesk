@@ -16,7 +16,7 @@ public final class DesktopTaskReturnCommandRegressionTest {
         verify("check(!isMagicDeskPackage(new ComponentName(\"org.example.magicdesk\")), \"unrelated package excluded\"); check(isMagicDeskPackage(new ComponentName(BuildConfig.APPLICATION_ID)), \"own package not excluded\");");
     }
     private static void verify(final String scenario) throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final int PHONE_DISPLAY_ID = 0;
                 static class ComponentName { final String name; ComponentName(String name) { this.name = name; } String getPackageName() { return name; } }
                 static class BuildConfig { static final String APPLICATION_ID = "io.github.mekhontsev.magicdesk"; }
@@ -48,6 +48,7 @@ public final class DesktopTaskReturnCommandRegressionTest {
                 public static void verify() {
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods("DesktopTaskReturnCommand",
                 "main", "findSelectedTasks", "findApplicationTasks", "isMagicDeskTask",
-                "isMagicDeskPackage", "getActivityType", "parseDisplayId", "parseTaskIds", "usefulMessage"));
+                "isMagicDeskPackage", "getActivityType", "parseDisplayId", "parseTaskIds", "usefulMessage"),
+                "FailureDiagnostics", "BoundedText");
     }
 }

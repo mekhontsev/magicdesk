@@ -34,11 +34,10 @@ public final class FilePickerContractTest {
         final String launched = importer.substring(importer.indexOf("private void onPickerLaunched("),
                 importer.indexOf("private void readPickerResult("));
         assertTrue(launched.contains("if (mClosed || failure != null || id.isEmpty())"));
-        assertTrue(launched.indexOf("AndroidActivityResultStore.discard(id)")
-                < launched.indexOf("mPickerRequestId = id"));
-        final String close = importer.substring(importer.indexOf("public void close()"),
-                importer.indexOf("private static List<Uri> resultUris("));
-        assertTrue(close.contains("AndroidActivityResultStore.discard(mPickerRequestId)"));
+        final int discard = launched.indexOf("endPicker(id, null,");
+        assertTrue(discard >= 0 && discard < launched.indexOf("mPickerRequestId = id"));
+        final String close = importer.substring(importer.indexOf("public void close()"));
+        assertTrue(close.contains("endPicker(mPickerRequestId, null, null, false)"));
         assertTrue(close.contains("mImports.close()"));
     }
 
@@ -47,9 +46,7 @@ public final class FilePickerContractTest {
         final String importer = source("FileManagerImportController");
         final String result = importer.substring(importer.indexOf("private void onPickerResult("),
                 importer.indexOf("    private void importFiles("));
-        final int transfer = result.indexOf("importFiles(destination, uris, null,");
-        assertTrue(transfer > result.indexOf("mPickerRequestId = null"));
-        assertTrue(result.contains("importFiles(destination, uris, null, owned::close)"));
+        RuntimeSourceFixture.assertOrder(result, "mPickerRequestId = null", "importFiles(destination, uris, null, owned::close)");
         assertTrue(result.contains("owned.close()"));
         assertTrue(result.contains("mClosed || !id.equals(mPickerRequestId)"));
     }

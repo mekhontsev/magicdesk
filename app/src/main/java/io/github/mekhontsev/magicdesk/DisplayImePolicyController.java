@@ -48,24 +48,19 @@ final class DisplayImePolicyController implements AutoCloseable {
         if (target < 0) {
             return;
         }
+        final int current = mApi.get(target);
         if (mDisplayId < 0) {
-            mPreviousPolicy = mApi.get(target);
+            mPreviousPolicy = current;
             // Retain the original value even if a write succeeds but its
             // acknowledgement fails. Teardown can still undo our change.
             mDisplayId = target;
         }
         // Keep both possible owned values until the write is acknowledged. A
         // failed live switch must still restore the original, not the last mode.
-        final int current = mApi.get(target);
         if (current == mPendingPolicy) mAppliedPolicy = current;
         mPendingPolicy = policy;
         if (current != policy) {
-            mApi.set(target, policy);
-        }
-        final int actual = mApi.get(target);
-        if (actual != policy) {
-            throw new IllegalStateException("display IME placement was not applied: display="
-                    + target + ", requested=" + policy + ", actual=" + actual);
+            setAndConfirm(target, policy);
         }
         mAppliedPolicy = policy;
         mPendingPolicy = -1;
@@ -73,16 +68,25 @@ final class DisplayImePolicyController implements AutoCloseable {
 
     private void restore() throws ReflectiveOperationException {
         // Do not overwrite a policy changed by another owner during the session.
-        if (mDisplayId > 0) {
+        if (mDisplayId > 0 && (mPendingPolicy >= 0 || mPreviousPolicy != mAppliedPolicy)) {
             final int current = mApi.get(mDisplayId);
             if (current != mPreviousPolicy
                     && (current == mAppliedPolicy || current == mPendingPolicy)) {
-                mApi.set(mDisplayId, mPreviousPolicy);
+                setAndConfirm(mDisplayId, mPreviousPolicy);
             }
         }
         mDisplayId = -1;
         mAppliedPolicy = -1;
         mPendingPolicy = -1;
+    }
+
+    private void setAndConfirm(int displayId, int policy) throws ReflectiveOperationException {
+        mApi.set(displayId, policy);
+        final int actual = mApi.get(displayId);
+        if (actual != policy) {
+            throw new IllegalStateException("display IME placement was not applied: display="
+                    + displayId + ", requested=" + policy + ", actual=" + actual);
+        }
     }
 
     @Override

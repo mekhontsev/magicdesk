@@ -48,7 +48,11 @@ public final class HostedAppearanceBridge implements Closeable {
     private void accept() {
         try {
             while (!closed) {
-                admit(listener.accept());
+                LocalSocket candidate = listener.accept();
+                try { admit(candidate); }
+                catch (IOException | RuntimeException error) {
+                    if (!closed) android.util.Log.w("LinuxAppearance", "Settings peer unavailable", error);
+                }
             }
         } catch (IOException error) {
             if (!closed) android.util.Log.w("LinuxAppearance", "Settings listener ended", error);

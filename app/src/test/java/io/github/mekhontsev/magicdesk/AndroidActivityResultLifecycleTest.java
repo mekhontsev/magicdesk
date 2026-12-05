@@ -201,7 +201,9 @@ public final class AndroidActivityResultLifecycleTest {
             for (int index = 0; index < 65; index++) {
                 begin();
             }
-            assertEquals(-1, owned.toJson().getInt("resultCode"));
+            // The original OK without a URI remains an error, not the later cancellation.
+            assertEquals("File picker returned no content URI", org.junit.Assert.assertThrows(
+                    java.io.IOException.class, () -> owned.selectedUris(null)).getMessage());
             assertNull(AndroidActivityResultStore.claim(id));
         }
     }

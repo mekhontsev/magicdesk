@@ -64,6 +64,21 @@ public final class DesktopTaskTransferTest {
     }
 
     @Test
+    public void receiptBelongsToExactlyOneRequestedTaskAndMode() throws Exception {
+        for (boolean freeform : new boolean[]{true, false}) {
+            String prefix = freeform ? "task-freeform-move=" : "task-fullscreen-move=";
+            String other = freeform ? "task-fullscreen-move=" : "task-freeform-move=";
+            String receipt = prefix + "42";
+            String observed = "transition-pixels=start:ff102030\r\n" + receipt + "\r\n";
+            org.junit.Assert.assertEquals(observed, DesktopTaskTransfer.confirmMove(freeform, 42, observed));
+            for (String invalid : new String[]{"", receipt + "0", other + "42", "detail: " + receipt,
+                    receipt + "\n" + receipt, receipt + "\n" + other + "43"}) {
+                assertThrows(java.io.IOException.class, () -> DesktopTaskTransfer.confirmMove(freeform, 42, invalid));
+            }
+        }
+    }
+
+    @Test
     public void transferRequiresDifferentDisplays() {
         assertThrows(
                 IllegalArgumentException.class,

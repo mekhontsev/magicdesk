@@ -7,6 +7,49 @@ import org.junit.After;
 import org.junit.Test;
 
 public final class DisplayProfileControllerTest {
+    @Test public void displayEventsCoalesceWithoutTimerAndStopCancelsDelivery() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class DisplayManager {
+                    interface DisplayListener {
+                        void onDisplayAdded(int id); void onDisplayRemoved(int id); void onDisplayChanged(int id);
+                    }
+                    DisplayListener listener;
+                    void registerDisplayListener(DisplayListener l, Object h) { listener=l; }
+                    void unregisterDisplayListener(DisplayListener l) { check(listener==l, "wrong listener"); listener=null; }
+                }
+                static class Queue {
+                    List<Runnable> work=new ArrayList<>(); int timers;
+                    boolean hasCallbacks(Runnable r) { return work.contains(r); }
+                    void removeCallbacks(Runnable r) { work.removeIf(v -> v==r); }
+                    void post(Runnable r) { work.add(r); }
+                    void postDelayed(Runnable r, long delay) { timers++; work.add(r); }
+                    void drain() { List.copyOf(work).forEach(Runnable::run); work.clear(); }
+                }
+                final DisplayManager manager=new DisplayManager();
+                final Queue mHandler=new Queue();
+                final Runnable mRefresh=this::refreshAfterDisplayChange;
+                final Fixture mHost=this, mContext=this;
+                final long DISPLAY_SETTLE_MILLIS=1000;
+                DisplayManager.DisplayListener mDisplayListener;
+                int reads; void refreshForDisplay() {reads++;}
+                boolean isActivityUnavailable() {return false;}
+                DisplayManager getSystemService(Class<?> type) {return manager;}
+                public static void verify(){
+                    Fixture f=new Fixture(); f.start(); var listener=f.manager.listener;
+                    listener.onDisplayAdded(3); listener.onDisplayChanged(3); listener.onDisplayRemoved(7);
+                    f.mHandler.drain();
+                    check(f.reads==1 && f.mHandler.timers==0, "display burst caused redundant queries or timer");
+                    listener.onDisplayChanged(3); f.mHandler.drain();
+                    check(f.reads==2,"next change missed");
+                    listener.onDisplayChanged(5); f.stop(); listener.onDisplayRemoved(5); f.mHandler.drain();
+                    check(f.reads==2 && f.manager.listener==null, "late callback after stop");
+                    f.start(); listener.onDisplayChanged(5); f.mHandler.drain();
+                    check(f.reads==2, "old registration delivered into a new lifetime");
+                }
+                """ + RuntimeSourceFixture.methods("DisplayProfileController", "start", "stop",
+                "scheduleRefresh", "refreshAfterDisplayChange"));
+    }
+
     @After
     public void restoreStorage() {
         DesktopStateStore.useStorageForTests(null);

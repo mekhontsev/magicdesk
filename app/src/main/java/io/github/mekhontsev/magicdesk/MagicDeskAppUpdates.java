@@ -16,7 +16,9 @@ final class MagicDeskAppUpdates {
 
     private MagicDeskAppUpdates() { }
 
-    static synchronized JSONObject start(Context context, JSONObject args, UiAutomation ui) throws IOException, JSONException {
+    static synchronized JSONObject start(Context context, JSONObject args, UiAutomation ui,
+            AutomationFileTransfers transfers) throws IOException, JSONException {
+        if (args.has("path") == args.has("uploadId")) throw new IllegalArgumentException("choose path or uploadId");
         final String id = AutomationFileTransfers.identifier(args.getString("updateId"));
         final String sha = AutomationFileTransfers.digestArgument(args.getString("sha256"));
         final JSONObject previous = status(context, id);
@@ -29,35 +31,36 @@ final class MagicDeskAppUpdates {
         }
         final SharedPreferences preferences = preferences(context);
         for (String previousId : preferences.getAll().keySet()) {
-            if (Set.of("preparing", "submitted", "submission_unknown")
+            if (Set.of("submitted", "submission_unknown")
                     .contains(status(context, previousId).getString("state"))) {
                 throw new IllegalStateException("another update is pending: " + previousId);
             }
         }
+        final int userId = AppProfile.current(context).userId;
         prune(context, preferences);
         final JSONObject receipt = new JSONObject().put("updateId", id).put("sha256", sha)
                 .put("state", "preparing").put("createdAt", System.currentTimeMillis());
         save(preferences, receipt);
         int stagedSession = -1;
-        final int userId = AppProfile.current(context).userId;
         boolean handedOff = false;
         try {
-            final ShellFileInfo apk = ShellAccess.getShellFileInfo(args.getString("path"));
-            if (!apk.isRegularFile() || apk.symbolicLink) throw new IllegalArgumentException("ordinary APK file required");
-            final JSONObject staged = new JSONObject(ShellAccess.prepareMagicDeskUpdate(apk, sha, userId));
-            final int sessionId = staged.getInt("sessionId");
-            stagedSession = sessionId;
-            receipt.put("sessionId", sessionId).put("versionCode", staged.getLong("versionCode"))
-                    .put("versionName", staged.getString("versionName")).put("state", "submitted");
-            save(preferences, receipt);
+            try (var apk = args.has("uploadId")
+                    ? transfers.takeUpload(args.getString("uploadId"), sha, ShellAutomationTransferStorage::openReadOnly)
+                    : ShellAutomationTransferStorage.openReadOnly(args.getString("path"))) {
+                final StagedAppUpdate staged = ShellAccess.prepareMagicDeskUpdate(apk, sha, userId);
+                if (staged == null || staged.sessionId < 0) throw new IOException("missing installer session");
+                stagedSession = staged.sessionId;
+                AppUpdateReceipt.submitted(receipt, staged);
+            }
             try (ParcelFileDescriptor output = ParcelFileDescriptor.open(resultFile(context, id),
                     ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE
                             | ParcelFileDescriptor.MODE_WRITE_ONLY)) {
                 final var power = AutomationMainThread.read(() -> ui.updatePowerState(ControlActivity.blackScreenEnabled()));
-                AppUpdateWorkerConnection.begin(sessionId, userId, id, output, power);
+                save(preferences, receipt);
+                AppUpdateWorkerConnection.begin(stagedSession, userId, id, output, power);
                 handedOff = true;
             }
-        } catch (IOException | RuntimeException error) {
+        } catch (IOException | JSONException | RuntimeException error) {
             // A Binder disconnect during commit is not evidence that installation failed.
             final boolean uncertain = handedOff || error instanceof AppUpdateWorkerConnection.HandoffException handoff
                     && handoff.mayHaveStarted;
@@ -66,7 +69,7 @@ final class MagicDeskAppUpdates {
                 catch (IOException cleanup) { error.addSuppressed(cleanup); }
             }
             receipt.put("state", uncertain ? "submission_unknown" : "failed")
-                    .put("detail", ShellAccess.usefulMessage(error));
+                    .put("detail", AppUpdateReceipt.diagnostic(ShellAccess.usefulMessage(error)));
             save(preferences, receipt);
         }
         return status(context, id);
@@ -76,12 +79,12 @@ final class MagicDeskAppUpdates {
         AutomationFileTransfers.identifier(id);
         final String saved = preferences(context).getString(id, null);
         if (saved == null) return new JSONObject().put("updateId", id).put("state", "unknown");
-        final JSONObject receipt = new JSONObject(saved);
+        final JSONObject receipt = AppUpdateReceipt.fromStored(saved);
+        if (!receipt.has("sessionId")) return receipt;
         final File file = resultFile(context, id);
         if (file.isFile()) {
             try (var in = new FileInputStream(file)) {
-                final JSONObject result = AppUpdateReceipt.read(in);
-                if (result != null) AppUpdateReceipt.merge(receipt, result);
+                AppUpdateReceipt.readInto(receipt, in);
             } catch (IOException | JSONException error) {
                 // A damaged worker receipt is not evidence about the installer outcome.
                 receipt.put("receiptError", error.getMessage());

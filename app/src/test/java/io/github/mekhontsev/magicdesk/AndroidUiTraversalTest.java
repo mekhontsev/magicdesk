@@ -21,7 +21,7 @@ public final class AndroidUiTraversalTest {
                 static class SystemClock { static long now; static long uptimeMillis() { return now; } }
                 static class AccessibilityNodeInfo {
                     final List<AccessibilityNodeInfo> children=new ArrayList<>();
-                    String text; int recycled, childReads;
+                    String text; int recycled, childReads, actionReads;
                     AccessibilityNodeInfo(String t) { text=t; }
                     AccessibilityNodeInfo(AccessibilityNodeInfo n) { text=n.text; children.addAll(n.children); }
                     int getChildCount() { return children.size(); }
@@ -50,6 +50,8 @@ public final class AndroidUiTraversalTest {
                 record Pending(AccessibilityNodeInfo node,String parent,int depth) {}
                 final String id="snapshot";
                 final long createdAt=0;
+                long mExpiresAt;
+                static final long HANDLE_LIFETIME_MILLIS=60_000;
                 final JSONArray windows=new JSONArray(), nodes=new JSONArray();
                 final Map<String,Handle> mHandles=new HashMap<>();
                 AndroidUiScope mScope;
@@ -59,6 +61,7 @@ public final class AndroidUiTraversalTest {
                 static JSONObject bounds(Rect r) { return new JSONObject(); }
                 static String identity(AccessibilityNodeInfo n) { return n.text; }
                 JSONObject describe(AccessibilityNodeInfo n) { return new JSONObject().put("text",n.text); }
+                static JSONArray actions(AccessibilityNodeInfo n) { n.actionReads++; return new JSONArray(); }
                 void previewField(JSONObject n,String key) {
                     Object value=n.values.get(key);
                     if(value instanceof String) n.put(key,preview((String)value));
@@ -76,12 +79,14 @@ public final class AndroidUiTraversalTest {
                     return f;
                 }
                 """ + RuntimeSourceFixture.methods("AndroidUiSnapshot", "captureWindow", "exhausted", "scanLimit",
-                        "preview", "stable", "complete", "observedBetween", "taskIdValue") + """
+                        "preview", "stable", "complete", "observedBetween", "publishedAt", "expiredAt", "taskIdValue") + """
                 public static void verify() throws Exception {
                     var root=rows(320); var f=capture(root,1,"row 319");
                     check(f.nodes.length()==1 && f.mVisited==321,"find beyond wire node limit");
                     check(root.recycled==1 && root.children.get(0).recycled==1,"unmatched nodes released");
                     check(root.children.get(319).recycled==0,"selected node retained");
+                    check(root.actionReads==0 && root.children.get(0).actionReads==0 && root.children.get(319).actionReads==1,
+                            "only exported nodes need action lists");
                     root=rows(5000); f=capture(root,256,"missing");
                     check(f.mVisited==4096 && root.childReads==4095,"bounded candidate queue");
                     check(!f.complete(),"bounded traversal cannot prove absence");
@@ -100,6 +105,8 @@ public final class AndroidUiTraversalTest {
                     check(((String)f.nodes.values.get(0).values.get("text")).length()==512,"preview bound");
                     f=new Fixture();
                     check(f.preview("x".repeat(511)+"\\ud83d\\ude00").length()==511,"preview keeps surrogate pairs");
+                    f.publishedAt(3000);
+                    check(!f.expiredAt(62999) && f.expiredAt(63000),"lifetime starts at publication");
                     SystemClock.now=3001; f=capture(rows(1),2,null);
                     check(!f.complete() && f.mVisited==0,"time budget");
                 }

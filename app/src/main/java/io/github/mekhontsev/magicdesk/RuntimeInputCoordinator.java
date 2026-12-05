@@ -21,7 +21,6 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
     }
 
     private static final long CHANGE_DEBOUNCE_MILLIS = 600;
-    private static final String MOUSE_NAME = "MagicDesk Mouse";
 
     private final Context mContext;
     private final Handler mHandler;
@@ -29,6 +28,7 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
     private final InputManager mInputManager;
     private final Runnable mRefresh = this::refresh;
     private Snapshot mSnapshot = new Snapshot(false, false, false, "");
+    private boolean mStarted;
 
     RuntimeInputCoordinator(
             final Context context,
@@ -41,14 +41,23 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
     }
 
     Snapshot start() {
-        mSnapshot = inspect();
+        if (mStarted) return mSnapshot;
         if (mInputManager != null) {
             mInputManager.registerInputDeviceListener(this, mHandler);
         }
-        return mSnapshot;
+        mStarted = true;
+        try {
+            return mSnapshot = inspect();
+        } catch (RuntimeException | Error failure) {
+            try { stop(); }
+            catch (RuntimeException | Error cleanup) { ResourceCleanup.combine(failure, cleanup); }
+            throw failure;
+        }
     }
 
     void stop() {
+        if (!mStarted) return;
+        mStarted = false;
         mHandler.removeCallbacks(mRefresh);
         if (mInputManager != null) {
             mInputManager.unregisterInputDeviceListener(this);
@@ -56,6 +65,7 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
     }
 
     void scheduleRefresh() {
+        if (!mStarted) return;
         mHandler.removeCallbacks(mRefresh);
         mHandler.postDelayed(mRefresh, CHANGE_DEBOUNCE_MILLIS);
     }
@@ -95,6 +105,7 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
     }
 
     private void refresh() {
+        if (!mStarted) return;
         final Snapshot current = inspect();
         final boolean keyboardChanged =
                 current.hardwareKeyboard != mSnapshot.hardwareKeyboard;
@@ -121,7 +132,8 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
             if (device == null) {
                 continue;
             }
-            if (MOUSE_NAME.equals(device.getName())) {
+            final boolean pointer = (device.getSources() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE;
+            if (pointer && DesktopMouseDevice.isMagicDesk(device.getVendorId(), device.getProductId())) {
                 magicDeskMouse = true;
                 continue;
             }
@@ -129,8 +141,7 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
                 continue;
             }
             keyboard |= isAlphabeticKeyboard(device);
-            mouse |= (device.getSources() & InputDevice.SOURCE_MOUSE)
-                    == InputDevice.SOURCE_MOUSE;
+            mouse |= pointer;
             devices.add(deviceId + ":" + device.getDescriptor()
                     + ":" + device.getVendorId()
                     + ":" + device.getProductId()

@@ -7,18 +7,6 @@ import android.widget.LinearLayout;
 public interface PlatformSystemControls {
     PlatformSystemControls NONE = new PlatformSystemControls() {
         @Override
-        public void start() {
-        }
-
-        @Override
-        public void stop() {
-        }
-
-        @Override
-        public void setPanelVisible(final boolean visible) {
-        }
-
-        @Override
         public void populate(final LinearLayout parent, final int spacing) {
         }
 
@@ -27,11 +15,9 @@ public interface PlatformSystemControls {
         }
     };
 
-    void start();
+    default void observeDesktop(UiSubscriptions.Scope scope) {}
 
-    void stop();
-
-    void setPanelVisible(boolean visible);
+    default void observePanel(UiSubscriptions.Scope scope) {}
 
     void populate(LinearLayout parent, int spacing);
 

@@ -32,7 +32,7 @@ final class DesktopProcessHealthRegistry {
         FAILURES.put(Integer.valueOf(taskId), new Failure(
                 type,
                 processName,
-                processPackage(processName),
+                DesktopProcessFailure.packageFromProcessName(processName),
                 pid,
                 taskId,
                 displayId,
@@ -68,21 +68,13 @@ final class DesktopProcessHealthRegistry {
         return failure;
     }
 
-    static synchronized Failure find(final int taskId) {
-        return FAILURES.get(Integer.valueOf(taskId));
+    static synchronized Failure find(final int taskId, final Integer displayId) {
+        final Failure failure = FAILURES.get(taskId);
+        return failure != null && (displayId == null || failure.displayId == displayId) ? failure : null;
     }
 
     static synchronized void clearForTest() {
         FAILURES.clear();
-    }
-
-    private static String processPackage(final String processName) {
-        if (processName == null) {
-            return "";
-        }
-        final int separator = processName.indexOf(':');
-        return separator < 0 ? processName
-                : processName.substring(0, separator);
     }
 
     static final class Failure {

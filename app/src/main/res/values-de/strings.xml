@@ -54,13 +54,8 @@
     <string name="graphics_shell_separate">Separat</string>
     <string name="graphics_shell_display">Desktop [%1$d]</string>
     <string name="graphics_force_stop_client">Diesen Client ohne Speichern trennen? Alle Fenster mit derselben Verbindung werden geschlossen.</string>
-    <string name="x11_windows">X11-Fenster</string>
     <string name="x11_waiting_application">Warten auf Anwendungsfenster…</string>
-    <string name="x11_permission_required">Termux RUN_COMMAND erlauben und die Anwendung erneut öffnen.</string>
-    <string name="x11_sessions">X11-Sitzungen</string>
     <string name="x11_open_session">X11-Desktop öffnen</string>
-    <string name="x11_new_session">Neue X11-Sitzung</string>
-    <string name="x11_stop_session">X11-Sitzung beenden?</string>
     <string name="x11_stop_session_action">X11-Sitzung beenden</string>
     <string name="x11_run_command">Befehl ausführen</string>
     <string name="x11_no_session">Keine X11-Sitzung ausgewählt</string>
@@ -108,18 +103,14 @@
     <string name="settings_integration_package_invalid">Gültigen App-Paketnamen eingeben</string>
     <string name="settings_integration_missing_manager">Ausgewählter Shizuku-Manager kann nicht geöffnet werden: %1$s</string>
     <string name="notification_tools_ready">Werkzeuge verfügbar</string>
-    <string name="control_section_tools">Anwendungen</string>
-    <string name="display_running_apps">Laufende Anwendungen</string>
     <string name="display_show_task">Auf Bildschirm %1$d anzeigen (Task %2$d)</string>
     <string name="display_move_task">Von Bildschirm %1$d verschieben (Task %2$d)</string>
-    <string name="display_no_tasks">Keine laufenden Anwendungen</string>
     <string name="display_control">Diesen Bildschirm steuern</string>
     <string name="display_input_setup">Eingabe auf externem Bildschirm</string>
     <string name="display_input_setup_enable">Systemoption aktivieren</string>
     <string name="display_input_setup_confirm">Android 14 verwendet einen einzigen Systembildschirm für den Zeiger. Aktiviere den System-Desktopmodus auf externen Bildschirmen, um den Zeiger dort zuzulassen. Dies ändert die Android-Richtlinie für alle externen Bildschirme, nicht nur für MagicDesk.\n\nDanach muss der Bildschirm eventuell getrennt und neu verbunden und erneut Diesen Bildschirm steuern gewählt werden. Bei mehreren Bildschirmen wählt Android das Zeigerziel.\n\nDie Option lässt sich in den Einstellungen deaktivieren. Dies startet keinen MagicDesk-Desktop.</string>
     <string name="display_release_input">Eingabe freigeben</string>
     <string name="display_input_active">Eingabe verbunden</string>
-    <string name="display_input_starting">Eingabe wird verbunden…</string>
     <string name="terminal_sessions">Terminalsitzungen</string>
     <string name="terminal_end_session">Sitzung beenden</string>
     <string name="terminal_no_sessions">Keine Terminalsitzungen</string>
@@ -175,7 +166,6 @@
     <string name="action_pin">An Taskleiste anheften</string>
     <string name="action_unpin">Von Taskleiste lösen</string>
     <string name="action_close_window">Fenster schließen</string>
-    <string name="action_new_window">Neues Fenster</string>
     <string name="action_force_stop">App zwangsweise beenden</string>
     <string name="action_app_widgets">Widgets</string>
     <string name="action_app_info">App-Info</string>
@@ -228,7 +218,7 @@
     <string-array name="command_app_linux_methods">
         <item>PRoot (proot-distro)</item>
         <item>Eigenes Skript (chroot oder anderes)</item>
-        <item>Shroot (experimentell)</item>
+        <item>Shroot</item>
     </string-array>
     <string name="command_app_guest_store">Vorbereiteter Gastspeicher (Host-Pfad)</string>
     <string name="command_app_guest_directory">Arbeitsverzeichnis in Linux</string>
@@ -252,7 +242,6 @@
     <string name="delete_shortcut_failed">Löschen der Verknüpfung konnte nicht abgeschlossen werden: %1$s</string>
     <string name="command_app_command_required">Befehl eingeben</string>
     <string name="command_app_directory_invalid">Absoluten Verzeichnispfad eingeben</string>
-    <string name="command_app_mime_invalid">Gültige MIME-Typen durch Semikolon getrennt eingeben</string>
     <string-array name="command_app_backends">
         <item>Shell</item>
         <item>Termux</item>
@@ -440,14 +429,10 @@
     <string name="action_phone_screen_on">Telefonbildschirm einschalten</string>
     <string name="action_close_desktop">Desktop schließen</string>
     <string name="phone_recent_unavailable">Zuletzt verwendete Apps nicht verfügbar: %1$s</string>
-    <string name="action_start_external_desktop">Externen Desktop starten</string>
     <string name="action_connect_wireless_display">Drahtlos</string>
-    <string name="action_show_external_desktop">Externen Desktop anzeigen</string>
     <string name="external_display_resolution">Auflösung und Bildwiederholrate</string>
-    <string name="external_display_no_modes">Keine Modi verfügbar</string>
     <string name="external_display_system_native">System / nativ</string>
     <string name="external_display_current_mode">Aktuell: %1$s</string>
-    <string name="action_desktop_this_screen">Desktop hier öffnen</string>
     <string name="action_open_touchpad">Touchpad öffnen</string>
     <string name="action_open_control_panel">Telefon-Steuerzentrale</string>
     <string name="action_dpi_default">Empfohlene Bildschirm-DPI anwenden</string>
@@ -609,13 +594,9 @@
     <string name="status_phone_screen_on">Telefonbildschirm eingeschaltet</string>
     <string name="status_phone_screen_failed">Befehl für Telefonbildschirm fehlgeschlagen</string>
     <string name="status_desktop_starting">Externer Desktop wird gestartet…</string>
-    <string name="status_external_display_checking">Externer Bildschirm wird geprüft…</string>
     <string name="status_external_display_unavailable">Kein externer Bildschirm erkannt</string>
     <string name="status_wireless_display_connecting">Drahtlosen Bildschirm auswählen…</string>
-    <string name="status_wireless_desktop_starting">Drahtloser Desktop wird gestartet…</string>
-    <string name="status_desktop_opening">Desktop wird hier geöffnet…</string>
     <string name="status_desktop_present_failed">Rückkehr zum Desktop fehlgeschlagen</string>
-    <string name="status_close_current_desktop_first">Zuerst den aktuellen Desktop schließen</string>
     <string name="status_desktop_closing">Desktop wird geschlossen…</string>
     <string name="status_close_desktop_failed">Externer Desktop konnte nicht geschlossen werden</string>
     <string name="status_touchpad_opening">Touchpad wird geöffnet…</string>
@@ -715,7 +696,6 @@
     <string name="control_app_settings">App-Einstellungen</string>
     <string name="control_open_termux">Termux öffnen</string>
     <string name="access_restart_required">MagicDesk beenden und erneut öffnen, um die Starteinstellungen anzuwenden.</string>
-    <string name="control_external_display_status">Ausgabe: %1$s</string>
     <string name="search_apps_hint">Apps, Dateien und Aktionen suchen</string>
     <string name="search_phone_apps_hint">Apps suchen</string>
     <string name="search_no_results">Keine passenden Ergebnisse</string>
@@ -937,13 +917,13 @@
     <string name="setup_choose_display_target">Desktop-Bildschirm</string>
     <string name="setup_status_checking">Gerät wird geprüft…</string>
     <string name="setup_status_unsupported">Diese Android-Plattform kann den verwalteten Desktop nicht ausführen.</string>
-    <string name="setup_status_configuration_required">Vor dem Start von MagicDesk ist eine Systemkonfiguration erforderlich.</string>
+    <string name="setup_status_configuration_required">Der verwaltete Desktop erfordert weitere Systemeinstellungen.</string>
     <string name="setup_status_reboot_required">Android neu starten, um die neue Fensterkonfiguration zu aktivieren.</string>
     <string name="setup_status_shizuku_not_installed">Entwickleroptionen durch siebenmaliges Tippen auf die Build-Nummer aktivieren, dann die offizielle Shizuku-App installieren und starten.</string>
     <string name="setup_status_shizuku_stopped">Entwickleroptionen und drahtloses Debugging aktivieren, dann Shizuku starten.</string>
     <string name="setup_status_shizuku_permission">MagicDesk in Shizuku erlauben. Wurde der Shizuku-Server über ADB oder drahtloses Debugging gestartet, werden Android-Shell-Rechte erteilt, keine Root-Rechte.</string>
     <string name="setup_status_shell_failed">Zugriff auf privilegierten Dienst fehlgeschlagen: %1$s</string>
-    <string name="setup_status_ready">MagicDesk ist startbereit.</string>
+    <string name="setup_status_ready">Die Desktop-Einrichtung ist abgeschlossen.</string>
     <string name="setup_status_external_unavailable">Kein aktiver externer Desktop-Bildschirm gefunden; wird auf dem aktuellen Bildschirm geöffnet.</string>
     <string name="setup_status_applying">Systemkonfiguration wird angewendet…</string>
     <string name="setup_status_restoring">Plattformstandards werden wiederhergestellt…</string>
@@ -952,7 +932,7 @@
     <string name="setup_action_configure">Gerät vorbereiten</string>
     <string name="setup_action_reboot_now">Telefon neu starten</string>
     <string name="setup_action_later">Später</string>
-    <string name="setup_action_continue">MagicDesk starten</string>
+    <string name="setup_action_continue">Weiter</string>
     <string name="setup_action_get_shizuku">Offizielles Shizuku herunterladen</string>
     <string name="setup_action_open_shizuku">Shizuku öffnen</string>
     <string name="setup_action_allow_shizuku">Über Shizuku erlauben</string>
@@ -967,7 +947,7 @@
     <string name="setup_error_title">Geräteeinrichtung fehlgeschlagen</string>
     <string name="setup_error_with_code">%1$s\n\nFehlercode: %2$s. Diagnose öffnen und den Bericht der Fehlermeldung beifügen.</string>
     <string name="diagnostics_title">Kompatibilitätsdiagnose</string>
-    <string name="diagnostics_description">Diesen Bericht vor dem Teilen prüfen. Bei Kompatibilitätsproblemen den vollständigen Text beifügen.</string>
+    <string name="diagnostics_description">Prüfe den Bericht vor dem Teilen. Hänge die ZIP-Datei an, wenn du ein Kompatibilitätsproblem meldest.</string>
     <string name="diagnostics_collecting">Firmware-Fähigkeiten und aktuelle MagicDesk-Fehler werden geprüft…</string>
     <string name="diagnostics_report_failed">Erstellen des Kompatibilitätsberichts fehlgeschlagen: %1$s</string>
     <string name="diagnostics_ready">Bericht bereit</string>
@@ -1028,7 +1008,6 @@
     <string name="console_terminal_starting">Terminal wird gestartet…</string>
     <string name="console_shell_termux">Termux</string>
     <string name="console_termux_title">Termux-Konsole</string>
-    <string name="console_termux_unavailable">Termux ist nicht installiert</string>
     <string name="console_termux_permission_required">Berechtigung zur Befehlsausführung erforderlich</string>
     <string name="console_termux_autolaunch_blocked">Termux wurde von der Firmware blockiert. Autostart oder Hintergrundaktivität für Termux erlauben und dieses Fenster erneut öffnen.</string>
     <string name="console_tmux_loading">tmux-Sitzungen werden geladen…</string>
@@ -1052,7 +1031,6 @@
     <string name="graphics_renderer_software">Software</string>
     <string name="settings_console_font_size">Standardschriftgröße</string>
     <string name="console_copy_failed">Zwischenablage nicht verfügbar</string>
-    <string name="console_open_working_directory">Aktuellen Ordner in Dateien öffnen</string>
     <string name="console_path_unavailable">Pfad nicht verfügbar: %1$s</string>
     <string name="console_files_failed">Dateien konnte diesen Pfad nicht öffnen: %1$s</string>
     <string name="task_manager_title">Task-Manager</string>
@@ -1075,7 +1053,6 @@
     <string name="self_test_phone_guard_stopping_message">Testumgebung wird bereinigt</string>
     <string name="display_selector">Bildschirm</string>
     <string name="display_start">Desktop starten</string>
-    <string name="desktop_android_requirement">Desktop erfordert Android 15+</string>
     <string name="display_show">Desktop anzeigen</string>
     <string name="display_desktop_active">Desktop aktiv</string>
     <string name="display_create">Bildschirm erstellen</string>
@@ -1085,7 +1062,6 @@
     <string name="display_width">Breite</string>
     <string name="display_height">Höhe</string>
     <string name="display_scale">Skalierung (%)</string>
-    <string name="display_no_direct_desktop">Kein direkter Desktop</string>
     <string name="display_invalid_parameters">Größe: 320-8192, bis zu 32 Megapixel. Skalierung: 50-400%.</string>
     <string name="display_creating">Bildschirm wird erstellt…</string>
     <string name="display_created">Bildschirm bereit</string>
@@ -1106,7 +1082,6 @@
     <string name="console_output_expired">Ausgabe ist nicht mehr im Terminalpuffer</string>
     <string name="console_progress">Fortschrittsstatus %1$d, %2$d Prozent</string>
     <string name="appearance_composition">Anordnung</string>
-    <string name="appearance_components">Panel-Komponenten</string>
     <string name="appearance_scope">Geltungsbereich</string>
     <string name="appearance_global">Globale Standards</string>
     <string name="appearance_workspace">Aktueller Arbeitsbereich</string>

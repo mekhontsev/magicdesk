@@ -8,7 +8,9 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,13 +34,13 @@ final class DesktopStateStore {
 
     private static State sState;
     private static String sEncoded;
+    // External JSON may be valid but have a different order or omit defaults.
+    private static String sCanonical;
     private static Storage sStorage = SHELL_STORAGE;
+    record Publication(long external, long pins, long placements) {}
+    private static volatile Publication sPublication = new Publication(0, 0, 0);
 
     private DesktopStateStore() {
-    }
-
-    interface Reader<T> {
-        T read(State state);
     }
 
     interface Mutation {
@@ -51,16 +53,34 @@ final class DesktopStateStore {
         void write(String encoded) throws IOException;
     }
 
-    static <T> T read(final Reader<T> reader, final T unavailableValue) {
+    private static <T> T read(final java.util.function.Function<State, T> projection, final T unavailableValue) {
         synchronized (LOCK) {
             try {
                 ensureLoadedLocked();
-                return reader.read(snapshotLocked());
+                return projection.apply(sState);
             } catch (IOException error) {
                 report("Could not load desktop state", error);
                 return unavailableValue;
             }
         }
+    }
+
+    static List<AppReference> pins() { return read(s -> new ArrayList<>(s.taskbarApps), List.of()); }
+    static boolean isPinned(AppReference app) { return read(s -> s.taskbarApps.contains(app), false); }
+    static Map<String, GlobalDesktopPlacement> placements() {
+        return read(s -> new LinkedHashMap<>(s.desktopPlacements), Map.of());
+    }
+    static AppWindowState window(AppReference app) { return read(s -> s.appWindows.get(app), null); }
+    static AppPresentationProfile presentation(AppIdentity app) { return read(s -> s.appPresentations.get(app), null); }
+    static Map<AppIdentity, AppPresentationProfile> presentations() {
+        return read(s -> Collections.unmodifiableMap(new LinkedHashMap<>(s.appPresentations)), Map.of());
+    }
+    static DisplayProfileStore.Profile displayProfile(String key) {
+        return read(s -> DisplayProfileStore.copy(s.displayProfiles.get(key)), null);
+    }
+    static MagicDeskSettings.Values settings() {
+        MagicDeskSettings.Values settings = read(s -> s.settings.copy(), null);
+        return settings == null ? MagicDeskSettings.Values.defaults() : settings;
     }
 
     static void load() throws IOException {
@@ -78,12 +98,21 @@ final class DesktopStateStore {
                 final State updated = snapshotLocked();
                 mutation.apply(updated);
                 final String encoded = toJson(updated).toString();
-                if (encoded.equals(toJson(sState).toString())) {
+                if (sCanonical == null) sCanonical = encode(sState);
+                if (encoded.equals(sCanonical)) {
                     return true;
                 }
                 sStorage.write(encoded);
+                boolean pins = !updated.taskbarApps.equals(sState.taskbarApps);
+                boolean placements = !updated.desktopPlacements.equals(sState.desktopPlacements);
                 sState = updated;
                 sEncoded = encoded;
+                sCanonical = encoded;
+                if (pins || placements) {
+                    final Publication last = sPublication;
+                    sPublication = new Publication(last.external, last.pins + (pins ? 1 : 0),
+                            last.placements + (placements ? 1 : 0));
+                }
                 return true;
             } catch (IOException | JSONException | RuntimeException error) {
                 report("Could not save desktop state", error);
@@ -92,22 +121,26 @@ final class DesktopStateStore {
         }
     }
 
-    static boolean reload() {
+    static Publication publication() { return sPublication; }
+
+    static Publication reload() {
         synchronized (LOCK) {
             try {
                 // Reading and publication share the write lock. Posting a raw
                 // file snapshot to UI would let it overwrite a newer local save.
                 final String encoded = sStorage.read();
                 if (Objects.equals(encoded, sEncoded)) {
-                    return false;
+                    return sPublication;
                 }
                 sState = decode(encoded);
                 sEncoded = encoded;
-                return true;
+                sCanonical = null;
+                final Publication last = sPublication;
+                sPublication = new Publication(last.external + 1, last.pins, last.placements);
             } catch (IOException | JSONException | RuntimeException error) {
                 report("Could not reload desktop state", error);
-                return false;
             }
+            return sPublication;
         }
     }
 
@@ -189,6 +222,8 @@ final class DesktopStateStore {
             sStorage = storage == null ? SHELL_STORAGE : storage;
             sState = null;
             sEncoded = null;
+            sPublication = new Publication(0, 0, 0);
+            sCanonical = null;
         }
     }
 
@@ -234,10 +269,11 @@ final class DesktopStateStore {
         if (values == null) {
             return;
         }
+        final var seen = new HashSet<>(destination);
         for (int index = 0; index < values.length(); index++) {
             try {
                 final AppReference app = AppReference.fromPersistentKey(values.getString(index));
-                if (!destination.contains(app)) {
+                if (seen.add(app)) {
                     destination.add(app);
                 }
             } catch (IllegalArgumentException | JSONException ignored) {

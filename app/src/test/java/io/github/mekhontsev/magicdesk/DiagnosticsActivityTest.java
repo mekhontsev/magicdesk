@@ -14,6 +14,37 @@ import java.nio.file.Path;
 import java.time.Instant;
 
 public final class DiagnosticsActivityTest {
+    @Test public void reportAndVendorActionsDoNotInheritDesktopPrerequisites() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class Button { boolean enabled; }
+                Button mRefresh=new Button(), mCopy=new Button(), mShare=new Button(),
+                        mSelfTest=new Button(), mOnboarding=new Button(), mVendorProbe=new Button();
+                static class Report { String text="ready"; }
+                Report mReport=new Report();
+                boolean mSharing;
+                static void setButtonEnabled(Button button,boolean enabled) {button.enabled=enabled;}
+                static class ShellAccess { static boolean ready; static boolean isReady(){return ready;} }
+                static class Build { static class VERSION { static int SDK_INT; } }
+                static class RuntimeCapabilities {
+                    static boolean allowed;
+                    static boolean allowsDesktop(int sdk){return allowed && sdk>=35;}
+                }
+                """ + RuntimeSourceFixture.methods("DiagnosticsActivity", "setActionsEnabled") + """
+                public static void verify() {
+                    Fixture f=new Fixture();
+                    for(int sdk:new int[]{34,35}) for(boolean limit:new boolean[]{false,true})
+                            for(boolean shell:new boolean[]{false,true}) for(boolean idle:new boolean[]{false,true}) {
+                        Build.VERSION.SDK_INT=sdk; RuntimeCapabilities.allowed=limit; ShellAccess.ready=shell;
+                        f.setActionsEnabled(idle);
+                        check(f.mSelfTest.enabled==(idle && shell && limit && sdk>=35), "self-test prerequisites");
+                        check(f.mVendorProbe.enabled==(idle && shell), "vendor probe prerequisites");
+                        check(f.mRefresh.enabled==idle && f.mCopy.enabled==idle && f.mShare.enabled==idle
+                                && f.mOnboarding.enabled==idle,"independent diagnostic actions");
+                    }
+                }
+                """);
+    }
+
     @Test
     public void successfulCollectionPreservesReport() {
         final DiagnosticsReport report = report("current report");
@@ -81,7 +112,8 @@ public final class DiagnosticsActivityTest {
                 "private void chooseDesktopSelfTestTarget()");
         assertTrue(completion.contains("showReport(report, resultStatus);"));
         assertTrue(completion.contains("mLoading = false;"));
-        assertTrue(completion.contains("setActionsEnabled(true);"));
+        assertTrue(RuntimeSourceFixture.methods("DiagnosticsActivity", "renderRunState")
+                .contains("setActionsEnabled(!mLoading);"));
         assertTrue(completion.contains("if (DesktopSelfTestRunState.isActive())"));
         assertTrue(completion.contains("renderRunState();"));
         assertTrue(between(source, "private void refreshReport()",
@@ -145,7 +177,7 @@ public final class DiagnosticsActivityTest {
                 "private void finishReportShare(");
         assertTrue(share.contains("final DiagnosticsReport report = mReport;"));
         assertTrue(share.contains("mSharing = true;"));
-        assertTrue(share.indexOf("new Thread(() ->") < share.indexOf("GeneratedContentProvider.publish("));
+        RuntimeSourceFixture.assertOrder(share, "new Thread(() ->", "GeneratedContentProvider.publish(");
         assertTrue(share.contains("report.fileName, report::writeZip"));
         assertTrue(share.contains("runOnUiThread(() -> finishReportShare(null, error))"));
         assertTrue(share.contains("runOnUiThread(() -> finishReportShare(uri, null))"));
@@ -153,8 +185,7 @@ public final class DiagnosticsActivityTest {
         final String completion = between(source(), "private void finishReportShare(",
                 "private void reportShareFailure(");
         assertTrue(completion.contains("mSharing = false;"));
-        assertTrue(completion.indexOf("isFinishing() || isDestroyed()")
-                < completion.indexOf("shareReportArchive(uri)"));
+        RuntimeSourceFixture.assertOrder(completion, "isFinishing() || isDestroyed()", "shareReportArchive(uri)");
         assertTrue(completion.contains("DesktopSelfTestRunState.isActive()"));
     }
 

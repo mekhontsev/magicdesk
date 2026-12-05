@@ -89,11 +89,12 @@ into ART or the freestanding syscall bootstrap.
 
 The native guest image utility links libarchive 3.8.9 (BSD-style licenses),
 zlib 1.3.2 (zlib license), Zstandard 1.5.7 (BSD license), liblzma 5.8.4
-(0BSD, XZ decoding only), and the SHA-256 component
-of Mbed TLS 3.6.7 (Apache-2.0). Hash-verified upstream source archives are pinned in
-[`native/shroot/image-dependencies.cmake`](https://github.com/mekhontsev/shroot/blob/develop/image-dependencies.cmake).
-Their license texts are packaged under `assets/licenses/guest-images`. Archive,
-compression and digest code is not linked into the guest syscall adapter.
+(0BSD, XZ decoding only), and Mbed TLS 3.6.7 (Apache-2.0) for SHA-256.
+HTTPS installation uses libcurl 8.23.0 with Mbed TLS, not a bundled curl command.
+See Shroot's [archive dependencies](https://github.com/mekhontsev/shroot/blob/develop/image-dependencies.cmake)
+and [HTTP/TLS dependencies](https://github.com/mekhontsev/shroot/blob/develop/cmake/ImageHttp.cmake)
+for the pinned sources. Their notices are packaged under `assets/licenses/guest-images`,
+including `curl.txt` and `mbedtls.txt`. These libraries are not linked into the guest syscall adapter.
 
 ## Embedded Wayland
 
@@ -122,15 +123,15 @@ JetBrains Mono NL Nerd Font Mono, from Nerd Fonts `v3.5.1` (JetBrains Mono `2.30
 The font is included in the APK; it does not require downloading fonts or installing Termux.
 
 - Upstream: https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1
-- Font license: SIL Open Font License 1.1. The upstream font license, Nerd Fonts
-  license and included icon-set attribution are packaged under
-  [`third_party/jetbrains-mono-nerd-font`](third_party/jetbrains-mono-nerd-font).
+- Font license: SIL Open Font License 1.1. The [upstream notices and icon-set attribution](third_party/jetbrains-mono-nerd-font)
+  are packaged under `assets/jetbrains-mono-nerd-font/`.
 
 ## Unicode Character Data
 
 The terminal's box-drawing topology follows the character names in Unicode 17.0
 `UnicodeData.txt`. The applicable Unicode License v3 is included in the APK:
 [`third_party/unicode/LICENSE.txt`](third_party/unicode/LICENSE.txt).
+
 ## Keyboard Layout Data
 
 MagicDesk includes the installed data from [xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config)

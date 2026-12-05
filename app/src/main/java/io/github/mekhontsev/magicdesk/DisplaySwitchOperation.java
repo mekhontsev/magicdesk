@@ -35,11 +35,12 @@ final class DisplaySwitchOperation {
     void start() {
         TaskCommandQueue.execute(() -> {
             try {
-                DesktopDisplayCatalog.require(output.id, output.uniqueId);
-                DesktopDisplayCatalog.require(source.id, source.uniqueId);
+                final var catalog = DesktopDisplayCatalog.read();
+                final var liveOutput = DesktopDisplayCatalog.require(catalog, output.id, output.uniqueId);
+                final var liveSource = DesktopDisplayCatalog.require(catalog, source.id, source.uniqueId);
                 MAIN.post(() -> {
                     if (DisplayPresentations.forOutput(output.id) != previous
-                            || !DisplayPresentations.canSwitchOutput(source, output)) {
+                            || !DisplayPresentations.canSwitchOutput(liveSource, liveOutput)) {
                         finish(new IllegalStateException("Display presentation changed before switching"));
                         return;
                     }
@@ -102,20 +103,16 @@ final class DisplaySwitchOperation {
         // the same display. Never undo it while restoring our presentation.
         final boolean restoreInput = ownsInput();
         final BuiltInWindowLauncher.Callback restored = error -> {
-            if (error != null) failure.addSuppressed(error);
+            ResourceCleanup.combine(failure, error);
             if (restoreInput && ownsInput()) route(previousInput, inputError -> {
-                if (inputError != null) failure.addSuppressed(inputError);
-                else {
-                    final Throwable touchpadError = restoreTouchpad(previousInput);
-                    if (touchpadError != null) failure.addSuppressed(touchpadError);
-                }
+                ResourceCleanup.combine(failure, inputError != null ? inputError : restoreTouchpad(previousInput));
                 finish(failure);
             });
             else finish(failure);
         };
         if (restoreInput && changed) {
             route(-1, error -> {
-                if (error != null) { failure.addSuppressed(error); finish(failure); }
+                if (error != null) finish(ResourceCleanup.combine(failure, error));
                 else restorePresentation(restored);
             });
         } else restorePresentation(restored);

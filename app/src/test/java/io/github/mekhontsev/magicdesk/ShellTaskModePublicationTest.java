@@ -38,8 +38,38 @@ public final class ShellTaskModePublicationTest {
                 """);
     }
 
+    @Test public void inactiveObserverDoesNotInspectOrRepairTaskFocus() throws Exception {
+        verify("""
+                f.mClosed = true;
+                f.onTaskFocusChanged(42, true);
+                f.onTaskFocusChanged(42, false);
+                f.mClosed = false;
+                f.mConfiguredDisplayId = -1;
+                f.onTaskFocusChanged(42, true);
+                f.onTaskFocusChanged(42, false);
+                check(f.mFullscreenTaskArea.focusLookups == 0 && f.taskLookups == 0
+                        && f.focusChanges == 0 && f.signals == 0, "inactive observer handled focus");
+                f.mConfiguredDisplayId = 66;
+                f.onTaskFocusChanged(42, true);
+                check(f.mFullscreenTaskArea.focusLookups == 1 && f.taskLookups == 1
+                        && f.focusChanges == 1 && f.signals == 1, "active focus lost");
+                """);
+    }
+
+    @Test public void retiredWindowSampleCannotChangeFullscreenOwnership() throws Exception {
+        verify("""
+                f.mClosed = true;
+                f.onWindowingModeChanged(66, 42, 5, 1, 123, true, List.of());
+                f.mClosed = false;
+                f.mConfiguredDisplayId = 80;
+                f.onWindowingModeChanged(66, 42, 5, 1, 123, true, List.of());
+                check(f.mFullscreenTaskArea.transitions == 0 && f.mSelfTestTaskStackGuard.samples == 0
+                        && f.mCallback.changes == 0, "retired sample reached fullscreen policy");
+                """);
+    }
+
     private static void verify(final String scenario) throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final String TAG = "fixture";
                 static class FrameworkTaskSnapshot {}
                 static class Log { static void w(String tag, String message, Throwable error) {} }
@@ -49,8 +79,11 @@ public final class ShellTaskModePublicationTest {
                 }
                 static class Area {
                     boolean fail, released;
+                    int focusLookups, transitions;
+                    boolean recoverAnchorFocus(Object service, int task) { focusLookups++; return false; }
                     boolean onWindowingModeChanged(Object service, int display, int task, int mode,
                             boolean focused, List<FrameworkTaskSnapshot> previousTasks) {
+                        transitions++;
                         if (fail) throw new IllegalStateException("workspace incomplete");
                         return released;
                     }
@@ -68,11 +101,24 @@ public final class ShellTaskModePublicationTest {
                     String error;
                     boolean released;
                     void onObserverError(String error) { errors++; this.error = error; }
+                    void onTaskFocusChanged(int task, int display, boolean focused) {}
                     void onWindowingModeChanged(int task, int previous, int mode, int source, boolean background) {
                         changes++; captionSource = source; released = background;
                     }
                 }
                 final Object mService = new Object();
+                boolean mClosed;
+                int mConfiguredDisplayId = 66, taskLookups, focusChanges, signals;
+                static class FocusedTask { int displayId; boolean infrastructure; }
+                FocusedTask resolveFocusedTask(int task) {
+                    taskLookups++; var result = new FocusedTask(); result.displayId = 66; return result;
+                }
+                final class Focus {
+                    void onTaskFocusChanged(int task, boolean focused) { focusChanges++; }
+                    void onInfrastructureFocused() { focusChanges++; }
+                }
+                final Focus mFocusController = new Focus();
+                void signalChange(String reason) { signals++; }
                 final Area mFullscreenTaskArea = new Area();
                 final Guard mSelfTestTaskStackGuard = new Guard();
                 final Ownership mDesktopOwnership = new Ownership();
@@ -81,6 +127,7 @@ public final class ShellTaskModePublicationTest {
                 public static void verify() {
                     Fixture f = new Fixture();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods(
-                "ShellTaskObserver", "onWindowingModeChanged"));
+                "ShellTaskObserver", "onWindowingModeChanged", "onTaskFocusChanged", "observesDisplay"),
+                "FailureDiagnostics", "BoundedText");
     }
 }

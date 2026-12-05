@@ -99,10 +99,12 @@ static void data_leave(void *data, struct wl_data_device *device) { (void)data; 
 static void data_motion(void *data, struct wl_data_device *device, uint32_t time, wl_fixed_t x, wl_fixed_t y) { (void)data; (void)device; (void)time; (void)x; (void)y; }
 static void data_drop(void *data, struct wl_data_device *device) {
     (void)device; struct Client *c = data;
-    read_offer(c, c->drag_offer, c->drops == 0 ? "host drag" : "guest drag");
+    static const char *payloads[] = {"host drag", "next host drag", "guest drag"};
+    static const char *titles[] = {"external-drop", "next-external-drop", "local-drop"};
+    assert(c->drops < 3);
+    read_offer(c, c->drag_offer, payloads[c->drops]);
     wl_data_offer_finish(c->drag_offer); wl_data_offer_destroy(c->drag_offer); c->drag_offer = NULL;
-    ++c->drops; assert(c->drops <= 2);
-    xdg_toplevel_set_title(c->top, c->drops == 1 ? "external-drop" : "local-drop");
+    xdg_toplevel_set_title(c->top, titles[c->drops++]);
 }
 static const struct wl_data_device_listener device_listener = {data_offer, data_enter, data_leave, data_motion, data_drop, data_selection};
 static void pointer_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *w, wl_fixed_t x, wl_fixed_t y) { (void)d;(void)p;(void)s;(void)w;(void)x;(void)y; }
@@ -161,21 +163,22 @@ static void client(const char *socket) {
     xdg_surface_add_listener(c.xdg, &surface_listener, &c); c.top = xdg_surface_get_toplevel(c.xdg);
     xdg_toplevel_add_listener(c.top, &top_listener, &c); wl_surface_commit(c.surface);
     while (!c.closed) assert(wl_display_dispatch(c.display) >= 0);
-    assert(c.drops == 2);
+    assert(c.drops == 3);
     wl_display_disconnect(c.display);
 }
 struct Host {
     MdwServer *server; MdwOutput *output;
     uint64_t window, offer;
-    bool mapped, done, clipboard, external, dragging, local, destroyed, closing;
-    int finishes;
+    bool mapped, clipboard, dragging, local, destroyed, closing;
+    int external_started, external_received, finishes, rejections;
 };
 static void window(void *data, uint64_t id, const MdwWindow *window) {
     struct Host *h = data; h->window = id;
     if (!window) { h->destroyed = true; return; }
     h->mapped = window->mapped;
     if (!strcmp(window->title, "clipboard")) h->clipboard = true;
-    if (!strcmp(window->title, "external-drop")) h->external = true;
+    if (!strcmp(window->title, "external-drop")) h->external_received = 1;
+    if (!strcmp(window->title, "next-external-drop")) h->external_received = 2;
     if (!strcmp(window->title, "local-drop")) h->local = true;
 }
 static void offer(void *data, int channel, uint64_t id, MdwOutput *output, const char *types) {
@@ -201,14 +204,17 @@ static void reply(void *data, uint64_t request, int fd) {
     }
 }
 static void request(void *data, int channel, uint64_t id, uint64_t request, const char *type) {
-    struct Host *h = data; assert(!strcmp(type, mime)); assert(id == (channel == MDW_CONTENT_CLIPBOARD ? 10 : 11));
-    int fd = memory(channel == MDW_CONTENT_CLIPBOARD ? "host clipboard" : "host drag");
+    struct Host *h = data; assert(!strcmp(type, mime));
+    assert(channel == MDW_CONTENT_CLIPBOARD ? id == 10 : (id == 11 || id == 12));
+    int fd = memory(id == 10 ? "host clipboard" : id == 11 ? "host drag" : "next host drag");
     mdw_content_reply(h->server, request, fd); close(fd);
 }
 static void drag(void *data, MdwOutput *output, uint64_t offer, bool finished, bool accepted) {
     struct Host *h = data;
-    assert(output == h->output && finished && accepted);
-    assert(offer == (h->finishes == 0 ? 11 : h->offer));
+    assert(output == h->output && finished);
+    if (offer == 9) { assert(!accepted && ++h->rejections == 1); return; }
+    assert(accepted);
+    assert(offer == (h->finishes < 2 ? 11u + h->finishes : h->offer));
     ++h->finishes;
 }
 int main(void) {
@@ -224,20 +230,28 @@ int main(void) {
         // EVENT_WAIT: Wayland requests/native callbacks; CTest deadline fails a stalled protocol.
         assert(mdw_server_dispatch(h.server, -1) >= 0);
         if (h.mapped && !h.output) { h.output = mdw_output_create(h.server, h.window, 32, 32); assert(h.output); assert(mdw_output_focus(h.output, true)); }
-        if (h.clipboard && !h.done) {
-            h.done = true; assert(mdw_content_publish(h.server, MDW_CONTENT_DRAG, 11, mime));
-            mdw_content_drag(h.server, h.output, MDW_DRAG_ENTER, 11, 0, 0, false);
-            mdw_content_drag(h.server, h.output, MDW_DRAG_MOVE, 11, .5, .5, false);
-            mdw_content_drag(h.server, h.output, MDW_DRAG_DROP, 11, 0, 0, false);
+        if (h.clipboard && h.external_started < 2 && h.external_received == h.external_started) {
+            assert(h.finishes == h.external_received);
+            if (!h.external_started) {
+                assert(mdw_content_publish(h.server, MDW_CONTENT_DRAG, 9, mime));
+                mdw_content_drag(h.server, h.output, MDW_DRAG_ENTER, 9, 0, 0, false);
+                mdw_content_drag(h.server, h.output, MDW_DRAG_DROP, 9, 0, 0, false);
+                assert(h.rejections == 1);
+            }
+            uint64_t id = 11 + h.external_started++;
+            assert(mdw_content_publish(h.server, MDW_CONTENT_DRAG, id, mime));
+            mdw_content_drag(h.server, h.output, MDW_DRAG_ENTER, id, 0, 0, false);
+            mdw_content_drag(h.server, h.output, MDW_DRAG_MOVE, id, .5, .5, false);
+            mdw_content_drag(h.server, h.output, MDW_DRAG_DROP, id, 0, 0, false);
         }
-        if (h.external && !h.dragging) {
-            assert(h.finishes == 1); h.dragging = true;
+        if (h.external_received == 2 && !h.dragging) {
+            assert(h.finishes == 2); h.dragging = true;
             // Clipboard admission must not suppress a pointer-owned drag offer.
             mdw_content_enable(h.server, false);
             assert(mdw_output_focus(h.output, true)); assert(mdw_output_pointer(h.output, .5, .5));
             assert(mdw_output_button(h.output, MDW_PRIMARY, true));
         }
-        if (h.local && !h.closing && !h.destroyed) { assert(h.finishes == 2); h.closing = true; assert(mdw_window_close(h.server, h.window)); }
+        if (h.local && !h.closing && !h.destroyed) { assert(h.finishes == 3); h.closing = true; assert(mdw_window_close(h.server, h.window)); }
     }
     mdw_output_destroy(h.output); mdw_server_destroy(h.server);
     int status; assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);

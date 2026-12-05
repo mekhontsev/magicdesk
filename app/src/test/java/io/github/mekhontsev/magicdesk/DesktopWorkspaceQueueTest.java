@@ -105,6 +105,26 @@ public final class DesktopWorkspaceQueueTest {
     }
 
     @Test
+    public void throwingCancellationDoesNotStrandOtherRequestsOrCancelReplacement() {
+        final DesktopWorkspaceQueue queue = new DesktopWorkspaceQueue(Runnable::run);
+        final List<String> cancelled = new ArrayList<>();
+        final List<DesktopWorkspaceQueue.Completion> active = new ArrayList<>();
+        final RuntimeException failure = new IllegalStateException("callback");
+        queue.enqueue(active::add, result -> {
+            cancelled.add(result.message);
+            queue.enqueue(active::add, null);
+            throw failure;
+        });
+        queue.enqueue(active::add, result -> cancelled.add(result.message));
+        org.junit.Assert.assertSame(failure, org.junit.Assert.assertThrows(RuntimeException.class,
+                () -> queue.cancelAll("closed")));
+        assertEquals(List.of("closed", "closed"), cancelled);
+        assertEquals(2, active.size());
+        assertFalse(active.get(0).isCurrent());
+        assertTrue(active.get(1).isCurrent());
+    }
+
+    @Test
     public void duplicateAcknowledgementCannotReleaseTheNextOperation() {
         final Dispatcher dispatcher = new Dispatcher();
         final DesktopWorkspaceQueue queue = new DesktopWorkspaceQueue(dispatcher);

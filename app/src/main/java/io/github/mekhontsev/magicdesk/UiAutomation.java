@@ -18,5 +18,5 @@ final class UiAutomation implements AutoCloseable {
     JSONObject awakeState() throws JSONException { return android.awakeState(); }
     AppUpdatePowerState updatePowerState(boolean blackScreen) { return android.updatePowerState(blackScreen); }
     void restoreUpdatePower(AppUpdatePowerState state) { android.restoreUpdatePower(state); }
-    @Override public void close() { linux.close(); android.close(); }
+    @Override public void close() { ResourceCleanup.run(linux::close, android::close); }
 }

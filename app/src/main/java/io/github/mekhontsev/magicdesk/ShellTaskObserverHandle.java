@@ -10,48 +10,33 @@ import android.os.UserHandle;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ShellTaskObserverHandle implements Closeable {
     private final IShellCommandService mService;
-    private final IBinder mServiceBinder;
     private final ITaskObserverCallback mCallback;
-    private final IActivityLaunchCallback mActivityLauncher;
-    private final Runnable mDisconnected;
-    private final IBinder.DeathRecipient mServiceDeathRecipient;
-    private final AtomicBoolean mClosed = new AtomicBoolean();
+    private final ShellObserverRegistration mRegistration;
+    final PhoneTouchpadPreservation phoneTouchpad;
 
-    private boolean mRegistered;
-    private boolean mServiceLinked;
-
-    ShellTaskObserverHandle(
+    private ShellTaskObserverHandle(
             final IShellCommandService service,
             final ITaskObserverCallback callback,
-            final IActivityLaunchCallback activityLauncher,
-            final Runnable disconnected) {
+            final ShellObserverRegistration registration, int displayId) {
         mService = service;
-        mServiceBinder = service.asBinder();
         mCallback = callback;
-        mActivityLauncher = activityLauncher;
-        mDisconnected = disconnected;
-        mServiceDeathRecipient = this::serviceDisconnected;
+        mRegistration = registration;
+        phoneTouchpad = new PhoneTouchpadPreservation(
+                () -> MagicDeskTouchpadActivity.requestedTaskId(displayId), taskId -> {
+                    if (taskId >= 0 || !isClosed())
+                        callService(() -> mService.setPhoneTouchpadTask(mCallback, taskId));
+                });
     }
 
-    void start(final int displayId) throws RemoteException {
-        mServiceBinder.linkToDeath(mServiceDeathRecipient, 0);
-        synchronized (this) {
-            mServiceLinked = true;
-        }
-        mService.startTaskObserver(displayId, mCallback, mActivityLauncher);
-        synchronized (this) {
-            if (!mClosed.get()) {
-                mRegistered = true;
-                return;
-            }
-        }
-        stopRemoteObserver();
-        throw new RemoteException(
-                "task observer disconnected during registration");
+    static ShellTaskObserverHandle open(IShellCommandService service, int displayId,
+            ITaskObserverCallback callback, IActivityLaunchCallback launcher,
+            Runnable disconnected) throws RemoteException {
+        return new ShellTaskObserverHandle(service, callback, ShellObserverRegistration.open(
+                service.asBinder(), () -> service.startTaskObserver(displayId, callback, launcher),
+                () -> service.stopTaskObserver(callback), disconnected), displayId);
     }
 
     void configure(
@@ -340,18 +325,6 @@ final class ShellTaskObserverHandle implements Closeable {
                 mCallback, displayId, taskId));
     }
 
-    void setPhoneTouchpadPreservation(final boolean enabled)
-            throws IOException {
-        callService(() -> mService.setPhoneTouchpadPreservation(
-                mCallback, enabled));
-    }
-
-    void setPhoneTouchpadRequested(final boolean requested)
-            throws IOException {
-        callService(() -> mService.setPhoneTouchpadRequested(
-                mCallback, requested));
-    }
-
     void setExternalTaskMigrationProtection(final boolean enabled)
             throws IOException {
         callService(() -> mService.setExternalTaskMigrationProtection(
@@ -367,106 +340,41 @@ final class ShellTaskObserverHandle implements Closeable {
     }
 
     boolean isClosed() {
-        return mClosed.get();
+        return mRegistration.isClosed();
     }
 
     @Override
     public void close() {
-        if (!mClosed.compareAndSet(false, true)) {
-            return;
-        }
-        unlinkServiceDeath();
-        final boolean registered;
-        synchronized (this) {
-            registered = mRegistered;
-            mRegistered = false;
-        }
-        if (registered) {
-            stopRemoteObserver();
-        }
-    }
-
-    void closeAfterStartFailure() {
-        stopRemoteObserver();
-        mClosed.set(true);
-        unlinkServiceDeath();
+        mRegistration.close();
     }
 
     private void callService(final RemoteServiceCall call)
             throws IOException {
-        if (mClosed.get()) {
+        if (isClosed()) {
             throw new IOException("task observer is closed");
         }
         try {
             call.run();
-        } catch (RemoteException error) {
-            serviceDisconnected();
-            throw new IOException(
-                    "task observer call failed: "
-                            + ShellAccess.usefulMessage(error),
-                    error);
-        } catch (RuntimeException error) {
-            // A remote method can report an operation-level failure as a
-            // RuntimeException while its Binder and observer remain healthy.
-            // Only a transport failure should tear down the observer session.
-            throw new IOException(
-                    "task observer call failed: "
-                            + ShellAccess.usefulMessage(error),
-                    error);
+        } catch (RemoteException | RuntimeException error) {
+            throw callFailure(error);
         }
     }
 
     private <T> T callServiceForResult(
             final RemoteResultServiceCall<T> call) throws IOException {
-        if (mClosed.get()) {
+        if (isClosed()) {
             throw new IOException("task observer is closed");
         }
         try {
             return call.run();
-        } catch (RemoteException error) {
-            serviceDisconnected();
-            throw new IOException(
-                    "task observer call failed: "
-                            + ShellAccess.usefulMessage(error),
-                    error);
-        } catch (RuntimeException error) {
-            // Keep the registered observer after a rejected task operation.
-            // Runtime exceptions cross AIDL for ordinary service-side errors;
-            // Binder death is reported separately as RemoteException.
-            throw new IOException(
-                    "task observer call failed: "
-                            + ShellAccess.usefulMessage(error),
-                    error);
+        } catch (RemoteException | RuntimeException error) {
+            throw callFailure(error);
         }
     }
 
-    private void stopRemoteObserver() {
-        try {
-            mService.stopTaskObserver(mCallback);
-        } catch (RemoteException | RuntimeException ignored) {
-            // The observer may already have failed or disconnected.
-        }
-    }
-
-    private void serviceDisconnected() {
-        if (!mClosed.compareAndSet(false, true)) {
-            return;
-        }
-        synchronized (this) {
-            mRegistered = false;
-        }
-        unlinkServiceDeath();
-        if (mDisconnected != null) {
-            mDisconnected.run();
-        }
-    }
-
-    private synchronized void unlinkServiceDeath() {
-        if (!mServiceLinked) {
-            return;
-        }
-        mServiceBinder.unlinkToDeath(mServiceDeathRecipient, 0);
-        mServiceLinked = false;
+    private IOException callFailure(Exception error) {
+        if (ShellAccess.isServiceTransportFailure(error)) mRegistration.transportFailed(error);
+        return new IOException("task observer call failed: " + ShellAccess.usefulMessage(error), error);
     }
 
     @FunctionalInterface

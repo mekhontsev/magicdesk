@@ -76,9 +76,6 @@ final class FrameworkRootTaskApi {
 
     private static Object find(Object service, int displayId, IBinder cookie)
             throws ReflectiveOperationException {
-        for (final Object task : HiddenTaskApi.getRootTaskInfos(service, displayId)) {
-            if (HiddenTaskApi.hasTaskLaunchCookie(task, cookie)) { return task; }
-        }
-        return null;
+        return HiddenTaskApi.findByLaunchCookie(HiddenTaskApi.getRootTaskInfos(service, displayId), cookie);
     }
 }

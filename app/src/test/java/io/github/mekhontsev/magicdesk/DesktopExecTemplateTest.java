@@ -11,6 +11,19 @@ import java.util.List;
 import org.junit.Test;
 
 public final class DesktopExecTemplateTest {
+    @Test public void literalEncoderChargesEscapesQuotesAndEmptyArguments() {
+        String percent = "%".repeat((DesktopExecCommand.MAX_LENGTH - 2) / 2);
+        assertEquals(DesktopExecCommand.MAX_LENGTH, DesktopExecTemplate.encodeArguments(List.of(percent)).length());
+        assertThrows(IllegalArgumentException.class, () -> DesktopExecTemplate.encodeArguments(List.of(percent,"")));
+        assertThrows(IllegalArgumentException.class, () -> DesktopExecTemplate.encodeArguments(List.of(percent+"%")));
+        assertThrows(IllegalArgumentException.class, () -> DesktopExecTemplate.encodeArguments(List.of("bad\0")));
+        for (String invalid : List.of("\0cmd", "cmd\0")) {
+            assertThrows(IllegalArgumentException.class, () -> DesktopExecCommand.normalize(invalid));
+            assertThrows(IllegalArgumentException.class, () -> DesktopExecTemplate.expandArguments(invalid,
+                    DesktopLaunchArguments.empty(),"","",""));
+        }
+    }
+
     @Test public void literalArgvRoundTripsSpecialCharactersWithoutFieldExpansion() {
         List<String> args = List.of("sh", "-c", "printf '%s' \"$HOME\"; echo `id` \\ %f", "");
         assertEquals(args.stream().map(ShellCommandLine::quote).collect(java.util.stream.Collectors.joining(" ")),

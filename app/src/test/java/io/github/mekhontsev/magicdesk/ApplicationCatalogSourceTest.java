@@ -150,6 +150,37 @@ public final class ApplicationCatalogSourceTest {
         assertTrue(replies.get(0).error().contains("load failed"));
     }
 
+    @Test public void brokenObserverCannotStrandLoadsOrOtherWaitingReaders() {
+        var requests = new ArrayList<ApplicationCatalogSource.Completion<String>>();
+        var published = new ArrayList<ApplicationCatalogSource.Snapshot<String>>();
+        var source = new ApplicationCatalogSource<String>(requests::add,
+                () -> { throw new IllegalStateException("broken view"); });
+        for (boolean reset : new boolean[]{false, true}) {
+            source.refresh(ignored -> { throw new IllegalStateException("broken reader"); });
+            source.refresh(published::add);
+            if (reset) source.reset("replaced");
+            else requests.get(0).complete(List.of("action"), "");
+        }
+        assertEquals(2, requests.size());
+        assertEquals(2, published.size());
+        assertEquals(List.of("action"), published.get(0).entries());
+        assertEquals("replaced", published.get(1).error());
+        assertFalse(source.snapshot().loading());
+    }
+
+    @Test public void identityResetFromLoadingNotificationDoesNotStartObsoleteRead() {
+        var requests = new ArrayList<ApplicationCatalogSource.Completion<String>>();
+        var reference = new java.util.concurrent.atomic.AtomicReference<ApplicationCatalogSource<String>>();
+        var source = new ApplicationCatalogSource<String>(requests::add, () -> {
+            if (reference.get().snapshot().loading()) reference.get().reset("identity replaced");
+        });
+        reference.set(source);
+        var published = new ArrayList<ApplicationCatalogSource.Snapshot<String>>();
+        source.refresh(published::add);
+        assertEquals("identity replaced", published.get(0).error());
+        assertTrue(requests.isEmpty());
+    }
+
     @Test public void partialCatalogPublishesHealthyEntriesAndPreservesFailureEvidence() {
         var test = new Source();
         test.source.ensureLoaded();

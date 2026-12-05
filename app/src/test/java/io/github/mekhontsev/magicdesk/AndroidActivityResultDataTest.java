@@ -93,7 +93,7 @@ public final class AndroidActivityResultDataTest {
         final AndroidActivityResultData result = AndroidActivityResultData.read(null);
         assertEquals(0, result.json.length());
         assertEquals(0, result.grantFlags);
-        assertTrue(result.returnedUris.isEmpty());
+        assertTrue(AndroidActivityResultData.returnedUris(result.json).isEmpty());
     }
 
     @Test

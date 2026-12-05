@@ -59,8 +59,10 @@ public final class FullscreenSubmissionRegressionTest {
                     FrameworkWindowingApi windowing() { return new FrameworkWindowingApi(); }
                 }
                 static class HiddenTaskApi {
-                    static Object requireTaskToken(Object service, int display, int id) { return id; }
-                    static Object requireTask(Object service, int display, int id) { return id; }
+                    record DisplayTasks(Object service, int display) {
+                        Object token(int id) { return id; }
+                        Object require(int id) { return id; }
+                    }
                     static int getTaskWindowingMode(Object task) { return 1; }
                 }
                 static class DesktopTaskDensity {
@@ -98,8 +100,8 @@ public final class FullscreenSubmissionRegressionTest {
                 int[] completeStableOrder(List<Integer> known, int[] requested, Set<Integer> tasks) { return requested; }
                 int[] mixedSurfaceOrder(int[] order, MixedStackOrder mixed) { return order; }
                 boolean crossesFullscreenPlaneBoundary(int[] order, Set<Integer> tasks) { return false; }
-                void addOrderOperations(Object service, int display, int[] order, FrameworkWindowingApi api, Object transaction, Map<Integer, TaskDisplayAreaHandle> planes, Object unused, boolean crosses) {}
-                void addMixedOrderOperations(Object service, int display, MixedStackOrder mixed, int[] order, FrameworkWindowingApi api, Object transaction, Map<Integer, TaskDisplayAreaHandle> planes) {}
+                void addOrderOperations(HiddenTaskApi.DisplayTasks tasks, int[] order, FrameworkWindowingApi api, Object transaction, Map<Integer, TaskDisplayAreaHandle> planes, boolean crosses) {}
+                void addMixedOrderOperations(HiddenTaskApi.DisplayTasks tasks, MixedStackOrder mixed, int[] order, FrameworkWindowingApi api, Object transaction, Map<Integer, TaskDisplayAreaHandle> planes) {}
                 void setPlaneSurfacesVisible(boolean visible) {}
                 void applySurfaceOrder(int[] order, Map<Integer, TaskDisplayAreaHandle> planes, boolean below) {
                     if (failSurface) throw new IllegalStateException("surface commit failed");

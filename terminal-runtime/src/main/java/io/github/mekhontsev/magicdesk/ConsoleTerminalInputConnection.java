@@ -1,17 +1,56 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.view.View;
+import android.text.InputType;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
 import com.termux.terminal.KeyHandler;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /** Android owns connection lifetime; the window attachment rejects late callbacks. */
 public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     public interface Session {
         com.termux.terminal.TerminalEmulator emulator();
         void write(byte[] data);
-        default void write(String text) { if (text != null) write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        default void write(String text) { if (text != null) write(text.getBytes(StandardCharsets.UTF_8)); }
+        /** Changes when the PTY changes; null when no process accepts input. */
+        default Object inputIdentity() { return this; }
     }
+
+    /** Main-thread binding shared by the console and standalone Linux terminal views. */
+    public static final class Attachment {
+        private Session session;
+        private Object identity;
+        private long generation;
+
+        public boolean bind(Session next) {
+            Object token = next == null ? null : next.inputIdentity();
+            if (token == null) next = null;
+            if (next == session && token == identity) return false;
+            session = next;
+            identity = token;
+            generation++;
+            return true;
+        }
+
+        public long generation() { return generation; }
+        public boolean active() { return active(generation); }
+        public boolean active(long expected) {
+            return expected == generation && session != null && session.inputIdentity() == identity;
+        }
+
+        public ConsoleTerminalInputConnection connect(View view, EditorInfo info, Runnable onInput) {
+            final long expected = generation;
+            if (!active(expected)) return null;
+            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            info.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NONE;
+            return new ConsoleTerminalInputConnection(view, session, () -> active(expected), onInput);
+        }
+    }
+    private static final byte[] EMPTY = {};
     private final View mView;
     private final Session mSession;
     private final java.util.function.BooleanSupplier mAttached;
@@ -19,7 +58,7 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     private boolean mClosed;
     private String mComposingText = "";
 
-    public ConsoleTerminalInputConnection(View view, Session session,
+    private ConsoleTerminalInputConnection(View view, Session session,
             java.util.function.BooleanSupplier attached, Runnable onInput) {
         super(view, false);
         mView = view;
@@ -44,18 +83,14 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     public boolean commitText(
             final CharSequence text, final int newCursorPosition) {
         if (!isActive()) { return false; }
-        replaceComposingText(text);
-        mComposingText = "";
-        return true;
+        return replaceComposingText(text, false);
     }
 
     @Override
     public boolean setComposingText(
             final CharSequence text, final int newCursorPosition) {
         if (!isActive()) { return false; }
-        replaceComposingText(text);
-        mComposingText = text == null ? "" : text.toString();
-        return true;
+        return replaceComposingText(text, true);
     }
 
     @Override
@@ -64,37 +99,54 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
         return isActive();
     }
 
-    private void replaceComposingText(final CharSequence text) {
-        final int previousCodePoints = mComposingText.codePointCount(
-                0, mComposingText.length());
-        for (int index = 0; index < previousCodePoints; index++) {
-            mSession.write(new byte[]{0x7F});
+    private boolean replaceComposingText(CharSequence text, boolean composing) {
+        int erase = mComposingText.codePointCount(0, mComposingText.length());
+        if (text != null && text.length() > PtyControlProtocol.MAX_DATA_BYTES - erase) return false;
+        String value = text == null ? "" : text.toString();
+        if (!writeEdit(erase, value.isEmpty() ? EMPTY : value.getBytes(StandardCharsets.UTF_8), 1)) return false;
+        mComposingText = composing ? value : "";
+        return true;
+    }
+
+    private boolean writeEdit(int erase, byte[] suffix, int repeats) {
+        long size = erase + (long) suffix.length * repeats;
+        if (size > PtyControlProtocol.MAX_DATA_BYTES) return false;
+        if (size == 0) return true;
+        if (erase == 0 && repeats == 1) {
+            mSession.write(suffix);
+        } else {
+            byte[] data = new byte[(int) size];
+            Arrays.fill(data, 0, erase, (byte) 0x7f);
+            for (int offset = erase; offset < data.length; offset += suffix.length)
+                System.arraycopy(suffix, 0, data, offset, suffix.length);
+            mSession.write(data);
         }
-        if (text != null) {
-            mSession.write(text.toString());
-            mOnInput.run();
-        }
+        mOnInput.run();
+        return true;
     }
 
     @Override
     public boolean deleteSurroundingText(
             final int beforeLength, final int afterLength) {
-        if (!isActive()) { return false; }
-        mComposingText = "";
-        for (int index = 0; index < beforeLength; index++) {
-            mSession.write(new byte[]{0x7F});
-        }
-        if (afterLength > 0) {
-            final String delete = KeyHandler.getCode(
-                    KeyEvent.KEYCODE_FORWARD_DEL,
-                    0,
+        if (!isActive() || beforeLength < 0 || afterLength < 0) return false;
+        if (beforeLength == 0 && afterLength == 0) return true;
+        byte[] forward = EMPTY;
+        if (afterLength != 0) {
+            String delete = KeyHandler.getCode(KeyEvent.KEYCODE_FORWARD_DEL, 0,
                     mSession.emulator().isCursorKeysApplicationMode(),
                     mSession.emulator().isKeypadApplicationMode());
-            for (int index = 0; index < afterLength; index++) {
-                mSession.write(delete);
-            }
+            if (delete == null || delete.isEmpty()) return false;
+            forward = delete.getBytes(StandardCharsets.UTF_8);
         }
+        if (!writeEdit(beforeLength, forward, afterLength)) return false;
+        mComposingText = "";
         return true;
+    }
+
+    @Override
+    public boolean deleteSurroundingTextInCodePoints(int before, int after) {
+        // A PTY has no editable text buffer. Its line editor interprets each delete key.
+        return deleteSurroundingText(before, after);
     }
 
     @Override

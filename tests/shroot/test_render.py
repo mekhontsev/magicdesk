@@ -8,6 +8,20 @@ import argparse
 from pathlib import Path
 from test_oci_services import Suite
 from kernel_profile import KernelProfile
+from fixture_cleanup import finish_scratch_suite
+
+POLICY = '/etc/shroot/render-node'
+SAVE_POLICY = '''lock=$1.test-save
+mkdir -m 700 "$lock"
+if test -e "$1" || test -L "$1"; then
+    mv -- "$1" "$lock/original" || { rmdir "$lock"; exit 1; }
+fi'''
+RESTORE_POLICY = '''lock=$1.test-save
+rm -f -- "$1"
+if test -e "$lock/original" || test -L "$lock/original"; then
+    mv -- "$lock/original" "$1"
+fi
+rmdir "$lock"'''
 
 
 def main():
@@ -20,12 +34,10 @@ def main():
     target = '/tmp/md-render-' + suite.report['id']
     prefix = [suite.runner, '--store', args.store, '--user', '0:0']
     saved = False
+    target_created = False
     try:
         suite.command(prefix + ['--', '/bin/sh', '-ec',
-            'test -r /etc/magicdesk/mesa-prefix; mkdir -p /etc/shroot; '
-            'test ! -e /etc/shroot/render-node.test-save; '
-            'if test -e /etc/shroot/render-node; then '
-            'mv /etc/shroot/render-node /etc/shroot/render-node.test-save; fi'])
+            'test -r /etc/magicdesk/mesa-prefix; mkdir -p /etc/shroot; ' + SAVE_POLICY, 'save', POLICY])
         saved = True
         suite.command(prefix + ['--', '/bin/sh', '-ec',
             'test ! -e /sys/class/drm; printf "turnip\\n" > /etc/shroot/render-node'])
@@ -38,18 +50,22 @@ def main():
         filename = 'libshroot_guest_test_render_guest.so'
         suite.upload(args.build / filename, suite.base + '/' + filename)
         suite.chmod('755', suite.base, suite.base + '/' + filename)
-        suite.command(prefix + ['--', '/bin/mkdir', '-p', target])
+        suite.command(prefix + ['--', '/bin/mkdir', target])
+        target_created = True
         suite.command(prefix + ['--bind', suite.base, target, '--', '/bin/sh', '-ec',
             'for node in /sys/class/drm/renderD*; do test -e "$node"; '
             + target + '/' + filename + ' /dev/dri/${node##*/}; done'])
         suite.report['passed'] = True
     finally:
-        if saved:
-            suite.command(prefix + ['--', '/bin/sh', '-ec',
-                'rm -f /etc/shroot/render-node; '
-                'if test -e /etc/shroot/render-node.test-save; then '
-                'mv /etc/shroot/render-node.test-save /etc/shroot/render-node; fi'])
-        suite.finish()
+        try:
+            if target_created:
+                suite.command(prefix + ['--', '/bin/rmdir', target])
+        finally:
+            try:
+                if saved:
+                    suite.command(prefix + ['--', '/bin/sh', '-ec', RESTORE_POLICY, 'restore', POLICY])
+            finally:
+                finish_scratch_suite(suite)
 
 
 if __name__ == '__main__':

@@ -39,6 +39,8 @@ class Client:
             raise ToolError("Unencrypted network transport requires --allow-plaintext-network (use a trusted test LAN or protected VPN)")
         if not token or "\n" in token or "\r" in token:
             raise ToolError("A valid MCP bearer token is required")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ToolError("Reconnect timeout must be finite and positive")
         if not math.isfinite(request_timeout) or request_timeout <= 0:
             raise ToolError("Request timeout must be finite and positive")
         self.endpoint = endpoint
@@ -101,26 +103,45 @@ def digest(path):
     return value.hexdigest()
 
 
-def upload(client, source, target, transfer_id=None, overwrite=False):
+def stage_upload(client, source, target, transfer_id, overwrite, sha256=None):
     source = Path(source)
-    transfer_id = transfer_id or uuid.uuid4().hex
     print("Upload transferId=" + transfer_id, file=sys.stderr)
+    size = source.stat().st_size
     result = client.call("files.upload_begin", {"transferId": transfer_id, "path": target,
-                         "size": source.stat().st_size, "sha256": digest(source), "overwrite": overwrite}, retry=True)
+                         "size": size, "sha256": sha256 if sha256 is not None else digest(source),
+                         "overwrite": overwrite}, retry=True)
     if result["state"] == "completed":
         return result
     if result["state"] != "active":
         raise ToolError("Transfer is not active: " + result["state"])
     offset = result["offset"]
+    if type(offset) is not int or not 0 <= offset <= size:
+        raise ToolError("Invalid upload resume offset")
     with source.open("rb") as stream:
         stream.seek(offset)
-        while True:
-            data = stream.read(result["chunkBytes"])
+        while offset < size:
+            limit = result["chunkBytes"]
+            if type(limit) is not int or limit <= 0:
+                raise ToolError("Invalid upload chunk limit")
+            data = stream.read(min(limit, 128 * 1024, size - offset))
             if not data:
-                break
+                raise ToolError("Local source shortened during upload")
             result = client.call("files.upload_chunk", {"transferId": transfer_id, "offset": offset,
                                  "data": base64.b64encode(data).decode()}, retry=True)
+            end = offset + len(data)
             offset = result["offset"]
+            if type(offset) is not int or not end <= offset <= size:
+                raise ToolError("Invalid upload acknowledgement")
+            if offset != end:
+                stream.seek(offset)
+    return result
+
+
+def upload(client, source, target, transfer_id=None, overwrite=False):
+    transfer_id = transfer_id or uuid.uuid4().hex
+    result = stage_upload(client, source, target, transfer_id, overwrite)
+    if result["state"] == "completed":
+        return result
     return client.call("files.upload_commit", {"transferId": transfer_id}, retry=True)
 
 
@@ -141,7 +162,7 @@ def download(client, source, target, transfer_id=None, overwrite=False):
         while offset < result["size"]:
             chunk = client.call("files.download_chunk", {"transferId": transfer_id, "offset": offset}, retry=True)
             data = base64.b64decode(chunk["data"], validate=True)
-            if not data or chunk["nextOffset"] != offset + len(data):
+            if not data or chunk["nextOffset"] != offset + len(data) or chunk["nextOffset"] > result["size"]:
                 raise ToolError("Invalid download range response")
             stream.write(data)
             stream.flush()
@@ -200,10 +221,12 @@ def update(client, apk, update_id=None):
         if not closed.get("matched"):
             raise ToolError("Desktop cleanup has not completed; update was not started")
         path = runtime_temporary_directory(client) / ("update-" + update_id + ".apk")
-        transfer = upload(client, apk, str(path), update_id)
+        staged = stage_upload(client, apk, str(path), update_id, False, sha)
+        if staged["state"] != "active":
+            raise ToolError("Update requires an unpublished upload; its existing destination was not changed")
         try:
             # Reinstallation may kill the HTTP request. Do not repeat this mutation on uncertainty.
-            client.call("app.update", {"updateId": update_id, "path": transfer["path"], "sha256": sha})
+            client.call("app.update", {"updateId": update_id, "uploadId": update_id, "sha256": sha})
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             pass
     elif previous.get("sha256") != sha:
@@ -217,6 +240,9 @@ def update(client, apk, update_id=None):
             raise ToolError("Installer outcome is unknown; do not repeat installation automatically: "
                             + json.dumps(result, ensure_ascii=False))
         if result["state"] == "installed":
+            if result.get("runtimeStartError"):
+                raise ToolError("APK installed, but automation restart failed: "
+                                + json.dumps(result, ensure_ascii=False))
             if result.get("powerRestore") == "failed":
                 raise ToolError("APK installed, but phone power restoration failed: "
                                 + json.dumps(result, ensure_ascii=False))

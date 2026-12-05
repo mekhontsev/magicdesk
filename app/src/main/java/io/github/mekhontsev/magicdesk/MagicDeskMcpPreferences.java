@@ -28,30 +28,52 @@ final class MagicDeskMcpPreferences {
         return preferences(context).getBoolean(ENABLED, false);
     }
 
-    static Values load(final Context context) {
+    static synchronized Values load(final Context context) {
         final SharedPreferences preferences = preferences(context);
-        String token = preferences.getString(TOKEN, "");
-        if (token == null || token.length() < 32) {
-            token = newToken();
-            if (!preferences.edit().putString(TOKEN, token).commit()) {
-                token = "";
-            }
-        }
         return new Values(
                 preferences.getBoolean(ENABLED, false),
                 new McpAccessPolicy(preferences.getStringSet(LOCAL_ACCESS, java.util.Set.of())),
                 new McpAccessPolicy(preferences.getStringSet(NETWORK_ACCESS, java.util.Set.of())),
-                token,
+                storedToken(preferences, TOKEN),
                 preferences.getBoolean(NETWORK_ENABLED, false),
                 preferences.getString(NETWORK_INTERFACE, ""),
                 preferences.getInt(NETWORK_PORT, PORT),
-                preferences.getString(NETWORK_TOKEN, ""));
+                storedToken(preferences, NETWORK_TOKEN));
     }
 
-    static boolean setEnabled(
+    static String endpoint() {
+        return "http://" + HOST + ':' + PORT + "/mcp";
+    }
+
+    private static String storedToken(SharedPreferences prefs, String key) {
+        String value = prefs.getString(key, "");
+        return value == null || value.length() < 32 ? "" : value;
+    }
+
+    static synchronized String localConnectionToken(Context context) {
+        SharedPreferences prefs = preferences(context);
+        String existing = storedToken(prefs, TOKEN);
+        if (!existing.isEmpty()) return existing;
+        String created = newToken();
+        return prefs.edit().putString(TOKEN, created).commit() ? created : "";
+    }
+
+    static synchronized String activeToken(Context context, boolean network) {
+        SharedPreferences prefs = preferences(context);
+        if (!prefs.getBoolean(ENABLED, false) || network && !prefs.getBoolean(NETWORK_ENABLED, false)) return "";
+        return storedToken(prefs, network ? NETWORK_TOKEN : TOKEN);
+    }
+
+    static synchronized McpAccessPolicy access(Context context, boolean network) {
+        SharedPreferences prefs = preferences(context);
+        return new McpAccessPolicy(prefs.getStringSet(network ? NETWORK_ACCESS : LOCAL_ACCESS, java.util.Set.of()));
+    }
+
+    static synchronized boolean setEnabled(
             final Context context, final boolean enabled) {
-        final SharedPreferences.Editor editor = preferences(context).edit()
-                .putBoolean(ENABLED, enabled);
+        final SharedPreferences prefs = preferences(context);
+        final SharedPreferences.Editor editor = prefs.edit().putBoolean(ENABLED, enabled);
+        if (enabled && storedToken(prefs, TOKEN).isEmpty()) editor.putString(TOKEN, newToken());
         if (!enabled) {
             editor.remove(LOCAL_ACCESS);
             editor.remove(NETWORK_ACCESS);
@@ -60,20 +82,20 @@ final class MagicDeskMcpPreferences {
         return editor.commit();
     }
 
-    static boolean setAccess(final Context context, final boolean network,
+    static synchronized boolean setAccess(final Context context, final boolean network,
             final java.util.Set<String> permissions) {
         return preferences(context).edit()
                 .putStringSet(network ? NETWORK_ACCESS : LOCAL_ACCESS,
                         new McpAccessPolicy(permissions).names()).commit();
     }
 
-    static boolean regenerateToken(final Context context) {
+    static synchronized boolean regenerateToken(final Context context) {
         return preferences(context).edit()
                 .putString(TOKEN, newToken())
                 .commit();
     }
 
-    static boolean configureNetwork(final Context context, final String network,
+    static synchronized boolean configureNetwork(final Context context, final String network,
             final int port) {
         if (network == null || network.isBlank() || port < 1024 || port > 65535) {
             throw new IllegalArgumentException("Select an interface and port 1024-65535");
@@ -81,20 +103,20 @@ final class MagicDeskMcpPreferences {
         final SharedPreferences prefs = preferences(context);
         final SharedPreferences.Editor editor = prefs.edit()
                 .putString(NETWORK_INTERFACE, network).putInt(NETWORK_PORT, port);
-        if (prefs.getString(NETWORK_TOKEN, "").length() < 32) {
+        if (storedToken(prefs, NETWORK_TOKEN).isEmpty()) {
             editor.putString(NETWORK_TOKEN, newToken());
         }
         return editor.commit();
     }
 
-    static boolean setNetworkEnabled(final Context context, final boolean enabled) {
-        final Values values = load(context);
-        if (enabled && (!values.enabled || values.networkInterface.isEmpty()
-                || values.networkToken.length() < 32)) return false;
-        return preferences(context).edit().putBoolean(NETWORK_ENABLED, enabled).commit();
+    static synchronized boolean setNetworkEnabled(final Context context, final boolean enabled) {
+        final SharedPreferences prefs = preferences(context);
+        if (enabled && (!prefs.getBoolean(ENABLED, false) || prefs.getString(NETWORK_INTERFACE, "").isEmpty()
+                || storedToken(prefs, NETWORK_TOKEN).isEmpty())) return false;
+        return prefs.edit().putBoolean(NETWORK_ENABLED, enabled).commit();
     }
 
-    static boolean regenerateNetworkToken(final Context context) {
+    static synchronized boolean regenerateNetworkToken(final Context context) {
         return preferences(context).edit().putString(NETWORK_TOKEN, newToken()).commit();
     }
 
@@ -136,10 +158,6 @@ final class MagicDeskMcpPreferences {
             this.networkInterface = networkInterface == null ? "" : networkInterface;
             this.networkPort = networkPort;
             this.networkToken = networkToken == null ? "" : networkToken;
-        }
-
-        String endpoint() {
-            return "http://" + HOST + ':' + PORT + "/mcp";
         }
     }
 }

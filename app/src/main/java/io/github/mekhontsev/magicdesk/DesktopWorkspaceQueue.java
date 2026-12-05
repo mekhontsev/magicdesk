@@ -34,6 +34,7 @@ final class DesktopWorkspaceQueue {
     }
 
     void cancelAll(final String message) {
+        if (mActive == null && mPending.isEmpty()) return;
         final List<Request> cancelled = new ArrayList<>();
         if (mActive != null) {
             cancelled.add(mActive);
@@ -41,9 +42,8 @@ final class DesktopWorkspaceQueue {
         }
         cancelled.addAll(mPending);
         mPending.clear();
-        for (final Request request : cancelled) {
-            request.notifyResult(new TaskRepository.ActionResult(false, message));
-        }
+        final var result = new TaskRepository.ActionResult(false, message);
+        ResourceCleanup.all(cancelled, request -> request.notifyResult(result), null);
     }
 
     private void runNext() {

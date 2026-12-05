@@ -182,6 +182,7 @@ class VersionChannelTest(unittest.TestCase):
         scripts = self.repo / "scripts"
         scripts.mkdir(exist_ok=True)
         shutil.copyfile(ROOT / "scripts/start-next-version.sh", scripts / "start-next-version.sh")
+        shutil.copyfile(ROOT / "scripts/verify-version.py", scripts / "verify-version.py")
         return subprocess.run(["sh", str(scripts / "start-next-version.sh"), name, code],
                               text=True, capture_output=True, check=False)
 
@@ -195,6 +196,18 @@ class VersionChannelTest(unittest.TestCase):
         result = self.run_next_version()
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("develop: 2.1.1 (220)", versions.verify(self.repo, "develop"))
+
+    def test_local_preparation_rejects_equal_versions_and_invalid_arguments_without_edits(self):
+        self.git("switch", "-qc", "develop")
+        original = (self.repo / "gradle.properties").read_bytes()
+        for name, code in (("2.1.0", "220"), ("2.1.0.0", "220"),
+                           ("2.2\nignored", "220"), ("2.2", "2147483648"),
+                           ("2.2", "2_20"), ("2.2", "219")):
+            with self.subTest(name=name, code=code):
+                result = self.run_next_version(name, code)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual(original, (self.repo / "gradle.properties").read_bytes())
+                self.assertFalse((self.repo / "docs/releases").exists())
 
     def test_next_cycle_rejects_detached_head(self):
         self.git("checkout", "-q", "--detach")

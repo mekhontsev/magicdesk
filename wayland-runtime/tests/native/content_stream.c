@@ -12,6 +12,13 @@
 #include <unistd.h>
 
 enum { SIZE = 512 * 1024 };
+static int write_faults;
+ssize_t __real_pwrite(int fd, const void *data, size_t size, off_t offset);
+ssize_t __wrap_pwrite(int fd, const void *data, size_t size, off_t offset) {
+    if (write_faults == 2) { --write_faults; errno = EINTR; return -1; }
+    if (write_faults == 1) { --write_faults; size = 1; }
+    return __real_pwrite(fd, data, size, offset);
+}
 struct Result { bool done, ok; int fd; };
 static void complete(void *context, uint64_t id, int fd) {
     assert(id == 1);
@@ -33,7 +40,8 @@ int main(void) {
     for (int reading = 0; reading < 2; ++reading) {
         int pipe[2]; assert(pipe2(pipe, O_CLOEXEC) == 0);
         int source = memory(); assert(ftruncate(source, SIZE) == 0);
-        char block[4096]; memset(block, 0x5a, sizeof(block));
+        unsigned char block[4096];
+        for (size_t j = 0; j < sizeof(block); ++j) block[j] = j % 251;
         for (int i = 0; i < SIZE; i += sizeof(block)) assert(pwrite(source, block, sizeof(block), i) == sizeof(block));
         pid_t pid = fork(); assert(pid >= 0);
         if (!pid) {
@@ -43,7 +51,7 @@ int main(void) {
                 else {
                     size_t used = 0;
                     while (used < sizeof(block)) { ssize_t n = read(pipe[0], block + used, sizeof(block) - used); assert(n > 0); used += n; }
-                    for (size_t j = 0; j < sizeof(block); ++j) assert(block[j] == 0x5a);
+                    for (size_t j = 0; j < sizeof(block); ++j) assert(block[j] == j % 251);
                 }
             }
             close(pipe[reading ? 1 : 0]); _exit(0);
@@ -53,13 +61,14 @@ int main(void) {
         struct MdwContentStream *stream = mdw_stream_create(loop, 1, pipe[reading ? 0 : 1], reading, complete, &result);
         assert(stream);
         if (!reading) assert(mdw_stream_source(stream, source));
-        close(source); await(loop, &result); assert(result.ok);
+        if (reading) write_faults = 2;
+        close(source); await(loop, &result); assert(result.ok && !write_faults);
         if (reading) {
             assert(lseek(result.fd, 0, SEEK_END) == SIZE);
             assert(pwrite(result.fd, block, 1, 0) < 0 && errno == EPERM);
             for (int i = 0; i < SIZE; i += sizeof(block)) {
                 assert(pread(result.fd, block, sizeof(block), i) == sizeof(block));
-                for (size_t j = 0; j < sizeof(block); ++j) assert(block[j] == 0x5a);
+                for (size_t j = 0; j < sizeof(block); ++j) assert(block[j] == j % 251);
             }
         }
         close(result.fd);

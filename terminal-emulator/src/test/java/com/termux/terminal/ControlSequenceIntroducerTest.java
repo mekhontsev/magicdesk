@@ -115,17 +115,23 @@ public class ControlSequenceIntroducerTest extends TerminalTestCase {
     }
 
     public void testManyParameters() {
-        StringBuilder b = new StringBuilder("\033[");
-        for (int i = 0; i < 30; i++) {
-            b.append("0;");
+        withTerminalSized(3, 3);
+        // Underline is the final admitted parameter; neither overflow delimiter can change it.
+        for (String delimiter : List.of(";", ":")) {
+            enterString("\033[" + "0;".repeat(31) + "4" + delimiter + "24;0m");
+            assertEquals(TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE, mTerminal.mEffect);
+            enterString("\033[0m");
+            assertEquals(0, mTerminal.mEffect);
         }
-        b.append("4:2");
-        // This clearing of underline should be ignored as the parameters pass the threshold for too many parameters:
-        b.append("4:0m");
-        withTerminalSized(3, 3)
-            .enterString(b.toString())
-            .assertLinesAre("   ", "   ", "   ");
+        enterString("\033[" + "0;".repeat(30) + "4:2;4:0m");
         assertEquals(TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE, mTerminal.mEffect);
+    }
+
+    public void testExcessPrivateModeParametersDoNotRewriteCursorMode() {
+        withTerminalSized(3, 3).enterString("\033[?" + "1;".repeat(31) + "25;7l");
+        assertFalse(mTerminal.isCursorEnabled());
+        enterString("\033[?25h");
+        assertTrue(mTerminal.isCursorEnabled());
     }
 
 }

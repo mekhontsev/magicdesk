@@ -3,6 +3,32 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class ConsoleTerminalActionsTest {
+    @Test public void absoluteSelectionsNeverQueryTheGuestWorkingDirectory() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+                static class R { static class string { static int console_path_unknown; } }
+                Fixture mActivity=this, mTerminalView=this;
+                java.util.function.Supplier<Fixture> mSession=()->this;
+                String text, dir="", path, error; int queries;
+                String selectedText(){ return text; }
+                String getString(int id){ return "unknown"; }
+                void browse(Fixture session,String target){ path=target; }
+                void showPathUnavailable(Throwable t){ error=t.getMessage(); }
+                void withActionDirectory(Fixture session,java.util.function.Consumer<String> action){ queries++; action.accept(dir); }
+                public static void verify(){
+                    var f=new Fixture();
+                    f.text="  '/tmp/two words' "; f.openSelectedPathOrWorkingDirectory();
+                    check(f.queries==0 && "/tmp/two words".equals(f.path),"absolute path queried guest");
+                    f.text="relative"; f.openSelectedPathOrWorkingDirectory();
+                    check(f.queries==1 && "unknown".equals(f.error),"relative path assumed a working directory");
+                    f.dir="/home/u"; f.openSelectedPathOrWorkingDirectory();
+                    check(f.queries==2 && "/home/u/relative".equals(f.path),"relative path lost its directory");
+                    f.dir=""; f.text=""; f.openSelectedPathOrWorkingDirectory();
+                    check(f.queries==3 && "/".equals(f.path),"empty selection lost browser root fallback");
+                }
+                """ + RuntimeSourceFixture.methods("ConsoleTerminalActions","openSelectedPathOrWorkingDirectory"),
+                "ConsolePathText","ShellFilePathPolicy","ShellCommandLine");
+    }
+
     @Test public void lateCallbacksCannotRestartWorkAfterWindowCloses() throws Exception {
         verify("""
                 Actions actions=new Actions(); int[] calls={0};

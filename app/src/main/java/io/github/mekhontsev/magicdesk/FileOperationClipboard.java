@@ -72,7 +72,7 @@ final class FileOperationClipboard {
     }
 
     static synchronized void markSystemPublished(final long generation) {
-        if (sSnapshot.generation != generation || sSnapshot.isEmpty()) {
+        if (sSnapshot.generation != generation || sSnapshot.isEmpty() || sSnapshot.systemPublished) {
             return;
         }
         sSnapshot = new Snapshot(
@@ -82,12 +82,12 @@ final class FileOperationClipboard {
                 true);
     }
 
-    static synchronized void clearIfGeneration(final long generation) {
-        if (sSnapshot.generation != generation) {
-            return;
-        }
+    static synchronized Snapshot clearIfGeneration(final long generation) {
+        final Snapshot previous = sSnapshot;
+        if (previous.generation != generation || previous.isEmpty()) return null;
         sGeneration++;
         sSnapshot = emptySnapshot();
+        return previous;
     }
 
     static synchronized String diagnostics() {

@@ -9,6 +9,7 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 
 /** Immutable, validated media plus a static poster. Playback instances are never shared. */
@@ -44,15 +45,25 @@ final class WallpaperAsset {
 
     /** The worker transfers ownership of bytes; callers must not modify them after this call. */
     static WallpaperAsset decode(byte[] bytes, int targetWidth, int targetHeight) throws IOException {
+        return decode(bytes, targetWidth, targetHeight, (width, height) -> {});
+    }
+
+    @FunctionalInterface
+    interface SourceDimensions { void check(int width, int height) throws IOException; }
+
+    static WallpaperAsset decode(byte[] bytes, int targetWidth, int targetHeight,
+            SourceDimensions dimensions) throws IOException {
         if (bytes.length == 0 || bytes.length > ShellDesktopDirectory.MAX_WALLPAPER_BYTES) {
             throw new IOException("Invalid wallpaper byte size");
         }
-        if (videoSignature(bytes)) return video(bytes);
+        if (videoSignature(bytes)) return video(bytes, dimensions);
         boolean[] animated = {false};
         int[] size = new int[2];
         try {
             Bitmap bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), (decoder, info, source) -> {
                 size[0] = info.getSize().getWidth(); size[1] = info.getSize().getHeight();
+                try { dimensions.check(size[0], size[1]); }
+                catch (IOException error) { throw new UncheckedIOException(error); }
                 animated[0] = info.isAnimated();
                 if (animated[0] && (long) size[0] * size[1] > WallpaperPolicy.MAX_MOTION_PIXELS) {
                     throw new IllegalArgumentException("Animated wallpaper exceeds 4 megapixels");
@@ -64,7 +75,8 @@ final class WallpaperAsset {
             });
             return new WallpaperAsset(animated[0] ? Kind.ANIMATED_IMAGE : Kind.IMAGE,
                     bitmap, animated[0] ? bytes : null, size[0], size[1]);
-        } catch (RuntimeException error) { throw new IOException("Invalid wallpaper image", error); }
+        } catch (UncheckedIOException error) { throw error.getCause(); }
+        catch (RuntimeException error) { throw new IOException("Invalid wallpaper image", error); }
     }
 
     static boolean videoSignature(byte[] bytes) {
@@ -72,7 +84,7 @@ final class WallpaperAsset {
                 || ByteBuffer.wrap(bytes).getInt(0) == 0x1a45dfa3);
     }
 
-    private static WallpaperAsset video(byte[] bytes) throws IOException {
+    private static WallpaperAsset video(byte[] bytes, SourceDimensions dimensions) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try (MediaDataSource data = dataSource(bytes); MediaMetadataRetriever metadata = new MediaMetadataRetriever()) {
             extractor.setDataSource(data);
@@ -87,15 +99,21 @@ final class WallpaperAsset {
             }
             if (video == null || extractor.getDrmInitData() != null) throw new IOException("Wallpaper video must be unencrypted");
             int width = video.getInteger(MediaFormat.KEY_WIDTH), height = video.getInteger(MediaFormat.KEY_HEIGHT);
+            dimensions.check(width, height);
             metadata.setDataSource(data);
             long duration = Long.parseLong(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
             float rate = video.containsKey(MediaFormat.KEY_FRAME_RATE) ? video.getNumber(MediaFormat.KEY_FRAME_RATE).floatValue() : 0;
             WallpaperPolicy.video(width, height, duration, rate);
             Bitmap poster = metadata.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
             if (poster == null) throw new IOException("Wallpaper video has no decodable frame");
-            if ((long) poster.getWidth() * poster.getHeight() > WallpaperPolicy.MAX_MOTION_PIXELS) {
+            try {
+                if ((long) poster.getWidth() * poster.getHeight() > WallpaperPolicy.MAX_MOTION_PIXELS)
+                    throw new IOException("Decoded wallpaper video exceeds 4 megapixels");
+                if (poster.getWidth() != width || poster.getHeight() != height)
+                    dimensions.check(poster.getWidth(), poster.getHeight());
+            } catch (IOException error) {
                 poster.recycle();
-                throw new IOException("Decoded wallpaper video exceeds 4 megapixels");
+                throw error;
             }
             // Metadata rotation is already applied to the poster and to MediaPlayer output.
             return new WallpaperAsset(Kind.VIDEO, poster, bytes, poster.getWidth(), poster.getHeight());

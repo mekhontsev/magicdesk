@@ -88,6 +88,30 @@ public class EnvironmentArchivesTest {
         empty(cache);
     }
 
+    @Test public void cancellationReapsNativeProcessThatIgnoresTermination() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath(), signal=temporary.newFolder("signal").toPath();
+        var executor=Executors.newSingleThreadExecutor();
+        try (var resources=new OperationResources(); var events=FileSystems.getDefault().newWatchService()) {
+            signal.register(events,StandardWatchEventKinds.ENTRY_CREATE);
+            var nativeCommand=command("trap '' TERM; : > \"$READY\"; exec sleep 60");
+            var operation=executor.submit(() -> assertThrows(IOException.class,() -> EnvironmentArchives.backup(
+                    cache,Path.of("/unused"),() -> { throw new AssertionError("Cancelled backup published"); },
+                    args -> {
+                        var child=nativeCommand.create(args); child.environment().put("READY",signal.resolve("ready").toString());
+                        return child;
+                    },resources)));
+            // EVENT_WAIT: the native fixture has installed its TERM disposition before signalling readiness.
+            assertNotNull("Native fixture did not start",events.poll(10,TimeUnit.SECONDS));
+            resources.close();
+            // EVENT_WAIT: includes the native termination grace; not the archive's hour-long work deadline.
+            operation.get(12,TimeUnit.SECONDS);
+            empty(cache);
+        } finally {
+            executor.shutdownNow();
+            assertTrue("Archive worker was not reclaimed",executor.awaitTermination(12,TimeUnit.SECONDS));
+        }
+    }
+
     @Test public void cancellationAlsoClosesBlockedExportDestination() throws Exception {
         Path cache=temporary.newFolder("cache").toPath();
         var writing=new CountDownLatch(1); var closed=new CountDownLatch(1);

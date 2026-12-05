@@ -53,6 +53,9 @@ changes** or cancellation. Dismissing confirmation restores committed state.
 Closing Settings cancels its preview and pending work; process restart discards
 unconfirmed previews. Edits and imports capture scope and revision so a late
 result cannot overwrite a newer configuration or a different workspace.
+If the selected workspace disappears or is replaced, the editor cancels its
+pending edits and returns to **Global defaults**. Select the new workspace
+explicitly before editing it.
 
 MagicDesk windows publish their scoped palette's background and panel colors in
 Android's task description, retaining each window's title and icon. Native
@@ -98,8 +101,9 @@ typography, shape, semantic control styles, backdrop, composition, motion, feedb
 `AppearanceStore` owns global defaults and workspace patches in app-private preferences.
 `WorkspaceAppearance` resolves patches over global defaults. Stable profile or
 workspace keys survive output changes; transient display IDs and live workspace
-residency IDs are not persistence keys. Ordinary tools use global defaults unless
-their host explicitly supplies a workspace binding.
+residency IDs are not persistence keys. A tool uses its explicit context binding
+first, then the workspace currently bound to its display. With neither binding
+it uses global defaults; looking up the scope does not start Desktop.
 
 Global documents inherit omitted fields from the named built-in `preset`
 (default `dark`). A workspace patch inherits omitted fields from the global
@@ -128,7 +132,9 @@ focus or input authority. Application task-area topology remains unchanged.
 
 ## Document
 
-Documents and workspace patches are at most 32 KiB with bounded nesting. The
+Documents and workspace patches are UTF-8, at most 32 KiB with bounded nesting.
+The editor and exporters omit indentation when necessary to stay within the
+same byte limit as import. The
 current document version is **6**. Unknown fields, invalid types, duplicate
 identities and out-of-range values are rejected before the appearance changes.
 The authoritative schema is available through **Export JSON Schema**,
@@ -172,8 +178,7 @@ JSON-pointer paths; typed model checks also enforce cross-panel uniqueness.
 }
 ```
 
-Color roles are `background`, `panel`, `surface`, `text`, `muted`, `accent`,
-`danger`, `attention`, `hover` and `desktop_text`, written as opaque `#RRGGBB`.
+[Palette roles](#palette-sources) use opaque `#RRGGBB` color values.
 Desktop label color is independent of panel text. Background opacity does
 not fade icons or labels. Application artwork stays owned by the application
 catalog. Fonts are `sans`, `serif` or `mono`, with scale 0.8-1.3. Control radius
@@ -394,7 +399,7 @@ The effective workspace appearance selects the wallpaper in this order:
 
 1. `resources.shader`, using `resources.wallpaper` as its static poster when set.
 2. `resources.wallpaper` from the selected resource bundle.
-3. The shared Desktop media file, `/storage/emulated/0/Desktop/.magicdesk/wallpaper`.
+3. The shared Desktop media file, `/storage/emulated/<userId>/Desktop/.magicdesk/wallpaper`.
 4. The bundled MagicDesk image when no custom source is selected.
 
 **Set as desktop wallpaper** in Files updates the shared media file, not an
@@ -588,6 +593,10 @@ surfaces retain their own edge-to-edge content and scaling contracts.
 
 All scoped operations accept optional `workspaceKey`. Omit it for global defaults;
 confirm/cancel must use the same scope as the exact returned `previewId`.
+Use `workspace:phone` for the phone workspace. For another workspace, prefix
+its nonempty `get_state.workspaces[].target.output.profileKey` with `workspace:`.
+Use the workspace's own target, not a Viewer output, numeric display ID or
+residency UUID. A bare display profile key does not address the Desktop host.
 
 - `appearance.schema`: schema; observation.
 - `appearance.validate`: resolve `document` without mutation; observation.
@@ -611,7 +620,9 @@ confirm/cancel must use the same scope as the exact returned `previewId`.
 
 MCP file operations reuse verified shared Files descriptors and require file
 service availability; SAF operations use the user's document grant. Neither path
-provisions Desktop. One preview may be active per scope. Stale IDs cannot revert
+provisions Desktop. A mutation reports the configuration, revision, and preview
+ID it published, even if another caller edited the theme before the reply.
+One preview may be active per scope. Stale IDs cannot revert
 later changes. A changed revision rejects a delayed import rather than silently
 replacing a newer edit. Results identify accepted configuration, not completed
 pixel presentation or durable disk I/O.

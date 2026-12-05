@@ -37,8 +37,7 @@ final class TermuxSetupDialog {
                 TermuxIntegration.ensureRunCommandPermission(activity);
             });
             action(content, R.string.control_app_permissions, R.drawable.ic_settings, () -> {
-                dialog.dismiss();
-                IntegrationStatusDialogs.openAppSettings(activity, activity.getPackageName());
+                if (IntegrationStatusDialogs.openAppSettings(activity, activity.getPackageName())) dialog.dismiss();
             });
         }
         if (endpoint.enabled && endpoint.installed && (endpoint.available() || endpoint.canRequestPermission())) {
@@ -47,12 +46,10 @@ final class TermuxSetupDialog {
         }
         final Intent launch = activity.getPackageManager().getLaunchIntentForPackage(endpoint.packageName);
         if (launch != null) action(content, R.string.control_open_termux, R.drawable.ic_file_console, () -> {
-            try { activity.startActivity(launch); dialog.dismiss(); }
-            catch (RuntimeException error) { Toast.makeText(activity, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show(); }
+            if (ExternalActivityNavigation.open(activity, launch)) dialog.dismiss();
         });
         else if (endpoint.installed) action(content, R.string.control_app_settings, R.drawable.ic_settings, () -> {
-            dialog.dismiss();
-            IntegrationStatusDialogs.openAppSettings(activity, endpoint.packageName);
+            if (IntegrationStatusDialogs.openAppSettings(activity, endpoint.packageName)) dialog.dismiss();
         });
         check = action(content, R.string.control_termux_check, R.drawable.ic_file_refresh, this::checkConnection);
         check.setEnabled(endpoint.available());

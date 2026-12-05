@@ -57,7 +57,7 @@ public final class QuickControlsPresentationTest {
         assertTrue(panel.contains("R.string.section_quick_controls"));
         assertTrue(panel.contains("R.drawable.ic_settings, R.string.action_settings"));
         assertTrue(panel.contains("mActivity.openSettings()"));
-        assertTrue(panel.contains("mActivity.setHardwarePanelVisible(false)"));
+        assertTrue(panel.contains("mActivity.setQuickControlsVisible(false)"));
         assertTrue(panel.contains("mUi.menuSurface()"));
         assertFalse(panel.contains("new Handler"));
         assertTrue(source("TaskbarController").contains("R.drawable.ic_quick_controls"));
@@ -88,7 +88,7 @@ public final class QuickControlsPresentationTest {
         assertFalse(render.contains("removeView"));
         assertTrue(render.contains("mDisplayTable.render(state.displays, state.desktopDisplays"));
         final String create = RuntimeSourceFixture.methods("PhoneControlPanelController", "createView");
-        assertTrue(create.indexOf("addDesktopActions(content)") < create.indexOf("addSystemActions(content)"));
+        RuntimeSourceFixture.assertOrder(create, "addDesktopActions(content)", "addSystemActions(content)");
         final String controller = source("PhoneControlPanelController");
         assertTrue(controller.contains("mActions.openSettings()"));
         assertTrue(source("DisplayTableView").contains("mActions.closeDesktop(display)"));
@@ -110,11 +110,10 @@ public final class QuickControlsPresentationTest {
         assertFalse(desktop.contains("parent.addView(mConnectWirelessDisplay"));
         assertFalse(desktop.contains("parent.addView(mCloseDesktop"));
         final String render = RuntimeSourceFixture.methods("PhoneControlPanelController", "render");
-        assertTrue(render.contains("mConnectWirelessDisplay.setEnabled(state.wirelessConnectionUiAvailable"));
+        assertTrue(render.contains("busy = state.sessionOperationInProgress || state.displayOperation"));
+        assertTrue(render.contains("mConnectWirelessDisplay.setEnabled(state.wirelessConnectionUiAvailable && !busy)"));
         assertFalse(render.contains("!state.desktopSessionActive"));
         assertFalse(source("PhoneControlPanelController").contains("wirelessDisplayConnected"));
-        assertTrue(render.contains("!state.sessionOperationInProgress"));
-        assertTrue(render.contains("!state.displayOperation"));
     }
 
     @Test

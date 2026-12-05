@@ -47,7 +47,7 @@ final class UserInteractions implements AutoCloseable {
 
     JSONObject execute(String name, JSONObject args) throws JSONException {
         if (name.equals("interaction.result")) {
-            return registry.result(args.getString("requestId"), args.optLong("waitMillis", 0));
+            return registry.result(args.getString("requestId"), AutomationJsonArguments.optionalLong(args, "waitMillis", 0));
         }
         if (name.equals("interaction.close")) {
             registry.complete(args.getString("requestId"), "cancelled", null, "");
@@ -72,8 +72,7 @@ final class UserInteractions implements AutoCloseable {
             }));
             try {
                 if (kind.equals("dialog")) {
-                    final ToolLaunchTarget target = ToolLaunchTarget.resolve("auto", request.displayId(),
-                            DesktopRuntimeBridge.workspaceDisplayIds());
+                    final ToolLaunchTarget target = DesktopRuntimeBridge.resolveToolTarget("auto", request.displayId());
                     ToolApplications.open(context, new Intent(context, UserPromptActivity.class)
                                     .setData(Uri.parse("magicdesk-prompt:" + id)).putExtra(EXTRA_ID, id),
                             target, null, error -> { if (error != null) fail(id, error); });

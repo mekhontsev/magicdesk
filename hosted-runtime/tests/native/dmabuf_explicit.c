@@ -1,41 +1,22 @@
 #define _GNU_SOURCE
 #include "dmabuf_producer.h"
+#include "dmabuf_test_filter.h"
 #include <assert.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/dma-buf.h>
-#include <linux/filter.h>
-#include <linux/seccomp.h>
 #include <poll.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
-#include <sys/prctl.h>
 #include <sys/socket.h>
-#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 enum { FRAMES = 64, TEST_WIDTH = 512, TEST_HEIGHT = 256 };
 enum { SOURCE, READY, FRAME, SUBMITTED, RELEASE, VERIFIED };
 struct Packet { int kind, frame, count; };
-
-static void deny_implicit_bridge(void) {
-    struct sock_filter code[] = {
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_ioctl, 0, 5),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[1])),
-        BPF_STMT(BPF_ALU | BPF_AND | BPF_K, 0xffff),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ('b' << 8) | 2, 1, 0),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ('b' << 8) | 3, 0, 1),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOTTY),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
-    };
-    struct sock_fprog filter = {.len = sizeof(code) / sizeof(code[0]), .filter = code};
-    assert(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
-    assert(prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter) == 0);
-}
 
 static void bridge_is_denied(int fd) {
     struct dma_buf_export_sync_file export = {.flags = DMA_BUF_SYNC_RW, .fd = -1};
@@ -199,7 +180,8 @@ static void consumer(int socket) {
 
 int main(int argc, char **argv) {
     bool required = argc > 1 && !strcmp(argv[1], "--required");
-    deny_implicit_bridge();
+    int input_flags = fcntl(STDIN_FILENO, F_GETFD);
+    dmabuf_test_deny_bridge(ENOTTY);
     int sockets[2]; assert(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sockets) == 0);
     pid_t child = fork(); assert(child >= 0);
     if (!child) { close(sockets[0]); consumer(sockets[1]); _exit(0); }
@@ -245,6 +227,7 @@ int main(int argc, char **argv) {
     }
     if (completion >= 0) close(completion);
     producer_destroy(&p); close(sockets[0]);
+    assert(input_flags < 0 || fcntl(STDIN_FILENO, F_GETFD) == input_flags);
     int status; assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     printf("%u explicit GPU frames, %u gated reuses, %u verified pixels; new DMA-BUF ioctls denied\n",
         FRAMES, pending_reuses, FRAMES * TEST_WIDTH * TEST_HEIGHT);

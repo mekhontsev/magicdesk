@@ -5,6 +5,40 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class GuestConfigurationTest {
+    @Test public void attachedPickerLoadsEachExecutorAndMethodOnce() throws Exception {
+        RuntimeSourceFixture.verify("""
+                enum DesktopExecBackend { APP, SHELL, TERMUX }
+                static class LinuxLaunchRecipe { enum Kind { SCRIPT, MANAGED_GUEST, PROOT } }
+                static class View { static final int VISIBLE=0,GONE=8; int visibility;
+                    void setVisibility(int v) { visibility=v; } }
+                boolean attached, active=true, graphical;
+                DesktopExecBackend backend=DesktopExecBackend.APP, loadedBackend;
+                LinuxLaunchRecipe.Kind kind=LinuxLaunchRecipe.Kind.MANAGED_GUEST, loadedKind;
+                View keyboardFields=new View(); boolean canGraph;
+                java.util.function.Consumer<Boolean> graphicalAvailable=v->canGraph=v;
+                int loads, cancelled;
+                boolean isAttachedToWindow(){return attached;}
+                LinuxLaunchRecipe.Kind selectedKind(){return kind;}
+                void cancel(){cancelled++; loadedBackend=null; loadedKind=null;}
+                void load(LinuxLaunchRecipe.Kind k){loads++;}
+                public static void verify() {
+                    Fixture f=new Fixture(); f.refresh(); check(f.loads==0,"detached picker queried catalog");
+                    f.attached=true; f.refresh(); f.refresh(); f.graphical=true; f.refresh();
+                    check(f.loads==1 && f.canGraph && f.keyboardFields.visibility==View.GONE,"same catalog queried again");
+                    f.backend=DesktopExecBackend.SHELL; f.refresh(); check(f.loads==2,"executor change ignored");
+                    f.kind=LinuxLaunchRecipe.Kind.SCRIPT; f.refresh();
+                    check(f.loads==3 && f.keyboardFields.visibility==View.VISIBLE,"keyboard not exposed for script");
+                    f.graphical=false; f.refresh(); check(f.loads==3 && f.keyboardFields.visibility==View.GONE,"presentation reloaded catalog");
+                    f.backend=DesktopExecBackend.TERMUX; f.kind=LinuxLaunchRecipe.Kind.MANAGED_GUEST; f.refresh();
+                    check(!f.canGraph,"graphical presentation could replace the selected Termux environment");
+                    f.active=false; f.refresh(); int n=f.cancelled; f.refresh();
+                    check(f.loadedKind==null && f.cancelled==n,"inactive catalog retained or repeatedly cancelled");
+                    f.active=true; f.refresh(); check(f.loads==5,"reactivation did not reload");
+                    f.attached=false; f.refresh(); f.attached=true; f.refresh(); check(f.loads==6,"reattachment did not reload");
+                }
+                """ + RuntimeSourceFixture.methods("LinuxEnvironmentPicker","refresh"));
+    }
+
     @Test public void resolverRequiresLiteralAddressesAndNeverInventsServers() {
         String text = GuestDnsConfiguration.servers(List.of("192.0.2.1", "2001:db8::1", "192.0.2.1"));
         assertTrue(text.contains("nameserver 192.0.2.1\n"));

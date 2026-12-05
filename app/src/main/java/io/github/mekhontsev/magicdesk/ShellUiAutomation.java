@@ -24,6 +24,7 @@ final class ShellUiAutomation implements AutoCloseable {
     private IBinder mOwner;
     private IBinder.DeathRecipient mDeath;
     private int mCalls;
+    private long mReleaseAt;
 
     ShellUiAutomation(final Context context) { mContext = context; }
 
@@ -42,7 +43,7 @@ final class ShellUiAutomation implements AutoCloseable {
             try {
                 return session.execute(operation, args).toString();
             } finally {
-                end();
+                end(session);
             }
         } catch (JSONException error) {
             throw new IllegalArgumentException("invalid UI automation arguments", error);
@@ -67,8 +68,8 @@ final class ShellUiAutomation implements AutoCloseable {
                 mSession = new Session(FrameworkUiAutomationApi.connect(mContext));
                 mOwner = owner;
                 mDeath = death;
-            } catch (RuntimeException error) {
-                owner.unlinkToDeath(death, 0);
+            } catch (RuntimeException | Error error) {
+                ResourceCleanup.rollback(error, () -> owner.unlinkToDeath(death, 0));
                 throw error;
             }
         }
@@ -77,13 +78,18 @@ final class ShellUiAutomation implements AutoCloseable {
         return mSession;
     }
 
-    private synchronized void end() {
+    private synchronized void end(Session session) {
+        if (session != mSession) return;
         mCalls--;
-        if (mCalls == 0 && mSession != null) mHandler.postDelayed(mIdleRelease, 60000L);
+        if (mCalls == 0 && mSession != null) {
+            mReleaseAt = SystemClock.uptimeMillis() + 60_000L;
+            mHandler.postAtTime(mIdleRelease, mReleaseAt);
+        }
     }
 
     private synchronized void releaseIfIdle() {
-        if (mCalls == 0) releaseQuietly(mOwner);
+        // A callback dequeued before begin() cannot be removed from the looper.
+        if (mCalls == 0 && SystemClock.uptimeMillis() >= mReleaseAt) releaseQuietly(mOwner);
     }
 
     private void releaseQuietly(final IBinder owner) {
@@ -94,12 +100,13 @@ final class ShellUiAutomation implements AutoCloseable {
     synchronized void release(final IBinder owner) {
         if (mOwner == null || !mOwner.equals(owner)) return;
         final Session session = mSession;
+        final IBinder.DeathRecipient death = mDeath;
         mSession = null;
-        mOwner.unlinkToDeath(mDeath, 0);
         mOwner = null;
         mDeath = null;
-        mHandler.removeCallbacks(mIdleRelease);
-        session.close();
+        mCalls = 0;
+        ResourceCleanup.run(() -> mHandler.removeCallbacks(mIdleRelease),
+                () -> owner.unlinkToDeath(death, 0), session::close);
     }
 
     @Override public synchronized void close() { release(mOwner); }
@@ -124,8 +131,8 @@ final class ShellUiAutomation implements AutoCloseable {
                 info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
                 info.notificationTimeout = 0;
                 automation.setServiceInfo(info);
-            } catch (RuntimeException error) {
-                FrameworkUiAutomationApi.disconnect(automation);
+            } catch (RuntimeException | Error error) {
+                ResourceCleanup.rollback(error, () -> FrameworkUiAutomationApi.disconnect(automation));
                 throw error;
             }
         }
@@ -184,6 +191,7 @@ final class ShellUiAutomation implements AutoCloseable {
                     final long remaining = deadline - SystemClock.uptimeMillis();
                     if (generation == mGeneration && remaining > 0) {
                         try {
+                            // EVENT_WAIT: a new accessibility generation or release; expiry returns the final observation.
                             EventDrivenWaits.await(mEvents, EventDrivenWaits.Reason.UI_AUTOMATION_CHANGE, remaining);
                         } catch (InterruptedException error) {
                             Thread.currentThread().interrupt();
@@ -222,15 +230,17 @@ final class ShellUiAutomation implements AutoCloseable {
         private AndroidUiSnapshot retain(final AndroidUiSnapshot snapshot) {
             prune();
             if (mSnapshots.size() == 4) mSnapshots.remove(mSnapshots.keySet().iterator().next()).close();
+            snapshot.publishedAt(SystemClock.uptimeMillis());
             mSnapshots.put(snapshot.id, snapshot);
             return snapshot;
         }
 
         private void prune() {
+            final long now = SystemClock.uptimeMillis();
             final var iterator = mSnapshots.values().iterator();
             while (iterator.hasNext()) {
                 final AndroidUiSnapshot snapshot = iterator.next();
-                if (SystemClock.uptimeMillis() - snapshot.createdAt > 60000L) {
+                if (snapshot.expiredAt(now)) {
                     iterator.remove();
                     snapshot.close();
                 }
@@ -244,10 +254,9 @@ final class ShellUiAutomation implements AutoCloseable {
             mClosed = true;
             signal();
             synchronized (mOperations) {
-                for (final AndroidUiSnapshot snapshot : mSnapshots.values()) snapshot.close();
-                mSnapshots.clear();
-                mAutomation.setOnAccessibilityEventListener(null);
-                FrameworkUiAutomationApi.disconnect(mAutomation);
+                ResourceCleanup.run(() -> ResourceCleanup.all(mSnapshots.values(), AndroidUiSnapshot::close, null),
+                        mSnapshots::clear, () -> mAutomation.setOnAccessibilityEventListener(null),
+                        () -> FrameworkUiAutomationApi.disconnect(mAutomation));
             }
         }
     }

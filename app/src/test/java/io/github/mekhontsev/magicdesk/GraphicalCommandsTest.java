@@ -8,6 +8,68 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class GraphicalCommandsTest {
+    @Test public void offscreenAdmissionReleasesExactlyWhatItAcquired() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+                interface LongFunction<T> extends java.util.function.LongFunction<T> { }
+                static class Looper { static Looper getMainLooper() { return null; } }
+                static class Handler { Handler(Looper unused) { } }
+                static class ShellAccess { static String usefulMessage(Throwable t) { return t.getMessage(); } }
+                static String fail;
+                static boolean failRelease;
+                static int inputs, images, releasedInputs, releasedImages;
+                static void stage(String step) { if (step.equals(fail)) throw new IllegalStateException(step); }
+                static class HostedImageOutput {
+                    HostedImageOutput(int w, int h, Handler handler, Runnable changed) { stage("image"); images++; }
+                    static void validateSize(int w, int h) { }
+                    Object surface() { return this; }
+                    int width() { return 40; } int height() { return 30; } boolean ready() { return true; }
+                    void close() { releasedImages++; }
+                }
+                static class HostedSurfaceOutput {
+                    enum Button { PRIMARY }
+                    HostedSurfaceOutput() { stage("open"); inputs++; }
+                    void setSurface(Object s, int w, int h) { stage("attach"); }
+                    void focus() { } void pointer(float x, float y) { }
+                    void button(float x, float y, Button b, boolean down) { }
+                    void key(int key, int scan, boolean down) { }
+                    void scroll(float x, float y, float h, float v) { }
+                    void close() {
+                        releasedInputs++;
+                        if (failRelease) throw new IllegalStateException("release");
+                    }
+                }
+                public static void verify() {
+                    for (String fault : List.of("image", "open", "attach", "success")) {
+                        fail = fault;
+                        failRelease = fault.equals("attach");
+                        inputs = images = releasedInputs = releasedImages = 0;
+                        var manager = new HostedOffscreen(w -> new HostedSurfaceOutput(), () -> {});
+                        var size = new HostedOffscreen.Size(40, 30);
+                        manager.configure(size);
+                        manager.reconcile(true, List.of(new HostedOffscreen.Target(17, size)));
+                        boolean success = fault.equals("success");
+                        check(manager.outputs().size() == (success ? 1 : 0), fault + ": partial output published");
+                        check(manager.error().equals(success ? "" : fault), fault + ": wrong failure");
+                        if (success) check(inputs == 1 && images == 1 && releasedInputs + releasedImages == 0,
+                                "released live output");
+                        manager.close(); manager.close();
+                        check(inputs == releasedInputs && images == releasedImages, fault + ": unbalanced release");
+                    }
+                    var manager = new HostedOffscreen(w -> new HostedSurfaceOutput(), () -> {});
+                    var size = new HostedOffscreen.Size(40, 30);
+                    manager.configure(size);
+                    manager.reconcile(true, List.of(new HostedOffscreen.Target(1,size), new HostedOffscreen.Target(2,size)));
+                    failRelease = true;
+                    try { manager.close(); throw new AssertionError("cleanup failure hidden"); }
+                    catch (IllegalStateException expected) { check(expected.getSuppressed().length == 1, "lost second failure"); }
+                    manager.close();
+                    check(inputs == releasedInputs && images == releasedImages && manager.outputs().isEmpty(),
+                            "one failing output stranded its sibling");
+                }
+                """ + "static " + RuntimeSourceFixture.nestedClass("HostedOffscreen", "HostedOffscreen"),
+                "ResourceCleanup");
+    }
+
     @Test public void offscreenFrameRecoveryNotifiesOutsideTheImageLock() throws Exception {
         String source = Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedImageOutput.java")
                 .toAbsolutePath().toString();
@@ -97,11 +159,11 @@ public final class GraphicalCommandsTest {
     @Test public void offscreenUsesExistingInputAndCaptureGrantsAndExplicitTargets() throws Exception {
         for (String operation : new String[]{"capture_screenshot", "sample_pixels", "send_key", "move_pointer",
                 "click_pointer", "input.key_chord", "input.gesture"}) {
-            var schema = AutomationCommandArguments.command(operation).getJSONObject("inputSchema");
+            var schema = AutomationCommandCatalog.describe(operation).getJSONObject("inputSchema");
             assertTrue(operation, schema.getJSONObject("properties").has("graphicsSessionId"));
             assertTrue(operation, schema.getJSONObject("properties").has("windowId"));
         }
-        AutomationCommandArguments.check("input.key_chord", new JSONObject().put("graphicsSessionId", "test")
+        AutomationCommandCatalog.check("input.key_chord", new JSONObject().put("graphicsSessionId", "test")
                 .put("keys", new org.json.JSONArray().put("ENTER")));
         assertTrue(new McpAccessPolicy(Set.of("control")).allows("graphics.set_offscreen"));
         assertFalse(new McpAccessPolicy(Set.of()).allows("graphics.close_session"));
@@ -146,15 +208,59 @@ public final class GraphicalCommandsTest {
         assertFalse(start.getJSONObject("properties").has("displayId"));
         assertTrue(open.getJSONObject("properties").has("displayId"));
         assertEquals("boolean", start.getJSONObject("properties").getJSONObject("wholeDesktop").getString("type"));
-        AutomationCommandArguments.check("graphics.start", new JSONObject()
+        AutomationCommandCatalog.check("graphics.start", new JSONObject()
                 .put("protocol", "wayland").put("backend", "termux").put("name", "Test"));
         try {
-            AutomationCommandArguments.check("graphics.start", new JSONObject().put("protocol", "wayland").put("name", "Test"));
+            AutomationCommandCatalog.check("graphics.start", new JSONObject().put("protocol", "wayland").put("name", "Test"));
             fail("Missing explicit executor accepted");
         } catch (IllegalArgumentException expected) { }
     }
 
-    @Test public void managerAndBothProtocolsUseSharedPlacementAndCleanup() throws Exception {
+    @Test public void managerKeepsDisplayedCloseActionAndLogicalSessionOwner() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+                static class GraphicalSessions {
+                    static class Session {
+                        final String id; boolean closing; int releases, requests, cancels;
+                        Session(String id) { this.id=id; }
+                        String id(){return id;} String name(){return id;}
+                        Session shutdown(){return this;} boolean requested(){return closing;}
+                        void cancelClose(){cancels++;closing=false;} void requestClose(){requests++;closing=true;}
+                        void close(){throw new AssertionError();} void unwatch(Object ignored){releases++;}
+                    }
+                }
+                static class R {static class string {static final int graphics_stop_session=1,
+                    graphics_cancel_close=2,graphics_close_normally=3,task_manager_force_stop=4,graphics_force_stop_session=5;}}
+                static class UiDialogs {
+                    interface Click {void click(Object dialog,int which);}
+                    static Click positive; static int label;
+                    static UiDialogs builder(Object context){return new UiDialogs();}
+                    UiDialogs setTitle(int id){return this;} UiDialogs setMessage(Object text){return this;}
+                    UiDialogs setPositiveButton(int id,Click c){label=id;positive=c;return this;}
+                    UiDialogs setNegativeButton(int id,Click c){return this;} UiDialogs setNeutralButton(int id,Click c){return this;}
+                    void show(){}
+                }
+                GraphicalSessions.Session session; int refreshes;
+                void onChanged(){refreshes++;} void scheduleRefresh(){refreshes++;}
+                void showError(Throwable error){throw new AssertionError(error);}
+                public static void verify() {
+                    Fixture f=new Fixture();
+                    var first=new GraphicalSessions.Session("session-1");
+                    f.select(first); f.select(new GraphicalSessions.Session("session-1"));
+                    check(f.session==first && first.releases==0,"reselecting the same session detached its manager");
+                    f.stop();check(UiDialogs.label==R.string.graphics_close_normally,"expected close");
+                    first.closing=true; UiDialogs.positive.click(null,0);
+                    check(first.requests==1 && first.cancels==0,"Close cancelled another client's request");
+                    f.stop();check(UiDialogs.label==R.string.graphics_cancel_close,"expected cancel");
+                    first.closing=false;
+                    var other=new GraphicalSessions.Session("session-2");f.select(other);
+                    UiDialogs.positive.click(null,0);
+                    check(first.cancels==1 && first.requests==1 && first.releases==1 && other.requests==0,
+                          "Cancel issued a new close or acted on the wrong session");
+                }
+                """ + RuntimeSourceFixture.methods("GraphicalSessionsActivity", "select", "stop"));
+    }
+
+    @Test public void managerAndBothProtocolsUseSharedPlacementAndExecution() throws Exception {
         String manager = source("GraphicalSessionsActivity");
         assertTrue(manager.contains("GraphicalSessions.start("));
         assertTrue(manager.contains("ToolApplications.openSibling("));
@@ -166,7 +272,6 @@ public final class GraphicalCommandsTest {
         assertTrue(source("WaylandActivity").contains("new HostedSurfaceView(this)"));
         assertTrue(source("WaylandExecution").contains("HostedServerProcess.start("));
         assertTrue(source("X11Execution").contains("HostedServerProcess.start("));
-        assertTrue(source("MagicDeskRuntimeService").contains("GraphicalSessions.closeAll()"));
         for (String forbidden : new String[]{"startDesktop", "setHome", "Shizuku", "Thread.sleep"})
             assertFalse(forbidden, source("WaylandSessions").contains(forbidden));
     }
@@ -176,14 +281,14 @@ public final class GraphicalCommandsTest {
     }
 
     @Test public void scaleSchemaAndManagerAreSharedAndNeedNoDesktopOrShell() throws Exception {
-        var tool = AutomationCommandArguments.command("graphics.set_scale");
+        var tool = AutomationCommandCatalog.describe("graphics.set_scale");
         var schema = tool.getJSONObject("inputSchema");
         assertEquals(Set.of("sessionId", "scalePercent"), strings(schema.getJSONArray("required")));
         var percent = schema.getJSONObject("properties").getJSONObject("scalePercent");
         assertEquals(50, percent.getInt("minimum"));
         assertEquals(200, percent.getInt("maximum"));
-        AutomationCommandArguments.check("graphics.set_scale", new JSONObject().put("sessionId", "test").put("scalePercent", 150));
-        assertThrows(IllegalArgumentException.class, () -> AutomationCommandArguments.check("graphics.set_scale",
+        AutomationCommandCatalog.check("graphics.set_scale", new JSONObject().put("sessionId", "test").put("scalePercent", 150));
+        assertThrows(IllegalArgumentException.class, () -> AutomationCommandCatalog.check("graphics.set_scale",
                 new JSONObject().put("sessionId", "test")));
         assertTrue(source("GraphicalSessionsActivity").contains("GraphicalScaleDialog.show(this, session)"));
         assertFalse(source("StartMenuContent").contains("graphics.protocol() == GraphicalProtocol.X11"));

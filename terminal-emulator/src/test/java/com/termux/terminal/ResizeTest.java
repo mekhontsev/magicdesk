@@ -2,6 +2,55 @@ package com.termux.terminal;
 
 public class ResizeTest extends TerminalTestCase {
 
+	public void testReflowKeepsTextPastCursorAcrossSoftWrap() {
+		withTerminalSized(5, 4).enterString("abcdefgh\033[1;2H");
+		resize(4, 4).assertLinesAre("abcd", "efgh", "    ", "    ").assertCursorAt(0, 1);
+		resize(10, 4).assertCursorAt(0, 1).assertLineIs(0, "abcdefgh  ");
+	}
+
+	public void testReflowPreservesCursorAndMarkerOnSecondCellOfWideGlyph() {
+		withTerminalSized(8, 4).enterString("abc\uff31z\033[1;5H");
+		TerminalMarker marker = mTerminal.getScreen().mark(4, 0);
+		resize(4, 4).assertCursorAt(1, 1).assertLineIs(1, "\uff31z ");
+		assertEquals(new TerminalMarker.Position(1, 1), marker.position());
+	}
+
+	public void testReflowOnlyAllocatesActiveRowsInEmptyHistory() {
+		TerminalBuffer buffer = new TerminalBuffer(40, 10000, 8);
+		long style = TextStyle.encode(1, 2, 0);
+		buffer.resize(80, 8, 10000, new int[]{0, 0}, style, false);
+		int allocated = 0;
+		for (TerminalRow line : buffer.mLines) if (line != null) allocated++;
+		assertEquals(8, allocated);
+		assertEquals(style, buffer.getStyleAt(7, 79));
+	}
+
+	public void testVerticalShrinkOnlyDiscardsContiguousTrailingBlanks() {
+		withTerminalSized(3, 5).enterString("A\033[5;1HZ\033[2;1H");
+		resize(3, 4).assertLinesAre("   ", "   ", "   ", "Z  ");
+		assertHistoryStartsWith("A  ");
+		assertCursorAt(0, 0);
+	}
+
+	public void testScrolledAlternateRingKeepsRowsAndMarkersWhenItShrinks() {
+		withTerminalSized(3, 5).enterString("\033[?1049hA\r\nB\r\nC\r\nD\r\nE\r\nF");
+		TerminalMarker kept = mTerminal.getScreen().mark(1, 3);
+		resize(3, 3).assertLinesAre("D  ", "E  ", "F  ");
+		assertEquals(new TerminalMarker.Position(1, 1), kept.position());
+		assertEquals(0, mTerminal.getScreen().getActiveTranscriptRows());
+		resize(3, 5).assertLinesAre("D  ", "E  ", "F  ", "   ", "   ");
+	}
+
+	public void testScreenTallerThanRingHasDistinctRowsOnCreateAndResize() {
+		TerminalBuffer buffer = new TerminalBuffer(3, 2, 4);
+		buffer.setChar(0, 0, 'A', TextStyle.NORMAL);
+		buffer.setChar(0, 2, 'C', TextStyle.NORMAL);
+		assertEquals("A", buffer.getSelectedText(0, 0, 0, 0));
+		buffer.resize(3, 6, 2, new int[]{0, 0}, TextStyle.NORMAL, false);
+		buffer.setChar(0, 4, 'E', TextStyle.NORMAL);
+		assertEquals("A", buffer.getSelectedText(0, 0, 0, 0));
+		assertEquals("C", buffer.getSelectedText(0, 2, 0, 2));
+	}
 	public void testResizeWhenHasHistory() {
 		final int cols = 3;
 		withTerminalSized(cols, 3).enterString("111222333444555666777888999").assertCursorAt(2, 2).assertLinesAre("777", "888", "999");

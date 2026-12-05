@@ -43,14 +43,8 @@ public final class DesktopRuntimeBridge {
         UI.unregister(activity);
     }
 
-    static void closeDesktopWorkspace(final int displayId) {
-        UI.closeDesktopWorkspace(displayId, null);
-    }
-
-    static void closeDesktopWorkspace(
-            final int displayId,
-            final Runnable completion) {
-        UI.closeDesktopWorkspace(displayId, completion);
+    static java.util.concurrent.CompletableFuture<Void> closeDesktopWorkspace(final int displayId) {
+        return UI.closeDesktopWorkspace(displayId);
     }
 
     static java.util.List<DesktopSessionSnapshot> getWorkspaces() {
@@ -63,13 +57,16 @@ public final class DesktopRuntimeBridge {
     }
 
     static boolean hasWorkspaces() {
-        return !getWorkspaces().isEmpty();
+        return UI.hasWorkspaces();
     }
 
     static java.util.Set<Integer> workspaceDisplayIds() {
-        return getWorkspaces().stream().filter(workspace -> workspace.target() != null)
-                .map(workspace -> workspace.target().workspaceDisplayId)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        return UI.workspaceDisplayIds();
+    }
+
+    static ToolLaunchTarget resolveToolTarget(final String placement, final int displayId) {
+        return ToolLaunchTarget.resolve(placement, displayId,
+                DesktopRuntimeBridge::hasWorkspace, DesktopRuntimeBridge::workspaceDisplayIds);
     }
 
     static DesktopSessionSnapshot getSessionSnapshot(final int displayId) {
@@ -77,7 +74,7 @@ public final class DesktopRuntimeBridge {
     }
 
     static boolean hasWorkspace(final int displayId) {
-        return getSessionSnapshot(displayId).target() != null;
+        return UI.workspace(displayId) != null;
     }
 
     /** Only an unambiguous command boundary may infer a destination. */
@@ -161,12 +158,6 @@ public final class DesktopRuntimeBridge {
         return UI.launchDesktopWebShortcut(shortcut, displayId);
     }
 
-    static boolean launchAutomationRequest(
-            final DesktopLaunchRequest request,
-            final int displayId) {
-        return UI.launchAutomationRequest(request, displayId);
-    }
-
     static DesktopActivityLaunchResult launchAutomationRequestObserved(
             final DesktopLaunchRequest request,
             final int displayId,
@@ -184,13 +175,12 @@ public final class DesktopRuntimeBridge {
         return UI.openFilesAt(path, displayId);
     }
 
-    static boolean launchApplication(
+    static void launchApplication(
             final AppIdentity application,
             final AppLaunchTarget target,
             final DesktopLaunchPresentation presentation,
-            final int displayId) {
-        return UI.launchApplication(
-                application, target, presentation, displayId);
+            final int displayId, final DesktopActivityLaunchResult.Completion completion) {
+        UI.launchApplication(application, target, presentation, displayId, completion);
     }
 
     static DesktopActivityLaunchResult launchApplicationObserved(
@@ -352,6 +342,10 @@ public final class DesktopRuntimeBridge {
         return UI.getAutomationUiSnapshot(displayId);
     }
 
+    static Boolean automationUiVisible(int displayId, DesktopUiSnapshot.Element element) {
+        return UI.automationUiVisible(displayId, element);
+    }
+
     static java.util.List<PanelPixelReference.Point> getPanelRenderReference(int displayId, boolean popup) {
         return UI.getPanelRenderReference(displayId, popup);
     }
@@ -378,8 +372,8 @@ public final class DesktopRuntimeBridge {
 
     static void syncTaskbarWithSnapshot(
             final int displayId,
-            final TaskRepository.Snapshot snapshot) {
-        UI.syncTaskbarWithSnapshot(displayId, snapshot);
+            final TaskRepository.Snapshot display, final TaskRepository.Snapshot workspace) {
+        UI.syncTaskbarWithSnapshot(displayId, display, workspace);
         BuiltInWindowRegistry.refreshDesktopPresentations(displayId);
     }
 }

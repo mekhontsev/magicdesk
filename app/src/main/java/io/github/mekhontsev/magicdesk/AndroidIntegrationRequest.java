@@ -128,8 +128,8 @@ final class AndroidIntegrationRequest {
             intent.setPackage(packageName);
         }
 
-        final JSONArray categories = source.optJSONArray("categories");
-        if (categories != null) {
+        if (source.has("categories")) {
+            final JSONArray categories = source.getJSONArray("categories");
             if (categories.length() > MAX_CATEGORIES) {
                 throw new IllegalArgumentException("too many Intent categories");
             }
@@ -141,16 +141,16 @@ final class AndroidIntegrationRequest {
         if (source.has("flags")) {
             intent.setFlags(requiredInt(source, "flags"));
         }
-        final JSONArray flagNames = source.optJSONArray("flagNames");
-        if (flagNames != null) {
+        if (source.has("flagNames")) {
+            final JSONArray flagNames = source.getJSONArray("flagNames");
             for (int index = 0; index < flagNames.length(); index++) {
                 intent.addFlags(flag(requiredArrayString(
                         flagNames, index, "flagNames")));
             }
         }
-        final JSONObject extras = source.optJSONObject("extras");
-        if (extras != null) {
-            putExtras(intent, extras);
+        if (source.has("extras")) {
+            final JSONObject extras = source.getJSONObject("extras");
+            if (extras.length() != 0) intent.putExtras(toBundle(extras, 0));
         }
 
         final String name = optionalString(source, "name",
@@ -202,7 +202,7 @@ final class AndroidIntegrationRequest {
         final JSONObject value = source == null ? new JSONObject() : source;
         return new DesktopLaunchPresentation(
                 parseLaunchMode(optionalString(value, "mode", "auto")),
-                parseBounds(value.optJSONObject("bounds")),
+                parseBounds(value.has("bounds") ? value.getJSONObject("bounds") : null),
                 DesktopTaskInstancePolicy.parse(optionalString(
                         value,
                         "instance",
@@ -243,45 +243,6 @@ final class AndroidIntegrationRequest {
         }
     }
 
-    private static void putExtras(
-            final Intent intent,
-            final JSONObject extras) throws JSONException {
-        if (extras.length() > MAX_EXTRAS) {
-            throw new IllegalArgumentException("too many Intent extras");
-        }
-        final Iterator<String> names = extras.keys();
-        while (names.hasNext()) {
-            final String name = names.next();
-            putExtra(intent, name, extras.get(name));
-        }
-    }
-
-    private static void putExtra(
-            final Intent intent,
-            final String name,
-            final Object value) throws JSONException {
-        if (value == null || value == JSONObject.NULL) {
-            intent.putExtra(name, (String) null);
-        } else if (value instanceof Boolean) {
-            intent.putExtra(name, ((Boolean) value).booleanValue());
-        } else if (value instanceof Integer) {
-            intent.putExtra(name, ((Integer) value).intValue());
-        } else if (value instanceof Long) {
-            intent.putExtra(name, ((Long) value).longValue());
-        } else if (value instanceof Number) {
-            intent.putExtra(name, ((Number) value).doubleValue());
-        } else if (value instanceof String) {
-            intent.putExtra(name, (String) value);
-        } else if (value instanceof JSONObject) {
-            intent.putExtra(name, toBundle((JSONObject) value, 1));
-        } else if (value instanceof JSONArray) {
-            putArrayExtra(intent, name, (JSONArray) value);
-        } else {
-            throw new IllegalArgumentException(
-                    "unsupported Intent extra type for " + name);
-        }
-    }
-
     private static Bundle toBundle(
             final JSONObject value,
             final int depth)
@@ -299,17 +260,19 @@ final class AndroidIntegrationRequest {
                 bundle.putString(name, null);
             } else if (item instanceof Boolean) {
                 bundle.putBoolean(name, ((Boolean) item).booleanValue());
-            } else if (item instanceof Integer) {
-                bundle.putInt(name, ((Integer) item).intValue());
-            } else if (item instanceof Long) {
-                bundle.putLong(name, ((Long) item).longValue());
+            } else if (item instanceof Integer || item instanceof Short || item instanceof Byte) {
+                bundle.putInt(name, ((Number) item).intValue());
+            } else if (JsonNumbers.integralType(item)) {
+                bundle.putLong(name, JsonNumbers.exactLong(item, name));
             } else if (item instanceof Number) {
-                bundle.putDouble(name, ((Number) item).doubleValue());
+                bundle.putDouble(name, finiteDouble(item, name));
             } else if (item instanceof String) {
                 bundle.putString(name, (String) item);
             } else if (item instanceof JSONObject) {
                 bundle.putBundle(name, toBundle(
                         (JSONObject) item, depth + 1));
+            } else if (depth == 0 && item instanceof JSONArray array) {
+                putArrayExtra(bundle, name, array);
             } else {
                 throw new IllegalArgumentException(
                         "nested Intent extras must be scalar objects");
@@ -319,20 +282,20 @@ final class AndroidIntegrationRequest {
     }
 
     private static void putArrayExtra(
-            final Intent intent,
+            final Bundle bundle,
             final String name,
             final JSONArray values) throws JSONException {
         final Object array = arrayExtraValue(name, values);
         if (array instanceof boolean[]) {
-            intent.putExtra(name, (boolean[]) array);
+            bundle.putBooleanArray(name, (boolean[]) array);
         } else if (array instanceof int[]) {
-            intent.putExtra(name, (int[]) array);
+            bundle.putIntArray(name, (int[]) array);
         } else if (array instanceof long[]) {
-            intent.putExtra(name, (long[]) array);
+            bundle.putLongArray(name, (long[]) array);
         } else if (array instanceof double[]) {
-            intent.putExtra(name, (double[]) array);
+            bundle.putDoubleArray(name, (double[]) array);
         } else {
-            intent.putExtra(name, (String[]) array);
+            bundle.putStringArray(name, (String[]) array);
         }
     }
 
@@ -356,16 +319,16 @@ final class AndroidIntegrationRequest {
                 result[index] = (Boolean) value;
             }
             return result;
-        } else if (first instanceof Integer) {
+        } else if (first instanceof Integer || first instanceof Short || first instanceof Byte) {
             final int[] result = new int[values.length()];
             for (int index = 0; index < result.length; index++) {
                 result[index] = exactInt(values.get(index), name);
             }
             return result;
-        } else if (first instanceof Long) {
+        } else if (JsonNumbers.integralType(first)) {
             final long[] result = new long[values.length()];
             for (int index = 0; index < result.length; index++) {
-                result[index] = AutomationJsonArguments.longValue(values.get(index), name);
+                result[index] = JsonNumbers.exactLong(values.get(index), name);
             }
             return result;
         } else if (first instanceof Number) {
@@ -449,7 +412,7 @@ final class AndroidIntegrationRequest {
 
     private static int exactInt(final Object value, final String name) {
         try {
-            return Math.toIntExact(AutomationJsonArguments.longValue(value, name));
+            return Math.toIntExact(JsonNumbers.exactLong(value, name));
         } catch (ArithmeticException error) {
             throw new IllegalArgumentException(name + " must be a 32-bit integer", error);
         }

@@ -17,7 +17,8 @@ record RunCommandRequest(String backend, int executorUid, String termuxPackage, 
             "environmentId", "program", "arguments", "environment", "cwd", "stdin", "mode", "displayId", "timeoutMillis", "keyboardDirectory");
 
     static RunCommandRequest parse(String source) throws Exception {
-        if (source == null || source.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_REQUEST_BYTES)
+        if (source == null || source.length() > MAX_REQUEST_BYTES
+                || source.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_REQUEST_BYTES)
             throw new IllegalArgumentException("Missing or oversized request");
         var json = new JSONObject(source);
         for (var keys = json.keys(); keys.hasNext();) {
@@ -55,7 +56,7 @@ record RunCommandRequest(String backend, int executorUid, String termuxPackage, 
             if (values.length() > 128) throw new IllegalArgumentException("Too many environment variables");
             for (var keys = values.keys(); keys.hasNext();) {
                 String key = keys.next();
-                if (!key.matches("[A-Za-z_][A-Za-z0-9_]*")) throw new IllegalArgumentException("Invalid environment variable");
+                if (!ShellCommandLine.isVariableName(key)) throw new IllegalArgumentException("Invalid environment variable");
                 env.put(key, text(values.get(key), key));
             }
         }

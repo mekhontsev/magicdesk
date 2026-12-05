@@ -27,9 +27,15 @@ public final class AppUpdateResumeActivity extends Activity {
     }
 
     private static void restorePower(android.content.Context context, IAppUpdateWorker worker, String updateId) {
+        final Bundle bundle;
+        try { bundle = worker.claimPowerState(updateId); }
+        catch (Exception error) {
+            Log.w("MagicDeskUpdate", "Could not claim update power state", error);
+            return;
+        }
         var restored = new java.util.concurrent.CompletableFuture<Boolean>();
+        String failure = "";
         try {
-            var bundle = worker.claimPowerState(updateId);
             var power = AppUpdatePowerState.fromBundle(bundle, android.os.SystemClock.elapsedRealtime());
             long remaining = bundle.getLong("resumeDeadline") - android.os.SystemClock.uptimeMillis();
             if (remaining <= 0) throw new IllegalStateException("update resume expired");
@@ -44,15 +50,17 @@ public final class AppUpdateResumeActivity extends Activity {
             }).whenComplete((unused, error) -> {
                 if (error != null) restored.completeExceptionally(error);
             });
-            restored.whenComplete((unused, error) -> {
-                try { worker.completeResume(updateId, error == null ? "" : ShellAccess.usefulMessage(error)); }
-                catch (Exception lost) { Log.w("MagicDeskUpdate", "Resume acknowledgement unavailable", lost); }
-            });
+            // EVENT_WAIT: orTimeout above bounds frame confirmation. Keep Binder IPC on this worker.
+            restored.get();
         } catch (Exception error) {
             restored.cancel(false);
-            try { worker.completeResume(updateId, ShellAccess.usefulMessage(error)); }
-            catch (Exception lost) { error.addSuppressed(lost); }
-            Log.w("MagicDeskUpdate", "Could not restore phone power state", error);
+            if (error instanceof InterruptedException) Thread.currentThread().interrupt();
+            Throwable cause = error instanceof java.util.concurrent.ExecutionException && error.getCause() != null
+                    ? error.getCause() : error;
+            failure = ShellAccess.usefulMessage(cause);
+            Log.w("MagicDeskUpdate", "Could not restore phone power state", cause);
         }
+        try { worker.completeResume(updateId, failure); }
+        catch (Exception lost) { Log.w("MagicDeskUpdate", "Resume acknowledgement unavailable", lost); }
     }
 }

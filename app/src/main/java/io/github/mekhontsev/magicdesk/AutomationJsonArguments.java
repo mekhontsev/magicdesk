@@ -2,8 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 import org.json.JSONObject;
 
-import java.math.BigDecimal;
-
 /** Exact numeric arguments shared by the automation adapters. */
 final class AutomationJsonArguments {
     private AutomationJsonArguments() {
@@ -40,22 +38,18 @@ final class AutomationJsonArguments {
         return (int) value;
     }
 
+    static int optionalInt(JSONObject object, String key, int fallback) {
+        return object == null || !object.has(key) ? fallback : requiredInt(object, key);
+    }
+
     static long requiredLong(final JSONObject object, final String key) {
         if (object == null || !object.has(key)) {
             throw new IllegalArgumentException(key + " is required");
         }
-        return longValue(object.opt(key), key);
+        return JsonNumbers.exactLong(object.opt(key), key);
     }
 
-    static long longValue(final Object value, final String name) {
-        if (!(value instanceof Number)) {
-            throw new IllegalArgumentException(name + " must be an integer");
-        }
-        try {
-            return new BigDecimal(value.toString()).longValueExact();
-        } catch (NumberFormatException | ArithmeticException error) {
-            throw new IllegalArgumentException(
-                    name + " must be an integer in the signed 64-bit range", error);
-        }
+    static long optionalLong(JSONObject object, String key, long fallback) {
+        return object == null || !object.has(key) ? fallback : requiredLong(object, key);
     }
 }

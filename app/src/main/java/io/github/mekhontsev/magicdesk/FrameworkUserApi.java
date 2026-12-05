@@ -11,6 +11,18 @@ final class FrameworkUserApi {
     private FrameworkUserApi() {
     }
 
+    static int processUserId() {
+        return userId(android.os.Process.myUserHandle());
+    }
+
+    static int clientUserId(android.content.Context client) {
+        return userId(clientUserHandle(client));
+    }
+
+    static UserHandle clientUserHandle(android.content.Context client) {
+        return UserHandle.getUserHandleForUid(client.getApplicationInfo().uid);
+    }
+
     static int userId(final UserHandle user) {
         if (user == null) {
             throw new IllegalArgumentException("user handle is required");

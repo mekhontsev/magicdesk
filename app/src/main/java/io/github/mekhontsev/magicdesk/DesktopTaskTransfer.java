@@ -10,13 +10,13 @@ final class DesktopTaskTransfer {
     private DesktopTaskTransfer() {
     }
 
-    static String moveFreeform(
+    static void moveFreeform(
             final int taskId,
             final int sourceDisplayId,
             final int targetDisplayId,
             final Rect freeformBounds,
             final int densityDpi) throws IOException {
-        return moveFreeform(
+        moveFreeform(
                 taskId,
                 sourceDisplayId,
                 targetDisplayId,
@@ -36,27 +36,42 @@ final class DesktopTaskTransfer {
         requireTransfer(taskId, sourceDisplayId, targetDisplayId);
         requireDesktopTarget(targetDisplayId);
         requireFreeformBounds(freeformBounds);
-        return ShellAccess.run(createFreeformCommand(
+        return confirmMove(true, taskId, ShellAccess.run(createFreeformCommand(
                 taskId,
                 sourceDisplayId,
                 targetDisplayId,
                 freeformBounds,
                 surfaceReference,
-                densityDpi));
+                densityDpi)));
     }
 
-    static String moveFullscreen(
+    static void moveFullscreen(
             final int taskId,
             final int sourceDisplayId,
             final int targetDisplayId,
             final int densityDpi) throws IOException {
         requireTransfer(taskId, sourceDisplayId, targetDisplayId);
         DesktopDisplayCatalog.require(targetDisplayId, null);
-        return ShellAccess.run(TaskFullscreenMoveCommand.createMoveCommand(
+        confirmMove(false, taskId, ShellAccess.run(TaskFullscreenMoveCommand.createMoveCommand(
                 taskId,
                 sourceDisplayId,
                 targetDisplayId,
-                densityDpi));
+                densityDpi)));
+    }
+
+    static String confirmMove(boolean freeform, int taskId, String output) throws IOException {
+        final String expected = (freeform ? "task-freeform-move=" : "task-fullscreen-move=") + taskId;
+        boolean confirmed = false;
+        for (var lines = output.lines().iterator(); lines.hasNext();) {
+            final String line = lines.next();
+            if (line.startsWith("task-freeform-move=") || line.startsWith("task-fullscreen-move=")) {
+                if (confirmed || !line.equals(expected))
+                    throw new IOException("Unexpected task move receipt: " + line + "; expected " + expected);
+                confirmed = true;
+            }
+        }
+        if (!confirmed) throw new IOException("Task move returned no receipt: " + expected);
+        return output;
     }
 
     static String createFreeformCommand(

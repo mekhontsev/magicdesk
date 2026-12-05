@@ -8,6 +8,7 @@ import subprocess
 
 from test_oci_services import Suite, add_machine_entry_argument
 from graphical_recipe import compile_recipe
+from fixture_cleanup import finish_scratch_suite
 
 
 def main():
@@ -61,7 +62,7 @@ def main():
         suite.command(command, timeout=180)
         suite.report.update(case=args.case, passed=True)
     finally:
-        suite.finish()
+        finish_scratch_suite(suite)
 
 
 if __name__ == '__main__':

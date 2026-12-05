@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Serializes route ownership; physical input never passes through this process. */
 final class DisplayInputSession {
     private final Handler mHandler;
+    private final java.util.concurrent.Executor mReplies;
     private final Runnable mChanged;
     private final java.util.function.Consumer<String> mKeyboardFailure;
     private final DesktopMouseBridge mMouse;
@@ -35,6 +36,7 @@ final class DisplayInputSession {
     DisplayInputSession(final Context context, final Handler handler, final Runnable changed,
             final java.util.function.Consumer<String> keyboardFailure) {
         mHandler = handler;
+        mReplies = context.getMainExecutor();
         mChanged = changed;
         mKeyboardFailure = keyboardFailure;
         mMouse = new DesktopMouseBridge(context, () -> mHandler.post(changed));
@@ -111,7 +113,7 @@ final class DisplayInputSession {
                 applyKeyboardPlacement(generation);
             } finally {
                 mHandler.post(() -> { if (mGeneration == generation) mChanged.run(); });
-                if (completion != null) mHandler.post(completion);
+                if (completion != null) mReplies.execute(completion);
             }
         });
     }
@@ -179,11 +181,11 @@ final class DisplayInputSession {
                     throw new IOException("keyboard request was superseded");
                 mRouting.requestKeyboard();
                 result = new TaskRepository.ActionResult(true, "keyboard show requested");
-            } catch (IOException error) {
+            } catch (IOException | RuntimeException error) {
                 result = new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error));
             }
             final TaskRepository.ActionResult completed = result;
-            mHandler.post(() -> completion.onComplete(completed));
+            mReplies.execute(() -> completion.onComplete(completed));
         });
     }
 
@@ -200,7 +202,7 @@ final class DisplayInputSession {
         mWorker.execute(() -> {
             final boolean released = release();
             if (mGeneration == generation) { mTransitioning = false; }
-            mHandler.post(() -> completion.accept(released));
+            mReplies.execute(() -> completion.accept(released));
             mHandler.post(mChanged);
         });
     }

@@ -17,17 +17,18 @@ public final class DeviceSetupWindowingPolicyTest {
                 source.indexOf("static Audit restoreDefaults("));
         assertTrue(configure.contains("return after;"));
         assertFalse(configure.contains("return audit("));
-        assertTrue(configure.indexOf("savePendingReboot(preferences, before.bootId)")
-                < configure.indexOf("ShellAccess.run(command)"));
+        RuntimeSourceFixture.assertOrder(configure, "SetupRebootMarker.record(context, before.bootId)", "ShellAccess.run(command)");
         assertFalse(configure.contains("desktopMode"));
         assertFalse(configure.contains("SystemDesktopModeSetting"));
         assertFalse(source.contains("requiresRebootForConfiguration"));
         assertFalse(source.contains("windowing().isReady("));
-        assertTrue(configure.indexOf("if (!command.isEmpty()) {")
-                < configure.indexOf("savePendingReboot(preferences, before.bootId)"));
+        RuntimeSourceFixture.assertOrder(configure, "if (!command.isEmpty()) {", "SetupRebootMarker.record(context, before.bootId)");
         assertTrue(configure.contains("if (before.platform.windowing().configure("));
         assertTrue(configure.indexOf("before.platform.windowing().configure(")
-                < configure.lastIndexOf("savePendingReboot(preferences, before.bootId)"));
+                < configure.lastIndexOf("SetupRebootMarker.record(context, before.bootId)"));
+        final String restore = source.substring(source.indexOf("static Audit restoreDefaults("), source.indexOf("static String defaultsCommand()"));
+        RuntimeSourceFixture.assertOrder(restore, "SetupRebootMarker.record(context, before.bootId)", "ShellAccess.run(defaultsCommand())",
+                "before.platform.windowing().restoreDefaults()");
     }
 
     @Test
@@ -62,7 +63,7 @@ public final class DeviceSetupWindowingPolicyTest {
     private static DeviceSetupManager.Audit audit(final boolean supported,
             final boolean shellReady, final boolean freeform, final boolean resizable,
             final boolean reboot, final String restrictions, final String corners) {
-        return new DeviceSetupManager.Audit("", null, null, shellReady, supported,
+        return new DeviceSetupManager.Audit("", null, shellReady, supported,
                 PlatformSupportLevel.UNVERIFIED, null, null,
                 "", "", "", "", "boot-id",
                 freeform ? "1" : "0", resizable ? "1" : "0", restrictions, corners,

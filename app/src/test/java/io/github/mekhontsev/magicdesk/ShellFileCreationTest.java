@@ -90,6 +90,17 @@ public final class ShellFileCreationTest {
         assertEquals(0, service.deletes);
     }
 
+    @Test
+    public void specialFileReplyDoesNotTransferOwnership() {
+        final Service service = new Service();
+        for (int type : new int[]{0010000, 0020000, 0060000, 0140000}) {
+            service.file = new ShellFileInfo("/tmp/file", "file", "application/octet-stream", "",
+                    0, 0, 3, 17, 2000, 2000, type | 0600, false, false, true, true, false, false);
+            assertThrows(IOException.class, () -> new ShellFileCreation(service, "/tmp", "file"));
+            assertEquals(0, service.deletes);
+        }
+    }
+
     private static final class Service extends IShellCommandService.Default {
         ShellFileInfo file = new ShellFileInfo("/tmp/file", "file", "text/plain", "",
                 0, 0, 3, 17, 2000, 2000, 0100600,
@@ -114,7 +125,8 @@ public final class ShellFileCreationTest {
 
         @Override
         public ParcelFileDescriptor openVerifiedShellFile(
-                final String path, final String mode, final long device, final long inode) {
+                final String path, final String mode, final long device, final long inode, final boolean followLink) {
+            assertFalse(followLink);
             assertEquals("/tmp/file", path);
             openMode = mode;
             openDevice = device;

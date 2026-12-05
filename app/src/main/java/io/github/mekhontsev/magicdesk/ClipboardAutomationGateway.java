@@ -36,15 +36,14 @@ final class ClipboardAutomationGateway {
 
     static DesktopAutomationResult awaitText(
             java.util.function.Supplier<AndroidClipboardGateway.TextReadResult> read,
-            java.util.function.Function<Runnable, AutoCloseable> observe,
+            java.util.function.Function<Runnable, java.io.Closeable> observe,
             String expected, int timeoutMillis) throws JSONException, java.io.IOException, InterruptedException {
         Object gate = new Object();
         long[] revision = {0};
         long deadline = System.nanoTime() + timeoutMillis * 1_000_000L;
-        AutoCloseable listener = observe.apply(() -> {
+        try (var listener = observe.apply(() -> {
             synchronized (gate) { revision[0]++; gate.notifyAll(); }
-        });
-        try {
+        })) {
             for (;;) {
                 long before;
                 synchronized (gate) { before = revision[0]; }
@@ -61,9 +60,6 @@ final class ClipboardAutomationGateway {
                             Math.max(1, (remaining + 999_999) / 1_000_000));
                 }
             }
-        } finally {
-            try { listener.close(); }
-            catch (Exception error) { throw new java.io.IOException("Could not release clipboard observation", error); }
         }
     }
 

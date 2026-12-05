@@ -39,6 +39,47 @@ public final class ShellDesktopChromeHostTest {
                 """);
     }
 
+    @Test public void cleanupRequiresOwnedAreaAndPropagatesUnknownInventory() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static final String TAG="test";
+                static class Display { static final int INVALID_DISPLAY=-1; }
+                record TaskDisplayAreaHandle(int featureId) {}
+                record ComponentName(boolean chrome) {}
+                record Task(int id, int area, ComponentName component) {}
+                static class DesktopChromeActivity {
+                    static boolean isChromeComponent(ComponentName c) { return c != null && c.chrome(); }
+                }
+                static class Log { static void w(String tag,String text,Throwable error) {} }
+                static class HiddenTaskApi {
+                    static boolean denied;
+                    static List<Task> getTasks(Object service,int display) throws ReflectiveOperationException {
+                        if (denied) throw new IllegalAccessException("offline");
+                        return List.of(new Task(1,5,new ComponentName(true)),new Task(2,6,new ComponentName(true)),
+                                new Task(3,5,new ComponentName(false)));
+                    }
+                    static Object findTask(Object s,int d,int id) throws ReflectiveOperationException {
+                        return getTasks(s,d).stream().filter(t->t.id()==id).findFirst().orElse(null);
+                    }
+                    static int getTaskId(Object t) { return ((Task)t).id(); }
+                    static int getTaskDisplayAreaFeatureId(Object t) { return ((Task)t).area(); }
+                    static ComponentName getTaskComponent(Object t) { return ((Task)t).component(); }
+                }
+                final Object mService = new Object();
+                int mTaskId=1, mDisplayId=7;
+                TaskDisplayAreaHandle mArea=new TaskDisplayAreaHandle(5);
+                public static void verify() throws Exception {
+                    var host=new Fixture();
+                    check(host.findOwnedTaskIds().equals(Set.of(1)), "cleanup crossed the area boundary");
+                    HiddenTaskApi.denied=true;
+                    try { host.findOwnedTask(); throw new AssertionError("unavailable task treated as absent"); }
+                    catch (IllegalStateException expected) {}
+                    try { host.findOwnedTaskIds(); throw new AssertionError("empty cleanup inventory accepted"); }
+                    catch (Exception expected) {}
+                }
+                """ + RuntimeSourceFixture.methods("ShellDesktopChromeHost",
+                        "findOwnedTask", "findOwnedTaskIds", "isOwnedTask"));
+    }
+
     private static void verify(final String scenario) throws Exception {
         RuntimeSourceFixture.verify("""
                 static int grants, queues;

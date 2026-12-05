@@ -39,6 +39,17 @@ public final class UiMotionTest {
             """);
     }
 
+    @Test public void pendingRevealIsViewOwnedAndOnlyRestoresTransformsItChanged() throws Exception {
+        verify("""
+            view.detach(); UiMotion.reveal(view, true, null);
+            check(!UiMotion.runningWithin(parent), "unattached View retained by global animator registry");
+            view.x=77; UiMotion.cancel(view); near(view.x,77);
+            UiMotion.reveal(view, true, null); AppearanceStore.theme = new ShellAppearance(new ShellMotion());
+            view.attach(); check(view.listeners.isEmpty() && !UiMotion.runningWithin(view), "obsolete pending theme attached");
+            UiMotion.reveal(view, true, null); view.x=91; view.draw(); UiMotion.cancel(view); near(view.x,91);
+            """);
+    }
+
     @Test public void disabledAnimationsRawWindowRootsAndEmptyLayoutsStayUntransformed() throws Exception {
         verify("""
             ValueAnimator.enabled = false;
@@ -113,6 +124,9 @@ public final class UiMotionTest {
             ViewTreeObserver observer = new ViewTreeObserver();
             boolean attached = true;
             Object parent;
+            Object motionTag;
+            Object getTag(int id) { return motionTag; }
+            void setTag(int id,Object tag) { motionTag=tag; }
             float alpha = 1, x, y, sx = 1, sy = 1;
             int width = 200, height = 100;
             Object getContext() { return this; } Object getParent() { return parent; }
@@ -133,6 +147,7 @@ public final class UiMotionTest {
             void attach() { attached = true; for (var l : List.copyOf(listeners)) l.onViewAttachedToWindow(this); }
         }
         static class ViewGroup extends View { }
+        static class R { static class id { static final int appearance_motion=1; } }
         static class Animator { }
         static class AnimatorListenerAdapter { public void onAnimationEnd(Animator a) { } }
         static class ValueAnimator extends Animator {

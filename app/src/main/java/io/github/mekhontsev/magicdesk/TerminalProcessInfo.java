@@ -62,14 +62,13 @@ final class TerminalProcessInfo {
         }
         final StringBuilder clean = new StringBuilder(Math.min(
                 name.length(), MAX_EXECUTABLE_LENGTH));
-        for (int index = 0;
-                index < name.length()
-                        && clean.length() < MAX_EXECUTABLE_LENGTH;
-                index++) {
-            final char character = name.charAt(index);
-            if (!Character.isISOControl(character)) {
-                clean.append(character);
-            }
+        for (int index = 0; index < name.length() && clean.length() < MAX_EXECUTABLE_LENGTH;) {
+            final int character = name.codePointAt(index);
+            final int width = Character.charCount(character);
+            index += width;
+            if (Character.isISOControl(character) || Character.getType(character) == Character.SURROGATE) continue;
+            if (width > MAX_EXECUTABLE_LENGTH - clean.length()) break;
+            clean.appendCodePoint(character);
         }
         return clean.toString().trim();
     }

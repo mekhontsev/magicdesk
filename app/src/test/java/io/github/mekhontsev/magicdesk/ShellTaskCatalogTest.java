@@ -25,6 +25,17 @@ public final class ShellTaskCatalogTest {
         return new ShellTaskCatalog.Task(id, identity, "title", "application", active, false, false, false);
     }
 
+    @Test public void invalidObservationCannotReadmitHandlesFromUnknownState() {
+        var catalog = new ShellTaskCatalog((task, action) -> fail("Unconfirmed task received an action"));
+        var task = task(4, "old", true);
+        catalog.update(List.of(task), true);
+        var handle = catalog.snapshot().get(0).id();
+        catalog.update(List.of(), false);
+        assertThrows(IllegalArgumentException.class, () -> catalog.update(List.of(task, task), true));
+        assertFalse(catalog.available());
+        assertFalse(catalog.request(handle, ShellTaskCatalog.Action.CLOSE));
+    }
+
     @Test public void staleHandlesCannotAddressReusedTasksOrUnavailableObservations() {
         var actions = new ArrayList<ShellTaskCatalog.Task>();
         var catalog = new ShellTaskCatalog((task, action) -> actions.add(task));

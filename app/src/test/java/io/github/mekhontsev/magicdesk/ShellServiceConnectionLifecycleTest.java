@@ -7,12 +7,16 @@ public final class ShellServiceConnectionLifecycleTest {
         RuntimeSourceFixture.verify("""
                 static final Object mLock = new Object();
                 static boolean mEnabled = true;
-                static Object mService;
+                static class Service {
+                    Service asBinder() { return this; }
+                    boolean isBinderAlive() { return true; }
+                }
+                static Service mService;
                 static int mUid = -1;
                 static Attempt mAttempt;
                 static class ShellAccess { static String usefulMessage(Throwable error) { return error.toString(); } }
                 static class Attempt {
-                    boolean finished;
+                    boolean finished, lostVerifiedService;
                     String error;
                     ShellServiceLauncher.Binding owner;
                     Attempt(long timeout) {}
@@ -37,6 +41,7 @@ public final class ShellServiceConnectionLifecycleTest {
                     .replace("void connect()", "static void connect()")
                     .replace("void disconnect()", "static void disconnect()")
                     .replace("void clear()", "static void clear()")
+                    .replace("private boolean clear(", "private static boolean clear(")
                     .replace("boolean resume()", "static boolean resume()") + """
                 public static void verify() {
                     connect();

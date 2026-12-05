@@ -12,24 +12,29 @@ public final class ConsoleTerminalStartupTest {
                 static class TermuxIntegration {
                     static class Endpoint {
                         String packageName="termux",error="";
-                        boolean available(){return true;} boolean canRequestPermission(){return false;}
+                        boolean requestable;
+                        boolean available(){return error.isEmpty();} boolean canRequestPermission(){return requestable;}
                     }
-                    static Endpoint inspect(Object c){return new Endpoint();}
-                    static void ensureRunCommandPermission(Object c){}
+                    static final Endpoint endpoint=new Endpoint();
+                    static int inspections,requests;
+                    static Endpoint inspect(Object c){inspections++;return endpoint;}
+                    static void ensureRunCommandPermission(Object c, Endpoint known){
+                        check(known==endpoint,"permission request inspected a different endpoint");requests++;
+                    }
                 }
                 static class View {
                     int width,height;
                     int getWidth(){return width;} int getHeight(){return height;}
                     boolean isLaidOut(){return false;}
                 }
-                static class Session { boolean ready; int starts;
-                    boolean isReady(){return ready;} void start(){starts++;ready=true;}
+                static class Session { boolean ready; int starts; IOException rejected;
+                    boolean needsStart(){return !ready && rejected==null;} void start(){starts++;ready=true;}
+                    void rejectStart(IOException e){rejected=e;}
                 }
                 static class Snapshot { boolean ready=true; boolean isReady(){return ready;} }
                 Session mSession=new Session(); View mTerminalView=new View(); Snapshot mSnapshot=new Snapshot();
                 DesktopExecBackend mBackend=DesktopExecBackend.SHELL;
                 boolean mTerminalFailed,mPermissionRequested; String mTerminalStatus="";
-                void failTerminal(String message){throw new AssertionError(message);}
                 String getString(int r){return "starting";} void updateShellStatus(){}
                 """ + RuntimeSourceFixture.methods("CommandConsoleActivity", "maybeStartSession") + """
                 public static void verify() {
@@ -42,6 +47,14 @@ public final class ConsoleTerminalStartupTest {
                     check(window.mSession.starts==0,"shell prerequisite ignored");
                     window.mBackend=DesktopExecBackend.TERMUX;window.maybeStartSession();
                     check(window.mSession.starts==1,"Termux acquired a shell prerequisite");
+                    window.maybeStartSession();check(TermuxIntegration.inspections==1,"running PTY reprobed on layout");
+                    window.mSession=new Session();TermuxIntegration.endpoint.error="missing";
+                    window.maybeStartSession();
+                    check(window.mSession.rejected.getMessage().contains("missing"),"silent prerequisite rejection");
+                    window.mSession=new Session();TermuxIntegration.endpoint.requestable=true;
+                    window.maybeStartSession();window.maybeStartSession();
+                    check(TermuxIntegration.requests==1 && window.mSession.starts==0 && window.mSession.rejected==null,
+                        "pending permission was rejected or requested twice");
                 }
                 """);
     }

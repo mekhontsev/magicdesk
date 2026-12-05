@@ -16,7 +16,7 @@ public final class UiDockInteractionTest {
             }
             record Item(View view) {}
             List<Item> items=new ArrayList<>(); View root; int clears, updates;
-            boolean enabled(){return true;} void updatePositions(){updates++;}
+            boolean enabled=true; boolean enabled(){return enabled;} void updatePositions(){updates++;}
             void clear(){clears++;items.clear();root=null;}
             void collect(View view) {
                 if(view.tagged)items.add(new Item(view));
@@ -32,6 +32,10 @@ public final class UiDockInteractionTest {
                 View b=new View(); b.tagged=true;root.children.set(0,b);f.layout(root,false);
                 check(f.clears==2 && f.items.get(0).view==b,"replacement kept stale action");
                 f.layout(root,true);check(f.clears==3,"resize did not refresh clipping");
+                f.enabled=false; f.layout(root,false); f.layout(root,true);
+                check(f.clears==4 && f.root==null && f.items.isEmpty(),"disabled effect kept or rebuilt input targets");
+                f.enabled=true; f.layout(root,false);
+                check(f.items.get(0).view==b, "reenabled effect did not reconstruct targets");
             }
             """);
     }

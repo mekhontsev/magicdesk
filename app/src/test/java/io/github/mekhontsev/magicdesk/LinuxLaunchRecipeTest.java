@@ -4,7 +4,6 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
@@ -74,6 +73,12 @@ public final class LinuxLaunchRecipeTest {
     }
 
     @Test public void rejectsIncompleteOrOversizedRecipes() {
+        assertThrows(IllegalArgumentException.class, () -> LinuxLaunchRecipe.parseInstalledProot("debian\0\n"));
+        assertThrows(IllegalArgumentException.class, () ->
+                new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.SCRIPT,"/bin/sh\0"));
+        assertThrows(IllegalArgumentException.class, () -> LinuxLaunchRecipe.build("Console",
+                new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.PROOT,"debian"),
+                "sh","/","user\0", LinuxLaunchRecipe.Presentation.TERMINAL));
         assertThrows(IllegalArgumentException.class, () -> recipe("", "", LinuxLaunchRecipe.Presentation.APPLICATION));
         assertThrows(IllegalArgumentException.class, () -> recipe("id", "relative", LinuxLaunchRecipe.Presentation.TERMINAL));
         assertThrows(IllegalArgumentException.class, () -> recipe("'".repeat(2000), "", LinuxLaunchRecipe.Presentation.DESKTOP));
@@ -305,10 +310,11 @@ public final class LinuxLaunchRecipeTest {
     private List<String> arguments(DesktopApplicationShortcut shortcut, Path launcher, java.util.Map<String, String> environment) throws Exception {
         assumeTrue(!System.getProperty("os.name").startsWith("Windows"));
         String shell = System.getenv("PREFIX") == null ? "/bin/sh" : System.getenv("PREFIX") + "/bin/sh";
-        Path mock = Files.writeString(launcher, "#!" + shell + "\nprintf '%s\\0' \"$@\"\n");
+        Path mock = Files.writeString(launcher, "#!" + shell + "\n" + FixtureCommand.PRINT_ARGUMENTS + "\n");
         assertTrue(mock.toFile().setExecutable(true));
         var builder = new ProcessBuilder(shell, "-c", DesktopExecTemplate.expandArguments(shortcut.exec,
                 DesktopLaunchArguments.empty(), "Linux", "", ""));
+        builder.environment().keySet().removeIf(name -> name.startsWith("MAGICDESK_"));
         builder.environment().put("PATH", launcher.getParent() + ":" + System.getenv("PATH"));
         builder.environment().put("DISPLAY", ":37");
         builder.environment().put("XAUTHORITY", "/private/auth ' file");
@@ -322,8 +328,6 @@ public final class LinuxLaunchRecipeTest {
         builder.environment().put("MAGICDESK_APPEARANCE_SOCKET", "appearance");
         builder.environment().put("MAGICDESK_APPEARANCE_TOKEN", "preference-secret");
         builder.environment().putAll(environment);
-        var result = BoundedProcessRunner.run(builder.start(), 5000, 16384);
-        assertEquals(result.output, 0, result.exitCode);
-        return Arrays.asList(result.output.split("\0"));
+        return FixtureCommand.arguments(FixtureCommand.output(builder, 0, 5000));
     }
 }

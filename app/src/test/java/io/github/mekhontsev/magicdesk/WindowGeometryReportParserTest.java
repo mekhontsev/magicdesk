@@ -93,7 +93,7 @@ public final class WindowGeometryReportParserTest {
                 LayerStack=5
                   Layer [123] org.example.app/.Main#123
                     bounds={0,0,100,200}
-                  Layer [124] Caption of Task=70Leash#124
+                  Layer [124 mirrored from 510,] Caption of Task=70Leash#124
                     bounds={0,0,20,200}
                 """, List.of(TARGETS.get(0), new WindowGeometryReportParser.Target(71, "org.example.app")));
         assertTrue(result, result.contains("candidateTasks=[70, 71]"));

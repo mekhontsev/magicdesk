@@ -8,6 +8,53 @@ import java.nio.charset.StandardCharsets;
 public final class ShellCommandExecutorTest {
     private static final String MARKER = "__MAGICDESK_TEST__";
 
+    @Test public void cancellationDuringOpenRevokesOnlyThatCommand() throws Exception { pendingOpen(false); }
+    @Test public void closingDuringOpenRevokesTheSession() throws Exception { pendingOpen(true); }
+
+    private static void pendingOpen(boolean closing) throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var opens = new java.util.concurrent.atomic.AtomicInteger();
+        var closes = new java.util.concurrent.atomic.AtomicInteger();
+        var writes = new java.util.concurrent.atomic.AtomicInteger();
+        var shell = new ShellCommandExecutor(MARKER, () -> {
+            if (opens.incrementAndGet() == 1) {
+                entered.countDown();
+                try { if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("open timed out"); }
+                catch (InterruptedException error) { throw new IOException(error); }
+            }
+            return new CommandStream() {
+                public InputStream inputStream() throws IOException {
+                    var replies = new ByteArrayOutputStream();
+                    frame(replies, 33, end(0)); frame(replies, 34, end(0));
+                    return new ByteArrayInputStream(replies.toByteArray());
+                }
+                public void writeLine(String command) { writes.incrementAndGet(); }
+                public void close() { closes.incrementAndGet(); }
+            };
+        });
+        try {
+            var first = workers.submit(() -> shell.execute("first", null));
+            assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS));
+            workers.submit(() -> { if (closing) shell.close(); else shell.cancelCurrent(); })
+                    .get(2, java.util.concurrent.TimeUnit.SECONDS);
+            release.countDown();
+            var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> first.get(2, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(failure.getCause() instanceof IOException);
+            assertEquals(1, closes.get());
+            assertEquals(0, writes.get());
+            if (closing) assertThrows(IOException.class, () -> shell.execute("second", null));
+            else assertEquals(0, shell.execute("second", null).exitCode());
+            assertEquals(closing ? 0 : 1, writes.get());
+        } finally {
+            release.countDown();
+            shell.close();
+            workers.shutdownNow();
+        }
+    }
+
     @Test public void binaryStdoutAndDelayedStderrAreSeparate() throws Exception {
         final ByteArrayOutputStream frames = new ByteArrayOutputStream();
         final byte[] binary = new byte[256];

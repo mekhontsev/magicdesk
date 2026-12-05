@@ -18,7 +18,7 @@ final class DesktopExecRunner {
     }
 
     interface Completion {
-        void complete(ShellAccess.CommandResult result, Throwable error);
+        void complete(ShellCommandResult result, Throwable error);
     }
 
     private static final ExecutorService SHELL_COMMANDS =
@@ -81,12 +81,12 @@ final class DesktopExecRunner {
         }
         if (backend == DesktopExecBackend.APP) {
             new CommandExecution(activity, backend).start(prepared, workingDirectory, label, null,
-                    (code, output, error) -> notifyCompletion(completion, new ShellAccess.CommandResult(code, output), error));
+                    (code, output, error) -> notifyCompletion(completion, new ShellCommandResult(code, output), error));
             return StartResult.STARTED;
         }
         SHELL_COMMANDS.execute(() -> {
             try {
-                final ShellAccess.CommandResult result =
+                final ShellCommandResult result =
                         ShellAccess.executeCommand(
                                 DesktopExecWorkingDirectory.shellCommand(
                                         prepared, workingDirectory));
@@ -112,7 +112,7 @@ final class DesktopExecRunner {
 
     private static void notifyCompletion(
             final Completion completion,
-            final ShellAccess.CommandResult result,
+            final ShellCommandResult result,
             final Throwable error) {
         if (completion == null) {
             return;

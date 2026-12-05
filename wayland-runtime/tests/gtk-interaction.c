@@ -1,5 +1,10 @@
 #include <gtk/gtk.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <glib/gstdio.h>
 #include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static GtkTargetEntry file_types[] = {{"text/uri-list", 0, 0}};
 static void file_data(GtkWidget *widget, GdkDragContext *context, GtkSelectionData *selection,
@@ -10,18 +15,45 @@ static void file_data(GtkWidget *widget, GdkDragContext *context, GtkSelectionDa
     gtk_selection_data_set_uris(selection, uris);
     g_free(uri);
 }
+static gboolean file_receipt(const gchar *uri) {
+    gchar *host = NULL;
+    gchar *path = g_filename_from_uri(uri, &host, NULL);
+    int fd = path && (!host || !g_ascii_strcasecmp(host, "localhost"))
+            ? g_open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC, 0) : -1;
+    g_free(path); g_free(host);
+    if (fd < 0) return FALSE;
+    struct stat info;
+    gboolean ok = fstat(fd, &info) == 0 && S_ISREG(info.st_mode);
+    GChecksum *hash = g_checksum_new(G_CHECKSUM_SHA256);
+    guint64 size = 0;
+    guchar buffer[65536];
+    while (ok) {
+        ssize_t n = read(fd, buffer, sizeof(buffer));
+        if (n == 0) break;
+        if (n < 0) { if (errno == EINTR) continue; ok = FALSE; break; }
+        g_checksum_update(hash, buffer, n);
+        size += (guint64)n;
+    }
+    close(fd);
+    if (ok) printf("FILE:%" G_GUINT64_FORMAT ":%s\n", size, g_checksum_get_string(hash));
+    g_checksum_free(hash);
+    return ok;
+}
+static gboolean drop_files(GtkWidget *widget, GdkDragContext *context, gint x, gint y,
+        guint time, gpointer data) {
+    (void)x; (void)y; (void)data;
+    GdkAtom target = gtk_drag_dest_find_target(widget, context, NULL);
+    if (target == GDK_NONE) return FALSE;
+    gtk_drag_get_data(widget, context, target, time);
+    return TRUE;
+}
 static void files_received(GtkWidget *widget, GdkDragContext *context, gint x, gint y,
         GtkSelectionData *selection, guint info, guint time, gpointer data) {
     (void)widget; (void)x; (void)y; (void)info; (void)data;
     gchar **uris = gtk_selection_data_get_uris(selection);
-    gboolean ok = uris != NULL;
+    gboolean ok = uris && uris[0];
     for (int i = 0; uris && uris[i]; ++i) {
-        gchar *path = g_filename_from_uri(uris[i], NULL, NULL), *contents = NULL;
-        gsize size = 0;
-        gboolean read = path && g_file_get_contents(path, &contents, &size, NULL);
-        printf("FILE:%s:%zu:%s\n", path ? path : "invalid", (size_t)size, read ? contents : "UNREADABLE");
-        ok = ok && read;
-        g_free(contents); g_free(path);
+        if (!file_receipt(uris[i])) { ok = FALSE; break; }
     }
     fflush(stdout); g_strfreev(uris);
     gtk_drag_finish(context, ok, FALSE, time);
@@ -64,6 +96,7 @@ static gboolean closing(GtkWidget *window, GdkEvent *event, gpointer data) {
     return response != GTK_RESPONSE_OK;
 }
 int main(int argc, char **argv) {
+    if (argc == 3 && !g_strcmp0(argv[1], "--file-receipt")) return file_receipt(argv[2]) ? 0 : 1;
     gtk_init(&argc, &argv);
     GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(window), "Wayland interaction");
@@ -80,7 +113,8 @@ int main(int argc, char **argv) {
     gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(text)), "Select, copy and drag this text.", -1);
     gtk_box_pack_start(GTK_BOX(box), text, TRUE, TRUE, 0);
     GtkWidget *files = gtk_button_new_with_label(argc > 1 ? "Drag file / drop file here" : "Drop file here");
-    gtk_drag_dest_set(files, GTK_DEST_DEFAULT_ALL, file_types, 1, GDK_ACTION_COPY);
+    gtk_drag_dest_set(files, GTK_DEST_DEFAULT_MOTION | GTK_DEST_DEFAULT_HIGHLIGHT, file_types, 1, GDK_ACTION_COPY);
+    g_signal_connect(files, "drag-drop", G_CALLBACK(drop_files), NULL);
     g_signal_connect(files, "drag-data-received", G_CALLBACK(files_received), NULL);
     if (argc > 1) {
         gtk_drag_source_set(files, GDK_BUTTON1_MASK, file_types, 1, GDK_ACTION_COPY);

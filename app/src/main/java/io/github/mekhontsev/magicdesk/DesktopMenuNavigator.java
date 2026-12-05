@@ -19,12 +19,14 @@ final class DesktopMenuNavigator {
 
     private Runnable mBackAction;
     private View mPreferredFirstItem;
+    private ActiveMenu mActive;
 
     DesktopMenuNavigator(final Runnable dismissAction) {
         mDismissAction = dismissAction;
     }
 
     void prepare(final Runnable backAction) {
+        mActive = null;
         mItems.clear();
         mSubmenuItems.clear();
         mBackAction = backAction;
@@ -46,13 +48,41 @@ final class DesktopMenuNavigator {
     void activate(final View root) {
         mItems.clear();
         collectItems(root);
+        mActive = mItems.isEmpty() ? null : new ActiveMenu(root);
         for (final View item : mItems) {
-            item.setOnKeyListener(this::handleKey);
+            item.setOnKeyListener(mActive);
         }
-        final View first = isNavigable(mPreferredFirstItem)
-                ? mPreferredFirstItem : nextItem(-1, 1, false);
-        if (first != null) {
-            first.post(first::requestFocusFromTouch);
+        if (mActive != null) root.post(mActive);
+    }
+
+    private final class ActiveMenu implements View.OnKeyListener, Runnable {
+        private final View root;
+        private boolean initialFocusPending = true;
+
+        ActiveMenu(View root) { this.root = root; }
+
+        @Override public void run() {
+            if (mActive != this || !initialFocusPending) return;
+            initialFocusPending = false;
+            View first = mItems.contains(mPreferredFirstItem) && selectable(mPreferredFirstItem)
+                    ? mPreferredFirstItem : nextItem(-1, 1, false);
+            if (first != null) first.requestFocusFromTouch();
+        }
+
+        @Override public boolean onKey(View item, int code, KeyEvent event) {
+            if (mActive != this || !isNavigationKey(code) || !selectable(item)) return false;
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+            initialFocusPending = false;
+            return handleKey(item, code, event);
+        }
+
+        boolean selectable(View item) {
+            if (!item.isEnabled() || !item.isShown() || !item.isFocusable()) return false;
+            for (View v = item; v != root;) {
+                if (!(v.getParent() instanceof View parent)) return false;
+                v = parent;
+            }
+            return true;
         }
     }
 
@@ -60,12 +90,6 @@ final class DesktopMenuNavigator {
             final View focused,
             final int keyCode,
             final KeyEvent event) {
-        if (!isNavigationKey(keyCode)) {
-            return false;
-        }
-        if (event.getAction() != KeyEvent.ACTION_DOWN) {
-            return true;
-        }
         if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN
                 || (keyCode == KeyEvent.KEYCODE_TAB
                         && !event.isShiftPressed())) {
@@ -123,7 +147,7 @@ final class DesktopMenuNavigator {
                 index = index < 0 ? mItems.size() - 1 : 0;
             }
             final View candidate = mItems.get(index);
-            if (isNavigable(candidate)) {
+            if (mActive.selectable(candidate)) {
                 return candidate;
             }
         }

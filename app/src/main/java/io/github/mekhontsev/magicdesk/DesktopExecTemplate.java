@@ -13,12 +13,23 @@ final class DesktopExecTemplate {
         StringBuilder result = new StringBuilder();
         for (String argument : arguments) {
             if (result.length() != 0) result.append(' ');
-            result.append('"').append(argument.replace("\\", "\\\\")
-                    .replace("\"", "\\\"").replace("$", "\\$")
-                    .replace("`", "\\`").replace("%", "%%")).append('"');
-            DesktopExecCommand.normalize(result.toString());
+            // Reserve both quotes and the unescaped argument before emitting escape characters.
+            int remaining = DesktopExecCommand.MAX_LENGTH - result.length() - 2;
+            if (argument.length() > remaining) throw new IllegalArgumentException("encoded Exec command is too long");
+            int spare = remaining - argument.length();
+            result.append('"');
+            for (int i = 0; i < argument.length(); i++) {
+                char c = argument.charAt(i);
+                if (c == '\0') throw new IllegalArgumentException("invalid desktop Exec argument");
+                if (c == '\\' || c == '"' || c == '$' || c == '`' || c == '%') {
+                    if (spare-- == 0) throw new IllegalArgumentException("encoded Exec command is too long");
+                    result.append(c == '%' ? '%' : '\\');
+                }
+                result.append(c);
+            }
+            result.append('"');
         }
-        return DesktopExecCommand.normalize(result.toString());
+        return result.toString();
     }
 
     static String expand(

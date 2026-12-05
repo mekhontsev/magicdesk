@@ -245,22 +245,10 @@ def main():
     c = client()
     if options.install_apk:
         state = c.call("get_state")
-        assert not state["workspaces"] and not state["graphics"], "Close owned sessions before install"
-        path = "/data/local/tmp/md-linux-automation.apk"
-        transport.upload(c, options.install_apk, path, overwrite=True)
-        update = "linux-automation-" + uuid.uuid4().hex
-        print("updateId=" + update, flush=True)
-        c.call("app.update", {"path": path, "sha256": transport.digest(options.install_apk), "updateId": update})
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline:
-            result = c.call("app.update_status", {"updateId": update}, retry=True)
-            if result["state"] in ("installed", "failed", "user_action_required"):
-                print(json.dumps(result), flush=True)
-                assert result["state"] == "installed", result
-                print(json.dumps(c.call("get_state")["app"]), flush=True)
-                return
-            time.sleep(.25)
-        raise TimeoutError(update)
+        if state["workspaces"] or state["graphics"]:
+            raise RuntimeError("Close owned sessions before install")
+        print(json.dumps(transport.update(c, options.install_apk)), flush=True)
+        return
     if options.session:
         test_console(c, options.session)
         test_ui(c, options.session, options.toolkit)

@@ -62,18 +62,14 @@ public final class SystemMonitorSnapshot implements Parcelable {
         loadAverage = source.readFloat();
         sampledAtMillis = source.readLong();
         ticksPerSecond = source.readLong();
-        final SystemProcessSnapshot[] readProcesses =
-                source.createTypedArray(SystemProcessSnapshot.CREATOR);
-        processes = readProcesses == null
-                ? new SystemProcessSnapshot[0]
-                : readProcesses;
+        processes = ParcelInventory.read(source, SystemProcessSnapshot.CREATOR);
         final String readError = source.readString();
         error = readError == null ? "" : readError;
     }
 
     @Override
     public int describeContents() {
-        return 0;
+        return CONTENTS_FILE_DESCRIPTOR;
     }
 
     @Override
@@ -86,7 +82,7 @@ public final class SystemMonitorSnapshot implements Parcelable {
         destination.writeFloat(loadAverage);
         destination.writeLong(sampledAtMillis);
         destination.writeLong(ticksPerSecond);
-        destination.writeTypedArray(processes, flags);
+        ParcelInventory.write(destination, processes, flags);
         destination.writeString(error);
     }
 

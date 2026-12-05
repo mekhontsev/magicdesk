@@ -37,7 +37,7 @@ public final class AndroidAppFunctionRequestTest {
 
     @Test
     public void malformedParametersNeverReachShellDispatch() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verifyWithLongArguments("""
                 static final int MAX_APP_FUNCTION_PARAMETERS_CHARS = 262_144;
                 static final class JSONException extends Exception {}
                 static final class JSONObject extends HashMap<String, Object> {
@@ -49,9 +49,6 @@ public final class AndroidAppFunctionRequestTest {
                     }
                     String optString(String key, String fallback) {
                         return get(key) instanceof String ? (String) get(key) : fallback;
-                    }
-                    long optLong(String key, long fallback) {
-                        return get(key) instanceof Number ? ((Number) get(key)).longValue() : fallback;
                     }
                 }
                 static final class JSONArray {}

@@ -17,7 +17,7 @@ public final class ShellFullscreenLaunchGuardTest {
 
     @Test
     public void failedWorkspaceCannotVetoOtherDisplaysOrUnscopedLaunches() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 record Intent() { }
                 record LaunchActivityIdentity(String pkg) {
                     boolean matchesStart(Intent intent, String name) { return intent != null && pkg.equals(name); }
@@ -77,7 +77,7 @@ public final class ShellFullscreenLaunchGuardTest {
                         controller.errors.clear();
                     }
                 }
-                """);
+                """, "FailureDiagnostics", "BoundedText");
     }
 
     @Test
@@ -92,7 +92,7 @@ public final class ShellFullscreenLaunchGuardTest {
 
     @Test
     public void homeAndAnchorInsideAPlaneAreOneSibling() {
-        final List<FrameworkTaskSnapshot> roots = new ArrayList<>(roots(1, -100, 2, 10));
+        final List<FrameworkTaskSnapshotSource.RootEntry> roots = new ArrayList<>(roots(1, -100, 2, 10));
         roots.add(2, root(500, 100));
         assertEquals(List.of(1, -100, 10, 2),
                 ShellFullscreenLaunchGuard.repairOrder(roots, BOUNDARIES));
@@ -112,13 +112,10 @@ public final class ShellFullscreenLaunchGuardTest {
 
     @Test public void preflightRepairsOnlyItsOwnLiveBoundary() throws Exception {
         RuntimeSourceFixture.verify("""
-                static class FrameworkTaskSnapshot {
-                    int taskId, displayAreaFeatureId;
-                    FrameworkTaskSnapshot(int id, int area) { taskId=id; displayAreaFeatureId=area; }
-                }
                 static class FrameworkTaskSnapshotSource {
-                    static List<FrameworkTaskSnapshot> roots;
-                    static List<FrameworkTaskSnapshot> readRoots(Object service, int display) { return roots; }
+                    record RootEntry(int taskId, int areaId) {}
+                    static List<FrameworkTaskSnapshotSource.RootEntry> roots;
+                    static List<FrameworkTaskSnapshotSource.RootEntry> readRoots(Object service, int display) { return roots; }
                 }
                 static class TaskDisplayAreaHandle {
                     enum Parent { DEFAULT_TASK_CONTAINER; int featureId() { return 1; } }
@@ -165,7 +162,7 @@ public final class ShellFullscreenLaunchGuardTest {
                 public static void verify() throws Exception {
                     Fixture f=new Fixture(); var p=new TaskDisplayAreaHandle();
                     old.taskId=7; f.mPlaneSeparators.put(p,old);
-                    FrameworkTaskSnapshotSource.roots=List.of(new FrameworkTaskSnapshot(2,100));
+                    FrameworkTaskSnapshotSource.roots=List.of(new FrameworkTaskSnapshotSource.RootEntry(2,100));
                     old.present=true;
                     try { f.prepareLaunch(f,6); throw new AssertionError("migrated root replaced"); }
                     catch (IllegalStateException expected) { }
@@ -198,7 +195,7 @@ public final class ShellFullscreenLaunchGuardTest {
 
     @Test
     public void chromeOutsideTheWorkspaceIsNotReordered() {
-        final List<FrameworkTaskSnapshot> roots = new ArrayList<>(roots(-100, 1, 10));
+        final List<FrameworkTaskSnapshotSource.RootEntry> roots = new ArrayList<>(roots(-100, 1, 10));
         roots.add(0, root(500, 999));
         assertEquals(List.of(-100, 10, 1),
                 ShellFullscreenLaunchGuard.repairOrder(roots, BOUNDARIES));
@@ -234,15 +231,13 @@ public final class ShellFullscreenLaunchGuardTest {
         return ShellFullscreenLaunchGuard.repairOrder(roots(ids), BOUNDARIES);
     }
 
-    private static List<FrameworkTaskSnapshot> roots(final Integer... ids) {
-        final List<FrameworkTaskSnapshot> result = new ArrayList<>();
+    private static List<FrameworkTaskSnapshotSource.RootEntry> roots(final Integer... ids) {
+        final List<FrameworkTaskSnapshotSource.RootEntry> result = new ArrayList<>();
         for (final int id : ids) { result.add(root(id < 0 ? -id + 1000 : id, id < 0 ? -id : 1)); }
         return result;
     }
 
-    private static FrameworkTaskSnapshot root(final int id, final int area) {
-        return new FrameworkTaskSnapshot(null, id, id, 4, area, 1,
-                FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD,
-                null, null, "", "", "", "", -1, "", null, true, false, null);
+    private static FrameworkTaskSnapshotSource.RootEntry root(final int id, final int area) {
+        return new FrameworkTaskSnapshotSource.RootEntry(id, area, null);
     }
 }

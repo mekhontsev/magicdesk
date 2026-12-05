@@ -7,7 +7,7 @@ bool mdg_vk_image(MdgImage *i) { (void)i; return false; }
 bool mdg_vk_linear_dmabuf(const MdgDevice *d) { (void)d; return false; }
 bool mdg_vk_import_dmabuf(MdgImage *i, const MdgLinearDmaBuf *b, MdgImportError *e) { (void)i; (void)b; (void)e; return false; }
 bool mdg_dmabuf_acquire(MdgImage *i, int *fd) { (void)i; *fd = -1; return false; }
-MdgSubmitResult mdg_vk_prepare(MdgPass *p, int *fd) { (void)p; *fd = -1; return MDG_SUBMIT_OK; }
+MdgSubmitResult mdg_prepare_dmabuf(MdgImage *i, int *fd) { (void)i; *fd = -1; return MDG_SUBMIT_FAILED; }
 void mdg_vk_image_destroy(MdgImage *i) { (void)i; }
 bool mdg_vk_submit(MdgPass *p) { (void)p; return false; }
 bool mdg_vk_complete(MdgPass *p) { (void)p; return true; }

@@ -18,6 +18,7 @@ public abstract class TerminalTestCase extends TestCase {
 
     public static class MockTerminalOutput extends TerminalOutput {
 		final ByteArrayOutputStream baos = new ByteArrayOutputStream();
+		int writes;
 		public final List<ChangedTitle> titleChanges = new ArrayList<>();
 		public final List<String> clipboardPuts = new ArrayList<>();
 		public int bellsRung = 0;
@@ -25,6 +26,7 @@ public abstract class TerminalTestCase extends TestCase {
 
 		@Override
 		public void write(byte[] data, int offset, int count) {
+			writes++;
 			baos.write(data, offset, count);
 		}
 
@@ -264,11 +266,11 @@ public abstract class TerminalTestCase extends TestCase {
 		assertEquals(lines.length, mTerminal.getScreen().mScreenRows);
 		for (int i = 0; i < lines.length; i++) {
 			int[] line = lines[i].styles;
+			assertEquals("Expected attributes for every column", mTerminal.getScreen().mColumns, line.length);
 			for (int j = 0; j < line.length; j++) {
 				int effectsAtCell = TextStyle.decodeEffect(getStyleAt(i, j));
 				int attributes = line[j];
-				if ((effectsAtCell & attributes) != attributes) fail("Line=" + i + ", column=" + j + ", expected "
-						+ describeStyle(attributes) + " set, was " + describeStyle(effectsAtCell));
+				assertEquals("Line=" + i + ", column=" + j, attributes, effectsAtCell);
 			}
 		}
 		return this;
@@ -286,17 +288,6 @@ public abstract class TerminalTestCase extends TestCase {
 			}
 		}
 		return this;
-	}
-
-	private static String describeStyle(int styleBits) {
-		return "'" + ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_BLINK) != 0 ? ":BLINK:" : "")
-				+ ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_BOLD) != 0 ? ":BOLD:" : "")
-				+ ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_INVERSE) != 0 ? ":INVERSE:" : "")
-				+ ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE) != 0 ? ":INVISIBLE:" : "")
-				+ ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_ITALIC) != 0 ? ":ITALIC:" : "")
-				+ ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_PROTECTED) != 0 ? ":PROTECTED:" : "")
-				+ ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_STRIKETHROUGH) != 0 ? ":STRIKETHROUGH:" : "")
-				+ ((styleBits & TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE) != 0 ? ":UNDERLINE:" : "") + "'";
 	}
 
 	public void assertForegroundColorAt(int externalRow, int column, int color) {

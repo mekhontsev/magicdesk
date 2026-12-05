@@ -105,7 +105,7 @@ public final class PhoneDisplayGuard {
         }
         session.requestRestore();
         if (!session.awaitStopped()) session.closeStream();
-        resetWithoutSession();
+        if (!session.mRestored && resetWithoutSession()) publishState(false);
         return false;
     }
 
@@ -120,7 +120,9 @@ public final class PhoneDisplayGuard {
         }
         if (session != null) {
             session.requestRestore();
-            if (!session.awaitStopped()) {
+            if (session.awaitStopped()) {
+                if (session.mRestored) return true;
+            } else {
                 session.closeStream();
             }
         } else if (!sScreenOff) return true;
@@ -187,13 +189,22 @@ public final class PhoneDisplayGuard {
             final boolean expected,
             final boolean acknowledgedRestore,
             final String failure) {
-        final boolean restored;
         synchronized (LOCK) {
             if (sSession != session) return;
-            // Reset before admitting a replacement owner; an old helper must not turn its panel on.
+        }
+        // Keep this owner installed while resetting the panel, without blocking state readers.
+        boolean restored = false;
+        try {
             restored = acknowledgedRestore || resetWithoutSession();
-            sSession = null;
-            if (restored) publishState(false);
+        } finally {
+            final boolean changed;
+            synchronized (LOCK) {
+                session.mRestored = restored;
+                changed = restored && sScreenOff;
+                if (restored) sScreenOff = false;
+                sSession = null;
+            }
+            if (changed) MagicDeskRuntime.refreshPlatformState();
         }
         if (!expected || !restored) {
             Log.w(TAG, "Phone display guard stopped: " + failure);
@@ -225,7 +236,7 @@ public final class PhoneDisplayGuard {
         try {
             final String operation = DisplayPowerCommands.resolveSupportedRestoreOperation(
                     command -> ShellAccess.executeCommand(
-                            DISPLAY_COMMAND + command).output);
+                            DISPLAY_COMMAND + command).completeOutput());
             if (operation != null) {
                 sRestoreOperation = operation;
             }
@@ -269,6 +280,7 @@ public final class PhoneDisplayGuard {
         private final CountDownLatch mStopped = new CountDownLatch(1);
         private volatile boolean mRestoreRequested;
         private volatile boolean mGuardReady;
+        private volatile boolean mRestored;
         private volatile String mFailure = "guard exited before ready";
         private volatile String mProtectedUidSummary = "pending";
         private volatile ShellStreamHandle mStream;
@@ -352,7 +364,8 @@ public final class PhoneDisplayGuard {
             if (work != null) {
                 try {
                     mProtectedUidSummary = work.state();
-                    if (mDisplayWork != null) mProtectedUidSummary += "; external=" + mDisplayWork.state();
+                    final IBackgroundWorkLease displayWork = mDisplayWork;
+                    if (displayWork != null) mProtectedUidSummary += "; external=" + displayWork.state();
                     sLastProtectedUidSummary = mProtectedUidSummary;
                 } catch (android.os.RemoteException | RuntimeException error) {
                     return "unavailable: " + usefulMessage(error);
@@ -400,8 +413,8 @@ public final class PhoneDisplayGuard {
                             continue;
                         }
                         mGuardReady = true;
-                        mReady.countDown();
                         onReady(this);
+                        mReady.countDown();
                     } else if (PhoneDisplayGuardCommand.RESTORED.equals(line)) {
                         expected = true;
                         restored = true;
@@ -421,29 +434,37 @@ public final class PhoneDisplayGuard {
                 mFailure = usefulMessage(error);
                 expected = mRestoreRequested;
             } finally {
-                if (registered) context.unregisterReceiver(mScreenReceiver);
-                mGuardReady = false;
-                mReady.countDown();
-                closeQuietly(reader);
-                closeQuietly(stream);
-                mStream = null;
-                onStopped(this, expected, restored, mFailure);
-                if (mDisplayWork != null) {
-                    try { mDisplayWork.close(); }
-                    catch (android.os.RemoteException | RuntimeException error) {
-                        Log.w(TAG, "Could not release display background work", error);
-                    }
-                    mDisplayWork = null;
-                }
-                if (mWork != null) {
-                    protectionSummary();
-                    try { mWork.close(); }
-                    catch (android.os.RemoteException | RuntimeException error) {
-                        Log.w(TAG, "Could not release background work", error);
-                    }
-                    mWork = null;
-                }
+                finish(context, registered, reader, stream, expected, restored);
+            }
+        }
+
+        private void finish(android.content.Context context, boolean registered, Closeable reader,
+                Closeable stream, boolean expected, boolean restored) {
+            mGuardReady = false;
+            mReady.countDown();
+            try {
+                ResourceCleanup.run(
+                        () -> { if (registered) context.unregisterReceiver(mScreenReceiver); },
+                        () -> closeQuietly(reader),
+                        () -> closeQuietly(stream),
+                        () -> { mStream = null; onStopped(this, expected, restored, mFailure); },
+                        this::protectionSummary,
+                        () -> closeWork(mDisplayWork),
+                        () -> closeWork(mWork));
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Phone display guard cleanup failed", error);
+            } finally {
+                mDisplayWork = null;
+                mWork = null;
                 mStopped.countDown();
+            }
+        }
+
+        private static void closeWork(IBackgroundWorkLease work) {
+            if (work == null) return;
+            try { work.close(); }
+            catch (android.os.RemoteException error) {
+                Log.w(TAG, "Could not release background work", error);
             }
         }
     }

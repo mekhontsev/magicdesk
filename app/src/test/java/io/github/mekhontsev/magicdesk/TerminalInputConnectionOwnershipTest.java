@@ -56,6 +56,7 @@ public final class TerminalInputConnectionOwnershipTest {
                     check(!ime.setComposingText("late", 1), "late composition accepted");
                     check(!ime.finishComposingText(), "late composition completion accepted");
                     check(!ime.deleteSurroundingText(2, 2), "late deletion accepted");
+                    check(!ime.deleteSurroundingTextInCodePoints(1, 0), "late codepoint deletion accepted");
                     check(!ime.performEditorAction(0), "late editor action accepted");
                     check(!ime.sendKeyEvent(new KeyEvent()), "late key accepted");
                     check(session.output.toString().equals("abc"), "detached IME wrote to session");
@@ -88,6 +89,101 @@ public final class TerminalInputConnectionOwnershipTest {
                 """);
     }
 
+    @Test public void replacingCompositionIsOnePtyWritePerEdit() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    var ime=view.onCreateInputConnection(new EditorInfo());
+                    String word="a"+Character.toString(0x1f680)+"b";
+                    check(ime.setComposingText(word,1) && ime.commitText("x",1),"replacement rejected");
+                    check(pty.output.toString().equals(word+Character.toString(127).repeat(3)+"x"),"incorrect UTF-8 or erase count");
+                    check(pty.writes==2,"two IME edits issued "+pty.writes+" PTY writes");
+                }
+                """);
+    }
+
+    @Test public void windowDetachRevokesImeWithoutClosingRetainedPty() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var session=new ConsoleTerminalSession();
+                    view.attach(session,null);
+                    var old=view.onCreateInputConnection(new EditorInfo());
+                    view.onDetachedFromWindow();
+                    check(!view.onCheckIsTextEditor() && !old.commitText("late",1),"detached window accepted input");
+                    view.onAttachedToWindow();
+                    var next=view.onCreateInputConnection(new EditorInfo());
+                    check(next!=null && next.commitText("a",1) && !old.commitText("stale",1)
+                            && session.output.toString().equals("a"),"reattached window did not retain only its PTY");
+                }
+                """);
+    }
+
+    @Test public void bothAndroidDeletionFormsReachPtyWithoutPartialEdits() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    var ime=view.onCreateInputConnection(new EditorInfo());
+                    String del=Character.toString(127);
+                    check(ime.deleteSurroundingTextInCodePoints(2,1),"codepoint delete refused");
+                    check(pty.output.toString().equals(del.repeat(2)+"delete"),"codepoint delete lost");
+                    check(ime.deleteSurroundingText(3,2),"unit delete refused");
+                    check(pty.output.toString().equals(del.repeat(2)+"delete"+del.repeat(3)+"deletedelete"),"wrong key order");
+                    check(pty.writes==2,"delete split over multiple writes");
+                    check(ime.setComposingText("ab",1),"setup");
+                    check(ime.deleteSurroundingText(0,0),"empty deletion");
+                    check(!ime.deleteSurroundingText(-1,1),"negative deletion");
+                    check(!ime.deleteSurroundingText(1,Integer.MAX_VALUE),"oversize deletion");
+                    check(ime.commitText("z",1) && pty.output.toString().endsWith("ab"+del.repeat(2)+"z")
+                            && pty.writes==4,"empty or refused edit changed composition or wrote bytes");
+                }
+                """);
+    }
+
+    @Test public void retainedCapsuleServiceCannotDeliverInputFromItsPreviousPty() throws Exception {
+        var guest=java.nio.file.Path.of("../guest-template/src/main/java/io/github/mekhontsev/magicdesk/guestapp")
+                .toAbsolutePath().normalize();
+        RuntimeSourceFixture.verify(fixture() + """
+                static class EnvironmentService extends ConsoleTerminalSession {
+                    Object terminal;
+                    boolean closed;
+                    static class Operation { boolean cancelled; boolean isClosed() { return cancelled; } }
+                    Operation operation=new Operation();
+                """ + RuntimeSourceFixture.methods(guest.resolve("EnvironmentService.java").toString(),"inputIdentity") + """
+                }
+                static class CapsuleView extends View {
+                    final ConsoleTerminalInputConnection.Attachment input=new ConsoleTerminalInputConnection.Attachment();
+                    final TerminalViewport viewport=new TerminalViewport();
+                    void invalidate() {}
+                """ + RuntimeSourceFixture.methods(guest.resolve("EnvironmentTerminalView.java").toString(),
+                        "onCheckIsTextEditor","onCreateInputConnection") + """
+                }
+                public static void verify() {
+                    var view=new CapsuleView();
+                    var service=new EnvironmentService();
+                    check(!view.input.bind(service) && view.onCreateInputConnection(new EditorInfo())==null,"editor without PTY");
+                    service.terminal=new Object();
+                    check(view.input.bind(service),"first PTY did not bind");
+                    var old=view.onCreateInputConnection(new EditorInfo());
+                    check(!view.input.bind(service) && old.commitText("a",1),"refresh revoked live input");
+                    service.operation.cancelled=true;
+                    check(!old.sendKeyEvent(new KeyEvent()) && !view.onCheckIsTextEditor(),"input after cancellation");
+                    service.operation=new EnvironmentService.Operation();
+                    service.terminal=new Object();
+                    check(!old.commitText("late",1),"late input before view notified");
+                    check(view.input.bind(service) && view.onCheckIsTextEditor(),"replacement not editable");
+                    var current=view.onCreateInputConnection(new EditorInfo());
+                    check(!old.commitText("late",1) && current.commitText("b",1),"replacement leaked input");
+                    view.input.bind(null); view.input.bind(service);
+                    check(!current.commitText("stale",1) && service.output.toString().equals("ab"),"reattachment revived input");
+                }
+                """);
+    }
+
     private static String fixture() throws Exception {
         return """
                 interface Actions {}
@@ -107,11 +203,15 @@ public final class TerminalInputConnectionOwnershipTest {
                     boolean setComposingText(CharSequence text,int cursor);
                     boolean finishComposingText();
                     boolean deleteSurroundingText(int before,int after);
+                    default boolean deleteSurroundingTextInCodePoints(int before,int after) { return true; }
                     boolean performEditorAction(int code);
                     boolean sendKeyEvent(KeyEvent event);
                     void closeConnection();
                 }
-                static class View { boolean dispatchKeyEvent(KeyEvent e) { return false; } }
+                static class View {
+                    boolean dispatchKeyEvent(KeyEvent e) { return false; }
+                    protected void onDetachedFromWindow() {} protected void onAttachedToWindow() {}
+                }
                 static abstract class BaseInputConnection implements InputConnection {
                     BaseInputConnection(View view,boolean fullEditor) {} public void closeConnection() {}
                 }
@@ -122,29 +222,39 @@ public final class TerminalInputConnectionOwnershipTest {
                 }
                 static class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Session {
                     StringBuilder output=new StringBuilder();
-                    public void write(String s) { output.append(s); }
-                    public void write(byte[] s) { for(byte b:s) output.append((char)b); }
+                    int writes;
+                    public void write(byte[] s) {
+                        if (++writes>64) throw new AssertionError("unbounded writes");
+                        output.append(new String(s,java.nio.charset.StandardCharsets.UTF_8));
+                    }
                     public Emulator emulator() { return new Emulator(); }
                 }
                 static class ConsoleTerminalView extends View {
                     void resetAttachmentInput() {}
                     void restartSessionInput() {}
                     void refreshAppearance() {}
+                    Object mAppearanceListener;
+                    static class AppearanceStore { static void listen(Object o) {} static void unlisten(Object o) {} }
+                    static class Handles { void hide() {} } Handles mSelectionHandles;
                     final Resettable mRegionScroll=new Resettable(); Object mScrollListener;
                     static class Resettable { void reset() {} }
                     boolean isAttachedToWindow() { return true; }
                     ConsoleTerminalSession mSession;
                     Actions mActions;
-                    Object mInputAttachment;
+                    final ConsoleTerminalInputConnection.Attachment mInputAttachment=new ConsoleTerminalInputConnection.Attachment();
                     final TerminalViewport mViewport=new TerminalViewport();
                     int dispatchedKeys;
                     void resizeTerminal() {} void invalidate() {} void scrollToBottom() {}
                     void stopFling() {} void clearSelection() {}
                     boolean dispatchKeyEvent(KeyEvent event) { dispatchedKeys++; return true; }
                 """ + RuntimeSourceFixture.methods("ConsoleTerminalView",
-                        "attach", "onCheckIsTextEditor", "onCreateInputConnection") + "}"
+                        "attach", "onCheckIsTextEditor", "onCreateInputConnection",
+                        "onAttachedToWindow", "onDetachedFromWindow") + "}"
+                + "static class PtyControlProtocol { static final int MAX_DATA_BYTES="
+                + PtyControlProtocol.MAX_DATA_BYTES + "; }"
                 + "static " + RuntimeSourceFixture.nestedClass("TerminalViewport", "TerminalViewport")
                 + "static " + RuntimeSourceFixture.nestedClass("ConsoleTerminalInputConnection", "ConsoleTerminalInputConnection")
-                        .replace("com.termux.terminal.TerminalEmulator", "Emulator");
+                        .replace("com.termux.terminal.TerminalEmulator", "Emulator")
+                        .replace("StandardCharsets.", "java.nio.charset.StandardCharsets.");
     }
 }

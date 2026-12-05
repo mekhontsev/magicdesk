@@ -42,7 +42,9 @@ public final class AppUpdatePowerTest {
     }
 
     @Test public void resumeIsOneShotAndBelongsToTheUpdatingApp() throws Exception {
-        RuntimeSourceFixture.verify(BUNDLE
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", BUNDLE
+                + "static class AppUpdateReceipt { static final int MAX_BYTES = " + AppUpdateReceipt.MAX_BYTES + ";"
+                + RuntimeSourceFixture.methods("AppUpdateReceipt", "diagnostic") + "}"
                 + RuntimeSourceFixture.nestedClass("AppUpdatePowerState", "AppUpdatePowerState") + """
                 static class Binder { static int caller = 10001; static int getCallingUid() { return caller; } }
                 static class SystemClock { static long now = 100; static long uptimeMillis() { return now; } }
@@ -79,24 +81,91 @@ public final class AppUpdatePowerTest {
                     rejects(() -> f.completeResume("update", ""));
                     f.mClosed = false;
                     f.completeResume("update", "x".repeat(2000));
-                    check(f.mResumeError.length() == 1024, "unbounded receipt detail");
+                    check(f.mResumeError.equals(AppUpdateReceipt.diagnostic("x".repeat(2000))), "unbounded receipt detail");
                 }
-                """ + RuntimeSourceFixture.methods("ShellAppUpdateService", "claimPowerState", "completeResume", "requireResume"));
+                """ + RuntimeSourceFixture.methods("ShellAppUpdateService", "claimPowerState", "completeResume", "requireResume"),
+                "BoundedText");
+    }
+
+    @Test public void onlySuccessfulClaimAcknowledgesAndOnlyFromResumeWorker() throws Exception {
+        String restore = RuntimeSourceFixture.methods("AppUpdateResumeActivity", "restorePower")
+                .replace("android.content.Context", "Object").replace("android.os.SystemClock", "Clock");
+        RuntimeSourceFixture.verify(BUNDLE
+                + RuntimeSourceFixture.nestedClass("AppUpdatePowerState", "AppUpdatePowerState") + restore + """
+                static class Log { static void w(String tag, String msg, Throwable cause) {} }
+                static class ShellAccess { static String usefulMessage(Throwable error) { return error.toString(); } }
+                static class Clock { static long uptimeMillis() { return 1; } static long elapsedRealtime() { return 1; } }
+                static class IAppUpdateWorker {
+                    boolean claimed;
+                    volatile int receipts;
+                    volatile Thread receiptThread;
+                    volatile String result;
+                    Bundle claimPowerState(String id) {
+                        if (claimed) throw new IllegalStateException("already claimed");
+                        claimed = true;
+                        var b = new AppUpdatePowerState("", 0, true).toBundle();
+                        b.putLong("resumeDeadline", 10000);
+                        return b;
+                    }
+                    void completeResume(String id, String msg) {
+                        result = msg; receiptThread = Thread.currentThread(); ++receipts;
+                    }
+                }
+                static class AutomationMainThread {
+                    static final BlockingQueue<Runnable> messages = new LinkedBlockingQueue<>();
+                    static <T> CompletableFuture<T> submit(Callable<T> call) {
+                        var f = new CompletableFuture<T>();
+                        messages.add(() -> { try { f.complete(call.call()); } catch (Exception e) { f.completeExceptionally(e); } });
+                        return f;
+                    }
+                }
+                static class AutomationCommandRuntime {
+                    static AutomationCommandRuntime get(Object ignored) { return new AutomationCommandRuntime(); }
+                    final AutomationCommandRuntime commands = this;
+                    void restoreUpdatePower(AppUpdatePowerState power) {}
+                }
+                static class ControlActivity {
+                    static CompletableFuture<Boolean> frame;
+                    static void requestBlackScreen(boolean enabled, boolean back, CompletableFuture<Boolean> result) { frame = result; }
+                }
+                public static void verify() throws Exception {
+                    for (boolean success : new boolean[]{true, false}) {
+                        var worker = new IAppUpdateWorker();
+                        var owner = new Thread(() -> restorePower(null, worker, "update"));
+                        owner.start();
+                        var apply = AutomationMainThread.messages.poll(2, TimeUnit.SECONDS);
+                        check(apply != null, "first owner never requested restoration");
+                        restorePower(null, worker, "update");
+                        check(worker.receipts == 0, "rejected duplicate completed the original restoration");
+                        apply.run();
+                        if (success) ControlActivity.frame.complete(true);
+                        else ControlActivity.frame.completeExceptionally(new IllegalStateException("frame refused"));
+                        owner.join(2000);
+                        check(!owner.isAlive() && worker.receipts == 1, "missing/duplicate receipt");
+                        check(worker.receiptThread == owner, "synchronous Binder acknowledgement ran on UI callback");
+                        check(success ? worker.result.isEmpty() : worker.result.contains("frame refused"), "wrong receipt outcome");
+                    }
+                }
+                """);
     }
 
     @Test public void workerBridgesReplacementAndAlwaysReleases() throws Exception {
         String run = RuntimeSourceFixture.methods("ShellAppUpdateService", "run");
-        assertTrue(run.indexOf("acquirePowerBridge()") < run.indexOf("ShellAppUpdate.commit("));
+        int powerBridge = run.indexOf("acquirePowerBridge()");
+        int openSession = run.indexOf(".openSession(mSessionId)");
+        int attempting = run.indexOf("commitAttempted = true");
+        assertTrue(powerBridge >= 0 && openSession > powerBridge && attempting > openSession
+                && run.indexOf("session.commit(callback)") > attempting);
         assertTrue(run.contains("EventDrivenWaits.Reason.APP_UPDATE_RESUME"));
         String cleanup = RuntimeSourceFixture.finallyBlock("ShellAppUpdateService", "run");
         assertTrue(cleanup.contains("mPowerBridge.release()"));
-        assertTrue(cleanup.indexOf("mPowerBridge.release()") < cleanup.indexOf("System.exit(0)"));
+        RuntimeSourceFixture.assertOrder(cleanup, "mPowerBridge.release()", "System.exit(0)");
         String power = RuntimeSourceFixture.methods("ShellAppUpdateService", "acquirePowerBridge");
         assertFalse(power.contains("ACQUIRE_CAUSES_WAKEUP"));
         assertTrue(power.contains("mPowerBridge.acquire(duration)"));
         String restore = RuntimeSourceFixture.methods("AppUpdateResumeActivity", "restorePower");
         assertTrue(restore.contains("restored.isDone()"));
-        assertTrue(restore.indexOf("restoreUpdatePower(power)") < restore.indexOf("restored.complete(true)"));
+        RuntimeSourceFixture.assertOrder(restore, "restoreUpdatePower(power)", "restored.complete(true)");
         assertFalse(restore.contains("SharedPreferences"));
     }
 }

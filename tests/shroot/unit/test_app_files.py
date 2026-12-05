@@ -61,7 +61,7 @@ class AppFileTransportTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'command failed'):
             owner.transfer('/unused', '/unused')
         self.assertLess(time.monotonic() - before, 5)
-        self.assertFalse(any(thread.name == 'fixture-files' for thread in threading.enumerate()))
+        self.assertFalse(any(thread.name == 'fixture-channel' for thread in threading.enumerate()))
 
 
 if __name__ == '__main__':

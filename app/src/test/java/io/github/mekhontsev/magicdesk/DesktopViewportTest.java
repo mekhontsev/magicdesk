@@ -34,6 +34,18 @@ public final class DesktopViewportTest {
     }
 
     @Test
+    public void nativeCaptionLayoutDoesNotMoveThePhonePanels() {
+        final DesktopViewport viewport = new DesktopViewport(
+                0, 0, 1216, 2688, 0, 125, 0, 76, 146);
+        assertContentBounds(viewport, 0, 125, 1216, 2612);
+        assertEquals(146, viewport.nativeCaptionTop);
+        org.junit.Assert.assertNotEquals(viewport, new DesktopViewport(
+                0, 0, 1216, 2688, 0, 125, 0, 76));
+        assertEquals(0, new DesktopViewport(
+                0, 0, 1920, 1080, 0, 0, 0, 0).nativeCaptionTop);
+    }
+
+    @Test
     public void asymmetricInsetsPreserveDisplayOrigin() {
         final DesktopViewport viewport = new DesktopViewport(
                 100, 200, 1300, 1000, 12, 24, 18, 30);

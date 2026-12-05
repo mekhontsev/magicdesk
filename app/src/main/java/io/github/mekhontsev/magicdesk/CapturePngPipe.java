@@ -11,27 +11,9 @@ final class CapturePngPipe {
 
     static ParcelFileDescriptor open(final Source source) throws IOException {
         final ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
-        final Thread writer = new Thread(() -> {
-            Bitmap bitmap = null;
-            try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
-                try {
-                    bitmap = source.capture();
-                    if (bitmap == null || !bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-                        throw new IOException("PNG encoding failed");
-                    }
-                } catch (IOException | RuntimeException error) {
-                    final String message = error.getMessage();
-                    pipe[1].closeWithError(message == null || message.isEmpty()
-                            ? error.getClass().getSimpleName() : message);
-                }
-            } catch (IOException ignored) {
-                // Reader cancellation owns this outcome; there is no fallback image.
-            } finally {
-                if (bitmap != null) bitmap.recycle();
-            }
-        }, "MagicDeskCapture");
-        writer.setDaemon(true);
         try {
+            final Thread writer = new Thread(() -> write(source, pipe[1]), "MagicDeskCapture");
+            writer.setDaemon(true);
             writer.start();
         } catch (RuntimeException | Error error) {
             try { pipe[0].close(); } catch (IOException ignored) { }
@@ -39,6 +21,25 @@ final class CapturePngPipe {
             throw error;
         }
         return pipe[0];
+    }
+
+    private static void write(Source source, ParcelFileDescriptor writer) {
+        Bitmap bitmap = null;
+        try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(writer)) {
+            try {
+                bitmap = source.capture();
+                if (bitmap == null || !bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    throw new IOException("PNG encoding failed");
+            } catch (IOException | RuntimeException error) {
+                final String message = error.getMessage();
+                writer.closeWithError(message == null || message.isEmpty()
+                        ? error.getClass().getSimpleName() : message);
+            }
+        } catch (IOException ignored) {
+            // Reader cancellation owns this outcome; there is no fallback image.
+        } finally {
+            if (bitmap != null) bitmap.recycle();
+        }
     }
 
     private CapturePngPipe() { }

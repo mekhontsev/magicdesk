@@ -1,13 +1,10 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.View;
 import android.widget.Button;
@@ -46,6 +43,7 @@ final class DisplayTableView {
     private DesktopDisplayInfo mSelectedDisplay;
     private Set<Integer> mDesktops = Set.of();
     private boolean mShellReady, mBusy, mOutputAvailable, mRendering;
+    private boolean mStartShowsDesktop, mInputActive;
 
     DisplayTableView(Activity activity, DesktopUiFactory ui, Actions actions, LinearLayout parent) {
         mActivity = activity;
@@ -192,26 +190,24 @@ final class DisplayTableView {
             boolean shellReady, boolean busy, boolean outputAvailable) {
         final boolean active = display != null && desktops.contains(display.id);
         final boolean enabled = display != null && shellReady && !busy;
-        updateButton(mStart, active ? R.drawable.ic_eye : R.drawable.ic_play,
-                active ? R.string.display_show : R.string.display_start,
+        final boolean input = display != null && MagicDeskRuntime.readyInputDisplayId() == display.id;
+        updateActionLabels(active, input);
+        updateButton(mStart,
                 canStart(display, shellReady, busy, RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)),
                 () -> mActions.startDesktop(display));
-        updateButton(mClose, R.drawable.ic_close, R.string.action_close_desktop,
-                enabled && active, () -> mActions.closeDesktop(display));
-        updateButton(mApps, R.drawable.ic_sections, R.string.section_apps, display != null && !busy,
+        updateButton(mClose,
+                canClose(active, shellReady, busy), () -> mActions.closeDesktop(display));
+        updateButton(mApps, display != null && !busy,
                 () -> mActions.openApplications(display));
-        updateButton(mIndependent, R.drawable.ic_history, R.string.display_independent_apps, enabled,
+        updateButton(mIndependent, enabled,
                 () -> mActions.openIndependentApplications(display));
-        final boolean input = display != null && MagicDeskRuntime.readyInputDisplayId() == display.id;
         final boolean inputPending = display != null && MagicDeskRuntime.inputDisplayId() == display.id
                 && MagicDeskRuntime.inputTransitioning();
-        updateButton(mInput, R.drawable.ic_touchpad,
-                input ? R.string.display_input_active : R.string.display_control,
-                enabled && !input && !inputPending,
+        updateButton(mInput, enabled && !input && !inputPending,
                 () -> mActions.controlDisplay(display));
-        updateButton(mOutput, R.drawable.ic_show_desktop, R.string.external_display_resolution,
+        updateButton(mOutput,
                 enabled && hasOutputControls(display, outputAvailable), () -> mActions.openOutputSettings(display));
-        updateButton(mRemove, R.drawable.ic_file_delete, R.string.display_remove,
+        updateButton(mRemove,
                 enabled && display.canRemove(), () -> UiDialogs.builder(mActivity)
                         .setTitle(R.string.display_remove).setMessage(display.name + " [" + display.id + "]")
                         .setNegativeButton(android.R.string.cancel, null)
@@ -221,12 +217,12 @@ final class DisplayTableView {
 
     private void renderPresentationActions(DesktopDisplayInfo display, boolean enabled, int sdk) {
         final DisplayPresentations.Session session = display == null ? null : DisplayPresentations.forOutput(display.id);
-        updateButton(mShowDisplay, R.drawable.ic_eye, R.string.display_show_another,
+        updateButton(mShowDisplay,
                 enabled && Arrays.stream(mDisplays).anyMatch(d -> d.id != display.id),
                 () -> DisplaySourceDialog.show(mActivity, display, mDisplays));
-        updateButton(mStopShowing, R.drawable.ic_close, R.string.display_stop_showing,
+        updateButton(mStopShowing,
                 enabled && session != null, () -> DisplayPresentations.detach(session));
-        updateButton(mPortable, R.drawable.ic_file_new_window, R.string.display_start_portable,
+        updateButton(mPortable,
                 enabled && RuntimeCapabilities.allowsDesktop(sdk)
                         && DisplayPresentationMode.forSource(display) != DisplayPresentationMode.DIRECT,
                 () -> mActions.startPortableDesktop(display));
@@ -240,6 +236,7 @@ final class DisplayTableView {
 
     private Button button(GridLayout toolbar, int icon, int label) {
         final Button button = mUi.controlAction(label, icon, UiColor.TEXT);
+        describeButton(button);
         button.setEnabled(false);
         final GridLayout.LayoutParams params = new GridLayout.LayoutParams();
         params.width = 0;
@@ -251,11 +248,30 @@ final class DisplayTableView {
         return button;
     }
 
-    private void updateButton(Button button, int icon, int label, boolean enabled, Runnable action) {
-        mUi.setControlIcon(button, icon);
+    private static void updateLabel(Button button, int label) {
         button.setText(label);
-        button.setContentDescription(mActivity.getString(label));
-        button.setTooltipText(mActivity.getString(label));
+        describeButton(button);
+    }
+
+    private void updateActionLabels(boolean active, boolean input) {
+        if (mStartShowsDesktop != active) {
+            mStartShowsDesktop = active;
+            mUi.setControlIcon(mStart, active ? R.drawable.ic_eye : R.drawable.ic_play);
+            updateLabel(mStart, active ? R.string.display_show : R.string.display_start);
+        }
+        if (mInputActive != input) {
+            mInputActive = input;
+            updateLabel(mInput, input ? R.string.display_input_active : R.string.display_control);
+        }
+    }
+
+    private static void describeButton(Button button) {
+        final CharSequence label = button.getText();
+        button.setContentDescription(label);
+        button.setTooltipText(label);
+    }
+
+    private static void updateButton(Button button, boolean enabled, Runnable action) {
         button.setEnabled(enabled);
         button.setOnClickListener(view -> action.run());
     }
@@ -305,6 +321,10 @@ final class DisplayTableView {
     static boolean canStart(DesktopDisplayInfo display, boolean shellReady, boolean busy, boolean desktopAllowed) {
         return desktopAllowed && shellReady && !busy
                 && display != null && (display.canHostDesktop || display.requiresPortableDesktop);
+    }
+
+    static boolean canClose(boolean selectedDesktopActive, boolean shellReady, boolean busy) {
+        return selectedDesktopActive && shellReady && !busy;
     }
 
     private int dp(int value) { return mUi.dp(value); }

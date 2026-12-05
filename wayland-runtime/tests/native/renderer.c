@@ -28,6 +28,41 @@ static void render(struct wlr_renderer *renderer, struct wlr_buffer *target, uns
     assert(wlr_render_pass_submit(pass));
     wlr_texture_destroy(texture);
 }
+static void update_damage(struct wlr_renderer *renderer, struct wlr_buffer *target, struct wlr_buffer *source) {
+    uint32_t expected[12][16] = {{0}}, actual[12][16];
+    struct wlr_texture *texture = wlr_texture_from_pixels(renderer, DRM_FORMAT_ABGR8888, sizeof(expected[0]),
+        16, 12, expected);
+    assert(texture);
+    for (unsigned step = 0; step < 3; ++step) {
+        pixman_region32_t damage;
+        pixman_region32_init(&damage);
+        if (step == 0) {
+            assert(pixman_region32_union_rect(&damage, &damage, 3, 1, 4, 2));
+            assert(pixman_region32_union_rect(&damage, &damage, 14, 9, 2, 3));
+        } else if (step == 2) {
+            assert(pixman_region32_union_rect(&damage, &damage, 0, 0, 16, 12));
+        }
+        void *data; uint32_t drm; size_t stride;
+        assert(wlr_buffer_begin_data_ptr_access(source, WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &drm, &stride));
+        assert(drm == DRM_FORMAT_ABGR8888);
+        for (int y = 0; y < 12; ++y) for (int x = 0; x < 16; ++x) {
+            uint32_t pixel = 0xff000000u | (step + 1) << 16 | y << 8 | x;
+            ((uint32_t *)((uint8_t *)data + y * stride))[x] = pixel;
+            if (pixman_region32_contains_point(&damage, x, y, NULL)) expected[y][x] = pixel;
+        }
+        wlr_buffer_end_data_ptr_access(source);
+        assert(wlr_texture_update_from_buffer(texture, source, &damage));
+        pixman_region32_fini(&damage);
+        struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(renderer, target, NULL);
+        assert(pass);
+        wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){.texture = texture,
+            .filter_mode = WLR_SCALE_FILTER_NEAREST, .blend_mode = WLR_RENDER_BLEND_MODE_NONE});
+        assert(wlr_render_pass_submit(pass));
+        assert(mdg_image_read(mdw_buffer_image(target), actual, sizeof(actual[0])));
+        assert(memcmp(expected, actual, sizeof(expected)) == 0);
+    }
+    wlr_texture_destroy(texture);
+}
 int main(int argc, char **argv) {
     bool software = argc > 1 && !strcmp(argv[1], "--software");
     struct wlr_renderer *renderer = mdw_renderer_create(software), *reference = wlr_pixman_renderer_create();
@@ -40,6 +75,7 @@ int main(int argc, char **argv) {
     struct wlr_buffer *actual = wlr_allocator_create_buffer(allocator, 16, 12, format);
     struct wlr_buffer *expected = wlr_allocator_create_buffer(allocator, 16, 12, format);
     assert(actual && expected);
+    update_damage(renderer, actual, expected);
     for (unsigned transform = 0; transform < 8; ++transform) for (unsigned blend = 0; blend < 2; ++blend) {
         render(reference, expected, transform, blend);
         render(renderer, actual, transform, blend);

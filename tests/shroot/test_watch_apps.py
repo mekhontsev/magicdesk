@@ -3,8 +3,8 @@
 import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
+from graphical_fixture import FixtureCleanup, read_restorable_clip, restore_clip
 import base64
-import json
 from pathlib import Path
 import shlex
 import subprocess
@@ -31,7 +31,7 @@ def main():
     report = {"id": tag, "store": args.store, "app": state["app"], "cases": [], "passed": False}
     console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
     display = None
-    sessions = []
+    cleanup = FixtureCleanup(report)
     clipboard = None
     clipboard_changed = False
 
@@ -61,9 +61,8 @@ def main():
         case[name] = path.name
 
     def launch(name, executable):
-        session = client.call("graphics.start", {"protocol": "wayland", "backend": "shell", "connection": "routed",
-            "name": "Watch " + name + " " + tag, "keyboardDirectory": args.keyboard_directory})["sessionId"]
-        sessions.append(session)
+        session = cleanup.start_session(client, {"protocol": "wayland", "backend": "shell", "connection": "routed",
+            "name": "Watch " + name + " " + tag, "keyboardDirectory": args.keyboard_directory})
         ready = wait("graphics_ready", sessionId=session)["session"]
         assert ready["executorUid"] == 2000 and ready["serverUid"] not in (0, 2000)
         recipe = subprocess.check_output(["java", "-cp", str(args.recipes),
@@ -75,14 +74,14 @@ def main():
         case = {"application": name, "session": session, "logPath": log, "receipt": receipt}
         report["cases"].append(case)
         client.call("graphics.execute", {"sessionId": session, "command": script})
-        mapped = wait("graphics_window_present", sessionId=session)["session"]
+        mapped = wait("graphics_window_present", sessionId=session, parentWindowId=0)["session"]
         windows = [w for w in mapped["windows"] if w["mapped"] and not w["parentWindowId"]]
         assert len(windows) == 1, windows
         case["window"] = windows[0]["windowId"]
         case["title"] = windows[0]["title"]
         client.call("graphics.open_window", {"sessionId": session, "windowId": case["window"],
             "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-        host = wait("graphics_host_attached", sessionId=session, windowId=case["window"])["matchingHosts"]
+        host = wait("graphics_host_attached", sessionId=session, windowId=case["window"], displayId=display["id"])["matchingHosts"]
         assert len(host) == 1 and not host[0]["managed"]
         case["task"] = host[0]["taskId"]
         wait("task_focused", taskId=case["task"], displayId=display["id"])
@@ -96,7 +95,7 @@ def main():
                  (w["title"] == title if title else w["parentWindowId"] == case["window"])]
         assert len(found) == 1, found
         native = found[0]["windowId"]
-        host = wait("graphics_host_attached", sessionId=case["session"], windowId=native)["matchingHosts"]
+        host = wait("graphics_host_attached", sessionId=case["session"], windowId=native, displayId=display["id"])["matchingHosts"]
         wait("task_focused", taskId=host[0]["taskId"], displayId=display["id"])
         wait("app_ready", taskId=host[0]["taskId"], displayId=display["id"])
         return native
@@ -105,16 +104,16 @@ def main():
         client.call("graphics.close_window", {"sessionId": case["session"], "windowId": case["window"]})
         wait("graphics_window_absent", sessionId=case["session"], windowId=case["window"])
         command(shlex.join(["timeout", "25", args.runtime + "/md-await-exit", case["receipt"]]))
-        assert command("cat " + shlex.quote(case["receipt"])).strip() == "0"
 
+    root = "/tmp/watch-" + tag
+    owns_root = False
     try:
         display = client.call("create_display", {"type": "virtual", "width": 1000, "height": 700, "densityDpi": 160})
-        root = "/tmp/watch-" + tag
-        guest("mkdir " + root + "; printf 'seed\\n' > " + root + "/note.txt")
+        guest("mkdir " + root)
+        owns_root = True
+        guest("printf 'seed\\n' > " + root + "/note.txt")
         editor = launch("mousepad", "/usr/bin/mousepad " + root + "/note.txt")
-        clipboard = client.call("clipboard.read_text")
-        assert clipboard.get("access") in ("empty", "available") and not clipboard.get("truncated")
-        assert not clipboard.get("itemCount") or clipboard.get("mimeTypes") == ["text/plain"]
+        clipboard = read_restorable_clip(client)
         expected = "External content " + tag + "\n"
         guest("printf %s " + shlex.quote(expected) + " > " + root + "/note.txt")
         changed = dialog(editor)
@@ -174,47 +173,24 @@ def main():
         final = client.call("get_state")
         assert final["homeLease"] == state["homeLease"] and final["workspaces"] == state["workspaces"]
         report["passed"] = True
-    except Exception as error:
-        report["failure"] = str(error)
-        raise
     finally:
-        errors = []
         for case in report["cases"]:
-            try:
+            with cleanup.step("collect " + case["application"] + " log"):
                 case["log"] = command("cat " + shlex.quote(case["logPath"]))
-            except Exception as error:
-                errors.append(str(error))
+        cleanup.stop_sessions(client)
         if clipboard_changed:
-            try:
-                if clipboard.get("itemCount"):
-                    client.call("clipboard.write_text", {"text": clipboard["text"]})
-                else:
-                    client.call("clipboard.clear")
-            except Exception as error:
-                errors.append(str(error))
-        for session in sessions:
-            try:
-                client.call("graphics.stop", {"sessionId": session})
-                wait("graphics_session_absent", sessionId=session)
-            except Exception as error:
-                errors.append(str(error))
+            with cleanup.step("restore clipboard"):
+                restore_clip(client, clipboard)
         if display:
-            try:
-                client.call("remove_display", {"displayId": display["id"], "uniqueId": display["uniqueId"]})
-                wait("display_absent", displayId=display["id"])
-            except Exception as error:
-                errors.append(str(error))
-        try:
+            cleanup.display(client, display)
+        if owns_root:
+            with cleanup.step("remove guest watch files"):
+                guest("rm -rf -- " + root)
+        with cleanup.step("close console"):
             client.call("console.close", {"sessionId": console})
-        except Exception as error:
-            errors.append(str(error))
-        report["cleanupErrors"] = errors
-        report["passed"] &= not errors
         path = args.build / ("watch-apps-" + tag + ".json")
-        path.write_text(json.dumps(report, indent=2) + "\n")
+        cleanup.write(path)
         print("Report:", path, flush=True)
-        if errors and "failure" not in report:
-            raise RuntimeError(errors)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.view.Gravity;
@@ -21,7 +17,6 @@ final class DesktopAudioPanelController {
     private final DesktopUiFactory mUi;
     private final AudioManager mAudioManager;
 
-    private BroadcastReceiver mVolumeReceiver;
     private TextView mRouteStatus;
     private SeekBar mVolume;
     private TextView mVolumeValue;
@@ -35,33 +30,8 @@ final class DesktopAudioPanelController {
         mAudioManager = activity.getSystemService(AudioManager.class);
     }
 
-    void start() {
-        if (mVolumeReceiver != null) {
-            return;
-        }
-        final BroadcastReceiver receiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(
-                    final Context context, final Intent intent) {
-                update();
-            }
-        };
-        mActivity.registerReceiver(
-                receiver,
-                new IntentFilter(VOLUME_CHANGED_ACTION));
-        mVolumeReceiver = receiver;
-    }
-
-    void stop() {
-        if (mVolumeReceiver == null) {
-            return;
-        }
-        try {
-            mActivity.unregisterReceiver(mVolumeReceiver);
-        } catch (IllegalArgumentException ignored) {
-            // The activity may have already detached the receiver.
-        }
-        mVolumeReceiver = null;
+    void observe(UiSubscriptions.Scope scope) {
+        scope.receive(mActivity, VOLUME_CHANGED_ACTION, intent -> update());
     }
 
     void populate(final LinearLayout parent, final int spacing) {

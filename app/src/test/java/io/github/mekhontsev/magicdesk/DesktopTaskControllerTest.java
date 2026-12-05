@@ -114,7 +114,7 @@ public final class DesktopTaskControllerTest {
                 11, "com.example.active/.MainActivity", true, true);
 
         assertEquals(active, DesktopTaskController.selectTopVisibleTask(
-                Arrays.asList(visibleTop, active), true));
+                Arrays.asList(visibleTop, active), DesktopWindowAction.FULLSCREEN));
     }
 
     @Test
@@ -125,7 +125,7 @@ public final class DesktopTaskControllerTest {
                 11, "com.example.behind/.MainActivity", true, false);
 
         assertEquals(visibleTop, DesktopTaskController.selectTopVisibleTask(
-                Arrays.asList(visibleTop, visibleBehind), true));
+                Arrays.asList(visibleTop, visibleBehind), DesktopWindowAction.FULLSCREEN));
     }
 
     @Test
@@ -137,7 +137,7 @@ public final class DesktopTaskControllerTest {
 
         assertEquals(knownFocused,
                 DesktopTaskController.selectShortcutTask(
-                        Arrays.asList(syntheticActive, knownFocused), 11, false));
+                        Arrays.asList(syntheticActive, knownFocused), 11, DesktopWindowAction.RESTORE));
     }
 
     @Test
@@ -148,7 +148,7 @@ public final class DesktopTaskControllerTest {
                 11, "com.example.hidden/.MainActivity", false, false);
 
         assertNull(DesktopTaskController.selectShortcutTask(
-                Arrays.asList(visible, hidden), 11, false));
+                Arrays.asList(visible, hidden), 11, DesktopWindowAction.RESTORE));
     }
 
     @Test
@@ -159,7 +159,7 @@ public final class DesktopTaskControllerTest {
                 11, "com.example.focused/.MainActivity", true, false);
 
         assertEquals(focused, DesktopTaskController.selectShortcutTask(
-                Arrays.asList(staleActive, focused), 11, true));
+                Arrays.asList(staleActive, focused), 11, DesktopWindowAction.FULLSCREEN));
     }
 
     @Test
@@ -168,7 +168,7 @@ public final class DesktopTaskControllerTest {
                 10, "com.example.active/.MainActivity", true, true);
 
         assertNull(DesktopTaskController.selectShortcutTask(
-                Arrays.asList(active), 11, true));
+                Arrays.asList(active), 11, DesktopWindowAction.FULLSCREEN));
     }
 
     @Test
@@ -177,7 +177,7 @@ public final class DesktopTaskControllerTest {
                 10, "com.example.active/.MainActivity", true, true);
 
         assertEquals(active, DesktopTaskController.selectShortcutTask(
-                Collections.singletonList(active), -1, true));
+                Collections.singletonList(active), -1, DesktopWindowAction.FULLSCREEN));
     }
 
     @Test
@@ -190,9 +190,9 @@ public final class DesktopTaskControllerTest {
                 11, "net.sf.golly/.MainActivity", true, true);
 
         assertNull(DesktopTaskController.selectShortcutTask(
-                Arrays.asList(previous, beforeLaunch), 11, false));
+                Arrays.asList(previous, beforeLaunch), 11, DesktopWindowAction.RESTORE));
         assertEquals(afterLaunch, DesktopTaskController.selectShortcutTask(
-                Arrays.asList(afterLaunch, previous), 11, false));
+                Arrays.asList(afterLaunch, previous), 11, DesktopWindowAction.RESTORE));
     }
 
     @Test
@@ -201,7 +201,23 @@ public final class DesktopTaskControllerTest {
                 10, "com.example.previous/.MainActivity", true, true);
 
         assertNull(DesktopTaskController.findKnownShortcutTask(
-                Arrays.asList(staleVisible), 11, true));
+                Arrays.asList(staleVisible), 11, DesktopWindowAction.FULLSCREEN));
+    }
+
+    @Test
+    public void windowCommandsCannotTreatAnArbitraryModeAsFullscreen() {
+        final TaskRepository.TaskEntry fullscreen = task(
+                11, "com.example.foreground/.MainActivity", "fullscreen", true, false);
+        // Typed snapshots serialize pinned, multi-window and undefined modes numerically.
+        for (String mode : Arrays.asList("2", "6", "0", "unknown")) {
+            final TaskRepository.TaskEntry other = task(
+                    10, "com.example.video/.MainActivity", mode, true, true);
+            final java.util.List<TaskRepository.TaskEntry> tasks = Arrays.asList(other, fullscreen);
+            assertNull(mode, DesktopTaskController.selectShortcutTask(tasks, other.taskId, DesktopWindowAction.RESTORE));
+            assertEquals(mode, fullscreen, DesktopTaskController.selectShortcutTask(tasks, -1, DesktopWindowAction.RESTORE));
+            assertNull(mode, DesktopTaskController.selectShortcutTask(
+                    Collections.singletonList(other), -1, DesktopWindowAction.RESTORE));
+        }
     }
 
     @Test
@@ -216,7 +232,7 @@ public final class DesktopTaskControllerTest {
                 true);
 
         assertNull(DesktopTaskController.selectShortcutTask(
-                Arrays.asList(fallback, fullscreen), 11, true));
+                Arrays.asList(fallback, fullscreen), 11, DesktopWindowAction.FULLSCREEN));
     }
 
     @Test

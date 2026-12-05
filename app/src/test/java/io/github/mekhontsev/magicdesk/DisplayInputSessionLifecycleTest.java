@@ -276,6 +276,29 @@ public final class DisplayInputSessionLifecycleTest {
                 """);
     }
 
+    @Test public void serviceCallbackPurgeCannotDiscardCompletedWorkerReplies() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() throws Exception {
+                    var f=new Fixture();
+                    try {
+                        f.mHandler.defer=true;f.mRouting=new ShellInputRoutingHandle(7);
+                        f.mReadyDisplay=f.mRequestedDisplay=7;
+                        var answers=new ArrayList<String>();
+                        var main=new ConcurrentLinkedQueue<Runnable>(); f.mReplies=main::add;
+                        f.showKeyboard(7,r->answers.add("keyboard:"+r.success()));
+                        f.setKeyboardOnAppDisplay(true,()->answers.add("settings"));
+                        f.mWorker.submit(()->{}).get(2,TimeUnit.SECONDS);
+                        f.stop(ok->answers.add("release:"+ok));
+                        f.mWorker.submit(()->{}).get(2,TimeUnit.SECONDS);
+                        check(answers.isEmpty(),"reply ran on the worker");
+                        f.mHandler.pending.clear();
+                        main.forEach(Runnable::run);
+                        check(answers.equals(List.of("keyboard:true","settings","release:true")),"lost worker reply: "+answers);
+                    } finally { f.mWorker.shutdownNow(); }
+                }
+                """);
+    }
+
     private static String fixture() throws Exception {
         return """
                 static class Display { static final int INVALID_DISPLAY = -1, DEFAULT_DISPLAY = 0; }
@@ -286,6 +309,11 @@ public final class DisplayInputSessionLifecycleTest {
                     void drain() { Runnable action; while ((action = pending.poll()) != null) action.run(); }
                 }
                 final Handler mHandler = new Handler();
+                Executor mReplies=Runnable::run;
+                static class TaskRepository {
+                    record ActionResult(boolean success,String message){}
+                    interface ActionCallback{void onComplete(ActionResult result);}
+                }
                 final Runnable mChanged = () -> {};
                 java.util.function.Consumer<String> mKeyboardFailure = error -> { throw new AssertionError(error); };
                 final Mouse mMouse = new Mouse();
@@ -319,6 +347,7 @@ public final class DisplayInputSessionLifecycleTest {
                     boolean keyboardOnAppDisplay;
                     ShellInputRoutingHandle(int id) { this.id = id; }
                     int displayId() { return id; }
+                    void requestKeyboard() throws IOException {}
                     void setKeyboardPlacement(boolean enabled) throws IOException {
                         if (fail || failIme) throw new IOException("policy failed");
                         keyboardOnAppDisplay = enabled;
@@ -351,6 +380,6 @@ public final class DisplayInputSessionLifecycleTest {
                 void report(String code, String title, Exception error) { mError = error.getMessage(); }
                 """ + RuntimeSourceFixture.methods("DisplayInputSession",
                         "reconcile", "retryFailedSelection", "stop", "release", "isRoutingReady",
-                        "setKeyboardOnAppDisplay", "applyKeyboardPlacement");
+                        "setKeyboardOnAppDisplay", "applyKeyboardPlacement", "showKeyboard");
     }
 }

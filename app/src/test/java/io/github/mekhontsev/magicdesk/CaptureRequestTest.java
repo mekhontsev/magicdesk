@@ -6,6 +6,17 @@ import static org.junit.Assert.assertThrows;
 import org.junit.Test;
 
 public final class CaptureRequestTest {
+    @Test public void sampleBoundsRejectUnrepresentableEdgesAndOversizedBackingBitmap() {
+        assertEquals(new CaptureRequest.Region(3, 4, 8195, 6),
+                CaptureRequest.pixelBounds(new int[]{8194, 3}, new int[]{4, 5}));
+        for (int extreme : new int[]{8192, Integer.MAX_VALUE, -1}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> CaptureRequest.pixelBounds(new int[]{0, extreme}, new int[]{0, 0}));
+            assertThrows(IllegalArgumentException.class,
+                    () -> CaptureRequest.pixelBounds(new int[]{0, 0}, new int[]{0, extreme}));
+        }
+        assertThrows(IllegalArgumentException.class, () -> CaptureRequest.pixelBounds(new int[65], new int[65]));
+    }
     @Test public void fullDisplayIsResolvedAtCaptureTime() {
         final var request = new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, null);
         assertEquals(new CaptureRequest.Region(0, 0, 1216, 2688), request.regionFor(1216, 2688));

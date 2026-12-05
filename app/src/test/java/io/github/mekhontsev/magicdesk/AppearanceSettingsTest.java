@@ -20,6 +20,8 @@ public final class AppearanceSettingsTest {
                 }
                 Object mPage=new Object();
                 Object mSystemThemeChoice=new Object();
+                Object mScopeChoice=new Object();
+                String mAvailableWorkspace="old";
                 Runnable mChanged=()->{};
                 List<Runnable> mRefreshers=new ArrayList<>(List.of(()->{}));
                 int generation, childClosures;
@@ -31,7 +33,8 @@ public final class AppearanceSettingsTest {
                     check(page.isOpen(), "page not open");
                     page.dismissPage();
                     check(!page.isOpen() && page.mRefreshers.isEmpty(), "page retained detached views");
-                    check(page.mSystemThemeChoice==null, "page retained system theme control");
+                    check(page.mSystemThemeChoice==null && page.mScopeChoice==null && page.mAvailableWorkspace==null,
+                            "page retained detached scope or system theme controls");
                     check(page.generation==1 && page.childClosures==1, "page retained pending edits or modals");
                     check(AppearanceStore.listeners==0, "page retained appearance subscription");
                 }
@@ -40,7 +43,7 @@ public final class AppearanceSettingsTest {
 
     @Test public void systemThemeKeepsIndependentStateAndAccessAvailability() throws Exception {
         String create = RuntimeSourceFixture.methods("AppearanceSettings", "createPage");
-        assertTrue(create.indexOf("systemThemeControls(page)") < create.indexOf("R.string.appearance_scope"));
+        RuntimeSourceFixture.assertOrder(create, "systemThemeControls(page)", "scopeControls(page)");
         assertFalse(RuntimeSourceFixture.methods("SettingsView", "create").contains("R.string.settings_system_theme"));
         String controls = RuntimeSourceFixture.methods("AppearanceSettings", "systemThemeControls");
         assertTrue(controls.contains("mSetSystemTheme.accept"));
@@ -71,6 +74,90 @@ public final class AppearanceSettingsTest {
                     page.renderSystemTheme(DesktopSystemThemeSession.Preference.UNCHANGED,false);
                     check(page.mSystemThemeChoice.selected==0 && !page.mSystemThemeChoice.enabled,
                             "access loss left system theme editable");
+                }
+                """);
+    }
+
+    @Test public void replacingOrLosingTheWorkspaceInvalidatesEditsWithoutRetargetingThem() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class R { static class string { static int appearance_global=1, appearance_workspace=2; } }
+                static class Spinner {
+                    int choice; List<String> labels = List.of();
+                    int getCount() { return labels.size(); }
+                    void setSelection(int value) { choice = value; }
+                }
+                static class UiChoiceAdapter {
+                    static void bind(Spinner s, List<String> labels) { s.labels = labels; }
+                }
+                Fixture mActivity = this;
+                Spinner mScopeChoice = new Spinner();
+                String mAvailableWorkspace, mWorkspaceKey, mPanelId;
+                int cancelled, closed;
+                void invalidateFiles() { cancelled++; }
+                void dismissChildren() { closed++; }
+                String getString(int id) { return id==1 ? "global" : "workspace"; }
+                """ + RuntimeSourceFixture.methods("AppearanceSettings", "renderScope", "selectScope") + """
+                public static void verify() {
+                    var f = new Fixture();
+                    f.renderScope(null);
+                    check(f.mScopeChoice.labels.equals(List.of("global")), "offered an absent workspace");
+                    f.renderScope("first");
+                    f.selectScope("first");
+                    f.mPanelId="custom";
+                    f.renderScope("first");
+                    check(f.mScopeChoice.choice==1 && f.cancelled==1, "same workspace invalidated the editor");
+                    f.renderScope("next");
+                    check(f.mWorkspaceKey==null && f.mScopeChoice.choice==0 && f.mPanelId==null,
+                            "stale selection was assigned to another workspace");
+                    check(f.cancelled==2 && f.closed==2, "stale request or dialog survived workspace change");
+                    f.selectScope("next");
+                    f.renderScope(null);
+                    check(f.mScopeChoice.labels.equals(List.of("global")) && f.mWorkspaceKey==null,
+                            "removed workspace still editable");
+                }
+                """);
+    }
+
+    @Test public void failedConfirmationWindowReleasesOnlyItsOwnPreview() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record EditTarget(String workspaceKey, long revision) {}
+                static class org { static class json { static class JSONException extends Exception {} } }
+                static class ShellAppearanceJson { static String parse(String s) throws org.json.JSONException { return s; } }
+                static class AppearanceStore {
+                    static Map<String,String> ids = new HashMap<>();
+                    record Receipt(String previewId) {
+                        Receipt snapshot() {return this;}
+                        Receipt snapshot(String scope) {return this;}
+                    }
+                    static Receipt preview(String doc, long rev) { return preview(null, doc, rev); }
+                    static Receipt preview(String scope, String doc, long rev) { ids.put(scope,"acquired"); return new Receipt("acquired"); }
+                    static void cancel(String id) { cancel(null,id); }
+                    static void cancel(String scope,String id) { check(ids.remove(scope,id), "cancelled wrong preview"); }
+                }
+                static class R { static class string { static int appearance_preview; } }
+                Object mPreviewDialog;
+                Fixture mActivity = this;
+                boolean replaced;
+                String getString(int id) { return ""; }
+                void requireCurrent(EditTarget t) {}
+                String previewId(String scope) { return AppearanceStore.ids.get(scope); }
+                void showPreviewConfirmation(String scope,String id) {
+                    mPreviewDialog = new Object();
+                    if (replaced) AppearanceStore.ids.put(scope,"replacement");
+                    throw new IllegalStateException("window gone");
+                }
+                """ + RuntimeSourceFixture.methods("AppearanceSettings", "previewDocument", "cancelPreview") + """
+                public static void verify() {
+                    for (String scope : new String[] {null, "external"}) {
+                        Fixture f = new Fixture();
+                        for (boolean replace : List.of(false,true)) {
+                            f.replaced = replace;
+                            try { f.previewDocument("{}",new EditTarget(scope,0)); throw new AssertionError("show succeeded"); }
+                            catch (IllegalStateException expected) { check(expected.getMessage().equals("window gone"),"wrong error"); }
+                            check(f.mPreviewDialog==null && Objects.equals(f.previewId(scope), replace?"replacement":null),
+                                    "failed presentation lost preview ownership");
+                        }
+                    }
                 }
                 """);
     }

@@ -37,13 +37,17 @@ public final class ExampleActivity extends Activity {
             @Override public void onFrame(X11Session.Output output, int width, int height, boolean available) {
                 Pane pane = panes.get(output.id());
                 if (pane != null) {
-                    pane.frameWidth = width;
-                    pane.frameHeight = height;
+                    pane.frameWidth = available ? width : 0;
+                    pane.frameHeight = available ? height : 0;
+                    if (!available) pane.buttons = 0;
                     pane.status.setText(pane.name + (available ? " / " + width + " x " + height : " / unmapped"));
                 }
             }
             @Override public void onDisconnected() {
-                for (Pane pane : panes.values()) pane.status.setText(pane.name + " / disconnected");
+                for (Pane pane : panes.values()) {
+                    pane.resetFrame();
+                    pane.status.setText(pane.name + " / disconnected");
+                }
             }
         });
         IX11Server server;
@@ -113,17 +117,22 @@ public final class ExampleActivity extends Activity {
             if ("reconnect".equals(command)) connection.session.connect(connection.server.openConnection());
             else if ("stop".equals(command)) connection.server.stop();
             else if ("recreate".equals(command)) {
-                for (Pane pane : connection.panes.values().toArray(new Pane[0])) {
-                    pane.output.close();
-                    pane.output = connection.session.openOutput(pane.output.windowId());
-                    if (pane.surface.getHolder().getSurface().isValid())
-                        pane.output.setSurface(pane.surface.getHolder().getSurface(), pane.surface.getWidth(), pane.surface.getHeight());
-                }
                 Pane[] panes = connection.panes.values().toArray(new Pane[0]);
-                connection.panes.clear();
-                for (Pane pane : panes) connection.panes.put(pane.output.id(), pane);
+                for (Pane pane : panes) {
+                    int previous = pane.output.id();
+                    pane.output.close();
+                    pane.resetFrame();
+                    pane.output = connection.session.openOutput(pane.output.windowId());
+                    connection.panes.remove(previous);
+                    connection.panes.put(pane.output.id(), pane);
+                    if (pane.surface.getHolder().getSurface().isValid()) {
+                        pane.bindSurface(pane.surface.getHolder(), pane.surface.getWidth(), pane.surface.getHeight());
+                    }
+                }
             }
-        } catch (RemoteException e) { throw new IllegalStateException(e); }
+        } catch (RemoteException | RuntimeException e) {
+            for (Pane pane : connection.panes.values()) pane.status.setText(pane.name + " / " + e);
+        }
     }
 
     private final class Pane extends LinearLayout implements SurfaceHolder.Callback {
@@ -131,7 +140,9 @@ public final class ExampleActivity extends Activity {
         X11Session.Output output;
         final SurfaceView surface;
         final TextView status;
-        int frameWidth, frameHeight;
+        int frameWidth, frameHeight, buttons;
+        float x, y;
+        boolean attached;
 
         Pane(String name, X11Session.Output output) {
             super(ExampleActivity.this);
@@ -145,56 +156,79 @@ public final class ExampleActivity extends Activity {
             surface.setFocusable(true);
             surface.setFocusableInTouchMode(true);
             surface.getHolder().addCallback(this);
-            surface.setOnFocusChangeListener((v, focused) -> { if (focused) this.output.focus(); });
+            surface.setOnFocusChangeListener((v, focused) -> {
+                if (focused) this.output.focus();
+                else setButtons(0);
+            });
             surface.setOnKeyListener((v, key, event) -> {
                 if (key == KeyEvent.KEYCODE_BACK) return false;
                 if (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP) {
-                    this.output.key(key, event.getScanCode(), event.getAction() == KeyEvent.ACTION_DOWN);
+                    int scan = event.getScanCode();
+                    this.output.key(key, scan >= 0 && scan <= 247 ? scan : 0, event.getAction() == KeyEvent.ACTION_DOWN);
                     return true;
                 }
                 return false;
             });
-            surface.setOnTouchListener((v, event) -> {
-                surface.requestFocus();
-                int action = event.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP ||
-                        action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_MOVE) {
-                    sendPointer(event, action == MotionEvent.ACTION_MOVE ? 0 : 1, action == MotionEvent.ACTION_DOWN);
-                    return true;
-                }
-                return false;
-            });
-            surface.setOnGenericMotionListener((v, event) -> {
-                if (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) { sendPointer(event, 0, false); return true; }
-                if (event.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS || event.getActionMasked() == MotionEvent.ACTION_BUTTON_RELEASE) {
-                    int button = event.getActionButton() == MotionEvent.BUTTON_SECONDARY ? 3 :
-                            event.getActionButton() == MotionEvent.BUTTON_TERTIARY ? 2 : 1;
-                    sendPointer(event, button, event.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS);
-                    return true;
-                }
-                if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
-                    int button = event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0 ? 4 : 5;
-                    sendPointer(event, button, true);
-                    sendPointer(event, button, false);
-                    return true;
-                }
-                return false;
-            });
+            surface.setOnTouchListener((v, event) -> pointer(event));
+            surface.setOnGenericMotionListener((v, event) -> pointer(event));
             addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
         }
 
-        private void sendPointer(MotionEvent event, int button, boolean down) {
-            if (frameWidth <= 0 || frameHeight <= 0) return;
-            float scale = Math.min(surface.getWidth() / (float)frameWidth, surface.getHeight() / (float)frameHeight);
+        private boolean pointer(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_CANCEL) { setButtons(0); return true; }
+            int sw = surface.getWidth(), sh = surface.getHeight();
+            if (!attached || frameWidth <= 0 || frameHeight <= 0 || sw <= 0 || sh <= 0) return false;
+            float scale = Math.min(sw / (float)frameWidth, sh / (float)frameHeight);
             float width = frameWidth * scale, height = frameHeight * scale;
-            output.pointer((event.getX() - (surface.getWidth() - width) / 2) / width,
-                    (event.getY() - (surface.getHeight() - height) / 2) / height, button, down);
+            x = (event.getX() - (sw - width) / 2) / width;
+            y = (event.getY() - (sh - height) / 2) / height;
+            switch (action) {
+                case MotionEvent.ACTION_SCROLL -> output.scroll(x, y, event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                        -event.getAxisValue(MotionEvent.AXIS_VSCROLL));
+                case MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> output.pointer(x, y, 0, false);
+                case MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_DOWN,
+                        MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.ACTION_UP -> {
+                    if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_BUTTON_PRESS) surface.requestFocus();
+                    int next = event.getButtonState();
+                    if (action == MotionEvent.ACTION_DOWN && event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE && next == 0)
+                        next = MotionEvent.BUTTON_PRIMARY;
+                    setButtons(next);
+                }
+                default -> { return false; }
+            }
+            return true;
+        }
+        private void setButtons(int next) {
+            int changed = buttons ^ next;
+            buttons = next;
+            while (changed != 0) {
+                int bit = Integer.lowestOneBit(changed);
+                changed ^= bit;
+                int button = switch (bit) {
+                    case MotionEvent.BUTTON_PRIMARY -> 1;
+                    case MotionEvent.BUTTON_TERTIARY -> 2;
+                    case MotionEvent.BUTTON_SECONDARY -> 3;
+                    case MotionEvent.BUTTON_BACK -> 8;
+                    case MotionEvent.BUTTON_FORWARD -> 9;
+                    default -> 0;
+                };
+                if (button != 0) output.pointer(x, y, button, (next & bit) != 0);
+            }
+        }
+        private void resetFrame() {
+            frameWidth = frameHeight = buttons = 0;
         }
         @Override public void surfaceCreated(SurfaceHolder holder) {}
         @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-            output.setSurface(holder.getSurface(), width, height);
+            bindSurface(holder, width, height);
         }
-        @Override public void surfaceDestroyed(SurfaceHolder holder) { output.setSurface(null, 0, 0); }
+        @Override public void surfaceDestroyed(SurfaceHolder holder) { bindSurface(holder, 0, 0); }
+        private void bindSurface(SurfaceHolder holder, int width, int height) {
+            attached = width > 0 && height > 0;
+            if (!attached) setButtons(0);
+            output.setSurface(attached ? holder.getSurface() : null, width, height);
+        }
     }
 
     @Override public void onDestroy() {

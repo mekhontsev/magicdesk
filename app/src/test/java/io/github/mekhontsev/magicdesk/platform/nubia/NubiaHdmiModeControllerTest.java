@@ -102,6 +102,18 @@ public final class NubiaHdmiModeControllerTest {
         assertEquals("test-soc", selection.socBackendId);
     }
 
+    @Test public void supportedTimingDoesNotStandInForAnUnknownActiveConfig() {
+        var desired = new NubiaHdmiModeController.Mode(2560, 1440, 60, 0);
+        var missing = new NubiaHdmiModeController.Mode(1920, 1080, 60, 0);
+        for (var active : Arrays.asList(null, missing)) {
+            var selection = NubiaHdmiModeController.socSelection(
+                    "test", "SoC", active, List.of(desired), desired.timingKey());
+            assertNull(selection.current);
+            assertSame(desired, selection.target);
+            assertFalse(selection.target.sameTiming(selection.current));
+        }
+    }
+
     @Test
     public void socFallbackIsUsedOnlyWhenItAddsATiming() {
         final NubiaHdmiModeController.Mode fullHd =
@@ -241,7 +253,7 @@ public final class NubiaHdmiModeControllerTest {
                         current, Arrays.asList(current), null);
 
         // No context or shell is needed when the system owns the timing.
-        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, selection));
+        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, "port-7", selection));
     }
 
     @Test
@@ -252,9 +264,9 @@ public final class NubiaHdmiModeControllerTest {
                 NubiaHdmiModeController.systemSelection(
                         matching.current, "read only");
 
-        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, matching));
-        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, readOnly));
-        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, null));
+        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, "port-7", matching));
+        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, "port-7", readOnly));
+        assertEquals(7, NubiaHdmiModeController.applyIfNeeded(null, 7, "port-7", null));
     }
 
     @Test

@@ -24,9 +24,10 @@ final class AppPresentationRuntimeController {
     private final AppProfile mAppProfile;
     private final DensityApplier mDensityApplier;
     private final Runnable mRefresh;
-    private final Map<Integer, AppliedState> mApplied = new LinkedHashMap<>();
+    private final Map<Integer, DensityAttempt> mAttempts = new LinkedHashMap<>();
 
-    private Map<AppIdentity, AppPresentationProfile> mProfiles =
+    // This controller owns one Android profile; project durable identities once at reload.
+    private Map<String, AppPresentationProfile> mProfiles =
             Collections.emptyMap();
 
     AppPresentationRuntimeController(
@@ -39,66 +40,61 @@ final class AppPresentationRuntimeController {
     }
 
     void start() {
-        mApplied.clear();
+        mAttempts.clear();
         reloadProfiles();
     }
 
     void stop() {
-        mApplied.clear();
+        mAttempts.clear();
         mProfiles = Collections.emptyMap();
     }
 
     void resetAttempts() {
-        mApplied.clear();
+        mAttempts.clear();
     }
 
     void forgetTask(final int taskId) {
-        mApplied.remove(Integer.valueOf(taskId));
+        if (!mAttempts.isEmpty()) mAttempts.remove(taskId);
     }
 
     void observe(
             final List<TaskRepository.TaskEntry> tasks,
             final int displayDensityDpi) {
-        if (tasks == null || tasks.isEmpty() || mProfiles.isEmpty()
-                || displayDensityDpi <= 0) {
-            retainLiveTasks(tasks);
+        if (tasks == null || tasks.isEmpty() || mProfiles.isEmpty()) {
+            mAttempts.clear();
             return;
         }
-        retainLiveTasks(tasks);
-        final Map<Integer, List<TaskRepository.TaskEntry>> updates =
-                new LinkedHashMap<>();
+        final Set<Integer> missing = mAttempts.isEmpty() ? null : new HashSet<>(mAttempts.keySet());
+        Map<Integer, List<TaskRepository.TaskEntry>> updates = null;
         for (final TaskRepository.TaskEntry task : tasks) {
             if (!isApplicationTask(task)) {
                 continue;
             }
             final AppPresentationProfile profile =
-                    mProfiles.get(mAppProfile.application(task));
+                    mProfiles.get(task.packageName);
             if (profile == null) {
                 continue;
             }
+            final DensityAttempt attempt = missing == null ? null : mAttempts.get(task.taskId);
+            final boolean sameOwner = attempt != null && attempt.packageName.equals(task.packageName);
+            if (sameOwner) missing.remove(task.taskId);
+            if (displayDensityDpi <= 0) continue;
             final int desiredDensity =
                     DesktopTaskPresentationPolicy.resolveDensityDpi(
                             profile, displayDensityDpi);
-            final AppliedState applied = mApplied.get(
-                    Integer.valueOf(task.taskId));
-            if (task.densityDpi == desiredDensity
-                    || (applied != null
-                            && applied.matches(
-                                    mAppProfile.application(task),
-                                    desiredDensity,
-                                    task.densityDpi))) {
-                mApplied.put(
-                        Integer.valueOf(task.taskId),
-                        new AppliedState(
-                                mAppProfile.application(task),
-                                desiredDensity,
-                                task.densityDpi));
+            if (task.densityDpi == desiredDensity) {
+                forgetTask(task.taskId);
                 continue;
             }
+            if (sameOwner && attempt.densityDpi == desiredDensity
+                    && attempt.observedDensityDpi == task.densityDpi) continue;
+            if (updates == null) updates = new LinkedHashMap<>();
             updates.computeIfAbsent(
                     Integer.valueOf(desiredDensity),
                     ignored -> new ArrayList<>()).add(task);
         }
+        if (missing != null) mAttempts.keySet().removeAll(missing);
+        if (updates == null) return;
         for (final Map.Entry<Integer, List<TaskRepository.TaskEntry>> update
                 : updates.entrySet()) {
             submitAutomatic(update.getValue(), update.getKey().intValue());
@@ -115,9 +111,9 @@ final class AppPresentationRuntimeController {
         if (tasks != null) {
             for (final TaskRepository.TaskEntry task : tasks) {
                 if (isApplicationTask(task)
-                        && application.equals(mAppProfile.application(task))) {
+                        && application.profileSerialNumber == mAppProfile.serialNumber
+                        && application.packageName.equals(task.packageName)) {
                     matchingTasks.add(task);
-                    mApplied.remove(Integer.valueOf(task.taskId));
                 }
             }
         }
@@ -125,7 +121,7 @@ final class AppPresentationRuntimeController {
             complete(callback, true, "no live application tasks");
             return true;
         }
-        markApplied(matchingTasks, densityDpi);
+        markAttempts(matchingTasks, densityDpi);
         final boolean accepted = mDensityApplier.apply(
                 taskIds(matchingTasks),
                 densityDpi,
@@ -143,7 +139,7 @@ final class AppPresentationRuntimeController {
     private void submitAutomatic(
             final List<TaskRepository.TaskEntry> tasks,
             final int densityDpi) {
-        markApplied(tasks, densityDpi);
+        markAttempts(tasks, densityDpi);
         final boolean accepted = mDensityApplier.apply(
                 taskIds(tasks),
                 densityDpi,
@@ -163,36 +159,23 @@ final class AppPresentationRuntimeController {
     }
 
     private void reloadProfiles() {
-        mProfiles = AppPresentationProfileStore.loadAll();
+        final Map<String, AppPresentationProfile> profiles = new LinkedHashMap<>();
+        AppPresentationProfileStore.loadAll().forEach((application, profile) -> {
+            if (application.profileSerialNumber == mAppProfile.serialNumber)
+                profiles.put(application.packageName, profile);
+        });
+        mProfiles = profiles;
     }
 
-    private void retainLiveTasks(
-            final List<TaskRepository.TaskEntry> tasks) {
-        if (mApplied.isEmpty()) {
-            return;
-        }
-        final Set<Integer> liveTaskIds = new HashSet<>();
-        if (tasks != null) {
-            for (final TaskRepository.TaskEntry task : tasks) {
-                if (task != null && task.taskId >= 0
-                        && mAppProfile.owns(task.userId)) {
-                    liveTaskIds.add(Integer.valueOf(task.taskId));
-                }
-            }
-        }
-        mApplied.keySet().retainAll(liveTaskIds);
-    }
-
-    private void markApplied(
+    private void markAttempts(
             final List<TaskRepository.TaskEntry> tasks,
             final int densityDpi) {
         for (final TaskRepository.TaskEntry task : tasks) {
-            mApplied.put(
-                    Integer.valueOf(task.taskId),
-                    new AppliedState(
-                            mAppProfile.application(task),
-                            densityDpi,
-                            task.densityDpi));
+            if (task.densityDpi == densityDpi || !mProfiles.containsKey(task.packageName)) {
+                forgetTask(task.taskId);
+            } else {
+                mAttempts.put(task.taskId, new DensityAttempt(task.packageName, densityDpi, task.densityDpi));
+            }
         }
     }
 
@@ -225,27 +208,5 @@ final class AppPresentationRuntimeController {
         }
     }
 
-    private static final class AppliedState {
-        final AppIdentity application;
-        final int densityDpi;
-        final int observedDensityDpi;
-
-        AppliedState(
-                final AppIdentity application,
-                final int densityDpi,
-                final int observedDensityDpi) {
-            this.application = application;
-            this.densityDpi = densityDpi;
-            this.observedDensityDpi = observedDensityDpi;
-        }
-
-        boolean matches(
-                final AppIdentity candidateApplication,
-                final int candidateDensityDpi,
-                final int candidateObservedDensityDpi) {
-            return application.equals(candidateApplication)
-                    && densityDpi == candidateDensityDpi
-                    && observedDensityDpi == candidateObservedDensityDpi;
-        }
-    }
+    private record DensityAttempt(String packageName, int densityDpi, int observedDensityDpi) {}
 }

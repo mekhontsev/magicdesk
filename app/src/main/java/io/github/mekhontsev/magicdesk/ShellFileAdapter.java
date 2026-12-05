@@ -174,6 +174,10 @@ final class ShellFileAdapter extends BaseAdapter {
         final DesktopWebShortcut webShortcut =
                 desktopEntry instanceof DesktopWebShortcut
                         ? (DesktopWebShortcut) desktopEntry : null;
+        if (item.file != null && (!item.file.absolutePath.equals(file.absolutePath)
+                || item.file.deviceId != file.deviceId || item.file.inode != file.inode)) {
+            item.gesture.cancelForRebind(item.root);
+        }
         item.file = file;
         applySelection(item);
         item.icon.clearColorFilter();
@@ -207,51 +211,6 @@ final class ShellFileAdapter extends BaseAdapter {
                                             ? webShortcut.url
                                             : details(file));
         }
-        item.metaState = 0;
-        item.eventTime = 0L;
-        new DeferredContextDragGesture(
-                item.root,
-                true,
-                true,
-                new DeferredContextDragGesture.Listener() {
-                    @Override
-                    public boolean onStartDrag(
-                            final View target, final MotionEvent event) {
-                        return mLongClickListener.onLongClick(
-                                target, file, event.getMetaState());
-                    }
-
-                    @Override
-                    public void onShowContextMenu(final View target) {
-                        mContextListener.onContextClick(target, file);
-                    }
-
-                    @Override
-                    public boolean onTap(
-                            final View target, final MotionEvent event) {
-                        mClickListener.onClick(
-                                file, event.getMetaState(), event.getEventTime());
-                        return true;
-                    }
-
-                    @Override
-                    public void onPointerEvent(final MotionEvent event) {
-                        final int action = event.getActionMasked();
-                        if (action == MotionEvent.ACTION_DOWN
-                                || action == MotionEvent.ACTION_BUTTON_PRESS
-                                || action == MotionEvent.ACTION_UP) {
-                            item.metaState = event.getMetaState();
-                            item.eventTime = event.getEventTime();
-                        }
-                    }
-                });
-        item.root.setOnClickListener(view ->
-                mClickListener.onClick(
-                        file,
-                        item.metaState,
-                        android.os.SystemClock.uptimeMillis()));
-        item.root.setOnContextClickListener(view ->
-                mContextListener.onContextClick(view, file));
         if (file.directory || folderShortcut != null) {
             item.root.setOnDragListener((view, event) -> handleFolderDrag(
                     item,
@@ -434,6 +393,34 @@ final class ShellFileAdapter extends BaseAdapter {
         final ItemView item = new ItemView(
                 root, checkbox, icon, name, details, layoutMode);
         root.setTag(item);
+        item.gesture = new DeferredContextDragGesture(
+                item.root,
+                true,
+                true,
+                new DeferredContextDragGesture.Listener() {
+                    @Override
+                    public boolean onStartDrag(
+                            final View target, final MotionEvent event) {
+                        return mLongClickListener.onLongClick(
+                                target, item.file, event.getMetaState());
+                    }
+
+                    @Override
+                    public void onShowContextMenu(final View target) {
+                        mContextListener.onContextClick(target, item.file);
+                    }
+
+                    @Override
+                    public boolean onTap(
+                            final View target, final MotionEvent event) {
+                        mClickListener.onClick(
+                                item.file, event.getMetaState(), event.getEventTime());
+                        return true;
+                    }
+                });
+        root.setOnClickListener(view ->
+                mClickListener.onClick(item.file, 0, android.os.SystemClock.uptimeMillis()));
+        root.setOnContextClickListener(view -> mContextListener.onContextClick(view, item.file));
         return item;
     }
 
@@ -467,8 +454,7 @@ final class ShellFileAdapter extends BaseAdapter {
         final TextView details;
         final FileManagerLayoutMode layoutMode;
         ShellFileInfo file;
-        int metaState;
-        long eventTime;
+        DeferredContextDragGesture gesture;
 
         ItemView(
                 final ViewGroup root,

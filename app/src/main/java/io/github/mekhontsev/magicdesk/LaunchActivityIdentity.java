@@ -125,9 +125,12 @@ final class LaunchActivityIdentity {
         return matchesPackage(mPackageName, observedPackageName);
     }
 
+    boolean ownsTask(final int userId, final String packageName) {
+        return userId == mUserId && matchesPackage(packageName);
+    }
+
     boolean matchesTask(final TaskRepository.TaskEntry task) {
-        if (task == null || task.userId != mUserId
-                || !matchesPackage(task.packageName)) {
+        if (task == null || !ownsTask(task.userId, task.packageName)) {
             return false;
         }
         return mPackageScoped

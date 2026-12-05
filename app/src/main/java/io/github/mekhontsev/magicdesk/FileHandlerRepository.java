@@ -76,15 +76,21 @@ final class FileHandlerRepository {
             for (final DesktopApplicationRepository.Entry handler
                     : DesktopApplicationRepository.queryHandlers(mimeType)) {
                 final DesktopApplicationShortcut shortcut = handler.shortcut;
-                final int detailsResource = shortcut.execBackend != DesktopExecBackend.SHELL
-                        ? R.string.file_manager_termux_command : R.string.file_manager_shell_command;
                 targets.add(new Target(null, handler, shortcut.name,
-                        context.getString(detailsResource),
+                        context.getString(commandLabel(shortcut.execBackend)),
                         DesktopApplicationIconResolver.resolve(context, shortcut), 0));
             }
         } catch (IOException ignored) {
             // Android handlers remain usable when shell lookup is absent.
         }
+    }
+
+    static int commandLabel(DesktopExecBackend backend) {
+        return switch (backend) {
+            case APP -> backend.title();
+            case SHELL -> R.string.file_manager_shell_command;
+            case TERMUX -> R.string.file_manager_termux_command;
+        };
     }
 
     private static Target preferredTarget(
@@ -100,21 +106,6 @@ final class FileHandlerRepository {
             if (component.equals(target.component)) {
                 return target;
             }
-        }
-        try {
-            final String encoded = ShellAccess.getSelectedFileHandler(
-                    source.getType(), source.getDataString());
-            final ComponentName selected = encoded == null
-                    ? null : ComponentName.unflattenFromString(encoded);
-            if (selected != null) {
-                for (final Target target : targets) {
-                    if (selected.equals(target.component)) {
-                        return target;
-                    }
-                }
-            }
-        } catch (IOException ignored) {
-            // The custom chooser remains usable when shell lookup is absent.
         }
         return null;
     }

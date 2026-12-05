@@ -8,40 +8,69 @@ final class ShellCommandExecutor
         implements ShellCommandSession.CommandExecutor {
     private final Object mStateLock = new Object();
     private final String mMarker;
-    private final boolean mInheritCommandChannel;
     interface StreamFactory { CommandStream open() throws IOException; }
     private final StreamFactory mFactory;
     private CommandStream mStream;
     private boolean mClosed;
     private boolean mCommandActive;
-    private boolean mCancelNextCommand;
+    private boolean mCancelled;
 
-    ShellCommandExecutor(String marker) { this(marker, true); }
     ShellCommandExecutor(String marker, boolean inheritCommandChannel) {
-        mMarker = marker; mInheritCommandChannel = inheritCommandChannel;
-        mFactory = null;
+        this(marker, () -> ShellAccess.openOwnedStream(pipeCommand(
+                MagicDeskApplication.applicationContext(), inheritCommandChannel)));
     }
 
     ShellCommandExecutor(String marker, StreamFactory factory) {
-        mMarker = marker; mInheritCommandChannel = false; mFactory = factory;
+        mMarker = marker; mFactory = factory;
+    }
+
+    static String pipeCommand(android.content.Context context, boolean inheritCommandChannel) {
+        final File helper = new File(context.getApplicationInfo().nativeLibraryDir, "libmagicdesk_pty_bridge.so");
+        return (inheritCommandChannel ? "" :
+                "unset MAGICDESK_COMMAND_ENDPOINT MAGICDESK_COMMAND_BUILD MAGICDESK_COMMAND_APK; ")
+                + "exec " + ShellCommandLine.quote(helper.getPath())
+                + " --pipe-shell " + ShellCommandLine.quote(AndroidShell.path(context));
     }
 
     @Override public ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout)
             throws IOException {
-        final CommandStream stream = beginCommand();
+        CommandStream stream;
+        synchronized (mStateLock) {
+            if (mClosed) throw new IOException("console shell is closed");
+            if (mCancelled) {
+                mCancelled = false;
+                throw new IOException("console command was stopped");
+            }
+            mCommandActive = true;
+            stream = mStream;
+        }
         try {
+            if (stream == null) {
+                final CommandStream opened = mFactory.open();
+                synchronized (mStateLock) {
+                    if (!mClosed && !mCancelled) stream = mStream = opened;
+                }
+                // Opening may block in another process. A retired request never writes its first command.
+                if (stream == null) {
+                    IOException stopped = new IOException("console command was stopped");
+                    closeAfterFailure(opened, stopped);
+                    throw stopped;
+                }
+            }
             // Parse the whole request before executing it, so a large request
             // cannot deadlock its writer against output from an earlier line.
             stream.writeLine("eval " + ShellCommandLine.quote(command));
             return ShellCommandOutput.read(stream.inputStream(), mMarker, stdout);
-        } catch (IOException | RuntimeException error) {
+        } catch (IOException | RuntimeException | Error error) {
+            final boolean owns;
             synchronized (mStateLock) {
-                if (mStream == stream) mStream = null;
+                owns = stream != null && mStream == stream;
+                if (owns) mStream = null;
             }
-            stream.close();
+            if (owns) closeAfterFailure(stream, error);
             throw error;
         } finally {
-            synchronized (mStateLock) { mCommandActive = false; }
+            synchronized (mStateLock) { mCommandActive = false; mCancelled = false; }
         }
     }
 
@@ -49,7 +78,8 @@ final class ShellCommandExecutor
         final CommandStream stream;
         synchronized (mStateLock) {
             if (mClosed) return;
-            if (!mCommandActive) { mCancelNextCommand = true; return; }
+            mCancelled = true;
+            if (!mCommandActive) return;
             stream = mStream;
             mStream = null;
         }
@@ -66,27 +96,8 @@ final class ShellCommandExecutor
         if (stream != null) stream.close();
     }
 
-    private CommandStream beginCommand() throws IOException {
-        synchronized (mStateLock) {
-            if (mClosed) throw new IOException("console shell is closed");
-            if (mCancelNextCommand) {
-                mCancelNextCommand = false;
-                throw new IOException("console command was stopped");
-            }
-            if (mStream == null) {
-                if (mFactory != null) mStream = mFactory.open();
-                else {
-                    final var context = MagicDeskApplication.applicationContext();
-                    final File helper = new File(context
-                            .getApplicationInfo().nativeLibraryDir, "libmagicdesk_pty_bridge.so");
-                    mStream = ShellAccess.openOwnedStream((mInheritCommandChannel ? "" :
-                            "unset MAGICDESK_COMMAND_ENDPOINT MAGICDESK_COMMAND_BUILD MAGICDESK_COMMAND_APK; ")
-                            + "exec " + ShellCommandLine.quote(helper.getPath())
-                            + " --pipe-shell " + ShellCommandLine.quote(AndroidShell.path(context)));
-                }
-            }
-            mCommandActive = true;
-            return mStream;
-        }
+    private static void closeAfterFailure(CommandStream stream, Throwable failure) {
+        try { stream.close(); }
+        catch (RuntimeException | Error cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
     }
 }

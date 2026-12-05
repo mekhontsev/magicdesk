@@ -7,6 +7,8 @@ PRoot uses the caller's Termux identity; only chroot explicitly invokes su.
 import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
+from fixture_cleanup import ReportedCleanup
+from shell_workspace import shell_directory
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -19,6 +21,7 @@ import shutil
 import statistics
 import subprocess
 import tarfile
+import tempfile
 import time
 import tomllib
 import uuid
@@ -81,6 +84,30 @@ def performance_target(summary):
             "guestOverTarget": guest / target, "met": guest <= target}
 
 
+def prepare_store(client, transport, shell, cleanup, root, work, runtime):
+    report = cleanup.report
+    with shell_directory(shell, cleanup, 'compile-benchmark', retain_on_success=True) as remote:
+        image = runtime + "/libshroot_guest_image.so"
+        store = remote + "/store"
+
+        def guest_owner(info):
+            info.uid = info.gid = 0
+            info.uname = info.gname = "root"
+            return info
+
+        with tempfile.TemporaryDirectory(dir=work, prefix='compile-import-') as tmp:
+            archive = Path(tmp) / 'root.tar'
+            with tarfile.open(archive, "w", format=tarfile.PAX_FORMAT) as stream:
+                stream.add(root, arcname=".", filter=guest_owner)
+            report["importArchiveSha256"] = digest(archive)
+            transport.upload(client, str(archive), remote + "/root.tar")
+        report["import"] = shell(shlex.join([image, "rootfs", remote + "/root.tar", remote + "/image"]))
+        shell(shlex.join(["rm", "--", remote + "/root.tar"]))
+        report["create"] = shell(shlex.join([image, "create", remote + "/image", store]))
+        report["remote"] = remote
+        return store
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path, help="Prepared sysroot and manifest.json (Debian or Alpine)")
@@ -139,12 +166,11 @@ def main():
     if state["shell"]["uid"] != 2000:
         raise RuntimeError("Guest comparison requires the selected shell UID 2000")
     tag = uuid.uuid4().hex
-    remote = "/data/local/tmp/md-compile-benchmark-" + tag
     output = work / ("compile-results-" + tag + ".json")
     report = {"id": tag, "startedUtc": datetime.now(timezone.utc).isoformat(),
               "device": state["device"], "app": state["app"],
               "runtime": args.runtime, "baselineRuntime": args.baseline_runtime,
-              "workload": args.workload, "remote": remote, "samples": [], "probes": {},
+              "workload": args.workload, "samples": [], "probes": {},
               "manifest": json.loads((work / "manifest.json").read_text()),
               "sourceHashes": {name: digest(bench / name) for name in
                                ("sqlite3.c", "shell.c", "sqlite3.h", "sqlite3ext.h", "Makefile", "run.sh", "verify-library.c", "runtime-workloads.c", "readiness-benchmark.c")},
@@ -162,10 +188,9 @@ def main():
                          "timing": "monotonic loop time for microbenchmarks; GNU time around make for compilation",
                          "identities": {"proot": os.getuid(), "chroot": 0, "guest": 2000, "guest-baseline": 2000}},
               "completed": False}
-    guest_store = args.guest_store or remote + "/store"
-    report["guestStore"] = guest_store
-    report["baselineStore"] = args.baseline_store or guest_store
-    console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
+    guest_store = args.guest_store
+    cleanup = ReportedCleanup(report)
+    console = None
 
     def save():
         output.write_text(json.dumps(report, indent=2) + "\n")
@@ -220,25 +245,17 @@ def main():
                    + "\n" + shlex.join(["chcon", "-hR", bench_context, str(bench)])])
 
     try:
+        console = client.call("console.open", {"backend": "shell"})["sessionId"]
         report["hostIdentity"] = local(["id"])
-        report["prootVersion"] = local(["proot", "--version"])
-        report["prootPackage"] = local(["dpkg-query", "-W", "proot"])
+        if "proot" in args.modes or "chroot" in args.modes:
+            report["prootVersion"] = local(["proot", "--version"])
+            report["prootPackage"] = local(["dpkg-query", "-W", "proot"])
         report["kernel"] = shell("uname -a")
         report["shellIdentity"] = shell("id")
-        if any(mode.startswith("guest") for mode in args.modes) and not args.guest_store:
-            archive = work / ("compile-root-" + tag + ".tar")
-            def guest_owner(info):
-                info.uid = info.gid = 0
-                info.uname = info.gname = "root"
-                return info
-            with tarfile.open(archive, "w", format=tarfile.PAX_FORMAT) as stream:
-                stream.add(root, arcname=".", filter=guest_owner)
-            shell(shlex.join(["mkdir", "-p", remote]))
-            transport.upload(client, str(archive), remote + "/root.tar")
-            image = args.runtime + "/libshroot_guest_image.so"
-            report["import"] = shell(shlex.join([image, "rootfs", remote + "/root.tar", remote + "/image"]))
-            report["create"] = shell(shlex.join([image, "create", remote + "/image", guest_store]))
-            report["importArchiveSha256"] = digest(archive)
+        if not guest_store and ("guest" in args.modes or "guest-baseline" in args.modes and not args.baseline_store):
+            guest_store = prepare_store(client, transport, shell, cleanup, root, work, args.runtime)
+        report["guestStore"] = guest_store
+        report["baselineStore"] = args.baseline_store or guest_store
         if "guest" in args.modes:
             report["runtimeHashes"] = shell("sha256sum " + shlex.quote(args.runtime) + "/libshroot_guest_*.so")
         if "guest-baseline" in args.modes:
@@ -331,11 +348,11 @@ def main():
             report["samples"][-1]["error"] = report["error"]
         raise
     finally:
-        try:
-            client.call("console.close", {"sessionId": console})
-        finally:
-            save()
-            print("Report:", output, flush=True)
+        if console is not None:
+            with cleanup.step("close shell console"):
+                client.call("console.close", {"sessionId": console})
+        cleanup.write(output)
+        print("Report:", output, flush=True)
 
 
 if __name__ == "__main__":

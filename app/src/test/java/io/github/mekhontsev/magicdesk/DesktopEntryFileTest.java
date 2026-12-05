@@ -16,6 +16,17 @@ import java.util.function.Function;
 import org.junit.Test;
 
 public final class DesktopEntryFileTest {
+    @Test
+    public void fileContentsCannotSubstituteAnotherUnicodeCharacter() throws IOException {
+        assertThrows(IOException.class, () -> DesktopEntryFile.readUtf8(
+                new ByteArrayInputStream(new byte[]{(byte) 0xc3})));
+        assertThrows(IllegalArgumentException.class, () ->
+                DesktopEntryFile.encodeWebLink("name\ud800", "https://example.org/"));
+        String encoded = DesktopEntryFile.encodeWebLink("name\ufffd\ud83c\udf10", "https://example.org/");
+        assertEquals(encoded, DesktopEntryFile.readUtf8(new ByteArrayInputStream(
+                encoded.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+    }
+
     @Test public void standardStartupClassSurvivesX11RoundTrip() {
         var source = new DesktopApplicationShortcut("Calc", "", "libreoffice --calc", null, "",
                 DesktopLaunchMode.AUTO, false, DesktopExecBackend.TERMUX, false)
@@ -208,6 +219,12 @@ public final class DesktopEntryFileTest {
 
     @Test
     public void appShortcutRoundTripPreservesTypedReference() {
+        for (String id : new String[]{"compose", " compose ", " ", "a/b:\\c\t"}) {
+            checkAppShortcutRoundTrip(id);
+        }
+    }
+
+    private void checkAppShortcutRoundTrip(String id) {
         final AppLaunchTarget target = AppLaunchTarget.packageDefault(
                 "example.application");
         final DesktopApplicationShortcut source =
@@ -223,13 +240,14 @@ public final class DesktopEntryFileTest {
                         false,
                         "",
                         DesktopMimeTypes.empty(),
-                        "compose");
+                        id);
 
         final DesktopApplicationShortcut parsed =
                 (DesktopApplicationShortcut) DesktopEntryFile.parse(
                         DesktopEntryFile.encodeApplication(source));
 
-        assertEquals("compose", parsed.appShortcutId);
+        assertEquals(id, parsed.appShortcutId);
+        assertEquals(id, new AndroidShortcutSpec(null, parsed.launchTarget, parsed.appShortcutId).shortcutId);
         assertEquals(target, parsed.launchTarget);
         assertTrue(parsed.hasAppShortcutLaunch());
         assertFalse(parsed.hasIntentLaunch());

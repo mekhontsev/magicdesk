@@ -84,6 +84,7 @@ final class AndroidDesktopActionCatalog {
         final Intent intent;
         final boolean expectResult;
         final String name;
+        AppIdentity application = null;
         switch (id == null ? "" : id.trim()) {
             case "open-document":
                 intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -116,7 +117,7 @@ final class AndroidDesktopActionCatalog {
                 name = "Create document";
                 break;
             case "app-details":
-                final AppIdentity application = AppIdentity.fromPersistentKey(
+                application = AppIdentity.fromPersistentKey(
                         optionalString(parameters, "appIdentity", ""));
                 intent = appDetailsIntent(application);
                 expectResult = false;
@@ -170,8 +171,7 @@ final class AndroidDesktopActionCatalog {
                         "",
                         expectResult);
         final AndroidDesktopAction action = AndroidDesktopAction.request(id, source, request);
-        return "app-details".equals(id) ? action.forApplication(AppIdentity.fromPersistentKey(
-                parameters.getString("appIdentity"))) : action;
+        return application == null ? action : action.forApplication(application);
     }
 
     static Intent appDetailsIntent(AppIdentity application) {

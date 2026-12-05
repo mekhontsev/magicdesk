@@ -23,6 +23,12 @@ def version_key(name):
     return parts + (0,) * (4 - len(parts))
 
 
+def version_code(text):
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", text) or int(text) > 2147483647:
+        raise ValueError("versionCode must be a positive decimal Java int")
+    return int(text)
+
+
 def properties(text):
     values = {}
     for line in text.splitlines():
@@ -34,13 +40,24 @@ def properties(text):
             values[key] = value.strip()
     try:
         name = values["magicDeskVersionName"]
-        code = int(values["magicDeskVersionCode"])
-    except (KeyError, ValueError) as error:
+        code = version_code(values["magicDeskVersionCode"])
+    except KeyError as error:
         raise ValueError("Missing or invalid version properties") from error
     version_key(name)
-    if not 0 < code <= 2147483647:
-        raise ValueError("versionCode must be a positive Java int")
     return name, code
+
+
+def check_next(repo, name, code):
+    try:
+        next_key = version_key(name)
+        next_code = version_code(code)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    current, current_code = properties((repo / "gradle.properties").read_text(encoding="utf-8"))
+    if next_key <= version_key(current):
+        raise ValueError(f"Version must be newer than {current}")
+    if next_code <= current_code:
+        raise ValueError(f"versionCode must be greater than {current_code}")
 
 
 def released_code(repo, tag):
@@ -100,11 +117,21 @@ def verify(repo, channel, tag=None, main_ref="refs/remotes/origin/main"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--channel", required=True, choices=("main", "develop", "release"))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--channel", choices=("main", "develop", "release"))
+    mode.add_argument("--check-next", nargs=2, metavar=("VERSION", "CODE"))
     parser.add_argument("--tag")
     args = parser.parse_args()
     try:
-        print(verify(Path(__file__).resolve().parents[1], args.channel, args.tag))
+        repo = Path(__file__).resolve().parents[1]
+        if args.check_next:
+            if args.tag is not None:
+                parser.error("--tag requires --channel release")
+            check_next(repo, *args.check_next)
+        else:
+            print(verify(repo, args.channel, args.tag))
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Version verification failed: {error}\n")
 

@@ -15,6 +15,8 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public final class FileTreeTransferTest {
+    private final FileTreeTransfer transfer = new FileTreeTransfer(path ->
+            Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS));
     @Rule
     public final TestFileSystem files = new TestFileSystem();
 
@@ -23,7 +25,7 @@ public final class FileTreeTransferTest {
         final Path source = file("source", "new");
         final Path target = file("target", "existing");
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, progress()));
         assertEquals("existing", Files.readString(target));
         assertEquals("new", Files.readString(source));
@@ -35,7 +37,7 @@ public final class FileTreeTransferTest {
         final Path target = files.newDirectory("target");
         Files.writeString(target.resolve("keep"), "existing");
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, progress()));
         assertTrue(Files.exists(target.resolve("keep")));
         assertEquals("existing", Files.readString(target.resolve("keep")));
@@ -46,7 +48,7 @@ public final class FileTreeTransferTest {
         final Path source = file("source", "new");
         final Path target = file("target", "existing");
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, true, progress()));
         assertEquals("existing", Files.readString(target));
         assertEquals("new", Files.readString(source));
@@ -68,7 +70,7 @@ public final class FileTreeTransferTest {
             }
         };
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, cancelled));
         assertFalse(Files.exists(target));
     }
@@ -90,7 +92,7 @@ public final class FileTreeTransferTest {
             }
         };
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, cancelled));
         assertTrue(Files.exists(target.resolve("other-process-file")));
         assertFalse(Files.exists(target.resolve("copy")));
@@ -106,7 +108,7 @@ public final class FileTreeTransferTest {
         final Path target = files.root().resolve("target");
         final AtomicLong bytes = new AtomicLong();
 
-        FileTreeTransfer.transfer(source, target, false, new FileTreeTransfer.Progress() {
+        transfer.transfer(source, target, false, new FileTreeTransfer.Progress() {
             @Override
             public void checkCancelled() {
             }
@@ -129,7 +131,7 @@ public final class FileTreeTransferTest {
         final Path source = file("source", "payload");
         final Path target = files.root().resolve("target");
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, failAfterWrite(() -> { })));
 
         assertFalse(Files.exists(target));
@@ -153,7 +155,7 @@ public final class FileTreeTransferTest {
         };
 
         assertThrows(IOException.class, () ->
-                FileTreeTransfer.copyAndDeleteSource(source, target, replacingWriter));
+                transfer.copyAndDeleteSource(source, target, replacingWriter));
         assertEquals("payload", Files.readString(source));
         assertEquals("keep", Files.readString(target));
     }
@@ -164,7 +166,7 @@ public final class FileTreeTransferTest {
         final Path target = files.root().resolve("target");
         final Path replacement = file("replacement", "keep");
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, failAfterWrite(() -> {
                     Files.delete(target);
                     Files.move(replacement, target);
@@ -180,7 +182,7 @@ public final class FileTreeTransferTest {
         final Path target = files.root().resolve("target");
         final Path moved = files.root().resolve("moved");
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, failAfterWrite(() -> {
                     Files.move(target, moved);
                     Files.createSymbolicLink(target, moved);
@@ -197,7 +199,7 @@ public final class FileTreeTransferTest {
         final Path target = files.root().resolve("target");
         Files.createSymbolicLink(target, outside);
 
-        assertThrows(IOException.class, () -> FileTreeTransfer.transfer(
+        assertThrows(IOException.class, () -> transfer.transfer(
                 source, target, false, progress()));
 
         assertEquals("keep", Files.readString(outside));
@@ -225,11 +227,51 @@ public final class FileTreeTransferTest {
         };
 
         final IOException failure = assertThrows(IOException.class,
-                () -> FileTreeTransfer.copyAndDeleteSource(source, target, cancellation));
+                () -> transfer.copyAndDeleteSource(source, target, cancellation));
 
         assertTrue(failure.getMessage().contains("could not fully remove"));
         assertEquals("payload", Files.readString(source));
         assertEquals("payload", Files.readString(target));
+    }
+
+    @Test
+    public void completedCopyNeverRemovesUncopiedSourceOrReplacement() throws Exception {
+        Path source = files.newDirectory("source");
+        Path original = Files.writeString(source.resolve("one"), "copied");
+        Path replacement = file("replacement", "replacement");
+        Path target = files.root().resolve("target");
+        var observer = new FileTreeTransfer.Progress() {
+            public void checkCancelled() {}
+            public void addBytes(int count, Path file) throws IOException {
+                Files.move(original, files.root().resolve("moved"));
+                Files.move(replacement, original);
+                Files.writeString(source.resolve("later"), "new");
+            }
+        };
+        assertThrows(IOException.class, () -> transfer.copyAndDeleteSource(source, target, observer));
+        assertEquals("replacement", Files.readString(original));
+        assertEquals("new", Files.readString(source.resolve("later")));
+        assertEquals("copied", Files.readString(target.resolve("one")));
+    }
+
+    @Test
+    public void newlyAddedSourceChildIsNotPartOfCompletedMove() throws Exception {
+        Path source = files.newDirectory("dir");
+        Files.writeString(source.resolve("one"), "copied");
+        Path target = files.root().resolve("copy");
+        var observer = new FileTreeTransfer.Progress() {
+            public void checkCancelled() throws IOException {
+                if (pending) {
+                    pending = false;
+                    Files.writeString(source.resolve("late"), "keep");
+                }
+            }
+            boolean pending;
+            public void addBytes(int count, Path file) { pending = true; }
+        };
+        assertThrows(IOException.class, () -> transfer.copyAndDeleteSource(source, target, observer));
+        assertEquals("keep", Files.readString(source.resolve("late")));
+        assertEquals("copied", Files.readString(target.resolve("one")));
     }
 
     private interface Mutation {
@@ -255,7 +297,7 @@ public final class FileTreeTransferTest {
         final Path source = file("source", "payload");
         final Path target = files.root().resolve("target");
 
-        FileTreeTransfer.transfer(source, target, true, progress());
+        transfer.transfer(source, target, true, progress());
 
         assertFalse(Files.exists(source));
         assertEquals("payload", Files.readString(target));

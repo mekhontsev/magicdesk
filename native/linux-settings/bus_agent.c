@@ -4,8 +4,11 @@
 #include "bus_agent.h"
 #include "bus_wire.h"
 #include "../magicdesk_unix_connect.h"
+#include <arpa/inet.h>
 #include <errno.h>
-#include <dirent.h>
+#include "../magicdesk_child_fds.h"
+#include "../magicdesk_parent_socket.h"
+#include "../magicdesk_exec_status.h"
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
@@ -14,7 +17,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/prctl.h>
+#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
@@ -23,16 +26,6 @@
 #include <unistd.h>
 
 typedef struct { int socket, failed; unsigned matches[3]; DBusConnection *bus[3]; MdBusFds fds; } Agent;
-static int close_inherited(int keep) {
-    DIR *directory = opendir("/proc/self/fd");
-    if (!directory) return -1;
-    struct dirent *entry;
-    while ((entry = readdir(directory))) {
-        char *end; long fd = strtol(entry->d_name, &end, 10);
-        if (!*end && fd > 2 && fd != keep && fd != dirfd(directory)) close((int)fd);
-    }
-    closedir(directory); return 0;
-}
 static int transfer(int fd, void *buffer, size_t length, int writing) {
     unsigned char *p = buffer;
     while (length) {
@@ -45,19 +38,22 @@ static int transfer(int fd, void *buffer, size_t length, int writing) {
 }
 static int send_frame(Agent *a, MdBusWire *w) {
     if (w->failed) return -1;
-    MdBusWire header = {0}; md_bus_write_u32(&header, (uint32_t)w->size);
-    int result = transfer(a->socket, header.data, header.size, 1) || transfer(a->socket, w->data, w->size, 1);
-    md_bus_wire_clear(&header); return result ? -1 : 0;
+    uint32_t header = htonl((uint32_t)w->size);
+    return transfer(a->socket, &header, sizeof(header), 1) || transfer(a->socket, w->data, w->size, 1) ? -1 : 0;
+}
+static void response_header(MdBusWire *w, uint32_t id, uint32_t kind, unsigned bus, DBusMessage *message,
+        const char *error, const char *detail) {
+    md_bus_write_u32(w, id); md_bus_write_u32(w, kind); md_bus_write_u32(w, bus);
+    md_bus_write_text(w, message ? dbus_message_get_sender(message) : NULL);
+    md_bus_write_text(w, message ? dbus_message_get_path(message) : NULL);
+    md_bus_write_text(w, message ? dbus_message_get_interface(message) : NULL);
+    md_bus_write_text(w, message ? dbus_message_get_member(message) : NULL);
+    md_bus_write_text(w, error); md_bus_write_text(w, detail);
 }
 static int response(Agent *a, uint32_t id, uint32_t kind, unsigned bus, DBusMessage *message,
         const char *error, const char *detail) {
     MdBusWire w = {0}; uint64_t before = a->fds.next;
-    md_bus_write_u32(&w, id); md_bus_write_u32(&w, kind); md_bus_write_u32(&w, bus);
-    md_bus_write_text(&w, message ? dbus_message_get_sender(message) : NULL);
-    md_bus_write_text(&w, message ? dbus_message_get_path(message) : NULL);
-    md_bus_write_text(&w, message ? dbus_message_get_interface(message) : NULL);
-    md_bus_write_text(&w, message ? dbus_message_get_member(message) : NULL);
-    md_bus_write_text(&w, error); md_bus_write_text(&w, detail);
+    response_header(&w, id, kind, bus, message, error, detail);
     int result = 0;
     if (message) result = md_bus_values_write(&w, message, &a->fds);
     else md_bus_write_u32(&w, 0);
@@ -66,8 +62,9 @@ static int response(Agent *a, uint32_t id, uint32_t kind, unsigned bus, DBusMess
             close(a->fds.fd[i]); a->fds.fd[i] = -1;
         }
         md_bus_wire_clear(&w);
-        if (kind == 2) return -1; // Never silently lose an event: disconnect invalidates all observations.
-        return response(a, id, 1, bus, NULL, "LIMIT_EXCEEDED", "D-Bus result exceeds transport limits");
+        if (!id) return -1; // Unsolicited events and the handshake have no request to answer.
+        response_header(&w, id, 1, bus, NULL, "LIMIT_EXCEEDED", "D-Bus result exceeds transport limits");
+        md_bus_write_u32(&w, 0);
     }
     result = send_frame(a, &w); md_bus_wire_clear(&w); return result;
 }
@@ -78,15 +75,11 @@ static DBusHandlerResult signal_filter(DBusConnection *connection, DBusMessage *
     if (bus < 3 && response(a, 0, 2, bus, message, NULL, NULL)) a->failed = 1;
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
-static int64_t monotonic_millis(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-}
 static int remaining_timeout(int64_t deadline, DBusError *error) {
-    int64_t remaining = deadline - monotonic_millis();
-    if (remaining > 0) return (int)remaining;
-    dbus_set_error_const(error, DBUS_ERROR_TIMEOUT, "D-Bus request deadline exceeded");
+    int remaining = md_deadline_remaining(deadline);
+    if (remaining > 0) return remaining;
+    if (!remaining) dbus_set_error_const(error, DBUS_ERROR_TIMEOUT, "D-Bus request deadline exceeded");
+    else dbus_set_error_const(error, DBUS_ERROR_FAILED, "Could not read monotonic clock");
     return 0;
 }
 static DBusConnection *connect_bus(Agent *a, unsigned bus, DBusError *error, int64_t deadline) {
@@ -120,64 +113,77 @@ static DBusConnection *connect_bus(Agent *a, unsigned bus, DBusError *error, int
     }
     return connection;
 }
-static int launch(Agent *a, MdBusWire *w, uint32_t id) {
+static int launch(Agent *a, MdBusWire *w, uint32_t id, int64_t deadline) {
     char *argv[257] = {0}, *env[33] = {0}; int result = -1;
     uint32_t argc = md_bus_read_u32(w), envc = 0;
-    if (!argc || argc > 256) goto done;
-    for (unsigned i = 0; i < argc; ++i) if (!(argv[i] = md_bus_read_text(w))) goto done;
-    envc = md_bus_read_u32(w); if (envc > 32) goto done;
+    if (!argc || argc > 256) goto invalid;
+    for (unsigned i = 0; i < argc; ++i) if (!(argv[i] = md_bus_read_text(w))) goto invalid;
+    envc = md_bus_read_u32(w); if (envc > 32) goto invalid;
     for (unsigned i = 0; i < envc; ++i) {
         env[i] = md_bus_read_text(w);
-        if (!env[i] || !strchr(env[i], '=') || env[i][0] == '=') goto done;
+        if (!env[i] || !strchr(env[i], '=') || env[i][0] == '=') goto invalid;
     }
-    if (w->failed || w->at != w->size || !*argv[0]) goto done;
-    int pipefd[2]; if (pipe2(pipefd, O_CLOEXEC)) goto done;
+    if (w->failed || w->at != w->size || !*argv[0]) goto invalid;
+    int pipefd[2]; if (md_exec_pipe(pipefd)) goto unavailable;
     pid_t pid = fork();
     if (!pid) {
         close(pipefd[0]);
         struct sigaction action = {.sa_handler = SIG_DFL}; sigemptyset(&action.sa_mask);
         sigaction(SIGTERM, &action, NULL); sigaction(SIGCHLD, &action, NULL);
-        if (close_inherited(pipefd[1])) {
-            int error = errno; (void)write(pipefd[1], &error, sizeof(error)); _exit(127);
+        sigset_t children; sigemptyset(&children); sigaddset(&children, SIGCHLD);
+        if (sigprocmask(SIG_UNBLOCK, &children, NULL)) {
+            md_exec_report_error(pipefd[1], errno); _exit(127);
+        }
+        if (md_child_close_fds(pipefd[1])) {
+            md_exec_report_error(pipefd[1], errno); _exit(127);
         }
         unsetenv("MAGICDESK_AUTOMATION_TOKEN"); unsetenv("MAGICDESK_AUTOMATION_SOCKET"); unsetenv("MAGICDESK_AUTOMATION_HELPER");
         for (unsigned i = 0; i < envc; ++i) {
             char *equal = strchr(env[i], '='); *equal = 0;
             if (setenv(env[i], equal + 1, 1)) {
-                int error = errno; (void)write(pipefd[1], &error, sizeof(error)); _exit(127);
+                md_exec_report_error(pipefd[1], errno); _exit(127);
             }
         }
         execvp(argv[0], argv);
-        int error = errno; (void)write(pipefd[1], &error, sizeof(error)); _exit(127);
+        md_exec_report_error(pipefd[1], errno); _exit(127);
+    }
+    if (pid < 0) {
+        int saved = errno; close(pipefd[0]); close(pipefd[1]); errno = saved; goto unavailable;
     }
     close(pipefd[1]);
-    if (pid < 0) { close(pipefd[0]); goto done; }
-    struct pollfd event = {.fd = pipefd[0], .events = POLLIN};
     // EVENT_WAIT: exec closes the error pipe; deadline cancels only this newly created command.
-    int ready; do { ready = poll(&event, 1, 5000); } while (ready < 0 && errno == EINTR);
-    int error = 0; ssize_t n = ready > 0 ? read(pipefd[0], &error, sizeof(error)) : -1;
+    int status = md_exec_status(pipefd[0], deadline), error = errno;
     close(pipefd[0]);
-    if (n != 0) {
-        if (n < 0) kill(pid, SIGKILL);
-        result = response(a, id, 1, 0, NULL, "LAUNCH_FAILED", n > 0 ? strerror(error) : "Launch deadline exceeded");
+    if (status != 0) {
+        if (status < 0) kill(pid, SIGKILL);
+        result = response(a, id, 1, 0, NULL, "LAUNCH_FAILED", strerror(error));
     } else {
         DBusMessage *message = dbus_message_new_signal("/org/magicdesk/automation", "org.magicdesk.Automation", "Launched");
         dbus_uint32_t value = (dbus_uint32_t)pid;
-        if (message && dbus_message_append_args(message, DBUS_TYPE_UINT32, &value, DBUS_TYPE_INVALID))
-            result = response(a, id, 0, 0, message, NULL, NULL);
-        if (message) dbus_message_unref(message);
+        if (!message || !dbus_message_append_args(message, DBUS_TYPE_UINT32, &value, DBUS_TYPE_INVALID)) {
+            if (message) dbus_message_unref(message);
+            goto done; // exec succeeded; never report a second, contradictory launch outcome.
+        }
+        result = response(a, id, 0, 0, message, NULL, NULL);
+        dbus_message_unref(message);
     }
+    goto done;
+invalid:
+    result = response(a, id, 1, 0, NULL, "INVALID_ARGUMENT", "Invalid Linux launch");
+    goto done;
+unavailable:
+    result = response(a, id, 1, 0, NULL, "LAUNCH_FAILED", strerror(errno));
 done:
-    for (unsigned i = 0; i < 257; ++i) free(argv[i]);
-    for (unsigned i = 0; i < 33; ++i) free(env[i]);
-    if (result == -1) return response(a, id, 1, 0, NULL, "INVALID_ARGUMENT", "Invalid or unavailable Linux launch");
+    for (unsigned i = 0; argv[i]; ++i) free(argv[i]);
+    for (unsigned i = 0; env[i]; ++i) free(env[i]);
     return result;
 }
 static int request(Agent *a, MdBusWire *w) {
     uint32_t id = md_bus_read_u32(w), op = md_bus_read_u32(w), bus = md_bus_read_u32(w), timeout = md_bus_read_u32(w);
     if (w->failed || !id || bus >= 3 || timeout < 1 || timeout > 10000) return -1;
-    int64_t deadline = monotonic_millis() + timeout;
-    if (op == 6) return launch(a, w, id);
+    int64_t deadline = md_deadline_after(op == 6 && timeout > 5000 ? 5000 : (int)timeout);
+    if (deadline < 0) return response(a, id, 1, bus, NULL, "CLOCK_FAILED", strerror(errno));
+    if (op == 6) return launch(a, w, id, deadline);
     DBusError error = DBUS_ERROR_INIT;
     DBusMessage *message = NULL, *reply = NULL;
     char *destination = NULL, *path = NULL, *interface = NULL, *member = NULL, *text = NULL;
@@ -251,9 +257,17 @@ static int serve(int socket, const char *private_bus) {
     struct timeval timeout = {.tv_sec = 5};
     if (setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))
             || setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout))) return 1;
-    if (hello(&a, private_bus)) return 1;
+    /* Never auto-reap a PID during its exec handshake. Only the idle event loop
+     * reaps; children of synchronous library calls stay waitable for their owner. */
+    struct sigaction action = {.sa_handler = SIG_DFL, .sa_flags = SA_NOCLDSTOP};
+    sigemptyset(&action.sa_mask);
+    sigset_t children; sigemptyset(&children); sigaddset(&children, SIGCHLD);
+    if (sigaction(SIGCHLD, &action, NULL) || sigprocmask(SIG_BLOCK, &children, NULL)) return 1;
+    int exits = signalfd(-1, &children, SFD_NONBLOCK | SFD_CLOEXEC);
+    if (exits < 0) return 1;
+    if (hello(&a, private_bus)) { close(exits); return 1; }
     while (!a.failed) {
-        struct pollfd items[4] = {{.fd = socket, .events = POLLIN}};
+        struct pollfd items[5] = {{.fd = socket, .events = POLLIN}, [4] = {.fd = exits, .events = POLLIN}};
         int queued = 0;
         for (unsigned i = 0; i < 3; ++i) {
             items[i + 1].fd = -1;
@@ -263,10 +277,16 @@ static int serve(int socket, const char *private_bus) {
             queued |= dbus_connection_get_dispatch_status(a.bus[i]) == DBUS_DISPATCH_DATA_REMAINS;
         }
         if (a.failed) break;
-        // EVENT_WAIT: command or D-Bus traffic. No idle polling; a partial command has a five-second IO bound.
-        int n = poll(items, 4, queued ? 0 : -1);
+        // EVENT_WAIT: command, bus traffic or child exit; no idle polling.
+        int n = poll(items, 5, queued ? 0 : -1);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 || items[0].revents & (POLLHUP | POLLERR | POLLNVAL)) break;
+        if (items[4].revents & POLLIN) {
+            struct signalfd_siginfo notice;
+            if (read(exits, &notice, sizeof(notice)) < 0 && errno != EINTR && errno != EAGAIN) break;
+            pid_t child;
+            do { child = waitpid(-1, NULL, WNOHANG); } while (child > 0 || (child < 0 && errno == EINTR));
+        }
         if (items[0].revents & POLLIN) {
             unsigned char header[4]; MdBusWire h = {.data = header, .size = sizeof(header)};
             if (transfer(socket, header, sizeof(header), 0)) break;
@@ -284,14 +304,12 @@ static int serve(int socket, const char *private_bus) {
         }
     }
     for (unsigned i = 0; i < 3; ++i) if (a.bus[i]) { dbus_connection_close(a.bus[i]); dbus_connection_unref(a.bus[i]); }
-    md_bus_fds_clear(&a.fds); return 0;
+    close(exits); md_bus_fds_clear(&a.fds); return 0;
 }
-static volatile sig_atomic_t owner_socket = -1;
-static void owner_died(int signal) { (void)signal; if (owner_socket >= 0) shutdown(owner_socket, SHUT_RDWR); }
 static int connect_owner(void) {
     const char *endpoint = getenv("MAGICDESK_AUTOMATION_SOCKET"), *token = getenv("MAGICDESK_AUTOMATION_TOKEN");
     if (!endpoint || !token || strlen(token) != 64 || strlen(endpoint) > 106 || !*endpoint) { errno = EINVAL; return -1; }
-    int socket_fd = md_unix_connect(endpoint);
+    int socket_fd = md_unix_connect(endpoint, MD_UNIX_WAIT);
     if (socket_fd < 0) return -1;
     struct timeval timeout = {.tv_sec = 5};
     unsigned char accepted;
@@ -314,14 +332,9 @@ int md_bus_agent_start(void) {
     pid_t parent = getpid(), worker = fork();
     if (worker < 0) { close(socket_fd); return -1; }
     if (!worker) {
-        owner_socket = socket_fd;
-        struct sigaction action = {.sa_handler = owner_died}; sigemptyset(&action.sa_mask);
-        if (sigaction(SIGTERM, &action, NULL) || prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent) _exit(1);
-        struct sigaction reap = {.sa_handler = SIG_IGN}; sigemptyset(&reap.sa_mask);
-        if (sigaction(SIGCHLD, &reap, NULL) || close_inherited(socket_fd)) _exit(1);
-        int null = open("/dev/null", O_RDWR | O_CLOEXEC);
-        for (int i = 0; i < 3; ++i) { if (null >= 0) dup2(null, i); else close(i); }
-        if (null > 2) close(null);
+        socket_fd = md_child_detach(socket_fd);
+        if (socket_fd < 0) _exit(1);
+        if (md_parent_socket_watch(socket_fd, parent)) _exit(1);
         _exit(serve(socket_fd, ""));
     }
     close(socket_fd);
@@ -379,14 +392,12 @@ int md_bus_session_start(const char *helper) {
         close(ready[0]);
         /* Detached launchers may close their UNIX session. The authenticated owner socket
          * still cancels this private bus; no daemon or temporary socket is globally retained. */
-        if (setsid() < 0 || close_inherited(ready[1]) || fcntl(ready[1], F_SETFD, 0)) _exit(1);
+        if (setsid() < 0) _exit(1);
+        ready[1] = md_child_detach(ready[1]);
+        if (ready[1] < 0 || fcntl(ready[1], F_SETFD, 0)) _exit(1);
         struct sigaction action = {.sa_handler = SIG_DFL}; sigemptyset(&action.sa_mask);
         sigaction(SIGCHLD, &action, NULL); sigaction(SIGTERM, &action, NULL); sigaction(SIGHUP, &action, NULL);
         sigprocmask(SIG_SETMASK, &action.sa_mask, NULL);
-        int null = open("/dev/null", O_RDWR | O_CLOEXEC);
-        if (null < 0) _exit(1);
-        for (int fd = 0; fd < 3; ++fd) if (dup2(null, fd) < 0) _exit(1);
-        if (null > 2) close(null);
         char descriptor[32]; snprintf(descriptor, sizeof(descriptor), "%d", ready[1]);
         execlp("dbus-run-session", "dbus-run-session", "--", helper, "--session-agent", descriptor, (char *)NULL);
         _exit(127);
@@ -394,15 +405,11 @@ int md_bus_session_start(const char *helper) {
     close(ready[1]);
     char address[4096]; size_t length = 0;
     int result = -1;
-    int64_t deadline = monotonic_millis() + 10000;
-    while (worker > 0 && length < sizeof(address) - 1) {
-        int64_t remaining = deadline - monotonic_millis();
-        if (remaining <= 0) { errno = ETIMEDOUT; break; }
+    int64_t deadline = worker > 0 ? md_deadline_after(10000) : -1;
+    while (deadline >= 0 && length < sizeof(address) - 1) {
         struct pollfd event = {.fd = ready[0], .events = POLLIN};
         /* EVENT_WAIT: private bus address after owner admission; expiry cancels only this startup. */
-        int polled = poll(&event, 1, (int)remaining);
-        if (polled < 0 && errno == EINTR) continue;
-        if (polled <= 0) { if (!polled) errno = ETIMEDOUT; break; }
+        if (md_poll_until(&event, deadline) <= 0) break;
         ssize_t n = read(ready[0], address + length, sizeof(address) - 1 - length);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) { if (!n) errno = EPIPE; break; }

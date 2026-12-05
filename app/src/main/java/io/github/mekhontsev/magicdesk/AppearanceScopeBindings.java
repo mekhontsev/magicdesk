@@ -6,7 +6,7 @@ import android.view.Display;
 import java.util.Objects;
 import java.util.WeakHashMap;
 
-/** Hosts supply identity explicitly. Unwrapping never acquires a service or inspects a display. */
+/** Context bindings take precedence over a live display hint; neither lookup acquires a service. */
 final class AppearanceScopeBindings {
     private record Binding(String scope, int displayId) { }
     private static final WeakHashMap<Context, Binding> SCOPES = new WeakHashMap<>();

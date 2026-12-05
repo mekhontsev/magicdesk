@@ -10,6 +10,8 @@ static const char *probe_command = "magicdesk-cwd-probe";
 
 /* The test binary acts as the child executable so login profiles cannot run. */
 static int child_probe(const char *mode) {
+    struct sigaction action;
+    if (sigaction(SIGPIPE, NULL, &action) || action.sa_handler != SIG_DFL) return 124;
     const char *marker = getenv(marker_environment);
     const char *pwd = getenv("PWD");
     char directory[PATH_MAX];
@@ -87,6 +89,7 @@ static void check_stdio_command(const char *executable, const char *directory,
     pid_t relay = fork();
     assert(relay >= 0);
     if (!relay) {
+        assert(signal(SIGCHLD, SIG_IGN) != SIG_ERR);
         assert(dup2(input[0], STDIN_FILENO) == STDIN_FILENO);
         assert(dup2(output[1], STDOUT_FILENO) == STDOUT_FILENO);
         close(input[0]); close(input[1]); close(output[0]); close(output[1]);
@@ -154,6 +157,15 @@ int main(int argc, char **argv) {
     assert(file >= 0);
     assert(close(file) == 0);
 
+    pid_t tester = fork();
+    assert(tester >= 0);
+    if (!tester) {
+        close(STDIN_FILENO); close(STDOUT_FILENO);
+        check_startup(executable, missing, marker, ENOENT, 0);
+        _exit(0);
+    }
+    int status;
+    assert(waitpid(tester, &status, 0) == tester && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     for (int with_command = 0; with_command <= 1; with_command++) {
         check_startup(executable, missing, marker, ENOENT, with_command);
         check_startup(executable, not_directory, marker, ENOTDIR, with_command);

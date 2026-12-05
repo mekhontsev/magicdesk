@@ -7,9 +7,11 @@ import json
 from pathlib import Path
 import re
 import shlex
+from graphical_recipe import recipe_command
 import socket
 import subprocess
 from test_oci_services import Suite, write_script
+from graphical_fixture import FixtureCleanup
 
 
 def main():
@@ -28,11 +30,9 @@ def main():
     extension = project + '/driver'
     log = suite.base + '/vscode.log'
     receipt = log + '.exit'
-    session = display = connection = None
-    listener = socket.socket()
-    listener.bind(('127.0.0.1', 0))
-    listener.listen(1)
-    listener.settimeout(120)
+    display = listener = connection = None
+    owns_project = False
+    cleanup = FixtureCleanup(suite.report)
     suite.report.update(instance=args.store, sandboxFlagsDisabled=False, isolationEstablished=False,
                         debugTransport=args.debug_transport)
 
@@ -43,8 +43,14 @@ def main():
         return value
 
     try:
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        listener.settimeout(120)
         before = suite.client.call('get_state')
         assert before['readiness']['interactive'] and not before['readiness']['deviceLocked']
+        suite.command(suite.run(args.store, '--', '/bin/mkdir', project))
+        owns_project = True
         suite.command(suite.run(args.store, '--', '/bin/mkdir', '-p', extension, project + '/data/User'))
         write_script(suite, args.store, project + '/main.c', '#include <stdio.h>\nint main(void) {\n'
                      '    volatile int value = 40;\n    puts("GDB fixture");\n    value += 2;\n'
@@ -67,8 +73,8 @@ def main():
         suite.command(['/system/bin/sh', '-c', 'printf %s "$1" > "$2"; chmod 700 "$2"',
                        'fixture', wrapper, suite.base + '/shroot'])
         display = suite.client.call('create_display', {'type': 'virtual', 'width': 1280, 'height': 900, 'densityDpi': 160})
-        session = suite.client.call('graphics.start', {'protocol': 'x11', 'backend': 'shell', 'connection': 'routed',
-            'name': 'VS Code sandbox and GDB', 'keyboardDirectory': args.keyboard_directory})['sessionId']
+        session = cleanup.start_session(suite.client, {'protocol': 'x11', 'backend': 'shell', 'connection': 'routed',
+            'name': 'VS Code sandbox and GDB ' + tag, 'keyboardDirectory': args.keyboard_directory})
         state = wait('graphics_ready', sessionId=session)['session']
         assert state['executorUid'] == 2000 and state['serverUid'] not in (0, 2000)
         program = shlex.join(['/usr/bin/env', 'MD_VSCODE_PORT=' + str(listener.getsockname()[1]),
@@ -80,17 +86,16 @@ def main():
         recipe = subprocess.check_output(['java', '-cp', str(args.recipes),
             'io.github.mekhontsev.magicdesk.GraphicalRecipe', 'routed', 'x11', args.store, home,
             'exec ' + program, 'mdcode'], text=True)
-        launch = ('{ timeout -k 10 240 env PATH=' + shlex.quote(suite.base + ':/system/bin')
-                  + ' /system/bin/sh -c ' + shlex.quote(recipe)
+        launch = ('{ ' + recipe_command(recipe, suite.base, prefix=['timeout', '-k', '10', '240'])
                   + '; r=$?; printf "%s\\n" "$r" > ' + shlex.quote(receipt) + '; } > ' + shlex.quote(log) + ' 2>&1')
         suite.report['launch'] = launch
         suite.client.call('graphics.execute', {'sessionId': session, 'command': launch})
-        state = wait('graphics_window_present', sessionId=session)['session']
+        state = wait('graphics_window_present', sessionId=session, parentWindowId=0)['session']
         window = next(w for w in state['windows'] if w['mapped'] and not w['parentWindowId'])
         suite.report['window'] = window
         suite.client.call('graphics.open_window', {'sessionId': session, 'windowId': window['windowId'],
             'placement': 'display', 'displayId': display['id'], 'uniqueId': display['uniqueId']})
-        host = wait('graphics_host_attached', sessionId=session, windowId=window['windowId'])['matchingHosts'][0]
+        host = wait('graphics_host_attached', sessionId=session, windowId=window['windowId'], displayId=display['id'])['matchingHosts'][0]
         assert not host['managed']
         # EVENT_WAIT: extension connection and DAP-backed records; EOF/deadline fails.
         connection, _ = listener.accept()
@@ -116,7 +121,6 @@ def main():
         suite.client.call('graphics.close_window', {'sessionId': session, 'windowId': window['windowId']})
         wait('graphics_window_absent', sessionId=session, windowId=window['windowId'])
         suite.command(['timeout', '30', args.runtime + '/md-await-exit', receipt])
-        assert suite.command(['cat', receipt]).strip() == '0'
         output = suite.command(['cat', log], quiet=True)
         suite.report['filtersInstalled'] = len(re.findall('PROBE installed-filter', output))
         assert suite.report['filtersInstalled'] > 0
@@ -124,31 +128,22 @@ def main():
         after = suite.client.call('get_state')
         assert before['homeLease'] == after['homeLease'] and before['workspaces'] == after['workspaces']
         suite.report['passed'] = True
-    except Exception as error:
-        suite.report['failure'] = repr(error)
-        raise
     finally:
-        errors = []
         if connection:
-            connection.close()
-        listener.close()
-        for action in ([lambda: suite.client.call('graphics.stop', {'sessionId': session}),
-                        lambda: wait('graphics_session_absent', sessionId=session)] if session else []) + (
-                       [lambda: suite.client.call('remove_display', {'displayId': display['id'], 'uniqueId': display['uniqueId']}),
-                        lambda: wait('display_absent', displayId=display['id'])] if display else []):
-            try:
-                action()
-            except Exception as error:
-                errors.append(str(error))
-        try:
+            with cleanup.step('close debugger connection'):
+                connection.close()
+        if listener:
+            with cleanup.step('close debugger listener'):
+                listener.close()
+        cleanup.stop_sessions(suite.client)
+        if display:
+            cleanup.display(suite.client, display)
+        if owns_project:
+            with cleanup.step('remove debugger project'):
+                suite.command(suite.run(args.store, '--', '/bin/rm', '-rf', '--', project))
+        with cleanup.step('collect debugger log'):
             suite.report['log'] = suite.command(['/system/bin/sh', '-c', 'test ! -f "$1" || cat "$1"', 'fixture', log], quiet=True)
-        except Exception as error:
-            errors.append(str(error))
-        suite.report['cleanupErrors'] = errors
-        suite.report['passed'] &= not errors
-        suite.finish()
-        if errors:
-            raise RuntimeError(errors)
+        cleanup.finish(suite.finish)
 
 
 if __name__ == '__main__':

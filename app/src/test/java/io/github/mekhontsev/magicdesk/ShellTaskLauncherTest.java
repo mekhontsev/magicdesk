@@ -68,6 +68,85 @@ public final class ShellTaskLauncherTest {
                 31, Set.of(10, 20), Set.of(32)));
     }
 
+    @Test
+    public void unqualifiedCallbackCannotPublishOrRemoveATask() throws Exception {
+        final String launcher = "ShellTaskLauncher";
+        final String command = "TaskDisplayAreaLaunchCommand";
+        RuntimeSourceFixture.verify("""
+                record ComponentName(String name) {}
+                record Rect(Object source) {}
+                record FrameworkTaskSnapshot(int taskId, int displayId, int userId, int activityType,
+                        ComponentName topComponent, ComponentName rootComponent) {
+                    static final int ACTIVITY_TYPE_STANDARD = 1;
+                }
+                record LaunchActivityIdentity(ComponentName requestedComponent) {
+                    boolean matches(ComponentName c) { return requestedComponent.equals(c); }
+                    boolean matchesTask(FrameworkTaskSnapshot t) { return t.userId == 0 && matches(t.rootComponent); }
+                }
+                static class EventDrivenWaits {
+                    enum Reason { TASK_CREATION }
+                    static void await(Object lock, Reason reason, long timeout) throws InterruptedException {
+                        throw new AssertionError("callback was already delivered");
+                    }
+                }
+                static class ShellActivityLaunchScope { void requireAdmitted() {} }
+                static class Ownership {
+                    int owner = -1;
+                    void markDesktop(int id) { owner = id; }
+                    void forget(int id) { check(owner == id, "forgot unowned task"); owner = -1; }
+                }
+                final Ownership mOwnership = new Ownership();
+                final Object mService = new Object();
+                final Listener mListener = null;
+                static class FrameworkTaskSnapshotSource {
+                    static FrameworkTaskSnapshot current;
+                    static FrameworkTaskSnapshot findTask(Object s, int display, int id) { return current; }
+                }
+                static class TaskControlCommand {
+                    static int removed = -1;
+                    static boolean removeTask(Object s, int id) throws ReflectiveOperationException {
+                        removed = id; return true;
+                    }
+                }
+                public static void verify() { new Fixture().exercise(); }
+                void exercise() {
+                    var component = new ComponentName("fixture");
+                    var identity = new LaunchActivityIdentity(component);
+                    for (int location : new int[]{9, 0}) {
+                        TaskControlCommand.removed = -1;
+                        var launch = new PendingLaunch(identity, 9, new Rect(null), 5);
+                        launch.mScope = new ShellActivityLaunchScope();
+                        launch.onBeforeLaunch(new TaskDisplayAreaLaunchCommand.TaskLaunchBaseline(Set.of(1), Set.of(1,2)));
+                        launch.onTaskObserved(31, component, true);
+                        check(launch.singleTaskHint() == 31 && mOwnership.owner < 0, "callback claimed task");
+                        var error = new IllegalStateException("start failed");
+                        rollbackFailedLaunch(launch, error);
+                        check(TaskControlCommand.removed < 0, "callback authorized removal");
+                        launch.onTaskObserved(32, component, true);
+                        check(launch.singleTaskHint() < 0, "competing callbacks pinned one task");
+                        var right = new FrameworkTaskSnapshot(32, 9, 0, 1, component, component);
+                        check(!launch.acceptsTask(new FrameworkTaskSnapshot(31,9,11,1,component,component))
+                                && !launch.acceptsTask(new FrameworkTaskSnapshot(31,0,0,1,component,component))
+                                && !launch.acceptsTask(new FrameworkTaskSnapshot(31,9,0,2,component,component))
+                                && !launch.acceptsTask(new FrameworkTaskSnapshot(40,9,0,1,component,component))
+                                && launch.acceptsTask(right), "candidate scope not enforced");
+                        launch.onTaskReady(right);
+                        check(mOwnership.owner == 32, "confirmed task not published");
+                        FrameworkTaskSnapshotSource.current = new FrameworkTaskSnapshot(32,location,0,1,component,component);
+                        rollbackFailedLaunch(launch, error);
+                        check(TaskControlCommand.removed == (location == 9 ? 32 : -1)
+                                && mOwnership.owner < 0, "incorrect rollback");
+                    }
+                }
+                """ + RuntimeSourceFixture.nestedClass(launcher, "Listener")
+                + RuntimeSourceFixture.nestedClass(launcher, "PendingLaunch")
+                + RuntimeSourceFixture.methods(launcher, "shouldRollbackTask", "rollbackFailedLaunch")
+                + "static class TaskDisplayAreaLaunchCommand {"
+                + RuntimeSourceFixture.nestedClass(command, "TaskIdSource")
+                + RuntimeSourceFixture.nestedClass(command, "TaskLaunchBaseline")
+                + RuntimeSourceFixture.methods(command, "isFreshTaskId") + "}");
+    }
+
     private static FrameworkTaskSnapshot task(
             final int displayId,
             final int windowingMode,

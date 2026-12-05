@@ -63,10 +63,6 @@ public final class FrameworkHostedSurfaceApiTest {
                         public void close() { closed++; }
                     }
                 }
-                static class EventDrivenWaits {
-                    enum Reason { WINDOW_TRANSITION_COMMIT }
-                    static void noteFrameworkWait(Reason reason) { }
-                }
                 final Method relativeLayer = SurfaceControl.Transaction.class.getMethod(
                         "setRelativeLayer", SurfaceControl.class, SurfaceControl.class, int.class);
                 Fixture() throws Exception { }
@@ -74,6 +70,7 @@ public final class FrameworkHostedSurfaceApiTest {
                     var api = new Fixture();
                     var target = new SurfaceControl();
                     var anchor = new SurfaceControl();
-                """ + scenario + "}\n" + RuntimeSourceFixture.methods("FrameworkHostedSurfaceApi", "order"));
+                """ + scenario + "}\n" + FrameworkSurfaceCommitTest.source()
+                + RuntimeSourceFixture.methods("FrameworkHostedSurfaceApi", "order"));
     }
 }

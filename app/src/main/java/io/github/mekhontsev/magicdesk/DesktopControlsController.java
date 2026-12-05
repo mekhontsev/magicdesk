@@ -1,12 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.database.ContentObserver;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
@@ -32,16 +26,14 @@ final class DesktopControlsController {
     private final DesktopAudioPanelController mAudio;
     private final PlatformSystemControls mPlatformControls;
     private final PointerSpeedPanelController mPointerSpeed;
-    private final DisplayCapturePanelController mCapture;
     private Button mPhoneScreenAction;
     private Button mTouchpadAction;
     private SeekBar mDpiSlider;
     private TextView mDpiValue;
     private TextView mToolsStatus;
     private TextView mToolsActivityStatus;
-    private ContentObserver mSettingsObserver;
-    private ContentObserver mInputMethodSubtypeObserver;
-    private BroadcastReceiver mBatteryReceiver;
+    private final UiSubscriptions mDesktopSubscriptions = new UiSubscriptions();
+    private final UiSubscriptions mPanelSubscriptions = new UiSubscriptions();
     private String mLastStatusText;
     DesktopControlsController(
             final DesktopShellActivity activity,
@@ -52,41 +44,25 @@ final class DesktopControlsController {
         mPlatformControls = PlatformDrivers.current()
                 .createSystemControls(activity, ui);
         mPointerSpeed = new PointerSpeedPanelController(activity, ui);
-        mCapture = new DisplayCapturePanelController(activity, ui);
     }
 
     void start() {
-        registerBatteryReceiver();
-        registerSettingsObserver();
-        mAudio.start();
-        mPlatformControls.start();
-        mPointerSpeed.start();
-        mCapture.start();
+        mDesktopSubscriptions.start(scope -> {
+            mPlatformControls.observeDesktop(scope);
+            scope.receive(mActivity, Intent.ACTION_BATTERY_CHANGED, intent -> {
+                mActivity.taskbar().updateBattery(intent);
+                mPlatformControls.onBatteryChanged(intent);
+            });
+            final var resolver = mActivity.getContentResolver();
+            HardwareKeyboardLayoutController.observe(scope, mActivity.taskbar()::updateKeyboardLayout);
+            scope.observe(resolver, HardwareKeyboardLayoutController::refresh,
+                    Settings.Secure.getUriFor(SELECTED_INPUT_METHOD_SUBTYPE),
+                    Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD));
+        });
     }
 
     void stop() {
-        if (mSettingsObserver != null) {
-            mActivity.getContentResolver().unregisterContentObserver(
-                    mSettingsObserver);
-            mSettingsObserver = null;
-        }
-        if (mInputMethodSubtypeObserver != null) {
-            mActivity.getContentResolver().unregisterContentObserver(
-                    mInputMethodSubtypeObserver);
-            mInputMethodSubtypeObserver = null;
-        }
-        if (mBatteryReceiver != null) {
-            try {
-                mActivity.unregisterReceiver(mBatteryReceiver);
-            } catch (IllegalArgumentException ignored) {
-                // The receiver may already be detached during teardown.
-            }
-            mBatteryReceiver = null;
-        }
-        mAudio.stop();
-        mPlatformControls.stop();
-        mPointerSpeed.stop();
-        mCapture.stop();
+        ResourceCleanup.run(mPanelSubscriptions::stop, mDesktopSubscriptions::stop);
     }
 
     void setActivityStatus(final String text) {
@@ -96,8 +72,13 @@ final class DesktopControlsController {
         }
     }
 
-    void setHardwarePanelVisible(final boolean visible) {
-        mPlatformControls.setPanelVisible(visible);
+    void setQuickControlsVisible(final boolean visible) {
+        if (!visible) { mPanelSubscriptions.stop(); return; }
+        if (mDesktopSubscriptions.isActive()) mPanelSubscriptions.start(scope -> {
+            mAudio.observe(scope);
+            mPointerSpeed.observe(scope);
+            mPlatformControls.observePanel(scope);
+        });
     }
 
     void populateTools(final LinearLayout parent, final int spacing) {
@@ -185,7 +166,7 @@ final class DesktopControlsController {
                 mActivity.openConsole());
         addActionButton(actionGrid, console);
 
-if (RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(mActivity)) {
+        if (RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(mActivity)) {
             final Button termuxConsole = mUi.actionButton(
                     R.string.console_termux_title,
                     UiColor.ACCENT);
@@ -230,6 +211,7 @@ if (RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(mActivity))
         capture.setOnClickListener(view ->
                 mActivity.showCaptureControls());
         addActionButton(actionGrid, capture);
+        mActivity.registerAutomationUiElement(capture, "tools.capture", "button", capture.getText());
 
         final Button shortcuts = mUi.actionButton(R.string.shortcuts_title, UiColor.ACCENT);
         shortcuts.setOnClickListener(view -> {
@@ -269,15 +251,9 @@ if (RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(mActivity))
                 mActivity.getString(R.string.action_lock_device));
     }
 
-    void populateCapture(
-            final LinearLayout parent,
-            final int spacing) {
-        mCapture.populate(parent, spacing);
-    }
-
     void update() {
         mActivity.taskbar().updateKeyboardLayout();
-        mPointerSpeed.refresh();
+        if (mPanelSubscriptions.isActive()) mPointerSpeed.refresh();
 
         final boolean externalDesktop =
                 DesktopScreenPolicy.isExternalDesktop(
@@ -391,62 +367,6 @@ if (RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(mActivity))
     private boolean isPhoneScreenOff() {
         return PlatformDrivers.current().phoneUi()
                 .isPhoneScreenOff(mActivity);
-    }
-
-    private void registerBatteryReceiver() {
-        mBatteryReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(
-                    final Context context,
-                    final Intent intent) {
-                mActivity.taskbar().updateBattery(intent);
-                mPlatformControls.onBatteryChanged(intent);
-            }
-        };
-        final Intent battery = mActivity.registerReceiver(
-                mBatteryReceiver,
-                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if (battery != null) {
-            mActivity.taskbar().updateBattery(battery);
-            mPlatformControls.onBatteryChanged(battery);
-        }
-    }
-
-    private void registerSettingsObserver() {
-        mSettingsObserver = new ContentObserver(
-                new Handler(Looper.getMainLooper())) {
-            @Override
-            public void onChange(final boolean selfChange) {
-                update();
-                mActivity.scheduleDisplayProfileRefresh();
-            }
-        };
-        registerSetting(DesktopShellActivity.HARDWARE_LAYOUT_STATE);
-        registerSetting(DesktopShellActivity.HARDWARE_LAYOUT_LABEL_STATE);
-        registerSetting(DesktopShellActivity.HARDWARE_LAYOUT_NAME_STATE);
-        mInputMethodSubtypeObserver = new ContentObserver(
-                new Handler(Looper.getMainLooper())) {
-            @Override
-            public void onChange(final boolean selfChange) {
-                HardwareKeyboardLayoutController.refresh();
-            }
-        };
-        mActivity.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(
-                        SELECTED_INPUT_METHOD_SUBTYPE),
-                false,
-                mInputMethodSubtypeObserver);
-        mActivity.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
-                false,
-                mInputMethodSubtypeObserver);
-    }
-
-    private void registerSetting(final String key) {
-        mActivity.getContentResolver().registerContentObserver(
-                Settings.Global.getUriFor(key),
-                false,
-                mSettingsObserver);
     }
 
     private void addDpiControls(final LinearLayout parent) {

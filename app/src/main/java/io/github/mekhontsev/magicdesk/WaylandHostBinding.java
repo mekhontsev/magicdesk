@@ -33,12 +33,24 @@ final class WaylandHostBinding implements AutoCloseable {
         this.session = session;
         this.window = window;
         output = session.openOutput(window, surface.getWidth(), surface.getHeight());
-        updateDensity();
-        boolean directTouch = WaylandTouchSettings.enabled(activity);
-        surface.bind(new WaylandSurfaceOutput(output, directTouch));
-        surface.gamepads(session.execution.gamepads());
-        exchange = new HostedContentExchange(activity, surface, new WaylandContentExchange(activity, session, output));
-        family = new HostedFamilyWindows(activity, surface, new HostedFamilyWindows.Backend() {
+        try {
+            updateDensity();
+            boolean directTouch = WaylandTouchSettings.enabled(activity);
+            surface.bind(new WaylandSurfaceOutput(output, directTouch));
+            surface.gamepads(session.execution.gamepads());
+            exchange = new HostedContentExchange(activity, surface, new WaylandContentExchange(activity, session, output));
+            family = bindFamily(directTouch);
+            surface.requestFocus();
+            family.refresh();
+            updateExchangeFocus();
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.rollback(failure, this::close);
+            throw failure;
+        }
+    }
+
+    private HostedFamilyWindows bindFamily(boolean directTouch) {
+        return new HostedFamilyWindows(activity, surface, new HostedFamilyWindows.Backend() {
             @Override public HostedShellOutput borrow(Consumer<HostedFamilyGeometry> changed, Consumer<Throwable> failed) {
                 geometry = changed;
                 published = null;
@@ -63,14 +75,12 @@ final class WaylandHostBinding implements AutoCloseable {
                 updateExchangeFocus();
             }
             @Override public void unmounted() {
-                if (dependentExchange != null) dependentExchange.close();
+                var previous = dependentExchange;
                 dependentExchange = null; dependentSurface = null;
+                if (previous != null) previous.close();
             }
             @Override public void released() { dependents = null; geometry = null; published = null; }
         });
-        surface.requestFocus();
-        family.refresh();
-        updateExchangeFocus();
     }
 
     void refresh() { if (!closed) { updateDensity(); family.refresh(); geometryChanged(); updateFullscreen(); } }
@@ -143,15 +153,13 @@ final class WaylandHostBinding implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
-        if (commands != null) commands.close();
-        if (taskRequests != null) taskRequests.close();
-        if (fullscreen != null) fullscreen.close();
+        var immersive = fullscreen;
         fullscreen = null;
-        session.releaseWindowControl(this);
-        family.close();
-        exchange.close();
-        surface.release();
-        output.close();
         geometry = null;
+        ResourceCleanup.run(() -> { if (commands != null) commands.close(); },
+                () -> { if (taskRequests != null) taskRequests.close(); },
+                () -> { if (immersive != null) immersive.close(); }, () -> session.releaseWindowControl(this),
+                () -> { if (family != null) family.close(); }, () -> { if (exchange != null) exchange.close(); },
+                surface::release, output::close);
     }
 }

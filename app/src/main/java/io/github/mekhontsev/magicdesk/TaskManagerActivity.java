@@ -22,7 +22,7 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
     private TmuxSessionProvider.Snapshot mTmux;
     private int mTermuxUid = -1;
     private String mTmuxError = "";
-    private boolean mStarted, mDestroyed, mLoading, mTmuxLoading;
+    private boolean mStarted, mDestroyed, mLoading, mTmuxLoading, mTasksRequested;
     private int mLoadGeneration;
     private int mSessionGeneration;
 
@@ -41,9 +41,8 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
         super.onStart(); mStarted = true; mSessionGeneration++; ShellAccess.addStateListener(this);
     }
     @Override protected void onStop() {
-        mStarted = false; mLoading = false; mTmuxLoading = false;
-        mStandaloneSnapshot = null; mLoadGeneration++; mSessionGeneration++;
-        mHandler.removeCallbacks(mScheduledRefresh);
+        mStarted = false;
+        invalidateObservations();
         ShellAccess.removeStateListener(this);
         super.onStop();
     }
@@ -57,28 +56,32 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
             if (!mStarted || mDestroyed) return;
             if (snapshot != null && snapshot.isReady()) refresh();
             else {
-                mLoading = false; mLoadGeneration++; mSessionGeneration++; mTmuxLoading = false; mStandaloneSnapshot = null;
-                mHandler.removeCallbacks(mScheduledRefresh);
+                invalidateObservations();
                 mView.showUnavailable(snapshot == null ? "unknown" : snapshot.error);
             }
         });
     }
 
+    private void invalidateObservations() {
+        mLoadGeneration++; mSessionGeneration++;
+        mLoading = false; mTmuxLoading = false; mTasksRequested = false;
+        mStandaloneSnapshot = null; mTmux = null; mTermuxUid = -1; mTmuxError = "";
+        mHandler.removeCallbacks(mScheduledRefresh);
+    }
+
     private void refresh() { refresh(true); }
     private void refresh(boolean requestTasks) {
         mHandler.removeCallbacks(mScheduledRefresh);
-        if (!mStarted || mDestroyed || mLoading) return;
+        if (!mStarted || mDestroyed) return;
         if (!ShellAccess.isReady()) { mView.showUnavailable("Shell access unavailable"); return; }
+        if (requestTasks) {
+            mTasksRequested = true;
+            refreshTmux();
+        }
+        if (mLoading) return;
         mLoading = true;
         final int generation = ++mLoadGeneration;
-        if (requestTasks) refreshTmux();
-        if (requestTasks && DesktopRuntimeBridge.workspaceDisplayIds().isEmpty()) {
-            TaskRepository.load(-1, snapshot -> runOnUiThread(() -> {
-                if (!current(generation)) return;
-                mStandaloneSnapshot = DesktopRuntimeBridge.workspaceDisplayIds().isEmpty() ? snapshot : null;
-                refreshMonitor(generation);
-            }));
-        } else refreshMonitor(generation);
+        mMonitor.load(monitor -> runOnUiThread(() -> publishSample(generation, monitor)));
     }
 
     private void refreshTmux() {
@@ -96,19 +99,28 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
         }));
     }
 
-    private void refreshMonitor(int generation) {
-        mMonitor.load(monitor -> runOnUiThread(() -> {
-            if (!current(generation)) return;
-            final TaskRepository.Snapshot tasks = taskSnapshot();
-            final var entries = TaskManagerApplications.collect(this,
-                    tasks != null && tasks.available ? allTasks(tasks) : List.of(),
-                    ConsoleTerminalRegistry.list(), mTmux, monitor, getTaskId(), mTermuxUid);
-            final String taskError = tasks == null ? "Window observation unavailable"
-                    : tasks.available ? "" : tasks.error;
-            mView.render(entries, monitor, mTermuxUid, String.join(" ", taskError, mTmuxError).trim());
-            mLoading = false;
-            mHandler.postDelayed(mScheduledRefresh, REFRESH_INTERVAL_MILLIS);
-        }));
+    private void publishSample(int generation, SystemMonitorRepository.Snapshot monitor) {
+        if (!current(generation)) return;
+        if (mTasksRequested) {
+            mTasksRequested = false;
+            if (!DesktopRuntimeBridge.hasWorkspaces()) {
+                TaskRepository.load(-1, snapshot -> runOnUiThread(() -> {
+                    if (!current(generation)) return;
+                    mStandaloneSnapshot = !DesktopRuntimeBridge.hasWorkspaces() ? snapshot : null;
+                    publishSample(generation, monitor);
+                }));
+                return;
+            }
+        }
+        final TaskRepository.Snapshot tasks = taskSnapshot();
+        final var entries = TaskManagerApplications.collect(this,
+                tasks != null && tasks.available ? allTasks(tasks) : List.of(),
+                ConsoleTerminalRegistry.list(), mTmux, monitor, getTaskId(), mTermuxUid);
+        final String taskError = tasks == null ? "Window observation unavailable"
+                : tasks.available ? "" : tasks.error;
+        mView.render(entries, monitor, mTermuxUid, String.join(" ", taskError, mTmuxError).trim());
+        mLoading = false;
+        mHandler.postDelayed(mScheduledRefresh, REFRESH_INTERVAL_MILLIS);
     }
 
     private boolean current(int generation) { return mStarted && !mDestroyed && generation == mLoadGeneration; }

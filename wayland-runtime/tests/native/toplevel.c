@@ -1,4 +1,5 @@
-#include "wayland_server.h"
+#define WLR_USE_UNSTABLE
+#include "client_disconnect.h"
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 #include <assert.h>
 #include <stdio.h>
@@ -12,15 +13,19 @@ struct Client {
     struct wl_display *display;
     struct wl_seat *seat;
     struct zwlr_foreign_toplevel_manager_v1 *manager;
-    unsigned stage, created, closed;
+    unsigned stage, created, closed, titles, app_ids;
     bool active, fullscreen, maximized, minimized;
     char title[64], app[64];
 };
 static void title(void *data, struct zwlr_foreign_toplevel_handle_v1 *handle, const char *value) {
-    (void)handle; snprintf(((struct Client *)data)->title, 64, "%s", value);
+    (void)handle;
+    struct Client *c = data;
+    ++c->titles; snprintf(c->title, sizeof(c->title), "%s", value);
 }
 static void app(void *data, struct zwlr_foreign_toplevel_handle_v1 *handle, const char *value) {
-    (void)handle; snprintf(((struct Client *)data)->app, 64, "%s", value);
+    (void)handle;
+    struct Client *c = data;
+    ++c->app_ids; snprintf(c->app, sizeof(c->app), "%s", value);
 }
 static void output(void *data, struct zwlr_foreign_toplevel_handle_v1 *handle, struct wl_output *value) {
     (void)data; (void)handle; (void)value;
@@ -45,7 +50,7 @@ static void done(void *data, struct zwlr_foreign_toplevel_handle_v1 *handle) {
         zwlr_foreign_toplevel_handle_v1_close(handle);
         return;
     }
-    assert(!strcmp(c->title, "Workspace application"));
+    assert(!strcmp(c->title, c->stage ? "Renamed application" : "Workspace application"));
     switch (c->stage++) {
         case 0:
             assert(!c->active && !c->fullscreen && !c->maximized);
@@ -110,6 +115,8 @@ static void client(const char *socket) {
     // EVENT_WAIT: protocol events drive each stage; CTest's deadline fails a missing event.
     while (c.closed < 2) assert(wl_display_dispatch(c.display) >= 0);
     assert(c.stage == 8 && c.created == 2);
+    assert(c.titles == 3 && c.app_ids == 2);
+    assert(wl_display_roundtrip(c.display) >= 0);
     wl_display_disconnect(c.display);
 }
 struct Host { MdwServer *server; unsigned actions; bool finished, pending; uint64_t id; MdwToplevelAction action; };
@@ -133,7 +140,7 @@ static void apply(struct Host *h) {
         assert(mdw_server_toplevel(h->server, id, NULL, NULL, false, false, false, false, true));
         if (id == 41) assert(mdw_server_toplevel(h->server, 42, "Replacement", "test.application", false, false, false, false, false));
         else h->finished = true;
-    } else assert(mdw_server_toplevel(h->server, id, "Workspace application", "test.application", action != MDW_TOPLEVEL_MINIMIZE,
+    } else assert(mdw_server_toplevel(h->server, id, "Renamed application", "test.application", action != MDW_TOPLEVEL_MINIMIZE,
             action == MDW_TOPLEVEL_MAXIMIZE, action == MDW_TOPLEVEL_FULLSCREEN, action == MDW_TOPLEVEL_MINIMIZE, false));
 }
 static void shell(void *data, uint64_t id, const MdwShellSurface *surface) { (void)data; (void)id; (void)surface; }
@@ -153,7 +160,7 @@ int main(void) {
     if (!pid) { client(mdw_server_socket(h.server)); _exit(0); }
     // EVENT_WAIT: client requests wake dispatch; CTest bounds a stalled protocol exchange.
     while (!h.finished) { assert(mdw_server_dispatch(h.server, -1) >= 0); apply(&h); }
-    assert(mdw_server_dispatch(h.server, 0) >= 0);
+    dispatch_until_clients_disconnect(h.server);
     int status;
     assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(h.actions == 9 && mdw_server_shell_output(h.server, 0, 0));

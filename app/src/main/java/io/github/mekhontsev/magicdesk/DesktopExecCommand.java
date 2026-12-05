@@ -13,7 +13,7 @@ final class DesktopExecCommand {
         }
         final String normalized = command.trim();
         if (normalized.length() > MAX_LENGTH
-                || normalized.indexOf('\0') >= 0) {
+                || command.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("invalid desktop Exec command");
         }
         return normalized;

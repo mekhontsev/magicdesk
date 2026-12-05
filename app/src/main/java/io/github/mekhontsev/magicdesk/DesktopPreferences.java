@@ -1,7 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 
 final class DesktopPreferences {
@@ -12,23 +10,22 @@ final class DesktopPreferences {
     }
 
     static List<AppReference> taskbarApps() {
-        return DesktopStateStore.read(state -> new ArrayList<>(state.taskbarApps),
-                new ArrayList<>());
+        return DesktopStateStore.pins();
     }
 
-    static void saveTaskbarApps(final Collection<AppReference> apps) {
-        final List<AppReference> stored = new ArrayList<>();
-        if (apps != null) {
-            for (final AppReference app : apps) {
-                if (app != null && !stored.contains(app)
-                        && BuiltInDesktopAppCatalog.isPinnable(app.launchTarget())) {
-                    stored.add(app);
-                }
-            }
-        }
-        DesktopStateStore.update(state -> {
-            state.taskbarApps.clear();
-            state.taskbarApps.addAll(stored);
+    static boolean canPin(final AppReference app) {
+        return app != null && BuiltInDesktopAppCatalog.isPinnable(app.launchTarget());
+    }
+
+    static boolean isPinned(final AppReference app) {
+        return DesktopStateStore.isPinned(app);
+    }
+
+    static boolean setPinned(final AppReference app, final boolean pinned) {
+        if (!canPin(app)) return false;
+        return DesktopStateStore.update(state -> {
+            if (!pinned) state.taskbarApps.remove(app);
+            else if (!state.taskbarApps.contains(app)) state.taskbarApps.add(app);
         });
     }
 

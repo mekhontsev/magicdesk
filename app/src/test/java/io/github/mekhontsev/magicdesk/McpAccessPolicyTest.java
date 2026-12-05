@@ -8,6 +8,24 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class McpAccessPolicyTest {
+    @Test public void borrowingAndConsumingAnApkRequireDifferentAuthority() throws Exception {
+        var update = new McpAccessPolicy(Set.of("update"));
+        var write = new McpAccessPolicy(Set.of("files_write"));
+        var both = new McpAccessPolicy(Set.of("update", "files_write"));
+        var path = new JSONObject().put("path", "/existing.apk");
+        var upload = new JSONObject().put("uploadId", "transfer_1234567890");
+        assertTrue(update.allows("app.update", path));
+        assertFalse(update.allows("app.update", upload));
+        assertEquals(McpAccessPolicy.Permission.FILES_WRITE, update.missing("app.update", upload));
+        assertFalse(write.allows("app.update", upload));
+        assertEquals(McpAccessPolicy.Permission.UPDATE, write.missing("app.update", upload));
+        assertTrue(both.allows("app.update", upload));
+        var args = new JSONObject().put("updateId", "update_id_1234567890").put("sha256", "a".repeat(64));
+        assertThrows(IllegalArgumentException.class, () -> MagicDeskAppUpdates.start(null, args, null, null));
+        AutomationCommandCatalog.check("app.update", args.put("uploadId", "transfer_1234567890"));
+        args.put("path", "/apk");
+        assertThrows(IllegalArgumentException.class, () -> MagicDeskAppUpdates.start(null, args, null, null));
+    }
     @Test public void accessibilityActivationAndExplicitLaunchAreIndependent() {
         var activation = new McpAccessPolicy(Set.of("linux_accessibility"));
         assertTrue(activation.allows("ui.prepare"));

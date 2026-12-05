@@ -31,7 +31,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
     private boolean pacing;
     private final CompletableFuture<Void> monitorResized = new CompletableFuture<>();
     private int frameWidth = 80, frameHeight = 60;
-    private final java.util.ArrayList<Double> frameDelays = new java.util.ArrayList<>();
+    private final WaylandPacingSamples pacingSamples = new WaylandPacingSamples();
     private String clientOutput = "";
     private String serverOutput = "";
     private int chromeDisplay = -1;
@@ -60,16 +60,21 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
         new Thread(() -> {
             Bundle result = new Bundle();
             try {
+                if (frameWidth < (pacing ? WaylandPacingSamples.MIN_WIDTH : 21)
+                        || frameHeight < (pacing ? WaylandPacingSamples.MIN_HEIGHT : 21))
+                    throw new IOException("Frame too small for the fixture's pixel markers");
                 runRuntime();
                 if (pacing) {
-                    if (frameDelays.size() < 60) throw new IOException("Insufficient paced frame samples: " + frameDelays.size());
-                    java.util.Collections.sort(frameDelays);
+                    var samples = new java.util.ArrayList<Double>();
+                    runOnMainSync(() -> samples.addAll(pacingSamples.snapshot()));
+                    if (samples.size() < 60) throw new IOException("Insufficient paced frame samples: " + samples.size());
+                    java.util.Collections.sort(samples);
                     result.putString("pacing_client", clientOutput);
                     result.putString("pacing_server", serverOutput);
-                    result.putString("pacing_transport", "samples=" + frameDelays.size()
-                            + " commitToImageP50Ms=" + frameDelays.get(frameDelays.size() / 2)
-                            + " commitToImageP95Ms=" + frameDelays.get(frameDelays.size() * 95 / 100)
-                            + " commitToImageMaxMs=" + frameDelays.get(frameDelays.size() - 1));
+                    result.putString("pacing_transport", "samples=" + samples.size()
+                            + " commitToImageP50Ms=" + samples.get(samples.size() / 2)
+                            + " commitToImageP95Ms=" + samples.get(samples.size() * 95 / 100)
+                            + " commitToImageMaxMs=" + samples.get(samples.size() - 1));
                 }
                 result.putString("wayland_runtime", workspaceDisplay >= 0
                         ? "passed: workspace catalog hosting, automatic placement, input holes, unmap/remap, role rejection, reservation cleanup, retained application"
@@ -172,14 +177,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
                     if (image == null) return;
                     var plane = image.getPlanes()[0];
                     var buffer = plane.getBuffer();
-                    if (pacing) {
-                        long sent = 0;
-                        for (int i = 0; i < 8; ++i)
-                            sent |= (long)(buffer.get(42 * plane.getRowStride()
-                                    + (10 + (i / 3) * 4) * plane.getPixelStride() + i % 3) & 255) << (8 * i);
-                        long delta = System.nanoTime() - sent;
-                        if (delta >= 0 && delta < TimeUnit.SECONDS.toNanos(10)) frameDelays.add(delta / 1e6);
-                    }
+                    if (pacing) pacingSamples.observe(buffer, plane.getRowStride(), plane.getPixelStride(), System.nanoTime());
                     int offset = 20 * plane.getRowStride() + 20 * plane.getPixelStride();
                     if ((buffer.get(offset) & 255) == 0x12 && (buffer.get(offset + 1) & 255) == 0x67
                             && (buffer.get(offset + 2) & 255) == 0xab) pixels.complete(null);

@@ -15,9 +15,11 @@ public final class PhoneDesktopTaskRecoveryCommand {
     }
 
     public static void main(final String[] args) {
-        final Set<Integer> candidates = parseCandidates(args);
-        if (candidates == null) {
-            System.err.println("usage: PhoneDesktopTaskRecoveryCommand <task-id>...");
+        final int userId = args.length == 0 ? -1 : parseId(args[0]);
+        final Set<Integer> candidates = new LinkedHashSet<>();
+        for (int index = 1; index < args.length; index++) candidates.add(parseId(args[index]));
+        if (userId < 0 || candidates.isEmpty() || candidates.contains(-1)) {
+            System.err.println("usage: PhoneDesktopTaskRecoveryCommand <user-id> <task-id>...");
             System.exit(64);
             return;
         }
@@ -27,7 +29,7 @@ public final class PhoneDesktopTaskRecoveryCommand {
             final Map<Integer, Object> liveTasks = indexTasks(
                     HiddenTaskApi.getAllTasks(service));
             final Map<Integer, Object> recentTasks = indexTasks(
-                    HiddenTaskApi.getRecentTasks(service));
+                    HiddenTaskApi.getRecentTasks(service, userId));
             int revived = 0;
             int live = 0;
             int unresolved = 0;
@@ -78,23 +80,12 @@ public final class PhoneDesktopTaskRecoveryCommand {
         }
     }
 
-    private static Set<Integer> parseCandidates(final String[] args) {
-        if (args == null || args.length == 0) {
-            return null;
-        }
-        final Set<Integer> result = new LinkedHashSet<>();
+    private static int parseId(String argument) {
         try {
-            for (final String argument : args) {
-                final int taskId = Integer.parseInt(argument);
-                if (taskId < 0) {
-                    return null;
-                }
-                result.add(Integer.valueOf(taskId));
-            }
+            return Math.max(-1, Integer.parseInt(argument));
         } catch (NumberFormatException error) {
-            return null;
+            return -1;
         }
-        return result;
     }
 
     private static Map<Integer, Object> indexTasks(final List<?> tasks)
@@ -108,12 +99,6 @@ public final class PhoneDesktopTaskRecoveryCommand {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 }

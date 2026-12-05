@@ -2,8 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeFalse;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.List;
 import org.junit.Test;
 
@@ -107,13 +105,17 @@ public final class ConsoleSessionFilesTest {
         }
     }
 
+    @Test public void shellArgumentCaptureDistinguishesEmptyArgumentsFromNoArguments() throws Exception {
+        assertEquals(List.of(), arguments("set --\n", null));
+        assertEquals(List.of(""), arguments("set -- ''\n", null));
+        assertEquals(List.of("", "x", "", ""), arguments("set -- '' x '' ''\n", null));
+        org.junit.Assert.assertThrows(AssertionError.class, () -> FixtureCommand.arguments("unterminated"));
+    }
+
     private List<String> arguments(String script, String directory) throws Exception {
-        var builder = new ProcessBuilder("sh", "-c", "set -- original\n" + script + "printf '%s\\0' \"$@\"");
+        var builder = new ProcessBuilder("sh", "-c", "set -- original\n" + script + FixtureCommand.PRINT_ARGUMENTS);
         builder.environment().remove(TerminalFilesEnvironment.DIRECTORY);
         if (directory != null) builder.environment().put(TerminalFilesEnvironment.DIRECTORY, directory);
-        var process = builder.start();
-        byte[] output = process.getInputStream().readAllBytes();
-        assertEquals(new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8), 0, process.waitFor());
-        return Arrays.asList(new String(output, StandardCharsets.UTF_8).split("\0"));
+        return FixtureCommand.arguments(FixtureCommand.output(builder, 0, 5000));
     }
 }

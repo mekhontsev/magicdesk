@@ -4,7 +4,7 @@ import org.junit.Test;
 
 public final class HostedKeyboardShortcutsTest {
     @Test public void chordsKeepTheirTargetAndReleaseWithoutNativeDuplicates() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
             static class KeyEvent {
                 static final int ACTION_DOWN = 0, ACTION_UP = 1;
                 static final int KEYCODE_HOME = 20, KEYCODE_APP_SWITCH = 21, KEYCODE_SEARCH = 22;
@@ -62,6 +62,13 @@ public final class HostedKeyboardShortcutsTest {
                 check(k.key(1,true),"new chord missing"); k.router.cancel();
                 check(k.key(10,true) && k.key(10,false) && k.key(1,false),"route loss leaked partial chord");
                 check(k.target.held.isEmpty(),"route loss stuck modifier");
+                Keyboard switched = new Keyboard();
+                check(switched.key(1,true),"missing routed chord");
+                check(!switched.router.unrouted(new KeyEvent(12,true,0)),"new unrouted press stolen");
+                check(switched.router.unrouted(new KeyEvent(1,true,1)),"held modifier repeat leaked");
+                check(switched.router.unrouted(new KeyEvent(1,false,0)),"held modifier release leaked");
+                check(!switched.key(12,false),"original Android key release stolen after reacquisition");
+                check(switched.target.releases==1 && switched.target.held.isEmpty(),"revoked target retained keys");
                 // A game movement key already down stays on its original path.
                 check(!k.key(12,true),"plain movement captured");
                 check(k.key(1,true) && k.key(10,true) && k.key(10,false),"held movement prevented Alt+Tab");
@@ -80,7 +87,17 @@ public final class HostedKeyboardShortcutsTest {
                 check(!desktop.key(1,true) && !desktop.key(10,true),"Desktop shortcuts stolen");
                 check(desktop.queries==0,"Desktop queried hosted tasks");
                 check(k.target.held.isEmpty(),"other keyboard affected held state");
+                Keyboard broken=new Keyboard(); var loss=new IllegalStateException("disconnected");
+                broken.target=new Target(){
+                    public boolean key(KeyEvent e){super.key(e); throw loss;}
+                    public void release(){super.release(); broken.router.cancel(); throw loss;}
+                };
+                try {broken.key(1,true); throw new AssertionError("ignored failed down");}
+                catch (IllegalStateException e){check(e==loss,"lost original failure");}
+                check(broken.target.releases==1 && broken.target.held.isEmpty(),"failed target not released exactly once");
+                check(broken.key(1,false),"orphan up delivered to Android");
+                broken.target=new Target();check(broken.key(2,true) && broken.key(2,false),"new target could not acquire chord");
             }
-            """);
+            """, "ResourceCleanup");
     }
 }

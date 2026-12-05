@@ -17,17 +17,34 @@ final class ConsolePathText {
                 result.append(' ');
             }
             result.append(ShellCommandLine.quote(
-                    ShellFilePathPolicy.normalizeShellAbsolute(path)));
+                    requirePrintable(ShellFilePathPolicy.normalizeShellAbsolute(path))));
         }
         return result.toString();
     }
 
-    static String resolveSelectedPath(
-            final String workingDirectory, final String selectedText) {
+    static String requirePrintable(String path) {
+        for (int i = 0; i < path.length(); i++) {
+            if (Character.isISOControl(path.charAt(i))) {
+                throw new IllegalArgumentException("Cannot insert a path containing control characters into the terminal");
+            }
+        }
+        return path;
+    }
+
+    record SelectedPath(String path) {
+        boolean absolute() { return path.startsWith("/"); }
+        String resolve(String directory) {
+            if (!absolute() && (directory == null || !directory.startsWith("/")))
+                throw new IllegalArgumentException("missing working directory");
+            return ShellFilePathPolicy.normalizeShellAbsolute(absolute() ? path : directory + "/" + path);
+        }
+    }
+
+    static SelectedPath parseSelection(final String selectedText) {
         if (selectedText == null) {
             throw new IllegalArgumentException("missing selected path");
         }
-        String candidate = selectedText.trim();
+        String candidate = selectedText.strip();
         if (candidate.length() >= 2
                 && ((candidate.charAt(0) == '\''
                         && candidate.charAt(candidate.length() - 1) == '\'')
@@ -41,8 +58,6 @@ final class ConsolePathText {
                 || candidate.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("invalid selected path");
         }
-        final String absolute = candidate.startsWith("/")
-                ? candidate : workingDirectory + "/" + candidate;
-        return ShellFilePathPolicy.normalizeShellAbsolute(absolute);
+        return new SelectedPath(candidate);
     }
 }

@@ -48,15 +48,15 @@ final class AutomationAppearance {
             throws JSONException, java.io.IOException {
         final String format = format(arguments);
         final ShellAppearance appearance;
-        final String document;
+        final String patch;
         final long revision;
         if (scope == null) {
             var snapshot = AppearanceStore.snapshot();
             appearance = snapshot.current(); revision = snapshot.revision();
-            document = ShellAppearanceJson.encode(appearance).toString(2);
+            patch = null;
         } else {
             var snapshot = AppearanceStore.snapshot(scope);
-            appearance = snapshot.current(); revision = snapshot.revision(); document = snapshot.patch();
+            appearance = snapshot.current(); revision = snapshot.revision(); patch = snapshot.patch();
         }
         if (command.equals("appearance.export")) {
             String directory = ShellFilePathPolicy.absolute(arguments.getString("directory")).toString();
@@ -64,7 +64,11 @@ final class AutomationAppearance {
             try (var target = ShellAccess.beginShellFileCreation(directory, name)) {
                 try (var output = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(target.open())) {
                     if (format.equals("zip")) AppearanceBundles.write(appearance, output);
-                    else output.write(document.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    else {
+                        String document = ShellAppearanceJson.formatDocument(patch == null
+                                ? ShellAppearanceJson.encode(appearance) : new JSONObject(patch));
+                        output.write(document.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
                 }
                 target.commit();
                 return DesktopAutomationResult.success("exported", new JSONObject().put("path", target.file.absolutePath)
@@ -74,23 +78,24 @@ final class AutomationAppearance {
         String path = ShellFilePathPolicy.absolute(arguments.getString("path")).toString();
         final var file = ShellAccess.getShellFileInfo(path);
         final long limit = format.equals("zip") ? ThemeBundleLimits.DEFAULT.archiveBytes() : ShellAppearanceJson.MAX_BYTES;
-        if (file == null || file.symbolicLink || !file.isRegularFile() || file.size > limit) {
+        if (file == null || !file.isDirectRegularFile() || file.size > limit) {
             throw new java.io.IOException("Appearance import requires an ordinary file within its byte budget");
         }
         final String imported;
         try (var input = new android.os.ParcelFileDescriptor.AutoCloseInputStream(ShellAccess.openVerifiedShellFile(file, "r"))) {
             if (format.equals("zip")) imported = ShellAppearanceJson.encode(AppearanceBundles.read(input)).toString();
-            else {
-                byte[] bytes = input.readNBytes(ShellAppearanceJson.MAX_BYTES + 1);
-                if (bytes.length > ShellAppearanceJson.MAX_BYTES) throw new java.io.IOException("Appearance document exceeds 32 KiB");
-                imported = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
-            }
+            else imported = ShellAppearanceJson.readDocument(input);
         }
-        if (scope == null) AppearanceStore.prepareAssets(ShellAppearanceJson.parse(imported));
-        else AppearanceStore.prepareAssets(scope, imported);
-        if (scope == null) AppearanceStore.preview(ShellAppearanceJson.parse(imported), revision);
-        else AppearanceStore.preview(scope, imported, revision);
-        return DesktopAutomationResult.success("preview", state(scope));
+        final WorkspaceAppearance published;
+        if (scope == null) {
+            var value = ShellAppearanceJson.parse(imported);
+            AppearanceStore.prepareAssets(value);
+            published = AppearanceStore.preview(value, revision);
+        } else {
+            AppearanceStore.prepareAssets(scope, imported);
+            published = AppearanceStore.preview(scope, imported, revision);
+        }
+        return DesktopAutomationResult.success("preview", state(scope, published));
     }
 
     static String workspaceKey(JSONObject arguments) throws JSONException {
@@ -98,8 +103,9 @@ final class AutomationAppearance {
     }
 
     private static DesktopAutomationResult executeScoped(String command, JSONObject arguments, String scope) throws JSONException {
+        final WorkspaceAppearance published;
         switch (command) {
-            case "appearance.get" -> { }
+            case "appearance.get" -> published = AppearanceStore.state();
             case "appearance.schema" -> {
                 return DesktopAutomationResult.success("ok", new JSONObject().put("schema", ShellAppearanceSchema.document()));
             }
@@ -109,39 +115,29 @@ final class AutomationAppearance {
             }
             case "appearance.preview" -> {
                 String document = arguments.getJSONObject("document").toString();
-                if (scope == null) AppearanceStore.preview(ShellAppearanceJson.parse(document));
-                else AppearanceStore.preview(scope, document);
+                published = scope == null ? AppearanceStore.preview(ShellAppearanceJson.parse(document))
+                        : AppearanceStore.preview(scope, document);
             }
             case "appearance.confirm" -> {
-                if (scope == null) AppearanceStore.confirm(arguments.getString("previewId"));
-                else AppearanceStore.confirm(scope, arguments.getString("previewId"));
+                String id = arguments.getString("previewId");
+                published = scope == null ? AppearanceStore.confirm(id) : AppearanceStore.confirm(scope, id);
             }
             case "appearance.cancel" -> {
-                if (scope == null) AppearanceStore.cancel(arguments.getString("previewId"));
-                else AppearanceStore.cancel(scope, arguments.getString("previewId"));
+                String id = arguments.getString("previewId");
+                published = scope == null ? AppearanceStore.cancel(id) : AppearanceStore.cancel(scope, id);
             }
             case "appearance.apply" -> {
                 String document = arguments.getJSONObject("document").toString();
-                if (scope == null) AppearanceStore.apply(ShellAppearanceJson.parse(document));
-                else AppearanceStore.apply(scope, document);
+                published = scope == null ? AppearanceStore.apply(ShellAppearanceJson.parse(document))
+                        : AppearanceStore.apply(scope, document);
             }
-            case "appearance.preset" -> {
-                var preset = ShellAppearance.preset(arguments.getString("name"));
-                if (scope == null) AppearanceStore.apply(AppearanceStore.current().withStyle(preset));
-                else {
-                    var patch = new JSONObject(AppearanceStore.snapshot(scope).patch());
-                    var style = ShellAppearanceJson.encode(preset);
-                    for (String key : new String[] {"palette", "colors", "typography", "shape", "feedback", "controls"}) patch.put(key, style.get(key));
-                    AppearanceStore.apply(scope, patch.toString());
-                }
-            }
-            case "appearance.reset" -> {
-                if (scope == null) AppearanceStore.apply(ShellAppearance.defaults());
-                else AppearanceStore.removeOverride(scope);
-            }
+            case "appearance.preset" -> published = AppearanceStore.applyPreset(scope,
+                    ShellAppearance.preset(arguments.getString("name")));
+            case "appearance.reset" -> published = scope == null ? AppearanceStore.apply(ShellAppearance.defaults())
+                    : AppearanceStore.removeOverride(scope);
             default -> throw new IllegalArgumentException("Unknown appearance operation");
         }
-        return DesktopAutomationResult.success("ok", state(scope));
+        return DesktopAutomationResult.success("ok", state(scope, published));
     }
 
     static ShellAppearance resolve(String document, String scope) throws JSONException {
@@ -149,7 +145,7 @@ final class AutomationAppearance {
                 : WorkspaceAppearancePatch.parse(document).resolve(AppearanceStore.current());
     }
 
-    private static JSONObject state(String scope) throws JSONException {
+    static JSONObject state(String scope, WorkspaceAppearance published) throws JSONException {
         JSONArray signals = new JSONArray();
         long now = System.nanoTime();
         for (var signal : AppearanceSignalSources.snapshot()) {
@@ -159,16 +155,16 @@ final class AutomationAppearance {
         }
         JSONObject result = new JSONObject().put("workspaceKey", scope == null ? JSONObject.NULL : scope)
                 .put("signalSources", signals)
-                .put("workspaceKeys", new JSONArray(AppearanceStore.listScopes()))
+                .put("workspaceKeys", new JSONArray(AppearanceStore.listScopes(published)))
                 .put("presets", new JSONArray().put("dark").put("light").put("contrast"));
         if (scope == null) {
-            var state = AppearanceStore.snapshot();
+            var state = published.snapshot();
             return result.put("document", ShellAppearanceJson.encode(state.current()))
                     .put("committed", ShellAppearanceJson.encode(state.committed()))
                     .put("previewId", state.previewId() == null ? JSONObject.NULL : state.previewId())
                     .put("revision", state.revision()).put("patch", JSONObject.NULL).put("committedPatch", JSONObject.NULL);
         }
-        var state = AppearanceStore.snapshot(scope);
+        var state = published.snapshot(scope);
         return result.put("document", ShellAppearanceJson.encode(state.current()))
                 .put("committed", ShellAppearanceJson.encode(state.committed()))
                 .put("patch", new JSONObject(state.patch())).put("committedPatch", new JSONObject(state.committedPatch()))

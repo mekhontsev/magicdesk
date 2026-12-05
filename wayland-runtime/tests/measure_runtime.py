@@ -11,6 +11,12 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def passed(result):
+    lines = result.get("output", "").strip().splitlines()
+    return (result.get("exitCode") == 0 and bool(lines) and lines[-1].strip() == "INSTRUMENTATION_CODE: -1"
+            and any(line.startswith("INSTRUMENTATION_RESULT: pacing_transport=samples=") for line in lines))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", required=True, help="Termux-readable wayland-window-test executable")
@@ -20,6 +26,8 @@ def main():
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.rounds <= 0 or args.width < 24 or args.height < 44:
+        parser.error("Pacing needs at least one round and a frame of at least 24 x 44 for its pixel markers")
     spec = importlib.util.spec_from_file_location("transport", ROOT / "scripts/mcp-client.py")
     transport = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(transport)
@@ -46,14 +54,14 @@ def main():
                         pass
                 started = time.time()
                 result = client.call("console.execute", {"sessionId": console, "command": shlex.join(command)})
-                passed = result.get("exitCode") == 0 and "INSTRUMENTATION_CODE: -1" in result.get("output", "")
+                ok = passed(result)
                 run = dict(variant=variant, round=round_index, width=args.width, height=args.height,
-                           started=started, frequencyKHz=frequencies, passed=passed, result=result)
+                           started=started, frequencyKHz=frequencies, passed=ok, result=result)
                 runs.append(run)
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 args.output.write_text(json.dumps(runs, indent=2) + "\n")
                 print(json.dumps(run), flush=True)
-                if not passed:
+                if not ok:
                     raise RuntimeError("Wayland pacing fixture failed")
     finally:
         client.call("console.close", {"sessionId": console})

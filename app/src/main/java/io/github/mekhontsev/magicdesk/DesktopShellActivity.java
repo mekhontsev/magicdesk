@@ -46,12 +46,6 @@ public abstract class DesktopShellActivity extends Activity
         implements MagicDeskSessionHost,
         DisplayProfileController.Host {
     private static final String TAG = "MagicDesk";
-    static final String HARDWARE_LAYOUT_STATE =
-            "magicdesk_hardware_keyboard_layout";
-    static final String HARDWARE_LAYOUT_LABEL_STATE =
-            "magicdesk_hardware_keyboard_layout_label";
-    static final String HARDWARE_LAYOUT_NAME_STATE =
-            "magicdesk_hardware_keyboard_layout_name";
     static final String EXTRA_ACTION = "magicdesk_action";
     static final String EXTRA_EXPECTED_DISPLAY_ID =
             "magicdesk_expected_display_id";
@@ -103,6 +97,7 @@ public abstract class DesktopShellActivity extends Activity
             this::handleDesktopBack;
     private boolean mDesktopWindowFocusable = true;
     private boolean mDesktopHostReady;
+    private boolean mDesktopUiWindowsReleased;
     private boolean mHomeDelegate;
     private boolean mHomeDelegateReady;
     private boolean mDesktopBackCallbackRegistered;
@@ -159,11 +154,10 @@ public abstract class DesktopShellActivity extends Activity
                     ""));
         }
         if (mDisplayTarget == null) {
-            DesktopDisplayTarget runtimeTarget =
-                    DesktopRuntimeBridge.getDesktopTarget(displayId);
+            final DesktopSessionSnapshot session = DesktopRuntimeBridge.getSessionSnapshot(displayId);
+            DesktopDisplayTarget runtimeTarget = session.target();
             if (runtimeTarget != null) {
-                mSessionPolicy = DesktopRuntimeBridge
-                        .getSessionSnapshot(displayId).policy();
+                mSessionPolicy = session.policy();
             }
             if (runtimeTarget == null) {
                 final DesktopHomeRoleLease.State homeLease =
@@ -344,7 +338,7 @@ public abstract class DesktopShellActivity extends Activity
         setDesktopWindowFocusable(true);
         setContentView(createDesktopContentView());
         observeDesktopHomeReady();
-        DesktopSelfTestHostObserver.observeNextFrame(this, "first-frame");
+        DesktopSelfTestHostObserver.hostCreated(this);
         mTaskbarRevealController.start();
         mNotifications.start();
         mDesktopControls.start();
@@ -384,82 +378,63 @@ public abstract class DesktopShellActivity extends Activity
     }
 
     void releaseDesktopUiWindows() {
-        GraphicalShells.releaseHost(this);
-        if (mShellObservation != null && mDesktopPanelWindowController != null)
-            mDesktopPanelWindowController.shellScope().unlisten(mShellObservation);
+        if (mDesktopUiWindowsReleased) return;
+        mDesktopUiWindowsReleased = true;
+        mDesktopHostReady = false;
+        final var observation = mShellObservation;
         mShellObservation = null;
-        if (mShellTasks != null) { mShellTasks.close(); mShellTasks = null; }
-        if (mTaskbarRevealController != null) {
-            mTaskbarRevealController.release();
+        try {
+            ResourceCleanup.run(
+                    () -> { if (observation != null && mDesktopPanelWindowController != null)
+                        mDesktopPanelWindowController.shellScope().unlisten(observation); },
+                    () -> { if (observation != null && mShellPresentation != null) mShellPresentation.unlisten(observation); },
+                    () -> { if (observation != null && mShellTasks != null) mShellTasks.catalog.unlisten(observation); },
+                    () -> GraphicalShells.releaseHost(this),
+                    () -> { if (mShellTasks != null) mShellTasks.close(); },
+                    () -> { if (mTaskbarRevealController != null) mTaskbarRevealController.release(); },
+                    () -> { if (mShellPresentation != null) mShellPresentation.close(); },
+                    () -> { if (mHomeSurfaceHost != null) mHomeSurfaceHost.close(); },
+                    () -> { if (mDesktopLayout != null) mDesktopLayout.release(); },
+                    () -> { if (mTaskbarHost != null) mTaskbarHost.release(); },
+                    () -> { if (mDesktopPanelWindowController != null) mDesktopPanelWindowController.release(); },
+                    () -> { if (mDesktopWallpaperController != null) mDesktopWallpaperController.stop(); },
+                    () -> { if (mTaskbarController != null) mTaskbarController.release(); });
+        } finally {
+            mShellTasks = null;
             mTaskbarRevealController = null;
-        }
-        if (mShellPresentation != null) {
-            mShellPresentation.close();
             mShellPresentation = null;
-        }
-        if (mHomeSurfaceHost != null) {
-            mHomeSurfaceHost.close();
             mHomeSurfaceHost = null;
-        }
-        if (mDesktopLayout != null) {
-            mDesktopLayout.release();
-        }
-        if (mTaskbarHost != null) {
-            mTaskbarHost.release();
             mTaskbarHost = null;
-        }
-        if (mDesktopPanelWindowController != null) {
-            mDesktopPanelWindowController.release();
             mDesktopPanelWindowController = null;
-        }
-        if (mDesktopWallpaperController != null) {
-            mDesktopWallpaperController.stop();
             mDesktopWallpaperController = null;
-        }
-        if (mTaskbarController != null) {
-            mTaskbarController.release();
         }
     }
 
     @Override
     protected void onDestroy() {
-        if (mApplicationCatalog != null) mApplicationCatalog.unsubscribe(mApplicationsChanged);
+        ResourceCleanup.run(
+                () -> { if (mApplicationCatalog != null) mApplicationCatalog.unsubscribe(mApplicationsChanged); },
+                this::destroyUiOwners, super::onDestroy);
+    }
+
+    private void destroyUiOwners() {
         if (mHomeStart != null) {
             mHomeStart.destroy();
-            super.onDestroy();
             return;
         }
-        unregisterDesktopBackCallback();
-        if (mNotifications != null) {
-            mNotifications.stop();
-        }
-        if (mTaskSnapshots != null) {
-            mTaskSnapshots.release();
-        }
-        if (mDesktopWorkspaceController != null) {
-            mDesktopWorkspaceController.release();
-        }
-        if (mDisplayProfiles != null) {
-            mDisplayProfiles.stop();
-        }
-        if (mDisplayDensityController != null) {
-            mDisplayDensityController.close();
-        }
         mLastApps = Collections.emptyList();
-        if (mStartMenuController != null) {
-            mStartMenuController.release();
-        }
         mDesktopHostReady = false;
-        releaseDesktopUiWindows();
-        AppearanceStore.unbindScope(this);
-        DesktopRuntimeBridge.unregister(this);
-        if (mDesktopControls != null) {
-            mDesktopControls.stop();
-        }
-        if (!isChangingConfigurations()) {
-            EXPECTED_DISPLAY_BY_TASK.remove(Integer.valueOf(getTaskId()));
-        }
-        super.onDestroy();
+        ResourceCleanup.run(this::unregisterDesktopBackCallback,
+                () -> { if (mNotifications != null) mNotifications.stop(); },
+                () -> { if (mTaskSnapshots != null) mTaskSnapshots.release(); },
+                () -> { if (mDesktopWorkspaceController != null) mDesktopWorkspaceController.release(); },
+                () -> { if (mDisplayProfiles != null) mDisplayProfiles.stop(); },
+                () -> { if (mDisplayDensityController != null) mDisplayDensityController.close(); },
+                () -> { if (mStartMenuController != null) mStartMenuController.release(); },
+                this::releaseDesktopUiWindows, () -> AppearanceStore.unbindScope(this),
+                () -> DesktopRuntimeBridge.unregister(this),
+                () -> { if (mDesktopControls != null) mDesktopControls.stop(); },
+                () -> { if (!isChangingConfigurations()) EXPECTED_DISPLAY_BY_TASK.remove(Integer.valueOf(getTaskId())); });
     }
 
     boolean handleDesktopMouseTouchEvent(final MotionEvent event,
@@ -520,6 +495,7 @@ public abstract class DesktopShellActivity extends Activity
             return;
         }
         mTaskbarStartHold = visible;
+        if (!visible) mStartMenuController.onHidden();
         updateTaskbarVisibilityHold();
     }
 
@@ -536,7 +512,7 @@ public abstract class DesktopShellActivity extends Activity
 
     @Override
     public boolean isActivityUnavailable() {
-        return isFinishing() || isDestroyed();
+        return mDesktopUiWindowsReleased || isFinishing() || isDestroyed();
     }
 
     List<AppItem> getLauncherApps() {
@@ -554,10 +530,6 @@ public abstract class DesktopShellActivity extends Activity
     /** Updates the taskbar indicator owned by platform-specific controls. */
     public void updatePlatformChargeSeparation(final boolean enabled) {
         mTaskbarController.updateChargeSeparation(enabled);
-    }
-
-    void scheduleDisplayProfileRefresh() {
-        mDisplayProfiles.scheduleRefresh();
     }
 
     TaskRepository.Snapshot getTaskSnapshot() {
@@ -639,19 +611,12 @@ public abstract class DesktopShellActivity extends Activity
     @Override
     protected void onStop() {
         if (mHomeStart != null) {
-            mHomeStart.stop();
-            super.onStop();
+            ResourceCleanup.run(mHomeStart::stop, super::onStop);
             return;
         }
-        if (mDesktopWorkspaceController != null) {
-            mDesktopWorkspaceController.stop();
-        }
-        if (getCurrentDisplayId() == Display.DEFAULT_DISPLAY) {
-            // Phone HOME stops when an application covers it. Panels belong
-            // to the desktop surface and must not outlive that surface.
-            hideAllPanels();
-        }
-        super.onStop();
+        // On the phone, covering HOME also retires its transient panels.
+        ResourceCleanup.run(() -> { if (mDesktopWorkspaceController != null) mDesktopWorkspaceController.stop(); },
+                () -> { if (getCurrentDisplayId() == Display.DEFAULT_DISPLAY) hideAllPanels(); }, super::onStop);
     }
 
     @Override
@@ -659,7 +624,7 @@ public abstract class DesktopShellActivity extends Activity
             final boolean inMultiWindowMode,
             final Configuration newConfig) {
         super.onMultiWindowModeChanged(inMultiWindowMode, newConfig);
-        DesktopSelfTestHostObserver.observeNextFrame(this, "mode-change");
+        DesktopSelfTestHostObserver.modeChanged(this);
     }
 
     @Override
@@ -904,6 +869,10 @@ public abstract class DesktopShellActivity extends Activity
 
     void syncTaskbarWithSnapshot(final TaskRepository.Snapshot snapshot) {
         mTaskSnapshots.sync(snapshot);
+    }
+
+    void syncTaskbarWithSnapshot(final TaskRepository.Snapshot display, final TaskRepository.Snapshot workspace) {
+        mTaskSnapshots.sync(display, workspace);
     }
 
     void setSystemDialogVisible(final boolean visible) {
@@ -1219,15 +1188,21 @@ public abstract class DesktopShellActivity extends Activity
         mContextMenuController.showForRegisteredView(view);
     }
 
+    private long mExternalStateRevision = DesktopStateStore.publication().external();
+
     void onDesktopMetadataChanged(
-            final boolean stateChanged,
+            final DesktopStateStore.Publication publication,
             final boolean wallpaperChanged) {
         if (wallpaperChanged && mDesktopWallpaperController != null) {
             mDesktopWallpaperController.reloadExternal();
         }
-        if (!stateChanged) {
+        if (publication == null) return;
+        if (publication.external() == mExternalStateRevision) {
+            mTaskbarController.refreshPublishedPins(publication.pins(), mLastApps);
+            mDesktopWorkspaceController.refreshPublishedPlacements(publication.placements());
             return;
         }
+        mExternalStateRevision = publication.external();
         mDisplayProfiles.reloadStoredProfile();
         refreshSettings();
         MagicDeskRuntime.refreshSettings();
@@ -1408,7 +1383,7 @@ public abstract class DesktopShellActivity extends Activity
                 .setTitle(R.string.file_manager_install_title)
                 .setMessage(getString(
                         R.string.file_manager_install_message,
-                        ShellDesktopDirectory.ABSOLUTE_PATH
+                        ProfileSharedStorage.app().desktop
                                 + "/" + file.relativePath))
                 .setPositiveButton(
                         R.string.file_manager_install_apk,
@@ -1443,7 +1418,7 @@ public abstract class DesktopShellActivity extends Activity
         showDesktopDialog(host -> DesktopCommandApplicationDialog.create(
                 host,
                 DesktopCommandApplicationDialog.InitialValues.empty(
-                        ShellDesktopDirectory.ABSOLUTE_PATH,
+                        ProfileSharedStorage.app().desktop,
                         DesktopExecBackend.SHELL),
                 () -> refreshDesktopFolder(true)));
     }
@@ -1452,7 +1427,7 @@ public abstract class DesktopShellActivity extends Activity
         if (file == null || file.directory) {
             return;
         }
-        final String absolutePath = ShellDesktopDirectory.ABSOLUTE_PATH
+        final String absolutePath = ProfileSharedStorage.app().desktop
                 + "/" + file.relativePath;
         showDesktopDialog(host -> DesktopCommandApplicationDialog.create(
                 host,
@@ -1526,29 +1501,24 @@ public abstract class DesktopShellActivity extends Activity
             mApplicationCatalog.subscribe(mApplicationsChanged);
         }
         mApplicationCatalog.ensureAndroid();
-        renderCatalogApps();
+        renderCatalogApps(false);
     }
 
     private void onApplicationsChanged() {
-        if (!isActivityUnavailable() && mApplicationCatalog.snapshot().android().ready()
-                && mLastApps != mApplicationCatalog.androidApps(isUniversalFreeformEnabled())) {
-            renderCatalogApps();
-        }
+        if (!isActivityUnavailable()) renderCatalogApps(true);
     }
 
-    private void renderCatalogApps() {
+    private void renderCatalogApps(boolean onlyIfChanged) {
         if (!mApplicationCatalog.snapshot().android().ready()) return;
         final List<AppItem> apps = mApplicationCatalog.androidApps(isUniversalFreeformEnabled());
+        if (onlyIfChanged && mLastApps == apps) return;
         mLastApps = apps;
 
         if (apps.isEmpty()) {
             setStatus(R.string.status_no_apps);
-            return;
+        } else {
+            setStatus(getString(R.string.status_ready, apps.size(), getCurrentDisplayId()));
         }
-
-        setStatus(getString(R.string.status_ready,
-                Integer.valueOf(apps.size()),
-                Integer.valueOf(getCurrentDisplayId())));
         renderDesktop(apps);
     }
 
@@ -1695,12 +1665,8 @@ public abstract class DesktopShellActivity extends Activity
                 apps, application, target, isUniversalFreeformEnabled());
     }
 
-    List<AppReference> getPinnedApps() {
-        return mTaskbarController.getPinnedApps();
-    }
-
-    void togglePinned(final AppItem app) {
-        mTaskbarController.togglePinned(app);
+    void setPinned(final AppItem app, final boolean pinned) {
+        mTaskbarController.setPinned(app, pinned);
     }
 
     boolean isDesktopShortcut(final AppItem app) {
@@ -1975,6 +1941,15 @@ public abstract class DesktopShellActivity extends Activity
         return mDesktopLayout.taskbarBounds();
     }
 
+    boolean automationUiVisible(DesktopUiSnapshot.Element element) {
+        return switch (element) {
+            case TASKBAR -> isTaskbarVisible();
+            case START -> mStartMenuController != null && mStartMenuController.isVisible();
+            case POPUP -> mDesktopPanelWindowController != null && mDesktopPanelWindowController.hasVisiblePanel();
+            case WALLPAPER -> isDesktopWallpaperRendered();
+        };
+    }
+
     DesktopUiSnapshot getAutomationUiSnapshot() {
         final DesktopPanelWindowController panels = mDesktopPanelWindowController;
         return new DesktopUiSnapshot(
@@ -1982,9 +1957,8 @@ public abstract class DesktopShellActivity extends Activity
                 getCurrentDisplayId(),
                 isTaskbarVisible(),
                 getTaskbarBounds(),
-                mStartMenuController != null
-                        && mStartMenuController.isVisible(),
-                panels != null && panels.hasVisiblePanel(),
+                automationUiVisible(DesktopUiSnapshot.Element.START),
+                automationUiVisible(DesktopUiSnapshot.Element.POPUP),
                 panels == null ? null : panels.visibleBounds(),
                 panels == null ? "" : panels.visibleTitle(),
                 isDesktopWallpaperRendered(),
@@ -2063,8 +2037,8 @@ public abstract class DesktopShellActivity extends Activity
         mDesktopControls.update();
     }
 
-    void setHardwarePanelVisible(final boolean visible) {
-        mDesktopControls.setHardwarePanelVisible(visible);
+    void setQuickControlsVisible(final boolean visible) {
+        mDesktopControls.setQuickControlsVisible(visible);
     }
 
     void togglePhoneScreen() {
@@ -2081,12 +2055,6 @@ public abstract class DesktopShellActivity extends Activity
             final LinearLayout parent,
             final int spacing) {
         mDesktopControls.populateSystem(parent, spacing);
-    }
-
-    void populateCaptureControls(
-            final LinearLayout parent,
-            final int spacing) {
-        mDesktopControls.populateCapture(parent, spacing);
     }
 
     void showCaptureControls() {
@@ -2125,11 +2093,7 @@ public abstract class DesktopShellActivity extends Activity
         mDesktopWorkspaceController.resetDisplayProfile();
     }
 
-    void registerStartContextTarget(View view, AppItem app,
-            java.util.function.Supplier<StartDisplaySelector.Target> destination,
-            java.util.function.Supplier<DesktopLaunchPresentation> presentation, Runnable removeRecent) {
-        mContextMenuController.registerStartTarget(view, app, destination, presentation, removeRecent);
-    }
+    DesktopContextMenuController contextMenus() { return mContextMenuController; }
 
     void launchDefault(final AppItem app) {
         mAppTasks.launchDefault(app);
@@ -2256,10 +2220,6 @@ public abstract class DesktopShellActivity extends Activity
         }
     }
 
-    boolean launchAutomationRequest(final DesktopLaunchRequest request) {
-        return mLaunchCoordinator.launch(request);
-    }
-
     boolean launchAutomationRequest(
             final DesktopLaunchRequest request,
             final DesktopActivityLaunchResult.Completion completion) {
@@ -2293,7 +2253,7 @@ public abstract class DesktopShellActivity extends Activity
         }
         if (changed) {
             DesktopSelfTestHostObserver.noteTaskbarVisibilityChanged(
-                    getCurrentDisplayId(), visible);
+                    this, visible);
             try {
                 DesktopAutomationEventJournal.record(
                         "ui",

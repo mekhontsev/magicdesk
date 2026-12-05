@@ -156,12 +156,8 @@ final class NubiaHdmiModeController {
         if (availableModes.isEmpty()) {
             return null;
         }
-        Mode current = reportedCurrent == null
-                ? null : findMode(
-                        availableModes, reportedCurrent.timingKey());
-        if (current == null) {
-            current = availableModes.get(0);
-        }
+        final Mode current = reportedCurrent == null
+                ? null : findMode(availableModes, reportedCurrent.timingKey());
         Mode target = findMode(availableModes, preferredTiming);
         if (target == null) {
             target = bestNativeResolution(availableModes);
@@ -179,7 +175,7 @@ final class NubiaHdmiModeController {
 
     static int applyIfNeeded(
             final Context context,
-            final int displayId,
+            final int displayId, final String uniqueId,
             final Selection selection) throws IOException {
         if (selection != null && selection.isSystemDefaultRequested()) {
             // System/native means MagicDesk does not own the output mode.
@@ -190,7 +186,7 @@ final class NubiaHdmiModeController {
                 || selection.target.sameTiming(selection.current)) {
             return displayId;
         }
-        return applyMode(context, displayId, selection);
+        return applyMode(context, displayId, uniqueId, selection);
     }
 
     static void clearSystemModePreference(final int displayId)
@@ -201,9 +197,9 @@ final class NubiaHdmiModeController {
                 + displayId);
     }
 
-    static int applyMode(
+    private static int applyMode(
             final Context context,
-            final int displayId,
+            final int displayId, final String uniqueId,
             final Selection selection) throws IOException {
         if (selection == null || selection.target == null
                 || !selection.configurable) {
@@ -214,7 +210,7 @@ final class NubiaHdmiModeController {
             SocDisplayModeBackends.applyExternalTiming(
                     selection.socBackendId,
                     target.timingKey());
-            final int settledDisplayId = waitForMode(context, target);
+            final int settledDisplayId = waitForMode(context, uniqueId, target);
             if (settledDisplayId <= Display.DEFAULT_DISPLAY) {
                 throw new IOException(
                         "SoC display mode did not settle at " + target);
@@ -229,7 +225,7 @@ final class NubiaHdmiModeController {
                         + "set-user-preferred-display-mode "
                         + target.width + " " + target.height + " "
                         + target.refreshRate + " " + displayId);
-                final int settledDisplayId = waitForMode(context, target);
+                final int settledDisplayId = waitForMode(context, uniqueId, target);
                 if (settledDisplayId <= Display.DEFAULT_DISPLAY) {
                     throw new IOException(
                             "display mode did not settle at " + target);
@@ -270,7 +266,7 @@ final class NubiaHdmiModeController {
             }
         }
 
-        final int settledDisplayId = waitForMode(context, target);
+        final int settledDisplayId = waitForMode(context, uniqueId, target);
         if (settledDisplayId <= Display.DEFAULT_DISPLAY) {
             throw new IOException(
                     "HDMI mode did not settle at " + target);
@@ -484,8 +480,8 @@ final class NubiaHdmiModeController {
     }
 
     private static int waitForMode(
-            final Context context,
-            final Mode expected) {
+            final Context context, final String uniqueId,
+            final Mode expected) throws IOException {
         final DisplayManager manager =
                 context.getSystemService(DisplayManager.class);
         final long deadline = SystemClock.uptimeMillis() + MODE_TIMEOUT_MS;
@@ -494,7 +490,7 @@ final class NubiaHdmiModeController {
         while (SystemClock.uptimeMillis() < deadline) {
             if (manager != null) {
                 final int displayId =
-                        ExternalDisplayController.findExternalDisplayId();
+                        ExternalDisplayController.findWiredDisplay(uniqueId);
                 final Display display = displayId <= Display.DEFAULT_DISPLAY
                         ? null : manager.getDisplay(displayId);
                 final Display.Mode mode = display == null

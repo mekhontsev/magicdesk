@@ -207,8 +207,6 @@ final class XrResolutionFix {
 
     static String loadCommand(final File module) {
         final String modulePath = shellQuote(module.getAbsolutePath());
-        final String rootModulePath = shellQuote(
-                "/data/local/tmp/magicdesk-" + module.getName());
         return
                 "if [ -d /sys/module/dp_mode_reset ]; then "
                 + "if [ -r /sys/module/dp_mode_reset/parameters/disconnect_hits ] "
@@ -221,19 +219,20 @@ final class XrResolutionFix {
                 + " 2>/dev/null); driver_hash=${driver_hash%% *}; "
                 + "if [ \"$driver_hash\" != '" + EXPECTED_DRIVER_SHA256 + "' ]; then "
                 + "echo UNSUPPORTED_DRIVER:$driver_hash; exit 0; fi; "
-                + "module_hash=$(/system/bin/sha256sum " + modulePath
-                + " 2>/dev/null); module_hash=${module_hash%% *}; "
+                + "umask 077; "
+                + "case $(/system/bin/stat -c '%u:%a' /data/local) in 0:[0-7][0145][0145]) ;; "
+                + "*) echo ERROR:unsafe_staging_parent; exit 0;; esac; "
+                + "stage=$(/system/bin/mktemp -d /data/local/magicdesk-xr.XXXXXXXX) "
+                + "|| { echo ERROR:staging_failed; exit 0; }; "
+                + "trap '/system/bin/rm -f \"$stage/module.ko\"; /system/bin/rmdir \"$stage\"' EXIT; "
+                + "trap 'exit 1' HUP INT TERM; "
+                + "if ! /system/bin/cp " + modulePath + " \"$stage/module.ko\"; then "
+                + "echo ERROR:copy_failed; exit 0; fi; "
+                + "module_hash=$(/system/bin/sha256sum \"$stage/module.ko\" "
+                + "2>/dev/null); module_hash=${module_hash%% *}; "
                 + "if [ \"$module_hash\" != '" + EXPECTED_MODULE_SHA256 + "' ]; then "
                 + "echo INVALID_MODULE:$module_hash; exit 0; fi; "
-                + "trap " + shellQuote("/system/bin/rm -f " + rootModulePath)
-                + " EXIT; trap 'exit 1' HUP INT TERM; "
-                + "if ! /system/bin/cp " + modulePath + " "
-                + rootModulePath + "; then "
-                + "echo ERROR:copy_failed; exit 0; fi; "
-                + "if ! /system/bin/chmod 600 " + rootModulePath + "; then "
-                + "echo ERROR:chmod_failed; exit 0; fi; "
-                + "load_output=$(/system/bin/insmod " + rootModulePath
-                + " 2>&1); load_status=$?; "
+                + "load_output=$(/system/bin/insmod \"$stage/module.ko\" 2>&1); load_status=$?; "
                 + "if [ $load_status -ne 0 ]; then "
                 + "echo ERROR:insmod_failed:$load_output; exit 0; fi; "
                 + "if [ -d /sys/module/dp_mode_reset ]; then "

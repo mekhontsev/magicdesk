@@ -61,7 +61,7 @@ final class DesktopAutomationTaskEventTracker {
                         .put("previousDisplayId", previous.displayId),
                         previous.displayId + " -> " + next.displayId);
             }
-            if (!previous.windowingMode.equals(next.windowingMode)) {
+            if (!java.util.Objects.equals(previous.windowingMode, next.windowingMode)) {
                 final DesktopWindowTransitionProvenance.Observation provenance =
                         DesktopWindowTransitionProvenance.classify(
                                 taskId,

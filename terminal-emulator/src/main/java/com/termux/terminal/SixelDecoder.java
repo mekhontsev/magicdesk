@@ -101,23 +101,33 @@ final class SixelDecoder {
 
     private void grow(int w, int h) {
         TerminalImage.checkSize(w, h);
+        int oldWidth = width, oldHeight = height;
         width = Math.max(width, w); height = Math.max(height, h);
         if (width <= stride && height <= capacityHeight) return;
-        int newStride = Math.max(width, Math.min(TerminalImage.MAX_DIMENSION, Math.max(64, stride * 2)));
-        int newHeight = Math.max(height, Math.min(TerminalImage.MAX_DIMENSION, Math.max(64, capacityHeight * 2)));
+        int newStride = capacity(stride, width);
+        int newHeight = capacity(capacityHeight, height);
         if ((long) newStride * newHeight > TerminalImage.MAX_PIXELS) { newStride = width; newHeight = height; }
         TerminalImage.checkSize(newStride, newHeight);
         int[] next = new int[newStride * newHeight];
         if (background != 0) Arrays.fill(next, background);
-        for (int row = 0; row < capacityHeight; row++)
-            System.arraycopy(pixels, row * stride, next, row * newStride, Math.min(stride, newStride));
+        for (int row = 0; row < oldHeight; row++)
+            System.arraycopy(pixels, row * stride, next, row * newStride, oldWidth);
         pixels = next; stride = newStride; capacityHeight = newHeight;
+    }
+
+    private static int capacity(int current, int required) {
+        if (required <= current) return current;
+        if (current == 0) return required;
+        return Math.max(required, Math.min(TerminalImage.MAX_DIMENSION, Math.max(64, current * 2)));
     }
 
     TerminalImage finish(TerminalImage.Factory factory) {
         if (failed || width == 0 || height == 0) return null;
-        int[] result = new int[width * height];
-        for (int row = 0; row < height; row++) System.arraycopy(pixels, row * stride, result, row * width, width);
+        int[] result = pixels;
+        if (stride != width || capacityHeight != height) {
+            result = new int[width * height];
+            for (int row = 0; row < height; row++) System.arraycopy(pixels, row * stride, result, row * width, width);
+        }
         pixels = new int[0];
         return factory.fromArgb(width, height, result);
     }

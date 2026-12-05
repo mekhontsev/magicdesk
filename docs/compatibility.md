@@ -89,8 +89,8 @@ rendering, Start, windowed launch, fullscreen/restore and cleanup retain the
 system HOME holder. Acquisition-refusal rollback has unit coverage; equivalent
 managed Desktop behavior on HONOR/API 37 remains unverified.
 
-Device Setup enables freeform support and forced activity resizing on every
-platform through shell UID 2000. Changing these required provisioning values
+Device Setup enables freeform support and forced activity resizing through the
+authorized service, normally shell UID 2000. Changing these required provisioning values
 requires a reboot through the setup flow. They survive Close Desktop;
 Restore defaults removes the overrides.
 
@@ -312,8 +312,9 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
   are independent Android properties.
 - A display without Android's `TRUSTED` flag cannot directly host MagicDesk's
   organizer task areas. On public external outputs, **Start desktop** therefore
-  uses a trusted portable workspace automatically, if Android allows the Viewer
-  Activity. **Start portable desktop here** also offers this path on trusted
+  uses a trusted portable workspace automatically. Its fullscreen Viewer uses
+  an Activity or, when Activity placement fails, an Android `Presentation` on
+  an eligible output. **Start portable desktop here** also offers this path on trusted
   outputs. It reuses a compatible available virtual display before creating one.
   Google Cast receivers can expose this kind of public, untrusted display;
   it is distinct from a Miracast connection.
@@ -347,10 +348,11 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
 - Full work-profile/Private Space support and additional built-in screens on
   dual-screen devices are not implemented/verified by the current identity
   and display infrastructure.
-- Embedded X11 and Wayland need an authorized Termux or Shell executor and XKB
-  data. Shell-hosted chroot entry needs actual UID 0; the display server itself
-  uses the app UID. Shroot supplies Linux clients without Android root or Termux
-  when its independent kernel requirements are met; see its
+- Embedded X11 and Wayland run programs through the selected User, Shell or
+  Termux executor and need XKB data. User execution does not require Termux or
+  a privileged service. Entering a prepared native chroot through Shell needs
+  actual UID 0; the display server itself uses the app UID. Shroot supplies Linux
+  clients without Android root when its independent kernel requirements are met; see its
   [coverage and limits](shroot.md#coverage-and-limits).
   No companion display-server APK is required. Both protocols
   use the [shared graphics backend](graphics.md); client GPU acceleration requires

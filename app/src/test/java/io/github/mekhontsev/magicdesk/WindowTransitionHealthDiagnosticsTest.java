@@ -36,6 +36,23 @@ public final class WindowTransitionHealthDiagnosticsTest {
         assertEquals(7, snapshot.staleTransitions.get(0).displayId);
     }
 
+    @Test public void requiresCompleteDeclaredSessionsWithoutReadingSiblingSections() {
+        String header = "  SystemPerformanceHinter:\n    Active sessions (1):\n";
+        String row = "      reason=animation request flags=1 display=5\n";
+        String sibling = "  OtherController:\n      reason=Transition flags=3 display=99\n";
+        var live = java.util.Set.of(5);
+        var complete = WindowTransitionHealthDiagnostics.parse(header + row + sibling, live);
+        assertTrue(complete.available);
+        assertEquals(1, complete.sessions.size());
+        assertEquals("animation request", complete.sessions.get(0).reason);
+        assertFalse(complete.hasStaleTransitions());
+        assertFalse(WindowTransitionHealthDiagnostics.parse(header + sibling, live).available);
+        assertFalse(WindowTransitionHealthDiagnostics.parse(header, live).available);
+        assertFalse(WindowTransitionHealthDiagnostics.parse(header + row + row, live).available);
+        assertFalse(WindowTransitionHealthDiagnostics.parse(header + "      reason=broken\n", live).available);
+        assertTrue(WindowTransitionHealthDiagnostics.parse(header.replace("(1)", "(0)") + sibling, live).available);
+    }
+
     @Test
     public void liveTransitionSessionsAreHealthy() {
         final WindowTransitionHealthDiagnostics.Snapshot snapshot =
@@ -85,7 +102,7 @@ public final class WindowTransitionHealthDiagnosticsTest {
 
         assertEquals(1, newCounts.size());
         assertEquals("display=9 flags=3", after.staleDetail(newCounts));
-        assertEquals(1, newCounts.size());
+        assertEquals(java.util.Map.of("Transition:3:9", 1), newCounts);
     }
 
     @Test

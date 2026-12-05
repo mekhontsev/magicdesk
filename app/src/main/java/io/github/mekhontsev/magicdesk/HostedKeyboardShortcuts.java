@@ -31,7 +31,18 @@ final class HostedKeyboardShortcuts {
         if (consumed) {
             if (down) forwarded.add(key);
             else forwarded.remove(key);
-            if (target != null && !target.key(event)) cancel();
+            Target recipient = target;
+            if (recipient != null) {
+                try {
+                    if (!recipient.key(event) && target == recipient) cancel();
+                } catch (RuntimeException | Error failure) {
+                    if (target == recipient) {
+                        try { cancel(); }
+                        catch (RuntimeException | Error cleanup) { ResourceCleanup.combine(failure, cleanup); }
+                    }
+                    throw failure;
+                }
+            }
             if (forwarded.isEmpty()) cancel();
         } else if (down) nativeKeys.add(key);
         if (!down) nativeKeys.remove(key);
@@ -39,9 +50,22 @@ final class HostedKeyboardShortcuts {
     }
 
     // Keep consumed down/up pairs owned until release even after focus or route loss.
+    boolean unrouted(KeyEvent event) {
+        cancel();
+        int key = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            nativeKeys.remove(key);
+            return forwarded.remove(key);
+        }
+        if (forwarded.contains(key)) return true;
+        if (!hardwareKey(key)) nativeKeys.add(key);
+        return false;
+    }
+
     void cancel() {
-        if (target != null) target.release();
+        Target old = target;
         target = null;
+        if (old != null) old.release();
     }
 
     private static boolean startsChord(KeyEvent event) {

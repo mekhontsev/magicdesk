@@ -22,19 +22,40 @@ public final class TaskCommandQueueTest {
             firstStarted.countDown();
             await(releaseFirst);
         });
-        assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
-
         final Thread caller = new Thread(() -> {
             result.set(TaskCommandQueue.call(() -> 42));
             secondFinished.countDown();
         });
-        caller.start();
-        assertFalse(secondFinished.await(100, TimeUnit.MILLISECONDS));
-
-        releaseFirst.countDown();
+        try {
+            assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
+            caller.start();
+            assertFalse(secondFinished.await(100, TimeUnit.MILLISECONDS));
+        } finally {
+            releaseFirst.countDown();
+        }
         assertTrue(secondFinished.await(2, TimeUnit.SECONDS));
         caller.join(2_000L);
         assertEquals(42, result.get());
+    }
+
+    @Test public void interruptionIsNotCompletionOfAnAcceptedMutation() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var finished = new CountDownLatch(1);
+        var caller = new java.util.concurrent.FutureTask<Boolean>(() -> {
+            try {
+                return TaskCommandQueue.call(() -> { entered.countDown(); await(release); return 42; }) == 42
+                        && Thread.currentThread().isInterrupted();
+            } finally { finished.countDown(); }
+        });
+        var thread = new Thread(caller);
+        thread.start();
+        try {
+            assertTrue(entered.await(3, TimeUnit.SECONDS));
+            thread.interrupt();
+            assertFalse("interruption abandoned the running command", finished.await(200, TimeUnit.MILLISECONDS));
+        } finally { release.countDown(); }
+        assertTrue("lost result or interrupt", caller.get(3, TimeUnit.SECONDS));
     }
 
     @Test

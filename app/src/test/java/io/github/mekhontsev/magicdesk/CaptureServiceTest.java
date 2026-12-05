@@ -97,6 +97,12 @@ public final class CaptureServiceTest {
                     fixture.capture(new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, null));
                     check(lastCrop.equals(new Rect(0, 0, 800, 600)), "full capture");
                     reset();
+                    var gallery = new ByteArrayOutputStream();
+                    fixture.writeDisplayPng(3, gallery);
+                    check(Arrays.equals(gallery.toByteArray(), new byte[]{1,2,3})
+                            && lastCrop.equals(new Rect(0, 0, 800, 600)) && captures == 1 && closed,
+                            "gallery streams the same logical display, once");
+                    reset();
                     try {
                         fixture.capture(new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, new CaptureRequest.Region(0, 0, 801, 600)));
                         throw new AssertionError("outside bounds accepted");
@@ -110,7 +116,7 @@ public final class CaptureServiceTest {
                     try { fixture.capture(request); throw new AssertionError("empty capture accepted"); }
                     catch (IOException expected) { check(closed, "close pipe on read failure"); }
                 }
-                """ + RuntimeSourceFixture.methods("CaptureService", "capture", "readBounded"),
+                """ + RuntimeSourceFixture.methods("CaptureService", "capture", "writeDisplay", "writeDisplayPng", "copyPng"),
                 "CaptureRequest", "DisplayCaptureSource");
     }
 
@@ -150,6 +156,6 @@ public final class CaptureServiceTest {
                         check(expected.getMessage().equals("capture failed"), "pipe error propagated");
                     }
                 }
-                """ + RuntimeSourceFixture.methods("CaptureService", "readBounded"));
+                """ + RuntimeSourceFixture.methods("CaptureService", "readBounded", "copyPng"));
     }
 }

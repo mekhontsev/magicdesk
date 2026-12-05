@@ -83,7 +83,7 @@ final class DesktopWindowTransitionProvenance {
         final long ageMillis;
         if (cause != null
                 && now - cause.timestampMillis <= MAX_CAUSE_AGE_MILLIS
-                && currentMode.equals(cause.expectedMode)) {
+                && cause.expectedMode.equals(currentMode)) {
             source = cause.source;
             detail = cause.detail;
             ageMillis = Math.max(0L, now - cause.timestampMillis);
@@ -107,39 +107,44 @@ final class DesktopWindowTransitionProvenance {
         return new Observation(source, detail, ageMillis);
     }
 
-    static synchronized void appendReport(final StringBuilder report) {
-        report.append("Transition provenance: magicdesk=")
-                .append(COUNTS[Source.MAGICDESK_COMMAND.ordinal()])
-                .append(", activityHandoff=")
-                .append(COUNTS[Source.ACTIVITY_HANDOFF_GUARD.ordinal()])
-                .append(", application=")
-                .append(COUNTS[Source.APPLICATION_REQUEST.ordinal()])
-                .append(", unattributed=")
-                .append(COUNTS[Source.UNATTRIBUTED.ordinal()])
-                .append(", unknown=")
-                .append(COUNTS[Source.UNKNOWN.ordinal()])
-                .append('\n')
-                .append("Last observed provenance: source=")
-                .append(sLastSource.wireName)
-                .append(" task=").append(sLastTaskId)
-                .append(" detail=").append(sLastDetail)
-                .append('\n');
+    static synchronized Snapshot snapshot() {
+        return new Snapshot(COUNTS[Source.MAGICDESK_COMMAND.ordinal()], COUNTS[Source.ACTIVITY_HANDOFF_GUARD.ordinal()],
+                COUNTS[Source.APPLICATION_REQUEST.ordinal()], COUNTS[Source.UNATTRIBUTED.ordinal()],
+                COUNTS[Source.UNKNOWN.ordinal()], sLastSource, sLastTaskId, sLastDetail);
     }
 
-    static synchronized JSONObject toJson() throws JSONException {
-        return new JSONObject()
-                .put("magicdeskCommand",
-                        COUNTS[Source.MAGICDESK_COMMAND.ordinal()])
-                .put("activityHandoffGuard",
-                        COUNTS[Source.ACTIVITY_HANDOFF_GUARD.ordinal()])
-                .put("applicationRequest",
-                        COUNTS[Source.APPLICATION_REQUEST.ordinal()])
-                .put("unattributed",
-                        COUNTS[Source.UNATTRIBUTED.ordinal()])
-                .put("unknown", COUNTS[Source.UNKNOWN.ordinal()])
-                .put("lastSource", sLastSource.wireName)
-                .put("lastTaskId", sLastTaskId)
-                .put("lastDetail", sLastDetail);
+    record Snapshot(long commands, long handoffs, long applications, long unattributed, long unknown,
+            Source lastSource, int lastTaskId, String lastDetail) {
+        void appendReport(final StringBuilder report) {
+            report.append("Transition provenance: magicdesk=")
+                    .append(commands)
+                    .append(", activityHandoff=")
+                    .append(handoffs)
+                    .append(", application=")
+                    .append(applications)
+                    .append(", unattributed=")
+                    .append(unattributed)
+                    .append(", unknown=")
+                    .append(unknown)
+                    .append('\n')
+                    .append("Last observed provenance: source=")
+                    .append(lastSource.wireName)
+                    .append(" task=").append(lastTaskId)
+                    .append(" detail=").append(lastDetail)
+                    .append('\n');
+        }
+
+        JSONObject toJson() throws JSONException {
+            return new JSONObject()
+                    .put("magicdeskCommand", commands)
+                    .put("activityHandoffGuard", handoffs)
+                    .put("applicationRequest", applications)
+                    .put("unattributed", unattributed)
+                    .put("unknown", unknown)
+                    .put("lastSource", lastSource.wireName)
+                    .put("lastTaskId", lastTaskId)
+                    .put("lastDetail", lastDetail);
+        }
     }
 
     static synchronized void resetForTests() {
@@ -229,11 +234,12 @@ final class DesktopWindowTransitionProvenance {
 
     static void noteDecision(TaskRepository.TaskEntry task, DesktopWindowTransitionRequest request) {
         try {
+            var bounds = request.bounds();
             JSONObject data = DesktopAutomationTaskEventTracker.describe(task)
                     .put("taskId", task.taskId).put("operation", request.operation.wireName)
                     .put("origin", request.origin).put("targetDensityDpi", request.densityDpi)
-                    .put("requestedBounds", request.bounds() == null ? JSONObject.NULL
-                            : DesktopAutomationTaskEventTracker.rectJson(request.bounds()))
+                    .put("requestedBounds", bounds == null ? JSONObject.NULL
+                            : DesktopAutomationTaskEventTracker.rectJson(bounds))
                     .put("lastImmersive", lastImmersive(task.taskId));
             DesktopAutomationEventJournal.record("task", "transition_requested", true, request.origin, data);
         } catch (JSONException ignored) { }

@@ -73,8 +73,15 @@ class FlatpakGLTest(unittest.TestCase):
         self.assertEqual(0o555, (self.prefix / 'lib').stat().st_mode & 0o777)
         self.assertEqual([], list((self.base / '.magicdesk-gl').glob('.prepare-*')))
 
-    def test_system_extension_parents_remain_readable_with_private_umask(self):
+    def test_system_extension_contents_remain_readable_with_private_umask(self):
         self.runtime()
+        source = self.prefix / 'lib/libgallium.so'
+        source.chmod(0o600)
+        executable = self.prefix / 'lib/driver-helper'
+        executable.write_text('#!/bin/sh\n')
+        executable.chmod(0o700)
+        alias = source.with_name('driver.so')
+        alias.symlink_to(source.name)
         before = os.umask(0o077)
         try:
             self.helper.prepare(self.base, self.prefix)
@@ -83,6 +90,13 @@ class FlatpakGLTest(unittest.TestCase):
         for directory in (self.link, self.link.parent, self.link.parent.parent,
                           self.base / 'extension', self.base / 'overrides'):
             self.assertEqual(directory.stat().st_mode & 0o777, 0o755)
+        for path in sorted(self.link.rglob('*')):
+            if not path.is_symlink():
+                with self.subTest(path=path.relative_to(self.link)):
+                    expected = 0o755 if path.is_dir() or path.name == executable.name else 0o644
+                    self.assertEqual(path.stat().st_mode & 0o777, expected)
+        self.assertEqual((self.link / 'lib/driver.so').readlink(), Path(source.name))
+        self.assertEqual(source.stat().st_mode & 0o777, 0o600)
 
     def test_publish_relocated_library_bundle_without_rebuild(self):
         self.runtime()
@@ -104,6 +118,22 @@ class FlatpakGLTest(unittest.TestCase):
         self.helper.prepare(self.base, self.prefix)
         self.verify.assert_called_once()
         self.assertEqual(self.link.stat().st_ino, target)
+
+    def test_old_publication_is_replaced_without_mutating_a_running_bundle(self):
+        self.runtime()
+        self.helper.prepare(self.base, self.prefix)
+        manifest = Path('vulkan/icd.d/magicdesk.json')
+        (self.link / manifest).chmod(0o600)
+        receipt_path = self.link / '.magicdesk-gl'
+        receipt = json.loads(receipt_path.read_text())
+        receipt[0] = '5'
+        receipt_path.write_text(json.dumps(receipt))
+        self.helper.prepare(self.base, self.prefix)
+        self.helper.prepare(self.base, self.prefix)
+        self.assertEqual(self.verify.call_count, 2)
+        self.assertEqual((self.link / manifest).stat().st_mode & 0o777, 0o644)
+        retired, = (self.base / '.magicdesk-gl').glob('retired-*')
+        self.assertEqual((retired / manifest).stat().st_mode & 0o777, 0o600)
 
     def test_environment_keeps_user_permissions_and_explicit_driver_choice(self):
         self.runtime()

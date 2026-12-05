@@ -20,13 +20,14 @@ public final class DesktopShortcutService extends AccessibilityService
         implements InputManager.InputDeviceListener {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile DesktopShortcutService sInstance;
-    private static volatile int sTargetDisplay = Display.INVALID_DISPLAY;
-    private static volatile boolean sDesktop;
+    private record Target(int display, boolean desktop) {}
+    private record Route(Target target, Set<Integer> keyboards) {}
+    private static volatile Target sTarget = new Target(Display.INVALID_DISPLAY, false);
     private final Map<Integer, KeyboardShortcutStateMachine> mKeyboards = new HashMap<>();
     private final Map<Integer, HostedKeyboardShortcuts> mHostedKeyboards = new HashMap<>();
     private volatile long mShortcutCount;
     private volatile long mHostedKeyCount;
-    private volatile Set<Integer> mRoutedKeyboards = Set.of();
+    private volatile Route mRoute = new Route(sTarget, Set.of());
     private int mDeviceGeneration;
 
     static void setTargetDisplay(final int displayId) {
@@ -34,22 +35,23 @@ public final class DesktopShortcutService extends AccessibilityService
     }
 
     static void setTargetDisplay(final int displayId, final boolean desktop) {
-        final boolean changed = sTargetDisplay != displayId || sDesktop != desktop;
-        sTargetDisplay = displayId;
-        sDesktop = desktop;
+        final Target target;
+        synchronized (DesktopShortcutService.class) {
+            if (sTarget.display != displayId || sTarget.desktop != desktop)
+                sTarget = new Target(displayId, desktop);
+            target = sTarget;
+        }
         final Runnable update = () -> {
             final DesktopShortcutService service = sInstance;
-            if (service != null) {
-                if (changed) service.clearKeys();
-                service.refreshRouting();
-            }
+            if (service != null && sTarget == target) service.refreshRouting();
         };
         if (Looper.myLooper() == MAIN.getLooper()) update.run();
         else MAIN.post(update);
     }
 
     static boolean isReady() {
-        return sInstance != null && sTargetDisplay >= 0 && sDesktop;
+        final Target target = sTarget;
+        return sInstance != null && target.display >= 0 && target.desktop;
     }
 
     static android.content.Context switcherContext(int displayId) {
@@ -62,11 +64,12 @@ public final class DesktopShortcutService extends AccessibilityService
 
     static DesktopInputDiagnostics.BridgeSnapshot captureDiagnostics() {
         final DesktopShortcutService service = sInstance;
+        final Target target = sTarget;
         return new DesktopInputDiagnostics.BridgeSnapshot(
-                service != null, service != null && sTargetDisplay >= 0, 0,
+                service != null, service != null && target.display >= 0, 0,
                 "mechanism=accessibility-key-filter, devices="
-                        + (service == null ? Set.of() : service.mRoutedKeyboards)
-                        + ", mode=" + (sDesktop ? "desktop" : "display-control") + ", shortcuts="
+                        + (service == null ? Set.of() : service.confirmed(target))
+                        + ", mode=" + (target.desktop ? "desktop" : "display-control") + ", shortcuts="
                         + (service == null ? 0 : service.mShortcutCount)
                         + ", hostedConsumedKeys=" + (service == null ? 0 : service.mHostedKeyCount),
                 service == null ? "service not connected" : "");
@@ -74,8 +77,8 @@ public final class DesktopShortcutService extends AccessibilityService
 
     @Override
     protected void onServiceConnected() {
-        sInstance = this;
         getSystemService(InputManager.class).registerInputDeviceListener(this, MAIN);
+        sInstance = this;
         refreshRouting();
     }
 
@@ -85,23 +88,27 @@ public final class DesktopShortcutService extends AccessibilityService
                 || (event.getAction() != KeyEvent.ACTION_DOWN
                         && event.getAction() != KeyEvent.ACTION_UP)) return false;
         final InputDevice device = event.getDevice();
-        if (sTargetDisplay < 0 || device == null || device.isVirtual() || !device.isExternal()
-                || !mRoutedKeyboards.contains(event.getDeviceId())) {
+        final Target target = sTarget;
+        if (sInstance != this || device == null || device.isVirtual() || !device.isExternal()
+                || !confirmed(target).contains(event.getDeviceId())) {
+            KeyboardShortcutStateMachine keyboard = mKeyboards.get(event.getDeviceId());
+            boolean consumed = keyboard != null && keyboard.drain(event.getKeyCode(),
+                    event.getAction() == KeyEvent.ACTION_DOWN);
             HostedKeyboardShortcuts previous = mHostedKeyboards.get(event.getDeviceId());
-            return previous != null && previous.accept(event, true, () -> null);
+            return (previous != null && previous.unrouted(event)) || consumed;
         }
         final KeyboardShortcutStateMachine keyboard = mKeyboards.computeIfAbsent(
                 event.getDeviceId(), id -> new KeyboardShortcutStateMachine());
         final KeyboardShortcutStateMachine.Result result = keyboard.accept(
                 event.getKeyCode(), event.getAction() == KeyEvent.ACTION_DOWN,
                 event.getRepeatCount(), event.isCtrlPressed(), event.isAltPressed(),
-                event.isShiftPressed(), event.isMetaPressed(), sDesktop);
+                event.isShiftPressed(), event.isMetaPressed(), target.desktop);
         final HostedKeyboardShortcuts hosted = mHostedKeyboards.computeIfAbsent(
                 event.getDeviceId(), id -> new HostedKeyboardShortcuts());
-        final boolean reserved = sDesktop || result.consumed
+        final boolean reserved = target.desktop || result.consumed
                 || result.action != KeyboardShortcutStateMachine.Action.NONE;
         final boolean delivered = hosted.accept(event, reserved,
-                () -> BuiltInWindowRegistry.hostedKeyboardShortcuts(sTargetDisplay));
+                () -> BuiltInWindowRegistry.hostedKeyboardShortcuts(target.display));
         if (delivered) mHostedKeyCount++;
         if (result.action != KeyboardShortcutStateMachine.Action.NONE) {
             mShortcutCount++;
@@ -113,65 +120,104 @@ public final class DesktopShortcutService extends AccessibilityService
     @Override public void onAccessibilityEvent(final AccessibilityEvent event) {}
     @Override public void onInterrupt() { clearKeys(); }
     @Override public void onInputDeviceAdded(final int id) { refreshRouting(); }
-    @Override public void onInputDeviceChanged(final int id) { refreshRouting(); }
+    @Override public void onInputDeviceChanged(final int id) {
+        try { revokeDevice(id); }
+        finally { refreshRouting(); }
+    }
+
+    private void revokeDevice(int id) {
+        if (!mRoute.keyboards.contains(id)) return;
+        Set<Integer> remaining = new HashSet<>(mRoute.keyboards);
+        remaining.remove(id);
+        publish(new Route(mRoute.target, Set.copyOf(remaining)));
+    }
 
     @Override
     public void onInputDeviceRemoved(final int id) {
-        final KeyboardShortcutStateMachine keyboard = mKeyboards.remove(id);
-        final HostedKeyboardShortcuts hosted = mHostedKeyboards.remove(id);
-        if (hosted != null) hosted.cancel();
-        if (keyboard != null && keyboard.reset()) cancelSelections();
-        refreshRouting();
+        try {
+            revokeDevice(id);
+        } finally {
+            mKeyboards.remove(id);
+            mHostedKeyboards.remove(id);
+            refreshRouting();
+        }
     }
 
     @Override
     public void onDestroy() {
-        getSystemService(InputManager.class).unregisterInputDeviceListener(this);
         if (sInstance == this) sInstance = null;
-        clearKeys();
-        super.onDestroy();
+        ResourceCleanup.run(() -> getSystemService(InputManager.class).unregisterInputDeviceListener(this),
+                this::clearKeys, super::onDestroy);
     }
 
     private void clearKeys() {
-        for (HostedKeyboardShortcuts hosted : mHostedKeyboards.values()) hosted.cancel();
         boolean cancel = false;
         for (final KeyboardShortcutStateMachine keyboard : mKeyboards.values()) {
-            cancel |= keyboard.reset();
+            cancel |= keyboard.cancelSelection();
         }
-        mKeyboards.clear();
-        if (cancel) cancelSelections();
+        final boolean selection = cancel;
+        ResourceCleanup.run(() -> { if (selection) cancelSelections(); },
+                () -> ResourceCleanup.all(mHostedKeyboards.values(), HostedKeyboardShortcuts::cancel, null));
     }
 
     private static void cancelSelections() {
-        DesktopOperations.cancelAltTab();
-        DisplaySwitchController.cancel();
+        ResourceCleanup.run(DesktopOperations::cancelAltTab, DisplaySwitchController::cancel);
+    }
+
+    private Set<Integer> confirmed(Target target) {
+        Route route = mRoute;
+        return route.target == target ? route.keyboards : Set.of();
+    }
+
+    private void publish(Route next) {
+        Route previous = mRoute;
+        mRoute = next;
+        ResourceCleanup.all(previous.keyboards, id -> {
+            if (previous.target == next.target && next.keyboards.contains(id)) return;
+            var keyboard = mKeyboards.get(id);
+            var hosted = mHostedKeyboards.get(id);
+            ResourceCleanup.run(() -> { if (keyboard != null && keyboard.cancelSelection()) cancelSelections(); },
+                    () -> { if (hosted != null) hosted.cancel(); });
+        }, null);
     }
 
     private void refreshRouting() {
-        final int displayId = sTargetDisplay;
+        if (sInstance != this) return;
+        final Target target = sTarget;
         final int generation = ++mDeviceGeneration;
-        if (displayId < 0) {
-            mRoutedKeyboards = Set.of();
-            return;
+        try {
+            if (mRoute.target != target) publish(new Route(target, Set.of()));
+        } finally {
+            if (target.display >= 0 && sTarget == target && mDeviceGeneration == generation && sInstance == this)
+                observeRoute(target, generation);
         }
+    }
+
+    private void observeRoute(Target target, int generation) {
         // InputManagerGlobal publishes generation changes only for materialized
         // devices. Re-read after each callback so later route commits notify us.
-        for (final int id : InputDevice.getDeviceIds()) InputDevice.getDevice(id);
+        try {
+            for (final int id : InputDevice.getDeviceIds()) InputDevice.getDevice(id);
+        } catch (RuntimeException error) {
+            CompatibilityDiagnostics.record("INPUT-SHORTCUTS-001",
+                    "Could not observe shortcut keyboard inventory", error.getMessage(), error);
+            publish(new Route(target, Set.of()));
+            return;
+        }
         // Device-generation callbacks also arrive after InputReader commits an
         // association. An unconfirmed device remains Android's, not our shortcut source.
         DesktopOperations.executeSerialized(() -> {
             final Set<Integer> ids = new HashSet<>();
             try {
-                for (final int id : ShellAccess.routedKeyboardDeviceIds(displayId)) ids.add(id);
-            } catch (IOException error) {
+                for (final int id : ShellAccess.routedKeyboardDeviceIds(target.display)) ids.add(id);
+            } catch (IOException | RuntimeException error) {
                 CompatibilityDiagnostics.record("INPUT-SHORTCUTS-001",
                         "Could not observe shortcut keyboard routing", error.getMessage(), error);
             }
             MAIN.post(() -> {
-                if (sInstance == this && sTargetDisplay == displayId
+                if (sInstance == this && sTarget == target
                         && mDeviceGeneration == generation) {
-                    mRoutedKeyboards = Set.copyOf(ids);
-                    mHostedKeyboards.forEach((id, hosted) -> { if (!ids.contains(id)) hosted.cancel(); });
+                    publish(new Route(target, Set.copyOf(ids)));
                 }
             });
         });

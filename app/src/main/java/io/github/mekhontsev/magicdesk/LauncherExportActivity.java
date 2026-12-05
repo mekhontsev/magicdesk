@@ -4,20 +4,19 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import java.io.ByteArrayOutputStream;
 
 /** User-confirmed export/install UI. Generation survives rotation, never retaining an Activity. */
 public final class LauncherExportActivity extends Activity {
     private static final int INSTALL_PERMISSION = 1, INSTALL = 2, REMOVE = 3;
     private Model model;
     private AlertDialog dialog;
-    private boolean waiting;
+    private int pendingRequest;
+    private Integer returnedResult;
     private android.widget.CheckBox network;
     private android.widget.Button processWarning;
     private boolean processLimitOn;
@@ -52,7 +51,8 @@ public final class LauncherExportActivity extends Activity {
             if (model == null) model = new Model(getApplicationContext(), LauncherExportStore.Target.parse(
                     new org.json.JSONObject(getIntent().getStringExtra("target"))));
             if (state != null) {
-                waiting = state.getBoolean("waiting");
+                pendingRequest = state.getInt("request");
+                if (state.containsKey("result")) returnedResult = state.getInt("result");
                 if (state.containsKey("network") && !model.started) {
                     model.network=state.getBoolean("network");
                     model.confirmed=state.getBoolean("confirmed");
@@ -96,7 +96,8 @@ public final class LauncherExportActivity extends Activity {
                 render();
             });
             dialog.show();
-            model.prepare();
+            if (state != null && state.getString("removing") != null) model.forget(state.getString("removing"));
+            else model.prepare();
         } catch (Exception error) {
             android.widget.Toast.makeText(this, getString(R.string.launcher_export_failed, ShellAccess.usefulMessage(error)),
                     android.widget.Toast.LENGTH_LONG).show();
@@ -114,7 +115,9 @@ public final class LauncherExportActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("waiting", waiting);
+        state.putInt("request", pendingRequest);
+        if (returnedResult != null) state.putInt("result", returnedResult);
+        if (model != null && model.removing != null) state.putString("removing", model.removing);
         if (model!=null && model.network!=null) {
             state.putBoolean("network",model.network); state.putBoolean("confirmed",model.confirmed);
         }
@@ -124,7 +127,7 @@ public final class LauncherExportActivity extends Activity {
     @Override protected void onDestroy() {
         if (model != null) {
             model.changed = null;
-            if (isFinishing()) model.resources.close();
+            if (isFinishing()) model.close();
         }
         if (dialog != null) dialog.dismiss();
         super.onDestroy();
@@ -132,7 +135,10 @@ public final class LauncherExportActivity extends Activity {
 
     private void render() {
         if (dialog == null || !dialog.isShowing() || isFinishing() || isDestroyed()) return;
-        boolean ready = model.entry != null && model.uri != null && !waiting && model.error == null;
+        if (model.forgotten) { finish(); return; }
+        if (deliverResult()) return;
+        boolean idle = pendingRequest == 0 && model.removing == null;
+        boolean ready = model.entry != null && model.uri != null && model.error == null;
         dialog.setMessage(model.error != null ? getString(R.string.launcher_export_failed, ShellAccess.usefulMessage(model.error))
                 : model.choosing ? getString(io.github.mekhontsev.magicdesk.connections.R.string.net_apk_choice)
                 : model.entry == null ? getString(R.string.launcher_export_preparing) : model.entry.label());
@@ -141,60 +147,78 @@ public final class LauncherExportActivity extends Activity {
             processWarning.setVisibility(model.choosing && processLimitOn ? android.view.View.VISIBLE : android.view.View.GONE);
             if (model.choosing) network.setChecked(Boolean.TRUE.equals(model.network));
         }
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ready || model.choosing);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(idle && (ready || model.choosing));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(model.choosing ? io.github.mekhontsev.magicdesk.connections.R.string.net_prepare
                 : model.entry != null && LauncherExports.installed(this, model.entry)
                 ? R.string.launcher_export_update : R.string.launcher_export_install);
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(model.entry == null ? android.view.View.GONE : android.view.View.VISIBLE);
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(model.entry != null && !waiting);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(idle && model.entry != null
+                && (model.choosing || ready || model.error != null));
     }
 
     private void install() {
-        if (waiting || model.uri == null || model.entry == null) return;
+        if (pendingRequest != 0 || model.removing != null || model.uri == null || model.entry == null) return;
         try {
             if (LauncherExports.installed(this, model.entry) && !LauncherExports.signedByUs(this, model.entry))
                 throw new SecurityException("An installed package has a different signing identity");
-            waiting = true;
             if (!getPackageManager().canRequestPackageInstalls()) {
+                pendingRequest = INSTALL_PERMISSION;
                 startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName())), INSTALL_PERMISSION);
             } else {
+                pendingRequest = INSTALL;
                 // Public installer UI owns approval and cancellation; no shell install or silent fallback.
                 var intent = new Intent(Intent.ACTION_INSTALL_PACKAGE).setData(model.uri)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_RETURN_RESULT, true);
                 intent.setClipData(android.content.ClipData.newRawUri("launcher", model.uri));
                 startActivityForResult(intent, INSTALL);
+                model.unclaimed = null; // Android now owns the read grant; keep the files available.
             }
             render();
-        } catch (RuntimeException error) { waiting = false; model.error = error; render(); }
+        } catch (RuntimeException error) { pendingRequest = 0; model.error = error; render(); }
     }
 
     private void remove() {
-        if (waiting || model.entry == null) return;
+        if (pendingRequest != 0 || model.removing != null || model.entry == null) return;
         if (!LauncherExports.installed(this, model.entry)) { forget(); return; }
         try {
-            waiting = true;
+            if (!LauncherExports.signedByUs(this, model.entry))
+                throw new SecurityException("An installed package has a different signing identity");
+            pendingRequest = REMOVE;
             startActivityForResult(new Intent(Intent.ACTION_UNINSTALL_PACKAGE,
                     Uri.parse("package:" + model.entry.packageName(getPackageName())))
                     .putExtra(Intent.EXTRA_RETURN_RESULT, true), REMOVE);
             render();
-        } catch (RuntimeException error) { waiting = false; model.error = error; render(); }
+        } catch (RuntimeException error) { pendingRequest = 0; model.error = error; render(); }
     }
 
     private void forget() {
-        waiting = true;
-        LauncherExports.IO.execute(() -> {
-            try { LauncherExports.store(this).remove(model.entry.id()); runOnUiThread(this::finish); }
-            catch (Exception error) { runOnUiThread(() -> { waiting = false; model.error = error; render(); }); }
-        });
+        model.forget(model.entry.id());
+        render();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        waiting = false;
-        if (request == INSTALL_PERMISSION && getPackageManager().canRequestPackageInstalls()) { install(); return; }
-        if (request == REMOVE && model.entry != null && !LauncherExports.installed(this, model.entry)) { forget(); return; }
-        if (request == INSTALL && result == RESULT_OK && model.entry != null && LauncherExports.signedByUs(this, model.entry)) {
+        if (request == 0 || request != pendingRequest || returnedResult != null) return;
+        returnedResult = result;
+        render();
+    }
+
+    private boolean deliverResult() {
+        if (returnedResult == null) return false;
+        // Android can deliver before the private export record has been revalidated after process death.
+        if (model.error == null && (model.entry == null || pendingRequest != REMOVE && model.uri == null)) return false;
+        final int request = pendingRequest, result = returnedResult;
+        pendingRequest = 0;
+        returnedResult = null;
+        if (model.entry == null || request != REMOVE && model.error != null) return false;
+        if (request == INSTALL_PERMISSION && getPackageManager().canRequestPackageInstalls()) { install(); return true; }
+        if (request == REMOVE && !LauncherExports.installed(this, model.entry)) { forget(); return true; }
+        if (request == INSTALL && result == RESULT_OK) {
+            if (!LauncherExports.signedByUs(this, model.entry)) {
+                model.error = new SecurityException("Installed launcher signature could not be confirmed");
+                return false;
+            }
             if (model.environment()) {
                 Intent open=new Intent(Intent.ACTION_MAIN).setComponent(new android.content.ComponentName(
                         model.entry.packageName(getPackageName()),"io.github.mekhontsev.magicdesk.guestapp.EnvironmentActivity"));
@@ -203,13 +227,13 @@ public final class LauncherExportActivity extends Activity {
                     open.setClipData(android.content.ClipData.newRawUri("Linux backup",model.archive));
                 }
                 try { startActivity(open); }
-                catch (RuntimeException error) { model.error=error; render(); return; }
+                catch (RuntimeException error) { model.error=error; return false; }
             }
-            finish(); return;
+            finish(); return true;
         }
         if (request == INSTALL && result != RESULT_CANCELED && result != RESULT_OK)
             model.error = new IllegalStateException(getString(R.string.launcher_export_install_failed));
-        render();
+        return false;
     }
 
     private static final class Model {
@@ -226,11 +250,27 @@ public final class LauncherExportActivity extends Activity {
         boolean started;
         Boolean network;
         boolean choosing,confirmed;
+        String removing;
+        boolean forgotten;
+        LauncherExports.Prepared unclaimed;
         Model(android.content.Context context, LauncherExportStore.Target target) { this.context = context; this.target = target; }
         boolean environment() { return target.source().equals("environment"); }
 
+        void forget(String exportId) {
+            if (removing != null || forgotten) return;
+            removing = exportId;
+            LauncherExports.IO.execute(() -> {
+                try {
+                    LauncherExports.store(context).remove(exportId);
+                    main.post(() -> { forgotten = true; notifyChanged(); });
+                } catch (Exception failure) {
+                    main.post(() -> { removing = null; error = failure; notifyChanged(); });
+                }
+            });
+        }
+
         void prepare() {
-            if (started || choosing) return;
+            if (started || choosing || removing != null || forgotten || resources.isClosed()) return;
             started = true;
             LauncherExports.IO.execute(() -> {
                 try {
@@ -255,48 +295,65 @@ public final class LauncherExportActivity extends Activity {
                     if (previous != null) main.post(() -> { entry = previous; notifyChanged(); });
                     if (environment()) {
                         var prepared=GuestApplicationExports.prepare(context,target,resources,Boolean.TRUE.equals(network));
-                        main.post(() -> { entry=prepared.entry(); id=entry.id(); uri=prepared.apk(); archive=prepared.archive(); notifyChanged(); });
+                        prepared(prepared);
                         return;
                     }
                     var shortcut = LauncherExports.resolve(context, target);
-                    main.post(() -> ApplicationIcons.get(context).request(ApplicationIcons.key(shortcut, target.termuxPackage()),
-                            icon -> packageApk(shortcut, icon)));
+                    main.post(() -> requestArtwork(shortcut));
                 } catch (Exception failure) { failed(failure); }
             });
         }
 
+        void requestArtwork(DesktopApplicationShortcut shortcut) {
+            if (resources.isClosed()) return;
+            var slot = resources.reserve();
+            try {
+                var release = ApplicationIcons.get(context).request(ApplicationIcons.key(shortcut, target.termuxPackage()), icon -> {
+                    slot.close();
+                    if (!resources.isClosed()) LauncherExports.IO.execute(() -> packageApk(shortcut, icon));
+                });
+                slot.attach(release::run);
+            } catch (RuntimeException error) { slot.close(); failed(error); }
+        }
+
         void packageApk(DesktopApplicationShortcut shortcut, Bitmap artwork) {
-            Bitmap bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
-            var canvas = new Canvas(bitmap);
-            if (artwork != null) {
-                var paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-                float ratio = Math.min(192f / artwork.getWidth(), 192f / artwork.getHeight());
-                float width = artwork.getWidth() * ratio, height = artwork.getHeight() * ratio;
-                canvas.drawBitmap(artwork, null, new android.graphics.RectF((192 - width) / 2, (192 - height) / 2,
-                        (192 + width) / 2, (192 + height) / 2), paint);
-            } else {
-                canvas.drawColor(0xffeeeeee);
-                var icon = context.getDrawable(R.drawable.ic_file_console).mutate();
-                icon.setTint(0xff303030); icon.setBounds(24, 24, 168, 168); icon.draw(canvas);
-            }
-            LauncherExports.IO.execute(() -> {
-                try {
-                    LauncherExports.requireIdentity(context, target);
-                    var png = new ByteArrayOutputStream();
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)) throw new java.io.IOException("Could not encode launcher icon");
-                    var identity = LauncherSigningIdentity.load();
-                    var export = LauncherExports.store(context).put(target, shortcut.name, identity.fingerprint());
-                    byte[] unsigned;
-                    try (var template = context.getAssets().open("launcher/template.apk")) {
-                        unsigned = LauncherApk.assemble(template, context.getPackageName(), export.packageName(context.getPackageName()),
-                                shortcut.name, png.toByteArray());
-                    }
-                    byte[] signed = LauncherApk.sign(unsigned, identity.key(), identity.certificate());
-                    Uri content = GeneratedContentProvider.publish(context, "Linux-launcher.apk", out -> out.write(signed));
-                    main.post(() -> { entry = export; id = export.id(); uri = content; notifyChanged(); });
-                } catch (Exception failure) { failed(failure); }
-                finally { bitmap.recycle(); }
+            try {
+                if (resources.isClosed()) return;
+                LauncherExports.requireIdentity(context, target);
+                byte[] png = LauncherExportIcon.encode(artwork, canvas -> {
+                    canvas.drawColor(0xffeeeeee);
+                    var icon = context.getDrawable(R.drawable.ic_file_console).mutate();
+                    icon.setTint(0xff303030); icon.setBounds(24, 24, 168, 168); icon.draw(canvas);
+                });
+                var identity = LauncherSigningIdentity.load();
+                var export = LauncherExports.store(context).put(target, shortcut.name, identity.fingerprint());
+                byte[] unsigned;
+                try (var template = context.getAssets().open("launcher/template.apk")) {
+                    unsigned = LauncherApk.assemble(template, context.getPackageName(), export.packageName(context.getPackageName()),
+                            shortcut.name, png);
+                }
+                if (resources.isClosed()) return;
+                byte[] signed = LauncherApk.sign(unsigned, identity.key(), identity.certificate());
+                var content = GeneratedContentProvider.export(context, "Linux-launcher.apk", out -> out.write(signed));
+                prepared(new LauncherExports.Prepared(export, content, null));
+            } catch (Exception failure) { failed(failure); }
+        }
+
+        void prepared(LauncherExports.Prepared value) {
+            main.post(() -> {
+                if (resources.isClosed()) { value.discardAsync(); return; }
+                unclaimed = value;
+                entry = value.entry(); id = entry.id(); uri = value.apk().uri();
+                archive = value.archive() == null ? null : value.archive().uri();
+                notifyChanged();
             });
+        }
+
+        void close() {
+            try { resources.close(); }
+            finally {
+                if (unclaimed != null) { unclaimed.discardAsync(); unclaimed = null; }
+            }
         }
 
         void failed(Throwable failure) { main.post(() -> { error = failure; notifyChanged(); }); }

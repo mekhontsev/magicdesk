@@ -49,6 +49,8 @@ public final class TerminalGraphics {
         public float virtualScale(float cellWidth, float cellHeight) {
             return Math.min(columns * cellWidth / sourceWidth, rows * cellHeight / sourceHeight);
         }
+
+        int anchorRow() { return (int) Math.floor(row); }
     }
 
     long put(long id, TerminalImage image) {
@@ -127,25 +129,27 @@ public final class TerminalGraphics {
                 || column < 0 || column >= buffer.mColumns || row < -buffer.getActiveTranscriptRows()
                 || row >= buffer.mScreenRows || cw <= 0 || ch <= 0) return null;
         Placement hit = null;
+        boolean hasVirtual = false;
         for (Placement p : placements) {
-            if (p.virtual || p.buffer != buffer || column < p.column + p.clipLeft
+            if (p.buffer != buffer) continue;
+            if (p.virtual) { hasVirtual = true; continue; }
+            if (column < p.column + p.clipLeft
                     || column >= p.column + p.clipRight || row < p.row + p.clipTop
                     || row >= p.row + p.clipBottom) continue;
             if (hit == null || p.z > hit.z || p.z == hit.z && p.imageId >= hit.imageId) hit = p;
         }
         // Placeholders are painted with text, before the nonnegative-z image layer.
-        if (hit != null && hit.z >= 0) return hit.image;
+        if (!hasVirtual || hit != null && hit.z >= 0) return hit == null ? null : hit.image;
         int cellColumn = (int) column, cellRow = (int) Math.floor(row);
         TerminalRow line = buffer.mLines[buffer.externalToInternalRow(cellRow)];
         if (line != null) {
             KittyImagePlaceholder cell = new KittyImagePlaceholder();
-            int previous = -1;
-            for (int c = 0; c <= cellColumn; c++) {
-                int start = line.findStartOfColumn(c);
-                if (start == previous) continue;
-                previous = start;
-                int width = Math.max(1, WcWidth.width(Character.codePointAt(line.mText, start, line.getSpaceUsed())));
-                int end = line.findStartOfColumn(Math.min(buffer.mColumns, c + width));
+            int end = 0, nextColumn = 0;
+            while (nextColumn <= cellColumn) {
+                int c = nextColumn, start = end;
+                int cp = Character.codePointAt(line.mText, start, line.getSpaceUsed());
+                nextColumn += line.glyphWidth(cp);
+                end = line.nextGlyphIndex(start, cp);
                 if (!cell.read(line, c, start, end) || c != cellColumn) continue;
                 Placement p = virtualPlacement(buffer, cell.imageId, cell.placementId);
                 if (p == null || cell.column >= p.columns || cell.row >= p.rows) continue;
@@ -207,8 +211,8 @@ public final class TerminalGraphics {
         for (Placement p : placements) if (!p.virtual && p.buffer == buffer) p.clipTop = Math.max(p.clipTop, -p.row);
     }
 
-    void scroll(TerminalBuffer buffer, int top, int bottom, int delta, boolean history, boolean reflowing) {
-        scroll(buffer, 0, buffer.mColumns, top, bottom, delta, history, reflowing);
+    void advanceRing(TerminalBuffer buffer, int top, int bottom, boolean reflowing) {
+        scroll(buffer, 0, buffer.mColumns, top, bottom, -1, true, reflowing);
     }
 
     void scrollRegion(TerminalBuffer buffer, int left, int right, int top, int bottom, int delta) {
@@ -216,14 +220,18 @@ public final class TerminalGraphics {
     }
 
     private void scroll(TerminalBuffer buffer, int left, int right, int top, int bottom,
-            int delta, boolean history, boolean reflowing) {
+            int delta, boolean advancesRing, boolean reflowing) {
+        if (placements.isEmpty()) return;
+        boolean fullPage = advancesRing && top == 0 && bottom == buffer.mScreenRows;
         for (Placement p : placements) {
             if (p.virtual || p.buffer != buffer || reflowing && !p.reflowed) continue;
-            if (!history && (p.column + p.clipLeft < left || p.column + p.clipRight > right)) continue;
-            if (history && p.row + p.clipTop < bottom || p.row + p.clipTop >= top
+            // The existing transcript advances even when the new line came from a page margin.
+            if (advancesRing && p.row + p.clipBottom <= 0) { p.row += delta; continue; }
+            if (!fullPage && (p.column + p.clipLeft < left || p.column + p.clipRight > right)) continue;
+            if (fullPage && p.row + p.clipTop < bottom || p.row + p.clipTop >= top
                     && p.row + p.clipBottom <= bottom) {
                 p.row += delta;
-                if (!history) {
+                if (!fullPage) {
                     p.clipTop = Math.max(p.clipTop, top - p.row);
                     p.clipBottom = Math.min(p.clipBottom, bottom - p.row);
                 }
@@ -247,22 +255,29 @@ public final class TerminalGraphics {
 
     int lastColumn(TerminalBuffer buffer, int row) {
         int end = 0;
-        for (Placement p : placements) if (!p.virtual && p.buffer == buffer && !p.reflowed && (int) p.row == row)
+        for (Placement p : placements) if (!p.virtual && p.buffer == buffer && !p.reflowed && p.anchorRow() == row)
             end = Math.max(end, (int) p.column + 1);
         return end;
     }
 
     void reflow(TerminalBuffer buffer, int oldRow, int oldColumn, int row, int column) {
         for (Placement p : placements) if (!p.virtual && p.buffer == buffer && !p.reflowed
-                && (int) p.row == oldRow && (int) p.column == oldColumn) {
-            p.row = row + p.row - oldRow;
-            p.column = column + p.column - oldColumn;
+                && p.anchorRow() == oldRow && (int) p.column == oldColumn) {
+            p.row = row + (p.row - oldRow);
+            p.column = column + (p.column - oldColumn);
             p.reflowed = true;
         }
     }
 
-    void shift(TerminalBuffer buffer, int delta) {
-        for (Placement p : placements) if (!p.virtual && p.buffer == buffer) p.row += delta;
+    void resizeRows(TerminalBuffer buffer, int delta) {
+        if (placements.isEmpty()) return;
+        int first = -buffer.getActiveTranscriptRows();
+        for (Placement p : placements) if (!p.virtual && p.buffer == buffer) {
+            p.row += delta;
+            p.clipTop = Math.max(p.clipTop, first - p.row);
+        }
+        if (placements.removeIf(p -> !p.virtual && p.buffer == buffer && p.clipTop >= p.clipBottom))
+            collectAnonymous();
     }
 
     public void reset() { placements.clear(); images.clear(); pixels = 0; }

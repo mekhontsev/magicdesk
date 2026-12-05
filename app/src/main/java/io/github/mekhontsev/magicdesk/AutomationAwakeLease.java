@@ -16,11 +16,13 @@ final class AutomationAwakeLease implements AutoCloseable {
     private int mDisplayId;
     private String mId;
     private long mExpiresAt;
+    private boolean mClosed;
 
     AutomationAwakeLease(final Context context) { mContext = context; }
 
     @SuppressWarnings("deprecation")
     synchronized JSONObject acquire(final JSONObject args) throws JSONException, java.io.IOException {
+        requireOpen();
         final int duration = UiSelector.integer(args, "durationMillis", 300000, 1000, 1800000);
         final int display = UiSelector.integer(args, "displayId",
                 args.has("leaseId") ? mDisplayId : 0, 0, Integer.MAX_VALUE);
@@ -31,7 +33,7 @@ final class AutomationAwakeLease implements AutoCloseable {
             }
         } else {
             if (args.has("leaseId")) throw new IllegalArgumentException("awake lease expired; acquire a new one");
-            close();
+            reset();
         }
         if (display != 0) {
             try {
@@ -69,12 +71,13 @@ final class AutomationAwakeLease implements AutoCloseable {
     }
 
     synchronized void restoreAfterUpdate(AppUpdatePowerState state) {
+        requireOpen();
         long remaining = state.remaining(SystemClock.elapsedRealtime());
         if (state.leaseId().isEmpty() || remaining == 0) return;
         if (mWork != null || (mLock != null && mLock.isHeld())) {
             throw new IllegalStateException("an awake lease is already held after update");
         }
-        close();
+        reset();
         acquirePhoneLock(remaining);
         mId = state.leaseId();
         mExpiresAt = state.expiresAt();
@@ -82,7 +85,7 @@ final class AutomationAwakeLease implements AutoCloseable {
 
     synchronized JSONObject release(final String id) throws JSONException {
         if (mId == null || !mId.equals(id)) throw new IllegalArgumentException("unknown awake leaseId");
-        close();
+        reset();
         return new JSONObject().put("released", true);
     }
 
@@ -103,18 +106,29 @@ final class AutomationAwakeLease implements AutoCloseable {
                 .put("remainingMillis", held ? Math.max(0, mExpiresAt - SystemClock.elapsedRealtime()) : 0);
     }
 
-    @Override public synchronized void close() {
-        if (mWork != null) {
-            try { mWork.close(); }
-            catch (android.os.RemoteException | RuntimeException error) {
-                android.util.Log.w("MagicDeskWork", "Work release failed; service deadline remains active", error);
-            }
-            mWork = null;
-        }
-        if (mLock != null && mLock.isHeld()) mLock.release();
+    private void requireOpen() {
+        if (mClosed) throw new IllegalStateException("awake lease owner closed");
+    }
+
+    private void reset() {
+        final var work = mWork;
+        final var lock = mLock;
+        mWork = null;
         mLock = null;
         mId = null;
         mDisplayId = 0;
         mExpiresAt = 0;
+        if (work != null) {
+            try { work.close(); }
+            catch (android.os.RemoteException | RuntimeException error) {
+                android.util.Log.w("MagicDeskWork", "Work release failed; service deadline remains active", error);
+            }
+        }
+        if (lock != null && lock.isHeld()) lock.release();
+    }
+
+    @Override public synchronized void close() {
+        mClosed = true;
+        reset();
     }
 }

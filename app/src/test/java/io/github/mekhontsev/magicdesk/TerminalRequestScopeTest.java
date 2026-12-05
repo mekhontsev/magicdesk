@@ -103,6 +103,19 @@ public final class TerminalRequestScopeTest {
     }
 
     @Test
+    public void workerCreationFailureIsPublishedToMetadataCaller() {
+        final var failure = new SecurityException("worker unavailable");
+        final var executor = java.util.concurrent.Executors.newSingleThreadExecutor(thread -> { throw failure; });
+        try (var scope = new TerminalRequestScope(executor)) {
+            final var result = scope.submit(() -> "not run");
+            assertSame(failure, assertThrows(ExecutionException.class,
+                    () -> result.get(2L, TimeUnit.SECONDS)).getCause());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     public void metadataFailureReachesCallerWithoutBecomingEmptySuccess() {
         final TerminalRequestScope scope = new TerminalRequestScope(Runnable::run);
         final IOException failure = new IOException("transport failed");

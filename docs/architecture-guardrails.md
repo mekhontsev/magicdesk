@@ -178,7 +178,8 @@ even with no focused child window. Conversely, making the
 whole task non-focusable rejects a child panel's input connection even when
 that child receives ordinary hardware key events.
 
-No editor text is captured or relayed by MagicDesk. Composing text, selection,
+Routing a physical keyboard or showing the IME for another Android app does
+not capture or relay that editor's text. Composing text, selection,
 deletion, editor actions, and Back-to-dismiss remain Android IME operations.
 There is no extra keyboard, polling loop, or software-keyboard selection.
 
@@ -293,7 +294,8 @@ unchanged. Ordinary phone tasks are not adopted. Stale mode events release the
 unused reservation, and restoration still accepts a desktop-owned native root
 that has not acquired a plane.
 
-On display 0 MagicDesk is the active HOME surface. Android's WMShell normally
+With the HOME role acquired, MagicDesk supplies the active HOME surface on
+display 0. Android's WMShell normally
 starts `DesktopWallpaperActivity` above Launcher when its freeform mode is
 used; that fullscreen activity exists specifically to hide Launcher. While a
 phone desktop is active, the shell activity-start policy blocks only that

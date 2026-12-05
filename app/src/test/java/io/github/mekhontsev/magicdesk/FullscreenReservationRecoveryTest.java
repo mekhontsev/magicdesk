@@ -22,13 +22,51 @@ public final class FullscreenReservationRecoveryTest {
     }
 
     @Test
+    public void unknownTaskAreaDoesNotReleaseOrTransferTheReservation() throws Exception {
+        verify("""
+                HiddenTaskApi.tasks.add(new Task(42, -1));
+                try { f.discardStalePlaneRecords(f, 4); }
+                catch (IllegalStateException expected) {}
+                check(f.parked == 0 && f.mPlanes.get(42) == plane, "unknown task area released its slot");
+                check(f.mUnconfirmedPlanes.contains(plane), "unknown residency became confirmed");
+                """);
+    }
+
+    @Test
     public void occupiedSlotRetainsActualOwner() throws Exception {
         verify("""
                 HiddenTaskApi.tasks.add(new Task(42, 100));
+                HiddenTaskApi.tasks.add(new Task(22, -1));
                 f.discardStalePlaneRecords(f, 4);
                 check(f.parked == 0 && f.mPlanes.get(42) == plane, "occupied plane ownership was lost");
                 check(f.mUnconfirmedPlanes.isEmpty(), "observed residency remains unknown");
                 """);
+    }
+
+    @Test
+    public void possibleUnidentifiedChildPreventsRecyclingAnUnconfirmedSlot() throws Exception {
+        verify("""
+                HiddenTaskApi.tasks.add(new Task(22, -1));
+                try { f.discardStalePlaneRecords(f, 4); }
+                catch (IllegalStateException expected) {}
+                check(f.parked == 0 && f.mPlanes.get(42) == plane, "potential child lost its reservation");
+                check(f.mUnconfirmedPlanes.contains(plane), "partial child list confirmed the reservation");
+                """);
+    }
+
+    @Test
+    public void departureRequiresKnownDifferentArea() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class FrameworkTaskSnapshot { int displayAreaFeatureId; }
+                public static void verify() {
+                    var task = new FrameworkTaskSnapshot();
+                    check(!observedOutsidePlane(null, 20), "missing task proved departure");
+                    for (int feature : new int[]{-1, 20, 0, 1}) {
+                        task.displayAreaFeatureId = feature;
+                        check(observedOutsidePlane(task, 20) == (feature == 0 || feature == 1), "area " + feature);
+                    }
+                }
+                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "observedOutsidePlane"));
     }
 
     @Test

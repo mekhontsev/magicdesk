@@ -44,6 +44,16 @@ public final class IndependentApplicationsDialogTest {
             """);
     }
 
+    @Test public void repeatedTitlesHaveStableIndividualHintsBeforePublication() throws Exception {
+        verify("""
+            expectedKnown = ApplicationCatalog.known;
+            TaskRepository.snapshot.tasks = List.of(new TaskRepository.TaskEntry(8), new TaskRepository.TaskEntry(13));
+            load(new Activity(), new DesktopDisplayInfo(), Fixture::completed); work(); publish();
+            check(result.get(0).detail().equals("detail | Window 8") && result.get(1).detail().equals("detail | Window 13"),
+                "duplicate windows lost their individual identities");
+            """);
+    }
+
     private static void verify(String body) throws Exception {
         RuntimeSourceFixture.verify(STUBS
                 + RuntimeSourceFixture.methods("IndependentApplicationsDialog", "load", "entries")
@@ -57,7 +67,9 @@ public final class IndependentApplicationsDialogTest {
         static void publish() { check(ui, "publish on worker"); main.remove().run(); }
         static class Activity {
             void runOnUiThread(Runnable runnable) { check(!ui, "worker result expected"); main.add(runnable); }
+            String getString(int res, int id) { check(!ui, "formatted on bind"); return "Window " + id; }
         }
+        static class R { static class string { static int independent_window_id; } }
         static class DesktopDisplayInfo { int id=7; String uniqueId="display-7"; }
         record AppItem(String label) { }
         record Entry(TaskRepository.TaskEntry task, AppItem app, String title, String detail) { }
@@ -78,7 +90,7 @@ public final class IndependentApplicationsDialogTest {
             }
         }
         static class TaskRepository {
-            record TaskEntry(int id) { }
+            static class TaskEntry { final int taskId; TaskEntry(int id) { taskId=id; } }
             static class Snapshot {
                 boolean available=true; String error="task query failed";
                 List<TaskEntry> tasks=List.of(new TaskEntry(1));
@@ -111,8 +123,10 @@ public final class IndependentApplicationsDialogTest {
             }
         }
         static class TaskTitle {
-            static String resolve(Activity activity, AppItem app, TaskRepository.TaskEntry task) { return app.label(); }
-            static String detail(Activity activity, TaskRepository.TaskEntry task) { return "detail"; }
+            record Labels(String title, String detail) {}
+            static Labels describe(Activity activity, AppItem app, TaskRepository.TaskEntry task) {
+                return new Labels(app.label(), "detail");
+            }
         }
         """;
 }

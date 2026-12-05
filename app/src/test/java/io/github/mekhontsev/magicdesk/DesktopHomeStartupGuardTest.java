@@ -9,18 +9,12 @@ import org.junit.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import javax.xml.parsers.DocumentBuilderFactory;
-
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 public final class DesktopHomeStartupGuardTest {
     @Test public void independentHostHasNoHomeFilterAndIsAlwaysEnabled() throws Exception {
-        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        final NodeList activities = factory.newDocumentBuilder()
-                .parse(Path.of("src/main/AndroidManifest.xml").toFile())
-                .getElementsByTagName("activity");
+        final NodeList activities = TestManifest.application().getElementsByTagName("activity");
         final String android = "http://schemas.android.com/apk/res/android";
         int found = 0;
         for (int i = 0; i < activities.getLength(); i++) {
@@ -99,11 +93,7 @@ public final class DesktopHomeStartupGuardTest {
 
     @Test
     public void secondaryHomeAllowsPerDisplayInstances() throws Exception {
-        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        final NodeList activities = factory.newDocumentBuilder()
-                .parse(Path.of("src/main/AndroidManifest.xml").toFile())
-                .getElementsByTagName("activity");
+        final NodeList activities = TestManifest.application().getElementsByTagName("activity");
         final String android = "http://schemas.android.com/apk/res/android";
         int found = 0;
         for (int i = 0; i < activities.getLength(); i++) {
@@ -125,11 +115,7 @@ public final class DesktopHomeStartupGuardTest {
 
     @Test
     public void applicationEnablesItsRegisteredBackCallbacks() throws Exception {
-        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        final Element application = (Element) factory.newDocumentBuilder()
-                .parse(Path.of("src/main/AndroidManifest.xml").toFile())
-                .getElementsByTagName("application").item(0);
+        final Element application = TestManifest.application();
         assertTrue("HOME must handle Back instead of finishing",
                 "true".equals(application.getAttributeNS(
                         "http://schemas.android.com/apk/res/android",
@@ -138,11 +124,7 @@ public final class DesktopHomeStartupGuardTest {
 
     @Test
     public void homeSurfacesAreDisabledBeforeAnySession() throws Exception {
-        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        final NodeList activities = factory.newDocumentBuilder()
-                .parse(Path.of("src/main/AndroidManifest.xml").toFile())
-                .getElementsByTagName("activity");
+        final NodeList activities = TestManifest.application().getElementsByTagName("activity");
         int found = 0;
         final String android = "http://schemas.android.com/apk/res/android";
         for (int i = 0; i < activities.getLength(); i++) {
@@ -170,11 +152,7 @@ public final class DesktopHomeStartupGuardTest {
 
     @Test
     public void primaryHomeIdentityDoesNotDependOnWorkspaceResidency() throws Exception {
-        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        final NodeList activities = factory.newDocumentBuilder()
-                .parse(Path.of("src/main/AndroidManifest.xml").toFile())
-                .getElementsByTagName("activity");
+        final NodeList activities = TestManifest.application().getElementsByTagName("activity");
         final String android = "http://schemas.android.com/apk/res/android";
         int primary = 0;
         for (int i = 0; i < activities.getLength(); i++) {
@@ -196,10 +174,7 @@ public final class DesktopHomeStartupGuardTest {
     }
 
     @Test public void regularHomeHasDistinctTaskIdentitiesForPhoneAndSecondaryDisplays() throws Exception {
-        final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        final NodeList activities = factory.newDocumentBuilder()
-                .parse(Path.of("src/main/AndroidManifest.xml").toFile()).getElementsByTagName("activity");
+        final NodeList activities = TestManifest.application().getElementsByTagName("activity");
         final String android = "http://schemas.android.com/apk/res/android";
         final var affinities = new java.util.HashSet<String>();
         for (int i = 0; i < activities.getLength(); i++) {

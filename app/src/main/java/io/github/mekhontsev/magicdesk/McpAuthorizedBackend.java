@@ -24,7 +24,7 @@ final class McpAuthorizedBackend implements McpBackend {
     @Override public JSONObject callTool(String name, JSONObject arguments) throws JSONException {
         final McpAccessPolicy access = mAccess.get();
         if (!access.allows(name, arguments)) {
-            final var permission = McpAccessPolicy.required(name, arguments);
+            final var permission = access.missing(name, arguments);
             return MagicDeskMcpBackend.actionResult(DesktopAutomationResult.failure(
                     DesktopAutomationErrorCode.TOOL_DISABLED, "Permission is not granted: " + name,
                     false, new JSONObject()

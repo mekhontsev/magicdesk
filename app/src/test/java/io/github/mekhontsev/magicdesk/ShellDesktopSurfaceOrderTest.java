@@ -19,12 +19,12 @@ public final class ShellDesktopSurfaceOrderTest {
     @Test
     public void independentHostCountsNativeSiblingsNotPlaneChildren() throws Exception {
         RuntimeSourceFixture.verify("""
-                record FrameworkTaskSnapshot(int taskId, int displayAreaFeatureId) { }
+                static class FrameworkTaskSnapshotSource { record RootEntry(int taskId, int areaId) {} }
                 static class TaskDisplayAreaHandle {
                     enum Parent { DEFAULT_TASK_CONTAINER; int featureId() { return 1; } }
                 }
-                static FrameworkTaskSnapshot root(int id, int area) {
-                    return new FrameworkTaskSnapshot(id, area);
+                static FrameworkTaskSnapshotSource.RootEntry root(int id, int area) {
+                    return new FrameworkTaskSnapshotSource.RootEntry(id, area);
                 }
                 public static void verify() {
                     var areas = java.util.Set.of(101, 102, 103);

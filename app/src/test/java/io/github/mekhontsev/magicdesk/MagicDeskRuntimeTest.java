@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 
+import java.util.concurrent.CompletableFuture;
 import org.junit.After;
 import org.junit.Test;
 
@@ -22,16 +23,14 @@ public final class MagicDeskRuntimeTest {
     @Test
     public void missingBackendUsesSafeDefaults() {
         final boolean[] parkingResult = {true};
-        final boolean[] desktopReleaseCompleted = {false};
 
         MagicDeskRuntime.parkDesktopTasks(
                 DesktopDisplayTarget.wired(7), true, () -> { },
                 success -> parkingResult[0] = success);
-        MagicDeskRuntime.releaseDesktopWorkspace(workspace,
-                () -> desktopReleaseCompleted[0] = true);
+        final var released = MagicDeskRuntime.releaseDesktopWorkspace(workspace);
 
         assertFalse(MagicDeskRuntime.isSessionWakeLockHeld());
-        assertFalse(MagicDeskRuntime.isPointerTransportReady());
+        assertFalse(MagicDeskRuntime.isPointerTransportReady(7));
         assertFalse(MagicDeskRuntime.isFullKeyboardShortcutMode());
         assertFalse(MagicDeskRuntime.showStart(7));
         assertFalse(MagicDeskRuntime.toggleDesktopWorkspace(7));
@@ -44,7 +43,7 @@ public final class MagicDeskRuntimeTest {
         assertFalse(MagicDeskRuntime.toggleSystemPanel(7));
         assertFalse(MagicDeskRuntime.openSettings(7));
         assertFalse(parkingResult[0]);
-        assertTrue(desktopReleaseCompleted[0]);
+        assertTrue(released.isDone() && !released.isCompletedExceptionally());
     }
 
     @Test
@@ -56,8 +55,8 @@ public final class MagicDeskRuntimeTest {
         MagicDeskRuntime.refreshPlatformState();
         MagicDeskRuntime.refreshSettings(
                 () -> mAttached.settingsRefreshCompleted = true);
-        MagicDeskRuntime.releaseDesktopWorkspace(workspace,
-                () -> mAttached.desktopReleaseCompleted = true);
+        MagicDeskRuntime.releaseDesktopWorkspace(workspace)
+                .thenRun(() -> mAttached.desktopReleaseCompleted = true);
         MagicDeskRuntime.releaseDisplayInput(7,
                 ok -> mAttached.inputReleaseCompleted = ok);
         MagicDeskRuntime.preserveDesktopTasks(7);
@@ -134,7 +133,24 @@ public final class MagicDeskRuntimeTest {
         assertFalse(stale.startShown);
     }
 
-    private static final class FakeBackend
+    @Test public void synchronousReleaseFailureIsDeliveredToAllWaiters() {
+        var primary = new AssertionError("release");
+        mAttached = new FakeBackend(true) {
+            @Override public CompletableFuture<Void> releaseDesktopWorkspace(DesktopWorkspaceRuntime owner) {
+                throw primary;
+            }
+        };
+        MagicDeskRuntime.attach(mAttached);
+        var released = MagicDeskRuntime.releaseDesktopWorkspace(workspace);
+        var secondary = new IllegalStateException("cleanup");
+        org.junit.Assert.assertSame(secondary, released.handle((unused, failure) -> {
+            org.junit.Assert.assertSame(primary, failure);
+            throw secondary;
+        }).handle((unused, failure) -> failure.getCause()).join());
+        org.junit.Assert.assertSame(primary, released.handle((unused, failure) -> failure).join());
+    }
+
+    private static class FakeBackend
             implements MagicDeskRuntimeBackend {
         private static final int workspaceDisplayId = 7;
         private final boolean mAvailable;
@@ -200,10 +216,10 @@ public final class MagicDeskRuntimeTest {
         @Override public void releaseDesktopRuntime() { desktopSessionReleased = true; }
 
         @Override
-        public void releaseDesktopWorkspace(final DesktopWorkspaceRuntime owner, final Runnable completion) {
+        public CompletableFuture<Void> releaseDesktopWorkspace(final DesktopWorkspaceRuntime owner) {
             assertEquals(workspaceDisplayId, owner.displayId);
             desktopSessionReleased = true;
-            completion.run();
+            return CompletableFuture.completedFuture(null);
         }
 
         @Override
@@ -246,7 +262,7 @@ public final class MagicDeskRuntimeTest {
         }
 
         @Override
-        public boolean isPointerTransportReady() {
+        public boolean isPointerTransportReady(int displayId) {
             return true;
         }
 

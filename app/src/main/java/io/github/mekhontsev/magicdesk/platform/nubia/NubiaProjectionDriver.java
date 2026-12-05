@@ -45,7 +45,7 @@ final class NubiaProjectionDriver implements PlatformProjectionDriver {
     @Override
     public void prepareExternalDisplay(
             final Context context,
-            final int physicalDisplayId,
+            final int physicalDisplayId, final String uniqueId,
             final DisplayProfileStore.Profile profile) throws IOException {
         if (profile != null && profile.resetOutputModePending) {
             // Relinquish only a mode owned by MagicDesk; later System/native
@@ -60,7 +60,7 @@ final class NubiaProjectionDriver implements PlatformProjectionDriver {
                         physicalDisplayId,
                         profile == null ? null : profile.outputTiming);
         NubiaHdmiModeController.applyIfNeeded(
-                context, physicalDisplayId, selection);
+                context, physicalDisplayId, uniqueId, selection);
     }
 
     @Override

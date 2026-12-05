@@ -34,6 +34,17 @@ final class HostedBridgeQualification {
         idle("LinuxAppearance-admission", name -> new HostedAppearanceBridge(name, TOKEN, 1));
         idle("GuestFiles-admission", name -> new GuestFileBridge(name, TOKEN));
         idle("WaylandBroker-admission", unused -> new WaylandBroker());
+        if (android.os.Process.myUid() != 0) {
+            try (var broker = new WaylandBroker()) {
+                String address = broker.arguments("/unused", "/unused", android.os.Process.myUid(), "unused").get(5);
+                // Each peer is synchronously refused; neither can consume the selected helper's admission.
+                for (int i = 0; i < 2; i++) try (var peer = connect(address)) {
+                    if (peer.getInputStream().read() != -1) throw new AssertionError("unselected peer admitted");
+                }
+                if (broker.ready().toCompletableFuture().isDone() || broker.ended().toCompletableFuture().isDone())
+                    throw new AssertionError("unselected peer ended broker admission");
+            }
+        }
         String name = name();
         try (var bridge = new HostedAppearanceBridge(name, TOKEN, 1); var peer = connect(name)) {
             peer.getOutputStream().write(TOKEN.getBytes(StandardCharsets.US_ASCII));
@@ -44,13 +55,20 @@ final class HostedBridgeQualification {
             if (peer.getInputStream().read() != -1) throw new AssertionError("appearance peer survived close");
         }
         name = name();
-        try (var bridge = new GuestFileBridge(name, TOKEN); var peer = connect(name)) {
-            fileRequests(bridge, peer.getInputStream(), peer.getOutputStream());
+        try (var bridge = new GuestFileBridge(name, TOKEN)) {
+            try (var unrelated = connect(name)) { rejectFilePeer(unrelated.getInputStream(), unrelated.getOutputStream()); }
+            try (var peer = connect(name)) { fileRequests(bridge, peer.getInputStream(), peer.getOutputStream()); }
         }
-        try (var bridge = GuestFileBridge.loopback(TOKEN);
-             var peer = new Socket("127.0.0.1", Integer.parseInt(bridge.endpoint().substring(4)))) {
-            peer.setSoTimeout(3000);
-            fileRequests(bridge, peer.getInputStream(), peer.getOutputStream());
+        try (var bridge = GuestFileBridge.loopback(TOKEN)) {
+            int port = Integer.parseInt(bridge.endpoint().substring(4));
+            try (var unrelated = new Socket("127.0.0.1", port)) {
+                unrelated.setSoTimeout(3000);
+                rejectFilePeer(unrelated.getInputStream(), unrelated.getOutputStream());
+            }
+            try (var peer = new Socket("127.0.0.1", port)) {
+                peer.setSoTimeout(3000);
+                fileRequests(bridge, peer.getInputStream(), peer.getOutputStream());
+            }
         }
         name = name();
         try (var bridge = new GuestFileBridge("", TOKEN); var listener = new LocalServerSocket(name);
@@ -120,6 +138,11 @@ final class HostedBridgeQualification {
     private static void authorize(InputStream in, OutputStream out) throws IOException {
         out.write(TOKEN.getBytes(StandardCharsets.US_ASCII));
         if (in.read() != 0) throw new AssertionError("missing authorization receipt");
+    }
+
+    private static void rejectFilePeer(InputStream in, OutputStream out) throws IOException {
+        out.write(new byte[64]);
+        if (in.read() != -1) throw new AssertionError("unexpected receipt for a rejected file peer");
     }
 
     private static void checkRequest(InputStream in, int opcode, String path) throws IOException {

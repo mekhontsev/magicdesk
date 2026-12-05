@@ -46,6 +46,7 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
         pointerCapture = new HostedPointerCapture(new HostedPointerCapture.Host() {
             @Override public void request() { requestPointerCapture(); }
             @Override public void release() { releasePointerCapture(); }
+            @Override public boolean captured() { return hasPointerCapture(); }
         });
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -163,25 +164,29 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         viewport = HostedViewport.fit(width, height, frameWidth, frameHeight);
         pointerInput.viewport(viewport);
+        updatePointerCapture();
         updateCursor();
     }
 
     void release() {
-        if (textConnection != null) { textConnection.dispose(); textConnection = null; }
-        releaseInput();
-        pointerCapture.bind(null);
-        gamepads = null;
-        if (output != null) {
-            if (ownsOutput) output.close();
-            else if (surfaceBinding != null) surfaceBinding.changed(null, 0, 0);
-        }
+        var previousText = textConnection;
+        textConnection = null;
+        ResourceCleanup.run(() -> { if (previousText != null) previousText.dispose(); },
+                this::releaseInput, () -> pointerCapture.bind(null), () -> pointerInput.bind(null),
+                this::releaseOutput, () -> pointerInput.viewport(viewport), () -> cursor(null, 0, 0, false));
+    }
+
+    private void releaseOutput() {
+        var previous = output;
+        var binding = surfaceBinding;
         output = null;
         surfaceBinding = null;
-        pointerInput.bind(null);
+        gamepads = null;
         frameWidth = frameHeight = 0;
         viewport = HostedViewport.EMPTY;
-        pointerInput.viewport(viewport);
-        cursor(null, 0, 0, false);
+        if (previous == null) return;
+        if (ownsOutput) previous.close();
+        else if (binding != null) binding.changed(null, 0, 0);
     }
 
     void allowInput(boolean allowed) {
@@ -206,10 +211,12 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
     }
 
     private void releaseInput() {
-        pointerCapture.cancel();
-        if (gamepads != null) gamepads.focus(this, false);
+        ResourceCleanup.run(pointerCapture::cancel, () -> { if (gamepads != null) gamepads.focus(this, false); },
+                this::releasePointer, this::releaseKeys);
+    }
+
+    private void releasePointer() {
         if (!contentDrag) pointerInput.release();
-        releaseKeys();
     }
 
     private void releaseKeys() {
@@ -219,10 +226,24 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
 
     private void releaseHeldKeys() {
         keyboardGeneration++;
-        if (output != null) {
-            for (int i = 0; i < keys.size(); i++) output.key(keys.keyAt(i), keys.valueAt(i), false);
+        releaseHeld(keys);
+    }
+
+    private void releaseHeld(SparseIntArray owned) {
+        if (owned.size() == 0) return;
+        final var recipient = output;
+        final var batch = owned.clone();
+        owned.clear();
+        if (owned != keys) {
+            for (int i = 0; i < batch.size(); i++) keys.delete(batch.keyAt(i));
         }
-        keys.clear();
+        if (recipient == null) return;
+        Throwable failure = null;
+        for (int i = 0; i < batch.size(); i++) {
+            try { recipient.key(batch.keyAt(i), batch.valueAt(i), false); }
+            catch (RuntimeException | Error error) { failure = ResourceCleanup.combine(failure, error); }
+        }
+        ResourceCleanup.rethrowUnchecked(failure);
     }
 
     @Override protected void onFocusChanged(boolean gain, int direction, android.graphics.Rect previous) {
@@ -260,9 +281,7 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
     }
 
     void releaseFamilyInput() {
-        pointerCapture.cancel();
-        if (!contentDrag) pointerInput.release();
-        releaseHeldKeys();
+        ResourceCleanup.run(pointerCapture::cancel, this::releasePointer, this::releaseHeldKeys);
     }
 
     android.graphics.PointF contentPoint(float x, float y) {
@@ -310,7 +329,7 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
                 || !isShown() || !isFocused()) return null;
         final long generation = keyboardGeneration;
         return new HostedKeyboardShortcuts.Target() {
-            private final java.util.Map<Integer, KeyEvent> held = new java.util.LinkedHashMap<>();
+            private final SparseIntArray held = new SparseIntArray();
             private boolean valid() {
                 return keyboardGeneration == generation && keyboardAllowed && inputAllowed
                         && output != null && isAttachedToWindow() && isShown() && isFocused();
@@ -319,15 +338,14 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
                 if (!valid()) return false;
                 if (mouseNavigationButton(event)) return true;
                 boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-                if (down) held.put(event.getKeyCode(), new KeyEvent(event));
-                else held.remove(event.getKeyCode());
+                if (down) held.put(event.getKeyCode(), event.getScanCode());
+                else held.delete(event.getKeyCode());
                 sendKey(event, down);
                 return true;
             }
             @Override public void release() {
-                if (keyboardGeneration == generation && output != null)
-                    for (KeyEvent event : held.values()) sendKey(event, false);
-                held.clear();
+                if (keyboardGeneration == generation) releaseHeld(held);
+                else held.clear();
             }
         };
     }
@@ -402,6 +420,7 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
         else surfaceBinding.redraw(finished);
     }
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        pointerCapture.eligible(false);
         releaseInput();
         if (surfaceBinding != null) surfaceBinding.changed(null, 0, 0);
     }

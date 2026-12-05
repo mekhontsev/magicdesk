@@ -63,14 +63,14 @@ record UserInteractionRequest(String kind, String title, String message, String 
         if ("choice".equals(type) && items.isEmpty()) {
             throw new IllegalArgumentException("a choice dialog requires choices");
         }
-        final long display = args.optLong("displayId", 0);
-        if (display < 0 || display > Integer.MAX_VALUE) throw new IllegalArgumentException("invalid displayId");
-        final long lifetime = args.optLong("lifetimeMillis", 3_600_000);
+        final int display = AutomationJsonArguments.optionalInt(args, "displayId", 0);
+        if (display < 0) throw new IllegalArgumentException("invalid displayId");
+        final long lifetime = AutomationJsonArguments.optionalLong(args, "lifetimeMillis", 3_600_000);
         if (lifetime < 1000 || lifetime > 86_400_000) {
             throw new IllegalArgumentException("lifetimeMillis must be between 1000 and 86400000");
         }
         return new UserInteractionRequest(kind, title, text(args, "message", "", 4096), type,
-                initial, args.optBoolean("multiple", false), List.copyOf(items), (int) display, lifetime);
+                initial, args.optBoolean("multiple", false), List.copyOf(items), display, lifetime);
     }
 
     private static String text(JSONObject args, String key, String fallback, int limit) throws JSONException {

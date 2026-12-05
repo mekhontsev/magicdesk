@@ -24,7 +24,12 @@ public final class HostedImageOutput implements AutoCloseable {
         this.readiness = readiness;
         // One retained image plus two acquisition slots lets acquireLatestImage discard queued frames.
         reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
-        reader.setOnImageAvailableListener(this::receive, callbacks);
+        try { reader.setOnImageAvailableListener(this::receive, callbacks); }
+        catch (RuntimeException | Error failure) {
+            try { reader.close(); }
+            catch (RuntimeException | Error cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+            throw failure;
+        }
     }
 
     public static void validateSize(int width, int height) {
@@ -89,8 +94,7 @@ public final class HostedImageOutput implements AutoCloseable {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
-        reader.setOnImageAvailableListener(null, null);
-        if (latest != null) latest.close();
+        // ImageReader.close releases its listener and every image acquired from it.
         latest = null;
         reader.close();
     }

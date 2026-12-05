@@ -21,6 +21,20 @@ public final class PointerWindowCommandsTest {
                 """);
     }
 
+    @Test public void losingFocusOrSessionWhileBackIsQueuedCancelsDelivery() throws Exception {
+        verify("""
+                for (boolean sessionChanged : List.of(false,true)) {
+                    desktop.mObservedFocusedTaskId = 17;
+                    backToTask(new TaskRepository.TaskEntry(2, 17));
+                    MagicDeskRuntime.pending.onComplete(new TaskRepository.ActionResult(true,""));
+                    if (sessionChanged) desktop.mGeneration++;
+                    else desktop.mObservedFocusedTaskId = 18;
+                    worker.remove().run();
+                    check(TaskRepository.backDisplay == -1 && !mActivity.status.isEmpty(), "late Back was delivered");
+                }
+                """);
+    }
+
     @Test public void staleDisplayTargetDoesNotSendAnyCommand() throws Exception {
         verify("""
                 backToTask(new TaskRepository.TaskEntry(3, 17));
@@ -46,8 +60,8 @@ public final class PointerWindowCommandsTest {
                         final int displayId, taskId;
                         TaskEntry(int displayId, int taskId) { this.displayId = displayId; this.taskId = taskId; }
                     }
-                    static void sendBackToDisplay(int display, ActionCallback callback) {
-                        backDisplay = display; callback.onComplete(new ActionResult(true, ""));
+                    static ActionResult sendBackNow(int display) {
+                        backDisplay = display; return new ActionResult(true, "");
                     }
                 }
                 static class Activity {
@@ -62,15 +76,28 @@ public final class PointerWindowCommandsTest {
                     static int target = -1;
                     static DesktopWindowAction arrangement;
                     static TaskRepository.ActionCallback pending;
-                    static void focusDesktopTask(int display, int task, TaskRepository.ActionCallback callback) {
-                        target = task; pending = callback;
+                    static void backToTask(int display, int task, TaskRepository.ActionCallback callback) {
+                        desktop.backToTask(display, task, callback);
                     }
                     static void complete(boolean success) {
                         pending.onComplete(new TaskRepository.ActionResult(success, success ? "" : "unavailable"));
+                        while (!worker.isEmpty()) worker.remove().run();
                     }
                     static boolean arrangeTask(int display, int task, DesktopWindowAction action) { target = task; arrangement = action; return true; }
                 }
                 static Activity mActivity = new Activity();
+                static Desktop desktop = new Desktop();
+                static Deque<Runnable> worker = new ArrayDeque<>();
+                static class TaskCommandQueue { static void execute(Runnable action) { worker.add(action); } }
+                static class Desktop {
+                    boolean mRunning = true, mTaskWatcherReady = true;
+                    int mDisplayId = 2, mGeneration = 1, mObservedFocusedTaskId = 17;
+                    void focusDesktopTask(int display, int task, TaskRepository.ActionCallback callback) {
+                        MagicDeskRuntime.target=task; MagicDeskRuntime.pending=callback;
+                    }
+                """ + RuntimeSourceFixture.topLevelMethods("DesktopTaskController","backToTask","sendBack",
+                    "isWorkspaceRequestCurrent","isCurrentRun","runTaskCommand","completeActionCallback") + """
+                }
                 static void clearInteractionStack() {}
                 public static void verify() throws Exception { new Controller().run(); }
                 static class Controller {

@@ -130,8 +130,6 @@ public final class DisplayPowerCommands {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IOException("display power probe interrupted", error);
-        } finally {
-            process.destroy();
         }
     }
 }

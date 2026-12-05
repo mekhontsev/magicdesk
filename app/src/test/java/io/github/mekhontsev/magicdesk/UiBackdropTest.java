@@ -29,7 +29,7 @@ public final class UiBackdropTest {
     @Test public void attachmentRefreshDetachAndReattach() throws Exception {
         verify("""
                 UiBackdrop.bind(window, paint);
-                check(paint.backdrop && paint.refreshes == 1 && window.background == paint, "paint binding");
+                check(window.background == paint, "prepared paint not bound");
                 check(view.listeners.size() == 1 && window.writes == 0, "detached effect");
                 UiBackdrop.refreshAll();
                 check(window.writes == 0, "detached refresh");
@@ -162,14 +162,48 @@ public final class UiBackdropTest {
                 """);
     }
 
+    @Test public void retiringDecorationDoesNotTakeContentFromAnotherOwner() throws Exception {
+        verify("""
+                for (boolean closeBeforeTransfer : new boolean[]{false, true}) {
+                    var content = new View(); content.setBackground(paint);
+                    var host = new UiPanelWindow(content); var frame = Dialog.last.window;
+                    if (closeBeforeTransfer) host.close(); else frame.decor.removeView(content);
+                    var other = new ViewGroup(); other.children.add(content); content.parent = other;
+                    var nextPaint = new UiAppearance.Paint(); content.setBackground(nextPaint);
+                    host.close();
+                    check(content.getParent() == other && content.getBackground() == nextPaint,
+                            "retired decor reclaimed another owner's content");
+                }
+                """);
+    }
+
+    @Test public void rejectedDecorationReturnsContentAndCanRetryInsets() throws Exception {
+        verify("""
+                var content = new View(); content.setBackground(paint);
+                Window.rejectNextBackground = true;
+                try { new UiPanelWindow(content); throw new AssertionError("accepted rejected background"); }
+                catch (IllegalStateException expected) { }
+                check(content.getParent() == null && content.getBackground() == paint,
+                        "failed constructor did not return borrowed content");
+                check(Dialog.last.window.decor.touchListener == null, "stale input callback");
+                var host = new UiPanelWindow(content);
+                Window.rejectNextBackground = true;
+                try { host.backdropInsets(2, 3, 4, 5); throw new AssertionError("accepted rejected insets"); }
+                catch (IllegalStateException expected) { }
+                host.backdropInsets(2, 3, 4, 5);
+                check(Dialog.last.window.background instanceof InsetDrawable, "failed insets not retried");
+                host.close();
+                """);
+    }
+
     private static void verify(String scenario) throws Exception {
-        RuntimeSourceFixture.verify(STUBS + "\nstatic "
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", STUBS + "\nstatic "
                 + RuntimeSourceFixture.nestedClass("UiBackdrop", "UiBackdrop")
                 + "\nstatic " + RuntimeSourceFixture.nestedClass("UiPanelWindow", "UiPanelWindow")
                     .replace("android.graphics.Rect", "Rect").replace("android.graphics.drawable.InsetDrawable", "InsetDrawable")
                 + "\npublic static void verify() throws Exception {\n"
                 + "var window = new Window(); var view = window.decor; var paint = new UiAppearance.Paint();\n"
-                + scenario + "\n}");
+                + scenario + "\n}", "ResourceCleanup");
     }
 
     private static final String STUBS = """
@@ -190,10 +224,8 @@ public final class UiBackdropTest {
             }
             static class UiAppearance {
                 static class Paint {
-                    boolean backdrop;
-                    int radius = 12, refreshes, alpha = 255;
+                    int radius = 12, alpha = 255;
                     float density = 2;
-                    void refresh() { refreshes++; }
                     Paint backdropStyle() { return this; }
                     int blurRadiusDp() { return radius; }
                     void setAlpha(int value) { alpha = value; }
@@ -249,6 +281,7 @@ public final class UiBackdropTest {
                 static class LayoutParams { static final int TYPE_APPLICATION_PANEL = 1000; }
             }
             static class Window {
+                static boolean rejectNextBackground;
                 final ViewGroup decor = new ViewGroup();
                 Object background;
                 int radius, writes, type;
@@ -262,6 +295,7 @@ public final class UiBackdropTest {
                 void setDecorFitsSystemWindows(boolean value) { fits = value; }
                 void setContentView(View value) { decor.children.add(value); value.parent = decor; }
                 void setBackgroundDrawable(Object paint) {
+                    if (rejectNextBackground) { rejectNextBackground = false; throw new IllegalStateException(); }
                     background = paint;
                     Rect padding=new Rect();
                     if (paint instanceof InsetDrawable i) i.getPadding(padding);

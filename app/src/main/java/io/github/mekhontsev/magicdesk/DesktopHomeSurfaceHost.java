@@ -43,8 +43,9 @@ final class DesktopHomeSurfaceHost implements AutoCloseable {
                     window.place(state.bounds());
                     parent.addView(window.view);
                     return window;
-                } catch (RuntimeException error) {
-                    if (window != null) window.close(); else output.close();
+                } catch (RuntimeException | Error error) {
+                    if (window != null) window.finish(error);
+                    else ResourceCleanup.rollback(error, output::close);
                     throw error;
                 }
             }
@@ -68,9 +69,14 @@ final class DesktopHomeSurfaceHost implements AutoCloseable {
         @Override public CompletableFuture<Void> present(ShellBounds bounds, HostedShellFrame frame) {
             checkThread();
             if (released) throw new IllegalStateException("HOME shell view is released");
-            var receipt = view.present(frame);
-            place(bounds);
-            return receipt;
+            try {
+                var receipt = view.present(frame);
+                place(bounds);
+                return receipt;
+            } catch (RuntimeException | Error failure) {
+                finish(failure);
+                throw failure;
+            }
         }
 
         private void place(ShellBounds bounds) {
@@ -92,9 +98,7 @@ final class DesktopHomeSurfaceHost implements AutoCloseable {
             if (released) return;
             released = true;
             windows.remove(this);
-            view.close();
-            parent.removeView(view);
-            if (error == null) ended.complete(null); else ended.completeExceptionally(error);
+            ResourceCleanup.finish(ended, error, view::close, () -> parent.removeView(view));
         }
     }
 
@@ -102,7 +106,7 @@ final class DesktopHomeSurfaceHost implements AutoCloseable {
         checkThread();
         if (closed) return;
         closed = true;
-        for (var window : List.copyOf(windows)) window.close();
+        ResourceCleanup.all(List.copyOf(windows), Window::close, null);
     }
 
     private static void checkThread() {

@@ -5,13 +5,17 @@ import org.junit.Test;
 public final class NativeWindowBoundsReconciliationTest {
     @Test public void independentMaximizeAxesKeepOneRestoreRectangle() throws Exception {
         verify("""
+                work = f.workArea = new Rect(20,32,1900,1000);
                 f.sample(ordinary);
                 Dispatch d = new Dispatch(f);
                 var horizontal = io.github.mekhontsev.magicdesk.hosted.HostedMaximization.HORIZONTAL;
                 var vertical = io.github.mekhontsev.magicdesk.hosted.HostedMaximization.VERTICAL;
-                for (var axes : List.of(horizontal, io.github.mekhontsev.magicdesk.hosted.HostedMaximization.BOTH, vertical)) {
-                    d.setMaximized(f.task, axes, null);
-                    Rect expected = WindowMaximization.target(axes, ordinary, work);
+                var cases = List.of(Map.entry(horizontal, new Rect(20,142,1900,874)),
+                        Map.entry(io.github.mekhontsev.magicdesk.hosted.HostedMaximization.BOTH, work),
+                        Map.entry(vertical, new Rect(360,32,1560,1000)));
+                for (var example : cases) {
+                    d.setMaximized(f.task, example.getKey(), null);
+                    Rect expected = example.getValue();
                     check(f.requests.get(f.requests.size()-1).equals(expected), "independent axis geometry");
                     f.sample(expected); f.complete(true); f.sample(expected);
                     check(f.state().windowRestoreBounds().equals(ordinary), "partial maximization retains restore");
@@ -409,6 +413,7 @@ public final class NativeWindowBoundsReconciliationTest {
                     public boolean equals(Object o) { return o instanceof Rect r && left==r.left && top==r.top && right==r.right && bottom==r.bottom; }
                 }
                 static class ActivityInfo { static final int SCREEN_ORIENTATION_UNSPECIFIED = -1; }
+                static class DesktopDisplayTaskState { interface Capture { void finish(boolean success); } }
                 """ + "static " + RuntimeSourceFixture.nestedClass("DesktopTaskRuntimeState", "DesktopTaskRuntimeState")
                 + "static " + RuntimeSourceFixture.nestedClass("DesktopWindowLayoutController", "DesktopWindowLayoutController")
                         .replace("DesktopTaskRuntimeRegistry", "States")
@@ -501,12 +506,13 @@ public final class NativeWindowBoundsReconciliationTest {
                     void restoreFullscreenTask(TaskRepository.TaskEntry task, boolean requested) { throw new AssertionError("unexpected fullscreen restore"); }
                     int densityFor(TaskRepository.TaskEntry task) { return 0; }
                     void rememberWindowed(TaskRepository.TaskEntry task, Rect bounds, Rect work) {}
-                    void submitRequired(DesktopWindowTransitionRequest request, TaskRepository.ActionCallback callback) {
-                        exits.add(request); exitCallbacks.add(callback);
+                    boolean submit(DesktopWindowTransitionRequest request, TaskRepository.ActionCallback callback) {
+                        exits.add(request); exitCallbacks.add(callback); return true;
                     }
-                """ + RuntimeSourceFixture.methods("DesktopWindowTransitionController",
+                """ + RuntimeSourceFixture.nestedClass("DesktopWindowTransitionController", "RestoreGeometry")
+                + RuntimeSourceFixture.methods("DesktopWindowTransitionController",
                 "applyRestoreShortcut", "classifyRestoreShortcut", "setWindowBounds", "setMaximized", "complete",
-                "snap", "arrange", "snapFullscreenTask", "noteManualFreeformTransition") + """
+                "snap", "arrange", "submitRequired", "prepareRestore", "snapFullscreenTask", "noteManualFreeformTransition") + """
                 }
                 public static void verify() {
                     Fixture f = new Fixture();

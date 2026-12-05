@@ -9,6 +9,12 @@ final class DesktopProcessFailure {
     private DesktopProcessFailure() {
     }
 
+    static String packageFromProcessName(final String processName) {
+        if (processName == null) return "";
+        int colon = processName.indexOf(':');
+        return colon < 0 ? processName : processName.substring(0, colon);
+    }
+
     static String code(final int type) {
         if (type == CRASH) {
             return "DESKTOP-PROCESS-CRASH-001";
@@ -59,19 +65,19 @@ final class DesktopProcessFailure {
         }
         final StringBuilder compact = new StringBuilder();
         boolean previousWhitespace = false;
-        for (int index = 0; index < reason.length(); index++) {
-            final char character = reason.charAt(index);
+        for (int index = 0; index < reason.length() && compact.length() < MAX_REASON_LENGTH;) {
+            final int character = reason.codePointAt(index);
+            final int units = Character.charCount(character);
+            index += units;
             if (Character.isWhitespace(character)) {
                 if (compact.length() > 0 && !previousWhitespace) {
                     compact.append(' ');
                 }
                 previousWhitespace = true;
             } else {
-                compact.append(character);
+                if (units > MAX_REASON_LENGTH - compact.length()) break;
+                compact.appendCodePoint(character);
                 previousWhitespace = false;
-            }
-            if (compact.length() >= MAX_REASON_LENGTH) {
-                break;
             }
         }
         final int length = compact.length();

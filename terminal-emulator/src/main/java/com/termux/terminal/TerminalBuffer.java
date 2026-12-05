@@ -44,9 +44,9 @@ public final class TerminalBuffer {
      */
     public TerminalBuffer(int columns, int totalRows, int screenRows) {
         mColumns = columns;
-        mTotalRows = totalRows;
+        mTotalRows = Math.max(totalRows, screenRows);
         mScreenRows = screenRows;
-        mLines = new TerminalRow[totalRows];
+        mLines = new TerminalRow[mTotalRows];
 
         blockSet(0, 0, columns, screenRows, ' ', TextStyle.NORMAL);
     }
@@ -104,21 +104,11 @@ public final class TerminalBuffer {
         if (selY2 >= mScreenRows) selY2 = mScreenRows - 1;
 
         for (int row = selY1; row <= selY2; row++) {
-            int x1 = (row == selY1) ? selX1 : 0;
-            int x2;
-            if (row == selY2) {
-                x2 = selX2 + 1;
-                if (x2 > columns) x2 = columns;
-            } else {
-                x2 = columns;
-            }
+            int x1 = (row == selY1) ? Math.max(0, Math.min(columns, selX1)) : 0;
+            int x2 = (row == selY2) ? Math.max(x1, Math.min(columns - 1, selX2) + 1) : columns;
             TerminalRow lineObject = mLines[externalToInternalRow(row)];
             int x1Index = lineObject.findStartOfColumn(x1);
-            int x2Index = (x2 < mColumns) ? lineObject.findStartOfColumn(x2) : lineObject.getSpaceUsed();
-            if (x2Index == x1Index) {
-                // Selected the start of a wide character.
-                x2Index = lineObject.findStartOfColumn(x2 + 1);
-            }
+            int x2Index = x1 == x2 ? x1Index : lineObject.findStartOfColumn(lineObject.glyphEnd(x2));
             char[] line = lineObject.mText;
             int lastPrintingCharIndex = -1;
             int i;
@@ -145,42 +135,32 @@ public final class TerminalBuffer {
     }
 
     public String getWordAtLocation(int x, int y) {
-        // Set y1 and y2 to the lines where the wrapped line starts and ends.
-        // I.e. if a line that is wrapped to 3 lines starts at line 4, and this
-        // is called with y=5, then y1 would be set to 4 and y2 would be set to 6.
-        int y1 = y;
-        int y2 = y;
-        while (y1 > 0 && !getSelectedText(0, y1 - 1, mColumns, y, true, true).contains("\n")) {
-            y1--;
+        if (x < 0 || x >= mColumns || y < -mActiveTranscriptRows || y >= mScreenRows) return "";
+        TerminalRow current = mLines[externalToInternalRow(y)];
+        int index = current.findStartOfColumn(x);
+        if (current.mText[index] == ' ') return "";
+        int first = y, start = index;
+        TerminalRow line = current;
+        while (true) {
+            while (start > 0 && line.mText[start - 1] != ' ') start--;
+            if (start != 0 || first == -mActiveTranscriptRows) break;
+            TerminalRow previous = mLines[externalToInternalRow(first - 1)];
+            if (previous.mText[previous.getSpaceUsed() - 1] == ' ') break;
+            first--;
+            line = previous;
+            start = line.getSpaceUsed();
         }
-        while (y2 < mScreenRows && !getSelectedText(0, y, mColumns, y2 + 1, true, true).contains("\n")) {
-            y2++;
+        // Full rows join even without a soft-wrap flag, as in getTranscriptTextWithFullLinesJoined().
+        StringBuilder word = new StringBuilder();
+        for (int r = first; r < mScreenRows; r++) {
+            line = mLines[externalToInternalRow(r)];
+            int end = r < y ? line.getSpaceUsed() : r == y ? index : 0;
+            while (end < line.getSpaceUsed() && line.mText[end] != ' ') end++;
+            word.append(line.mText, start, end - start);
+            if (end < line.getSpaceUsed()) break;
+            start = 0;
         }
-
-        // Get the text for the whole wrapped line
-        String text = getSelectedText(0, y1, mColumns, y2, true, true);
-        // The index of x in text
-        int textOffset = (y - y1) * mColumns + x;
-
-        if (textOffset >= text.length()) {
-          // The click was to the right of the last word on the line, so
-          // there's no word to return
-          return "";
-        }
-
-        // Set x1 and x2 to the indices of the last space before x and the
-        // first space after x in text respectively
-        int x1 = text.lastIndexOf(' ', textOffset);
-        int x2 = text.indexOf(' ', textOffset);
-        if (x2 == -1) {
-            x2 = text.length();
-        }
-
-        if (x1 == x2) {
-          // The click was on a space, so there's no word to return
-          return "";
-        }
-        return text.substring(x1 + 1, x2);
+        return word.toString();
     }
 
     public int getActiveTranscriptRows() {
@@ -232,52 +212,23 @@ public final class TerminalBuffer {
     }
 
     /**
-     * Resize the screen which this transcript backs. Currently, this only works if the number of columns does not
-     * change or the rows expand (that is, it only works when shrinking the number of rows).
+     * Resize the viewport, keeping whole rows when the width is unchanged and reflowing text otherwise.
      *
      * @param newColumns The number of columns the screen should have.
      * @param newRows    The number of rows the screen should have.
      * @param cursor     An int[2] containing the (column, row) cursor location.
      */
     public void resize(int newColumns, int newRows, int newTotalRows, int[] cursor, long currentStyle, boolean altScreen) {
-        // newRows > mTotalRows should not normally happen since mTotalRows is TRANSCRIPT_ROWS (10000):
-        if (newColumns == mColumns && newRows <= mTotalRows) {
-            // Fast resize where just the rows changed.
-            int shiftDownOfTopRow = mScreenRows - newRows;
-            if (shiftDownOfTopRow > 0 && shiftDownOfTopRow < mScreenRows) {
-                // Shrinking. Check if we can skip blank rows at bottom below cursor.
-                for (int i = mScreenRows - 1; i > 0; i--) {
-                    if (cursor[1] >= i) break;
-                    int r = externalToInternalRow(i);
-                    if ((mLines[r] == null || mLines[r].isBlank())
-                            && (graphics == null || !graphics.hasContentAtRow(this, i))) {
-                        if (--shiftDownOfTopRow == 0) break;
-                    }
-                }
-            } else if (shiftDownOfTopRow < 0) {
-                // Negative shift down = expanding. Only move screen up if there is transcript to show:
-                int actualShift = Math.max(shiftDownOfTopRow, -mActiveTranscriptRows);
-                if (shiftDownOfTopRow != actualShift) {
-                    // The new lines revealed by the resizing are not all from the transcript. Blank the below ones.
-                    for (int i = 0; i < actualShift - shiftDownOfTopRow; i++)
-                        allocateFullLineIfNecessary((mScreenFirstRow + mScreenRows + i) % mTotalRows).clear(currentStyle);
-                    shiftDownOfTopRow = actualShift;
-                }
-            }
-            mScreenFirstRow += shiftDownOfTopRow;
-            if (graphics != null) graphics.shift(this, -shiftDownOfTopRow);
-            mScreenFirstRow = (mScreenFirstRow < 0) ? (mScreenFirstRow + mTotalRows) : (mScreenFirstRow % mTotalRows);
-            mTotalRows = newTotalRows;
-            mActiveTranscriptRows = altScreen ? 0 : Math.max(0, mActiveTranscriptRows + shiftDownOfTopRow);
-            cursor[1] -= shiftDownOfTopRow;
-            mScreenRows = newRows;
+        newTotalRows = Math.max(newTotalRows, newRows);
+        if (newColumns == mColumns) {
+            resizeRows(newRows, newTotalRows, cursor, currentStyle, altScreen);
         } else {
             reflowing = true;
             if (graphics != null) graphics.beginReflow(this);
             // Copy away old state and update new:
             TerminalRow[] oldLines = mLines;
             mLines = new TerminalRow[newTotalRows];
-            for (int i = 0; i < newTotalRows; i++)
+            for (int i = 0; i < newRows; i++)
                 mLines[i] = new TerminalRow(newColumns, currentStyle);
 
             final int oldActiveTranscriptRows = mActiveTranscriptRows;
@@ -311,13 +262,14 @@ public final class TerminalBuffer {
                 boolean cursorAtThisRow = externalOldRow == oldCursorRow;
                 // The cursor may only be on a non-null line, which we should not skip:
                 int graphicEnd = graphics == null ? 0 : graphics.lastColumn(this, externalOldRow);
-                if (oldLine == null || (!(!newCursorPlaced && cursorAtThisRow)) && oldLine.isBlank() && graphicEnd == 0) {
+                if (oldLine == null || (!cursorAtThisRow && !oldLine.mLineWrap && graphicEnd == 0 && oldLine.isBlank())) {
                     skippedBlankLines++;
                     continue;
                 } else if (skippedBlankLines > 0) {
                     // After skipping some blank lines we encounter a non-blank line. Insert the skipped blank lines.
                     for (int i = 0; i < skippedBlankLines; i++) {
                         if (currentOutputExternalRow == mScreenRows - 1) {
+                            if (newCursorPlaced) newCursorRow--;
                             scrollDownOneLine(0, mScreenRows, currentStyle);
                         } else {
                             currentOutputExternalRow++;
@@ -327,29 +279,13 @@ public final class TerminalBuffer {
                     skippedBlankLines = 0;
                 }
 
-                int lastNonSpaceIndex = 0;
-                boolean justToCursor = false;
-                if (cursorAtThisRow || oldLine.mLineWrap) {
-                    // Take the whole line, either because of cursor on it, or if line wrapping.
-                    lastNonSpaceIndex = oldLine.getSpaceUsed();
-                    if (cursorAtThisRow) justToCursor = true;
-                } else {
-                    for (int i = 0; i < oldLine.getSpaceUsed(); i++)
-                        // NEWLY INTRODUCED BUG! Should not index oldLine.mStyle with char indices
-                        if (oldLine.mText[i] != ' '/* || oldLine.mStyle[i] != currentStyle */)
-                            lastNonSpaceIndex = i + 1;
-                }
-
                 int currentOldCol = 0;
                 long styleAtCol = 0;
                 TerminalHyperlink linkAtCol = null;
-                int metadataEnd = Math.max(oldLine.lastMetadataColumn(), Math.min(oldLine.mStyle.length, graphicEnd));
-                lastNonSpaceIndex = Math.max(lastNonSpaceIndex,
-                        oldLine.findStartOfColumn(metadataEnd));
-                for (int i = 0; i < lastNonSpaceIndex; i++) {
-                    // Note that looping over java character, not cells.
-                    char c = oldLine.mText[i];
-                    int codePoint = (Character.isHighSurrogate(c)) ? Character.toCodePoint(c, oldLine.mText[++i]) : c;
+                int end = oldLine.reflowTextEnd(Math.max(graphicEnd, cursorAtThisRow ? oldCursorColumn + 1 : 0));
+                for (int i = 0; i < end;) {
+                    int codePoint = Character.codePointAt(oldLine.mText, i, end);
+                    i += Character.charCount(codePoint);
                     int displayWidth = WcWidth.width(codePoint);
                     // Use the last style if this is a zero-width character:
                     if (displayWidth > 0) {
@@ -371,23 +307,22 @@ public final class TerminalBuffer {
 
                     int offsetDueToCombiningChar = ((displayWidth <= 0 && currentOutputExternalColumn > 0) ? 1 : 0);
                     int outputColumn = currentOutputExternalColumn - offsetDueToCombiningChar;
-                    if (displayWidth > 0) oldLine.reflowMarkers(currentOldCol,
-                            allocateFullLineIfNecessary(externalToInternalRow(currentOutputExternalRow)), outputColumn);
-                    if (displayWidth > 0 && graphics != null) graphics.reflow(this,
-                            externalOldRow, currentOldCol, currentOutputExternalRow, outputColumn);
-                    setChar(outputColumn, currentOutputExternalRow, codePoint, styleAtCol, linkAtCol);
-                    if (displayWidth > 0) allocateFullLineIfNecessary(externalToInternalRow(currentOutputExternalRow))
-                            .setImagePlacementId(outputColumn, oldLine.imagePlacementId(currentOldCol));
-
+                    TerminalRow target = mLines[externalToInternalRow(currentOutputExternalRow)];
+                    target.setChar(outputColumn, codePoint, styleAtCol, linkAtCol);
                     if (displayWidth > 0) {
-                        if (oldCursorRow == externalOldRow && oldCursorColumn == currentOldCol) {
-                            newCursorColumn = currentOutputExternalColumn;
+                        for (int cell = 0; cell < displayWidth; cell++) {
+                            oldLine.reflowMarkers(currentOldCol + cell, target, outputColumn + cell);
+                            if (graphics != null) graphics.reflow(this, externalOldRow, currentOldCol + cell,
+                                    currentOutputExternalRow, outputColumn + cell);
+                            target.setImagePlacementId(outputColumn + cell, oldLine.imagePlacementId(currentOldCol + cell));
+                        }
+                        if (cursorAtThisRow && oldCursorColumn >= currentOldCol && oldCursorColumn < currentOldCol + displayWidth) {
+                            newCursorColumn = outputColumn + oldCursorColumn - currentOldCol;
                             newCursorRow = currentOutputExternalRow;
                             newCursorPlaced = true;
                         }
                         currentOldCol += displayWidth;
                         currentOutputExternalColumn += displayWidth;
-                        if (justToCursor && newCursorPlaced && currentOldCol >= metadataEnd) break;
                     }
                 }
                 oldLine.reflowMarkers(currentOldCol,
@@ -414,6 +349,35 @@ public final class TerminalBuffer {
 
         // Handle cursor scrolling off screen:
         if (cursor[0] < 0 || cursor[1] < 0) cursor[0] = cursor[1] = 0;
+    }
+
+    private void resizeRows(int rows, int capacity, int[] cursor, long style, boolean alternate) {
+        int shift = Math.max(mScreenRows - rows, -mActiveTranscriptRows);
+        for (int y = mScreenRows - 1; shift > 0 && y > cursor[1]; y--) {
+            TerminalRow line = mLines[externalToInternalRow(y)];
+            if ((line != null && !line.isBlank()) || (graphics != null && graphics.hasContentAtRow(this, y))) break;
+            shift--;
+        }
+        int history = alternate ? 0 : Math.min(capacity - rows, mActiveTranscriptRows + shift);
+        if (capacity == mTotalRows) {
+            for (int y = mScreenRows; y < rows + shift; y++)
+                allocateFullLineIfNecessary((mScreenFirstRow + y) % capacity).clear(style);
+            mScreenFirstRow = Math.floorMod(mScreenFirstRow + shift, capacity);
+        } else {
+            // A new modulus cannot reinterpret the old ring. Retain the row objects (and their markers).
+            TerminalRow[] lines = new TerminalRow[capacity];
+            for (int y = -history; y < rows; y++) {
+                int old = y + shift;
+                lines[history + y] = old < mScreenRows ? mLines[externalToInternalRow(old)] : new TerminalRow(mColumns, style);
+            }
+            mLines = lines;
+            mScreenFirstRow = history;
+            mTotalRows = capacity;
+        }
+        mActiveTranscriptRows = history;
+        mScreenRows = rows;
+        cursor[1] -= shift;
+        if (graphics != null) graphics.resizeRows(this, -shift);
     }
 
     /**
@@ -447,8 +411,7 @@ public final class TerminalBuffer {
     public void scrollDownOneLine(int topMargin, int bottomMargin, long style) {
         if (topMargin > bottomMargin - 1 || topMargin < 0 || bottomMargin > mScreenRows)
             throw new IllegalArgumentException("topMargin=" + topMargin + ", bottomMargin=" + bottomMargin + ", mScreenRows=" + mScreenRows);
-        if (graphics != null) graphics.scroll(this, topMargin, bottomMargin, -1,
-                topMargin == 0 && bottomMargin == mScreenRows, reflowing);
+        if (graphics != null) graphics.advanceRing(this, topMargin, bottomMargin, reflowing);
 
         // Copy the fixed topMargin lines one line down so that they remain on screen in same position:
         blockCopyLinesDown(mScreenFirstRow, topMargin);
@@ -498,11 +461,27 @@ public final class TerminalBuffer {
         }
     }
 
-    /** A line-scroll operation, unlike DECCRA or character insertion, also moves graphics. */
-    public void moveLines(int left, int sourceTop, int width, int height, int targetTop) {
-        if (graphics != null) graphics.scrollRegion(this, left, left + width,
-                Math.min(sourceTop, targetTop), Math.max(sourceTop, targetTop) + height, targetTop - sourceTop);
-        blockCopy(left, sourceTop, width, height, left, targetTop);
+    /** Move the region and blank its exposed rows together, without advancing the transcript. */
+    void scrollLines(int left, int top, int right, int bottom, int delta, long style) {
+        int count = Math.abs(delta);
+        if (count == 0) return;
+        int height = bottom - top - count;
+        int source = delta > 0 ? top : top + count, target = source + delta;
+        if (graphics != null) graphics.scrollRegion(this, left, right, top, bottom, delta);
+        if (left == 0 && right == mColumns) {
+            // Rows own wrap flags and command marks, including marks just beyond the last cell.
+            for (int n = 0; n < height; n++) {
+                int index = delta > 0 ? height - n - 1 : n;
+                int from = externalToInternalRow(source + index), to = externalToInternalRow(target + index);
+                TerminalRow displaced = mLines[to];
+                mLines[to] = mLines[from];
+                mLines[from] = displaced;
+            }
+            if (height != 0) notifyCellsChanged(left, target, right, target + height);
+        } else {
+            blockCopy(left, source, right - left, height, left, target);
+        }
+        blockSet(left, delta > 0 ? top : bottom - count, right - left, count, ' ', style);
     }
 
     /**
@@ -514,6 +493,17 @@ public final class TerminalBuffer {
         if (sx < 0 || sx + w > mColumns || sy < 0 || sy + h > mScreenRows) {
             throw new IllegalArgumentException(
                 "Illegal arguments! blockSet(" + sx + ", " + sy + ", " + w + ", " + h + ", " + val + ", " + mColumns + ", " + mScreenRows + ")");
+        }
+        if (w == 0 || h == 0) return;
+        if (sx == 0 && w == mColumns && val == ' ') {
+            for (int y = sy; y < sy + h; y++) {
+                int index = externalToInternalRow(y);
+                if (mLines[index] == null) mLines[index] = new TerminalRow(mColumns, style);
+                else mLines[index].clear(style);
+            }
+            if (graphics != null && !reflowing) graphics.eraseSixel(this, 0, sy, w, sy + h);
+            notifyCellsChanged(0, sy, w, sy + h);
+            return;
         }
         for (int y = 0; y < h; y++) {
             allocateFullLineIfNecessary(externalToInternalRow(sy + y)).clearMarkers(sx,
@@ -535,12 +525,13 @@ public final class TerminalBuffer {
         if (row  < 0 || row >= mScreenRows || column < 0 || column >= mColumns)
             throw new IllegalArgumentException("TerminalBuffer.setChar(): row=" + row + ", column=" + column + ", mScreenRows=" + mScreenRows + ", mColumns=" + mColumns);
         TerminalRow target = allocateFullLineIfNecessary(externalToInternalRow(row));
-        int right = Math.min(mColumns, column + Math.max(1, WcWidth.width(codePoint)));
+        int width = WcWidth.width(codePoint);
+        int right = Math.min(mColumns, column + Math.max(1, width));
         int left = cellChangeListener == null ? column : target.glyphStart(column);
         if (cellChangeListener != null) right = target.glyphEnd(right);
-        if (graphics != null && !reflowing && WcWidth.width(codePoint) > 0)
-            graphics.eraseSixel(this, column, row, column + Math.max(1, WcWidth.width(codePoint)), row + 1);
         target.setChar(column, codePoint, style, link);
+        if (graphics != null && !reflowing && width > 0)
+            graphics.eraseSixel(this, column, row, column + width, row + 1);
         notifyCellsChanged(left, row, right, row + 1);
     }
 

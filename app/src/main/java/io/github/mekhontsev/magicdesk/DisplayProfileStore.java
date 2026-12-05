@@ -6,8 +6,7 @@ public final class DisplayProfileStore {
 
     static Profile load(final String key,
             final int defaultDpi) {
-        final Profile stored = DesktopStateStore.read(state ->
-                copy(state.displayProfiles.get(key)), null);
+        final Profile stored = DesktopStateStore.displayProfile(key);
         if (stored != null) {
             return stored;
         }

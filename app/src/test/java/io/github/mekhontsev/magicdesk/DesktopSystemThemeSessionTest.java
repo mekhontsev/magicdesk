@@ -29,6 +29,36 @@ public final class DesktopSystemThemeSessionTest {
         assertNull(f.pending);
     }
 
+    @Test public void observationIsOwnedOnlyWhileTheSystemOverrideIsOwned() throws Exception {
+        Fixture f = new Fixture(SystemNightMode.DARK);
+        f.session.update(UNCHANGED, false);
+        f.session.update(DARK, true);
+        assertEquals(0, f.registrations);
+        f.session.update(LIGHT, true);
+        f.session.update(LIGHT, true);
+        assertTrue(f.observing);
+        f.current = SystemNightMode.BEDTIME;
+        f.session.systemChanged();
+        assertFalse(f.observing);
+        f.session.update(LIGHT, false);
+        assertEquals(1, f.registrations);
+        assertEquals(1, f.removals);
+    }
+
+    @Test public void rejectedObservationPreventsWriteButNotJournalRecovery() throws Exception {
+        Fixture f = new Fixture(SystemNightMode.DARK);
+        f.refuseObservation = true;
+        assertThrows(SecurityException.class, () -> f.session.update(LIGHT, true));
+        assertNull(f.pending);
+        assertTrue(f.writes.isEmpty());
+        assertFalse(f.session.update(LIGHT, true));
+        f.pending = new DesktopSystemThemeSession.Override(SystemNightMode.BEDTIME, f.current);
+        f.restart();
+        f.session.update(UNCHANGED, false);
+        assertEquals(SystemNightMode.BEDTIME, f.current);
+        assertEquals(1, f.registrations);
+    }
+
     @Test public void liveChangesKeepOriginalAutomaticPolicy() throws Exception {
         for (final SystemNightMode original : List.of(SystemNightMode.AUTO,
                 SystemNightMode.SCHEDULE, SystemNightMode.BEDTIME)) {
@@ -107,6 +137,7 @@ public final class DesktopSystemThemeSessionTest {
         assertThrows(IOException.class, () -> f.session.update(LIGHT, true));
         assertTrue(f.writes.isEmpty());
         assertNull(f.pending);
+        assertFalse(f.observing);
     }
 
     @Test public void lostWriteReplyRemainsRecoverable() throws Exception {
@@ -170,10 +201,13 @@ public final class DesktopSystemThemeSessionTest {
         DesktopSystemThemeSession session;
         final List<SystemNightMode> writes = new ArrayList<>();
         int reads;
+        int registrations, removals;
+        boolean observing, refuseObservation;
         boolean failRead, failStorage, failAfterWrite, ignoreWrite;
 
         Fixture(final SystemNightMode current) { this.current = current; restart(); }
         void restart() {
+            observing = false;
             session = new DesktopSystemThemeSession(this, new DesktopSystemThemeSession.Storage() {
                 @Override public DesktopSystemThemeSession.Override read() { return pending; }
                 @Override public void write(final DesktopSystemThemeSession.Override value) throws IOException {
@@ -181,6 +215,14 @@ public final class DesktopSystemThemeSessionTest {
                     pending = value;
                 }
             });
+        }
+        @Override public void setObserving(boolean enabled) {
+            if (enabled == observing) return;
+            if (enabled) {
+                registrations++;
+                if (refuseObservation) throw new SecurityException("settings unavailable");
+            } else removals++;
+            observing = enabled;
         }
         @Override public SystemNightMode read() throws IOException {
             reads++;

@@ -88,7 +88,10 @@ public final class QualcommDisplayConfigBridge {
 
     static Snapshot queryDirect()
             throws ReflectiveOperationException, RemoteException {
-        final IBinder service = getService();
+        return queryDirect(getService());
+    }
+
+    private static Snapshot queryDirect(final IBinder service) throws RemoteException {
         if (service == null) {
             return Snapshot.missing();
         }
@@ -199,7 +202,7 @@ public final class QualcommDisplayConfigBridge {
             throw new IllegalStateException(
                     "Qualcomm display-config service is missing");
         }
-        final Snapshot snapshot = queryDirect();
+        final Snapshot snapshot = queryDirect(service);
         final Config target = snapshot.findTiming(timingKey);
         if (!snapshot.connected || target == null) {
             throw new IllegalStateException(

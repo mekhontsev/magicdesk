@@ -10,6 +10,55 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class AndroidShortcutPresentationTest {
+    @Test public void shellListsAndOpensShortcutsInItsClientsProfile() throws Exception {
+        String methods = RuntimeSourceFixture.methods("ShellCommandService", "queryAppShortcuts", "getShortcutLaunchIntent")
+                .replace("android.app.PendingIntent", "PendingIntent")
+                .replace("android.os.Process", "Process");
+        RuntimeSourceFixture.verify("""
+                record UserHandle(int id) {
+                    static UserHandle getUserHandleForUid(int uid) { return new UserHandle(uid / 100000); }
+                }
+                record Context() { Context getApplicationInfo() { return this; } static int uid = 1010042; }
+                static class Process { static UserHandle myUserHandle() { return new UserHandle(0); } }
+                record ShortcutInfo(UserHandle getUserHandle) {
+                    String getPackage() { return "notes"; }
+                    String getId() { return "compose"; }
+                    boolean isEnabled() { return true; }
+                }
+                record PendingIntent(UserHandle user) {}
+                static class LauncherApps {
+                    static class ShortcutQuery {
+                        ShortcutQuery setQueryFlags(int flags) { return this; }
+                        ShortcutQuery setPackage(String pkg) { return this; }
+                        ShortcutQuery setShortcutIds(List<String> ids) { return this; }
+                    }
+                    List<ShortcutInfo> getShortcuts(ShortcutQuery q, UserHandle u) {
+                        return List.of(new ShortcutInfo(u));
+                    }
+                    PendingIntent getShortcutIntent(String p, String id, Object b, UserHandle u) {
+                        return new PendingIntent(u);
+                    }
+                }
+                static class AndroidShortcutSpec { static void requireId(String id) {} }
+                static class FrameworkUserApi {
+                """ + RuntimeSourceFixture.methods("FrameworkUserApi", "clientUserHandle")
+                        .replace("android.content.Context", "Context") + """
+                }
+                static class ShellShortcutGateway {
+                    static final int QUERY_FLAGS = 1;
+                    static LauncherApps launcherApps(Context c) { return new LauncherApps(); }
+                """ + RuntimeSourceFixture.methods("ShellShortcutGateway", "query", "require", "launchIntent") + """
+                }
+                static final Context mContext = new Context();
+                """ + methods + """
+                public static void verify() {
+                    var adapter = new Fixture();
+                    var client = new UserHandle(10);
+                    check(adapter.queryAppShortcuts("notes")[0].getUserHandle().equals(client), "listed shell profile");
+                    check(adapter.getShortcutLaunchIntent("notes", "compose").user().equals(client), "opened shell profile");
+                }
+                """);
+    }
     @Test
     public void existingModeOnlyPresentationsRemainSupported() {
         for (final DesktopLaunchMode mode : DesktopLaunchMode.values()) {

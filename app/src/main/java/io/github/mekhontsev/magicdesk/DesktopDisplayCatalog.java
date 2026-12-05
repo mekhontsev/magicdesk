@@ -7,21 +7,35 @@ final class DesktopDisplayCatalog {
     private DesktopDisplayCatalog() { }
 
     static DesktopDisplayInfo[] read() throws IOException {
-        if (!ShellAccess.isReady()) return ApplicationDisplayCatalog.read();
+        return ShellAccess.isReady() ? readSystem() : ApplicationDisplayCatalog.read();
+    }
+
+    private static DesktopDisplayInfo[] readSystem() throws IOException {
         final DesktopDisplayInfo[] displays = ShellAccess.listDesktopDisplays();
         for (int i = 0; i < displays.length; i++) {
             final DesktopDisplayInfo d = displays[i];
             if (SimulatedDesktopDisplayController.owns(d)) {
-                displays[i] = new DesktopDisplayInfo(d.id, d.uniqueId, d.systemName, d.name, d.source,
-                        d.width, d.height, d.densityDpi, d.canHostDesktop, d.requiresPortableDesktop, true, d.secure);
+                displays[i] = d.asOwned();
             }
         }
         return displays;
     }
 
     static DesktopDisplayInfo require(final int id, final String uniqueId) throws IOException {
-        for (final DesktopDisplayInfo display : read()) {
-            if (display.id == id && (uniqueId == null || display.uniqueId.equals(uniqueId))) {
+        return require(read(), id, uniqueId);
+    }
+
+    static String systemUniqueId(int id) throws IOException {
+        if (id < 0) throw new IllegalArgumentException("invalid logical display id");
+        // Do not substitute a public catalog's connection-scoped key for persistent identity.
+        String uniqueId = require(ShellAccess.listDesktopDisplays(), id, null).uniqueId;
+        if (uniqueId == null || uniqueId.isEmpty()) throw new IOException("display identity unavailable: " + id);
+        return uniqueId;
+    }
+
+    static DesktopDisplayInfo require(DesktopDisplayInfo[] displays, int id, String uniqueId) throws IOException {
+        for (final DesktopDisplayInfo display : displays) {
+            if (display.id == id && (uniqueId == null || uniqueId.equals(display.uniqueId))) {
                 return display;
             }
         }
@@ -30,7 +44,7 @@ final class DesktopDisplayCatalog {
 
     static DesktopDisplayInfo findForRemoval(final int id, final String uniqueId) throws IOException {
         DisplayRemovalRequests.validate(id, uniqueId);
-        for (final DesktopDisplayInfo display : read()) {
+        for (final DesktopDisplayInfo display : readSystem()) {
             if (display.id != id) continue;
             if (!uniqueId.equals(display.uniqueId)) {
                 throw new IOException("display identity changed: " + id);

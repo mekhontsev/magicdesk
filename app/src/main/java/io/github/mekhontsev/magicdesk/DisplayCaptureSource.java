@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
+import java.io.IOException;
+
 /** Identifies either an Android logical display or a SurfaceFlinger output. */
 final class DisplayCaptureSource {
     final int logicalDisplayId;
@@ -11,8 +13,7 @@ final class DisplayCaptureSource {
         if (logicalDisplayId < 0) {
             throw new IllegalArgumentException("invalid logical display id");
         }
-        if (physicalDisplayId != null
-                && !physicalDisplayId.matches("[0-9]+")) {
+        if (physicalDisplayId != null && !isPhysicalId(physicalDisplayId)) {
             throw new IllegalArgumentException("invalid physical display id");
         }
         this.logicalDisplayId = logicalDisplayId;
@@ -21,6 +22,19 @@ final class DisplayCaptureSource {
 
     static DisplayCaptureSource logical(final int displayId) {
         return new DisplayCaptureSource(displayId, null);
+    }
+
+    static String physicalIdFromSystem(String uniqueId) throws IOException {
+        String id = uniqueId != null && uniqueId.startsWith("local:") ? uniqueId.substring(6) : null;
+        if (!isPhysicalId(id)) throw new IOException("display has no physical capture ID: " + uniqueId);
+        return id;
+    }
+
+    static boolean isPhysicalId(String value) {
+        if (value == null || value.isEmpty()) return false;
+        for (int i = 0; i < value.length(); i++)
+            if (value.charAt(i) < '0' || value.charAt(i) > '9') return false;
+        return true;
     }
 
     static DisplayCaptureSource physical(

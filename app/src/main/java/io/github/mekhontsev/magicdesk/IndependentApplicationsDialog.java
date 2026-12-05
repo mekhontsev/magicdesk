@@ -14,6 +14,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 /** Control Panel's ordinary Android tasks, never the Desktop switcher. */
@@ -74,11 +75,18 @@ final class IndependentApplicationsDialog {
     private static List<Entry> entries(Activity activity, List<TaskRepository.TaskEntry> tasks, List<AppItem> known) {
         final LauncherAppRepository repository = new LauncherAppRepository(activity);
         final List<Entry> entries = new ArrayList<>();
+        final var counts = new HashMap<String, Integer>();
         for (final var task : RunningTasks.select(tasks, repository.profile(), -1, null)) {
             final AppItem app = repository.findOrLoadTask(known, task, true);
-            entries.add(new Entry(task, app,
-                    TaskTitle.resolve(activity, app, task), TaskTitle.detail(activity, task)));
+            var labels = TaskTitle.describe(activity, app, task);
+            entries.add(new Entry(task, app, labels.title(), labels.detail()));
+            counts.merge(labels.title(), 1, Integer::sum);
         }
+        if (counts.size() < entries.size()) entries.replaceAll(item -> {
+            if (counts.get(item.title()) == 1) return item;
+            String id = activity.getString(R.string.independent_window_id, item.task().taskId);
+            return new Entry(item.task(), item.app(), item.title(), item.detail().isEmpty() ? id : item.detail() + " | " + id);
+        });
         return entries;
     }
 
@@ -88,29 +96,22 @@ final class IndependentApplicationsDialog {
         if (busy || !alive()) return;
         busy = true;
         adapter.notifyDataSetChanged();
-        ApplicationTaskPlacement.controlIndependent(item.task(), display.uniqueId, close,
-                result -> activity.runOnUiThread(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed()) return;
-                    changed.run();
-                    if (!alive()) return;
-                    if (result.success && !close) { dialog.dismiss(); return; }
-                    if (!result.success) failure(activity, new IOException(result.message));
-                    load(activity, display, (entries, error) -> {
-                        if (!alive()) return;
-                        busy = false;
-                        if (error != null) failure(activity, error);
-                        else items = entries;
-                        adapter.notifyDataSetChanged();
-                    });
-                }));
-    }
-
-    private String detail(Entry item) {
-        if (items.stream().filter(other -> other.title().equals(item.title())).limit(2).count() < 2) {
-            return item.detail();
-        }
-        final String id = activity.getString(R.string.independent_window_id, item.task().taskId);
-        return item.detail().isEmpty() ? id : item.detail() + " | " + id;
+        final TaskRepository.ActionCallback callback = result -> activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            changed.run();
+            if (!alive()) return;
+            if (result.success && !close) { dialog.dismiss(); return; }
+            if (!result.success) failure(activity, new IOException(result.message));
+            load(activity, display, (entries, error) -> {
+                if (!alive()) return;
+                busy = false;
+                if (error != null) failure(activity, error);
+                else items = entries;
+                adapter.notifyDataSetChanged();
+            });
+        });
+        if (close) MagicDeskRuntime.closeTask(item.task(), display, callback);
+        else ApplicationTaskPlacement.showIndependent(item.task(), display, callback);
     }
 
     private final class WindowsAdapter extends BaseAdapter {
@@ -147,7 +148,7 @@ final class IndependentApplicationsDialog {
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(title);
-            final String hint = detail(item);
+            final String hint = item.detail();
             if (!hint.isEmpty()) {
                 final TextView detail = new TextView(activity);
                 detail.setText(hint);

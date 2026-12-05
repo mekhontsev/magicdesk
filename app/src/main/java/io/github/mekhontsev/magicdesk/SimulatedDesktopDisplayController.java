@@ -112,7 +112,7 @@ final class SimulatedDesktopDisplayController {
             do {
                 final int createdDisplayId = ExternalDisplayController.findOverlayDisplayId();
                 if (createdDisplayId > Display.DEFAULT_DISPLAY) {
-                    sUniqueId = ExternalDisplayController.getDisplayUniqueId(createdDisplayId);
+                    sUniqueId = DesktopDisplayCatalog.systemUniqueId(createdDisplayId);
                     sLease = lease;
                     sDisplayId = createdDisplayId;
                     acquired = true;

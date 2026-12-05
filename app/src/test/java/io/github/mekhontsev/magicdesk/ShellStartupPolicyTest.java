@@ -60,7 +60,7 @@ public final class ShellStartupPolicyTest {
 
     @Test public void standaloneStartupHasNoDesktopOwnerAndAuthenticatesItsCaller() throws Exception {
         final String process = Files.readString(Path.of(RuntimeSourceFixture.MAIN + "ShellServiceProcess.java"));
-        assertTrue(process.indexOf("ShellServiceStartup.verifyIdentity(") < process.indexOf("Looper.prepareMainLooper("));
+        RuntimeSourceFixture.assertOrder(process, "ShellServiceStartup.verifyIdentity(", "Looper.prepareMainLooper(");
         assertTrue(process.contains("Binder.getCallingUid() != mClientUid"));
         assertTrue(process.contains("owner.linkToDeath(destroy::run, 0)"));
         assertFalse(process.contains("DesktopRuntime"));

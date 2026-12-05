@@ -144,8 +144,8 @@ final class ShellAppearanceSchema {
             case "array" -> value instanceof JSONArray;
             case "string" -> value instanceof String;
             case "boolean" -> value instanceof Boolean;
-            case "number", "integer" -> value instanceof Number n && Double.isFinite(n.doubleValue())
-                    && (!type.equals("integer") || n.doubleValue() == Math.rint(n.doubleValue()));
+            case "number" -> value instanceof Number n && Double.isFinite(n.doubleValue());
+            case "integer" -> JsonNumbers.isInteger(value);
             default -> throw new IllegalStateException(type);
         };
         if (!correct) throw invalid(path, "expected " + type);

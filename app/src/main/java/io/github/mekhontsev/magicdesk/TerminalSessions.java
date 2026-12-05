@@ -29,8 +29,7 @@ final class TerminalSessions {
             return;
         }
         open(activity, CommandConsoleActivity.attachIntent(activity, session),
-                ToolLaunchTarget.resolve("auto", android.view.Display.DEFAULT_DISPLAY,
-                        DesktopRuntimeBridge.workspaceDisplayIds()), null,
+                DesktopRuntimeBridge.resolveToolTarget("auto", android.view.Display.DEFAULT_DISPLAY), null,
                 error -> activity.runOnUiThread(() -> {
                     if (error == null || activity.isFinishing() || activity.isDestroyed()
                             || !activity.hasWindowFocus()) return;
@@ -56,9 +55,7 @@ final class TerminalSessions {
                 for (final var terminal : terminals) {
                     if (!belongsTo(terminal, session, tmux)) continue;
                     merged.add(terminal.id);
-                    if (selected == null || terminal.id.equals(currentTerminalId)
-                            || !selected.id.equals(currentTerminalId) && (terminal.focused
-                                || selected.taskId < 0 && terminal.taskId >= 0)) selected = terminal;
+                    selected = preferClient(selected, terminal, currentTerminalId);
                 }
                 result.add(new Item(selected, session));
             }
@@ -79,13 +76,21 @@ final class TerminalSessions {
                 && terminal.tmuxCreatedSeconds == session.createdSeconds;
     }
 
-    static Intent tmuxIntent(Context context, TmuxSessionProvider.Session session, TmuxSessionProvider.Snapshot snapshot) {
-        for (final Item item : merge(ConsoleTerminalRegistry.list(), snapshot)) {
-            if (item.tmux != null && item.tmux.id.equals(session.id) && item.terminal != null) {
-                return CommandConsoleActivity.attachIntent(context, item.terminal);
-            }
+    static Intent tmuxIntent(Context context, TmuxSessionProvider.Selection selected) {
+        ConsoleTerminalRegistry.Snapshot client = null;
+        for (final var candidate : ConsoleTerminalRegistry.list()) {
+            if (belongsTo(candidate, selected.session(), selected.snapshot()))
+                client = preferClient(client, candidate, null);
         }
-        return CommandConsoleActivity.createTmuxIntent(context, session);
+        return client == null ? CommandConsoleActivity.createTmuxIntent(context, selected.session())
+                : CommandConsoleActivity.attachIntent(context, client);
+    }
+
+    private static ConsoleTerminalRegistry.Snapshot preferClient(ConsoleTerminalRegistry.Snapshot previous,
+            ConsoleTerminalRegistry.Snapshot candidate, String currentId) {
+        return previous == null || candidate.id.equals(currentId)
+                || !previous.id.equals(currentId) && (candidate.focused || previous.taskId < 0 && candidate.taskId >= 0)
+                ? candidate : previous;
     }
 
     static void open(Context context, Intent intent, ToolLaunchTarget target, String uniqueId,
@@ -97,7 +102,7 @@ final class TerminalSessions {
             DesktopLaunchPresentation presentation, BuiltInWindowLauncher.Callback callback) {
         TaskCommandQueue.execute(() -> {
             try {
-                target.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+                target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
                 if (!target.desktop) OrdinaryActivityLaunch.requirePresentation(presentation);
                 InteractiveActivityLaunch.requireDestination(context, target.displayId, uniqueId);
                 final String id = CommandConsoleActivity.terminalId(intent);

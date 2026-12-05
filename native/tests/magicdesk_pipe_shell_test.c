@@ -6,6 +6,25 @@
 
 struct fixture { pid_t pid; int input; int output; };
 
+static void longest_abstract_name(void) {
+    struct sockaddr_un local = {.sun_family = AF_UNIX};
+    char name[sizeof(local.sun_path) + 1];
+    int prefix = snprintf(name, sizeof(name), "md-pipe-limit-%ld-", (long)getpid());
+    assert(prefix > 0 && (size_t)prefix < sizeof(local.sun_path) - 1);
+    size_t length = sizeof(local.sun_path) - 1;
+    memset(name + prefix, 'a', length - (size_t)prefix);
+    name[length] = 0;
+    memcpy(local.sun_path + 1, name, length);
+    int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    assert(listener >= 0 && !bind(listener, (struct sockaddr *)&local,
+            offsetof(struct sockaddr_un, sun_path) + 1 + length) && !listen(listener, 1));
+    int peer = md_unix_connect(name, MD_UNIX_WAIT);
+    assert(peer >= 0);
+    close(peer); close(listener);
+    name[length] = 'x'; name[length + 1] = 0;
+    assert(md_unix_connect(name, MD_UNIX_WAIT) < 0 && errno == ENAMETOOLONG);
+}
+
 static struct fixture start(void) {
     int input[2], output[2];
     assert(pipe(input) == 0 && pipe(output) == 0);
@@ -13,7 +32,7 @@ static struct fixture start(void) {
     assert(pid >= 0);
     if (pid == 0) {
         assert(dup2(input[0], 0) == 0 && dup2(output[1], 1) == 1);
-        close_child_descriptors(-1);
+        assert(md_child_close_fds(-1) == 0);
         _exit(pipe_shell_command(access("/system/bin/sh", X_OK) == 0 ? "/system/bin/sh" : "/bin/sh"));
     }
     close(input[0]); close(output[1]);
@@ -83,6 +102,7 @@ static int stop(struct fixture f) {
 }
 
 int main(void) {
+    longest_abstract_name();
     // Retain failed fixture jobs so an assertion cannot leave a busy orphan.
     assert(prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0);
     struct fixture f = start();

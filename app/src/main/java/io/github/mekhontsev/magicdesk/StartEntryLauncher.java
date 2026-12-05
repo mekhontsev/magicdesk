@@ -63,7 +63,7 @@ final class StartEntryLauncher {
     }
 
     static ToolLaunchTarget placement(StartDisplaySelector.Target destination) {
-        return ToolLaunchTarget.resolve(destination.placement(), destination.displayId(), DesktopRuntimeBridge.workspaceDisplayIds());
+        return DesktopRuntimeBridge.resolveToolTarget(destination.placement(), destination.displayId());
     }
 
     static void request(Activity activity, DesktopLaunchRequest request, StartDisplaySelector.Target destination,

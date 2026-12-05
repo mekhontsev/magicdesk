@@ -92,49 +92,43 @@ final class ComposedPlatformDriver implements PlatformDriver {
 
     @Override
     public PlatformWindowingDriver windowing() {
-        return component(
-                PlatformComponent.WINDOWING,
-                mExtension.windowing(), mBaseline.windowing());
+        return provides(PlatformComponent.WINDOWING)
+                ? requireComponent(PlatformComponent.WINDOWING, mExtension.windowing()) : mBaseline.windowing();
     }
 
     @Override
     public PlatformPointerDriver pointer() {
-        return component(
-                PlatformComponent.POINTER,
-                mExtension.pointer(), mBaseline.pointer());
+        return provides(PlatformComponent.POINTER)
+                ? requireComponent(PlatformComponent.POINTER, mExtension.pointer()) : mBaseline.pointer();
     }
 
     @Override
     public PlatformProjectionDriver projection() {
-        return component(
-                PlatformComponent.PROJECTION,
-                mExtension.projection(), mBaseline.projection());
+        return provides(PlatformComponent.PROJECTION)
+                ? requireComponent(PlatformComponent.PROJECTION, mExtension.projection()) : mBaseline.projection();
     }
 
     @Override
     public PlatformPhoneUiDriver phoneUi() {
-        return component(
-                PlatformComponent.PHONE_UI,
-                mExtension.phoneUi(), mBaseline.phoneUi());
+        return provides(PlatformComponent.PHONE_UI)
+                ? requireComponent(PlatformComponent.PHONE_UI, mExtension.phoneUi()) : mBaseline.phoneUi();
     }
 
     @Override
     public PlatformDiagnostics diagnostics() {
-        return component(
-                PlatformComponent.DIAGNOSTICS,
-                mExtension.diagnostics(), mBaseline.diagnostics());
+        return provides(PlatformComponent.DIAGNOSTICS)
+                ? requireComponent(PlatformComponent.DIAGNOSTICS, mExtension.diagnostics()) : mBaseline.diagnostics();
     }
 
     @Override public PlatformBackgroundWork backgroundWork() {
-        return component(PlatformComponent.BACKGROUND_WORK,
-                mExtension.backgroundWork(), mBaseline.backgroundWork());
+        return provides(PlatformComponent.BACKGROUND_WORK)
+                ? requireComponent(PlatformComponent.BACKGROUND_WORK, mExtension.backgroundWork()) : mBaseline.backgroundWork();
     }
 
     @Override
     public PlatformAudioCaptureDriver audioCapture() {
-        return component(
-                PlatformComponent.AUDIO_CAPTURE,
-                mExtension.audioCapture(), mBaseline.audioCapture());
+        return provides(PlatformComponent.AUDIO_CAPTURE)
+                ? requireComponent(PlatformComponent.AUDIO_CAPTURE, mExtension.audioCapture()) : mBaseline.audioCapture();
     }
 
     @Override
@@ -151,10 +145,8 @@ final class ComposedPlatformDriver implements PlatformDriver {
 
     @Override
     public List<AppLaunchTarget> additionalLaunchTargets() {
-        return component(
-                PlatformComponent.LAUNCH_TARGETS,
-                mExtension.additionalLaunchTargets(),
-                mBaseline.additionalLaunchTargets());
+        return provides(PlatformComponent.LAUNCH_TARGETS)
+                ? requireComponent(PlatformComponent.LAUNCH_TARGETS, mExtension.additionalLaunchTargets()) : mBaseline.additionalLaunchTargets();
     }
 
     @Override
@@ -189,14 +181,6 @@ final class ComposedPlatformDriver implements PlatformDriver {
 
     private boolean provides(final PlatformComponent component) {
         return mExtensionComponents.contains(component);
-    }
-
-    private <T> T component(
-            final PlatformComponent component,
-            final T extension,
-            final T baseline) {
-        return provides(component)
-                ? requireComponent(component, extension) : baseline;
     }
 
     private static <T> T requireComponent(

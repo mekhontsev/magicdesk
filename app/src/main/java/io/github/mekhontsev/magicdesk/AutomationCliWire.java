@@ -14,12 +14,14 @@ final class AutomationCliWire {
     static final int READ = 1, OUT = 2, ERR = 3, EXIT = 4;
 
     static String read(DataInputStream in, int limit) throws IOException {
+        return AutomationCommandWire.readText(in, readLength(in, limit));
+    }
+
+    private static int readLength(DataInputStream in, int limit) throws IOException {
         int length = in.readInt();
         if (length < 0) throw new IOException("Guest argument input could not be read");
         if (length > limit) throw new IOException("CLI frame exceeds size limit");
-        byte[] bytes = new byte[length];
-        in.readFully(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
+        return length;
     }
 
     static void write(DataOutputStream out, String value) throws IOException {
@@ -35,20 +37,21 @@ final class AutomationCliWire {
         String[] argv = new String[count];
         int remaining = AutomationCommandWire.REQUEST_LIMIT;
         for (int i = 0; i < count; i++) {
-            argv[i] = read(in, remaining);
-            remaining -= argv[i].getBytes(StandardCharsets.UTF_8).length;
+            int length = readLength(in, remaining);
+            argv[i] = AutomationCommandWire.readText(in, length);
+            remaining -= length;
             if (argv[i].indexOf('\0') >= 0) throw new IOException("NUL in CLI argument");
         }
         final int[] remainingOutput = {AutomationCommandWire.RESPONSE_LIMIT};
         var stdout = new PrintStream(output(out, OUT, remainingOutput), true, StandardCharsets.UTF_8);
         var stderr = new PrintStream(output(out, ERR, remainingOutput), true, StandardCharsets.UTF_8);
-        int status = MagicDeskCli.run(argv, value -> {
+        int status = MagicDeskCli.runApplication(argv, value -> {
             if (!value.equals("-") && !value.startsWith("@")) return value;
             out.writeInt(READ);
             write(out, value);
             // EVENT_WAIT: guest supplies its own stdin/file; socket deadline bounds a missing response.
             return read(in, AutomationCommandWire.REQUEST_LIMIT);
-        }, stdout, stderr, executor);
+        }, stdout, stderr, executor, false);
         if (stdout.checkError() || stderr.checkError()) throw new IOException("CLI output delivery failed; outcome unknown");
         out.writeInt(EXIT);
         out.writeInt(status);

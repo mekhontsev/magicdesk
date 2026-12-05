@@ -41,10 +41,19 @@ final class McpAccessPolicy {
     boolean has(final Permission permission) { return mPermissions.contains(permission); }
 
     boolean allows(String name, org.json.JSONObject arguments) {
-        return allows(name) && (required(name, arguments) != Permission.CONTENT || has(Permission.CONTENT));
+        return (OBSERVATIONS.contains(name) || required(name) != null) && missing(name, arguments) == null;
+    }
+
+    Permission missing(String name, org.json.JSONObject arguments) {
+        final Permission base = required(name);
+        if (base != null && !has(base)) return base;
+        final Permission specific = required(name, arguments);
+        return specific != null && !has(specific) ? specific : null;
     }
 
     static Permission required(String name, org.json.JSONObject arguments) {
+        if (name.equals("appearance.import")) return Permission.FILES_READ;
+        if (name.equals("app.update") && arguments != null && arguments.has("uploadId")) return Permission.FILES_WRITE;
         if (name.equals("wait_for_state") && arguments != null
                 && java.util.Set.of("graphics_family_present", "graphics_family_absent")
                         .contains(arguments.optString("condition", ""))) return Permission.CONTENT;
@@ -52,10 +61,7 @@ final class McpAccessPolicy {
     }
 
     boolean allows(final String name) {
-        if ("appearance.import".equals(name)) return has(Permission.CONTROL) && has(Permission.FILES_READ);
-        if (OBSERVATIONS.contains(name)) return true;
-        final Permission permission = required(name);
-        return permission != null && has(permission);
+        return allows(name, null);
     }
 
     static Permission required(final String name) {

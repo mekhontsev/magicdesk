@@ -8,7 +8,7 @@ import android.widget.Toast;
 /** Launch context for an ordinary destination, independent of the displaying Activity. */
 final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
     private final Context mContext;
-    private final int mDisplayId;
+    private final ToolLaunchTarget mDestination;
     private final String mUniqueId;
     private final android.os.CancellationSignal mCancellation;
 
@@ -19,7 +19,7 @@ final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
     StandaloneDesktopLaunchContext(Context activity, int displayId, String uniqueId, android.os.CancellationSignal cancellation) {
         mContext = activity;
         mCancellation = cancellation;
-        mDisplayId = displayId;
+        mDestination = ToolLaunchTarget.display(displayId);
         mUniqueId = uniqueId;
     }
 
@@ -29,14 +29,10 @@ final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
     }
 
     @Override public ToolLaunchTarget destination() {
-        return ToolLaunchTarget.resolve("display", mDisplayId, DesktopRuntimeBridge.workspaceDisplayIds());
+        return mDestination;
     }
 
     @Override public String destinationUniqueId() { return mUniqueId; }
-
-    private int displayId() {
-        return mDisplayId;
-    }
 
     @Override
     public void hideTransientUi() {
@@ -52,21 +48,20 @@ final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
         TaskCommandQueue.execute(() -> {
             try {
                 if (isUnavailable()) { return; }
-                ToolLaunchTarget.resolve("display", mDisplayId, DesktopRuntimeBridge.workspaceDisplayIds());
-                InteractiveActivityLaunch.requireDestination(mContext, mDisplayId, mUniqueId);
+                InteractiveActivityLaunch.requireDestination(mContext, mDestination.displayId, mUniqueId);
                 if (request.androidShortcut != null) {
                     AndroidIntegrationGateway.requireShortcutPresentation(request.presentation);
                     final AndroidShortcutSpec shortcut = request.androidShortcut;
                     AppProfile.requireCurrent(mContext, shortcut.application);
                     OrdinaryActivityLaunch.send(ShellAccess.getShortcutLaunchIntent(
-                            shortcut.publisher.packageName, shortcut.shortcutId), mDisplayId, request.presentation);
+                            shortcut.publisher.packageName, shortcut.shortcutId), mDestination.displayId, request.presentation);
                 } else {
                     final Intent source = request.androidLaunch.resolve(mContext.getPackageManager());
                     if (source == null) { throw new IllegalStateException("Activity is unavailable"); }
                     final Intent intent = request.presentation.instancePolicy.applyTo(mContext.getPackageManager(), source);
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     InteractiveActivityLaunch.launch(mContext, intent, request.androidLaunch.delivery,
-                            mDisplayId, request.presentation);
+                            mDestination.displayId, request.presentation);
                 }
                 onMain(() -> launched(onPrepared, completion));
             } catch (java.io.IOException | RuntimeException error) {
@@ -80,7 +75,7 @@ final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
         if (isUnavailable()) { return; }
         if (onPrepared != null) { onPrepared.run(); }
         if (completion != null) {
-            completion.onComplete(DesktopActivityLaunchResult.unmanagedAccepted(displayId()));
+            completion.onComplete(DesktopActivityLaunchResult.unmanagedAccepted(mDestination.displayId));
         }
     }
 

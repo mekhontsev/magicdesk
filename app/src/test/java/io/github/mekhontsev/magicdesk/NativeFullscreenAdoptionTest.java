@@ -316,6 +316,10 @@ public final class NativeFullscreenAdoptionTest {
                     int desktopHostTaskId() { return 10; }
                 }
                 static class HiddenTaskApi {
+                    record DisplayTasks(Object service, int display) {
+                        Object require(int id) { return current.target; }
+                        List<?> all() { return List.of(current.target); }
+                    }
                     static Object requireTask(Object service, int display, int id) { return current.target; }
                     static Object findTask(Object service, int display, int id) { return current.target; }
                     static int getTaskWindowingMode(Object task) { return ((FrameworkTaskSnapshot) task).windowingMode; }
@@ -327,7 +331,7 @@ public final class NativeFullscreenAdoptionTest {
                     int featureId() { return 20010; }
                 }
                 static class FrameworkTaskSnapshotSource {
-                    static List<FrameworkTaskSnapshot> readWindowState(Object service, int display, int limit) {
+                    static List<FrameworkTaskSnapshot> readWindowState(Object service, int display) {
                         check(display == current.mDisplayId, "snapshot changed display");
                         return current.tasks;
                     }
@@ -377,7 +381,7 @@ public final class NativeFullscreenAdoptionTest {
                             boolean refresh, int source) { }
                 }
                 boolean reserveEntry = true;
-                List<Integer> desktopFullscreenTasks(Object service, int display,
+                List<Integer> desktopFullscreenTasks(List<?> tasks,
                         ShellDesktopTaskOwnership owner) { return new ArrayList<>(); }
                 void applyStableOrder(Object service, int display, List<Integer> fullscreen,
                         int[] order, int id, boolean force, int density, Object mixed) {

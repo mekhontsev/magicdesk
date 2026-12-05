@@ -17,7 +17,7 @@ final class ShellFileCreation implements AutoCloseable {
         mService = service;
         try {
             file = service.createAvailableShellEntry(parent, name, false);
-            if (file == null || file.directory || file.symbolicLink) {
+            if (file == null || !file.isDirectRegularFile()) {
                 throw new IOException("service returned no created ordinary file");
             }
         } catch (RemoteException | RuntimeException failure) {
@@ -31,7 +31,7 @@ final class ShellFileCreation implements AutoCloseable {
         }
         try {
             final ParcelFileDescriptor descriptor = mService.openVerifiedShellFile(
-                    file.absolutePath, "w", file.deviceId, file.inode);
+                    file.absolutePath, "w", file.deviceId, file.inode, false);
             if (descriptor == null) {
                 throw new IOException("service returned no created file descriptor");
             }

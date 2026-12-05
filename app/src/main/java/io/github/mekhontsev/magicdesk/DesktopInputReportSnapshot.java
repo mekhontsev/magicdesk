@@ -3,13 +3,11 @@ package io.github.mekhontsev.magicdesk;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** One-shot input observation captured at the start of report generation. */
 final class DesktopInputReportSnapshot {
-    private static final String MAGICDESK_MOUSE_PORT = "magicdesk-mouse";
 
     final InputSessionDiagnostics.Snapshot lifecycle;
     final DesktopInputDiagnostics.Snapshot runtime;
@@ -99,16 +97,11 @@ final class DesktopInputReportSnapshot {
                 inputDump =
                         FrameworkInputSnapshotSource.readRemote();
                 inputCompletedAtMillis = System.currentTimeMillis();
-                final List<DesktopMouseDevice> mice =
-                        DesktopInputDeviceDiscovery.findRoutableMice(
-                                inputDump);
-                final List<DesktopKeyboardDevice> keyboards =
-                        DesktopInputDeviceDiscovery.findKeyboards(
-                                inputDump);
-                virtualMice = countMousePorts(mice, true);
-                physicalMice = mice.size() - virtualMice;
-                physicalKeyboards = keyboards.size();
-                physicalTouchscreens = DesktopInputDeviceDiscovery.findTouchscreens(inputDump).size();
+                final var devices = DesktopInputDeviceDiscovery.read(inputDump);
+                virtualMice = devices.virtualMice;
+                physicalMice = devices.physicalMice.size();
+                physicalKeyboards = devices.keyboards.size();
+                physicalTouchscreens = devices.touchscreens().size();
                 ownedPorts = ShellAccess.ownedInputPorts();
                 routing = FrameworkInputRoutingSnapshot.parse(inputDump);
                 final Map<String, String> allAssociations = routing.labels();
@@ -212,18 +205,6 @@ final class DesktopInputReportSnapshot {
                 .append('\n');
     }
 
-    private static int countMousePorts(
-            final List<DesktopMouseDevice> mice,
-            final boolean magicDesk) {
-        int count = 0;
-        for (final DesktopMouseDevice mouse : mice) {
-            if (MAGICDESK_MOUSE_PORT.equals(mouse.location) == magicDesk) {
-                count++;
-            }
-        }
-        return count;
-    }
-
     static AssociationState classifyAssociations(
             final Set<String> ownedPorts,
             final Map<String, String> associations) {
@@ -246,7 +227,7 @@ final class DesktopInputReportSnapshot {
     }
 
     private static boolean isMagicDeskVirtualPort(final String port) {
-        return MAGICDESK_MOUSE_PORT.equals(port);
+        return DisplayInputRoutingSession.VIRTUAL_MOUSE_LOCATION.equals(port);
     }
 
     static final class AssociationState {

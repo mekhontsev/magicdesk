@@ -6,6 +6,24 @@ import static org.junit.Assert.*;
 import static io.github.mekhontsev.magicdesk.KeyboardShortcutStateMachine.Action.*;
 
 public final class KeyboardShortcutStateMachineTest {
+    @Test public void routeLossCancelsActionsButStillOwnsHeldKeys() {
+        var keyboard = new KeyboardShortcutStateMachine();
+        assertEquals(ALT_TAB_FORWARD, keyboard.accept(KeyEvent.KEYCODE_TAB, true, 0,
+                false, true, false, false).action);
+        assertTrue(keyboard.cancelSelection());
+        assertTrue(keyboard.drain(KeyEvent.KEYCODE_TAB, true));
+        assertFalse(keyboard.drain(KeyEvent.KEYCODE_ALT_LEFT, false));
+        assertFalse(keyboard.drain(KeyEvent.KEYCODE_C, true));
+        assertTrue(keyboard.drain(KeyEvent.KEYCODE_TAB, false));
+        assertFalse(keyboard.drain(KeyEvent.KEYCODE_TAB, false));
+        assertEquals(NONE, keyboard.accept(KeyEvent.KEYCODE_ALT_LEFT, false, 0,
+                false, false, false, false).action);
+        assertFalse(keyboard.accept(KeyEvent.KEYCODE_META_LEFT, true, 1,
+                false, false, false, true).consumed);
+        assertFalse(keyboard.accept(KeyEvent.KEYCODE_TAB, true, 1,
+                true, true, false, false).consumed);
+    }
+
     @Test public void heldMetaWalksFromCornerThroughHalfToOppositeCorner() {
         final KeyboardShortcutStateMachine s = new KeyboardShortcutStateMachine();
         assertEquals("SNAP_LEFT", metaArrow(s, KeyEvent.KEYCODE_DPAD_LEFT));

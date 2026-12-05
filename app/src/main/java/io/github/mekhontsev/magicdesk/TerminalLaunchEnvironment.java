@@ -8,13 +8,14 @@ final class TerminalLaunchEnvironment {
     static Map<String, String> decode(String[] values) {
         var result = new LinkedHashMap<String, String>();
         if (values == null || values.length > 64) throw new IllegalArgumentException("Invalid terminal environment");
-        int bytes = 0;
+        long length = 0;
         for (String value : values) {
             int separator = value == null ? -1 : value.indexOf('=');
-            if (separator <= 0 || value.indexOf('\0') >= 0 || (bytes += value.length()) > 65536
-                    || !value.substring(0, separator).matches("[A-Za-z_][A-Za-z0-9_]*"))
+            if (separator <= 0 || value.indexOf('\0') >= 0 || (length += value.length()) > 65536)
                 throw new IllegalArgumentException("Invalid terminal variable");
-            result.put(value.substring(0, separator), value.substring(separator + 1));
+            String key = value.substring(0, separator);
+            if (!ShellCommandLine.isVariableName(key)) throw new IllegalArgumentException("Invalid terminal variable");
+            result.put(key, value.substring(separator + 1));
         }
         return result;
     }

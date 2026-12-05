@@ -234,6 +234,6 @@ public final class DesktopHostLaunchDiagnosticsTest {
                     catch (IllegalStateException expected) { return expected; }
                 }
                 public static void verify() throws Exception {
-                """ + scenario + "}\n", "BoundedText");
+                """ + scenario + "}\n", "FailureDiagnostics", "BoundedText");
     }
 }

@@ -38,7 +38,13 @@ final class BuiltInWindowRegistry {
                         recipients.add(listener);
                 }
             }
-            for (var recipient : recipients) recipient.desktopPresentationChanged();
+            for (var recipient : recipients) {
+                try {
+                    recipient.desktopPresentationChanged();
+                } catch (RuntimeException error) {
+                    android.util.Log.w("MagicDesk", "Could not refresh a built-in window", error);
+                }
+            }
         });
     }
     record ImmersiveRequest(long version, boolean requested, boolean foreground) { }
@@ -76,7 +82,7 @@ final class BuiltInWindowRegistry {
     }
 
     static Presentation presentation(final TaskRepository.TaskEntry task) {
-        if (task == null) return null;
+        if (task == null || !BuildConfig.APPLICATION_ID.equals(task.packageName)) return null;
         synchronized (WINDOWS) {
             for (final WeakReference<Activity> reference : WINDOWS) {
                 final Activity activity = reference.get();
@@ -208,7 +214,7 @@ final class BuiltInWindowRegistry {
     }
 
     private static Activity closeHost(TaskRepository.TaskEntry task) {
-        if (task == null) return null;
+        if (task == null || !BuildConfig.APPLICATION_ID.equals(task.packageName)) return null;
         synchronized (WINDOWS) {
             for (WeakReference<Activity> reference : WINDOWS) {
                 Activity activity = reference.get();
@@ -244,32 +250,19 @@ final class BuiltInWindowRegistry {
     }
 
 
-    static void finishAll(final Runnable completion) {
-        final Runnable finish = () -> {
-            final List<Activity> activities = new ArrayList<>();
-            synchronized (WINDOWS) {
-                for (final WeakReference<Activity> reference : WINDOWS) {
-                    final Activity activity = reference.get();
-                    if (activity != null && !activity.isDestroyed()) {
-                        activities.add(activity);
-                    }
-                }
-                WINDOWS.clear();
+    /** Called on the UI thread by the full-exit action. */
+    static void finishAll() {
+        final List<Activity> activities = new ArrayList<>();
+        synchronized (WINDOWS) {
+            for (final WeakReference<Activity> reference : WINDOWS) {
+                final Activity activity = reference.get();
+                if (activity != null && !activity.isDestroyed()) activities.add(activity);
             }
-            for (final Activity activity : activities) {
-                if (!activity.isFinishing()) {
-                    activity.finishAndRemoveTask();
-                }
-            }
-            if (completion != null) {
-                completion.run();
-            }
-        };
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            finish.run();
-        } else {
-            MAIN.post(finish);
+            WINDOWS.clear();
         }
+        ResourceCleanup.all(activities, activity -> {
+            if (!activity.isFinishing()) activity.finishAndRemoveTask();
+        }, null);
     }
 
     private static void removeLocked(final Activity activity) {

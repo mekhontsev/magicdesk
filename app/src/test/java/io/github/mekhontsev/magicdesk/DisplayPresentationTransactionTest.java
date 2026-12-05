@@ -173,6 +173,32 @@ public final class DisplayPresentationTransactionTest {
                 """);
     }
 
+    @Test public void reentrantDetachJoinsTheSameInputAndSurfaceRelease() throws Exception {
+        verify("""
+                Session a = session(1, 3, true);
+                new Change(Map.of(a, new DesktopDisplayInfo(2))).start();
+                var pending = new ArrayList<BuiltInWindowLauncher.Callback>();
+                a.listener = new Listener() {
+                    public void show(BuiltInWindowLauncher.Callback cb) {}
+                    public void changed() {}
+                    public void detach(BuiltInWindowLauncher.Callback cb) { pending.add(cb); }
+                };
+                var results = new ArrayList<Throwable>();
+                a.completions.add(error -> {
+                    check(error!=null && a.closed && !SESSIONS.containsKey(a.id),
+                            "an abort callback could reclaim the closing presentation");
+                    detach(a, results::add);
+                });
+                detach(a, results::add);
+                MAIN.drain();
+                check(pending.size()==1 && MagicDeskRuntime.releases==1 && results.isEmpty(),
+                        "duplicated release or premature completion");
+                var failure = new IOException("surface release failed");
+                pending.get(0).onComplete(failure);
+                check(results.equals(List.of(failure,failure)), "joined caller lost the release error");
+                """);
+    }
+
     @Test public void reopeningCanChangeFullscreenWithoutChangingBinding() throws Exception {
         verify("""
                 Session a = session(1, 3, true); a.ready = true;
@@ -203,10 +229,12 @@ public final class DisplayPresentationTransactionTest {
                 static final Main MAIN = new Main();
                 static class MagicDeskRuntime {
                     static int display = -1;
+                    static int releases;
                     static DisplayInputRequests requests = new DisplayInputRequests();
                     static int inputDisplayId() { return display; }
                     static long inputSelectionVersion() { return requests.version(); }
                     static void releaseSelectedInput(int id, TaskRepository.ActionCallback cb) {
+                        releases++;
                         var request = requests.beginRelease(id);
                         MAIN.post(() -> {
                             if (request != null && request.isCurrent() && display == id) display = -1;
@@ -268,6 +296,6 @@ public final class DisplayPresentationTransactionTest {
                     }
                 }
                 public static void verify() { DisplayPresentations.runAssertions(); }
-                """, "DisplayInputRequests");
+                """, "DisplayInputRequests", "ResourceCleanup");
     }
 }

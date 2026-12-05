@@ -45,14 +45,17 @@ final class DisplayViewerOutput extends Presentation implements DisplayPresentat
         final Context app = context.getApplicationContext();
         TaskCommandQueue.execute(() -> {
             try {
-                final DesktopDisplayInfo output = DesktopDisplayCatalog.require(session.output.id, session.output.uniqueId);
-                DesktopDisplayCatalog.require(session.source.id, session.source.uniqueId).requirePresentationOutput(output);
+                final var catalog = DesktopDisplayCatalog.read();
+                final var source = session.source;
+                final DesktopDisplayInfo output = DesktopDisplayCatalog.require(catalog, session.output.id, session.output.uniqueId);
+                DesktopDisplayCatalog.require(catalog, source.id, source.uniqueId).requirePresentationOutput(output);
                 final var manager = app.getSystemService(DisplayManager.class);
                 for (Display display : manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
                     if (display.getDisplayId() != output.id) continue;
                     MAIN.post(() -> {
                         if (session.closed || session.presentationWindow || session.listener != null) return;
-                        if (!session.fullscreen || !display.isValid()) { reject(session, error); return; }
+                        if (!session.fullscreen || !session.source.uniqueId.equals(source.uniqueId)
+                                || !display.isValid()) { reject(session, error); return; }
                         try {
                             session.presentationWindow = true;
                             new DisplayViewerOutput(app, display, session).open();

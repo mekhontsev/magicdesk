@@ -65,7 +65,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
             maxDispatchNanos = Math.max(maxDispatchNanos, dispatch);
             maxRenderNanos = Math.max(maxRenderNanos, render);
         }
-        if (nativeDispatch(handle) < 0) onError("Wayland frame dispatch failed");
+        dispatch("Wayland frame dispatch failed");
     };
     private ParcelFileDescriptor eventDescriptor;
     private final HostedFileExchange contentFiles;
@@ -149,12 +149,11 @@ public final class WaylandServer extends IWaylandServer.Stub {
             eventDescriptor = ParcelFileDescriptor.fromFd(nativeEventFd(handle));
             Looper.myQueue().addOnFileDescriptorEventListener(eventDescriptor.getFileDescriptor(),
                     MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT, (descriptor, events) -> {
-                        if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR) != 0
-                                || nativeDispatch(handle) < 0) {
+                        if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR) != 0) {
                             onError("Wayland event loop failed");
                             return 0;
                         }
-                        return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
+                        return dispatch("Wayland event loop failed") ? MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT : 0;
                     });
             if (lifecycle.ready()) announce("ready", nativeSocket(handle));
             else shutdown();
@@ -200,12 +199,18 @@ public final class WaylandServer extends IWaylandServer.Stub {
         }
     }
 
+    private boolean dispatch(String failure) {
+        if (nativeDispatch(handle) >= 0) return true;
+        onError(failure);
+        return false;
+    }
+
     private void command(Runnable action) {
         lifecycle.checkReady(Binder.getCallingUid());
         handler.post(() -> {
             if (handle == 0) return;
             action.run();
-            if (nativeDispatch(handle) < 0) onError("Wayland command dispatch failed");
+            dispatch("Wayland command dispatch failed");
         });
     }
 
@@ -251,10 +256,14 @@ public final class WaylandServer extends IWaylandServer.Stub {
             long pointer = parent == null ? nativeOpenOutput(handle, window, width, height)
                     : nativeBorrowDependents(parent.handle);
             if (pointer == 0) { failed(id, "Cannot open Wayland window output"); return; }
+            if (!nativeSetVisible(pointer, false)) {
+                nativeReleaseOutput(pointer);
+                failed(id, "Cannot suspend Wayland output");
+                return;
+            }
             Output output = new Output(id, window, pointer, width, height);
             outputs.put(id, output);
             nativeOutputs.put(pointer, output);
-            if (!nativeSetVisible(pointer, false)) failed(id, "Cannot suspend Wayland output");
         });
     }
 
@@ -475,7 +484,10 @@ public final class WaylandServer extends IWaylandServer.Stub {
             new io.github.mekhontsev.magicdesk.hosted.HostedSocketAdmission(handler,
                     this::acceptingClients, this::acceptClientFd);
     private boolean acceptingClients() { return lifecycle.isReady() && handle != 0; }
-    private void acceptClientFd(int fd) { nativeAcceptClient(handle, fd); nativeDispatch(handle); }
+    private void acceptClientFd(int fd) {
+        nativeAcceptClient(handle, fd);
+        dispatch("Wayland client dispatch failed");
+    }
 
     @Override public void acceptClient(ParcelFileDescriptor socket) {
         try { lifecycle.checkReady(Binder.getCallingUid()); incoming.offer(socket); }

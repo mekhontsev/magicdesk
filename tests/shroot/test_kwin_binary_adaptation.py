@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 import shlex
 
+from kwin_workspace import retained_directory
 from test_oci_services import Suite
 
 FIXTURES = ('kwin-binary-allocator.cpp', 'kwin-binary-probe.cpp',
@@ -17,17 +18,13 @@ def main():
     parser.add_argument('--directory', help='Reuse only this experiment\'s retained work directory')
     parser.add_argument('--keep', action='store_true', help='Retain device artifacts for investigation')
     args = parser.parse_args()
-    if args.directory:
-        path = Path(args.directory)
-        if path.parent != Path('/data/local/tmp') or not path.name.startswith('md-oci-services-'):
-            parser.error('--directory must name this experiment\'s md-oci-services directory')
     output = Path('build/kwin-binary-adaptation')
     suite = Suite(output)
-    work = args.directory or suite.base
+    work = suite.base
     work_owned = not args.directory
     try:
         if args.directory:
-            suite.command(['test', '-f', work + '/kwin-binary-adapt.py'], quiet=True)
+            work = retained_directory(suite, args.directory, 'kwin-binary-adapt.py')
             work_owned = True
         suite.report['workDirectory'] = work
         info = suite.installed_environment(args.name)
@@ -64,7 +61,7 @@ def main():
         try:
             if work_owned and not args.keep:
                 suite.command(['rm', '-rf', work], quiet=True)
-            if work != suite.base:
+            if args.directory:
                 suite.command(['rmdir', suite.base], quiet=True)
         finally:
             suite.finish()

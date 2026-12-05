@@ -26,9 +26,6 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 public final class DesktopNotificationListenerService extends NotificationListenerService {
-    interface OperationCallback {
-        void onComplete(boolean success);
-    }
     private static final String TAG = "MagicDeskNotifications";
     private static final int MAX_NOTIFICATIONS = 100;
     private static final long REBIND_RECOVERY_DELAY_MS = 2_000L;
@@ -40,23 +37,9 @@ public final class DesktopNotificationListenerService extends NotificationListen
     private static final Map<String, Entry> ENTRIES = new LinkedHashMap<>();
     private static final Set<String> UNREAD_KEYS = new LinkedHashSet<>();
     private static final Set<Listener> LISTENERS = new CopyOnWriteArraySet<>();
-    private static Snapshot sPendingSnapshot;
-    private static final Runnable SNAPSHOT_DISPATCH = new Runnable() {
-        @Override
-        public void run() {
-            final Snapshot snapshot;
-            synchronized (LOCK) {
-                snapshot = sPendingSnapshot;
-                sPendingSnapshot = null;
-            }
-            if (snapshot == null) {
-                return;
-            }
-            for (final Listener listener : LISTENERS) {
-                listener.onNotificationsChanged(snapshot);
-            }
-        }
-    };
+    private static boolean sSnapshotScheduled;
+    private boolean mInventoryLoaded;
+    private boolean mInventoryTruncated;
 
     private static WeakReference<DesktopNotificationListenerService> sInstance =
             new WeakReference<>(null);
@@ -141,6 +124,15 @@ public final class DesktopNotificationListenerService extends NotificationListen
                     && sameActions(actions, other.actions);
         }
 
+        Entry ranked(final Ranking ranking) {
+            int nextImportance = ranking.getImportance();
+            boolean nextMatches = ranking.matchesInterruptionFilter();
+            if (importance == nextImportance && matchesInterruptionFilter == nextMatches) return this;
+            return new Entry(key, packageName, userId, appName, title, text, postTime, nextImportance,
+                    notificationFlags, hasContentIntent, clearable, ongoing, groupSummary, progress,
+                    nextMatches, icon, actions);
+        }
+
         private static boolean sameActions(final List<ActionEntry> left,
                 final List<ActionEntry> right) {
             if (left.size() != right.size()) {
@@ -182,7 +174,9 @@ public final class DesktopNotificationListenerService extends NotificationListen
             sRebindRecoveryScheduled = false;
             sRebindRecoveryGeneration++;
             sConnectionIssueCode = "";
+            mInventoryLoaded = false;
         }
+        dispatchSnapshot();
         refreshActiveNotifications(getCurrentRanking());
         Log.i(TAG, "notification listener connected");
     }
@@ -211,22 +205,18 @@ public final class DesktopNotificationListenerService extends NotificationListen
 
         final Entry previous;
         final boolean popup;
-        final Snapshot snapshot;
         synchronized (LOCK) {
+            if (sInstance.get() != this) return;
             previous = ENTRIES.put(entry.key, entry);
             final boolean visibleContentChanged = !entry.sameVisibleContent(previous);
-            if (!visibleContentChanged && previous != null) {
-                return;
-            }
             if (visibleContentChanged && !entry.ongoing
                     && !entry.groupSummary && !entry.progress) {
                 UNREAD_KEYS.add(entry.key);
             }
-            popup = shouldPopup(entry, previous, visibleContentChanged);
             trimEntriesLocked();
-            snapshot = createSnapshotLocked();
+            popup = ENTRIES.get(entry.key) == entry && shouldPopup(entry, previous, visibleContentChanged);
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
         if (popup) {
             dispatchPopup(entry);
         }
@@ -238,18 +228,34 @@ public final class DesktopNotificationListenerService extends NotificationListen
         if (notification == null) {
             return;
         }
-        final Snapshot snapshot;
         synchronized (LOCK) {
-            ENTRIES.remove(notification.getKey());
+            if (sInstance.get() != this || ENTRIES.remove(notification.getKey()) == null) return;
             UNREAD_KEYS.remove(notification.getKey());
-            snapshot = createSnapshotLocked();
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
     }
 
     @Override
     public void onNotificationRankingUpdate(final RankingMap rankingMap) {
-        refreshActiveNotifications(rankingMap);
+        boolean changed = false;
+        synchronized (LOCK) {
+            if (sInstance.get() != this) return;
+            if (mInventoryLoaded && (!mInventoryTruncated || ENTRIES.size() == MAX_NOTIFICATIONS)) {
+                if (rankingMap == null) return;
+                final Ranking ranking = new Ranking();
+                for (var row : ENTRIES.entrySet()) {
+                    if (!rankingMap.getRanking(row.getKey(), ranking)) continue;
+                    final Entry entry = row.getValue(), next = entry.ranked(ranking);
+                    if (next != entry) {
+                        row.setValue(next);
+                        changed = true;
+                    }
+                }
+                if (!changed) return;
+            }
+        }
+        if (changed) dispatchSnapshot();
+        else refreshActiveNotifications(rankingMap);
     }
 
     static ComponentName getComponentName(final Context context) {
@@ -306,13 +312,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
         if (listener == null) {
             return;
         }
-        LISTENERS.add(listener);
-        final Snapshot snapshot = getSnapshot();
-        MAIN_HANDLER.post(() -> {
-            if (LISTENERS.contains(listener)) {
-                listener.onNotificationsChanged(snapshot);
-            }
-        });
+        if (LISTENERS.add(listener)) dispatchSnapshot();
     }
 
     static void removeListener(final Listener listener) {
@@ -328,12 +328,10 @@ public final class DesktopNotificationListenerService extends NotificationListen
     static void markAllRead() {
         final DesktopNotificationListenerService service;
         final String[] keys;
-        final Snapshot snapshot;
         synchronized (LOCK) {
             UNREAD_KEYS.clear();
             service = sInstance.get();
             keys = ENTRIES.keySet().toArray(new String[0]);
-            snapshot = createSnapshotLocked();
         }
         if (service != null && keys.length > 0) {
             try {
@@ -342,179 +340,97 @@ public final class DesktopNotificationListenerService extends NotificationListen
                 Log.w(TAG, "failed to mark notifications shown", e);
             }
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
     }
 
-    static void markRead(final String key) {
-        if (key == null) {
-            return;
-        }
+    static void markRead(final Entry entry) {
         final DesktopNotificationListenerService service;
-        final Snapshot snapshot;
         synchronized (LOCK) {
-            if (!UNREAD_KEYS.remove(key)) {
-                return;
-            }
+            if (entry == null || ENTRIES.get(entry.key) != entry || !UNREAD_KEYS.remove(entry.key)) return;
             service = sInstance.get();
-            snapshot = createSnapshotLocked();
         }
         if (service != null) {
             try {
-                service.setNotificationsShown(new String[] {key});
+                service.setNotificationsShown(new String[] {entry.key});
             } catch (RuntimeException e) {
-                Log.w(TAG, "failed to mark notification shown key=" + key, e);
+                Log.w(TAG, "failed to mark notification shown", e);
             }
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
     }
 
-    static boolean openNotification(final Context context, final String key,
-            final int displayId) {
-        final Notification notification = findEntryNotification(key);
-        if (notification == null || notification.contentIntent == null) {
-            return false;
+    record Delivery(Entry entry, AndroidDesktopAction action, boolean autoCancel) {
+        void confirmed() {
+            markRead(entry);
+            if (autoCancel) dismissNotification(entry);
         }
-        final boolean sent = sendPendingIntent(
-                context,
-                "notification-open",
-                notification.contentIntent,
-                displayId);
-        if (sent) {
-            markRead(key);
-            if ((notification.flags & Notification.FLAG_AUTO_CANCEL) != 0) {
-                dismissNotification(key);
-            }
-        }
-        return sent;
     }
 
-    static void openNotificationAsync(
-            final Context context,
-            final String key,
-            final int displayId,
-            final OperationCallback callback) {
-        final Notification notification = findEntryNotification(key);
-        if (notification == null || notification.contentIntent == null) {
-            callback.onComplete(false);
-            return;
+    static Delivery prepareDelivery(final Entry entry, final Integer actionIndex) {
+        final Notification notification = findEntryNotification(entry);
+        if (notification == null) return null;
+        final PendingIntent token;
+        final String id;
+        if (actionIndex == null) {
+            token = notification.contentIntent;
+            id = "notification-open";
+        } else {
+            final Notification.Action action = DesktopNotificationMapper.actionAt(notification, actionIndex);
+            token = action == null ? null : action.actionIntent;
+            id = "notification-action-" + actionIndex;
         }
-        dispatchPendingIntent(
-                context,
-                "notification-open",
-                notification.contentIntent,
-                displayId,
-                success -> {
-                    if (success) {
-                        markRead(key);
-                        if ((notification.flags
-                                & Notification.FLAG_AUTO_CANCEL) != 0) {
-                            dismissNotification(key);
-                        }
-                    }
-                    callback.onComplete(success);
-                });
-    }
-
-    static boolean invokeAction(final Context context, final String key,
-            final int actionIndex, final int displayId) {
-        final Notification notification = findEntryNotification(key);
-        if (notification == null || notification.actions == null
-                || actionIndex < 0 || actionIndex >= notification.actions.length) {
-            return false;
-        }
-        final Notification.Action action = notification.actions[actionIndex];
-        if (action == null || action.actionIntent == null) {
-            return false;
-        }
-        final boolean sent = sendPendingIntent(
-                context,
-                "notification-action-" + actionIndex,
-                action.actionIntent,
-                displayId);
-        if (sent) {
-            markRead(key);
-        }
-        return sent;
-    }
-
-    static void invokeActionAsync(
-            final Context context,
-            final String key,
-            final int actionIndex,
-            final int displayId,
-            final OperationCallback callback) {
-        final Notification notification = findEntryNotification(key);
-        if (notification == null || notification.actions == null
-                || actionIndex < 0
-                || actionIndex >= notification.actions.length) {
-            callback.onComplete(false);
-            return;
-        }
-        final Notification.Action action = notification.actions[actionIndex];
-        if (action == null || action.actionIntent == null) {
-            callback.onComplete(false);
-            return;
-        }
-        dispatchPendingIntent(
-                context,
-                "notification-action-" + actionIndex,
-                action.actionIntent,
-                displayId,
-                success -> {
-                    if (success) {
-                        markRead(key);
-                    }
-                    callback.onComplete(success);
-                });
+        return token == null ? null : new Delivery(entry,
+                AndroidDesktopAction.pendingIntent(id, "notification", token, DesktopLaunchPresentation.automatic()),
+                actionIndex == null && (notification.flags & Notification.FLAG_AUTO_CANCEL) != 0);
     }
 
     static boolean dismissNotification(final String key) {
+        return dismissNotification(currentEntry(key));
+    }
+
+
+    static boolean dismissNotification(final Entry entry) {
         final DesktopNotificationListenerService service;
-        final Entry entry;
         synchronized (LOCK) {
+            if (entry == null || !entry.clearable || ENTRIES.get(entry.key) != entry) return false;
             service = sInstance.get();
-            entry = ENTRIES.get(key);
         }
-        if (service == null || entry == null || !entry.clearable) {
-            return false;
-        }
+        if (service == null) return false;
         try {
-            service.cancelNotification(key);
+            service.cancelNotification(entry.key);
         } catch (RuntimeException e) {
-            Log.w(TAG, "failed to dismiss notification key=" + key, e);
+            Log.w(TAG, "failed to dismiss notification", e);
             return false;
         }
-        final Snapshot snapshot;
         synchronized (LOCK) {
-            ENTRIES.remove(key);
-            UNREAD_KEYS.remove(key);
-            snapshot = createSnapshotLocked();
+            if (sInstance.get() == service && ENTRIES.remove(entry.key, entry)) UNREAD_KEYS.remove(entry.key);
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
         return true;
     }
 
     static boolean clearAllNotifications() {
         final DesktopNotificationListenerService service;
+        final List<Entry> clearable;
         synchronized (LOCK) {
             service = sInstance.get();
-        }
-        if (service == null) {
-            return false;
+            if (service == null) return false;
+            clearable = ENTRIES.values().stream().filter(entry -> entry.clearable).toList();
         }
         try {
-            service.cancelAllNotifications();
+            if (clearable.isEmpty()) return true;
+            service.cancelNotifications(clearable.stream().map(entry -> entry.key).toArray(String[]::new));
         } catch (RuntimeException e) {
             Log.w(TAG, "failed to clear notifications", e);
             return false;
         }
-        final Snapshot snapshot;
         synchronized (LOCK) {
-            ENTRIES.values().removeIf(entry -> entry.clearable);
-            UNREAD_KEYS.retainAll(ENTRIES.keySet());
-            snapshot = createSnapshotLocked();
+            if (sInstance.get() != service) return true;
+            for (Entry entry : clearable) {
+                if (ENTRIES.remove(entry.key, entry)) UNREAD_KEYS.remove(entry.key);
+            }
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
         return true;
     }
 
@@ -544,15 +460,16 @@ public final class DesktopNotificationListenerService extends NotificationListen
             }
         }
 
-        final Snapshot snapshot;
         synchronized (LOCK) {
+            if (sInstance.get() != this) return;
             ENTRIES.clear();
             ENTRIES.putAll(refreshed);
             UNREAD_KEYS.retainAll(ENTRIES.keySet());
+            mInventoryLoaded = active != null;
+            mInventoryTruncated = false;
             trimEntriesLocked();
-            snapshot = createSnapshotLocked();
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
     }
 
     private static boolean shouldPopup(final Entry entry, final Entry previous,
@@ -568,63 +485,38 @@ public final class DesktopNotificationListenerService extends NotificationListen
                                 & Notification.FLAG_ONLY_ALERT_ONCE) == 0);
     }
 
-    private static boolean sendPendingIntent(
-            final Context context,
-            final String id,
-            final PendingIntent pendingIntent,
-            final int displayId) {
-        try {
-            return new AndroidIntegrationGateway(context).execute(
-                    AndroidDesktopAction.pendingIntent(
-                            id,
-                            "notification",
-                            pendingIntent,
-                            DesktopLaunchPresentation.automatic()),
-                    displayId).success;
-        } catch (Exception e) {
-            Log.w(TAG, "notification pending intent failed", e);
-            return false;
+
+    static Entry currentEntry(final String key) {
+        synchronized (LOCK) {
+            return ENTRIES.get(key);
         }
     }
 
-    private static void dispatchPendingIntent(
-            final Context context,
-            final String id,
-            final PendingIntent pendingIntent,
-            final int displayId,
-            final OperationCallback callback) {
-        AndroidDesktopActionDispatcher.dispatch(
-                context,
-                AndroidDesktopAction.pendingIntent(
-                        id,
-                        "notification",
-                        pendingIntent,
-                        DesktopLaunchPresentation.automatic()),
-                displayId,
-                result -> callback.onComplete(result.success));
+    static boolean isCurrent(final Entry entry) {
+        return entry != null && currentEntry(entry.key) == entry;
     }
 
-    private static Notification findEntryNotification(final String key) {
+    private static Notification findEntryNotification(final Entry entry) {
         final DesktopNotificationListenerService service;
         synchronized (LOCK) {
+            if (entry == null || ENTRIES.get(entry.key) != entry) return null;
             service = sInstance.get();
         }
-        if (service == null || key == null) {
-            return null;
-        }
+        if (service == null) return null;
         try {
             final StatusBarNotification[] notifications =
-                    service.getActiveNotifications(new String[] {key});
-            return notifications != null && notifications.length > 0
-                    ? notifications[0].getNotification() : null;
+                    service.getActiveNotifications(new String[] {entry.key});
+            if (notifications == null || notifications.length != 1) return null;
+            final StatusBarNotification current = notifications[0];
+            return current != null && entry.key.equals(current.getKey()) && entry.postTime == current.getPostTime()
+                    ? current.getNotification() : null;
         } catch (RuntimeException e) {
-            Log.w(TAG, "failed to resolve notification key=" + key, e);
+            Log.w(TAG, "failed to resolve notification", e);
             return null;
         }
     }
 
     private void clearConnection() {
-        final Snapshot snapshot;
         synchronized (LOCK) {
             if (sInstance.get() != this) {
                 return;
@@ -633,15 +525,15 @@ public final class DesktopNotificationListenerService extends NotificationListen
             sConnected = false;
             ENTRIES.clear();
             UNREAD_KEYS.clear();
-            snapshot = createSnapshotLocked();
         }
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
     }
 
-    private static void trimEntriesLocked() {
+    private void trimEntriesLocked() {
         if (ENTRIES.size() <= MAX_NOTIFICATIONS) {
             return;
         }
+        mInventoryTruncated = true;
         final List<Entry> sorted = sortedEntriesLocked();
         ENTRIES.clear();
         for (int index = 0; index < Math.min(MAX_NOTIFICATIONS, sorted.size()); index++) {
@@ -743,7 +635,6 @@ public final class DesktopNotificationListenerService extends NotificationListen
     private static void finishNotificationListenerRecovery(
             final long generation,
             final String failureDetail) {
-        final Snapshot snapshot;
         synchronized (LOCK) {
             if (generation != sRebindRecoveryGeneration) {
                 return;
@@ -753,7 +644,6 @@ public final class DesktopNotificationListenerService extends NotificationListen
                 return;
             }
             sConnectionIssueCode = "NOTIFICATIONS-005";
-            snapshot = createSnapshotLocked();
         }
         final String detail = TextUtils.isEmpty(failureDetail)
                 ? "The listener remained disconnected after the public unbind/rebind recovery"
@@ -762,7 +652,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
                 "NOTIFICATIONS-005",
                 "The Android notification listener could not reconnect",
                 detail);
-        dispatchSnapshot(snapshot);
+        dispatchSnapshot();
     }
 
     private static String describeFailure(final RuntimeException exception) {
@@ -782,19 +672,37 @@ public final class DesktopNotificationListenerService extends NotificationListen
         return entries;
     }
 
-    private static void dispatchSnapshot(final Snapshot snapshot) {
+    private static void dispatchSnapshot() {
         synchronized (LOCK) {
-            sPendingSnapshot = snapshot;
+            if (sSnapshotScheduled || LISTENERS.isEmpty()) return;
+            sSnapshotScheduled = MAIN_HANDLER.post(DesktopNotificationListenerService::deliverSnapshot);
         }
-        MAIN_HANDLER.removeCallbacks(SNAPSHOT_DISPATCH);
-        MAIN_HANDLER.postDelayed(SNAPSHOT_DISPATCH, 100L);
+    }
+
+    private static void deliverSnapshot() {
+        final Snapshot snapshot;
+        synchronized (LOCK) {
+            sSnapshotScheduled = false;
+            if (LISTENERS.isEmpty()) return;
+            snapshot = createSnapshotLocked();
+        }
+        for (Listener listener : LISTENERS) {
+            try {
+                listener.onNotificationsChanged(snapshot);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "notification listener callback failed", error);
+            }
+        }
     }
 
     private static void dispatchPopup(final Entry entry) {
-        MAIN_HANDLER.post(() -> {
-            for (final Listener listener : LISTENERS) {
+        // onNotificationPosted is a main-thread event; do not enqueue an alert past its removal.
+        for (final Listener listener : LISTENERS) {
+            try {
                 listener.onNotificationPopup(entry);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "notification popup callback failed", error);
             }
-        });
+        }
     }
 }

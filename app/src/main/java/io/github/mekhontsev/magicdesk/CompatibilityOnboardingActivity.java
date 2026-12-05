@@ -20,6 +20,7 @@ import java.util.EnumMap;
 /** Records the manual observations that cannot be inferred by self-test. */
 public final class CompatibilityOnboardingActivity extends Activity {
     private Spinner mTarget;
+    private CompatibilityOnboardingStore.Target mLoadedTarget;
     private final EnumMap<CompatibilityOnboardingStore.Check, Spinner>
             mStates = new EnumMap<>(CompatibilityOnboardingStore.Check.class);
 
@@ -32,7 +33,8 @@ public final class CompatibilityOnboardingActivity extends Activity {
         super.onCreate(savedInstanceState);
         DesktopTaskDescription.apply(this, R.string.onboarding_title, R.drawable.ic_magicdesk);
         setContentView(createContentView());
-        load(CompatibilityOnboardingStore.load(this).target);
+        var saved = snapshot();
+        load(saved.record(saved.target));
     }
 
     private View createContentView() {
@@ -60,7 +62,8 @@ public final class CompatibilityOnboardingActivity extends Activity {
                             final View view,
                             final int position,
                             final long id) {
-                        load(CompatibilityOnboardingStore.Target.values()[position]);
+                        var selected = CompatibilityOnboardingStore.Target.values()[position];
+                        if (selected != mLoadedTarget) load(snapshot().record(selected));
                     }
 
                     @Override
@@ -95,12 +98,16 @@ public final class CompatibilityOnboardingActivity extends Activity {
         return scroll;
     }
 
-    private void load(final CompatibilityOnboardingStore.Target target) {
+    private CompatibilityOnboardingStore.Snapshot snapshot() {
+        return CompatibilityOnboardingStore.snapshot(this, PlatformDevice.current().fingerprint);
+    }
+
+    private void load(final CompatibilityOnboardingStore.Record record) {
+        final var target = record.target;
+        mLoadedTarget = target;
         if (mTarget.getSelectedItemPosition() != target.ordinal()) {
             mTarget.setSelection(target.ordinal());
         }
-        final CompatibilityOnboardingStore.Record record =
-                CompatibilityOnboardingStore.load(this, target);
         for (final CompatibilityOnboardingStore.Check check
                 : CompatibilityOnboardingStore.Check.values()) {
             final Spinner state = mStates.get(check);

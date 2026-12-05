@@ -25,13 +25,9 @@ final class AndroidActivityResultData {
 
     final JSONObject json;
     final int grantFlags;
-    final List<String> returnedUris;
-
-    private AndroidActivityResultData(
-            final JSONObject json, final int grantFlags, final List<String> returnedUris) {
+    private AndroidActivityResultData(final JSONObject json, final int grantFlags) {
         this.json = json;
         this.grantFlags = grantFlags;
-        this.returnedUris = List.copyOf(returnedUris);
     }
 
     static JSONObject describeIntent(final Intent intent) throws JSONException {
@@ -56,7 +52,7 @@ final class AndroidActivityResultData {
     static AndroidActivityResultData read(final Intent intent) throws JSONException {
         final JSONObject data = describeIntent(intent);
         if (intent == null) {
-            return new AndroidActivityResultData(data, 0, List.of());
+            return new AndroidActivityResultData(data, 0);
         }
         final ClipData clip = intent.getClipData();
         final int clipCount = clip == null ? 0 : clip.getItemCount();
@@ -80,13 +76,19 @@ final class AndroidActivityResultData {
             // A malformed optional Bundle must not lose the selected document URIs.
             data.put("extras", new JSONObject()).put("extrasTruncated", true);
         }
+        return new AndroidActivityResultData(data, flags);
+    }
+
+    static List<String> returnedUris(final JSONObject data) {
         final LinkedHashSet<String> uris = new LinkedHashSet<>();
-        final String primary = data.getString("dataUri");
-        if (!primary.isEmpty()) {
-            uris.add(primary);
+        final String primary = data.optString("dataUri", "");
+        if (!primary.isEmpty()) uris.add(primary);
+        final JSONArray clip = data.optJSONArray("clipUris");
+        if (clip != null) for (int i = 0; i < clip.length(); i++) {
+            final String uri = clip.optString(i, "");
+            if (!uri.isEmpty()) uris.add(uri);
         }
-        uris.addAll(clipUris);
-        return new AndroidActivityResultData(data, flags, new ArrayList<>(uris));
+        return List.copyOf(uris);
     }
 
     static List<String> readClipUris(final int count, final IntFunction<String> readUri) {

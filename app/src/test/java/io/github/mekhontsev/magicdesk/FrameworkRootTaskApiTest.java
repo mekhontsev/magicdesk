@@ -71,6 +71,9 @@ public final class FrameworkRootTaskApiTest {
                     static int[] getRootTaskChildTaskIds(Object task) { return ((Task)task).children; }
                     static Object getTaskToken(Object task) { return ((Task)task).token; }
                     static boolean isEmptyTask(Object task) { return ((Task)task).empty; }
+                    static Object findByLaunchCookie(List<?> tasks, IBinder cookie) {
+                        return tasks.stream().filter(t -> hasTaskLaunchCookie(t, cookie)).findFirst().orElse(null);
+                    }
                     static boolean hasTaskLaunchCookie(Object task, IBinder cookie) {
                         return ((Task)task).cookie == cookie;
                     }

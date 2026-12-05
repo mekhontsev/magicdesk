@@ -87,10 +87,13 @@ public final class HostScriptsTest {
         final var result = nativeVerifier(fixture, "", false);
         assertEquals(result.output, 0, result.exitCode);
         final var expected = new ArrayList<>(List.of(
+                "magicdesk_bus_response_test:cwd",
                 "magicdesk_pty_working_directory_test:cwd",
                 "magicdesk_pty_peer_output_test:cwd",
                 "magicdesk_pipe_shell_test:cwd",
+                "magicdesk_web_relay_test:cwd",
                 "magicdesk_process_signal_test:cwd",
+                "magicdesk_screenrecord_test:cwd",
                 "magicdesk_pty_lifecycle_test:pressure",
                 "magicdesk_pty_lifecycle_test:fragmented",
                 "magicdesk_pty_lifecycle_test:metadata",
@@ -105,11 +108,12 @@ public final class HostScriptsTest {
         expected.add("magicdesk_hosted_keycodes_test:cwd");
         expected.add("x11_window_icon_test:cwd");
         expected.add("x11_density_settings_test:cwd");
+        expected.add("x11_command_fifo_test:cwd");
         expected.add("hosted_graphics_test:--software");
         expected.add("hosted_fd_stream_test:cwd");
         expected.add("hosted_window_size_test:cwd");
         assertEquals(expected, Files.readAllLines(fixture.log));
-        assertTrue(result.output.contains("verified (21 runs)"));
+        assertTrue(result.output.contains("Native host fixtures verified."));
         assertEmptyDirectory(fixture.output);
     }
 
@@ -125,27 +129,32 @@ public final class HostScriptsTest {
         final var testFailure = nativeVerifierFixture();
         final var testResult = nativeVerifier(testFailure, "fragmented", false);
         assertEquals(testResult.output, 9, testResult.exitCode);
-        assertEquals(6, Files.readAllLines(testFailure.log).size());
-        assertTrue(!testResult.output.contains("verified (21 runs)"));
+        assertLastRun(testFailure, "magicdesk_pty_lifecycle_test:fragmented");
+        assertTrue(!testResult.output.contains("Native host fixtures verified."));
         assertEmptyDirectory(testFailure.output);
 
         final var inputFailure = nativeVerifierFixture();
         final var inputResult = nativeVerifier(inputFailure, "magicdesk_virtual_mouse_test", false);
         assertEquals(inputResult.output, 9, inputResult.exitCode);
-        assertEquals(13, Files.readAllLines(inputFailure.log).size());
+        assertLastRun(inputFailure, "magicdesk_virtual_mouse_test:cwd");
         assertEmptyDirectory(inputFailure.output);
 
         final var iconFailure = nativeVerifierFixture();
         final var iconResult = nativeVerifier(iconFailure, "x11_window_icon_test", false);
         assertEquals(iconResult.output, 9, iconResult.exitCode);
-        assertEquals(17, Files.readAllLines(iconFailure.log).size());
+        assertLastRun(iconFailure, "x11_window_icon_test:cwd");
         assertEmptyDirectory(iconFailure.output);
 
         final var densityFailure = nativeVerifierFixture();
         final var densityResult = nativeVerifier(densityFailure, "x11_density_settings_test", false);
         assertEquals(densityResult.output, 9, densityResult.exitCode);
-        assertEquals(18, Files.readAllLines(densityFailure.log).size());
+        assertLastRun(densityFailure, "x11_density_settings_test:cwd");
         assertEmptyDirectory(densityFailure.output);
+    }
+
+    private static void assertLastRun(NativeVerifierFixture fixture, String expected) throws Exception {
+        var runs = Files.readAllLines(fixture.log);
+        assertEquals(expected, runs.get(runs.size() - 1));
     }
 
     @Test
@@ -183,6 +192,9 @@ public final class HostScriptsTest {
                 + "'if [ \"${1:-cwd}\" = \"$NATIVE_FAIL_MODE\" ] || [ \"${0##*/}\" = \"$NATIVE_FAIL_MODE\" ]; then exit 9; fi' >> \"$output\"\n"
                 + "chmod +x \"$output\"\n");
         assertTrue(compiler.toFile().setExecutable(true));
+        Path pkgConfig = project.resolve("pkg-config");
+        Files.writeString(pkgConfig, "#!" + shell + "\n[ \"$*\" = '--cflags --libs dbus-1' ]\n");
+        assertTrue(pkgConfig.toFile().setExecutable(true));
         return new NativeVerifierFixture(project, compiler,
                 Files.createDirectory(project.resolve("temporary output")),
                 project.resolve("runs.log"));
@@ -194,6 +206,7 @@ public final class HostScriptsTest {
                 fixture.project.resolve("scripts/verify-native.sh").toString())
                 .redirectErrorStream(true);
         builder.environment().putAll(Map.of(
+                "PATH", fixture.project + ":" + builder.environment().get("PATH"),
                 "CC", fixture.compiler.toString(), "TMPDIR", fixture.output.toString(),
                 "NATIVE_RUN_LOG", fixture.log.toString(),
                 "NATIVE_FAIL_MODE", failedMode, "NATIVE_TEST_SHELL", shell.toString(),
@@ -213,8 +226,8 @@ public final class HostScriptsTest {
     private Path versionProject() throws Exception {
         final Path project = temporary.newFolder().toPath();
         Files.createDirectory(project.resolve("scripts"));
-        Files.copy(Path.of("..", "scripts", "start-next-version.sh"),
-                project.resolve("scripts/start-next-version.sh"));
+        for (String name : List.of("start-next-version.sh", "verify-version.py"))
+            Files.copy(Path.of("..", "scripts", name), project.resolve("scripts").resolve(name));
         Files.writeString(project.resolve("gradle.properties"),
                 "# retained\nmagicDeskVersionName=1.9.3\n"
                         + "magicDeskVersionCode=193\nandroid.useAndroidX=true\n");

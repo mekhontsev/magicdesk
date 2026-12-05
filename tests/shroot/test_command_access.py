@@ -2,13 +2,17 @@
 """Opt-in command channel across guest, native Termux and PRoot, without Desktop."""
 import _bootstrap
 import argparse
+from contextlib import ExitStack
 from magicdesk_executor import load_transport
+from fixture_cleanup import ReportedCleanup
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import signal
 import subprocess
+import threading
 import time
 import tomllib
 import uuid
@@ -78,6 +82,24 @@ def client():
 
 
 def termux_child(args):
+    result = Path(args.result)
+    report = dict(passed=False, checks=[])
+    try:
+        termux_checks(args, report['checks'])
+        report['passed'] = True
+    except Exception as error:
+        report['failure'] = str(error)
+        raise
+    finally:
+        pending = result.with_suffix('.pending')
+        try:
+            pending.write_text(json.dumps(report, indent=2))
+            pending.replace(result)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
+def termux_checks(args, report):
     env = dict(os.environ, MD_TEST_ACCESS=args.access)
     commands = [('native', ['magicdesk-connect', '--', 'python', '-c', PAYLOAD])]
     commands.append(('proot', ['magicdesk-connect', '--', 'sh', '-c',
@@ -86,50 +108,60 @@ def termux_child(args):
         '--env "MAGICDESK_COMMAND_BUILD=$MAGICDESK_COMMAND_BUILD" '
         '--env MD_TEST_ACCESS=' + shlex.quote(args.access) + ' ' + shlex.quote(args.proot)
         + ' -- python3 -c ' + shlex.quote(PAYLOAD)]))
-    report = []
-    try:
-        for name, command in commands:
-            result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=180)
-            record = {'name':name,'exitCode':result.returncode,'output':result.stdout,'stderr':result.stderr}
-            report.append(record)
-            assert result.returncode == 0 and 'COMMAND_CHECK_OK ' in result.stdout, record
-        # A wrapper preserves command exit status and revokes its key when the child ends.
-        assert subprocess.run(['magicdesk-connect','--','sh','-c','exit 17'], env=env).returncode == 17
-        native = os.environ['MAGICDESK_COMMAND_CLIENT']
+    for name, command in commands:
+        result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=180)
+        record = {'name':name,'exitCode':result.returncode,'output':result.stdout,'stderr':result.stderr}
+        report.append(record)
+        assert result.returncode == 0 and 'COMMAND_CHECK_OK ' in result.stdout, record
+    # A wrapper preserves command exit status and revokes its key when the child ends.
+    assert subprocess.run(['magicdesk-connect','--','sh','-c','exit 17'], env=env).returncode == 17
+    native = os.environ['MAGICDESK_COMMAND_CLIENT']
+    def release(owner):
+        if owner.poll() is None:
+            owner.terminate()
+        try:
+            owner.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            owner.kill()
+            owner.wait(timeout=10)
+        finally:
+            owner.stdout.close()
+
+    with ExitStack() as cleanup:
         owners = []
-        try:
-            for _ in range(2):
-                owner = subprocess.Popen(['magicdesk-connect','--','python','-u','-c',
-                    'import os,signal; print(os.environ["MAGICDESK_COMMAND_ENDPOINT"],flush=True); signal.pause()'],
-                    env=env, stdout=subprocess.PIPE, text=True)
-                owners.append(owner)
-            # Secrets stay only in memory, never the result file or terminal transcript.
-            channels = [dict(env, MAGICDESK_COMMAND_ENDPOINT=p.stdout.readline().strip()) for p in owners]
-            assert channels[0]['MAGICDESK_COMMAND_ENDPOINT'] != channels[1]['MAGICDESK_COMMAND_ENDPOINT']
-            for channel in channels:
-                assert subprocess.run([native,'get_state'],env=channel,capture_output=True,timeout=20).returncode == 0
-            owners[0].terminate(); owners[0].wait(timeout=10)
-            # EVENT_WAIT: lease owner EOF is ordered independently of child waitpid.
-            deadline = time.monotonic()+10
-            while subprocess.run([native,'get_state'],env=channels[0],capture_output=True,timeout=20).returncode == 0:
-                assert time.monotonic() < deadline, 'closed owner kept command access'
-            assert subprocess.run([native,'get_state'],env=channels[1],capture_output=True,timeout=20).returncode == 0
-            report.append({'name':'isolated lease cancellation','exitCode':0,'output':'COMMAND_CHECK_OK'})
-        finally:
-            for owner in owners:
-                if owner.poll() is None: owner.terminate()
-                owner.wait(timeout=10)
-        inherited = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
-        try:
-            # The wrapper must reap its child even if its own launcher ignores SIGCHLD.
-            probe = subprocess.Popen(['magicdesk-connect','--','sh','-c','echo REAPED; exit 17'],env=env,stdout=subprocess.PIPE,text=True)
-            assert probe.stdout.read().strip() == 'REAPED'
-            probe.wait(timeout=10)
-        finally:
-            signal.signal(signal.SIGCHLD,inherited)
-        print('TERMUX_CHECK_OK', flush=True)
+        for _ in range(2):
+            owner = subprocess.Popen(['magicdesk-connect','--','python','-u','-c',
+                'import os,signal; print(os.environ["MAGICDESK_COMMAND_ENDPOINT"],flush=True); signal.pause()'],
+                env=env, stdout=subprocess.PIPE, text=True)
+            owners.append(owner)
+            cleanup.callback(release, owner)
+        # Secrets stay only in memory, never the result file or terminal transcript.
+        channels = []
+        for owner in owners:
+            # EVENT_WAIT: the owned child prints and flushes one endpoint line at startup.
+            assert select.select([owner.stdout], [], [], 30)[0], 'owner did not announce its endpoint'
+            endpoint = owner.stdout.readline().strip()
+            assert endpoint, 'owner closed before announcing its endpoint'
+            channels.append(dict(env, MAGICDESK_COMMAND_ENDPOINT=endpoint))
+        assert channels[0]['MAGICDESK_COMMAND_ENDPOINT'] != channels[1]['MAGICDESK_COMMAND_ENDPOINT']
+        for channel in channels:
+            assert subprocess.run([native,'get_state'],env=channel,capture_output=True,timeout=20).returncode == 0
+        owners[0].terminate(); owners[0].wait(timeout=10)
+        # EVENT_WAIT: lease owner EOF is ordered independently of child waitpid.
+        deadline = time.monotonic()+10
+        while subprocess.run([native,'get_state'],env=channels[0],capture_output=True,timeout=20).returncode == 0:
+            assert time.monotonic() < deadline, 'closed owner kept command access'
+        assert subprocess.run([native,'get_state'],env=channels[1],capture_output=True,timeout=20).returncode == 0
+        report.append({'name':'isolated lease cancellation','exitCode':0,'output':'COMMAND_CHECK_OK'})
+    inherited = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    try:
+        # The wrapper must reap its child even if its own launcher ignores SIGCHLD.
+        probe = subprocess.run(['magicdesk-connect','--','sh','-c','echo REAPED; exit 17'],
+                               env=env, stdout=subprocess.PIPE, text=True, timeout=10)
+        assert probe.stdout.strip() == 'REAPED'
     finally:
-        Path(args.result).write_text(json.dumps(report, indent=2))
+        signal.signal(signal.SIGCHLD,inherited)
+    print('TERMUX_CHECK_OK', flush=True)
 
 
 def main():
@@ -212,8 +244,7 @@ def main():
             wait_output(owners[1][0],'PEER_ALIVE')
             c.call('guest.cancel', {'operationId':owners[1][0]['operationId']})
             check('guest cancellation closes its console, retains peer and MCP console', [m for _,m in owners])
-        result_file = repo / 'build' / ('command-access-termux-'+args.access+'.json')
-        result_file.unlink(missing_ok=True)
+        result_file = repo / 'build' / ('command-access-termux-'+args.access+'-'+uuid.uuid4().hex+'.json')
         command = shlex.join(['python',str(Path(__file__).resolve()),'--termux-child','--access',args.access,
                              '--proot',args.proot,'--result',str(result_file)])
         if args.fixture_activity:
@@ -228,28 +259,42 @@ def main():
             deadline = time.monotonic()+30
             while terminal not in [t['terminalId'] for t in c.call('terminal.list')['terminals']]:
                 assert time.monotonic()<deadline, 'test Activity did not register its terminal'
+                threading.Event().wait(.1)
         else:
             terminal = c.call('terminal.open', {'backend':'termux','command':command})['terminalId']
         deadline = time.monotonic() + 240
-        while time.monotonic() < deadline:
-            # BOUNDED_STATE_WAIT: the external fixture publishes its bounded result once on exit.
-            if result_file.exists(): break
-            result = c.call('terminal.read', {'terminalId':terminal,'scope':'transcript'})
-            if 'Traceback' in json.dumps(result): raise AssertionError(result)
-        assert result_file.exists(), 'Termux fixture did not complete'
+        # STATE_POLL: only the local receipt signals completion. Read the PTY once on timeout.
+        while not result_file.exists():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                transcript = c.call('terminal.read', {'terminalId':terminal,'scope':'transcript'})
+                raise TimeoutError('Termux fixture did not complete: ' + str(transcript))
+            threading.Event().wait(min(.1, remaining))
         results = json.loads(result_file.read_text())
-        assert len(results) == 3 and all(r['exitCode'] == 0 and 'COMMAND_CHECK_OK' in r['output'] for r in results), results
+        assert results['passed'], results
+        assert len(results['checks']) == 3 and all(r['exitCode'] == 0 and 'COMMAND_CHECK_OK' in r['output']
+                                                   for r in results['checks']), results
         check('native Termux and PRoot '+args.access, results)
+        result_file.unlink()
         state = c.call('get_state')
         assert not state['workspaces'] and not state['homeLease'], state
         report['passed'] = True
     finally:
-        for operation in operations: c.call('guest.cancel', {'operationId':operation})
-        if terminal and terminal in [t['terminalId'] for t in c.call('terminal.list')['terminals']]:
-            c.call('terminal.close', {'terminalId':terminal})
-        if console: c.call('console.close', {'sessionId':console})
-        if awake and not args.lease: c.call('device.release_awake', {'leaseId':awake['leaseId']})
-        (repo/'build'/('command-access-'+args.access+'.json')).write_text(json.dumps(report,indent=2))
+        cleanup = ReportedCleanup(report)
+        for operation in operations:
+            with cleanup.step('cancel ' + operation):
+                c.call('guest.cancel', {'operationId':operation})
+        if terminal:
+            with cleanup.step('release terminal'):
+                if terminal in [t['terminalId'] for t in c.call('terminal.list')['terminals']]:
+                    c.call('terminal.close', {'terminalId':terminal})
+        if console:
+            with cleanup.step('release console'):
+                c.call('console.close', {'sessionId':console})
+        if awake and not args.lease:
+            with cleanup.step('release awake lease'):
+                c.call('device.release_awake', {'leaseId':awake['leaseId']})
+        cleanup.write(repo/'build'/('command-access-'+args.access+'.json'))
 
 
 if __name__ == '__main__':

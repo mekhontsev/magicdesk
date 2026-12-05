@@ -99,7 +99,9 @@ public final class RuntimeLayerSdkTest {
                 static final int NOTIFICATION_ID = 1, START_NOT_STICKY = 2;
                 static class Intent { String action; Intent(String value) { action = value; } }
                 static class MagicDeskRuntime {
-                    static int preparingDisplay(Intent i) { return -1; }
+                    record DesktopPreparation(int displayId, CompletableFuture<Void> ready){}
+                    static long preparationId(Intent i) { return 0; }
+                    static DesktopPreparation claimPreparation(long id) {return null;}
                     static boolean isToolsStart(Intent i) { return i != null && "tools".equals(i.action); }
                     static boolean isAutomationStart(Intent i) { return i != null && "automation".equals(i.action); }
                 }
@@ -117,7 +119,7 @@ public final class RuntimeLayerSdkTest {
                 static class SessionSnapshot { int inputDisplayId() { return -1; } }
                 static class Session { void schedulePhoneTaskRecovery() {} }
                 Mcp mMcpRuntime = new Mcp();
-                Set<Integer> mPreparingDisplays = new HashSet<>();
+                Set<MagicDeskRuntime.DesktopPreparation> mPreparing = new HashSet<>();
                 static class Tasks { void prepare(int id) {} }
                 Tasks mDesktopTaskRuntime = new Tasks();
                 Input mDisplayInput;
@@ -134,6 +136,7 @@ public final class RuntimeLayerSdkTest {
                 int desktopDisplayId() { return -1; }
                 void updateDesktopTasks() {}
                 void reportDesktopPrepared() {}
+                void reportDesktopStartFailure(RuntimeException failure){throw failure;}
                 """ + RuntimeSourceFixture.methods("MagicDeskRuntimeService", "onStartCommand")
                         .replace("android.os.Build", "Build") + """
                 public static void verify() {

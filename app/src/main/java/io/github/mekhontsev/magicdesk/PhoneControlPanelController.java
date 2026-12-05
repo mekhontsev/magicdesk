@@ -7,13 +7,11 @@ import static io.github.mekhontsev.magicdesk.UiColor.DANGER;
 import static io.github.mekhontsev.magicdesk.UiColor.TEXT;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -160,24 +158,14 @@ final class PhoneControlPanelController {
                 mActivity.getString(IntegrationStatusDialogs.desktopStatus(state.capabilities))));
         UiAppearance.text(mDesktop, IntegrationStatusDialogs.desktopColor(state.capabilities));
         mLocalApps.setVisibility(state.displays.length > 0 ? View.GONE : View.VISIBLE);
-        mDisplayTable.render(state.displays, state.desktopDisplays, state.shellReady,
-                state.sessionOperationInProgress || state.displayOperation,
-                state.externalOutputControlAvailable, state.tasks);
-        mConnectWirelessDisplay.setEnabled(state.wirelessConnectionUiAvailable
-                && !state.sessionOperationInProgress
-                && !state.displayOperation);
         final boolean busy = state.sessionOperationInProgress || state.displayOperation;
+        mDisplayTable.render(state.displays, state.desktopDisplays, state.shellReady, busy,
+                state.externalOutputControlAvailable, state.tasks);
+        mConnectWirelessDisplay.setEnabled(state.wirelessConnectionUiAvailable && !busy);
         mCreateDisplay.setEnabled(state.shellReady && !busy);
         final int inputDisplay = MagicDeskRuntime.inputDisplayId();
         mReleaseInput.setEnabled(state.shellReady && !busy && inputDisplay >= 0);
         mTouchpad.setEnabled(PhoneTouchpadController.canOpen());
-    }
-
-    static boolean canCloseDesktop(
-            final boolean desktopSessionActive,
-            final boolean shellReady,
-            final boolean operationInProgress) {
-        return desktopSessionActive && shellReady && !operationInProgress;
     }
 
     private View createHeader() {

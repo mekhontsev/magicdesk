@@ -50,10 +50,14 @@ public final class DesktopUiSnapshotTest {
                     JSONArray put(Object value){values.add(value);return this;}
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass("DesktopUiSnapshot", "DesktopUiSnapshot")
-                + RuntimeSourceFixture.methods("DesktopShellActivity", "getAutomationUiSnapshot")
+                + RuntimeSourceFixture.methods("DesktopShellActivity", "getAutomationUiSnapshot", "automationUiVisible")
                 + RuntimeSourceFixture.methods("DesktopAutomationStateReader", "uiJson", "rectJson") + """
                 public static void verify() throws Exception {
                     Fixture f=new Fixture();
+                    check(f.automationUiVisible(DesktopUiSnapshot.Element.WALLPAPER), "live wallpaper not observed");
+                    for (var part : List.of(DesktopUiSnapshot.Element.TASKBAR, DesktopUiSnapshot.Element.START,
+                            DesktopUiSnapshot.Element.POPUP))
+                        check(!f.automationUiVisible(part), "hidden element reported visible");
                     List<DesktopTaskbarHost.Panel> panels=new ArrayList<>();
                     for (var edge:ShellPanel.Edge.values()) {
                         int n=panels.size();

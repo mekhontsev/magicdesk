@@ -93,8 +93,8 @@ final class StartLaunchControls {
     }
     RecentLaunchScope recentScope() {
         // A disappearing workspace must not make a read-only history query fail.
-        return RecentLaunchScope.of(ToolLaunchTarget.resolve(mMode == Mode.INDEPENDENT ? "display" : "auto",
-                mDisplay.target().displayId(), DesktopRuntimeBridge.workspaceDisplayIds()));
+        return RecentLaunchScope.of(DesktopRuntimeBridge.resolveToolTarget(mMode == Mode.INDEPENDENT ? "display" : "auto",
+                mDisplay.target().displayId()));
     }
     StartDisplaySelector.Target target() {
         final var target = mDisplay.target();

@@ -6,6 +6,16 @@ import android.graphics.Rect;
 public final class TaskWindowGeometry {
     private TaskWindowGeometry() { }
 
+    static boolean near(int first, int second, int tolerance) {
+        return Math.abs((long) first - second) <= tolerance;
+    }
+
+    static boolean boundsMatch(Rect actual, Rect expected, int tolerance) {
+        return actual != null && expected != null && near(actual.left, expected.left, tolerance)
+                && near(actual.right, expected.right, tolerance) && near(actual.top, expected.top, tolerance)
+                && near(actual.bottom, expected.bottom, tolerance);
+    }
+
     public static boolean validScale(float scale) {
         return Float.isFinite(scale) && scale > 0;
     }

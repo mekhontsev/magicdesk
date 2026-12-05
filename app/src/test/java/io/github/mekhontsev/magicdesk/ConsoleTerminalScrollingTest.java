@@ -167,12 +167,15 @@ public final class ConsoleTerminalScrollingTest {
                 view.onTouchEvent(touch(MotionEvent.ACTION_DOWN, 20));
                 view.onTouchEvent(touch(MotionEvent.ACTION_UP, 20));
                 check(view.mSession.emulator.events.equals(List.of("0:true", "0:false")), "touch tap lost click");
-                view.mSession.emulator.events.clear();
-                view.onTouchEvent(mouse(MotionEvent.ACTION_DOWN, 20));
-                view.onTouchEvent(mouse(MotionEvent.ACTION_MOVE, 50));
-                view.onTouchEvent(mouse(MotionEvent.ACTION_UP, 50));
-                check(view.mSession.emulator.events.equals(List.of("0:true", "32:true", "0:false")),
-                        "hardware mouse drag changed");
+                for (int button=0;button<3;button++) {
+                    view.mSession.emulator.events.clear();
+                    var down=mouse(MotionEvent.ACTION_DOWN,20);down.button=button;
+                    view.onTouchEvent(down);
+                    view.onTouchEvent(mouse(MotionEvent.ACTION_MOVE,50));
+                    view.onTouchEvent(mouse(MotionEvent.ACTION_UP,50));
+                    check(view.mSession.emulator.events.equals(List.of(button+":true",(32+button)+":true",button+":false")),
+                        "hardware drag changed button "+button);
+                }
                 """);
     }
 
@@ -452,7 +455,7 @@ public final class ConsoleTerminalScrollingTest {
                     static final int ACTION_DOWN=0, ACTION_UP=1, ACTION_MOVE=2, ACTION_CANCEL=3,
                             ACTION_POINTER_DOWN=5, ACTION_SCROLL=8;
                     static final int AXIS_VSCROLL=9;
-                    int action, pointers=1; final float y; boolean touch=true, shift, ctrl; float wheel, x=10;
+                    int action, button, pointers=1; final float y; boolean touch=true, shift, ctrl; float wheel, x=10;
                     MotionEvent(int action,float y) { this.action=action; this.y=y; }
                     int getActionMasked() { return action; } float getX() { return x; }
                     float getY() { return y; } float getAxisValue(int axis) { return wheel; }
@@ -469,7 +472,7 @@ public final class ConsoleTerminalScrollingTest {
                 static MotionEvent mouse(int action,float y) { var e=touch(action,y); e.touch=false; return e; }
                 static class TerminalEmulator {
                     void removeScrollListener(Object listener) {}
-                    static final int MOUSE_LEFT_BUTTON=0, MOUSE_LEFT_BUTTON_MOVED=32,
+                    static final int MOUSE_LEFT_BUTTON=0, MOUSE_MOTION=32,
                             MOUSE_WHEELUP_BUTTON=64, MOUSE_WHEELDOWN_BUTTON=65;
                     boolean tracking, alternate; final List<String> events=new ArrayList<>();
                     boolean isMouseTrackingActive() { return tracking; }
@@ -535,6 +538,8 @@ public final class ConsoleTerminalScrollingTest {
                 interface ClipboardActions { void copySelection(); void pasteClipboard(); void showLink(TerminalHyperlink link);
                     default void showImage(TerminalImage image) {} }
                 static class View extends BaseView {
+                    static class InputAttachment { void bind(Object target) {} }
+                    final InputAttachment mInputAttachment = new InputAttachment();
                     final Runnable mAppearanceListener=()->{};
                     final Resettable mRegionScroll=new Resettable(); Object mScrollListener;
                     static class Resettable {
@@ -575,7 +580,7 @@ public final class ConsoleTerminalScrollingTest {
                     void updateSelection(Point cell) {} void showSoftKeyboard() { keyboardRequests++; }
                     static boolean isTouch(MotionEvent e) { return e.touch; }
                     static boolean isShiftPressed(MotionEvent e) { return e.shift; }
-                    static int mouseButton(MotionEvent e) { return 0; }
+                    static int mouseButton(MotionEvent e) { return e.button; }
                     Point cellAt(MotionEvent e) { return new Point(1,Math.max(0,Math.min(mViewport.rows()-1,(int)e.y/10))); }
                 """ + RuntimeSourceFixture.methods("ConsoleTerminalView", "onTouchEvent", "onGenericMotionEvent",
                         "scrollRows", "clampTopRow", "scrollTerminal", "scrollTouch", "scrollPixels", "onKeyDown",

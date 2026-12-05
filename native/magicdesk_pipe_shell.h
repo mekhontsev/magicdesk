@@ -48,15 +48,9 @@ static int relay_pipe_shell(int input, int output, int error, int notifications)
 }
 
 static int pipe_shell_command(const char *shell) {
-    sigset_t signals, previous;
-    sigemptyset(&signals);
-    sigaddset(&signals, SIGTERM);
-    sigaddset(&signals, SIGHUP);
-    sigaddset(&signals, SIGCHLD);
-    if (sigprocmask(SIG_BLOCK, &signals, &previous)) return 1;
-    const int notifications = signalfd(-1, &signals, SFD_CLOEXEC | SFD_NONBLOCK);
+    sigset_t previous;
+    const int notifications = shell_notifications(&previous);
     if (notifications < 0) return 1;
-    (void) signal(SIGPIPE, SIG_IGN);
     int pipes[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}};
     int result = 1;
     for (int i = 0; i < 3; i++) {
@@ -69,7 +63,7 @@ static int pipe_shell_command(const char *shell) {
         if (setsid() < 0 || dup2(pipes[0][0], STDIN_FILENO) < 0
                 || dup2(pipes[1][1], STDOUT_FILENO) < 0
                 || dup2(pipes[2][1], STDERR_FILENO) < 0) _exit(126);
-        close_child_descriptors(-1);
+        if (md_child_close_fds(-1) < 0) _exit(126);
         (void) sigprocmask(SIG_SETMASK, &previous, NULL);
         (void) signal(SIGPIPE, SIG_DFL);
         execl(shell, shell, (char *) NULL);

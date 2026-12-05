@@ -233,10 +233,11 @@ static int handle_control_line(
 
 static int read_control(
         struct bridge_state *state,
+        int fd,
         char *control_buffer,
         size_t *control_length) {
     char bytes[256];
-    const ssize_t count = read(STDIN_FILENO, bytes, sizeof(bytes));
+    const ssize_t count = read(fd, bytes, sizeof(bytes));
     if (count <= 0) {
         return count < 0 && errno == EINTR ? 0 : -1;
     }
@@ -261,6 +262,23 @@ static int read_control(
     return 0;
 }
 
+static void serve_control(struct bridge_state *state, int fd) {
+    char buffer[CONTROL_BUFFER_SIZE];
+    size_t length = 0;
+    while (!stop_requested) {
+        struct pollfd input = {.fd = fd, .events = POLLIN};
+        const int result = poll(&input, 1, -1);
+        if (result < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (input.revents & (POLLERR | POLLNVAL)) break;
+        // A closed writer can leave several reads of complete commands queued.
+        if ((input.revents & (POLLIN | POLLHUP))
+                && read_control(state, fd, buffer, &length) < 0) break;
+    }
+}
+
 int main(void) {
     struct sigaction action = {.sa_handler = request_stop};
     sigemptyset(&action.sa_mask);
@@ -277,18 +295,7 @@ int main(void) {
     }
     struct bridge_state state = {.uinput_fd = fd};
     emit_line("MAGICDESK_MOUSE_READY");
-    char buffer[CONTROL_BUFFER_SIZE];
-    size_t length = 0;
-    while (!stop_requested) {
-        struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
-        const int result = poll(&input, 1, -1);
-        if (result < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        if ((input.revents & POLLIN) && read_control(&state, buffer, &length) < 0) break;
-        if (input.revents & (POLLHUP | POLLERR | POLLNVAL)) break;
-    }
+    serve_control(&state, STDIN_FILENO);
     set_control_primary(&state, false);
     ioctl(fd, UI_DEV_DESTROY);
     close(fd);

@@ -14,7 +14,7 @@ public final class WaylandActivitySnapshotTest {
             static class Label { void setVisibility(int value) { } void setText(String value) { } }
             static class Surface { int getWidth() { return 0; } int getHeight() { return 0; } }
             static class Content { void constraints(Object value, float scale) { } }
-            static class Presentation { boolean isClosed() { return false; } }
+            static class Presentation { boolean isClosed() { return false; } void updateClient(Object owner,long id,boolean focused) {} }
             static class Session {
                 String name="Wayland";
                 boolean desktop;
@@ -29,7 +29,6 @@ public final class WaylandActivitySnapshotTest {
                 String error() { return ""; }
                 boolean stopped() { return false; }
                 Object windowRecipe(long id) { return null; }
-                void host(int task, long id) { }
                 float unitScale(Object activity) { return 1; }
             }
             static class HostedStartupWindow { static boolean temporary(Object activity) { return false; } }

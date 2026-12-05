@@ -101,6 +101,7 @@ final class SettingsView {
     private Switch mDisableAdaptiveBrightness;
     private Switch mOpenTouchpadAutomatically;
     private Switch mKeyboardOnAppDisplay;
+    private Switch mWaylandTouch;
     private final java.util.EnumMap<DesktopCompatibilityPolicy.Option, Switch> mCompatibility =
             new java.util.EnumMap<>(DesktopCompatibilityPolicy.Option.class);
     private Switch mOpenFilesWithSingleClick;
@@ -109,6 +110,7 @@ final class SettingsView {
     private TextView mChildProcessStatus;
     private Switch mProjectionDesktopOption;
     private Switch mWindowGeometry;
+    private TextView mWindowGeometryStatus;
     private final PlatformProjectionDriver.DesktopOption mProjectionOption =
             PlatformDrivers.current().projection().desktopOption();
     private TextView mSystemDesktopModeStatus;
@@ -202,9 +204,10 @@ final class SettingsView {
                 mActions::configureGraphicsRenderer, mGraphicsRenderer);
 
         addSection(content, R.string.settings_section_input);
-        final Switch waylandTouch = addSwitch(content, R.string.settings_wayland_direct_touch);
-        waylandTouch.setChecked(WaylandTouchSettings.enabled(mActivity));
-        waylandTouch.setOnCheckedChangeListener((button, checked) -> WaylandTouchSettings.save(mActivity, checked));
+        mWaylandTouch = addSwitch(content, R.string.settings_wayland_direct_touch);
+        mWaylandTouch.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) WaylandTouchSettings.save(mActivity, checked);
+        });
         mKeyboardOnAppDisplay = addSwitch(content, R.string.settings_keyboard_on_app_display);
         mKeyboardOnAppDisplay.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setKeyboardOnAppDisplay(checked);
@@ -257,8 +260,11 @@ final class SettingsView {
         }
 
         if (PlatformDrivers.current().windowing().hasScaledWindows()) {
-            mWindowGeometry = addSwitch(content, R.string.settings_window_geometry);
-            mWindowGeometry.setChecked(WindowGeometrySettings.enabled(mActivity));
+            mWindowGeometryStatus = new TextView(mActivity);
+            UiAppearance.text(mWindowGeometryStatus, UiColor.MUTED);
+            mWindowGeometryStatus.setTextSize(12);
+            mWindowGeometryStatus.setText(R.string.access_restart_required);
+            mWindowGeometry = addSwitch(content, R.string.settings_window_geometry, mWindowGeometryStatus);
             mWindowGeometry.setOnCheckedChangeListener((button, checked) -> {
                 if (!mRendering) mActions.setWindowGeometry(checked);
             });
@@ -439,6 +445,7 @@ final class SettingsView {
         mConsoleFontSize.setText(mActivity.getString(R.string.console_font_size_value,
                 ConsolePreferences.fontSizeSp(mActivity)));
         mConsoleVolumeBlackScreen.setChecked(ConsolePreferences.volumeBlackScreen(mActivity));
+        mWaylandTouch.setChecked(WaylandTouchSettings.enabled(mActivity));
         mGraphicsRenderer.setText(GraphicalPreferences.rendererLabel(GraphicalPreferences.renderer(mActivity)));
         for (final IntegrationPackage integration : IntegrationPackage.values()) {
             final String saved = integration.configured(mActivity);
@@ -469,9 +476,7 @@ final class SettingsView {
         if (mWindowGeometry != null) {
             boolean configured = WindowGeometrySettings.enabled(mActivity);
             mWindowGeometry.setChecked(configured);
-            String label = mActivity.getString(R.string.settings_window_geometry);
-            mWindowGeometry.setText(configured == FrameworkWindowGeometry.enabled() ? label
-                    : mActivity.getString(R.string.settings_integration_restart_pending, label));
+            mWindowGeometryStatus.setVisibility(configured == FrameworkWindowGeometry.enabled() ? View.GONE : View.VISIBLE);
         }
         if (mProjectionDesktopOption != null) {
             mProjectionDesktopOption.setChecked(mProjectionOption.isEnabled());
@@ -507,7 +512,7 @@ final class SettingsView {
                 : mcp.enabled
                         ? R.string.settings_mcp_status_waiting
                         : R.string.settings_mcp_status_disabled;
-        mMcpStatus.setText(mActivity.getString(status, mcp.endpoint()));
+        mMcpStatus.setText(mActivity.getString(status, MagicDeskMcpPreferences.endpoint()));
         mRendering = false;
     }
 
@@ -640,6 +645,10 @@ final class SettingsView {
     private Switch addSwitch(
             final LinearLayout parent,
             final int labelResId) {
+        return addSwitch(parent, labelResId, null);
+    }
+
+    private Switch addSwitch(final LinearLayout parent, final int labelResId, final TextView detail) {
         final Switch toggle = new Switch(mActivity) {
             @Override public void setEnabled(boolean enabled) {
                 super.setEnabled(enabled);
@@ -649,7 +658,7 @@ final class SettingsView {
         UiAppearance.button(toggle, UiColor.ACCENT);
         toggle.setShowText(false);
         toggle.setContentDescription(mActivity.getString(labelResId));
-        final LinearLayout row = UiToolLayout.settingRow(mActivity, 0, labelResId, null, toggle);
+        final LinearLayout row = UiToolLayout.settingRow(mActivity, 0, labelResId, detail, toggle);
         row.setOnClickListener(view -> {
             if (toggle.isEnabled()) {
                 toggle.toggle();

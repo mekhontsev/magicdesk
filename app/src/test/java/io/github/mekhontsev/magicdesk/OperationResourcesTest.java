@@ -29,6 +29,18 @@ public final class OperationResourcesTest {
         assertEquals(2, calls.get());
     }
 
+    @Test public void lateAttachInsideDependentTeardownDoesNotJoinClosedScope() {
+        var scope = new OperationResources();
+        var pending = scope.reserve();
+        var calls = new AtomicInteger();
+        scope.reserve().attach(() -> {
+            pending.attach(calls::incrementAndGet);
+            assertEquals(1, calls.get());
+        });
+        scope.close();
+        assertEquals(1, calls.get());
+    }
+
     @Test public void completedResourcesAreRemovedAndDependentsCloseFirst() {
         var resources = new OperationResources();
         List<String> order = new ArrayList<>();
@@ -44,12 +56,12 @@ public final class OperationResourcesTest {
     @Test public void brokenCleanupReportsFailuresAfterReleasingEveryOwner() {
         var resources = new OperationResources();
         var calls = new AtomicInteger();
-        var first = new IllegalStateException("first");
+        var first = new AssertionError("first");
         var second = new IllegalStateException("second");
         resources.reserve().attach(calls::incrementAndGet);
         resources.reserve().attach(() -> { throw second; });
         resources.reserve().attach(() -> { throw first; });
-        assertSame(first, assertThrows(IllegalStateException.class, resources::close));
+        assertSame(first, assertThrows(AssertionError.class, resources::close));
         assertArrayEquals(new Throwable[]{second}, first.getSuppressed());
         resources.close();
         assertEquals(1, calls.get());

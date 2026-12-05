@@ -35,6 +35,43 @@ public final class ConsoleSessionRoutingTest {
                 """);
     }
 
+    @Test public void malformedExecutorCannotStartOrReplaceATerminal() throws Exception {
+        verify("""
+                Window window = new Window();
+                Intent invalid = new Intent("wrong", null, false, "do not run");
+                for (String value : new String[]{"unknown", " ", null}) {
+                    invalid.explicitBackend = true; invalid.wireBackend = value;
+                    window.openSession(invalid);
+                    check(window.mSession == null && ConsoleTerminalRegistry.sessions.isEmpty(),
+                            "malformed executor started a terminal: " + value);
+                    check(invalid.command.equals("do not run"), "rejected command was consumed");
+                }
+                window.openSession(new Intent("valid", DesktopExecBackend.TERMUX, false, ""));
+                var selected=window.mSession;
+                window.openSession(invalid);
+                check(window.mSession == selected && window.intent.id.equals("valid"),
+                        "rejected launch replaced the selected PTY");
+                """);
+    }
+
+    @Test public void omittedDirectoryBelongsToTheSelectedExecutor() throws Exception {
+        verify("""
+                Window window = new Window();
+                for (DesktopExecBackend backend : DesktopExecBackend.values()) {
+                    Intent intent=new Intent(backend.name(), backend, false, "");
+                    window.openSession(intent);
+                    check(window.mSession.directory.equals(backend.home(window)), "wrong default home: "+backend);
+                }
+                Intent implicit=new Intent("default", null, false, "");
+                implicit.directory="/chosen"; window.openSession(implicit);
+                check(window.mBackend==DesktopExecBackend.SHELL && window.mSession.directory.equals("/chosen"),
+                        "default executor or explicit directory lost");
+                Window empty=new Window();
+                empty.openSession(new Intent("", DesktopExecBackend.APP, false, ""));
+                check(empty.mSession!=null && empty.mTerminalRegistryId.equals("new"), "empty ID suppressed creation");
+                """);
+    }
+
     @Test public void recreationDoesNotReclaimTransferredOrEndedSessions() throws Exception {
         verify("""
                 Window old = new Window();
@@ -55,17 +92,25 @@ public final class ConsoleSessionRoutingTest {
 
     private static void verify(String body) throws Exception {
         RuntimeSourceFixture.verify("""
-                enum DesktopExecBackend { SHELL, TERMUX }
+                enum DesktopExecBackend { SHELL, TERMUX, APP;
+                    String home(Object context){return "/"+name();}
+                    final String wireName=name().toLowerCase(Locale.ROOT);
+                """ + RuntimeSourceFixture.methods("DesktopExecBackend", "parse") + """
+                }
+                static final String EXTRA_BACKEND="backend", EXTRA_INITIAL_DIRECTORY="directory";
                 static final String EXTRA_TMUX_SESSION="tmux", EXTRA_TMUX_CREATED="created", EXTRA_TMUX_NAME="tmuxName",
                         EXTRA_ATTACH_ONLY="attach", EXTRA_EMPTY="empty";
                 interface Function<T,R> extends java.util.function.Function<T,R> {}
                 static class Intent {
-                    String id, command=""; DesktopExecBackend backend; boolean attach, empty;
+                    String id, command="",directory,wireBackend; DesktopExecBackend backend; boolean attach, empty,explicitBackend;
                     Intent(Object context, Class<?> type) {}
                     Intent(String id, DesktopExecBackend backend, boolean attach, String command) {
                         this.id=id;this.backend=backend;this.attach=attach;this.command=command;
+                        explicitBackend=backend!=null; wireBackend=backend==null?null:backend.name();
                     }
-                    String getStringExtra(String key) { return null; }
+                    boolean hasExtra(String key){return key.equals(EXTRA_BACKEND) && explicitBackend;}
+                    String getStringExtra(String key) { return key.equals(EXTRA_BACKEND) ? wireBackend
+                        : key.equals(EXTRA_INITIAL_DIRECTORY) ? directory : null; }
                     long getLongExtra(String key,long value) { return value; }
                     boolean getBooleanExtra(String key,boolean value) { return key.equals(EXTRA_ATTACH_ONLY) ? attach : empty; }
                     Intent putExtra(String key,boolean value) { empty=value;return this; }
@@ -82,9 +127,9 @@ public final class ConsoleSessionRoutingTest {
                 }
                 static class ConsoleTerminalSession {
                     String initialEnvironment, guestTmuxName;
-                    final DesktopExecBackend backend; final String startup; int starts;
+                    final DesktopExecBackend backend; final String startup, directory; int starts;
                     ConsoleTerminalSession(String dir,int c,int r,int cw,int ch,DesktopExecBackend b,
-                            String command,TerminalTransport.Factory f,Object listener) { backend=b;startup=command; }
+                            String command,TerminalTransport.Factory f,Object listener) { backend=b;startup=command;directory=dir; }
                     DesktopExecBackend backend() { return backend; }
                     String title() { return ""; }
                     void setFiles(ConsoleSessionFiles files, boolean owned) {}
@@ -135,15 +180,13 @@ public final class ConsoleSessionRoutingTest {
                     void maybeStartSession(){mSession.starts++;}
                     TerminalTransport.Factory terminalTransportFactory(DesktopExecBackend b, ConsoleSessionFiles files, boolean tmux){return null;}
                     static String terminalId(Intent intent){return intent.id;}
-                    static DesktopExecBackend backend(Intent intent){return intent.backend;}
-                    static String initialDirectory(Intent intent){return "/";}
                     static String initialEnvironment(Intent intent,DesktopExecBackend backend,String command){return command;}
                     static String guestTmuxName(Intent intent){return null;}
                     static String takeAutoRunCommand(Intent intent){String c=intent.command;intent.command="";return c;}
                     static Intent attachIntent(Window w,ConsoleTerminalRegistry.Snapshot session) {
                         return new Intent(session.id(),session.backend(),true,"");
                     }
-                """ + RuntimeSourceFixture.methods("CommandConsoleActivity", "openSession", "restoreSession", "onTerminalDetached")
+                """ + RuntimeSourceFixture.methods("CommandConsoleActivity", "openSession", "restoreSession", "onTerminalDetached", "backend", "initialDirectory")
                 + "}\n public static void verify() {" + body + "}");
     }
 }

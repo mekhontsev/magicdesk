@@ -4,6 +4,7 @@ package io.github.mekhontsev.magicdesk;
 final class FrameworkRuntime {
     private FrameworkDisplayWindowingApi mDisplayWindowingApi;
     private FrameworkDisplayBrightnessApi mDisplayBrightnessApi;
+    private FrameworkDisplayDensityApi mDisplayDensityApi;
     private FrameworkSystemThemeApi mSystemThemeApi;
     private FrameworkChildProcessApi mChildProcessApi;
     private FrameworkInputRoutingApi mInputRoutingApi;
@@ -53,6 +54,11 @@ final class FrameworkRuntime {
     synchronized FrameworkDisplayBrightnessApi displayBrightness() throws ReflectiveOperationException {
         if (mDisplayBrightnessApi == null) mDisplayBrightnessApi = new FrameworkDisplayBrightnessApi();
         return mDisplayBrightnessApi;
+    }
+
+    synchronized FrameworkDisplayDensityApi displayDensity() throws ReflectiveOperationException {
+        if (mDisplayDensityApi == null) mDisplayDensityApi = new FrameworkDisplayDensityApi();
+        return mDisplayDensityApi;
     }
 
     synchronized FrameworkSystemThemeApi systemTheme() throws ReflectiveOperationException {

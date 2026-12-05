@@ -6,7 +6,7 @@ import android.animation.ValueAnimator;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
-import java.util.IdentityHashMap;
+import java.util.HashSet;
 
 /** Animates child content, never the window frame, backdrop, focus or input ownership. */
 final class UiMotion {
@@ -17,7 +17,7 @@ final class UiMotion {
             case SMOOTH -> new android.view.animation.AccelerateDecelerateInterpolator();
         };
     }
-    private static final IdentityHashMap<View, Running> ACTIVE = new IdentityHashMap<>();
+    private static final HashSet<Running> ACTIVE = new HashSet<>();
 
     static void reveal(View view, boolean panel, ShellPanel.Edge edge) {
         cancel(view);
@@ -28,24 +28,23 @@ final class UiMotion {
         // A ViewGroup inverse-transforms pointer events for its child. ViewRoot is not that host.
         if (duration == 0 || !(view.getParent() instanceof ViewGroup)) return;
         var running = new Running(view, theme, effect, edge, duration);
-        ACTIVE.put(view, running);
+        view.setTag(R.id.appearance_motion, running);
         view.addOnAttachStateChangeListener(running);
         if (view.isAttachedToWindow()) running.prepare();
     }
     static void cancel(View view) {
-        var running = ACTIVE.get(view);
-        if (running != null) running.finish();
+        if (view.getTag(R.id.appearance_motion) instanceof Running running) running.finish();
     }
     static void refresh() {
-        for (var running : java.util.List.copyOf(ACTIVE.values())) {
+        for (var running : java.util.List.copyOf(ACTIVE)) {
             if (!ValueAnimator.areAnimatorsEnabled()
                     || !AppearanceStore.current(running.view.getContext()).equals(running.theme)) running.finish();
         }
     }
 
     static boolean runningWithin(View root) {
-        for (View view : ACTIVE.keySet()) {
-            for (View current = view; current != null;
+        for (var running : ACTIVE) {
+            for (View current = running.view; current != null;
                     current = current.getParent() instanceof View parent ? parent : null) {
                 if (current == root) return true;
             }
@@ -59,19 +58,18 @@ final class UiMotion {
         final ShellMotion.Effect effect;
         final ShellPanel.Edge edge;
         final int duration;
-        final float alpha, x, y, scaleX, scaleY;
+        float alpha, x, y, scaleX, scaleY;
         ValueAnimator animator;
         ViewTreeObserver pendingDraw;
         boolean finished;
 
         Running(View view, ShellAppearance theme, ShellMotion.Effect effect, ShellPanel.Edge edge, int duration) {
             this.view = view; this.theme = theme; this.effect = effect; this.edge = edge; this.duration = duration;
-            alpha = view.getAlpha(); x = view.getTranslationX(); y = view.getTranslationY();
-            scaleX = view.getScaleX(); scaleY = view.getScaleY();
         }
 
         void prepare() {
             if (finished || pendingDraw != null || animator != null) return;
+            ACTIVE.add(this);
             pendingDraw = view.getViewTreeObserver();
             pendingDraw.addOnPreDrawListener(this);
             view.invalidate();
@@ -90,6 +88,8 @@ final class UiMotion {
             float dx = horizontal ? (edge == ShellPanel.Edge.LEFT ? -distance : distance) : 0;
             float dy = horizontal ? 0 : (edge == ShellPanel.Edge.TOP ? -distance : distance);
             float initialScale = effect.scales() ? motion.scaleFrom() : 1;
+            alpha = view.getAlpha(); x = view.getTranslationX(); y = view.getTranslationY();
+            scaleX = view.getScaleX(); scaleY = view.getScaleY();
             animator = ValueAnimator.ofFloat(0, 1);
             animator.setDuration(duration);
             animator.setInterpolator(interpolator(motion.curve()));
@@ -120,15 +120,20 @@ final class UiMotion {
         void finish() {
             if (finished) return;
             finished = true;
-            ACTIVE.remove(view);
+            ACTIVE.remove(this);
+            view.setTag(R.id.appearance_motion, null);
             removeDraw();
             view.removeOnAttachStateChangeListener(this);
-            if (animator != null) { animator.removeAllUpdateListeners(); animator.removeAllListeners(); animator.cancel(); }
+            if (animator == null) return;
+            animator.removeAllUpdateListeners(); animator.removeAllListeners(); animator.cancel();
             view.setAlpha(alpha); view.setTranslationX(x); view.setTranslationY(y);
             view.setScaleX(scaleX); view.setScaleY(scaleY);
         }
 
-        @Override public void onViewAttachedToWindow(View v) { prepare(); }
+        @Override public void onViewAttachedToWindow(View v) {
+            if (v.getParent() instanceof ViewGroup && theme.equals(AppearanceStore.current(v.getContext()))) prepare();
+            else finish();
+        }
         @Override public void onViewDetachedFromWindow(View v) { finish(); }
     }
 }

@@ -38,26 +38,26 @@ public final class ConsoleContentReceiverActivity extends Activity {
         choose.setOnClickListener(view -> TerminalSessionsDialog.select(this, this::select));
         var latest = ConsoleTerminalRegistry.mostRecent();
         if (latest != null) select(CommandConsoleActivity.attachIntent(this, latest));
-        String text = content.text.isEmpty() && !content.htmlText.isEmpty()
-                ? android.text.Html.fromHtml(content.htmlText, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
-                : content.text;
-        ConsoleTextDialog.show(this, text, choose, content.uriItems.size(), this::send, this::finish);
+        ConsoleTextDialog.show(this, content.plainText(), choose, content.uriItems.size(), this::send, this::finish);
     }
 
     private void select(Intent intent) {
         String id = CommandConsoleActivity.terminalId(intent);
         var snapshot = id == null ? null : ConsoleTerminalRegistry.status(id);
-        destination = new Intent(intent);
-        if (id == null) CommandConsoleActivity.withTerminalId(destination, ConsoleTerminalRegistry.nextId());
-        try { recipient = snapshot == null ? null : ConsoleTerminalRegistry.acquire(id, null); }
-        catch (IllegalStateException failure) {
+        try {
+            var selected = snapshot == null ? null : ConsoleTerminalRegistry.acquire(id, null);
+            String label = snapshot == null ? getString(R.string.terminal_new) + " ("
+                    + getString(CommandConsoleActivity.backend(intent).title()) + ")" : snapshot.taskLabel(this);
+            destination = new Intent(intent);
+            if (id == null) CommandConsoleActivity.withTerminalId(destination, ConsoleTerminalRegistry.nextId());
+            recipient = selected;
+            choose.setText(label);
+        } catch (IllegalStateException | IllegalArgumentException failure) {
             destination = null;
+            recipient = null;
+            choose.setText(R.string.terminal_sessions);
             Toast.makeText(this, ShellAccess.usefulMessage(failure), Toast.LENGTH_LONG).show();
-            return;
         }
-        choose.setText(snapshot == null ? getString(R.string.terminal_new) + " ("
-                + getString(CommandConsoleActivity.backend(intent).title()) + ")"
-                : snapshot.taskLabel(this));
     }
 
     private void send(String text, String name, Consumer<Throwable> complete) {
@@ -113,8 +113,7 @@ public final class ConsoleContentReceiverActivity extends Activity {
 
     private void open(Intent intent, BuiltInWindowLauncher.Callback callback) {
         int display = getDisplay() == null ? 0 : getDisplay().getDisplayId();
-        TerminalSessions.open(this, intent, ToolLaunchTarget.resolve("auto", display,
-                DesktopRuntimeBridge.workspaceDisplayIds()), null, callback);
+        TerminalSessions.open(this, intent, DesktopRuntimeBridge.resolveToolTarget("auto", display), null, callback);
     }
 
     @Override protected void onDestroy() {

@@ -4,8 +4,10 @@
 #include "portal.h"
 #include "bus_agent.h"
 #include "web_session.h"
+#include "../magicdesk_child_fds.h"
+#include "../magicdesk_deadline.h"
+#include "../magicdesk_unix_connect.h"
 #include <errno.h>
-#include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -22,17 +24,16 @@
 static int connect_preferences(void) {
     const char *endpoint = getenv("MAGICDESK_APPEARANCE_SOCKET");
     const char *token = getenv("MAGICDESK_APPEARANCE_TOKEN");
-    struct sockaddr_un address = {.sun_family = AF_UNIX};
-    if (!endpoint || !token || strlen(token) != 64 || !*endpoint
-            || strlen(endpoint) > sizeof(address.sun_path) - 2) return -1;
-    size_t length = strlen(endpoint);
-    memcpy(address.sun_path + 1, endpoint, length);
+    if (!endpoint || !token || strlen(token) != 64) return -1;
+    struct sockaddr_un address = {0};
+    socklen_t size = md_unix_address(&address, endpoint, 1);
+    if (!size) return -1;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     struct timeval deadline = {.tv_sec = 5};
     /* EVENT_WAIT: authenticated settings subscription; expiry disables only the preference bridge. */
     if (fd < 0 || setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &deadline, sizeof(deadline))
             || setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &deadline, sizeof(deadline))
-            || connect(fd, (struct sockaddr *)&address, offsetof(struct sockaddr_un, sun_path) + 1 + length)) goto fail;
+            || connect(fd, (struct sockaddr *)&address, size)) goto fail;
     size_t offset = 0;
     while (offset < 64) {
         ssize_t count = send(fd, token + offset, 64 - offset, MSG_NOSIGNAL);
@@ -78,9 +79,10 @@ static void serve(int ready) {
             if (dbus_connection_dispatch(settings.bus) == DBUS_DISPATCH_NEED_MEMORY) goto done;
     }
 done:
-    if (ready >= 0) { (void)write(ready, &status, 1); close(ready); }
     md_settings_close(&settings);
     if (preferences >= 0) close(preferences);
+    /* EOF declines admission only after the failed worker has released its resources. */
+    if (ready >= 0) close(ready);
 }
 
 static void launch(char **command) {
@@ -144,19 +146,8 @@ int main(int argc, char **argv) {
     pid_t worker = fork();
     if (!worker) {
         close(ready[0]);
-        DIR *descriptors = opendir("/proc/self/fd");
-        if (!descriptors) _exit(1);
-        struct dirent *entry;
-        while ((entry = readdir(descriptors))) {
-            char *end;
-            long fd = strtol(entry->d_name, &end, 10);
-            if (*entry->d_name && !*end && fd > 2 && fd != ready[1] && fd != dirfd(descriptors)) close((int)fd);
-        }
-        closedir(descriptors);
-        /* Session socket and D-Bus own this worker; do not retain the launched command's pipes. */
-        int null = open("/dev/null", O_RDWR | O_CLOEXEC);
-        for (int fd = 0; fd < 3; fd++) { if (null >= 0) dup2(null, fd); else close(fd); }
-        if (null > 2) close(null);
+        ready[1] = md_child_detach(ready[1]);
+        if (ready[1] < 0) _exit(1);
         serve(ready[1]);
         _exit(0);
     }
@@ -164,10 +155,15 @@ int main(int argc, char **argv) {
     if (worker < 0) { close(ready[0]); launch(argv + 2); }
     struct pollfd event = {.fd = ready[0], .events = POLLIN};
     /* EVENT_WAIT: provider registered or declined; expiry cancels the helper, not the application. */
-    int result = poll(&event, 1, 5000);
     unsigned char active = 0;
-    if (result <= 0 || read(ready[0], &active, 1) != 1 || active != 1) {
-        kill(worker, SIGTERM);
+    int result = md_poll_until(&event, md_deadline_after(5000));
+    if (result > 0) {
+        do { result = (int)read(ready[0], &active, 1); } while (result < 0 && errno == EINTR);
+    } else {
+        /* No admission reply: even a worker inheriting ignored/blocked TERM must exit. */
+        kill(worker, SIGKILL);
+    }
+    if (result != 1 || active != 1) {
         while (waitpid(worker, NULL, 0) < 0 && errno == EINTR) { }
     }
     close(ready[0]);

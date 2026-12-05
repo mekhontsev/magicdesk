@@ -74,9 +74,31 @@ public class RunCommandRequestTest {
         assertTrue(capture.truncated);
     }
 
+    @Test public void textResultsKeepWholeUtf8ScalarsInsideTheByteBudget() {
+        for (int spare : new int[]{0, 1, 2, 3, 4}) {
+            var capture = new RunCommandService.BoundedText();
+            String prefix = "x".repeat(RunCommandRequest.MAX_OUTPUT_BYTES - spare);
+            String scalar = Character.toString(0x1f600);
+            capture.accept(prefix);
+            capture.accept(scalar.repeat(100000));
+            var result = capture.snapshot();
+            assertEquals(prefix + (spare == 4 ? scalar : ""), result.text());
+            assertTrue(result.truncated());
+        }
+    }
+
+    @Test public void teardownRetainsPrimaryAndClosesHandleEvenWhenCancellationThrows() {
+        var first = new java.io.IOException("timeout");
+        var cancel = new IllegalStateException("cancel");
+        var close = new java.io.IOException("handle");
+        assertSame(first, RunCommandService.releaseExecution(() -> { throw cancel; }, () -> { throw close; }, first));
+        assertArrayEquals(new Throwable[]{cancel, close}, first.getSuppressed());
+        assertSame(close, RunCommandService.releaseExecution(null, () -> { throw close; }, null));
+        assertNull(RunCommandService.releaseExecution(null, null, null));
+    }
+
     @Test public void exportedServiceIsGuardedByAnAndroidDangerousPermission() throws Exception {
-        var document = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                .parse(java.nio.file.Path.of("src/main/AndroidManifest.xml").toFile());
+        var document = TestManifest.document();
         var permissions = document.getElementsByTagName("permission");
         boolean declared = false, guarded = false;
         for (int i = 0; i < permissions.getLength(); ++i) {

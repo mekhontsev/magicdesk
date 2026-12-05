@@ -157,16 +157,16 @@ final class HostedShellWindows implements AutoCloseable {
 
     private void fail(Throwable error) {
         if (closed) return;
-        close();
+        ResourceCleanup.rollback(error, this::close);
         failure.accept(error);
     }
 
     @Override public void close() {
         if (closed) return;
         closed = true;
-        presentation.unlisten(presentationChanged);
         surfaces = List.of();
-        for (var entry : List.copyOf(windows.values())) remove(entry);
+        ResourceCleanup.run(() -> presentation.unlisten(presentationChanged),
+                () -> ResourceCleanup.all(List.copyOf(windows.values()), this::remove, null));
     }
 
     private static final class Entry {

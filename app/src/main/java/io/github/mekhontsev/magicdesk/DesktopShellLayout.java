@@ -58,7 +58,6 @@ final class DesktopShellLayout {
 
     void release() {
         mPanels = List.of();
-        mScope.clear();
-        mNative = mScope.bind();
+        mScope.clear(() -> mNative = mScope.bind());
     }
 }

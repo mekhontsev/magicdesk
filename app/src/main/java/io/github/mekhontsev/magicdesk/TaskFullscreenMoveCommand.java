@@ -35,10 +35,10 @@ public final class TaskFullscreenMoveCommand {
             return;
         }
         try {
-            final int taskId = parseNonNegative(args[0], "task id");
-            final int sourceDisplayId = parseNonNegative(
+            final int taskId = TaskWindowArguments.id(args[0], "task id");
+            final int sourceDisplayId = TaskWindowArguments.id(
                     args[1], "source display id");
-            final int targetDisplayId = parseNonNegative(
+            final int targetDisplayId = TaskWindowArguments.id(
                     args[2], "target display id");
             final int densityDpi = Integer.parseInt(args[3]);
             moveTask(
@@ -104,7 +104,8 @@ public final class TaskFullscreenMoveCommand {
                             taskId,
                             sourceDisplayId,
                             originalWindowingMode,
-                            originalGeometry);
+                            originalGeometry,
+                            densityDpi);
                 } catch (ReflectiveOperationException
                         | RuntimeException rollbackError) {
                     error.addSuppressed(rollbackError);
@@ -152,23 +153,7 @@ public final class TaskFullscreenMoveCommand {
         }
     }
 
-    private static int parseNonNegative(
-            final String value,
-            final String label) {
-        final int parsed = Integer.parseInt(value);
-        if (parsed < 0) {
-            throw new IllegalArgumentException("invalid " + label);
-        }
-        return parsed;
-    }
-
     private static String usefulMessage(final Throwable error) {
-        Throwable current = error;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        final String message = current.getMessage();
-        return message == null || message.isEmpty()
-                ? current.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 }

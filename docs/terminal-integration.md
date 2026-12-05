@@ -21,7 +21,8 @@ Terminal output is untrusted data, not authorization to execute an action.
 
 - The `terminal-emulator` module owns parsing, screen/scrollback buffers, cell
   attributes and key encoding. Its optional `ScrollListener` reports region
-  edits and cell writes before mutation. It never delays parsing for animation.
+  moves before they start and changed cells after a write. It never delays
+  parsing for animation.
 - `ConsoleTerminalSession` owns the transport, byte processing, emulator and
   session metadata. Neither an Activity nor an MCP connection owns its lifetime.
 - `TerminalWindowAttachment` owns the optional window binding and its generation.
@@ -78,6 +79,8 @@ wheel events or arrow keys and control their own scrolling.
 
 Explicit terminal region edits (IL/DL, SU/SD and reverse index) animate in the
 shared renderer, including tmux's full-width panes and vertically stacked panes.
+Whole rows carry their soft-wrap and command markers when moved. Edits between
+left and right margins leave adjacent panes and the scrollback position alone.
 The emulator reports the exact region and displacement before changing cells;
 parsing, PTY input and transcript reads remain immediate. Only departing rows
 are briefly retained as Android Pictures, bounded by the region height, with
@@ -404,10 +407,13 @@ Graphics are not included in text transcript/selection output.
 
 | OSC | Meaning | MagicDesk behavior |
 | --- | --- | --- |
-| `0;title`, `2;title` | Window title | Native task description/window title and session labels; bounded to 1024 characters. Display labels remove control/format characters. |
+| `0;title`, `1;title`, `2;title` | Window or icon title | Native task description/window title and session labels; bounded to 1024 characters. Display labels remove control/format characters. |
+| `4`, `10`–`12`; resets `104`, `110`–`112` | Terminal colors | Set, query or reset palette entries and foreground, background and cursor colors. |
+| `7;file-URI` | Working directory | Provides the current guest directory for session file browsing. |
 | `8;parameters;URI` | Hyperlink start; empty URI ends it | URI and optional `id` are cell attributes, preserved during editing, scrolling and reflow. Links are underlined; hovering shows the destination. |
 | `9;message` | Notification | One replaceable Android notification per retained session, at most one post per two seconds. No pending queue. |
 | `9;4;state;percent` | Progress | Console progress strip; `0` clears, `1` normal, `2` error, `3` indeterminate, `4` paused. Other numeric OSC 9 extensions are not notifications. |
+| `52;selection;base64` | Clipboard write | The attached console handles decoded UTF-8 text. Clipboard reads are not supported. |
 | `133;A`, `133;B` | Prompt/input boundaries | Buffer markers; prompt history remains useful even without execution hooks. |
 | `133;C`, `133;D;status` | Execution/output boundaries | Command state, rendered command text, optional exit code and bounded-buffer output access. |
 
@@ -549,8 +555,10 @@ input/output request cannot select a newly created console with a reused number.
 ### Command Stdout
 
 `console.execute` can route a command's stdout directly to a peer terminal.
-The source is the existing non-PTY Android shell, with its retained environment
-and working directory. It does not add prompts, echo or PTY newline conversion.
+The source is the non-PTY session selected by `sessionId`, with its retained
+environment and working directory. `console.open` uses the Android shell by
+default; pass a `linuxSessionId` from `linux.list` to run in that session
+instead. Neither source adds prompts, echo or PTY newline conversion.
 No temporary output file, Termux installation or external encoder is needed for
 the shell-to-shell path. An arbitrary external utility remains responsible for
 producing the content (for example, rendering a formula into PNG).

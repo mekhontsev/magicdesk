@@ -17,7 +17,7 @@ public final class DesktopSetupStatusTest {
         final String status = RuntimeSourceFixture.nestedClass("DesktopSetupStatus", "DesktopSetupStatus")
                 .replace("final class DesktopSetupStatus", "static final class DesktopSetupStatus")
                 .replace("android.os.Build.VERSION.SDK_INT", "sdk");
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static int sdk = 34;
                 static final ArrayDeque<Runnable> workers = new ArrayDeque<>();
                 static class Context { Context getApplicationContext() { return this; } }
@@ -62,7 +62,14 @@ public final class DesktopSetupStatusTest {
                     sdk = 35;
                     DesktopSetupStatus.initialize(app);
                     check(workers.isEmpty(), "audit requested access before the service was ready");
+                    int[] updates = {0};
+                    Runnable counting = () -> updates[0]++;
+                    DesktopSetupStatus.addListener(() -> { throw new IllegalStateException("view closed"); });
+                    DesktopSetupStatus.addListener(counting);
+                    DesktopSetupStatus.addListener(counting);
+                    check(updates[0] == 1, "duplicate initial setup notification");
                     ShellAccess.emit(true);
+                    check(updates[0] == 2, "broken view blocked setup notifications");
                     DesktopSetupStatus.refresh(app);
                     DesktopSetupStatus.refresh(app);
                     check(workers.size() == 1, "parallel setup checks");
@@ -87,6 +94,6 @@ public final class DesktopSetupStatusTest {
                     check(DesktopSetupStatus.current().error().equals("read failed"), "failure detail was lost");
                     check(workers.isEmpty(), "failed checks keep polling");
                 }
-                """);
+                """, "ObserverDelivery");
     }
 }

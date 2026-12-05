@@ -48,6 +48,16 @@ public final class MagicDeskExitCoordinatorTest {
         assertTrue(operations.finished);
     }
 
+    @Test public void failedDiagnosticsCannotStrandTheRemainingExitSteps() {
+        for (boolean synchronousFailure : List.of(false, true)) {
+            var operations = new FakeOperations(synchronousFailure);
+            new MagicDeskExitCoordinator(operations, (step, error) -> {
+                throw new IllegalStateException("status UI closed");
+            }).start();
+            assertEquals(List.of("close", "hardware", "screen", "phone", "finish"), operations.calls);
+        }
+    }
+
     private static final class FakeOperations
             implements MagicDeskExitCoordinator.Operations {
         final List<String> calls = new ArrayList<>();

@@ -22,6 +22,51 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 
 public final class MagicDeskMcpHttpServerTest {
+    @Test public void acceptorStartupFailureClosesTheBoundPort() throws Exception {
+        var bound = new java.util.concurrent.atomic.AtomicReference<java.net.ServerSocket>();
+        var error = new IllegalStateException("no acceptor");
+        var address = new java.net.InetSocketAddress("127.0.0.1", 0);
+        var observed = org.junit.Assert.assertThrows(IllegalStateException.class,
+                () -> TcpListener.open(address, 1, true, socket -> { bound.set(socket); throw error; }));
+        org.junit.Assert.assertSame(error, observed);
+        assertTrue(bound.get().isBound());
+        assertTrue(bound.get().isClosed());
+        try (var replacement = new java.net.ServerSocket()) {
+            replacement.bind(bound.get().getLocalSocketAddress());
+        }
+    }
+
+    @Test(timeout = 10000) public void unavailableWorkerReleasesClientAndListenerServesNextRequest() throws Exception {
+        var refused = new java.util.concurrent.atomic.AtomicBoolean();
+        try (var server = new MagicDeskMcpHttpServer(new McpJsonRpcHandler(new EmptyBackend()), () -> "token",
+                work -> {
+                    if (!refused.getAndSet(true)) throw new SecurityException("worker unavailable");
+                    return new Thread(work);
+                })) {
+            server.start("127.0.0.1", 0);
+            try (Socket client = new Socket("127.0.0.1", server.snapshot().boundPort)) {
+                client.setSoTimeout(2000);
+                assertEquals(-1, client.getInputStream().read());
+            }
+            assertTrue(ping(server, "token").contains("200 OK"));
+            assertEquals(1, server.snapshot().rejected);
+            assertEquals("worker unavailable", server.snapshot().lastError);
+        }
+    }
+
+    @Test public void mediaTypeIsAnExactCaseInsensitiveToken() throws Exception {
+        try (var server = new MagicDeskMcpHttpServer(new McpJsonRpcHandler(new EmptyBackend()), () -> "token")) {
+            server.start("127.0.0.1", 0);
+            String body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}";
+            for (String type : java.util.List.of("Application/JSON ; charset=UTF-8", "application/jsonl")) {
+                String response = request(server.snapshot().boundPort,
+                        "POST /mcp HTTP/1.1\r\nAuthorization: Bearer token\r\nContent-Type: " + type
+                        + "\r\nContent-Length: " + body.length() + "\r\n\r\n" + body);
+                assertTrue(response, response.startsWith(type.endsWith("jsonl") ? "HTTP/1.1 415" : "HTTP/1.1 200"));
+            }
+        }
+    }
+
     @Test
     public void validatesOriginWithoutDnsResolution() {
         assertTrue(MagicDeskMcpHttpServer.isAllowedOrigin(null));

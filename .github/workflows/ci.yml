@@ -51,6 +51,9 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Graphics and native host tools
+        uses: ./.github/actions/setup-graphics-build
+
       - name: Verify native host fixtures
         timeout-minutes: 3
         env:
@@ -89,9 +92,6 @@ jobs:
           python3 -m unittest discover -s scripts/tests -p test_snap_gpu.py
           python3 -m unittest discover -s scripts/tests -p test_mesa_probe.py
           python3 -m unittest discover -s scripts/tests -p test_recovery_reader.py
-
-      - name: Graphics native host tools
-        uses: ./.github/actions/setup-graphics-build
 
       - name: Verify native shell build with spaces in paths
         shell: bash

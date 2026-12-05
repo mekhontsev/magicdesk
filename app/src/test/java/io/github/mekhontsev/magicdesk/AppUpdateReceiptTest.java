@@ -53,10 +53,95 @@ public final class AppUpdateReceiptTest {
         }
     }
 
+    @Test public void submissionNeedsTheSessionIdentityNotAnOptionalApkLabel() throws Exception {
+        var staged = new StagedAppUpdate();
+        staged.sessionId = 71;
+        staged.versionCode = 4_294_967_301L;
+        var receipt = result("preparing");
+        AppUpdateReceipt.submitted(receipt, staged);
+        assertEquals("submitted", receipt.getString("state"));
+        assertEquals(71, receipt.getInt("sessionId"));
+        assertEquals(staged.versionCode, receipt.getLong("versionCode"));
+        assertFalse(receipt.has("versionName"));
+        staged.versionName = "example";
+        AppUpdateReceipt.submitted(receipt, staged);
+        assertEquals("example", receipt.getString("versionName"));
+    }
+
+    @Test public void partialResumeWriteNeverLosesTheDurableInstallFrame() throws Exception {
+        var stream = new ByteArrayOutputStream();
+        AppUpdateReceipt.write(stream, result("installed").put("powerRestore", "pending"));
+        int first = stream.size();
+        AppUpdateReceipt.write(stream, result("installed").put("powerRestore", "restored"));
+        byte[] bytes = stream.toByteArray();
+        for (int n = first; n <= bytes.length; n++) {
+            var receipt = result("submitted");
+            AppUpdateReceipt.readInto(receipt, new ByteArrayInputStream(bytes, 0, n));
+            assertEquals("installed", receipt.getString("state"));
+            assertEquals(n == bytes.length ? "restored" : "pending", receipt.getString("powerRestore"));
+        }
+        bytes[bytes.length - 1] ^= 1;
+        var receipt = result("submitted");
+        assertThrows(IOException.class, () -> AppUpdateReceipt.readInto(receipt, new ByteArrayInputStream(bytes)));
+        assertEquals("installed", receipt.getString("state"));
+        assertEquals("pending", receipt.getString("powerRestore"));
+        stream.reset();
+        stream.write(bytes, 0, first);
+        AppUpdateReceipt.write(stream, result("failed"));
+        assertThrows(IOException.class, () -> AppUpdateReceipt.readInto(receipt,
+                new ByteArrayInputStream(stream.toByteArray())));
+        assertEquals("installed", receipt.getString("state"));
+    }
+
+    @Test public void rejectedResultNeverPartiallyPublishesAnInstallerOutcome() throws Exception {
+        var receipt = result("submitted").put("detail", "waiting");
+        String before = receipt.toString();
+        assertThrows(IOException.class, () -> AppUpdateReceipt.merge(receipt,
+                result("installed").put("installerStatus", 0).put("powerRestore", "invalid")));
+        assertEquals(before, receipt.toString());
+        assertThrows(org.json.JSONException.class, () -> AppUpdateReceipt.merge(receipt,
+                result("installed").put("installerStatus", "invalid")));
+        assertEquals(before, receipt.toString());
+    }
+
     @Test public void detectsCorruption() throws Exception {
         final byte[] bytes = encode(result("installed"));
         bytes[8] ^= 1;
         assertThrows(IOException.class, () -> AppUpdateReceipt.read(new ByteArrayInputStream(bytes)));
+    }
+
+    @Test public void interruptedPreparationIsTerminalButSubmissionIsNotReclassified() throws Exception {
+        String id = "0123456789abcdef";
+        var saved = new JSONObject().put("updateId", id).put("sha256", "same").put("state", "preparing");
+        var recovered = AppUpdateReceipt.fromStored(saved.toString());
+        assertEquals("failed", recovered.getString("state"));
+        assertEquals(id, recovered.getString("updateId"));
+        assertEquals("same", recovered.getString("sha256"));
+        for (String state : new String[]{"submitted", "submission_unknown", "installed", "failed"}) {
+            saved.put("state", state).put("sessionId", 103);
+            assertEquals(saved.toString(), AppUpdateReceipt.fromStored(saved.toString()).toString());
+        }
+    }
+
+    @Test public void bothDiagnosticsFitEvenWhenJsonEscapesEveryCodeUnit() throws Exception {
+        String text = "\u0001".repeat(10000);
+        String detail = AppUpdateReceipt.diagnostic(text);
+        assertFalse(detail.isEmpty());
+        assertTrue(text.startsWith(detail));
+        var full = result("user_action_required").put("updateId", "x".repeat(64))
+                .put("sessionId", Integer.MAX_VALUE).put("installerStatus", Integer.MIN_VALUE)
+                .put("detail", detail).put("powerRestore", "failed").put("powerRestoreError", detail);
+        var decoded = AppUpdateReceipt.read(new ByteArrayInputStream(encode(full)));
+        assertEquals(detail, decoded.getString("detail"));
+        assertEquals(detail, decoded.getString("powerRestoreError"));
+        full.put("state", "installed").put("runtimeStartError", detail).put("powerRestoreError", "runtime restart failed");
+        var receipt = new JSONObject().put("updateId", full.getString("updateId"))
+                .put("sessionId", full.getInt("sessionId")).put("state", "submitted");
+        AppUpdateReceipt.readInto(receipt, new ByteArrayInputStream(encode(full)));
+        assertEquals(detail, receipt.getString("runtimeStartError"));
+        String prefix = "x".repeat(detail.length() - 1);
+        assertEquals(prefix, AppUpdateReceipt.diagnostic(prefix + "\ud83d\ude00"));
+        assertEquals("", AppUpdateReceipt.diagnostic(null));
     }
 
     @Test public void rejectsUnboundedReceipts() throws Exception {

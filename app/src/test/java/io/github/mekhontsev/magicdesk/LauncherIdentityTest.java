@@ -32,10 +32,10 @@ public final class LauncherIdentityTest {
                 }
                 static class ShellAccess {
                     static boolean ready;
-                    static class Snapshot { int uid = 2000; }
+                    static int reads;
+                    static class Snapshot { int uid = 2000; int readyUidOr(int absent) { return ready ? uid : absent; } }
                     static Snapshot snapshot = new Snapshot();
-                    static boolean isReady() { return ready; }
-                    static Snapshot currentSnapshot() { return snapshot; }
+                    static Snapshot currentSnapshot() { reads++; return snapshot; }
                 }
                 static void rejected(Context c, LauncherExportStore.Target t) {
                     try { requireIdentity(c, t); throw new AssertionError("identity change accepted"); }
@@ -56,12 +56,14 @@ public final class LauncherIdentityTest {
                     TermuxIntegration.endpoint.available = true;
                     AppProfile.profile.serialNumber = 1; rejected(c, termux);
                     AppProfile.profile.serialNumber = 0;
+                    check(ShellAccess.reads == 0, "independent executor read shell identity");
                     var shell = new LauncherExportStore.Target(0, "", -1, 2000);
                     rejected(c, shell);
                     ShellAccess.ready = true; requireIdentity(c, shell);
                     ShellAccess.snapshot.uid = 0; rejected(c, shell);
                     requireIdentity(c, user);
                     requireIdentity(c, termux);
+                    check(ShellAccess.reads == 3, "expected one snapshot per shell check");
                 }
                 """ + RuntimeSourceFixture.methods("LauncherExports", "requireIdentity"));
     }
@@ -73,7 +75,7 @@ public final class LauncherIdentityTest {
         assertTrue(activity.contains("LauncherExports.authenticate"));
         assertTrue(activity.contains("LauncherExports.resolve"));
         assertTrue(activity.contains("ApplicationEntryLauncher.launch"));
-        assertTrue(activity.contains("ToolLaunchTarget.resolve"));
+        assertTrue(activity.contains("DesktopRuntimeBridge.resolveToolTarget"));
         assertTrue(activity.contains("DesktopDisplayCatalog.require(displayId, null).uniqueId"));
         assertTrue(activity.contains("launch(this, request, target, uniqueId,"));
         String auth = RuntimeSourceFixture.methods("LauncherExports", "authenticate", "signedByUs");

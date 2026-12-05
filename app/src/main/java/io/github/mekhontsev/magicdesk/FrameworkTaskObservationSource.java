@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Central hybrid source for framework task observations unavailable through a
@@ -97,7 +98,7 @@ final class FrameworkTaskObservationSource implements Closeable {
     private final FrameworkWindowingCompat mFrameworkCompat;
     private final FrameworkWindowingCompat.TaskObservationCapabilities
             mCapabilities;
-    private final ActivityManager mActivityManager;
+    private final Supplier<List<ActivityManager.RunningAppProcessInfo>> mRunningProcesses;
     private final Listener mListener;
     private final java.util.function.BooleanSupplier mRefreshCaptionAfterNativeFullscreen;
     private final Object mLock = new Object();
@@ -135,10 +136,11 @@ final class FrameworkTaskObservationSource implements Closeable {
         mService = service;
         mFrameworkCompat = FrameworkRuntime.current().windowingCompat();
         mCapabilities = mFrameworkCompat.capabilities().taskObservation;
-        mActivityManager = context.getSystemService(ActivityManager.class);
-        if (mActivityManager == null) {
+        final ActivityManager activityManager = context.getSystemService(ActivityManager.class);
+        if (activityManager == null) {
             throw new IllegalStateException("activity manager unavailable");
         }
+        mRunningProcesses = activityManager::getRunningAppProcesses;
         mListener = listener;
         mRefreshCaptionAfterNativeFullscreen =
                 () -> refreshCaptionAfterNativeFullscreen.getAsBoolean()
@@ -399,71 +401,37 @@ final class FrameworkTaskObservationSource implements Closeable {
             final int displayId,
             final List<FrameworkTaskSnapshot> states)
             throws ReflectiveOperationException {
-        if (states == null) {
+        if (states == null || mCapabilities.immersiveRequest
+                == FrameworkWindowingCompat.ObservationProvenance.UNAVAILABLE) {
             return;
         }
+        final Map<Integer, Integer> processIdsByTask = immersiveProcessIds(states, mRunningProcesses);
         final Set<Integer> liveTaskIds = new HashSet<>();
-        final Map<Integer, Integer> visibleTypesByTask = new HashMap<>();
-        final Map<Integer, Integer> processIdsByTask = new HashMap<>();
-        final Map<Integer, Boolean> focusedByTask = new HashMap<>();
-        final Map<ProcessIdentity, Integer> runningProcesses =
-                mCapabilities.immersiveRequest
-                        != FrameworkWindowingCompat.ObservationProvenance
-                                .UNAVAILABLE
-                        ? loadRunningProcesses()
-                        : new HashMap<>();
-        for (final FrameworkTaskSnapshot state : states) {
-            final Integer taskId = Integer.valueOf(state.taskId);
-            liveTaskIds.add(taskId);
-            if (!state.visible) {
-                continue;
-            }
-            if (state.requestedVisibleTypes == null) {
-                continue;
-            }
-            visibleTypesByTask.put(taskId, state.requestedVisibleTypes);
-            focusedByTask.put(taskId, Boolean.valueOf(state.focused));
-            final Integer processId = findProcessId(
-                    state, runningProcesses);
-            if (processId != null) {
-                processIdsByTask.put(taskId, processId);
-            }
-        }
-
         final List<ImmersiveEvent> events = new ArrayList<>();
         synchronized (mLock) {
             if (configuration != mConfiguration || displayId != mDisplayId || mClosed) {
                 return;
             }
-            for (final Map.Entry<Integer, Integer> entry
-                    : visibleTypesByTask.entrySet()) {
-                final Integer previous = mLastVisibleTypes.put(
-                        entry.getKey(), entry.getValue());
-                final Integer processId = processIdsByTask.get(entry.getKey());
+            for (final FrameworkTaskSnapshot state : states) {
+                final Integer taskId = state.taskId;
+                liveTaskIds.add(taskId);
+                if (!state.visible || state.requestedVisibleTypes == null) continue;
+                final Integer previous = mLastVisibleTypes.put(taskId, state.requestedVisibleTypes);
+                final Integer processId = processIdsByTask.get(taskId);
                 final Integer previousProcessId = processId == null
-                        ? mLastProcessIds.get(entry.getKey())
-                        : mLastProcessIds.put(entry.getKey(), processId);
+                        ? mLastProcessIds.get(taskId)
+                        : mLastProcessIds.put(taskId, processId);
                 // requestedVisibleTypes belongs to the activity client. Its
                 // initial value after a process restart is not a new request.
                 final boolean initialSample = isInitialClientSample(
                         previous, previousProcessId, processId);
-                if (previous == null
-                        || previous.intValue() != entry.getValue().intValue()
-                        || initialSample) {
-                    Log.i(TAG, "immersive state task=" + entry.getKey()
+                if (initialSample || !state.requestedVisibleTypes.equals(previous)) {
+                    final boolean requesting = isRequestingImmersive(state.requestedVisibleTypes);
+                    Log.i(TAG, "immersive state task=" + taskId
                             + " pid=" + processId
                             + " initial=" + initialSample
-                            + " focused=" + Boolean.TRUE.equals(
-                                    focusedByTask.get(entry.getKey()))
-                            + " requesting="
-                            + isRequestingImmersive(
-                                    entry.getValue().intValue()));
-                    events.add(new ImmersiveEvent(
-                            entry.getKey().intValue(),
-                            isRequestingImmersive(entry.getValue().intValue()),
-                            initialSample,
-                            Boolean.TRUE.equals(
-                                    focusedByTask.get(entry.getKey()))));
+                            + " focused=" + state.focused + " requesting=" + requesting);
+                    events.add(new ImmersiveEvent(taskId, requesting, initialSample, state.focused));
                 }
             }
             mLastVisibleTypes.keySet().retainAll(liveTaskIds);
@@ -509,10 +477,27 @@ final class FrameworkTaskObservationSource implements Closeable {
         }
     }
 
-    private Map<ProcessIdentity, Integer> loadRunningProcesses() {
+    static Map<Integer, Integer> immersiveProcessIds(final List<FrameworkTaskSnapshot> tasks,
+            final Supplier<List<ActivityManager.RunningAppProcessInfo>> reader) {
+        Map<ProcessIdentity, Integer> running = null;
+        Map<Integer, Integer> result = Map.of();
+        for (final FrameworkTaskSnapshot task : tasks) {
+            if (!task.visible || task.requestedVisibleTypes == null || task.topUid < 0
+                    || task.topProcessName == null || task.topProcessName.isEmpty()) continue;
+            if (running == null) {
+                running = indexProcesses(reader.get());
+                if (running.isEmpty()) break;
+                result = new HashMap<>();
+            }
+            final Integer pid = running.get(new ProcessIdentity(task.topUid, task.topProcessName));
+            if (pid != null) result.put(task.taskId, pid);
+        }
+        return result;
+    }
+
+    private static Map<ProcessIdentity, Integer> indexProcesses(
+            final List<ActivityManager.RunningAppProcessInfo> processes) {
         final Map<ProcessIdentity, Integer> result = new HashMap<>();
-        final List<ActivityManager.RunningAppProcessInfo> processes =
-                mActivityManager.getRunningAppProcesses();
         if (processes == null) {
             return result;
         }
@@ -528,18 +513,6 @@ final class FrameworkTaskObservationSource implements Closeable {
             }
         }
         return result;
-    }
-
-    private Integer findProcessId(
-            final FrameworkTaskSnapshot task,
-            final Map<ProcessIdentity, Integer> runningProcesses) {
-        if (task.topUid < 0 || task.topProcessName == null
-                || task.topProcessName.isEmpty()) {
-            return null;
-        }
-        return runningProcesses.get(new ProcessIdentity(
-                task.topUid,
-                task.topProcessName));
     }
 
     private void publishWindowChanges(
@@ -734,13 +707,7 @@ final class FrameworkTaskObservationSource implements Closeable {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     private static final class ImmersiveEvent {

@@ -35,6 +35,9 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
                 check(!isFixtureBesideDesktop(task, host), "fullscreen fixture accepted");
                 task.windowingMode = 5; task.displayAreaFeatureId = 99;
                 check(!isFixtureBesideDesktop(task, host), "foreign area accepted");
+                task.displayAreaFeatureId = host.displayAreaFeatureId = -1;
+                check(!isFixtureBesideDesktop(task, host), "two unknown areas accepted as one");
+                host.displayAreaFeatureId = 1;
                 task.displayAreaFeatureId = 1; task.rootTaskId = 99;
                 check(!isFixtureBesideDesktop(task, host), "nested fixture accepted");
                 task.rootTaskId = task.taskId; task.componentName = "example.app/.Main";

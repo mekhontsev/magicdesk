@@ -8,6 +8,7 @@ public final class TaskMoveRecoveryTest {
                 static final int WINDOWING_MODE_FREEFORM = 5, WINDOWING_MODE_FULLSCREEN = 1;
                 static final List<String> calls = new ArrayList<>();
                 static int currentDisplay = 4, settledDisplay = 7;
+                static int taskDensity;
                 static boolean failBarrier, missing;
                 static class Display { static final int INVALID_DISPLAY = -1; }
                 static class Rect { }
@@ -45,10 +46,12 @@ public final class TaskMoveRecoveryTest {
                         int mode, Rect bounds, int density, FrameworkWindowGeometry.Plan plan) {
                     check(from == currentDisplay && to == 4 && task == 42, "wrong recovery direction");
                     check(plan == geometry && bounds == geometry.bounds, "recovery lost captured geometry");
+                    if (density != DesktopTaskDensity.UNCHANGED) taskDensity = density;
                     calls.add("move:" + mode); currentDisplay = to;
                 }
                 static void moveExistingTaskAsFullscreen(Object service, int task, int from, int to, int density) {
                     check(from == currentDisplay && to == 4 && task == 42, "wrong fullscreen recovery direction");
+                    if (density != DesktopTaskDensity.UNCHANGED) taskDensity = density;
                     calls.add("move:1"); currentDisplay = to;
                 }
                 static void waitForTaskFreeformBounds(Object service, int display, int task, Rect bounds) {
@@ -67,7 +70,7 @@ public final class TaskMoveRecoveryTest {
     @Test public void delayedMoveIsObservedBeforeSelectingRecoveryDisplay() throws Exception {
         for (int mode : new int[]{1, 5}) {
             verify("int mode = " + mode + ";" + """
-                    restoreFailedTaskMove(new Object(), 42, 4, mode, geometry);
+                    restoreFailedTaskMove(new Object(), 42, 4, mode, geometry, DesktopTaskDensity.UNCHANGED);
                     check(calls.equals(List.of("barrier", "find", "move:" + mode,
                             mode == 5 ? "bounds" : "mode", "visible")), "wrong recovery order: " + calls);
                     """);
@@ -77,16 +80,36 @@ public final class TaskMoveRecoveryTest {
     @Test public void taskRemainingOnSourceUsesTheLocalRecovery() throws Exception {
         verify("""
                 settledDisplay = 4;
-                restoreFailedTaskMove(new Object(), 42, 4, 5, geometry);
+                restoreFailedTaskMove(new Object(), 42, 4, 5, geometry, DesktopTaskDensity.UNCHANGED);
                 check(calls.equals(List.of("barrier", "find", "barrier", "restore:5")),
                         "source recovery changed: " + calls);
+                """);
+    }
+
+    @Test public void densityNeutralMovePreservesOriginalExplicitOverride() throws Exception {
+        verify("""
+                for (int mode : new int[]{1, 5}) {
+                    taskDensity = 240;
+                    restoreFailedTaskMove(new Object(), 42, 4, mode, geometry, DesktopTaskDensity.UNCHANGED);
+                    check(taskDensity == 240, "density-neutral move cleared source override: " + taskDensity);
+                }
+                """);
+    }
+
+    @Test public void returningToReleasedSourceDropsDestinationOverride() throws Exception {
+        verify("""
+                for (int mode : new int[]{1, 5}) {
+                    taskDensity = 360;
+                    restoreFailedTaskMove(new Object(), 42, 4, mode, geometry, 360);
+                    check(taskDensity == 0, "destination override survived return: " + taskDensity);
+                }
                 """);
     }
 
     @Test public void disappearedTaskIsNotRecreated() throws Exception {
         verify("""
                 missing = true;
-                restoreFailedTaskMove(new Object(), 42, 4, 5, geometry);
+                restoreFailedTaskMove(new Object(), 42, 4, 5, geometry, DesktopTaskDensity.UNCHANGED);
                 check(calls.equals(List.of("barrier", "find")), "missing task was mutated: " + calls);
                 """);
     }
@@ -95,7 +118,7 @@ public final class TaskMoveRecoveryTest {
         verify("""
                 failBarrier = true;
                 try {
-                    restoreFailedTaskMove(new Object(), 42, 4, 5, geometry);
+                    restoreFailedTaskMove(new Object(), 42, 4, 5, geometry, DesktopTaskDensity.UNCHANGED);
                     throw new AssertionError("barrier failure swallowed");
                 } catch (ReflectiveOperationException expected) {
                     check(calls.equals(List.of("barrier")), "stale task state used: " + calls);

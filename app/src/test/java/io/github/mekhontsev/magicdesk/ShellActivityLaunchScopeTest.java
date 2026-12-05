@@ -20,6 +20,21 @@ public final class ShellActivityLaunchScopeTest {
     }
 
     @Test
+    public void migrationRequiresAUniqueBestMatchIndependentOfIterationOrder() throws Exception {
+        verify("""
+                var duplicate = new TaskState(main);
+                guard.mDesktopTasks.put(8, duplicate);
+                check(guard.findPhoneLaunchTarget(intent, "app") == null, "guessed an identical component");
+                guard.mDesktopTasks.clear();
+                guard.mDesktopTasks.put(1, new TaskState(new ComponentName("app", "Other")));
+                guard.mDesktopTasks.put(2, new TaskState(alias));
+                guard.mDesktopTasks.put(3, task);
+                check(guard.findPhoneLaunchTarget(intent, "app") == task, "lost a unique exact component");
+                check(guard.findPhoneLaunchTarget(new Intent(null), "app") == null, "guessed a package peer");
+                """);
+    }
+
+    @Test
     public void aliasesMatchButAnotherActivityOrPackageDoesNot() throws Exception {
         verify("""
                 try (var scope = ShellActivityLaunchScope.begin(identity, 7)) {
@@ -103,7 +118,7 @@ public final class ShellActivityLaunchScopeTest {
                     static final int NON_PHONE_LAUNCH_FLAGS = 0;
                     final boolean mEnabled = true;
                     final Membership mMembership = new Membership();
-                    final Map<Integer, TaskState> mDesktopTasks = new HashMap<>();
+                    final Map<Integer, TaskState> mDesktopTasks = new LinkedHashMap<>();
                 """ + RuntimeSourceFixture.methods("ShellExternalTaskMigrationGuard", "findPhoneLaunchTarget")
                 + "}\n" + """
                 public static void verify() throws Exception {

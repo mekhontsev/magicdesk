@@ -182,15 +182,19 @@ class SnapGPUTest(unittest.TestCase):
             self.assertEqual(verify.call_count, 2)
 
     def test_mangler_relocates_host_overrides_without_disabling_sandbox(self):
-        script = self.helper.MANGLER + '\nprintf "%s\\n" "$LD_LIBRARY_PATH" "$VK_DRIVER_FILES" "$LIBGL_DRIVERS_PATH"'
-        env = dict(os.environ, COMPONENT_PATH='/snap/consumer/123/gpu-2404-2',
+        self.helper.stage_bundle(self.gpu, self.prefix, self.root, '123')
+        script = (self.root / self.gpu.mangler).read_text()
+        component = '/snap/consumer/123/' + self.gpu.interface + '-2'
+        env = dict(os.environ, COMPONENT_PATH=component,
                    LD_LIBRARY_PATH='/host/lib', VK_DRIVER_FILES='/host/icd.json')
-        result = subprocess.run(['sh', '-ec', script], env=env, text=True, capture_output=True, timeout=5, check=True)
-        lines = result.stdout.splitlines()
-        self.assertEqual(lines[0], '/snap/consumer/123/gpu-2404-2/lib:/host/lib')
-        self.assertEqual(lines[1], '/snap/consumer/123/gpu-2404-2/share/vulkan/icd.d/freedreno_icd.aarch64.json')
-        self.assertNotIn('MOZ_', self.helper.MANGLER)
-        self.assertNotIn('sandbox', self.helper.MANGLER)
+        result = subprocess.run(['sh', '-ec',
+            '. "$1"; printf "%s\\n" "$LD_LIBRARY_PATH" "$VK_DRIVER_FILES" "$LIBGL_DRIVERS_PATH"',
+            'consumer', str(self.root / self.gpu.mangler)], env=env, text=True,
+            capture_output=True, timeout=5, check=True)
+        self.assertEqual(result.stdout.splitlines(), [component + '/lib:/host/lib',
+            component + '/share/vulkan/icd.d/freedreno_icd.aarch64.json', component + '/lib/dri'])
+        self.assertNotIn('MOZ_', script)
+        self.assertNotIn('sandbox', script)
 
 
 class SnapGPUCore26Test(SnapGPUTest):

@@ -23,7 +23,9 @@ public final class DisplayMirrorLeaseRegistryTest {
                     public void close() { closes++; }
                 }
                 static class Display {
-                    int directAttaches, directDetaches, wraps;
+                    int directAttaches, directDetaches, wraps, releases;
+                    boolean failRelease;
+                    void release() { releases++; if (failRelease) throw new IllegalStateException("display"); }
                     void present(android.view.Surface s) { directAttaches++; }
                     void detachViewer() { directDetaches++; }
                     DisplayPresentationSurface presentation(DisplayPresentationSurface p) { wraps++; return p; }
@@ -31,6 +33,8 @@ public final class DisplayMirrorLeaseRegistryTest {
                 static class Entry {
                     final IBinder owner;
                     final Display display = new Display();
+                    int unlinks;
+                    void unlink() { unlinks++; }
                     Entry(IBinder owner) { this.owner = owner; }
                 }
                 static class DesktopDisplayInfo {
@@ -59,6 +63,7 @@ public final class DisplayMirrorLeaseRegistryTest {
                 }
                 final Map<Integer, Entry> mDisplays = new LinkedHashMap<>();
                 final List<ShellDisplayViewer> mViewers = new ArrayList<>();
+                boolean mClosed;
                 DesktopDisplayInfo[] list() {
                     return new DesktopDisplayInfo[]{new DesktopDisplayInfo(0), new DesktopDisplayInfo(1),
                             new DesktopDisplayInfo(2), new DesktopDisplayInfo(3)};
@@ -96,8 +101,17 @@ public final class DisplayMirrorLeaseRegistryTest {
                     check(primary.closed && first.display.directDetaches == 1 && !peer.closed,
                             "source cleanup did not isolate its leases");
                     check(f.mViewers.size() == 1, "closed leases retained in live registry");
+                    first.display.failRelease = true;
+                    rejects(f::close);
+                    check(peer.closed && f.mViewers.isEmpty() && f.mDisplays.isEmpty(), "shutdown retained owners");
+                    check(first.unlinks == 1 && second.unlinks == 1 && second.display.releases == 1,
+                            "one failure stranded independent tokens");
+                    f.close();
+                    check(first.display.releases == 1, "shutdown repeated terminal cleanup");
+                    rejects(() -> f.open(3, 0, false, owner));
                 }
-                """ + RuntimeSourceFixture.methods("ShellVirtualDisplays", "openViewer", "closeViewer"),
-                "DisplayPresentationGraph");
+                """ + RuntimeSourceFixture.topLevelMethods("ShellVirtualDisplays",
+                        "openViewer", "closeViewer", "close", "requireOpen"),
+                "DisplayPresentationGraph", "ResourceCleanup");
     }
 }

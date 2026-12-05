@@ -59,6 +59,46 @@ public final class HostedPointerInputTest {
             """);
     }
 
+    @Test public void cancellationDrainsContactsAndAllButtonsDespiteTransportFailure() throws Exception {
+        verify("""
+            var f=new Input();
+            var first=new IllegalStateException("contact");
+            var broken=new Output(){
+                public void cancelContacts(){super.cancelContacts();throw first;}
+                public void button(float x,float y,Button b,boolean down){
+                    super.button(x,y,b,down);
+                    if(!down && b==Button.BACK)throw new IllegalStateException("button");
+                }
+            };
+            f.input.bind(broken); broken.direct=true;
+            f.source=InputDevice.SOURCE_MOUSE; f.tool=MotionEvent.TOOL_TYPE_MOUSE;
+            f.buttons=24; f.send(11,1,100,100);
+            f.source=InputDevice.SOURCE_TOUCHSCREEN; f.tool=MotionEvent.TOOL_TYPE_FINGER;
+            f.buttons=0; f.send(0,1,200,200);
+            try{f.input.release();throw new AssertionError("missing error");}
+            catch(IllegalStateException e){check(e==first && e.getSuppressed().length==1,"preserve both failures");}
+            f.input.release();
+            check(!f.input.dragging() && !f.input.navigationHeld() && broken.cancels==1,"state retired");
+            check(broken.edges.equals(List.of("BACK:true","FORWARD:true","BACK:false","FORWARD:false")),
+                "one release for each held button");
+            """);
+    }
+
+    @Test public void rebindingDuringPressDoesNotTransferOtherEdgesToReplacement() throws Exception {
+        verify("""
+            var f=new Input(); var replacement=new Output();
+            var original=new Output(){
+                public void button(float x,float y,Button b,boolean down){
+                    super.button(x,y,b,down); if(down)f.input.bind(replacement);
+                }
+            };
+            f.input.bind(original); f.source=InputDevice.SOURCE_MOUSE; f.tool=MotionEvent.TOOL_TYPE_MOUSE;
+            f.buttons=24; f.send(11,1,100,100);
+            check(original.edges.equals(List.of("BACK:true","BACK:false")), "old output retires exactly its press");
+            check(replacement.edges.isEmpty() && !f.input.navigationHeld(), "no phantom presses");
+            """);
+    }
+
     @Test public void capturedMouseKeepsEveryDeltaAndDoesNotClampOrWarp() throws Exception {
         verify("""
             var f=new Input(); f.source=InputDevice.SOURCE_MOUSE_RELATIVE; f.tool=MotionEvent.TOOL_TYPE_MOUSE;
@@ -143,7 +183,7 @@ public final class HostedPointerInputTest {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 "static " + source.substring(source.indexOf("final class HostedPointerInput"))
                         + "static " + direct.substring(direct.indexOf("final class HostedDirectInput")) + STUBS
-                        + "public static void verify() { " + body + " }", "HostedViewport");
+                        + "public static void verify() { " + body + " }", "HostedViewport", "ResourceCleanup");
     }
 
     @Test public void twoFingersScrollWithoutSelectionAndDoNotClickWhenLifted() throws Exception {

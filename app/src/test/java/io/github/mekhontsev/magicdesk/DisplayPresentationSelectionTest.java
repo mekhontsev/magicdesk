@@ -72,10 +72,9 @@ public final class DisplayPresentationSelectionTest {
                 static class Main { void post(Runnable r) { r.run(); } }
                 static final Main MAIN = new Main();
                 static class DesktopDisplayCatalog {
-                    static DesktopDisplayInfo require(int id, String uniqueId) { return new DesktopDisplayInfo(id); }
-                }
-                static DesktopDisplayInfo requireSource(int id, String uniqueId) {
-                    return new DesktopDisplayInfo(id);
+                    static DesktopDisplayInfo[] read() { return new DesktopDisplayInfo[]{
+                        new DesktopDisplayInfo(1),new DesktopDisplayInfo(2),new DesktopDisplayInfo(3)}; }
+                """ + RuntimeSourceFixture.methods("DesktopDisplayCatalog", "require") + """
                 }
                 static Session forSource(int id) {
                     check(current.outputAttachment, "mirror selection looked up an output attachment to exchange");
@@ -108,7 +107,7 @@ public final class DisplayPresentationSelectionTest {
                     check(current.change.next.size() == 1 && current.change.next.get(current).id == 2,
                             "mirror selection exchanged another binding");
                 }
-                """ + RuntimeSourceFixture.methods("DisplayPresentations", "select"));
+                """ + RuntimeSourceFixture.methods("DisplayPresentations", "select", "selectObserved"));
     }
 
     @Test public void pendingBindingsReserveSourcesAndParticipateInCycleValidation() throws Exception {

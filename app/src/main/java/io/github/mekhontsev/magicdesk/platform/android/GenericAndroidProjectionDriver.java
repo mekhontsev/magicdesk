@@ -54,7 +54,7 @@ final class GenericAndroidProjectionDriver
     @Override
     public void prepareExternalDisplay(
             final Context context,
-            final int physicalDisplayId,
+            final int physicalDisplayId, final String uniqueId,
             final DisplayProfileStore.Profile profile) throws IOException {
         throw new IOException("managed external projection is unavailable");
     }

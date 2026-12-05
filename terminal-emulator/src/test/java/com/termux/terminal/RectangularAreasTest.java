@@ -2,6 +2,25 @@ package com.termux.terminal;
 
 public class RectangularAreasTest extends TerminalTestCase {
 
+	public void testSelectiveEraseFromAndToCursorUsesWholeInterveningLines() {
+		withTerminalSized(4, 3).enterString("ABCDEFGHIJKL\033[2;3H\033[?0J")
+				.assertLinesAre("ABCD", "EF  ", "    ");
+		withTerminalSized(4, 3).enterString("ABCD\033[1\"qE\033[0\"qFGHIJKL\033[2;2H\033[?1J")
+				.assertLinesAre("    ", "E GH", "IJKL");
+	}
+
+	public void testAttributeRectangleUsesInclusiveCoordinatesRelativeToOrigin() {
+		final int b = TextStyle.CHARACTER_ATTRIBUTE_BOLD;
+		for (String finalByte : new String[]{"r", "t"}) {
+			withTerminalSized(5, 4).enterString("\033[2*x\033[4;5;4;5;1$" + finalByte);
+			assertEffectAttributesSet(effectLine(0,0,0,0,0), effectLine(0,0,0,0,0),
+					effectLine(0,0,0,0,0), effectLine(0,0,0,0,b));
+			withTerminalSized(5, 4).enterString("\033[2;4r\033[?69h\033[2;4s\033[?6h\033[2*x\033[2;2;3;3;1$" + finalByte);
+			assertEffectAttributesSet(effectLine(0,0,0,0,0), effectLine(0,0,0,0,0),
+					effectLine(0,0,b,b,0), effectLine(0,0,b,b,0));
+		}
+	}
+
 	/** http://www.vt100.net/docs/vt510-rm/DECFRA */
 	public void testFillRectangularArea() {
 		withTerminalSized(3, 3).enterString("\033[88$x").assertLinesAre("XXX", "XXX", "XXX");

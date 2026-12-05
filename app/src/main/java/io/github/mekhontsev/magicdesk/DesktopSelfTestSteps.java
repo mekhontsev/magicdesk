@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
+import java.util.function.Function;
+
 /** Records self-test steps and controls required-step aborts. */
 final class DesktopSelfTestSteps {
     private DesktopSelfTestSteps() {
@@ -11,6 +13,7 @@ final class DesktopSelfTestSteps {
             final String label,
             final Scenario operation,
             final CheckedSupplier<String> cleanup) throws AbortSelfTest {
+        DesktopSelfTestRunState.checkpoint();
         try {
             operation.run();
         } catch (AbortSelfTest failed) {
@@ -37,46 +40,48 @@ final class DesktopSelfTestSteps {
             final String label,
             final CheckedSupplier<T> operation,
             final String successDetail) throws AbortSelfTest {
-        DesktopSelfTestRunState.checkpoint();
-        DesktopSelfTestHostObserver.stage(code);
-        DesktopSelfTestRunState.stage(result.runId(), code, label);
+        return execute(result, code, label, operation,
+                successDetail == null ? String::valueOf : value -> successDetail);
+    }
+
+    /** Optional steps return their value or null on recorded failure; Stop always propagates. */
+    static <T> T check(final DesktopSelfTestResult result, final String code,
+            final String label, final CheckedSupplier<T> operation) {
+        return check(result, code, label, operation, String::valueOf);
+    }
+
+    static <T> T check(final DesktopSelfTestResult result, final String code,
+            final String label, final CheckedSupplier<T> operation,
+            final Function<T, String> describe) {
         try {
-            final T value = operation.run();
-            DesktopSelfTestRunState.checkpoint();
-            result.add(DesktopSelfTestResult.State.PASS,
-                    code, label,
-                    successDetail == null
-                            ? String.valueOf(value) : successDetail);
-            return value;
-        } catch (DesktopSelfTestRunState.Cancelled cancelled) {
-            throw cancelled;
-        } catch (Exception error) {
-            DesktopSelfTestRunState.checkpoint();
-            failAndAbort(result, code, label, usefulMessage(error));
-            throw new AssertionError("unreachable");
+            return execute(result, code, label, operation, describe);
+        } catch (AbortSelfTest recorded) {
+            return null;
         }
     }
 
-    static <T> void check(
-            final DesktopSelfTestResult result,
-            final String code,
-            final String label,
-            final CheckedSupplier<T> operation) {
+    private static <T> T execute(final DesktopSelfTestResult result, final String code,
+            final String label, final CheckedSupplier<T> operation,
+            final Function<T, String> describe) throws AbortSelfTest {
         DesktopSelfTestRunState.checkpoint();
         DesktopSelfTestHostObserver.stage(code);
         DesktopSelfTestRunState.stage(result.runId(), code, label);
+        final T value;
+        final String detail;
         try {
-            final T value = operation.run();
-            DesktopSelfTestRunState.checkpoint();
-            result.add(DesktopSelfTestResult.State.PASS,
-                    code, label, String.valueOf(value));
-        } catch (DesktopSelfTestRunState.Cancelled cancelled) {
-            throw cancelled;
+            value = operation.run();
+            detail = describe.apply(value);
+        } catch (DesktopSelfTestRunState.Cancelled | DesktopSelfTestResult.StopAfterFirstFailure
+                | AbortSelfTest stop) {
+            throw stop;
         } catch (Exception error) {
             DesktopSelfTestRunState.checkpoint();
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    code, label, usefulMessage(error));
+            result.add(DesktopSelfTestResult.State.FAIL, code, label, usefulMessage(error));
+            throw new AbortSelfTest(code);
         }
+        DesktopSelfTestRunState.checkpoint();
+        result.add(DesktopSelfTestResult.State.PASS, code, label, detail);
+        return value;
     }
 
     static void failAndAbort(
@@ -89,13 +94,7 @@ final class DesktopSelfTestSteps {
     }
 
     static String usefulMessage(final Throwable error) {
-        Throwable current = error;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        final String message = current.getMessage();
-        return message == null || message.isEmpty()
-                ? current.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     interface CheckedSupplier<T> {

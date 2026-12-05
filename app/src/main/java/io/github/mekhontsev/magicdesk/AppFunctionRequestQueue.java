@@ -3,9 +3,11 @@ package io.github.mekhontsev.magicdesk;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 /** Owns each App Function from cancellation registration through service shutdown. */
 final class AppFunctionRequestQueue implements AutoCloseable {
@@ -17,28 +19,8 @@ final class AppFunctionRequestQueue implements AutoCloseable {
         mExecutor = executor;
     }
 
-    FutureTask<Void> create(final Runnable action, final Runnable onCancelled) {
-        final FutureTask<Void> request = new FutureTask<Void>(action, null) {
-            @Override
-            public void run() {
-                final boolean closed;
-                synchronized (AppFunctionRequestQueue.this) { closed = mClosed; }
-                // Cancelling a running request can let the executor dequeue
-                // another one before close() reaches it.
-                if (closed) cancel(false);
-                else super.run();
-            }
-
-            @Override
-            protected void done() {
-                synchronized (AppFunctionRequestQueue.this) {
-                    mPending.remove(this);
-                }
-                if (isCancelled()) {
-                    onCancelled.run();
-                }
-            }
-        };
+    Request create(final Runnable action, final Consumer<Throwable> onFailure) {
+        final Request request = new Request(action, onFailure);
         synchronized (this) {
             if (!mClosed) {
                 mPending.add(request);
@@ -49,14 +31,38 @@ final class AppFunctionRequestQueue implements AutoCloseable {
         return request;
     }
 
-    void execute(final FutureTask<Void> request) {
-        if (request.isDone()) {
-            return;
+    final class Request extends FutureTask<Void> {
+        private final Consumer<Throwable> onFailure;
+
+        private Request(Runnable action, Consumer<Throwable> onFailure) {
+            super(action, null);
+            this.onFailure = onFailure;
         }
-        try {
-            mExecutor.execute(request);
-        } catch (RejectedExecutionException error) {
-            request.cancel(true);
+
+        void submit() {
+            if (isDone()) return;
+            try { mExecutor.execute(this); }
+            catch (RuntimeException error) { setException(error); }
+        }
+
+        @Override public void run() {
+            final boolean closed;
+            synchronized (AppFunctionRequestQueue.this) { closed = mClosed; }
+            // close() can still be delivering a previous request's cancellation.
+            if (closed) cancel(false);
+            else super.run();
+        }
+
+        @Override protected void done() {
+            synchronized (AppFunctionRequestQueue.this) { mPending.remove(this); }
+            // Already terminal; get() cannot wait here.
+            try { get(); }
+            catch (ExecutionException error) { onFailure.accept(error.getCause()); }
+            catch (CancellationException cancelled) { onFailure.accept(cancelled); }
+            catch (InterruptedException impossible) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(impossible);
+            }
         }
     }
 

@@ -17,9 +17,6 @@ final class DeferredContextDragGesture
         default boolean onTap(final View target, final MotionEvent event) {
             return false;
         }
-
-        default void onPointerEvent(final MotionEvent event) {
-        }
     }
 
     private final Listener mListener;
@@ -32,6 +29,7 @@ final class DeferredContextDragGesture
     private boolean mDragging;
     private boolean mContextMenuPending;
     private boolean mPrimaryGesture;
+    private boolean mDiscardUntilUp;
 
     DeferredContextDragGesture(
             final View target,
@@ -48,8 +46,25 @@ final class DeferredContextDragGesture
                 || requireLongPressForDrag ? this : null);
     }
 
+    void cancelForRebind(final View view) {
+        mDiscardUntilUp |= mPrimaryGesture || view.isPressed();
+        reset();
+        view.cancelPendingInputEvents();
+        finishPress(view);
+    }
+
+    private static void finishPress(View target) {
+        target.cancelLongPress();
+        target.setPressed(false);
+    }
+
     @Override
     public boolean onLongClick(final View view) {
+        if (!mPrimaryGesture) {
+            if (!mContextMenuEnabled) return false;
+            mListener.onShowContextMenu(view);
+            return true;
+        }
         mLongPressRecognized = true;
         mContextMenuPending = mContextMenuEnabled;
         return true;
@@ -58,16 +73,20 @@ final class DeferredContextDragGesture
     @Override
     @SuppressLint("ClickableViewAccessibility")
     public boolean onTouch(final View target, final MotionEvent event) {
-        mListener.onPointerEvent(event);
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            mDiscardUntilUp = false;
             mDownX = event.getX();
             mDownY = event.getY();
             reset();
             mPrimaryGesture = !event.isFromSource(InputDevice.SOURCE_MOUSE)
                     || (event.getButtonState()
                             & MotionEvent.BUTTON_PRIMARY) != 0;
+        } else if (mDiscardUntilUp) {
+            if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) mDiscardUntilUp = false;
+            return true;
         } else if (action == MotionEvent.ACTION_MOVE
+                && mPrimaryGesture
                 && !mDragging
                 && movedPastSlop(event)
                 && (!mRequireLongPressForDrag || mLongPressRecognized)) {
@@ -77,17 +96,21 @@ final class DeferredContextDragGesture
             return mDragging;
         } else if (action == MotionEvent.ACTION_UP) {
             if (!mDragging && mContextMenuPending) {
-                mListener.onShowContextMenu(target);
                 reset();
+                finishPress(target);
+                mListener.onShowContextMenu(target);
                 return true;
             }
             if (mDragging) {
                 reset();
+                finishPress(target);
                 return true;
             }
             if (mPrimaryGesture) {
                 reset();
-                return mListener.onTap(target, event);
+                final boolean consumed = mListener.onTap(target, event);
+                if (consumed) finishPress(target);
+                return consumed;
             }
             reset();
         } else if (action == MotionEvent.ACTION_CANCEL) {

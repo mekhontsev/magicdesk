@@ -37,8 +37,7 @@ public final class MediaTrackMuxerTest {
         assertFalse(mux.contains("catch (IllegalStateException ignored)"));
         assertFalse(mux.contains("finally"));
         final String copy = source.substring(source.indexOf("private static void copyTrack("));
-        assertTrue(copy.indexOf("checkSampleSize(extractor.getSampleSize(), buffer.capacity())")
-                < copy.indexOf("extractor.readSampleData("));
+        RuntimeSourceFixture.assertOrder(copy, "checkSampleSize(extractor.getSampleSize(), buffer.capacity())", "extractor.readSampleData(");
     }
 
     @Test

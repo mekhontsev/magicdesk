@@ -1,8 +1,10 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "web_session.h"
+#include "../magicdesk_child_fds.h"
 #include "../magicdesk_unix_connect.h"
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -25,11 +27,10 @@ static void accept_one(int listener,const char *endpoint) {
     int fd=accept4(listener,NULL,NULL,SOCK_CLOEXEC|SOCK_NONBLOCK);
     if (fd<0) return;
     for (unsigned i=0;i<FLOWS*2;i+=2) if (streams[i].fd<0) {
-        int peer=md_unix_connect(endpoint);
-        if (peer>=0 && fcntl(peer,F_SETFL,O_NONBLOCK)==0) {
+        int peer=md_unix_connect(endpoint,MD_UNIX_TRY);
+        if (peer>=0) {
             streams[i].fd=fd; streams[i+1].fd=peer; return;
         }
-        if (peer>=0) close(peer);
         break;
     }
     close(fd);
@@ -82,7 +83,8 @@ int md_web_session_start(void) {
     if (child<0) goto fail;
     if (!child) {
         if (prctl(PR_SET_PDEATHSIG,SIGKILL) || getppid()!=parent) _exit(1);
-        close(0); close(1); close(2);
+        listener=md_child_detach(listener);
+        if (listener<0) _exit(1);
         relay(listener,endpoint); _exit(0);
     }
     unsetenv("MAGICDESK_WEB_ENDPOINT"); close(listener); return 0;

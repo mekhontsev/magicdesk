@@ -27,8 +27,7 @@ public final class TermuxResultContractTest {
     public void registrationOwnsTheTimerAndPendingIntentUntilTaken()
             throws Exception {
         final String source = source();
-        assertTrue(source.indexOf("PendingIntent.getBroadcast(")
-                < source.indexOf("PENDING.put("));
+        RuntimeSourceFixture.assertOrder(source, "PendingIntent.getBroadcast(", "PENDING.put(");
         assertTrue(source.contains("take(registration.requestId)"));
         assertTrue(source.contains("final Registration pending = take(requestId)"));
         assertTrue(source.contains("MAIN.removeCallbacks(pending.timeout)"));

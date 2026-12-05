@@ -36,6 +36,30 @@ final class AutomationFileTransfers {
         void delete(FileIdentity file) throws IOException;
     }
 
+    interface VerifiedOpener<T extends Closeable> {
+        T open(FileIdentity file) throws IOException;
+    }
+
+    /** Hand an unpublished upload to a digest-checking consumer; no pathname outlives the handoff. */
+    synchronized <T extends Closeable> T takeUpload(String id, String sha, VerifiedOpener<T> opener)
+            throws IOException, JSONException {
+        final JSONObject transfer = load(identifier(id));
+        requireActive(transfer);
+        if (!transfer.getBoolean("upload") || !sha.equals(transfer.getString("sha256"))
+                || transfer.getLong("offset") != transfer.getLong("size")) {
+            throw new IllegalArgumentException("complete unpublished upload with matching SHA-256 required");
+        }
+        final FileIdentity file = FileIdentity.parse(transfer.getJSONObject("file"));
+        final T descriptor = opener.open(file);
+        try {
+            mStorage.delete(file);
+            save(transfer.put("state", "consumed"));
+            return descriptor;
+        } catch (IOException | JSONException | RuntimeException failure) {
+            try (descriptor) { throw failure; }
+        }
+    }
+
     private final Path mDirectory;
     private final Storage mStorage;
 
@@ -76,7 +100,7 @@ final class AutomationFileTransfers {
         if (!Path.of(path).isAbsolute() || !Path.of(path).normalize().toString().equals(path)) {
             throw new IllegalArgumentException("path must be absolute and normalized");
         }
-        final long size = upload ? args.getLong("size") : 0;
+        final long size = upload ? AutomationJsonArguments.requiredLong(args, "size") : 0;
         final String sha = upload ? digestArgument(args.getString("sha256")) : "";
         if (size < 0) throw new IllegalArgumentException("size must be nonnegative");
         final boolean overwrite = upload && args.optBoolean("overwrite", false);
@@ -114,7 +138,7 @@ final class AutomationFileTransfers {
         if (encoded.length() > (CHUNK_BYTES + 2) / 3 * 4) throw new IllegalArgumentException("chunk too large");
         final byte[] data = Base64.getDecoder().decode(encoded);
         if (data.length == 0 || data.length > CHUNK_BYTES) throw new IllegalArgumentException("invalid chunk size");
-        final long offset = args.getLong("offset");
+        final long offset = AutomationJsonArguments.requiredLong(args, "offset");
         final long acknowledged = transfer.getLong("offset");
         final long size = transfer.getLong("size");
         if (offset < 0 || offset > size || data.length > size - offset) {
@@ -162,8 +186,8 @@ final class AutomationFileTransfers {
     private JSONObject download(JSONObject transfer, JSONObject args) throws IOException, JSONException {
         requireActive(transfer);
         final FileIdentity file = FileIdentity.parse(transfer.getJSONObject("file"));
-        final long offset = args.getLong("offset");
-        final int length = args.optInt("length", CHUNK_BYTES);
+        final long offset = AutomationJsonArguments.requiredLong(args, "offset");
+        final int length = AutomationJsonArguments.optionalInt(args, "length", CHUNK_BYTES);
         if (offset < 0 || offset > file.size || length < 1 || length > CHUNK_BYTES) {
             throw new IllegalArgumentException("invalid download range");
         }
@@ -220,12 +244,12 @@ final class AutomationFileTransfers {
     private Path journal(String id) { return mDirectory.resolve(id + ".json"); }
 
     private JSONObject load(String id) throws IOException, JSONException {
-        return new JSONObject(PrivateJsonJournal.read(journal(id), MAX_JOURNAL_BYTES));
+        return new JSONObject(PrivateTextJournal.read(journal(id), MAX_JOURNAL_BYTES));
     }
 
     private void save(JSONObject transfer) throws IOException, JSONException {
         final Path path = journal(transfer.getString("transferId"));
-        PrivateJsonJournal.write(path, transfer.toString(), MAX_JOURNAL_BYTES);
+        PrivateTextJournal.write(path, transfer.toString(), MAX_JOURNAL_BYTES);
     }
 
     private void reserveJournal() throws IOException, JSONException {

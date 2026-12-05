@@ -65,22 +65,7 @@ final class ApplicationIcons {
     /** One-shot consumers share the same batches, including a completed lookup with no artwork. */
     Runnable request(ApplicationIconKey key, Consumer<Bitmap> complete) {
         if (key == null) { complete.accept(null); return () -> { }; }
-        final var cache = cache(key);
-        final class Request implements Runnable {
-            boolean closed;
-            Runnable unsubscribe;
-            @Override public void run() {
-                if (closed || !cache.snapshot().containsKey(key)) return;
-                Bitmap artwork = cache.snapshot().get(key);
-                close();
-                complete.accept(artwork);
-            }
-            void close() { if (!closed) { closed = true; unsubscribe.run(); } }
-        }
-        var request = new Request();
-        request.unsubscribe = cache.subscribe(key, request);
-        request.run();
-        return request::close;
+        return cache(key).request(key, complete);
     }
 
     static void refresh() {
@@ -96,7 +81,7 @@ final class ApplicationIcons {
     }
 
     private void guestIdentity(ShellAccess.Snapshot state) {
-        int uid = state.isReady() ? state.uid : -1;
+        int uid = state.readyUidOr(-1);
         if (guestUid != uid) { guestUid = uid; guest.reset(); distributions.reset(); }
     }
 
@@ -105,13 +90,14 @@ final class ApplicationIcons {
         String identity = endpoint.packageName + "|" + endpoint.service + "|" + endpoint.uid
                 + "|" + endpoint.homeDirectory + "|" + endpoint.error;
         var state = TermuxConnectionStatus.get().current(endpoint).state();
-        if (!identity.equals(termuxIdentity) || state == TermuxConnectionStatus.State.READY && connection != state) {
+        boolean reconnected = state == TermuxConnectionStatus.State.READY && connection != state;
+        connection = state;
+        if (!identity.equals(termuxIdentity) || reconnected) {
             termuxIdentity = identity;
             termuxEpoch++;
             termux.reset();
             distributions.reset();
         }
-        connection = state;
         return endpoint;
     }
 
@@ -140,12 +126,13 @@ final class ApplicationIcons {
             for (var backend : new DesktopExecBackend[]{DesktopExecBackend.APP, DesktopExecBackend.SHELL}) {
                 try {
                     var selected = keys.stream().filter(key -> key.backend() == backend).toList();
-                    if (selected.isEmpty() || backend == DesktopExecBackend.SHELL
-                            && (!ShellAccess.isReady() || ShellAccess.currentSnapshot().uid != owner)) continue;
+                    if (selected.isEmpty() || backend == DesktopExecBackend.SHELL && owner < 0) continue;
+                    var execution = new CommandExecution(context, backend);
+                    if (backend == DesktopExecBackend.SHELL && execution.uid != owner) continue;
                     var args = new java.util.ArrayList<String>();
                     args.add("icons");
                     selected.forEach(key -> args.add(key.guestReference()));
-                    String text = GuestEnvironmentOperations.read(new CommandExecution(context, backend), "", args.toArray(String[]::new));
+                    String text = GuestEnvironmentOperations.read(execution, "", args.toArray(String[]::new));
                     if (text.length() > keys.size() * 34000) throw new IllegalArgumentException("Icon reply too large");
                     var records = new JSONArray(text);
                     for (int i = 0; i < records.length(); i++) {

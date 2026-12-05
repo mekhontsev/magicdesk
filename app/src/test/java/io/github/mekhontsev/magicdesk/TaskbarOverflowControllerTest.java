@@ -11,9 +11,12 @@ public final class TaskbarOverflowControllerTest {
                 static class Panel { }
                 static class DesktopPanelWindowController {
                     Panel requested;
-                    int hides;
+                    int hides; boolean failHide;
                     boolean isRequested(Panel panel) { return panel != null && requested == panel; }
-                    void hide(Panel panel) { check(requested == panel, "wrong panel hidden"); requested = null; hides++; }
+                    void hide(Panel panel) {
+                        check(requested == panel, "wrong panel hidden"); requested = null; hides++;
+                        if(failHide)throw new IllegalStateException("panel detached");
+                    }
                 }
                 static class Activity {
                     DesktopPanelWindowController panels = new DesktopPanelWindowController();
@@ -51,6 +54,12 @@ public final class TaskbarOverflowControllerTest {
                     check(f.mActivity.panels.requested == null && f.mPanel == null && f.mList == null,
                             "release retained panel");
                     check(f.mItems.isEmpty(), "release retained entries");
+                    otherDisplay.setItems(List.of(first));
+                    otherDisplay.mActivity.panels.failHide=true;
+                    try{otherDisplay.release();throw new AssertionError("hide failure lost");}
+                    catch(IllegalStateException expected){}
+                    check(otherDisplay.mItems.isEmpty() && otherDisplay.mPanel==null && otherDisplay.mList==null,
+                            "failed hide retained a dead panel");
                 }
                 """ + RuntimeSourceFixture.methods("TaskbarOverflowController", "setItems", "hide", "release"));
     }
@@ -64,5 +73,45 @@ public final class TaskbarOverflowControllerTest {
         assertTrue(render.contains("mOverflow.setItems(items.subList(visibleCount, items.size()))"));
         assertFalse(render.contains("mOverflow.clear()"));
         assertFalse(render.contains("mOverflow.release()"));
+    }
+
+    @Test public void appearanceRefreshPublishesItemsOnlyAfterAllRowsHaveChildren() throws Exception {
+        String panel = RuntimeSourceFixture.nestedClass("TaskbarController", "PanelView");
+        assertFalse("a change in pin count reallocates every panel, including incomplete rows",
+                panel.contains("renderPins("));
+        String appearance = RuntimeSourceFixture.topLevelMethods("TaskbarController", "applyAppearance");
+        int update = appearance.indexOf("panel.update(definition)");
+        int render = appearance.indexOf("renderPins(");
+        assertTrue(update >= 0 && render > update && render == appearance.lastIndexOf("renderPins("));
+    }
+
+    @Test public void taskOrderRetainsPositionsButNotOldSnapshots() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class TaskRepository {record TaskEntry(int taskId, boolean listed) {}}
+                record Snapshot(List<TaskRepository.TaskEntry> tasks){}
+                Snapshot snapshot;
+                Fixture mActivity=this;
+                Snapshot getTaskSnapshot(){return snapshot;}
+                boolean isTaskbarTask(TaskRepository.TaskEntry t){return t.listed;}
+                final LinkedHashMap<Integer,TaskRepository.TaskEntry> mOrderedTasks=new LinkedHashMap<>();
+                public static void verify(){
+                    Fixture f=new Fixture();
+                    var a=new TaskRepository.TaskEntry(1,true);
+                    var b=new TaskRepository.TaskEntry(2,true);
+                    var nextB=new TaskRepository.TaskEntry(2,true);
+                    var hiddenA=new TaskRepository.TaskEntry(1,false);
+                    var c=new TaskRepository.TaskEntry(3,true);
+                    f.snapshot=new Snapshot(List.of(a,b));
+                    var first=f.getOrderedTaskbarTasks();
+                    f.snapshot=new Snapshot(List.of(c,nextB,a));
+                    var next=f.getOrderedTaskbarTasks();
+                    check(first.equals(List.of(a,b)) && next.equals(List.of(a,nextB,c)) && next.get(1)==nextB,
+                        "refresh reordered tasks, retained stale details or mutated the previous snapshot");
+                    f.snapshot=new Snapshot(List.of(c,hiddenA));
+                    check(f.getOrderedTaskbarTasks().equals(List.of(c)), "filtered or closed task retained");
+                    f.snapshot=new Snapshot(List.of(a,c));
+                    check(f.getOrderedTaskbarTasks().equals(List.of(c,a)), "returning task kept a dead position");
+                }
+                """ + RuntimeSourceFixture.topLevelMethods("TaskbarController", "getOrderedTaskbarTasks"));
     }
 }

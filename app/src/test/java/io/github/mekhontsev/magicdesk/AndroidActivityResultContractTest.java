@@ -33,9 +33,8 @@ public final class AndroidActivityResultContractTest {
         assertTrue(complete.contains("catch (JSONException | RuntimeException error)"));
         assertTrue(complete.contains("releaseGrants(grants);"));
         assertTrue(complete.contains("catch (RuntimeException cleanupFailure)"));
-        assertTrue(complete.indexOf("fail(id, error)")
-                > complete.indexOf("error.addSuppressed(cleanupFailure)"));
-        assertTrue(store.contains("for (final String uri : result.returnedUris)"));
+        RuntimeSourceFixture.assertOrder(complete, "error.addSuppressed(cleanupFailure)", "fail(id, error)");
+        assertTrue(store.contains("for (final String uri : AndroidActivityResultData.returnedUris(result.json))"));
         assertFalse(store.contains("getClipData()"));
         assertFalse(store.contains("getExtras()"));
     }

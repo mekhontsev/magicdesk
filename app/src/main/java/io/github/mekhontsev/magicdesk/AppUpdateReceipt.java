@@ -19,6 +19,27 @@ final class AppUpdateReceipt {
 
     private AppUpdateReceipt() { }
 
+    static String diagnostic(String message) {
+        // Two diagnostics share the frame with fixed keys, bounded identifiers and scalar status.
+        // A JSON escape needs at most six bytes per UTF-16 code unit.
+        return BoundedText.prefix(message, (MAX_BYTES - 512) / (2 * 6));
+    }
+
+    static void submitted(JSONObject receipt, StagedAppUpdate staged) throws JSONException {
+        receipt.put("sessionId", staged.sessionId).put("versionCode", staged.versionCode)
+                .put("versionName", staged.versionName).put("state", "submitted");
+    }
+
+    static JSONObject fromStored(String saved) throws JSONException {
+        final JSONObject receipt = new JSONObject(saved);
+        // The store serializes start and status. A reader cannot see a live preparation;
+        // the submit marker is durable before the first call that can start installation.
+        if ("preparing".equals(receipt.getString("state"))) {
+            receipt.put("state", "failed").put("detail", "update preparation interrupted before submission");
+        }
+        return receipt;
+    }
+
     static void merge(JSONObject receipt, JSONObject result) throws IOException, JSONException {
         if (!receipt.getString("updateId").equals(result.getString("updateId"))
                 || receipt.getInt("sessionId") != result.getInt("sessionId")) {
@@ -28,15 +49,18 @@ final class AppUpdateReceipt {
         if (!java.util.Set.of("installed", "failed", "user_action_required", "completion_unknown").contains(state)) {
             throw new IOException("invalid worker result state");
         }
+        final Integer installerStatus = result.has("installerStatus") ? result.getInt("installerStatus") : null;
+        final String power = result.has("powerRestore") ? result.getString("powerRestore") : null;
+        if (power != null && !java.util.Set.of("pending", "restored", "failed", "not_requested").contains(power)) {
+            throw new IOException("invalid update power restoration state");
+        }
+        // status() retains and reports the original receipt when a worker result is invalid.
         receipt.put("state", state).put("detail", result.optString("detail"));
-        if (result.has("installerStatus")) receipt.put("installerStatus", result.getInt("installerStatus"));
-        if (result.has("powerRestore")) {
-            String power = result.getString("powerRestore");
-            if (!java.util.Set.of("pending", "restored", "failed", "not_requested").contains(power)) {
-                throw new IOException("invalid update power restoration state");
-            }
+        if (installerStatus != null) receipt.put("installerStatus", installerStatus);
+        if (power != null) {
             receipt.put("powerRestore", power).put("powerRestoreError", result.optString("powerRestoreError"));
         }
+        if (result.has("runtimeStartError")) receipt.put("runtimeStartError", result.optString("runtimeStartError"));
     }
 
     static void write(OutputStream stream, JSONObject result) throws IOException {
@@ -65,6 +89,19 @@ final class AppUpdateReceipt {
         } catch (EOFException pending) {
             return null;
         }
+    }
+
+    static void readInto(JSONObject receipt, InputStream stream) throws IOException, JSONException {
+        final JSONObject installation = read(stream);
+        if (installation == null) return;
+        merge(receipt, installation);
+        if (!"installed".equals(receipt.getString("state"))) return;
+        final JSONObject resume = read(stream);
+        if (resume == null) return;
+        if (!"installed".equals(resume.getString("state"))) {
+            throw new IOException("resume receipt contradicts completed installation");
+        }
+        merge(receipt, resume);
     }
 
     private static byte[] digest(byte[] bytes) {

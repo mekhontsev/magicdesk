@@ -63,12 +63,10 @@ final class RuntimeDisplayInputCoordinator {
     }
 
     void destroy() {
+        if (mDestroyed) return;
         mDestroyed = true;
-        mRequests.invalidate();
-        completeSelection(false, "input runtime is closed");
-        mInputDevices.stop();
-        mInputSession.destroy();
-        restoreShowImeOverride();
+        ResourceCleanup.run(mRequests::invalidate, () -> completeSelection(false, "input runtime is closed"),
+                mInputDevices::stop, mInputSession::destroy, this::restoreShowImeOverride);
     }
 
     boolean hasHardwareKeyboard() {
@@ -110,7 +108,7 @@ final class RuntimeDisplayInputCoordinator {
             throw failure;
         } finally {
             // A superseded observer may immediately select a third display.
-            if (previous != null) previous.onComplete(new TaskRepository.ActionResult(false, "input selection was superseded"));
+            notifySelection(previous, false, "input selection was superseded");
         }
         finishSelectionIfSettled();
     }
@@ -126,7 +124,16 @@ final class RuntimeDisplayInputCoordinator {
     private void completeSelection(boolean success, String message) {
         final TaskRepository.ActionCallback callback = mSelectionCompletion;
         mSelectionCompletion = null;
-        if (callback != null) callback.onComplete(new TaskRepository.ActionResult(success, message));
+        notifySelection(callback, success, message);
+    }
+
+    private static void notifySelection(TaskRepository.ActionCallback callback, boolean success, String message) {
+        if (callback == null) return;
+        try {
+            callback.onComplete(new TaskRepository.ActionResult(success, message));
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Input selection observer failed", failure);
+        }
     }
 
     int requestedDisplay() { return mInputDisplayId; }
@@ -144,9 +151,8 @@ final class RuntimeDisplayInputCoordinator {
         }
     }
 
-    boolean isMouseBridgeReady() {
-        return !mDestroyed
-                && mInputSession.isPointerReady(mInputDisplayId);
+    boolean isPointerTransportReady(int displayId) {
+        return isInputDisplay(displayId) && mInputSession.isPointerReady(displayId);
     }
 
     boolean isFullShortcutMode() {
@@ -223,7 +229,7 @@ final class RuntimeDisplayInputCoordinator {
                     "Could not stop display input", error.getMessage(), error);
             completion.accept(false);
         } finally {
-            if (previous != null) previous.onComplete(new TaskRepository.ActionResult(false, "input target was released"));
+            notifySelection(previous, false, "input target was released");
         }
     }
 
@@ -231,8 +237,7 @@ final class RuntimeDisplayInputCoordinator {
             final int displayId,
             final float deltaX,
             final float deltaY) {
-        return isInputDisplay(displayId)
-                && mInputSession.isPointerReady(displayId)
+        return isPointerTransportReady(displayId)
                 && mInputSession.movePointer(deltaX, deltaY);
     }
 
@@ -240,25 +245,16 @@ final class RuntimeDisplayInputCoordinator {
             final int displayId,
             final int button,
             final boolean pressed) {
-        return isInputDisplay(displayId)
-                && button == MotionEvent.BUTTON_PRIMARY
-                && mInputSession.isPointerReady(displayId)
+        return button == MotionEvent.BUTTON_PRIMARY && isPointerTransportReady(displayId)
                 && mInputSession.setPrimaryButtonPressed(pressed);
     }
 
     boolean clickPointer(final int displayId, final int button) {
-        if (!isInputDisplay(displayId)) {
-            return false;
-        }
-        if (!mInputSession.isPointerReady(displayId)) {
-            return false;
-        }
-        return mInputSession.clickPointer(button);
+        return isPointerTransportReady(displayId) && mInputSession.clickPointer(button);
     }
 
     boolean scrollPointer(final int displayId, final float amount) {
-        return isInputDisplay(displayId)
-                && mInputSession.isPointerReady(displayId)
+        return isPointerTransportReady(displayId)
                 && mInputSession.scrollPointer(amount);
     }
 

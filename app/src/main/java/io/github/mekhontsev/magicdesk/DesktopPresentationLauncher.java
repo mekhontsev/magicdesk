@@ -36,17 +36,18 @@ final class DesktopPresentationLauncher {
                 if (DesktopOperations.isSessionTransitionInProgress()) {
                     throw new IllegalStateException("Another desktop transition is in progress");
                 }
-                final DesktopDisplayInfo reference = DesktopDisplayCatalog.require(request.output.id, request.output.uniqueId);
+                final var catalog = DesktopDisplayCatalog.read();
+                final DesktopDisplayInfo reference = DesktopDisplayCatalog.require(catalog, request.output.id, request.output.uniqueId);
                 request.attachment = DisplayPresentations.forOutput(reference.id);
                 if (request.attachment != null) {
-                    request.source = DesktopDisplayCatalog.require(request.attachment.source.id,
-                            request.attachment.source.uniqueId);
+                    final var attached = request.attachment.source;
+                    request.source = DesktopDisplayCatalog.require(catalog, attached.id, attached.uniqueId);
                     request.main.post(() -> launch(context, request));
                     return;
                 }
                 final DisplayProfiles.CreationDefaults defaults = DisplayProfiles.desktopCreationDefaults(reference,
                         DisplayMetrics.DENSITY_DEVICE_STABLE);
-                request.source = selectSource(reference, DesktopDisplayCatalog.read(), defaults.originProfileKey);
+                request.source = selectSource(reference, catalog, defaults.originProfileKey);
                 if (request.source != null) {
                     request.main.post(() -> launch(context, request));
                     return;

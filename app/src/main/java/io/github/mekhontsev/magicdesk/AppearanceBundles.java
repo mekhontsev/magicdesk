@@ -6,7 +6,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -29,12 +28,7 @@ final class AppearanceBundles {
     private static void validate(String json, Map<String, ThemeBundle.Entry> entries) throws IOException {
         var resources = parse(json).resources();
         if (!resources.bundle().isEmpty()) throw new IOException("Portable theme.json must omit its installed bundle digest");
-        for (var item : references(resources).entrySet()) {
-            var entry = entries.get(item.getKey());
-            if (entry == null || entry.kind() != item.getValue()) {
-                throw new IOException("Missing or wrong-kind theme resource: " + item.getKey());
-            }
-        }
+        validateResources(resources, entries);
     }
 
     private static ShellAppearance parse(String document) throws IOException {
@@ -42,21 +36,13 @@ final class AppearanceBundles {
         catch (JSONException | IllegalArgumentException error) { throw new IOException(error.getMessage(), error); }
     }
 
-    private static Map<String, ThemeBundle.Kind> references(ShellResources resources) throws IOException {
-        Map<String, ThemeBundle.Kind> references = new TreeMap<>();
-        for (String path : resources.iconAssets().values()) reference(references, path, ThemeBundle.Kind.ICON);
-        reference(references, resources.font(), ThemeBundle.Kind.FONT);
-        reference(references, resources.wallpaper(), ThemeBundle.Kind.WALLPAPER);
+    private static void validateResources(ShellResources resources, Map<String, ThemeBundle.Entry> entries) throws IOException {
+        for (String path : resources.iconAssets().values()) ThemeBundle.require(entries, path, ThemeBundle.Kind.ICON);
+        if (!resources.font().isEmpty()) ThemeBundle.require(entries, resources.font(), ThemeBundle.Kind.FONT);
+        if (!resources.wallpaper().isEmpty()) ThemeBundle.require(entries, resources.wallpaper(), ThemeBundle.Kind.WALLPAPER);
         if (resources.shader() != null) for (var texture : resources.shader().textures()) {
-            reference(references, texture.path(), ThemeBundle.Kind.WALLPAPER);
+            texture.checkSize(ThemeBundle.require(entries, texture.path(), ThemeBundle.Kind.WALLPAPER).image());
         }
-        return references;
-    }
-
-    private static void reference(Map<String, ThemeBundle.Kind> references, String path, ThemeBundle.Kind kind) throws IOException {
-        if (path.isEmpty()) return;
-        var previous = references.putIfAbsent(path, kind);
-        if (previous != null && previous != kind) throw new IOException("Theme resource is used for incompatible roles: " + path);
     }
 
     static void write(ShellAppearance appearance, OutputStream output) throws IOException {
@@ -66,18 +52,17 @@ final class AppearanceBundles {
     static void write(ThemeBundleStore store, ShellAppearance appearance, OutputStream output) throws IOException {
         final String document;
         try {
-            document = ShellAppearanceJson.encode(appearance.withResources(appearance.resources().withBundle(""))).toString(2);
+            document = ShellAppearanceJson.formatDocument(
+                    ShellAppearanceJson.encode(appearance.withResources(appearance.resources().withBundle(""))));
         } catch (JSONException error) { throw new IOException(error.getMessage(), error); }
-        var limits = store.limits();
-        byte[] bytes = document.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > limits.themeBytes()) throw new IOException("Appearance document exceeds theme byte budget");
-        var references = references(appearance.resources());
-        if (!references.isEmpty()) {
-            var bundle = store.open(appearance.resources().bundle());
-            for (var item : references.entrySet()) bundle.require(item.getKey(), item.getValue());
-            store.exportBundle(bundle.digest(), document, output);
+        var resources = appearance.resources();
+        if (resources.hasBundleAssets()) {
+            store.exportBundle(resources.bundle(), document, output, (json, entries) -> validateResources(resources, entries));
             return;
         }
+        var limits = store.limits();
+        byte[] bytes = document.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > limits.bytes(ThemeBundle.Kind.THEME)) throw new IOException("Appearance document exceeds theme byte budget");
         if (bytes.length > limits.expandedBytes() || 22 + bytes.length + 96 > limits.archiveBytes()) {
             throw new IOException("Export exceeds theme byte budget");
         }

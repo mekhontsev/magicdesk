@@ -36,14 +36,14 @@ final class LinuxGamepads implements Closeable, InputManager.InputDeviceListener
     private boolean observing;
 
     static LinuxGamepads prepare(Context context, CommandExecution commands) throws IOException {
-        return commands.termux == null ? new LinuxGamepads(context, commands.uid) : null;
+        return commands.termux == null ? new LinuxGamepads(context, commands) : null;
     }
 
-    private LinuxGamepads(Context context, int uid) throws IOException {
+    private LinuxGamepads(Context context, CommandExecution commands) throws IOException {
         inputs = context.getSystemService(InputManager.class);
-        endpoint = new ExecutorSocketEndpoint(uid, 0, ShellAccess::openUnixEndpoint, socket -> {
+        endpoint = new ExecutorSocketEndpoint(commands.uid, 0, commands.endpointFactory(), socket -> {
             Connection connection = new Connection(ParcelFileDescriptor.dup(socket.getFileDescriptor()));
-            MAIN.post(() -> attach(connection));
+            if (!MAIN.post(() -> attach(connection))) connection.close();
         }, error -> {
             android.util.Log.w("MagicDeskGamepads", "Gamepad endpoint closed", error);
             close();
@@ -57,22 +57,36 @@ final class LinuxGamepads implements Closeable, InputManager.InputDeviceListener
 
     private void attach(Connection connection) {
         if (closed.get()) { connection.close(); return; }
-        if (!observing && inputs != null) {
-            observing = true; inputs.registerInputDeviceListener(this, MAIN);
-            for (int id : inputs.getInputDeviceIds()) updateDevice(id);
+        try {
+            if (!observing && inputs != null) {
+                inputs.registerInputDeviceListener(this, MAIN);
+                observing = true;
+                for (int id : inputs.getInputDeviceIds()) updateDevice(id);
+            }
+            connections.add(connection);
+            for (AndroidGamepad pad : devices.values()) connection.send(pad.description());
+            connection.send(GamepadWire.packet(GamepadWire.READY, 0, 0).array());
+            connection.start();
+        } catch (RuntimeException | Error failure) {
+            connections.remove(connection);
+            try {
+                ResourceCleanup.run(connection::close, () -> { if (connections.isEmpty()) stopObserving(); });
+            } catch (RuntimeException | Error cleanup) { ResourceCleanup.combine(failure, cleanup); }
+            if (failure instanceof Error fatal) throw fatal;
+            android.util.Log.w("MagicDeskGamepads", "Could not attach gamepad client", failure);
         }
-        connections.add(connection);
-        for (AndroidGamepad pad : devices.values()) connection.send(pad.description());
-        connection.send(GamepadWire.packet(GamepadWire.READY, 0, 0).array());
-        connection.start();
     }
 
     private void detach(Connection connection) {
-        connections.remove(connection);
+        if (!connections.remove(connection)) return;
         if (!connections.isEmpty()) { renderRumble(); return; }
-        if (observing && inputs != null) inputs.unregisterInputDeviceListener(this);
+        stopObserving();
+    }
+
+    private void stopObserving() {
+        if (!observing) return;
         observing = false;
-        neutralize(); devices.clear();
+        ResourceCleanup.run(() -> inputs.unregisterInputDeviceListener(this), this::neutralize, devices::clear);
     }
 
     private void send(byte[] packet) {
@@ -101,9 +115,9 @@ final class LinuxGamepads implements Closeable, InputManager.InputDeviceListener
             send(GamepadWire.packet(GamepadWire.REMOVE, previous.slot, 0).array());
         }
     }
-    @Override public void onInputDeviceAdded(int id) { updateDevice(id); }
-    @Override public void onInputDeviceChanged(int id) { updateDevice(id); }
-    @Override public void onInputDeviceRemoved(int id) { removeDevice(id); }
+    @Override public void onInputDeviceAdded(int id) { if (observing && !closed.get()) updateDevice(id); }
+    @Override public void onInputDeviceChanged(int id) { if (observing && !closed.get()) updateDevice(id); }
+    @Override public void onInputDeviceRemoved(int id) { if (observing && !closed.get()) removeDevice(id); }
 
     void focus(Object owner, boolean focused) {
         if (closed.get()) return;
@@ -124,7 +138,7 @@ final class LinuxGamepads implements Closeable, InputManager.InputDeviceListener
     }
 
     boolean key(Object owner, KeyEvent event) {
-        if (!AndroidGamepad.accepts(event.getDevice())) return false;
+        if (!observing || closed.get() || !AndroidGamepad.accepts(event.getDevice())) return false;
         AndroidGamepad pad = devices.get(event.getDeviceId());
         if (pad == null || !pad.handlesKey(event.getKeyCode())) return false;
         if (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP) return true;
@@ -134,7 +148,8 @@ final class LinuxGamepads implements Closeable, InputManager.InputDeviceListener
     }
 
     boolean motion(Object owner, MotionEvent event) {
-        if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || !AndroidGamepad.accepts(event.getDevice())) return false;
+        if (!observing || closed.get() || !event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+                || !AndroidGamepad.accepts(event.getDevice())) return false;
         AndroidGamepad pad = devices.get(event.getDeviceId());
         if (pad == null) return false;
         focus(owner, true);
@@ -147,10 +162,12 @@ final class LinuxGamepads implements Closeable, InputManager.InputDeviceListener
         if (endpoint != null) endpoint.close();
         MAIN.post(() -> {
             if (active == this) active = null;
-            focusOwner = null; neutralize();
-            for (Connection connection : java.util.List.copyOf(connections)) connection.close();
-            if (observing && inputs != null) inputs.unregisterInputDeviceListener(this);
-            observing = false; devices.clear();
+            focusOwner = null;
+            ResourceCleanup.run(this::stopObserving, () -> {
+                var clients = java.util.List.copyOf(connections);
+                connections.clear();
+                ResourceCleanup.all(clients, Connection::close, null);
+            });
         });
     }
 

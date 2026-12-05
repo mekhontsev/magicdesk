@@ -82,7 +82,7 @@ public final class DesktopContentReceiverActivity extends Activity {
         final ContentImportBatch<?> request;
         try {
             request = ContentUriTransfer.prepareContent(
-                    getContentResolver(), content, ShellDesktopDirectory.ABSOLUTE_PATH);
+                    getContentResolver(), content, ProfileSharedStorage.app().desktop);
         } catch (RuntimeException failure) {
             onImportFinished(ContentImportBatch.Result.notStarted(
                     content.hasUris() ? content.uriItems.size() : 1, failure));

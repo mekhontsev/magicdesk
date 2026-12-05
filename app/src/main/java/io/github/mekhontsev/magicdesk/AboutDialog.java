@@ -5,7 +5,6 @@ import static io.github.mekhontsev.magicdesk.UiColor.TEXT;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -13,7 +12,6 @@ import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 /** Displays project identity without introducing a separate activity or task. */
 final class AboutDialog {
@@ -125,13 +123,7 @@ final class AboutDialog {
     private static void open(
             final Activity activity,
             final String url) {
-        try {
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (ActivityNotFoundException error) {
-            Toast.makeText(
-                    activity,
-                    R.string.about_link_unavailable,
-                    Toast.LENGTH_SHORT).show();
-        }
+        ExternalActivityNavigation.open(activity, new Intent(Intent.ACTION_VIEW, Uri.parse(url)),
+                R.string.about_link_unavailable);
     }
 }

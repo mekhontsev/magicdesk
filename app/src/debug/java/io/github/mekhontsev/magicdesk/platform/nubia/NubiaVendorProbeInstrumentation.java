@@ -53,7 +53,8 @@ public final class NubiaVendorProbeInstrumentation extends Instrumentation {
         final Thread thread = new Thread(() -> {
             try {
                 runProbe();
-            } catch (RuntimeException error) {
+            } catch (InterruptedException | RuntimeException error) {
+                if (error instanceof InterruptedException) Thread.currentThread().interrupt();
                 final Bundle result = new Bundle();
                 result.putString("probe_failure", failure(error));
                 finish(Activity.RESULT_CANCELED, result);
@@ -63,14 +64,14 @@ public final class NubiaVendorProbeInstrumentation extends Instrumentation {
         thread.start();
     }
 
-    private void runProbe() {
+    private void runProbe() throws InterruptedException {
         final Bundle result = new Bundle();
         boolean success = true;
         result.putString("identity", identity());
 
         try {
             result.putString("property_read", probePropertyRead());
-        } catch (IOException | InterruptedException error) {
+        } catch (IOException error) {
             success = false;
             result.putString("property_read", failure(error));
         }
@@ -78,7 +79,7 @@ public final class NubiaVendorProbeInstrumentation extends Instrumentation {
         if (mAllowMutation) {
             try {
                 result.putString("property_mutation", probePropertyMutation());
-            } catch (IOException | InterruptedException error) {
+            } catch (IOException error) {
                 success = false;
                 result.putString("property_mutation", failure(error));
             }
@@ -99,21 +100,21 @@ public final class NubiaVendorProbeInstrumentation extends Instrumentation {
 
         try {
             result.putString("scene_state", probeSceneState());
-        } catch (IOException | InterruptedException error) {
+        } catch (IOException error) {
             success = false;
             result.putString("scene_state", failure(error));
         }
 
         try {
             result.putString("scene_callback", probeSceneCallback());
-        } catch (IOException | InterruptedException error) {
+        } catch (IOException error) {
             success = false;
             result.putString("scene_callback", failure(error));
         }
 
         try {
             result.putString("backlight_state", probeBacklightState());
-        } catch (IOException | InterruptedException error) {
+        } catch (IOException error) {
             success = false;
             result.putString("backlight_state", failure(error));
         }

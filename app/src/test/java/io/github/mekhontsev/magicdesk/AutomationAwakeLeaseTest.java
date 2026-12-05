@@ -82,6 +82,7 @@ public final class AutomationAwakeLeaseTest {
                 PowerManager.WakeLock mLock;
                 String mId;
                 long mExpiresAt;
+                boolean mClosed;
                 IBackgroundWorkLease mWork;
                 int mDisplayId;
                 final android.os.IBinder mOwner = new android.os.Binder();
@@ -108,6 +109,10 @@ public final class AutomationAwakeLeaseTest {
                     f.acquire(new JSONObject());
                     f.close();
                     check(f.mLock == null && f.mId == null, "backend close leaked lease");
+                    try { f.acquire(new JSONObject().put("displayId",7)); throw new AssertionError("revived work owner"); }
+                    catch(IllegalStateException expected) { }
+                    check(ShellAccess.last == null, "closed owner contacted work service");
+                    f = new Fixture();
                     AutomationDeviceState.reason = "locked";
                     try { f.acquire(new JSONObject()); throw new AssertionError("locked phone accepted"); }
                     catch(IllegalStateException expected) { }
@@ -131,6 +136,7 @@ public final class AutomationAwakeLeaseTest {
                     check(!background.equals(f.mId), "new work reused expired id");
                     f.close();
                     check(!ShellAccess.last.held, "close leaked background work");
+                    f = new Fixture();
                     AutomationDeviceState.reason = null;
                     f.acquire(new JSONObject().put("durationMillis",2000));
                     var saved = f.updateState(true);
@@ -139,6 +145,10 @@ public final class AutomationAwakeLeaseTest {
                     catch(IllegalStateException expected) { }
                     f.close();
                     SystemClock.now = 500;
+                    try { f.restoreAfterUpdate(saved); throw new AssertionError("closed owner restored lease"); }
+                    catch(IllegalStateException expected) { }
+                    check(f.mLock == null, "retired owner acquired phone power");
+                    f = new Fixture();
                     f.restoreAfterUpdate(saved);
                     check(f.mId.equals(saved.leaseId()) && f.mLock.timeout == 1600 && f.mExpiresAt == 2100,
                             "restoration replaced owner or extended deadline");
@@ -158,6 +168,6 @@ public final class AutomationAwakeLeaseTest {
                     check(f.updateState(false).leaseId().isEmpty(), "released lease transferred");
                 }
                 """ + RuntimeSourceFixture.methods("AutomationAwakeLease", "acquire", "acquirePhoneLock",
-                        "updateState", "restoreAfterUpdate", "release", "state", "close"));
+                        "updateState", "restoreAfterUpdate", "release", "state", "requireOpen", "reset", "close"));
     }
 }

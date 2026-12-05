@@ -41,14 +41,14 @@ def main():
         suite.chmod('711', suite.base)
         suite.command(['touch', payload + '/session-result', helpers + '/marker', commands + '/marker'])
         suite.chmod('666', payload + '/session-result')
-        suite.command(prefix + ['--', '/bin/sh', '-ec', 'mkdir -p /tmp/magicdesk-helpers'])
         probe = '''set -eu
 test "$(id -u):$(id -g)" = "$1"
 test "$PWD" = /
 test "$HOME" = "$(getent passwd "$(id -u)" | cut -d: -f6)"
 test "$XDG_RUNTIME_DIR" = "/run/user/$(id -u)"
 test "$(stat -c %a:%u:%g "$XDG_RUNTIME_DIR")" = "700:$1"
-touch "$XDG_RUNTIME_DIR/session-probe"
+probe=$(mktemp "$XDG_RUNTIME_DIR/session-probe.XXXXXXXX")
+rm -- "$probe"
 test "$2" = "a'b" && test "$3" = ""
 test "$MAGICDESK_GUEST_FILES_TOKEN" = "a'b"
 test -e /tmp/magicdesk-helpers/marker
@@ -73,7 +73,7 @@ printf 'PASS %s %s\\n' "$manager" "$1" > /mnt/session-result
                             'probe', uid + ':' + gid, "a'b", '']
         if args.pty:
             command = ['/usr/bin/script', '-q', '-e', '-c', shlex.join(command), '/dev/null']
-        result = suite.observe(prefix + ['--bind', payload, '/mnt', '--bind-ro', helpers, '/tmp/magicdesk-helpers',
+        result = suite.observe(prefix + ['--bind', payload, '/mnt', '--bind-ro-create', helpers, '/tmp/magicdesk-helpers',
                                '--bind-ro-create', commands, '/run/magicdesk',
                                '--env', "MAGICDESK_GUEST_FILES_TOKEN=a'b",
                                '--', *command], timeout=180)

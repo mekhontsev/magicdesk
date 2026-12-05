@@ -25,8 +25,9 @@ Admission requires the captured server UID
 and a session nonce before Xorg starts. The server's owner Binder ties its
 lifetime to the MagicDesk process, while Xauthority isolates X clients.
 No Desktop coordinator or HOME lease is initialized by this shared tool.
-`X11Execution` owns server bootstrap: Termux uses RUN_COMMAND, while Shell uses
-an app-UID process and explicitly staged XKB data. `CommandExecution` captures
+`X11Execution` owns server bootstrap: Termux uses RUN_COMMAND under the
+Termux UID, while User and Shell start the server under MagicDesk's app UID
+with locally prepared XKB data. `CommandExecution` captures
 the selected client executor once; it never changes identity on failure. Its
 owned shell commands reuse `ShellCommandSession`/`ShellCommandExecutor`, also
 used by MCP consoles, rather than starting untracked background processes.
@@ -176,8 +177,8 @@ boundary without replacing the logical scale. Integrated shell surfaces retain t
 `X11Density` selects one scale owner among a session's Android hosts and converts
 the adjusted scale to X11 DPI at 96 per unit. Activity configuration and focus callbacks update it;
 there is no display/task polling. `GraphicalPresentationPreferences` uses profile-private
-storage keyed by executor identity and desktop-entry path (Termux package or
-captured Shell service UID), without Desktop's state-store prerequisite. Start,
+storage keyed by the selected User, Shell or Termux executor scope and desktop-entry
+path, without Desktop's state-store prerequisite. Start,
 the session manager and `graphics.set_scale` use the same store and propagate
 changes to matching live X11 and Wayland sessions. An empty launcher identity
 keeps the override local to that ad-hoc session. The manager does not become a
@@ -567,12 +568,14 @@ firmware exception in compatibility diagnostics. It never substitutes the
 shell UserService because that would silently change the command environment
 and privilege boundary.
 
-`TmuxSessionProvider` is an optional layer above `TermuxPtyTransport`, not a
-third transport. An explicit toolbar or MCP request invokes one bounded
-`RUN_COMMAND` query under the Termux UID. The typed parser distinguishes an
+`TmuxSessionProvider` supplies the tmux listing format and attach/create commands,
+not another PTY transport. For native Termux, an explicit request runs a bounded
+`RUN_COMMAND` query under the Termux UID. For a selected Shroot environment,
+`GuestTmux` runs the listing inside that store through its own executor and
+reuses the parser; it does not query the host's tmux server. The parser distinguishes an
 absent tmux executable from an empty tmux server, validates session ids and
-names, and constructs quoted attach or create commands. A selected session is
-then opened through the ordinary Termux Console path with explicit tmux identity.
+names. Opening a session retains its Termux or guest identity and attaches a
+client through the corresponding PTY.
 `TerminalSessions` merges local terminals and server sessions using live tmux
 client PIDs; `TerminalSessionsDialog` is shared by the control panel's header,
 Start's Terminal sessions entry, its context menu and both console toolbars. The
@@ -645,7 +648,12 @@ exists only for compilation; it is not packaged in the APK.
 
 ## Desktop Display Recording
 
-MagicDesk resolves the active desktop's logical display to its physical display
+Still screenshots use the same logical-display PNG capture as automation, including
+on virtual workspaces. The Capture panel and keyboard shortcut save to
+`Pictures/Screenshots` in the current Android profile. MediaStore publishes the
+image only after the capture stream closes successfully.
+
+For video, MagicDesk resolves the active desktop's logical display to its physical display
 ID and records it with Android's system `screenrecord --display-id` command.
 Video capture is a platform-independent baseline and does not depend on an
 internal-audio backend. The Nubia driver can additionally use the firmware's
@@ -686,8 +694,11 @@ times can be aligned. `Auto` treats internal audio as optional and falls back
 to video-only if its backend cannot start. An explicitly selected microphone
 must start successfully; later stop, validation, or mux failures still preserve
 the completed H.264 video rather than losing the entire recording.
-The video shell wrapper also watches its UserService PID and sends `SIGINT` to
-`screenrecord` if that owner disappears. Temporary tracks live under
+The recording helper owns and reaps its `screenrecord` child. Closing the
+service's control pipe (including on service death) requests a graceful
+`SIGINT`; expiry of the finalization deadline terminates the child. A killed
+helper cannot leave the recorder running. A failed recorder exit prevents
+publication even if a partial video file exists. Temporary tracks live under
 `Movies/MagicDesk/.recording` with `.nomedia`; successful audio capture is
 muxed with the video into one MP4, while video-only capture publishes the
 original screenrecord file directly. Only the finished file is indexed. The
@@ -698,7 +709,7 @@ roughly 100 ms.
 ## Desktop Entry Execution
 
 Persistent desktop UI configuration has one source of truth:
-`/storage/emulated/0/Desktop/.magicdesk/desktop.json`. The shell UserService
+`/storage/emulated/<userId>/Desktop/.magicdesk/desktop.json`. The shell UserService
 validates and atomically replaces this bounded JSON file; the same event-driven
 folder observer reloads deliberate external edits without polling. The hidden
 metadata directory is excluded from the desktop file model and cannot be
@@ -753,9 +764,10 @@ Only PRoot selection makes a dialog-scoped `proot-distro list --quiet`
 request through the captured Termux endpoint. `LinuxLaunchRecipe` shares user,
 working-directory and terminal/application/desktop presentation across these
 adapters and builds a normal `.desktop` command, not a runtime/container registry.
-Entry scripts can also use the existing shell executor without Termux. Graphical
-shell recipes specify an explicit host-visible XKB directory; terminal recipes
-do not require it. The same `.desktop` and Recent models carry that choice.
+Entry scripts can also use the existing shell executor without Termux. A graphical
+entry script can use the built-in keyboard data or specify a host-visible XKB
+directory. A graphical Shroot recipe defaults to the selected guest's XKB data.
+Terminal recipes do not need keyboard data.
 Custom entry scripts own guest setup, mounts and any explicit authorization;
 MagicDesk neither acquires root for them nor persists passwords. `TermuxDesktopEntries`
 publishes the complete file without replacing a different existing entry in
@@ -778,11 +790,8 @@ pinned as the `native/shroot` submodule. App-side immutable launch plans select 
 creating a global distribution owner. Several environments can use the same
 or different methods concurrently. Lazy content-addressed executable staging
 and explicit child-process capability probes keep new kernel requirements out
-of shared startup. A launch-owned native supervisor mediates selective seccomp
-TRACE/USER_NOTIF operations. Its namespace worker owns inode metadata and explicit
-sealed-image admission, accepting ordinary file notifications directly and
-task-affine adapter RPC through the same engine. Guest signal handlers remain application-owned.
-These executables are never loaded into ART and do not own Android windows.
+of shared startup. The native executables run out of process; they are never
+loaded into ART and do not own Android windows.
 The native catalog owns each executor identity's named writable stores, sealed
 images, verified OCI downloads and shared layer dependencies.
 `GuestEnvironmentLibrary` adapts structured native results for Android;

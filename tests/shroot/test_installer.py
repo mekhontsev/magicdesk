@@ -2,13 +2,15 @@
 """Run the public installer and verify settings inside a named test environment."""
 import _bootstrap
 import argparse
+from contextlib import ExitStack
 from app_files import AppFiles
-from magicdesk_executor import load_transport, source_root
-import hashlib
+from fixture_cleanup import ReportedCleanup
+from magicdesk_executor import connect, source_root
+from shell_workspace import console_workspace
 import json
 from pathlib import Path
+import re
 import shlex
-import tomllib
 
 
 def main():
@@ -30,38 +32,53 @@ def main():
     parser.add_argument('--output', type=Path, help='Location of the installer receipt')
     parser.add_argument('--ipv4', action='store_true', help='Set XBPS FORCE_IPV4 for networks without working IPv6')
     args = parser.parse_args()
-    transport = load_transport()
-    config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
-    client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '),
-                              timeout=args.timeout, request_timeout=args.timeout)
-    state = client.call('get_state')
-    report = {'app': state['app'], 'distro': args.distro, 'gui': args.gui, 'name': args.name, 'library': args.library,
+    if not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.name) or args.timeout <= 0:
+        parser.error('Expected a valid environment name and positive command timeout')
+    destination = args.output or source_root() / 'build' / ('installer-' + args.name + '.json')
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    report = {'distro': args.distro, 'gui': args.gui, 'name': args.name, 'library': args.library,
               'ipv4': args.ipv4, 'gpu': args.gpu, 'jobs': args.jobs,
               'dns': args.dns, 'packages': args.package, 'locale': args.locale, 'timezone': args.timezone,
               'checks': [], 'passed': False}
-    console = client.call('console.open', {'backend': args.executor})['sessionId']
+    cleanup = ReportedCleanup(report)
     try:
+        client, transport = connect(timeout=args.timeout, request_timeout=args.timeout)
+        report['app'] = client.call('get_state')['app']
+        exercise(client, transport, cleanup, args, destination)
+    finally:
+        cleanup.write(destination)
+        print(destination, flush=True)
+
+
+def exercise(client, transport, cleanup, args, destination):
+    report = cleanup.report
+    def can_remove():
+        return not (report.get('commandUnconfirmed') or report.get('pendingInstallerLog'))
+
+    with (console_workspace(client, cleanup, 'installer', backend=args.executor,
+                            can_remove=can_remove) as (console, directory), ExitStack() as releases):
         def command(argv):
             # EVENT_WAIT: command exit; transport deadline fails without replaying a running install.
-            result = client.call('console.execute', {'sessionId': console, 'command': shlex.join(argv)})
+            try:
+                result = client.call('console.execute', {'sessionId': console, 'command': shlex.join(argv)})
+            except BaseException:
+                report['commandUnconfirmed'] = argv
+                raise
             report['checks'].append({'argv': argv, **result})
             print(result['output'], flush=True)
-            assert result['exitCode'] == 0, result
+            if result['exitCode'] != 0:
+                raise RuntimeError(result)
             return result['output']
 
-        uid = int(command(['id', '-u']).strip())
-        assert uid >= 10000 if args.executor == 'app' else uid == 2000, uid
-        report['executor'] = {'mode': args.executor, 'uid': uid}
-        home = command(['printenv', 'HOME']).strip()
+        report['executor'] = {'mode': args.executor, 'uid': report['workspaceUid']}
         if args.library:
             command(['export', 'MAGICDESK_GUEST_HOME=' + args.library])
         if args.ipv4:
             command(['export', 'FORCE_IPV4=1'])
         source = source_root() / 'scripts/install_linux.sh'
-        digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        script = str(Path(home) / ('installer-test-' + args.name + '-' + digest + '.sh'))
-        report['upload'] = (AppFiles(client, console=console).transfer(script, source, upload=True)
-                            if args.executor == 'app' else transport.upload(client, source, script, overwrite=True))
+        script = directory + '/install_linux.sh'
+        files = AppFiles(client, console=console) if args.executor == 'app' else None
+        report['upload'] = files.transfer(script, source, upload=True) if files else transport.upload(client, source, script)
         invocation = ['sh', script, '--yes', '--name', args.name, '--distro', args.distro,
                       '--gui', args.gui, '--locale', args.locale, '--timezone', args.timezone,
                       '--create-user', 'mdtester', '--fonts', 'basic', '--package', 'jq',
@@ -69,10 +86,27 @@ def main():
         for package in args.package:
             invocation += ['--package', package]
         invocation += ['--resume'] if args.resume else ['--dns', args.dns]
-        report['installerLog'] = script + '.log'
-        print('Installer output: ' + report['installerLog'], flush=True)
-        command(['sh', '-c', 'log=$1; shift; "$@" >"$log" 2>&1; code=$?; cat "$log"; exit "$code"',
-                 'installer-log', report['installerLog'], *invocation])
+        remote_log = directory + '/installer.log'
+        local_log = destination.parent / (Path(directory).name + '.log')
+        command(['touch', remote_log])
+        report['pendingInstallerLog'] = remote_log
+        print('Installer output: ' + remote_log, flush=True)
+
+        def collect_log():
+            if not report.get('commandUnconfirmed'):
+                with cleanup.step('collect installer log'):
+                    if files:
+                        files.transfer(remote_log, local_log)
+                    else:
+                        transport.download(client, remote_log, local_log)
+                    report['installerLog'] = str(local_log)
+                    del report['pendingInstallerLog']
+        releases.callback(collect_log)
+
+        def install(argv):
+            command(['sh', '-c', 'log=$1; shift; "$@" >>"$log" 2>&1 || '
+                     '{ code=$?; tail -c 8192 "$log"; exit "$code"; }', 'installer-log', remote_log, *argv])
+        install(invocation)
         inspect = command(['shroot', 'inspect', args.name])
         report['environment'] = json.loads(inspect)
         checks = ('set -eu\ncat /etc/os-release\n'
@@ -97,22 +131,20 @@ def main():
         command(['shroot', 'exec', args.name, '--user', 'root', '--', '/bin/sh', '-c', checks])
         login_locale_check = ('set -eu; test "$LANG" = ' + shlex.quote(args.locale) + '; '
                               'test "${LC_ALL:-$LANG}" = ' + shlex.quote(args.locale) + '; ')
-        command(['shroot', 'login', args.name, '--user', 'mdtester', '--', '/bin/sh', '-lc',
-                 login_locale_check +
-                 'locale; test "$HOME" = /home/mdtester; '
-                 'printf retained > "$HOME/installer-sentinel"'])
-        resume = ['sh', script, '--yes', '--name', args.name, '--resume']
-        command(resume)
-        command(['shroot', 'login', args.name, '--user', 'mdtester', '--', '/bin/sh', '-lc',
-                 login_locale_check +
-                 'test "$(cat "$HOME/installer-sentinel")" = retained'])
+        probe = '/home/mdtester/.' + Path(directory).name
+        report['guestProbe'] = probe
+        login = ['shroot', 'login', args.name, '--user', 'mdtester', '--', '/bin/sh', '-lc']
+        command([*login, login_locale_check + 'locale; test "$HOME" = /home/mdtester; mkdir -m 700 "$1"; '
+                 'if ! printf retained > "$1/data"; then rm -f "$1/data"; rmdir "$1"; exit 1; fi', 'probe', probe])
+        def remove_probe():
+            if not report.get('commandUnconfirmed'):
+                with cleanup.step('remove guest resume probe'):
+                    command([*login, 'rm -f -- "$1/data" && rmdir -- "$1"', 'probe', probe])
+                    report['guestProbeRemoved'] = True
+        releases.callback(remove_probe)
+        install(['sh', script, '--yes', '--name', args.name, '--resume'])
+        command([*login, login_locale_check + 'test "$(cat "$1/data")" = retained', 'probe', probe])
         report['passed'] = True
-    finally:
-        client.call('console.close', {'sessionId': console})
-        destination = args.output or source_root() / 'build' / ('installer-' + args.name + '.json')
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(json.dumps(report, indent=2) + '\n')
-        print(destination, flush=True)
 
 
 if __name__ == '__main__':

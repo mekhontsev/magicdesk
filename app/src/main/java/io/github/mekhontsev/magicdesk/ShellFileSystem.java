@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 final class ShellFileSystem implements AutoCloseable {
+    private static final FileTreeTransfer FILE_TRANSFER = new FileTreeTransfer(path ->
+            new ParcelFileDescriptor.AutoCloseInputStream(OrdinaryFileDescriptor.open(path, "r", false, null)));
     static final int OPERATION_DELETE = 1;
     static final int OPERATION_COPY = 2;
     static final int OPERATION_MOVE = 3;
@@ -60,6 +62,7 @@ final class ShellFileSystem implements AutoCloseable {
             | FileObserver.MOVE_SELF;
 
     private final AtomicLong mNextOperationId = new AtomicLong(1L);
+    private boolean mClosed;
     private final Map<Long, FileOperation> mOperations =
             new ConcurrentHashMap<>();
     private final Map<Long, FileSearch> mSearches =
@@ -128,7 +131,7 @@ final class ShellFileSystem implements AutoCloseable {
     }
 
     ShellFileInfo info(final String absolutePath) {
-        final Path path = ShellFilePathPolicy.existing(absolutePath);
+        final Path path = ShellFilePathPolicy.absolute(absolutePath);
         try {
             return toInfo(path);
         } catch (IOException error) {
@@ -151,35 +154,13 @@ final class ShellFileSystem implements AutoCloseable {
             final String absolutePath,
             final String mode,
             final long deviceId,
-            final long inode) {
-        final Path path = ShellFilePathPolicy.existing(absolutePath);
-        ParcelFileDescriptor descriptor = null;
+            final long inode,
+            final boolean followLink) {
+        final Path path = ShellFilePathPolicy.absolute(absolutePath);
         try {
-            final int requestedMode = ParcelFileDescriptor.parseMode(mode);
-            final int nonDestructiveMode = requestedMode
-                    & ~ParcelFileDescriptor.MODE_CREATE
-                    & ~ParcelFileDescriptor.MODE_TRUNCATE;
-            descriptor = ParcelFileDescriptor.open(
-                    path.toFile(), nonDestructiveMode);
-            final StructStat stat = Os.fstat(descriptor.getFileDescriptor());
-            if (stat.st_dev != deviceId || stat.st_ino != inode) {
-                descriptor.close();
-                descriptor = null;
-                throw new IllegalArgumentException(
-                        "file changed after access was granted");
-            }
-            if ((requestedMode & ParcelFileDescriptor.MODE_TRUNCATE) != 0) {
-                Os.ftruncate(descriptor.getFileDescriptor(), 0L);
-            }
-            return descriptor;
-        } catch (ErrnoException | IOException | RuntimeException error) {
-            if (descriptor != null) {
-                try {
-                    descriptor.close();
-                } catch (IOException closeError) {
-                    error.addSuppressed(closeError);
-                }
-            }
+            return OrdinaryFileDescriptor.open(path, mode, followLink,
+                    new OrdinaryFileDescriptor.Identity(deviceId, inode));
+        } catch (IOException | RuntimeException error) {
             throw failure("cannot verify " + path, error);
         }
     }
@@ -332,20 +313,7 @@ final class ShellFileSystem implements AutoCloseable {
         final FileOperation fileOperation = new FileOperation(
                 id, operation, sources, destination,
                 callback, ownerToken);
-        try {
-            ownerToken.linkToDeath(fileOperation, 0);
-        } catch (RemoteException error) {
-            throw failure("file operation owner is unavailable", error);
-        }
-        mOperations.put(Long.valueOf(id), fileOperation);
-        try {
-            mOperationExecutor.execute(fileOperation);
-        } catch (RuntimeException error) {
-            mOperations.remove(Long.valueOf(id), fileOperation);
-            ownerToken.unlinkToDeath(fileOperation, 0);
-            throw error;
-        }
-        return id;
+        return submit(id, fileOperation, ownerToken, mOperations, mOperationExecutor);
     }
 
     void cancel(final long operationId) {
@@ -356,12 +324,13 @@ final class ShellFileSystem implements AutoCloseable {
         }
     }
 
-    void startDirectoryObserver(
+    synchronized void startDirectoryObserver(
             final String absolutePath,
             final IShellDirectoryObserverCallback callback) {
         if (callback == null) {
             throw new IllegalArgumentException("missing directory callback");
         }
+        requireOpen();
         final Path directory = ShellFilePathPolicy.existing(absolutePath);
         if (!Files.isDirectory(directory)) {
             throw new IllegalArgumentException("path is not a directory");
@@ -374,15 +343,20 @@ final class ShellFileSystem implements AutoCloseable {
         } catch (RemoteException error) {
             throw failure("directory observer owner is unavailable", error);
         }
-        final DirectoryObserver previous = mDirectoryObservers.put(
-                binder, observer);
+        final DirectoryObserver previous;
+        try {
+            observer.startWatching();
+            previous = mDirectoryObservers.put(binder, observer);
+        } catch (RuntimeException failure) {
+            observer.close();
+            throw failure;
+        }
         if (previous != null) {
             previous.close();
         }
-        observer.startWatching();
     }
 
-    void stopDirectoryObserver(
+    synchronized void stopDirectoryObserver(
             final IShellDirectoryObserverCallback callback) {
         if (callback == null) {
             return;
@@ -419,17 +393,31 @@ final class ShellFileSystem implements AutoCloseable {
         final FileSearch search = new FileSearch(
                 id, root, query, showHidden, maxResults,
                 callback, ownerToken);
+        return submit(id, search, ownerToken, mSearches, mSearchExecutor);
+    }
+
+    private interface Work extends Runnable, IBinder.DeathRecipient {
+        void finish(boolean successful, String message);
+    }
+
+    private void requireOpen() {
+        if (mClosed) throw new IllegalStateException("file service closed");
+    }
+
+    private synchronized <T extends Work> long submit(long id, T job, IBinder owner,
+            Map<Long, T> jobs, ExecutorService executor) {
+        requireOpen();
         try {
-            ownerToken.linkToDeath(search, 0);
+            owner.linkToDeath(job, 0);
         } catch (RemoteException error) {
-            throw failure("file search owner is unavailable", error);
+            throw failure("file request owner is unavailable", error);
         }
-        mSearches.put(Long.valueOf(id), search);
+        jobs.put(id, job);
         try {
-            mSearchExecutor.execute(search);
+            executor.execute(job);
         } catch (RuntimeException error) {
-            mSearches.remove(Long.valueOf(id), search);
-            ownerToken.unlinkToDeath(search, 0);
+            jobs.remove(id, job);
+            owner.unlinkToDeath(job, 0);
             throw error;
         }
         return id;
@@ -444,21 +432,22 @@ final class ShellFileSystem implements AutoCloseable {
 
     @Override
     public void close() {
-        for (final FileOperation operation : mOperations.values()) {
-            operation.cancel();
+        List<Runnable> pending;
+        List<DirectoryObserver> observers;
+        synchronized (this) {
+            if (mClosed) return;
+            mClosed = true;
+            mOperations.values().forEach(FileOperation::cancel);
+            mSearches.values().forEach(FileSearch::cancel);
+            pending = new ArrayList<>(mOperationExecutor.shutdownNow());
+            pending.addAll(mSearchExecutor.shutdownNow());
+            observers = List.copyOf(mDirectoryObservers.values());
+            mDirectoryObservers.clear();
         }
-        mOperationExecutor.shutdownNow();
-        mOperations.clear();
-        for (final FileSearch search : mSearches.values()) {
-            search.cancel();
-        }
-        mSearchExecutor.shutdownNow();
-        mSearches.clear();
-        for (final DirectoryObserver observer
-                : mDirectoryObservers.values()) {
-            observer.close();
-        }
-        mDirectoryObservers.clear();
+        // Only jobs returned by shutdownNow have no worker to send their terminal callback.
+        ResourceCleanup.run(
+                () -> ResourceCleanup.all(observers, DirectoryObserver::close, null),
+                () -> ResourceCleanup.all(pending, job -> ((Work) job).finish(false, "Cancelled"), null));
     }
 
     private final class DirectoryObserver extends FileObserver
@@ -491,21 +480,22 @@ final class ShellFileSystem implements AutoCloseable {
 
         @Override
         public void binderDied() {
-            mDirectoryObservers.remove(binder, this);
-            close();
+            synchronized (ShellFileSystem.this) {
+                mDirectoryObservers.remove(binder, this);
+                close();
+            }
         }
 
         void close() {
             if (!closed.compareAndSet(false, true)) {
                 return;
             }
-            stopWatching();
-            binder.unlinkToDeath(this, 0);
+            ResourceCleanup.run(this::stopWatching, () -> binder.unlinkToDeath(this, 0));
         }
     }
 
     private final class FileSearch
-            implements Runnable, IBinder.DeathRecipient {
+            implements Work {
         final long id;
         final Path root;
         final String query;
@@ -540,6 +530,7 @@ final class ShellFileSystem implements AutoCloseable {
             boolean successful = false;
             String message = "Completed";
             try {
+                checkCancelled();
                 Files.walkFileTree(
                         root,
                         EnumSet.noneOf(FileVisitOption.class),
@@ -589,15 +580,16 @@ final class ShellFileSystem implements AutoCloseable {
             } catch (IOException | RuntimeException error) {
                 message = usefulMessage(error);
             } finally {
-                mSearches.remove(Long.valueOf(id), this);
-                ownerToken.unlinkToDeath(this, 0);
-                try {
-                    callback.onFinished(
-                            id, successful, truncated, message);
-                } catch (RemoteException ignored) {
-                    // The search owner has gone away.
-                }
+                finish(successful, message);
             }
+        }
+
+        @Override public void finish(boolean successful, String message) {
+            mSearches.remove(id, this);
+            ownerToken.unlinkToDeath(this, 0);
+            try {
+                callback.onFinished(id, successful, truncated, message);
+            } catch (RemoteException | RuntimeException ignored) { /* Remote or local callback unavailable. */ }
         }
 
         private FileVisitResult visit(final Path path) throws IOException {
@@ -650,7 +642,7 @@ final class ShellFileSystem implements AutoCloseable {
     }
 
     private final class FileOperation
-            implements Runnable, IBinder.DeathRecipient, FileTreeTransfer.Progress {
+            implements Work, FileTreeTransfer.Progress {
         final long id;
         final int operation;
         final List<Path> sources;
@@ -702,7 +694,7 @@ final class ShellFileSystem implements AutoCloseable {
                         final Path target = availableTarget(requestedTarget);
                         ShellFilePathPolicy.rejectRecursiveTarget(
                                 source, target);
-                        FileTreeTransfer.transfer(
+                        FILE_TRANSFER.transfer(
                                 source, target, operation == OPERATION_MOVE, this);
                     }
                     notifyProgress(index + 1, source);
@@ -713,14 +705,16 @@ final class ShellFileSystem implements AutoCloseable {
             } catch (IOException | RuntimeException error) {
                 message = usefulMessage(error);
             } finally {
-                mOperations.remove(Long.valueOf(id), this);
-                ownerToken.unlinkToDeath(this, 0);
-                try {
-                    callback.onFinished(id, successful, message);
-                } catch (RemoteException ignored) {
-                    // The UI owner has gone away.
-                }
+                finish(successful, message);
             }
+        }
+
+        @Override public void finish(boolean successful, String message) {
+            mOperations.remove(id, this);
+            ownerToken.unlinkToDeath(this, 0);
+            try {
+                callback.onFinished(id, successful, message);
+            } catch (RemoteException | RuntimeException ignored) { /* Remote or local callback unavailable. */ }
         }
 
         @Override
@@ -767,40 +761,35 @@ final class ShellFileSystem implements AutoCloseable {
     }
 
     private static ShellFileInfo toInfo(final Path path) throws IOException {
-        final BasicFileAttributes attributes = Files.readAttributes(
-                path, BasicFileAttributes.class, NO_FOLLOW);
-        final boolean symbolicLink = attributes.isSymbolicLink();
-        final boolean directory = attributes.isDirectory()
-                || (symbolicLink && Files.isDirectory(path));
+        final StructStat entry;
+        try {
+            entry = Os.lstat(path.toString());
+        } catch (ErrnoException error) {
+            throw new IOException("cannot stat " + path, error);
+        }
+        final boolean symbolicLink = OsConstants.S_ISLNK(entry.st_mode);
         final Path fileName = path.getFileName();
         final String name = fileName == null ? path.toString()
                 : fileName.toString();
         final String linkTarget = symbolicLink
                 ? Files.readSymbolicLink(path).toString() : "";
-        StructStat stat;
-        try {
-            stat = Os.stat(path.toString());
-        } catch (ErrnoException error) {
-            if (!symbolicLink) {
-                throw new IOException("cannot stat " + path, error);
-            }
+        StructStat stat = entry;
+        if (symbolicLink) {
             try {
-                // Keep broken links visible so they can be renamed or
-                // deleted. Opening one still fails normally.
-                stat = Os.lstat(path.toString());
-            } catch (ErrnoException linkError) {
-                linkError.addSuppressed(error);
-                throw new IOException("cannot stat " + path, linkError);
+                stat = Os.stat(path.toString());
+            } catch (ErrnoException unavailableTarget) {
+                // Keep an unresolved link visible for rename/delete, but never grant it as a regular file.
             }
         }
+        final boolean directory = OsConstants.S_ISDIR(stat.st_mode);
         return new ShellFileInfo(
                 path.toAbsolutePath().normalize().toString(),
                 name.length() == 0 ? "/" : name,
                 directory ? DocumentsContract.Document.MIME_TYPE_DIR
                         : mimeType(name),
                 linkTarget,
-                attributes.lastModifiedTime().toMillis(),
-                directory ? 0L : attributes.size(),
+                stat.st_mtim.tv_sec * 1000L + stat.st_mtim.tv_nsec / 1_000_000L,
+                directory ? 0L : stat.st_size,
                 stat.st_dev,
                 stat.st_ino,
                 stat.st_uid,

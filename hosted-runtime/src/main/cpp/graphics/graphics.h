@@ -101,6 +101,8 @@ bool mdg_pass_rect(MdgPass *pass, MdgBox box, MdgClip clip, const float color[4]
  * modified and no completion was published. Other outcomes consume the pass.
  * Producers must retain the consumer's buffer lease through submission. */
 MdgSubmitResult mdg_pass_submit(MdgPass *pass, int *wait_fd);
+/* Worker-only: wait for deferred producers, submit, leave target completion to its owner. */
+bool mdg_pass_submit_when_ready(MdgPass *pass);
 /* Pixel-lock users may wait on their rendering worker, never on a protocol Looper. */
 bool mdg_pass_submit_and_wait(MdgPass *pass);
 void mdg_pass_cancel(MdgPass *pass);

@@ -77,7 +77,7 @@ final class DesktopApplicationRepository {
     }
 
     private static String absolutePath(final String relativePath) {
-        return ShellDesktopDirectory.ABSOLUTE_PATH + "/" + relativePath;
+        return ProfileSharedStorage.app().desktop + "/" + relativePath;
     }
 
     private static void sort(final List<Entry> applications) {

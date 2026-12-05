@@ -3,7 +3,8 @@ package io.github.mekhontsev.magicdesk;
 import android.util.Log;
 import android.view.Display;
 
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 
 /** Owns serialized desktop activation and close transitions. */
@@ -363,15 +364,21 @@ final class DesktopSessionTransitionCoordinator {
             recordCloseFailure("Could not restore projection state", error);
         }
         try {
-            if (plan.needsPhoneRecovery() && !DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()) {
-            // Close owns recovery through its terminal result. If the display
-            // disappeared, include tasks still retained there by SystemUI;
-            // the recovery's bounded waits cover their late migration too.
+            if (plan.recoverPhoneTasks && plan.needsPhoneRecovery()
+                    && !DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()) {
+                int removedDisplay = Display.INVALID_DISPLAY;
+                try {
+                    if (!ExternalDisplayController.displayExists(target.workspaceDisplayId)) {
+                        removedDisplay = target.workspaceDisplayId;
+                    }
+                } catch (java.io.IOException error) {
+                    // Reconcile phone tasks, but do not claim tasks on an unobserved display.
+                    success = false;
+                    recordCloseFailure("Could not verify display removal", error);
+                }
                 final PhoneDesktopTaskRecovery.Result recovery =
                         PhoneDesktopTaskRecovery.recoverBlocking(
-                                plan.recoverPhoneTasks,
-                                ExternalDisplayController.displayExists(target.workspaceDisplayId)
-                                        ? Display.INVALID_DISPLAY : target.workspaceDisplayId,
+                                true, removedDisplay,
                                 () -> !DesktopRuntimeBridge
                                         .isLocalDesktopActiveOrStarting());
                 if (!recovery.success || recovery.cancelled) {
@@ -421,7 +428,7 @@ final class DesktopSessionTransitionCoordinator {
     }
 
     private static void recordCloseFailure(
-            final String message, final RuntimeException error) {
+            final String message, final Exception error) {
         Log.w(TAG, message, error);
         CompatibilityDiagnostics.record(
                 "DESKTOP-CLOSE-001", message, error.getMessage(), error);
@@ -429,16 +436,17 @@ final class DesktopSessionTransitionCoordinator {
 
     private static boolean closeDesktopSessionAndWait(
             final int displayId) {
-        final CountDownLatch closed = new CountDownLatch(1);
-        DesktopRuntimeBridge.closeDesktopWorkspace(displayId, closed::countDown);
         try {
-            // EVENT_WAIT: workspace teardown callback; timeout fails this close.
-            if (closed.await(
-                    SESSION_CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                return true;
-            }
+            // EVENT_WAIT: window-state flush and host teardown; timeout fails this close.
+            DesktopRuntimeBridge.closeDesktopWorkspace(displayId)
+                    .get(SESSION_CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            return true;
+        } catch (TimeoutException error) {
             Log.w(TAG, "Desktop session close timed out for display="
                     + displayId);
+        } catch (ExecutionException error) {
+            recordCloseFailure("Could not close desktop on display " + displayId,
+                    new IllegalStateException("Workspace teardown failed", error.getCause()));
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             Log.w(TAG, "Desktop session close interrupted for display="
@@ -458,21 +466,22 @@ final class DesktopSessionTransitionCoordinator {
                 DesktopDisplayOutput.Kind.WIRED);
         final boolean wirelessSupported = mFeatures.supportsDisplay(
                 DesktopDisplayOutput.Kind.WIRELESS);
-        if (wiredSupported
-                && ExternalDisplayController.findExternalDisplayId()
-                        > Display.DEFAULT_DISPLAY) {
-            return DesktopDisplayDrivers.activateWired(null);
-        }
-        final int wirelessDisplayId =
-                ExternalDisplayController.findWirelessDisplayId();
-        if (wirelessSupported
-                && wirelessDisplayId > Display.DEFAULT_DISPLAY) {
-            return DesktopDisplayDrivers
-                    .forKind(DesktopDisplayOutput.Kind.WIRELESS)
-                    .showReady(
-                            null,
-                            DesktopDisplayTarget.wireless(
-                                    wirelessDisplayId));
+        if (wiredSupported || wirelessSupported) {
+            try {
+                final DesktopDisplayInfo[] displays = ShellAccess.listDesktopDisplays();
+                final int wired = wiredSupported ? ExternalDisplayController.findSource(displays, "wired") : -1;
+                if (wired > Display.DEFAULT_DISPLAY) {
+                    return DesktopDisplayDrivers.forKind(DesktopDisplayOutput.Kind.WIRED)
+                            .showReady(null, DesktopDisplayTarget.wired(wired));
+                }
+                final int wireless = wirelessSupported ? ExternalDisplayController.findSource(displays, "wireless") : -1;
+                if (wireless > Display.DEFAULT_DISPLAY) {
+                    return DesktopDisplayDrivers.forKind(DesktopDisplayOutput.Kind.WIRELESS)
+                            .showReady(null, DesktopDisplayTarget.wireless(wireless));
+                }
+            } catch (java.io.IOException error) {
+                return DesktopSessionController.ShowResult.failed(ShellAccess.usefulMessage(error));
+            }
         }
         if (mFeatures.supportsDisplay(
                 DesktopDisplayOutput.Kind.SIMULATED)) {

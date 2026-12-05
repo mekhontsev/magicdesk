@@ -4,7 +4,7 @@ import org.junit.Test;
 
 public final class HostedWindowPresentationTest {
     @Test public void presentationAndRecoveryShareReservationsButRetainExactHostPlacement() throws Exception {
-        RuntimeSourceFixture.verify("static class DisplayTaskRecents { static void requestRefresh() {} } static " + RuntimeSourceFixture.nestedClass("HostedWindowPresentation", "HostedWindowPresentation")
+        RuntimeSourceFixture.verify("static class DisplayTaskRecents { static void hostChanged() {} } static " + RuntimeSourceFixture.nestedClass("HostedWindowPresentation", "HostedWindowPresentation")
                 .replace("WeakReference<", "java.lang.ref.WeakReference<")
                 .replace("android.view.View", "View") + """
             record HostedWindowLayout(long parent) { static final HostedWindowLayout NONE = new HostedWindowLayout(0); }
@@ -131,6 +131,9 @@ public final class HostedWindowPresentationTest {
                     State state() { return state; }
                     List<Window> windows() { return windows; }
                     public int hostTaskId(long window) { return window == parent ? parentTask : otherHost; }
+                    final Map<Integer,Long> tasks=new HashMap<>();
+                    public void host(int task,long window,boolean focused){tasks.put(task,window);}
+                    public void releaseHost(int task){tasks.remove(task);}
                     public HostedWindowLayout layout(long window) { return new HostedWindowLayout(parent); }
                     public void presentationChanged() { changes++; }
                     public void presentationFailed(Throwable error) { failures++; }
@@ -258,6 +261,7 @@ public final class HostedWindowPresentationTest {
                 check(!familyPresentation.present(1) && HostedWindowSizing.calls == 3,
                         "new client metadata updates the existing host without reopening it");
                 check(content.surface.listeners == 2, "one observer per surface");
+                check(familyPresentation.liveWindowCount() == 1, "manager or dead peer counted as a window");
                 var observations = familyPresentation.observations();
                 check(observations.size() == 1 && observations.get(0).windowId() == 1
                         && observations.get(0).attached(), "only live graphical content hosts are exposed");
@@ -265,7 +269,8 @@ public final class HostedWindowPresentationTest {
                 catch (IllegalArgumentException expected) { }
                 content.desktop = true;
                 familyPresentation.detachViewer(44);
-                check(content.finishing && familyPresentation.observations().isEmpty(), "viewer removal is immediately observable");
+                check(content.finishing && familyPresentation.observations().isEmpty()
+                        && familyPresentation.liveWindowCount() == 0, "viewer removal is immediately observable");
                 familyPresentation.hostRemoved(content, 0, false);
                 check(content.surface.listeners == 0, "surface observation released");
                 content = new ContentActivity(44, 7);
@@ -291,6 +296,25 @@ public final class HostedWindowPresentationTest {
                 viewer = new ContentActivity(61, 4);
                 headless.host(viewer); Handler.drain();
                 check(!background.background, "new viewer hands ownership back to Android");
+
+                var protocol = new X11Sessions.Session();
+                var replacing = new HostedWindowPresentation(new Context(), protocol);
+                var retired = new ContentActivity(67, 7);
+                var successor = new ContentActivity(67, 7);
+                replacing.host(retired);
+                replacing.updateClient(retired,1,true);
+                replacing.host(successor);
+                replacing.updateClient(successor,2,true);
+                replacing.refreshHost(retired);
+                replacing.updateClient(retired,3,true);
+                replacing.hostRemoved(retired, 1, true);
+                Handler.drain();
+                check(retired.surface.listeners == 0 && successor.surface.listeners == 2
+                        && replacing.observations().size() == 1 && protocol.tasks.equals(Map.of(67,2L))
+                        && !replacing.ownsHost(retired) && replacing.ownsHost(successor)
+                        && protocol.failures==0, "late teardown removed replacement host");
+                replacing.close();
+                check(protocol.tasks.isEmpty() && successor.surface.listeners==0, "close retained host registration");
             }
             """);
     }

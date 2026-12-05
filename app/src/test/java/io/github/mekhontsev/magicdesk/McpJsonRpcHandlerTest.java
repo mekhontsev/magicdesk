@@ -90,6 +90,19 @@ public final class McpJsonRpcHandlerTest {
     }
 
     @Test
+    public void trailingDataDoesNotDispatchTheFirstCall() throws Exception {
+        String call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"example\"}}";
+        for (String suffix : new String[]{" trailing", "\n{}"}) {
+            var response = mHandler.handle(call + suffix);
+            assertEquals(400, response.httpStatus);
+            assertEquals(-32700, new JSONObject(response.body).getJSONObject("error").getInt("code"));
+        }
+        assertEquals(0, mBackend.calls);
+        assertEquals(200, mHandler.handle(call + "\r\n").httpStatus);
+        assertEquals(1, mBackend.calls);
+    }
+
+    @Test
     public void rejectsMalformedAndUnknownRequests() throws Exception {
         final McpJsonRpcResponse malformed = mHandler.handle("not-json");
         final McpJsonRpcResponse unknown = mHandler.handle(

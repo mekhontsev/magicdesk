@@ -9,11 +9,8 @@ def assets = layout.buildDirectory.dir('licenseAssets').get().asFile
 def meson = providers.gradleProperty('magicDeskMeson').orElse(
         rootProject.file('build/wayland-tools/bin/meson').isFile()
             ? rootProject.file('build/wayland-tools/bin/meson').path : 'meson').get()
-def libraries = ['libpipewire-0.3.so', 'libmagicdesk_audio.so', 'libspa-support.so',
-    'libspa-audioconvert.so', 'libspa-audiomixer.so',
-    'libpipewire-module-protocol-native.so', 'libpipewire-module-client-node.so',
-    'libpipewire-module-adapter.so', 'libpipewire-module-metadata.so',
-    'libpipewire-module-protocol-pulse.so']
+def libraries = providers.fileContents(layout.projectDirectory.file('native-libraries.txt'))
+        .asText.get().readLines()
 
 android {
     namespace 'io.github.mekhontsev.magicdesk.audio'

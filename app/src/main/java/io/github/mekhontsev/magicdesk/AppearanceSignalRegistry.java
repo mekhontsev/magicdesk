@@ -37,7 +37,7 @@ final class AppearanceSignalRegistry {
             synchronized (AppearanceSignalRegistry.this) {
                 if (closed) return;
                 closed = true;
-                for (var item : entries.entrySet()) release(item.getKey(), item.getValue());
+                ResourceCleanup.all(entries.entrySet(), AppearanceSignalRegistry.this::release, null);
             }
         }
     }
@@ -64,14 +64,15 @@ final class AppearanceSignalRegistry {
                 entries.put(signal, entry);
             }
             return new Lease(entries);
-        } catch (RuntimeException error) {
-            for (var item : entries.entrySet()) release(item.getKey(), item.getValue());
+        } catch (RuntimeException | Error error) {
+            ResourceCleanup.all(entries.entrySet(), this::release, error);
             throw error;
         }
     }
-    private void release(AppearanceSignal signal, Entry entry) {
+    private void release(Map.Entry<AppearanceSignal, Entry> item) {
+        Entry entry = item.getValue();
         if (--entry.references != 0) return;
-        active.remove(signal);
+        active.remove(item.getKey());
         entry.stop();
         entry.source.close();
     }

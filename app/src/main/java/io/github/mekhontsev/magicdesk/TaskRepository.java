@@ -12,10 +12,6 @@ import java.util.List;
 public final class TaskRepository {
     private static final String TAG = "MagicDeskTasks";
     private static final String AM = "/system/bin/am";
-    private static final String CLOSE_SYSTEM_DIALOGS =
-            AM + " broadcast --user 0"
-                    + " -a android.intent.action.CLOSE_SYSTEM_DIALOGS"
-                    + " --es reason magicdesk-force-stop";
     private static final String TASK_CONTROL_COMMAND =
             "io.github.mekhontsev.magicdesk.TaskControlCommand";
     private static final String TASK_FULLSCREEN_TRANSITION_COMMAND =
@@ -49,7 +45,7 @@ public final class TaskRepository {
         return TaskCommandQueue.call(() -> {
             try {
                 final FrameworkTaskSnapshot[] snapshots =
-                        ShellAccess.readTaskSnapshots(-1, 200);
+                        ShellAccess.readTaskInventory(displayId == Display.DEFAULT_DISPLAY ? displayId : -1);
                 return new Snapshot(
                         parseTasks(snapshots, displayId),
                         displayId == 0
@@ -72,7 +68,7 @@ public final class TaskRepository {
             try {
                 return new Snapshot(
                         parseTasks(
-                                ShellAccess.readTaskSnapshots(-1, 200), -1),
+                                ShellAccess.readTaskInventory(-1), -1),
                         true,
                         "");
             } catch (IOException error) {
@@ -128,7 +124,7 @@ public final class TaskRepository {
             public void run() {
                 final FrameworkTaskSnapshot[] snapshots;
                 try {
-                    snapshots = ShellAccess.readTaskSnapshots(-1, 200);
+                    snapshots = ShellAccess.readTaskInventory(displayId);
                 } catch (IOException error) {
                     complete(callback, false, usefulMessage(error));
                     return;
@@ -158,10 +154,7 @@ public final class TaskRepository {
                     final RestoredTask restoredTask = restoredTopFirst.get(index);
                     final Rect bounds = restoredTask.bounds;
                     arguments.append(' ').append(restoredTask.taskId)
-                            .append(' ').append(bounds.left)
-                            .append(' ').append(bounds.top)
-                            .append(' ').append(bounds.right)
-                            .append(' ').append(bounds.bottom);
+                            .append(' ').append(TaskWindowArguments.bounds(bounds));
                 }
                 final CommandResult restoreResult = runCommand(
                         createTaskWindowingCommand(arguments.toString()));
@@ -169,13 +162,6 @@ public final class TaskRepository {
                         ? "restored " + restoredTopFirst.size() + " windows"
                         : restoreResult.output.trim());
             }
-        });
-    }
-
-    static void closeTask(final TaskEntry task, final ActionCallback callback) {
-        TaskCommandQueue.execute(() -> {
-            final ActionResult result = closeTaskNow(task);
-            if (callback != null) callback.onComplete(result);
         });
     }
 
@@ -267,17 +253,13 @@ public final class TaskRepository {
         });
     }
 
-    static void sendBackToDisplay(final int displayId, final ActionCallback callback) {
-        if (displayId < 0) {
-            complete(callback, false, "invalid display");
-            return;
+    static ActionResult sendBackNow(final int displayId) {
+        try {
+            DisplayOperations.sendKeys(displayId, android.view.KeyEvent.KEYCODE_BACK);
+            return new ActionResult(true, "");
+        } catch (IOException | RuntimeException error) {
+            return new ActionResult(false, usefulMessage(error));
         }
-        TaskCommandQueue.execute(() -> {
-            try {
-                DisplayOperations.sendKeys(displayId, android.view.KeyEvent.KEYCODE_BACK);
-                complete(callback, true, "");
-            } catch (IOException error) { complete(callback, false, usefulMessage(error)); }
-        });
     }
 
     static void moveTaskToDisplay(
@@ -290,8 +272,7 @@ public final class TaskRepository {
             complete(callback, false, "invalid task or target display");
             return;
         }
-        final ToolLaunchTarget target = ToolLaunchTarget.resolve("auto", targetDisplayId,
-                DesktopRuntimeBridge.workspaceDisplayIds());
+        final ToolLaunchTarget target = DesktopRuntimeBridge.resolveToolTarget("auto", targetDisplayId);
         ApplicationTaskPlacement.place(task, target, targetUniqueId,
                 preferredBounds == null ? DesktopLaunchPresentation.automatic()
                         : new DesktopLaunchPresentation(DesktopLaunchMode.WINDOWED, preferredBounds,
@@ -328,7 +309,9 @@ public final class TaskRepository {
             }
             if (closeErrorDialog) {
                 final CommandResult closeDialogs = runCommand(
-                        CLOSE_SYSTEM_DIALOGS);
+                        AM + " broadcast --user " + profile.userId
+                                + " -a android.intent.action.CLOSE_SYSTEM_DIALOGS"
+                                + " --es reason magicdesk-force-stop");
                 if (!closeDialogs.success) {
                     complete(
                             callback,
@@ -347,7 +330,9 @@ public final class TaskRepository {
         try {
             return TaskInputWindowParser.readWindowSnapshot(
                     FrameworkInputSnapshotSource.readRemote())
-                    .hasErrorDialogForPackage(packageName);
+                    .hasFocusedErrorDialogForApplication(packageName, uid ->
+                            android.os.Process.myUserHandle().equals(
+                                    android.os.UserHandle.getUserHandleForUid(uid)));
         } catch (IOException error) {
             Log.d(TAG, "input state unavailable: " + usefulMessage(error));
             return false;
@@ -403,8 +388,7 @@ public final class TaskRepository {
     static String createFreeformTransitionCommand(final int displayId,
             final int taskId, final Rect bounds) {
         final String arguments = "freeform " + displayId + " " + taskId
-                + " " + bounds.left + " " + bounds.top
-                + " " + bounds.right + " " + bounds.bottom;
+                + " " + TaskWindowArguments.bounds(bounds);
         return AppProcessCommand.run(TASK_WINDOWING_COMMAND, arguments);
     }
 
@@ -464,30 +448,35 @@ public final class TaskRepository {
             return tasks;
         }
         for (final FrameworkTaskSnapshot snapshot : snapshots) {
-            if (snapshot == null
-                    || (targetDisplayId >= 0
-                            && snapshot.displayId != targetDisplayId)
-                    || !PackageNameValidator.isSafe(snapshot.packageName)) {
-                continue;
-            }
-            tasks.add(new TaskEntry(
-                    snapshot.rootTaskId,
-                    snapshot.taskId,
-                    snapshot.displayId,
-                    snapshot.packageName,
-                    snapshot.componentName,
-                    snapshot.topActivityName,
-                    snapshot.windowingModeName(),
-                    snapshot.bounds,
-                    snapshot.activityType,
-                    snapshot.densityDpi,
-                    snapshot.isHome(),
-                    snapshot.visible,
-                    snapshot.visible && snapshot.focused,
-                    snapshot.userId,
-                    snapshot.displayAreaFeatureId));
+            if (snapshot == null || (targetDisplayId >= 0 && snapshot.displayId != targetDisplayId)) continue;
+            final TaskEntry task = entry(snapshot);
+            if (task != null) tasks.add(task);
         }
         return tasks;
+    }
+
+    static TaskEntry findLiveTask(int displayId, int taskId) throws IOException {
+        return entry(ShellAccess.findLiveTask(displayId, taskId));
+    }
+
+    private static TaskEntry entry(FrameworkTaskSnapshot snapshot) {
+        if (snapshot == null || !PackageNameValidator.isSafe(snapshot.packageName)) return null;
+        return new TaskEntry(
+                snapshot.rootTaskId,
+                snapshot.taskId,
+                snapshot.displayId,
+                snapshot.packageName,
+                snapshot.componentName,
+                snapshot.topActivityName,
+                snapshot.windowingModeName(),
+                snapshot.bounds,
+                snapshot.activityType,
+                snapshot.densityDpi,
+                snapshot.isHome(),
+                snapshot.visible,
+                snapshot.visible && snapshot.focused,
+                snapshot.userId,
+                snapshot.displayAreaFeatureId);
     }
 
     private static String usefulMessage(final Throwable error) {

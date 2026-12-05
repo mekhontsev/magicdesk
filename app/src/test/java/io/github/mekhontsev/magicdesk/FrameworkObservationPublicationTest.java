@@ -119,8 +119,7 @@ public final class FrameworkObservationPublicationTest {
                 .contains("mPublications.invalidate()"));
         final String run = body(source, "private void sample()", "private void publishTaskStackChanges(");
         assertTrue(run.contains("configuration = mConfiguration"));
-        assertTrue(run.indexOf("mPublications.executeIfCurrent(configuration")
-                > run.indexOf("FrameworkTaskSnapshotSource.read("));
+        RuntimeSourceFixture.assertOrder(run, "FrameworkTaskSnapshotSource.read(", "mPublications.executeIfCurrent(configuration");
         assertTrue(run.contains("publishWindowChanges(configuration, displayId, sample.snapshots)"));
         assertTrue(run.contains("publishImmersiveChanges(configuration, displayId, sample.snapshots)"));
         assertTrue(source.contains("configuration == mConfiguration && displayId == mDisplayId"));
@@ -137,13 +136,11 @@ public final class FrameworkObservationPublicationTest {
         assertTrue(source.contains("publish(mPublications.supersede(), inputWindowHandles)"));
         final String start = body(source, "void start()", "public long checkpoint()");
         assertTrue(start.contains("mClosed || mRegistered || mStarting"));
-        assertTrue(start.indexOf("initialPublication = mPublications.supersede()")
-                < start.indexOf("mWindowInfosListener.register()"));
+        RuntimeSourceFixture.assertOrder(start, "initialPublication = mPublications.supersede()", "mWindowInfosListener.register()");
         assertTrue(start.contains("publish(initialPublication, initial.first)"));
         assertTrue(source.contains("mPublications.executeIfCurrent(publication, () -> publishCurrent(handles))"));
         final String publish = body(source, "private void publishCurrent(", "private static String usefulMessage(");
-        assertTrue(publish.indexOf("mLatestSnapshot = snapshot")
-                < publish.indexOf("mObservationListener.onInputWindowsChanged(snapshot)"));
+        RuntimeSourceFixture.assertOrder(publish, "mLatestSnapshot = snapshot", "mObservationListener.onInputWindowsChanged(snapshot)");
         assertTrue(body(source, "public void close()", "FrameworkInputWindowState.Snapshot latestSnapshot()")
                 .contains("mPublications.invalidate()"));
     }

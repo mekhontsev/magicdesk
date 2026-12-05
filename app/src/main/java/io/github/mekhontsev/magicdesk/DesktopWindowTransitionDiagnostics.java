@@ -29,29 +29,37 @@ final class DesktopWindowTransitionDiagnostics {
         sLastTaskId = request.taskId;
     }
 
-    static synchronized void appendReport(final StringBuilder report) {
-        report.append("## Window transition gateway\n")
-                .append("Requests: ").append(sRequests)
-                .append(", accepted=").append(sAccepted)
-                .append(", declined=").append(sDeclined)
-                .append('\n')
-                .append("Last: ").append(sLastOperation)
-                .append(" display=").append(sLastDisplayId)
-                .append(" task=").append(sLastTaskId)
-                .append('\n');
-        DesktopWindowTransitionProvenance.appendReport(report);
-        report.append('\n');
+    static synchronized Snapshot snapshot() {
+        return new Snapshot(sRequests, sAccepted, sDeclined, sLastOperation, sLastDisplayId, sLastTaskId,
+                DesktopWindowTransitionProvenance.snapshot());
     }
 
-    static synchronized JSONObject toJson() throws JSONException {
-        return new JSONObject()
-                .put("requests", sRequests)
-                .put("accepted", sAccepted)
-                .put("declined", sDeclined)
-                .put("lastOperation", sLastOperation)
-                .put("lastDisplayId", sLastDisplayId)
-                .put("lastTaskId", sLastTaskId)
-                .put("provenance",
-                        DesktopWindowTransitionProvenance.toJson());
+    record Snapshot(long requests, long accepted, long declined, String operation, int displayId, int taskId,
+            DesktopWindowTransitionProvenance.Snapshot provenance) {
+        void appendReport(final StringBuilder report) {
+            report.append("## Window transition gateway\n")
+                    .append("Requests: ").append(requests)
+                    .append(", accepted=").append(accepted)
+                    .append(", declined=").append(declined)
+                    .append('\n')
+                    .append("Last: ").append(operation)
+                    .append(" display=").append(displayId)
+                    .append(" task=").append(taskId)
+                    .append('\n');
+            provenance.appendReport(report);
+            report.append('\n');
+        }
+
+        JSONObject toJson() throws JSONException {
+            return new JSONObject()
+                    .put("requests", requests)
+                    .put("accepted", accepted)
+                    .put("declined", declined)
+                    .put("lastOperation", operation)
+                    .put("lastDisplayId", displayId)
+                    .put("lastTaskId", taskId)
+                    .put("provenance",
+                            provenance.toJson());
+        }
     }
 }

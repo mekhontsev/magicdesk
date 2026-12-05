@@ -6,6 +6,7 @@ public final class BuiltInWindowPresentationTest {
     @Test public void presentationRequiresLiveTaskAndProfileOwnership() throws Exception {
         RuntimeSourceFixture.verify("""
                 record Presentation(String title, Object icon) {}
+                static class BuildConfig { static final String APPLICATION_ID = "host"; }
                 interface PresentationSource { Presentation taskPresentation(); }
                 static class TaskRepository {
                     static class TaskEntry { int taskId, userId; String packageName = "host"; }

@@ -83,11 +83,11 @@ public final class DiagnosticsReportTest {
         final var directory = temporary.newFolder();
         final DiagnosticsReport report = report("current report\n".repeat(3000));
         final long now = GENERATED.plusSeconds(600).toEpochMilli();
-        final String first = GeneratedContentStore.publish(directory, report::writeZip, now);
-        final String second = GeneratedContentStore.publish(directory, report::writeZip, now);
+        final String first = GeneratedContentStore.CONTENT.publish(directory, report::writeZip, now);
+        final String second = GeneratedContentStore.CONTENT.publish(directory, report::writeZip, now);
         assertNotEquals(first, second);
         for (final String id : new String[] { first, second }) {
-            final var file = GeneratedContentStore.resolve(directory, id, now + 1);
+            final var file = GeneratedContentStore.CONTENT.resolve(directory, id, now + 1);
             assertTrue(file.length() < report.text.getBytes(StandardCharsets.UTF_8).length);
             try (ZipFile zip = new ZipFile(file, StandardCharsets.UTF_8)) {
                 assertEquals(1, zip.size());
@@ -101,13 +101,13 @@ public final class DiagnosticsReportTest {
     @Test
     public void failedArchiveWritePropagatesAndLeavesNoPartialPublishedFile() throws Exception {
         final var directory = temporary.newFolder();
-        assertThrows(IOException.class, () -> GeneratedContentStore.publish(directory,
+        assertThrows(IOException.class, () -> GeneratedContentStore.CONTENT.publish(directory,
                 output -> report("text").writeZip(new OutputStream() {
                     @Override public void write(final int value) throws IOException {
                         throw new IOException("disk unavailable");
                     }
                 }), GENERATED.toEpochMilli()));
-        try (var files = Files.list(directory.toPath())) {
+        try (var files = Files.list(GeneratedContentStore.CONTENT.directory(directory).toPath())) {
             assertEquals(0, files.count());
         }
     }

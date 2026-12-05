@@ -46,11 +46,12 @@ public final class DesktopSelfTestResult {
     }
 
     DesktopSelfTestResult(final long startedAtMillis, final long runId) {
-        mStartedAtMillis = startedAtMillis;
         mRunId = runId;
         final DesktopSelfTestRunState.Snapshot run = DesktopSelfTestRunState.snapshot();
-        mTarget = run.runId == runId ? run.target : "";
-        mMode = run.runId == runId ? run.mode : "";
+        final boolean bound = runId > 0L && run.runId == runId;
+        mStartedAtMillis = bound && run.startedAtMillis > 0L ? run.startedAtMillis : startedAtMillis;
+        mTarget = bound ? run.target : "";
+        mMode = bound ? run.mode : "";
     }
 
     long startedAtMillis() {
@@ -66,8 +67,9 @@ public final class DesktopSelfTestResult {
         if (state == null || code == null || label == null) {
             throw new IllegalArgumentException("self-test check is incomplete");
         }
-        mChecks.add(new Check(state, code, label, clean(detail)));
-        DesktopSelfTestRunState.checkCompleted(mRunId, code, state, label, clean(detail));
+        final Check check = new Check(state, code, label, detail);
+        mChecks.add(check);
+        DesktopSelfTestRunState.checkCompleted(mRunId, code, state, label, check.detail);
         if (state == State.FAIL && mFailFastArmed) {
             mFailFastArmed = false;
             throw new StopAfterFirstFailure(code);
@@ -197,7 +199,7 @@ public final class DesktopSelfTestResult {
                 .put("summary", summary());
         if (includeReport) {
             final String report = format();
-            value.put("report", report.substring(0, Math.min(report.length(), MAX_RESULT_CHARS)))
+            value.put("report", BoundedText.prefix(report, MAX_RESULT_CHARS))
                     .put("reportTruncated", report.length() > MAX_RESULT_CHARS);
         }
         return value;
@@ -271,8 +273,7 @@ public final class DesktopSelfTestResult {
                 .replace('\r', ' ')
                 .replace('\n', ' ')
                 .trim();
-        return oneLine.length() <= 1_000
-                ? oneLine : oneLine.substring(0, 1_000);
+        return BoundedText.prefix(oneLine, 1_000);
     }
 
     static final class Check {

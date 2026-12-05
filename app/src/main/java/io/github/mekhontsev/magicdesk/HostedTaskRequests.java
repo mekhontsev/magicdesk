@@ -54,8 +54,7 @@ final class HostedTaskRequests implements AutoCloseable {
                     if (!activity.moveTaskToBack(true)) minimizePending = false;
                 } else {
                     ActivityManager manager = activity.getSystemService(ActivityManager.class);
-                    if (manager != null) for (var task : manager.getAppTasks())
-                        if (task.getTaskInfo().taskId == activity.getTaskId()) { task.moveToFront(); break; }
+                    if (!AndroidAppTasks.raise(AndroidAppTasks.find(manager, activity.getTaskId()))) attention = true;
                 }
             } catch (RuntimeException error) {
                 minimizePending = false;

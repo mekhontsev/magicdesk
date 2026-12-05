@@ -20,6 +20,7 @@ final class DesktopSystemThemeSession {
     interface Access {
         SystemNightMode read() throws IOException;
         void write(SystemNightMode mode) throws IOException;
+        void setObserving(boolean enabled);
     }
 
     interface Storage {
@@ -57,11 +58,18 @@ final class DesktopSystemThemeSession {
                 ? pending.previous() : current;
         if (current == desired) {
             if (pending != null && current != pending.applied()) mStorage.write(null);
+            mAccess.setObserving(pending != null && current == pending.applied());
             return true;
         }
         // Write ahead of the system call: process death or a lost Binder reply
         // must leave enough information to recover the original policy.
-        mStorage.write(new Override(previous, desired));
+        mAccess.setObserving(true);
+        try {
+            mStorage.write(new Override(previous, desired));
+        } catch (IOException | RuntimeException error) {
+            if (pending == null) ResourceCleanup.rollback(error, () -> mAccess.setObserving(false));
+            throw error;
+        }
         mAccess.write(desired);
         if (mAccess.read() != desired) throw new IOException("Android did not retain the requested system theme");
         return true;
@@ -71,16 +79,19 @@ final class DesktopSystemThemeSession {
         final Override pending = mStorage.read();
         if (pending != null && mAccess.read() != pending.applied()) {
             mStorage.write(null);
+            mAccess.setObserving(false);
         }
     }
 
     private void restore() throws IOException {
         final Override pending = mStorage.read();
-        if (pending == null) return;
-        if (mAccess.read() == pending.applied() && pending.previous() != pending.applied()) {
-            mAccess.write(pending.previous());
-            if (mAccess.read() != pending.previous()) throw new IOException("Android did not restore the system theme");
+        if (pending != null) {
+            if (mAccess.read() == pending.applied() && pending.previous() != pending.applied()) {
+                mAccess.write(pending.previous());
+                if (mAccess.read() != pending.previous()) throw new IOException("Android did not restore the system theme");
+            }
+            mStorage.write(null);
         }
-        mStorage.write(null);
+        mAccess.setObserving(false);
     }
 }

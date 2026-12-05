@@ -162,7 +162,8 @@ final class BuiltInDesktopAppCatalog {
     }
 
     static boolean hostsApplications(AppLaunchTarget target) {
-        return find(target) == X11_WINDOW || find(target) == WAYLAND_WINDOW;
+        final Entry entry = find(target);
+        return entry == X11_WINDOW || entry == WAYLAND_WINDOW;
     }
 
     static int symbolicIcon(AppLaunchTarget target) {
@@ -225,7 +226,7 @@ final class BuiltInDesktopAppCatalog {
     }
 
     static Entry find(final AppLaunchTarget target) {
-        if (target == null) {
+        if (target == null || !PACKAGE_NAME.equals(target.packageName)) {
             return null;
         }
         for (final Entry entry : ENTRIES) {
@@ -246,7 +247,7 @@ final class BuiltInDesktopAppCatalog {
     }
 
     static Entry find(final TaskRepository.TaskEntry task) {
-        if (task == null) {
+        if (task == null || !PACKAGE_NAME.equals(task.packageName)) {
             return null;
         }
         for (final Entry entry : ENTRIES) {

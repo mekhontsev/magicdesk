@@ -22,7 +22,7 @@ boundaries. A missing Desktop capability does not disable an independent tool.
 | Privileged files, shell, display, task and input operations | One authorized command service, normally shell UID 2000; started through Shizuku or optional `su` |
 | User commands and PTYs | MagicDesk app UID; the same bundled mksh and native PTY protocol, without privileged-service startup |
 | Termux commands and PTYs | Termux UID, with its external-command configuration and MagicDesk's `RUN_COMMAND` grant |
-| Shroot (experimental) | Explicit User (MagicDesk app UID) or Shell executor (UID 2000 or 0); no host identity switch or renderer elevation. Per-launch guest users and virtual root govern logical IDs and inode permissions, never host root. Trusted programs retain host authority. Missing kernel capabilities reject only the guest launch; see [Shroot](shroot.md). |
+| Shroot | Explicit User (MagicDesk app UID) or Shell executor (UID 2000 or 0); no host identity switch or renderer elevation. Per-launch guest users and virtual root govern logical IDs and inode permissions, never host root. Trusted programs retain host authority. Missing kernel capabilities reject only the guest launch; see [Shroot](shroot.md). |
 | Embedded X11 servers and clients | User route: server and clients under MagicDesk's app UID. Termux route: selected Termux UID. Shell route: server under MagicDesk's app UID, commands under the captured authorized service UID. Per-session Xauthority and Binder lifetime; renderer always uses the app UID. No per-command elevation or fallback. |
 | Embedded Wayland servers and clients | User route: app-UID compositor and clients, including routed Shroot connections. Termux route: selected Termux UID and private named socket. Shell route: app-UID compositor and one inherited connection, or explicit Shroot routes for independent clients. Root chroot route: app-UID compositor and a session-owned broker under the already-selected root executor, with verified anonymous-buffer admission. No renderer elevation or global SELinux changes. |
 | MCP request | Listener token and grants, followed by the operation's service and Android permission checks |
@@ -229,10 +229,11 @@ workspace still owns input. Owned display removal also releases input targeting
 that display. Binder death and durable ownership records cover
 interrupted cleanup; unknown inventory is not treated as an empty device list.
 
-Managed Desktop temporarily holds HOME across all active workspaces. Closing the
-last workspace restores the previous role state before tearing down its remaining
-task surfaces. Disabling HOME components is a later cleanup phase, so Android
-cannot remove a live host during task release.
+A Desktop session can run with or without the HOME role. If MagicDesk acquires it,
+all workspaces share one lease. Closing the last workspace restores the previous
+role before tearing down its remaining task surfaces; disabling HOME components
+comes later, so Android cannot remove a live host during task release.
+Without that lease, the phone's launcher remains in control of HOME.
 Inactive MagicDesk HOME components are disabled. Startup recovery relinquishes
 stale HOME ownership before either privilege backend starts.
 

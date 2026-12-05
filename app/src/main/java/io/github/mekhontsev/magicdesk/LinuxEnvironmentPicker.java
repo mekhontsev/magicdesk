@@ -25,7 +25,9 @@ final class LinuxEnvironmentPicker extends LinearLayout {
     private TermuxIntegration.Endpoint endpoint;
     private TermuxCommandResultReceiver.Registration request;
     private java.io.Closeable guestRequest;
-    private List<GuestEnvironmentCatalog.Entry> guests = List.of();
+    private DesktopExecBackend loadedBackend;
+    private LinuxLaunchRecipe.Kind loadedKind;
+    private final java.util.function.Consumer<Boolean> graphicalAvailable;
     private GuestEnvironmentCatalog.Entry preferred;
     private boolean graphical;
     private final TextView title;
@@ -34,8 +36,10 @@ final class LinuxEnvironmentPicker extends LinearLayout {
     private DesktopExecBackend backend = DesktopExecBackend.TERMUX;
     private List<LinuxLaunchRecipe.Kind> kinds = methods(backend, false);
 
-    LinuxEnvironmentPicker(Context context) {
+    LinuxEnvironmentPicker(Context context, java.util.function.Consumer<Boolean> graphicalAvailable) {
         super(context);
+        this.graphicalAvailable = graphicalAvailable;
+        setVisibility(View.GONE);
         setOrientation(VERTICAL);
         TextView methodTitle = new TextView(context);
         methodTitle.setText(R.string.command_app_linux_method);
@@ -84,29 +88,27 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         addView(magicDesk);
         method.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (active) load();
+                refresh();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
     }
 
-    void setActive(boolean value) {
-        if (active == value) return;
-        active = value;
-        setVisibility(value ? View.VISIBLE : View.GONE);
-        if (value) load(); else cancel();
-    }
-
     void preselect(GuestEnvironmentCatalog.Entry entry) {
-        preferred=entry;
-        setBackend(entry.backend());
+        preferred = entry;
+        configure(entry.backend(), false, false);
         method.setSelection(kinds.indexOf(LinuxLaunchRecipe.Kind.MANAGED_GUEST));
     }
 
-    void setBackend(DesktopExecBackend value) {
-        if (backend == value) return;
-        backend = value;
-        refreshMethods();
+    void configure(DesktopExecBackend value, boolean graphical, boolean active) {
+        if (backend != value || this.graphical != graphical) {
+            backend = value;
+            this.graphical = graphical;
+            refreshMethods();
+        }
+        this.active = active;
+        setVisibility(active ? View.VISIBLE : View.GONE);
+        refresh();
     }
 
     static List<LinuxLaunchRecipe.Kind> methods(DesktopExecBackend backend, boolean graphical) {
@@ -124,7 +126,6 @@ final class LinuxEnvironmentPicker extends LinearLayout {
             updateMethods();
             method.setSelection(Math.max(0, kinds.indexOf(previous)));
         }
-        if (active) load();
     }
 
     private void updateMethods() {
@@ -134,21 +135,27 @@ final class LinuxEnvironmentPicker extends LinearLayout {
                         ? getContext().getString(R.string.guest_environments) : labels[kind.ordinal()]).toList());
     }
 
-    void setGraphical(boolean graphical) {
-        if (this.graphical == graphical) return;
-        this.graphical = graphical;
-        if (backend == DesktopExecBackend.TERMUX) refreshMethods();
-        updateKeyboard();
+    private LinuxLaunchRecipe.Kind selectedKind() {
+        return kinds.get(Math.max(0, method.getSelectedItemPosition()));
     }
 
-    private void updateKeyboard() {
+    private void refresh() {
+        if (!active || !isAttachedToWindow()) {
+            if (loadedKind != null) cancel();
+            return;
+        }
+        var kind = selectedKind();
+        graphicalAvailable.accept(backend != DesktopExecBackend.TERMUX || kind != LinuxLaunchRecipe.Kind.MANAGED_GUEST);
         keyboardFields.setVisibility(graphical && backend != DesktopExecBackend.TERMUX
-                && kinds.get(Math.max(0, method.getSelectedItemPosition())) != LinuxLaunchRecipe.Kind.MANAGED_GUEST ? View.VISIBLE : View.GONE);
+                && kind != LinuxLaunchRecipe.Kind.MANAGED_GUEST ? View.VISIBLE : View.GONE);
+        if (loadedBackend == backend && loadedKind == kind) return;
+        cancel();
+        loadedBackend = backend;
+        loadedKind = kind;
+        load(kind);
     }
 
-    private void load() {
-        cancel();
-        var kind = kinds.get(Math.max(0, method.getSelectedItemPosition()));
+    private void load(LinuxLaunchRecipe.Kind kind) {
         boolean proot = kind == LinuxLaunchRecipe.Kind.PROOT;
         boolean managed = kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST;
         magicDesk.setVisibility(kind != LinuxLaunchRecipe.Kind.SCRIPT && !(managed && backend == DesktopExecBackend.TERMUX)
@@ -157,36 +164,34 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         scriptFields.setVisibility(proot || managed ? View.GONE : View.VISIBLE);
         title.setText(managed ? R.string.guest_environments : R.string.command_app_proot_environment);
         choices.setContentDescription(title.getText());
-        updateKeyboard();
         scriptTitle.setText(kind == LinuxLaunchRecipe.Kind.GUEST ? R.string.command_app_guest_store : R.string.command_app_linux_script);
-        endpoint = backend == DesktopExecBackend.TERMUX ? TermuxIntegration.inspect(getContext()) : null;
-        if (!proot && !managed) return;
         final int expected = generation;
         choices.setAdapter(null);
+        if (!proot && !managed) return;
         status.setVisibility(View.VISIBLE);
         status.setText(managed ? R.string.guest_loading : R.string.command_app_proot_loading);
         try {
             if (managed) {
-                guestRequest = GuestEnvironmentCatalog.load(getContext(), backend, (entries, error) -> post(() -> {
+                guestRequest = GuestEnvironmentCatalog.load(getContext(), backend,
+                        backend == DesktopExecBackend.TERMUX ? endpoint() : null, (entries, error) -> post(() -> {
                     if (expected != generation) return;
-                    guests = entries;
                     var desired=preferred!=null && preferred.backend()==backend ? preferred : null;
                     if (desired!=null && entries.stream().noneMatch(item -> item.id().equals(desired.id()) && item.store().equals(desired.store()))) {
-                        guests=List.of();
                         status.setText(error!=null ? ShellAccess.usefulMessage(error) : getContext().getString(R.string.guest_select));
                         return; // Never substitute the first installed distribution for a removed environment.
                     }
-                    UiChoiceAdapter.bindAdapter(choices,new GuestEnvironmentLabel.Adapter(getContext(),guests,false));
-                    if (desired!=null) for (int i=0;i<guests.size();i++) {
-                        if (guests.get(i).id().equals(desired.id()) && guests.get(i).store().equals(desired.store())) {
+                    UiChoiceAdapter.bindAdapter(choices,new GuestEnvironmentLabel.Adapter(getContext(),entries,false));
+                    if (desired!=null) for (int i=0;i<entries.size();i++) {
+                        if (entries.get(i).id().equals(desired.id()) && entries.get(i).store().equals(desired.store())) {
                             choices.setSelection(i); break;
                         }
                     }
                     status.setText(error == null ? getContext().getString(R.string.guest_empty) : ShellAccess.usefulMessage(error));
-                    status.setVisibility(error != null || guests.isEmpty() ? View.VISIBLE : View.GONE);
+                    status.setVisibility(error != null || entries.isEmpty() ? View.VISIBLE : View.GONE);
                 }));
                 return;
             }
+            var endpoint = endpoint();
             request = TermuxIntegration.runBackgroundShellCommandForResult(getContext(), endpoint,
                     "proot-distro list --quiet", "MagicDesk PRoot environments", endpoint.homeDirectory,
                     15_000, (result, failure) -> {
@@ -206,7 +211,9 @@ final class LinuxEnvironmentPicker extends LinearLayout {
     }
 
     LinuxLaunchRecipe.Environment selected() {
-        var kind = kinds.get(Math.max(0, method.getSelectedItemPosition()));
+        refresh();
+        var kind = selectedKind();
+        if (loadedKind != kind || loadedBackend != backend) throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
         if (kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST) {
             Object selection = choices.getSelectedItem();
             if (!(selection instanceof GuestEnvironmentCatalog.Entry item)) throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
@@ -223,7 +230,11 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         return new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.PROOT, selected.toString(), backend, "", magicDesk.isChecked());
     }
 
-    TermuxIntegration.Endpoint endpoint() { return endpoint; }
+    TermuxIntegration.Endpoint endpoint() {
+        if (backend != DesktopExecBackend.TERMUX) throw new IllegalStateException("Not a Termux environment");
+        if (endpoint == null) endpoint = TermuxIntegration.inspect(getContext());
+        return endpoint;
+    }
 
     private void cancel() {
         generation++;
@@ -233,7 +244,14 @@ final class LinuxEnvironmentPicker extends LinearLayout {
             try { guestRequest.close(); } catch (java.io.IOException ignored) { }
             guestRequest = null;
         }
-        guests = List.of();
+        endpoint = null;
+        loadedBackend = null;
+        loadedKind = null;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refresh();
     }
 
     @Override protected void onDetachedFromWindow() {

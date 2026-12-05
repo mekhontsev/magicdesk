@@ -142,7 +142,7 @@ display. The terminal button beside Settings opens the shared session picker;
 
 Files supports multiple windows, search, selection, copy, move, rename, delete,
 properties, file handlers and Android document import under the selected shell
-identity. The default Desktop folder is `/storage/emulated/0/Desktop`.
+identity. The default Desktop folder is the `Desktop` directory in the app's Android profile (for example, `/storage/emulated/0/Desktop` for user 0).
 
 External applications receive scoped content-URI grants for selected files,
 never the shell identity. Files, terminals, Desktop and Android sharing use the
@@ -227,8 +227,8 @@ so the installer can read your answers:
 
 ```sh
 channel=main
-magicdesk download "https://raw.githubusercontent.com/mekhontsev/magicdesk/$channel/scripts/install_linux.sh" ~/install_linux.sh
-sh ~/install_linux.sh
+magicdesk download "https://raw.githubusercontent.com/mekhontsev/magicdesk/$channel/scripts/install_linux.sh" ~/install_linux.sh &&
+    sh ~/install_linux.sh
 ```
 
 **First launch:** once installation finishes, open your program or desktop from
@@ -613,12 +613,16 @@ Reports omit user files, account data, notification contents and the installed
 app catalog, but logs can contain filenames and package names. Review before
 sending. Interactive self-tests certify their exact scenarios, not every firmware.
 
-Build prerequisites and device checks are in [Contributing](CONTRIBUTING.md):
+Build prerequisites and device checks are in [Contributing](CONTRIBUTING.md).
+From a fresh clone:
 
 ```sh
 git submodule update --init --recursive
 ./gradlew verifyDevelopment
 ```
+
+When developing Shroot in `native/shroot`, build directly with Gradle; updating
+the submodule would switch that checkout back to MagicDesk's recorded revision.
 
 Native helpers currently target ARM64. Host builds do not replace device checks.
 

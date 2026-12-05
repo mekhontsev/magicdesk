@@ -15,9 +15,10 @@ final class LinuxLaunchRecipe {
         Environment(Kind kind, String target) { this(kind, target, DesktopExecBackend.TERMUX, ""); }
         Environment {
             if (kind == null) throw new IllegalArgumentException("Select a Linux launch method");
+            if (target != null && target.indexOf('\0') >= 0) throw new IllegalArgumentException("Invalid Linux environment");
             target = target == null ? "" : target.trim();
             if (kind == Kind.PROOT) requireName(target);
-            else if (!target.startsWith("/") || target.indexOf('\0') >= 0 || target.length() > 4096)
+            else if (!target.startsWith("/") || target.length() > 4096)
                 throw new IllegalArgumentException("Enter the absolute path of a launcher script");
             if (backend == null) throw new IllegalArgumentException("Select an executor");
             if (kind == Kind.PROOT && backend != DesktopExecBackend.TERMUX)
@@ -31,7 +32,7 @@ final class LinuxLaunchRecipe {
     }
 
     static List<String> parseInstalledProot(String output) {
-        if (output == null || output.length() > 32768)
+        if (output == null || output.length() > 32768 || output.indexOf('\0') >= 0)
             throw new IllegalArgumentException("Invalid proot-distro list result");
         TreeSet<String> names = new TreeSet<>();
         for (String line : output.split("\\r?\\n")) {
@@ -57,6 +58,7 @@ final class LinuxLaunchRecipe {
     static DesktopApplicationShortcut build(String name, Environment environment, String command,
             String directory, String user, Presentation presentation, GraphicalProtocol protocol, boolean boot) {
         if (protocol == null) throw new IllegalArgumentException("Select a graphical protocol");
+        if (user != null && user.indexOf('\0') >= 0) throw new IllegalArgumentException("Invalid Linux user name");
         user = user == null ? "" : user.trim();
         if (environment.kind() != Kind.GUEST && environment.kind() != Kind.MANAGED_GUEST && !user.isEmpty() && !user.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\$?"))
             throw new IllegalArgumentException("Invalid Linux user name");
@@ -151,7 +153,7 @@ final class LinuxLaunchRecipe {
         String exec = DesktopExecTemplate.encodeArguments(graphical
                 ? List.of("env", "SHROOT_GUEST_LABEL=" + name, "sh", "-c",
                         GuestGraphicalConnection.invocation(plan, protocol, true, options))
-                : boot ? List.of("sh", "-ec", options.invocation(plan, environment.backend().shrootCli(), "", ""))
+                : boot ? List.of("sh", "-ec", options.invocation(plan, environment.backend().shrootCli(), ""))
                 : plan.arguments(environment.backend().shrootCli()));
         DesktopExecTemplate.expandArguments(exec, DesktopLaunchArguments.empty(), name, "", "");
         return new DesktopApplicationShortcut(name, graphical ? "computer" : "utilities-terminal",

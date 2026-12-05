@@ -85,6 +85,16 @@ public final class WmShellTransitionStateParserTest {
     }
 
     @Test
+    public void sectionMarksOnlyOmittedTextAndDoesNotSplitSurrogates() {
+        String exact = "x".repeat(768);
+        assertTrue(WmShellTransitionStateParser.parse(dump(exact, "none", "active=null"))
+                .detail.startsWith("pending=[" + exact + "]"));
+        String prefix = "x".repeat(767);
+        assertTrue(WmShellTransitionStateParser.parse(dump(prefix + "\ud83d\ude80", "none", "active=null"))
+                .detail.startsWith("pending=[" + prefix + "...]"));
+    }
+
+    @Test
     public void ignoresOtherDumpSectionsAndSupportsCrLf() {
         final WmShellTransitionStateParser.Snapshot snapshot =
                 WmShellTransitionStateParser.parse((dump(

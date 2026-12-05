@@ -19,7 +19,12 @@ public final class FolderMounts {
     static final int WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     public record Mount(String scope, Uri tree, String name, boolean writable) {
         public String target() { return "/mnt/android/" + name; }
+        boolean available(int granted) {
+            int needed = READ | (writable ? WRITE : 0);
+            return (granted & needed) == needed;
+        }
     }
+    record Status(Mount mount, boolean available) { }
     private static final Object LOCK = new Object();
     private static final java.util.Map<Uri,Integer> temporary = new java.util.HashMap<>();
     private final Context app;
@@ -42,6 +47,16 @@ public final class FolderMounts {
     }
     public List<Mount> list(String scope) throws IOException {
         synchronized (LOCK) { return all().stream().filter(m -> m.scope.equals(scope)).toList(); }
+    }
+    List<Status> status(String scope) throws IOException {
+        synchronized (LOCK) {
+            var entries = list(scope);
+            if (entries.isEmpty()) return List.of();
+            var permissions = new java.util.HashMap<Uri,Integer>();
+            for (var grant : app.getContentResolver().getPersistedUriPermissions())
+                permissions.put(grant.getUri(), flags(grant));
+            return entries.stream().map(m -> new Status(m, m.available(permissions.getOrDefault(m.tree, 0)))).toList();
+        }
     }
     public List<String> scopes() throws IOException {
         synchronized (LOCK) { return all().stream().map(Mount::scope).distinct().toList(); }
@@ -69,8 +84,7 @@ public final class FolderMounts {
         }
     }
     public boolean available(Mount m) {
-        int needed = READ | (m.writable ? WRITE : 0);
-        return (held(m.tree) & needed) == needed;
+        return m.available(held(m.tree));
     }
     static String alias(String label) {
         String clean = label == null ? "" : label.replaceAll("[/\\\\\\p{Cntrl}]", "_").trim();

@@ -86,7 +86,19 @@ public final class TermuxDesktopEntriesTest {
         Path data = Files.createDirectories(home.resolve(".local/share"));
         Path directory = Files.createSymbolicLink(data.resolve("applications"), installed);
         assertDelete(1, home, directory.resolve(shortcut.getFileName()));
+        assertWrite(1, home, "new.desktop", "new");
+        assertFalse(Files.exists(installed.resolve("magicdesk-new.desktop")));
         assertEquals("installed", Files.readString(shortcut));
+    }
+
+    @Test public void matchingSymlinkIsNotAnOwnedShortcut() throws Exception {
+        Path home = unixHome();
+        Path directory = Files.createDirectories(home.resolve(".local/share/applications"));
+        Path other = Files.writeString(home.resolve("other.desktop"), "same");
+        Path link = Files.createSymbolicLink(directory.resolve("magicdesk-link.desktop"), other);
+        assertWrite(1, home, "link.desktop", "same");
+        assertTrue(Files.isSymbolicLink(link));
+        assertEquals("same", Files.readString(other));
     }
 
     private void assertDelete(int expected, Path home, Path path) throws Exception {
@@ -96,8 +108,8 @@ public final class TermuxDesktopEntriesTest {
     }
 
     private void assertWrite(int expected, Path home, String name, String content) throws Exception {
-        var process = command(home, TermuxDesktopEntries.createCommand(name)).start();
-        try (var input = process.getOutputStream()) { input.write(content.getBytes(StandardCharsets.UTF_8)); }
+        var input = Files.writeString(temporary.newFile().toPath(), content, StandardCharsets.UTF_8);
+        var process = command(home, TermuxDesktopEntries.createCommand(name)).redirectInput(input.toFile()).start();
         var result = BoundedProcessRunner.run(process, 5000, 16384);
         assertEquals(result.output, expected, result.exitCode);
     }

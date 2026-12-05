@@ -2,9 +2,12 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
+#include "command_fifo.h"
 #include <fcntl.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,6 +61,7 @@ int main(int argc, char **argv) {
     int input = open(argv[1], O_RDWR | O_NONBLOCK | O_CLOEXEC); assert(input >= 0);
     command(argc == 3 ? argv[2] : "splash");
     printf("ready splash=%lu main=%lu dialog=%lu\n", splash, main_window, dialog);
+    struct command_line line = {0};
     for (;;) {
         while (XPending(display)) {
             XEvent event; XNextEvent(display, &event);
@@ -70,20 +74,14 @@ int main(int argc, char **argv) {
             } else if (event.type == ConfigureNotify) printf("size %lu %d %d\n", event.xconfigure.window,
                     event.xconfigure.width, event.xconfigure.height);
             else if (event.type == ButtonPress) printf("click %lu\n", event.xbutton.window);
-            else if (event.type == ClientMessage && (Atom)event.xclient.data.l[0] == atom("WM_DELETE_WINDOW")) {
+            else if (event.type == ClientMessage && event.xclient.format == 32
+                    && event.xclient.message_type == atom("WM_PROTOCOLS")
+                    && (Atom)event.xclient.data.l[0] == atom("WM_DELETE_WINDOW")) {
                 printf("close %lu\n", event.xclient.window);
                 XDestroyWindow(display, event.xclient.window);
             }
         }
         XFlush(display);
-        struct pollfd fds[] = {{ConnectionNumber(display), POLLIN, 0}, {input, POLLIN, 0}};
-        // EVENT_WAIT: X events or test commands; the test owner terminates this fixture explicitly.
-        assert(poll(fds, 2, -1) >= 0);
-        if (fds[1].revents & POLLIN) {
-            char buffer[512]; ssize_t count = read(input, buffer, sizeof(buffer) - 1); assert(count > 0);
-            buffer[count] = 0;
-            char *save = NULL;
-            for (char *line = strtok_r(buffer, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) command(line);
-        }
+        wait_for_command_or_x(&line, input, ConnectionNumber(display), command);
     }
 }

@@ -16,7 +16,12 @@ import java.util.List;
 /** Session controls only: selecting or closing this manager never acquires an output. */
 public final class GraphicalSessionsActivity extends Activity {
     private GraphicalSessions.Session session;
-    private final Runnable listener = this::onChanged;
+    private boolean observing, refreshPending;
+    private final Runnable refresh = () -> {
+        refreshPending = false;
+        if (observing && !isFinishing()) onChanged();
+    };
+    private final Runnable listener = () -> runOnUiThread(this::scheduleRefresh);
     private DesktopUiFactory ui;
     private Button sessions;
     private Button shellWorkspace;
@@ -47,10 +52,31 @@ public final class GraphicalSessionsActivity extends Activity {
         root.addView(shellWorkspace);
         activeSessions = UiToolLayout.column(this);
         root.addView(UiToolLayout.scroll(activeSessions, 840), new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        session = GraphicalSessions.find(state == null ? null : state.getString("session"));
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        observing = true;
         GraphicalShells.listen(listener);
         GraphicalSessions.listen(listener);
-        setContentView(root);
-        select(GraphicalSessions.find(state == null ? null : state.getString("session")));
+        onChanged();
+    }
+
+    @Override protected void onStop() {
+        observing = false;
+        GraphicalShells.unlisten(listener);
+        GraphicalSessions.unlisten(listener);
+        sessions.removeCallbacks(refresh);
+        refreshPending = false;
+        super.onStop();
+    }
+
+    private void scheduleRefresh() {
+        if (!observing || refreshPending || isFinishing()) return;
+        refreshPending = true;
+        sessions.postOnAnimation(refresh);
     }
 
     private LinearLayout createSessionControls() {
@@ -75,9 +101,10 @@ public final class GraphicalSessionsActivity extends Activity {
     }
 
     private void select(GraphicalSessions.Session next) {
+        if (session != null && next != null && session.id().equals(next.id())) return;
         if (session != null) session.unwatch(this);
         session = next;
-        onChanged();
+        scheduleRefresh();
     }
 
     private void onChanged() {
@@ -99,33 +126,44 @@ public final class GraphicalSessionsActivity extends Activity {
                 : !session.error().isEmpty() ? session.error()
                 : !session.offscreen().error().isEmpty() ? session.offscreen().error()
                 : shell != null && !shell.error().isEmpty() ? shell.error() : sessionState(session));
-        activeSessions.removeAllViews();
+        int index = 0;
         for (var item : GraphicalSessions.list()) {
-            Button row = ui.menuItem(R.string.graphics_sessions, UiColor.TEXT);
-            row.setSingleLine(false);
-            row.setMaxLines(3);
-            row.setMinHeight(ui.dp(64));
-            row.setText(item.name() + " / " + item.protocol() + "\n" + sessionState(item));
-            row.setOnClickListener(view -> select(item));
-            activeSessions.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            Button row = (Button) activeSessions.getChildAt(index++);
+            if (row == null) {
+                row = ui.menuItem(R.string.graphics_sessions, UiColor.TEXT);
+                row.setSingleLine(false);
+                row.setMaxLines(3);
+                row.setMinHeight(ui.dp(64));
+                activeSessions.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            if (!item.id().equals(row.getTag())) {
+                row.setTag(item.id());
+                row.setOnClickListener(view -> select(item));
+            }
+            String text = item.name() + " / " + item.protocol() + "\n" + sessionState(item);
+            if (!text.contentEquals(row.getText())) row.setText(text);
         }
+        if (index < activeSessions.getChildCount())
+            activeSessions.removeViews(index, activeSessions.getChildCount() - index);
     }
 
     private String sessionState(GraphicalSessions.Session item) {
         if (item.shutdown().requested()) return getString(R.string.graphics_closing);
         if (item.offscreen().enabled()) return getString(R.string.graphics_offscreen) + " / " + item.state();
-        if (item.hosts().isEmpty()) return getString(R.string.terminal_window_closed) + " / " + item.state();
-        return getString(R.string.graphics_windows) + ": " + item.hosts().size() + " / " + item.state();
+        int count = item.presentation().liveWindowCount();
+        return (count == 0 ? getString(R.string.terminal_window_closed)
+                : getString(R.string.graphics_windows) + ": " + count) + " / " + item.state();
     }
 
     private void stop() {
         var selected = session;
         if (selected == null) return;
+        boolean cancel = selected.shutdown().requested();
         UiDialogs.builder(this).setTitle(R.string.graphics_stop_session).setMessage(selected.name())
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(selected.shutdown().requested() ? R.string.graphics_cancel_close : R.string.graphics_close_normally,
+                .setPositiveButton(cancel ? R.string.graphics_cancel_close : R.string.graphics_close_normally,
                         (dialog, which) -> {
-                            try { if (selected.shutdown().requested()) selected.cancelClose(); else selected.requestClose(); }
+                            try { if (cancel) selected.cancelClose(); else selected.requestClose(); }
                             catch (RuntimeException error) { showError(error); }
                         })
                 .setNeutralButton(R.string.task_manager_force_stop, (dialog, which) ->
@@ -181,7 +219,7 @@ public final class GraphicalSessionsActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused && status != null) onChanged();
+        if (focused) scheduleRefresh();
     }
 
     private void chooseSession() {
@@ -301,6 +339,7 @@ public final class GraphicalSessionsActivity extends Activity {
     }
 
     private void showError(Throwable error) {
+        if (isFinishing() || isDestroyed()) return;
         UiDialogs.builder(this).setMessage(ShellAccess.usefulMessage(error))
                 .setPositiveButton(android.R.string.ok, null).show();
     }
@@ -311,8 +350,6 @@ public final class GraphicalSessionsActivity extends Activity {
     }
 
     @Override public void onDestroy() {
-        GraphicalShells.unlisten(listener);
-        GraphicalSessions.unlisten(listener);
         if (session != null) session.unwatch(this);
         BuiltInWindowRegistry.unregister(this);
         super.onDestroy();

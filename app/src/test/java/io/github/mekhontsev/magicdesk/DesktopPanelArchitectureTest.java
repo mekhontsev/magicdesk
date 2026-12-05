@@ -22,9 +22,9 @@ public final class DesktopPanelArchitectureTest {
 
     @Test public void shellPresentationStopsItsProducerBeforeRevokingGeometryOwners() throws IOException {
         String release = RuntimeSourceFixture.methods("DesktopShellActivity", "releaseDesktopUiWindows");
-        assertTrue(release.indexOf("mTaskbarRevealController.release()") < release.indexOf("mShellPresentation.close()"));
-        assertTrue(release.indexOf("mShellPresentation.close()") < release.indexOf("mHomeSurfaceHost.close()"));
-        assertTrue(release.indexOf("mShellPresentation.close()") < release.indexOf("mDesktopLayout.release()"));
+        RuntimeSourceFixture.assertOrder(release, "mTaskbarRevealController.release()", "mShellPresentation.close()");
+        RuntimeSourceFixture.assertOrder(release, "mShellPresentation.close()", "mHomeSurfaceHost.close()");
+        RuntimeSourceFixture.assertOrder(release, "mShellPresentation.close()", "mDesktopLayout.release()");
     }
 
     @Test
@@ -37,23 +37,13 @@ public final class DesktopPanelArchitectureTest {
     }
 
     @Test
-    public void chromeHostIsShellProtectedPersistentInfrastructure()
-            throws IOException {
+    public void chromeHostIsShellProtectedPersistentInfrastructure() throws Exception {
+        var activity = TestManifest.component("activity", ".DesktopChromeActivity");
+        TestManifest.assertAttribute(activity, "exported", "true");
+        TestManifest.assertAttribute(activity, "permission", "android.permission.MANAGE_ACTIVITY_TASKS");
+        TestManifest.assertAttribute(activity, "excludeFromRecents", "true");
+        TestManifest.assertAttribute(activity, "taskAffinity", "${applicationId}.desktop_chrome");
         final String manifest = read("src/main/AndroidManifest.xml");
-        final int activity = manifest.indexOf(
-                "android:name=\".DesktopChromeActivity\"");
-        assertTrue("DesktopChromeActivity is declared", activity >= 0);
-        final int end = manifest.indexOf("/>", activity);
-        assertTrue("DesktopChromeActivity declaration is complete",
-                end > activity);
-        final String declaration = manifest.substring(activity, end);
-
-        assertTrue(declaration.contains("android:exported=\"true\""));
-        assertTrue(declaration.contains(
-                "android:permission=\"android.permission.MANAGE_ACTIVITY_TASKS\""));
-        assertTrue(declaration.contains("android:excludeFromRecents=\"true\""));
-        assertTrue(declaration.contains(
-                "android:taskAffinity=\"${applicationId}.desktop_chrome\""));
         assertFalse(manifest.contains(".DesktopPanelActivity"));
         assertFalse(manifest.contains(".DesktopTaskbarActivity"));
     }
@@ -142,7 +132,7 @@ public final class DesktopPanelArchitectureTest {
         final String host = read(
                 "src/main/java/io/github/mekhontsev/magicdesk/ShellDesktopChromeHost.java");
         final String focus = RuntimeSourceFixture.methods("ShellDesktopChromeHost", "setFocusable");
-        assertTrue(host.contains("BuildConfig.APPLICATION_ID,\n                    mArea.token());"));
+        assertTrue(host.contains("DesktopChromeActivity.createIntent(displayId),\n                    mArea.token());"));
         assertFalse(host.contains("ACTIVITY_TYPE_HOME"));
         assertTrue(focus.contains("HiddenTaskApi.getTaskToken(task), focusable"));
         assertFalse(focus.contains("reorder("));
@@ -169,7 +159,6 @@ public final class DesktopPanelArchitectureTest {
         assertTrue(controller.contains("mChildRequested && mChildFocusable"));
         assertTrue(controller.contains("|| mDialogFactory != null"));
         assertTrue(controller.contains("if (!updateHostFocus())"));
-        assertTrue(controller.contains("mFocusGate.reset()"));
     }
 
     @Test

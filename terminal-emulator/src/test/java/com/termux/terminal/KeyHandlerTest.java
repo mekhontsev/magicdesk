@@ -103,6 +103,15 @@ public class KeyHandlerTest extends TestCase {
 		assertKeysEquals("\033[24;2~", KeyHandler.getCodeFromTermcap("FE", false, false));
 	}
 
+	public void testModifiedPagingMatchesKeypadNavigation() {
+		for (boolean app : new boolean[]{false, true}) {
+			assertKeysEquals("\033[5;5~", KeyHandler.getCode(KeyEvent.KEYCODE_PAGE_UP, KeyHandler.KEYMOD_CTRL, app, app));
+			assertKeysEquals("\033[6;3~", KeyHandler.getCode(KeyEvent.KEYCODE_PAGE_DOWN, KeyHandler.KEYMOD_ALT, app, app));
+			assertKeysEquals("\033[5;5~", KeyHandler.getCode(KeyEvent.KEYCODE_NUMPAD_9, KeyHandler.KEYMOD_CTRL, app, app));
+			assertKeysEquals("\033[6;3~", KeyHandler.getCode(KeyEvent.KEYCODE_NUMPAD_3, KeyHandler.KEYMOD_ALT, app, app));
+		}
+	}
+
 	public void testKeyCodes() {
 		// Return sends carriage return (\r), which normally gets translated by the device driver to newline (\n) unless the ICRNL termios
 		// flag has been set.

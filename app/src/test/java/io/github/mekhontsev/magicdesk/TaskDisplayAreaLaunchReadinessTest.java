@@ -4,12 +4,35 @@ import org.junit.Test;
 
 public final class TaskDisplayAreaLaunchReadinessTest {
     @Test
+    public void packagePeerInOtherProfileCannotBecomeTheLaunchedTask() throws Exception {
+        verify("""
+                observations.add(List.of(new FrameworkTaskSnapshot(44940, "fixture", false, 1, 11),
+                        task(44941, "fixture")));
+                check(waitForTask(service, 0, "fixture", Set.of(), source) == 44941,
+                        "selected another profile's task before placement");
+                """);
+    }
+
+    @Test
+    public void exactCallbackDoesNotAuthorizeWrongProfile() throws Exception {
+        verify("""
+                source.taskId = 44941;
+                observations.add(List.of(new FrameworkTaskSnapshot(44941, "fixture", false, 1, 11)));
+                try {
+                    waitForTask(service, 0, "fixture", Set.of(), source);
+                    throw new AssertionError("accepted a different profile from a creation callback");
+                } catch (IllegalStateException expected) {
+                    check("task did not appear".equals(expected.getMessage()), "wrong failure");
+                }
+                """);
+    }
+    @Test
     public void createdCallbackWaitsForHiddenStagedTaskToBecomeQueryable() throws Exception {
         verify("""
                 source.taskId = 44941;
                 observations.add(List.of());
                 observations.add(List.of(task(44941, "fixture")));
-                check(waitForTask(service, 0, -1, "fixture", Set.of(), source) == 44941,
+                check(waitForTask(service, 0, "fixture", Set.of(), source) == 44941,
                         "launch lost the created task identity");
                 check(reads == 2, "created callback bypassed task query readiness");
                 check(awaits == 1 && source.calls == 1, "added another launch wait");
@@ -25,7 +48,7 @@ public final class TaskDisplayAreaLaunchReadinessTest {
                 source.taskId = 44941;
                 observations.add(List.of(task(44942, "fixture")));
                 observations.add(List.of(task(44942, "fixture"), task(44941, "fixture")));
-                check(waitForTask(service, 0, -1, "fixture", Set.of(), source) == 44941,
+                check(waitForTask(service, 0, "fixture", Set.of(), source) == 44941,
                         "package fallback selected a different task");
                 check(reads == 2, "callback identity was not confirmed in typed state");
                 """);
@@ -38,7 +61,7 @@ public final class TaskDisplayAreaLaunchReadinessTest {
                 observations.add(List.of(task(44942, "fixture")));
                 observations.add(List.of(task(44942, "fixture")));
                 try {
-                    waitForTask(service, 0, -1, "fixture", Set.of(), source);
+                    waitForTask(service, 0, "fixture", Set.of(), source);
                     throw new AssertionError("unqueryable callback task reported success");
                 } catch (IllegalStateException expected) {
                     check("task did not appear".equals(expected.getMessage()),
@@ -54,7 +77,7 @@ public final class TaskDisplayAreaLaunchReadinessTest {
                 source.taskId = 44941;
                 queryFailure = new ReflectiveOperationException("task service unavailable");
                 try {
-                    waitForTask(service, 0, -1, "fixture", Set.of(), source);
+                    waitForTask(service, 0, "fixture", Set.of(), source);
                     throw new AssertionError("unknown task state reported successful launch");
                 } catch (ReflectiveOperationException expected) {
                     check(expected == queryFailure, "query failure was replaced");
@@ -68,7 +91,7 @@ public final class TaskDisplayAreaLaunchReadinessTest {
         verify("""
                 observations.add(List.of(task(44940, "fixture"), task(44942, "fixture.other")));
                 observations.add(List.of(task(44940, "fixture"), task(44941, "fixture")));
-                check(waitForTask(service, 0, -1, "fixture", Set.of(44940), source) == 44941,
+                check(waitForTask(service, 0, "fixture", Set.of(44940), source) == 44941,
                         "fallback lost exact package identity or prelaunch exclusions");
                 check(reads == 2 && source.calls == 1, "fallback sampling changed");
                 """);
@@ -79,21 +102,36 @@ public final class TaskDisplayAreaLaunchReadinessTest {
         verify("""
                 source.taskId = 44940;
                 observations.add(List.of(task(44940, "fixture"), task(44941, "fixture")));
-                check(waitForTask(service, 0, -1, "fixture", Set.of(44940), source) == 44941,
+                check(waitForTask(service, 0, "fixture", Set.of(44940), source) == 44941,
                         "stale callback replaced a fresh task");
                 check(reads == 1, "stale callback changed readiness path");
                 """);
     }
 
     @Test
-    public void explicitTaskIdentityTakesPriorityOverCallbackHint() throws Exception {
+    public void lateSecondHintAllowsCorrectProfileWithoutAnotherStart() throws Exception {
         verify("""
                 source.taskId = 44942;
-                observations.add(List.of(task(44942, "fixture")));
-                observations.add(List.of(task(44941, "fixture")));
-                check(waitForTask(service, 0, 44941, "fixture", Set.of(), source) == 44941,
-                        "callback replaced explicit task identity");
-                check(reads == 2, "explicit task readiness was not observed");
+                source.secondHintAfterRead = true;
+                var otherProfile = new FrameworkTaskSnapshot(44942, "fixture", false, 1, 11);
+                observations.add(List.of(otherProfile));
+                observations.add(List.of(otherProfile, task(44941, "fixture")));
+                check(waitForTask(service, 0, "fixture", Set.of(), source) == 44941,
+                        "unqualified callback masked a later valid launch");
+                check(reads == 2 && source.calls == 1 && source.ready == 44941, "unexpected waits or ownership");
+                """);
+    }
+
+    @Test
+    public void twoFreshIndistinguishableTasksDoNotConferOwnership() throws Exception {
+        verify("""
+                observations.add(List.of(task(44940, "fixture"), task(44941, "fixture")));
+                try {
+                    waitForTask(service, 0, "fixture", Set.of(), source);
+                    throw new AssertionError("assigned an ambiguous task");
+                } catch (IllegalStateException expected) {
+                    check(source.ready == -1, "published a task despite ambiguity");
+                }
                 """);
     }
 
@@ -101,7 +139,7 @@ public final class TaskDisplayAreaLaunchReadinessTest {
     public void sourceFreeLaunchStillAcceptsQueryableHiddenTask() throws Exception {
         verify("""
                 observations.add(List.of(task(44941, "fixture")));
-                check(waitForTask(service, 0, -1, "fixture", Set.of()) == 44941,
+                check(waitForTask(service, 0, "fixture", Set.of(), null) == 44941,
                         "ordinary launch did not accept its hidden task");
                 check(reads == 1 && awaits == 1 && source.calls == 0,
                         "source-free launch gained a callback dependency");
@@ -116,25 +154,39 @@ public final class TaskDisplayAreaLaunchReadinessTest {
                 static int reads, awaits;
                 static ReflectiveOperationException queryFailure;
                 record FrameworkTaskSnapshot(int taskId, String packageName,
-                        boolean visible, int windowingMode) {}
+                        boolean visible, int windowingMode, int userId) {}
                 static FrameworkTaskSnapshot task(int id, String packageName) {
-                    return new FrameworkTaskSnapshot(id, packageName, false, 1);
+                    return new FrameworkTaskSnapshot(id, packageName, false, 1, 0);
                 }
                 static class TaskIdSource {
-                    int taskId = -1, calls;
-                    int awaitTaskId(long timeoutMillis) {
+                    int taskId = -1, calls, ready = -1;
+                    boolean secondHintAfterRead;
+                    int singleTaskHint() { return secondHintAfterRead && reads > 0 ? -1 : taskId; }
+                    void onTaskReady(FrameworkTaskSnapshot task) {
+                        check(ready == -1, "duplicate ownership publication");
+                        ready = task.taskId;
+                    }
+                    boolean acceptsTask(FrameworkTaskSnapshot task) {
+                        return task.userId == 0 && "fixture".equals(task.packageName);
+                    }
+                    void awaitTaskHint(long timeoutMillis) {
                         check(timeoutMillis == 50L, "callback budget changed");
-                        calls++; return taskId;
+                        calls++;
                     }
                 }
                 static class FrameworkTaskSnapshotSource {
                     static List<FrameworkTaskSnapshot> readWindowState(Object requestedService,
-                            int displayId, int limit) throws ReflectiveOperationException {
-                        check(requestedService == service && displayId == 0 && limit == 100,
-                                "appearance query changed service, scope or bound");
+                            int displayId) throws ReflectiveOperationException {
+                        check(requestedService == service && displayId == 0,
+                                "appearance query changed service or display");
                         reads++;
                         if (queryFailure != null) throw queryFailure;
                         return observations.get(reads - 1);
+                    }
+                    static FrameworkTaskSnapshot findTask(Object service, int display, int taskId)
+                            throws ReflectiveOperationException {
+                        return readWindowState(service, display).stream()
+                                .filter(task -> task.taskId == taskId).findFirst().orElse(null);
                     }
                 }
                 // The production predicate runs against a finite sequence, with no wall-clock wait.

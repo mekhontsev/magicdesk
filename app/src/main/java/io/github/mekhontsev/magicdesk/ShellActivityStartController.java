@@ -293,10 +293,7 @@ final class ShellActivityStartController implements AutoCloseable {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
+        final Throwable cause = FailureDiagnostics.deepest(error);
         final String message = cause.getMessage();
         final String detail = message == null || message.trim().isEmpty()
                 ? cause.getClass().getSimpleName() : message;

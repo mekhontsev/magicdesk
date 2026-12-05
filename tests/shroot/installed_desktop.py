@@ -22,7 +22,9 @@ import urllib.error
 import urllib.request
 import uuid
 
-from graphical_recipe import compile_recipe
+from graphical_recipe import compile_recipe, recipe_command
+from fixture_cleanup import ReportedCleanup
+from graphical_fixture import wait_absent
 from init_fixture import installed_boot, launch_with_completion, wait_launch_completion
 from fixture_executor import FixtureExecutor
 from test_oci_services import Suite, port
@@ -75,10 +77,10 @@ def attach_window(client, state, statefile):
 
     if state.get('offscreen'):
         ready = wait('graphics_output_ready')
-        state['windowId'] = ready['session']['offscreen']['outputs'][0]['windowId']
+        state['windowId'] = next(o['windowId'] for o in ready['session']['offscreen']['outputs'] if o['ready'])
         statefile.write_text(json.dumps(state, indent=2))
         return
-    ready = wait('graphics_window_present')
+    ready = wait('graphics_window_present', parentWindowId=0)
     window = next(w['windowId'] for w in ready['session']['windows'] if w['mapped'] and not w['parentWindowId'])
     display = state['display']
     attached = any(host.get('attached') and host.get('windowId') == window
@@ -87,7 +89,7 @@ def attach_window(client, state, statefile):
     if not attached:
         client.call('graphics.open_window', dict(sessionId=state['sessionId'], windowId=window,
                     placement='display', displayId=display['id'], uniqueId=display['uniqueId']))
-    wait('graphics_host_attached', windowId=window)
+    wait('graphics_host_attached', windowId=window, displayId=display['id'])
     state['windowId'] = window
     statefile.write_text(json.dumps(state, indent=2))
 
@@ -128,14 +130,17 @@ def runner_connections(suite, classes):
 
 
 def recipe_launch(shell, tools, recipe, log):
-    # The nested non-interactive script does not inherit console-local variables.
-    assert shell.startswith('/') and '\n' not in shell, 'Missing executor shell'
-    # Android APK paths contain '='; env can mistake the executable for another
-    # assignment. Shell assignment words have an unambiguous command boundary.
-    return ('MAGICDESK_TOOLS=' + shlex.quote(tools)
-            + ' MAGICDESK_ANDROID_SHELL=' + shlex.quote(shell) + ' '
-            + shlex.join([shell, '-c', recipe])
-            + ' >' + shlex.quote(log) + ' 2>&1')
+    return recipe_command(recipe, tools, shell=shell) + ' >' + shlex.quote(log) + ' 2>&1'
+
+
+def start_owned_session(client, state, options, statefile=None):
+    name = options['name'] + ' ' + state['id']
+    state['graphicsLaunchName'] = name
+    if statefile:
+        statefile.write_text(json.dumps(state, indent=2))
+    state['sessionId'] = client.call('graphics.start', dict(options, name=name))['sessionId']
+    if statefile:
+        statefile.write_text(json.dumps(state, indent=2))
 
 
 def stop_owned_resources(client, shell, state, timeout=30):
@@ -148,37 +153,48 @@ def stop_owned_resources(client, shell, state, timeout=30):
         return [item for line in shell(shlex.join([*image, 'launches', store])).splitlines()
                 if (item := json.loads(line))['label'] == state['id']]
 
-    for launch in launches():
-        shell(shlex.join([*image, 'stop', store, launch['launchId']]))
-    deadline = time.monotonic() + timeout
-    while launches():
-        remaining = deadline - time.monotonic()
-        assert remaining > 0, 'Owned guest launch did not stop'
-        # STATE_POLL: image stop only sends SIGTERM. Registry disappearance
-        # retires discovery, not the launcher's final output or process lifetime.
-        threading.Event().wait(min(0.1, remaining))
-    completion = state.get('launchCompletion')
-    if completion:
-        state['launchExitCode'] = wait_launch_completion(shell, completion, deadline)
+    cleanup = ReportedCleanup({})
+    state['resourceCleanupErrors'] = cleanup.errors
+    with cleanup.step('stop owned guest launches'):
+        for launch in launches():
+            with cleanup.step('stop launch ' + launch['launchId']):
+                shell(shlex.join([*image, 'stop', store, launch['launchId']]))
+        deadline = time.monotonic() + timeout
+        while launches():
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, 'Owned guest launch did not stop'
+            # STATE_POLL: registry disappearance retires discovery, not the launcher's output.
+            threading.Event().wait(min(0.1, remaining))
+        if state.get('launchCompletion'):
+            state['launchExitCode'] = wait_launch_completion(shell, state['launchCompletion'], deadline)
     session = state.get('sessionId')
-    if session:
-        if any(item['sessionId'] == session for item in client.call('graphics.list')['sessions']):
-            client.call('graphics.stop', dict(sessionId=session))
-        # EVENT_WAIT: exact retained session disappears, otherwise cleanup fails.
-        assert client.call('wait_for_state', dict(condition='graphics_session_absent',
-            sessionId=session, timeoutMillis=30000))['matched']
+    if session or state.get('graphicsLaunchName'):
+        with cleanup.step('release retained graphics session'):
+            live = client.call('graphics.list')['sessions']
+            if not session:
+                known = [s['sessionId'] for s in live if s['name'] == state['graphicsLaunchName']]
+                if len(known) != 1:
+                    raise RuntimeError('Unconfirmed graphics launch: ' + state['graphicsLaunchName'])
+                session = state['sessionId'] = known[0]
+            if any(item['sessionId'] == session for item in live):
+                client.call('graphics.stop', dict(sessionId=session))
+                wait_absent(client, 'graphics_session_absent', sessionId=session)
     display = state.get('display')
     if display:
-        if any(item['id'] == display['id'] and item['uniqueId'] == display['uniqueId']
-               for item in client.call('list_displays')['displays']):
-            client.call('remove_display', dict(displayId=display['id'], uniqueId=display['uniqueId']))
-        # EVENT_WAIT: fixture display disappears, otherwise cleanup fails.
-        assert client.call('wait_for_state', dict(condition='display_absent',
-            displayId=display['id'], timeoutMillis=30000))['matched']
-    if state.get('awakeDisplayId') == 0 and state.get('awakeLease'):
-        lease = client.call('get_state')['automationAwake']
-        if lease.get('leaseId') == state['awakeLease']:
-            client.call('device.release_awake', dict(leaseId=state['awakeLease']))
+        with cleanup.step('release retained display'):
+            if any(item['id'] == display['id'] and item['uniqueId'] == display['uniqueId']
+                   for item in client.call('list_displays')['displays']):
+                client.call('remove_display', dict(displayId=display['id'], uniqueId=display['uniqueId']))
+                wait_absent(client, 'display_absent', displayId=display['id'])
+    if state.get('awakeLease'):
+        with cleanup.step('release retained awake lease'):
+            lease = client.call('get_state')['automationAwake']
+            if lease.get('leaseId') == state['awakeLease']:
+                client.call('device.release_awake', dict(leaseId=state['awakeLease']))
+    if cleanup.errors:
+        # Callers may delete scratch only after a positively confirmed shutdown,
+        # including when this function is called from another workload's finally.
+        raise RuntimeError('; '.join(cleanup.errors))
 
 
 def main():
@@ -210,6 +226,8 @@ def main():
         parser.error('--offscreen requires a graphical session')
     if args.awake_display and args.action not in ('start', 'attach'):
         parser.error('--awake-display requires start or attach')
+    if args.awake_display and (args.offscreen or args.headless):
+        parser.error('--awake-display requires an Android-hosted graphical fixture')
     if args.network_profile != 'routed' and not (args.action == 'start' and args.headless):
         parser.error('--network-profile requires headless start')
     if not re.fullmatch(r'[a-zA-Z0-9_-]+', args.name) or not re.fullmatch(r'[a-z_][a-z0-9_-]*', args.user):
@@ -293,14 +311,14 @@ def main():
                                 *network, '--env', 'SHROOT_GUEST_LABEL=' + state['id'],
                                 '--bind', suite.base, target, '--', binary + '/script', '-q', '-e', '-c', command, '/dev/null'])
             state['launch'] = launch
-            statefile.write_text(json.dumps(state, indent=2))
             completion = suite.base + '/launch.exit'
+            state['launchCompletion'] = completion
+            statefile.write_text(json.dumps(state, indent=2))
             result = client.call('console.execute', dict(sessionId=state['commandConsoleId'], command=
                 launch_with_completion(launch + ' >' + shlex.quote(suite.base + '/boot.log')
                                        + ' 2>&1 </dev/null', completion) + ' & echo $!'))
             assert result['exitCode'] == 0, result
             state['launcherPid'] = int(result['output'].strip())
-            state['launchCompletion'] = completion
             statefile.write_text(json.dumps(state, indent=2))
             wait_controller(state)
             state['ready'] = True
@@ -383,9 +401,9 @@ export WAYLAND_DISPLAY=/tmp/magicdesk-wayland/wayland-0
             state['display'] = client.call('create_display', dict(type='virtual', width=1200, height=800, densityDpi=160))
         statefile.write_text(json.dumps(state, indent=2))
         keep_display_awake(client, state, statefile, 0 if args.awake_display == 'phone' else None)
-        state['sessionId'] = client.call('graphics.start', dict(protocol='wayland', backend=suite.executor.mode,
+        start_owned_session(client, state, dict(protocol='wayland', backend=suite.executor.mode,
             connection='routed', wholeDesktop=True, name=args.name + ' ' + args.init, keyboardDirectory='guest:' + store,
-            **({'offscreen': dict(width=1280, height=800)} if args.offscreen else {})))['sessionId']
+            **({'offscreen': dict(width=1280, height=800)} if args.offscreen else {})), statefile)
         statefile.write_text(json.dumps(state, indent=2))
 
         def wait(condition, **kwargs):
@@ -403,11 +421,10 @@ export WAYLAND_DISPLAY=/tmp/magicdesk-wayland/wayland-0
         launcher.write_text('#!/system/bin/sh\n' + launch_with_completion(launch, completion) + '\n')
         suite.upload(launcher, suite.base + '/launch.sh')
         state['launch'] = launch
+        state['launchCompletion'] = completion
         statefile.write_text(json.dumps(state, indent=2))
         client.call('graphics.execute', dict(sessionId=state['sessionId'],
                     command=shlex.join(['/system/bin/sh', suite.base + '/launch.sh'])))
-        state['launchCompletion'] = completion
-        statefile.write_text(json.dumps(state, indent=2))
         attach_window(client, state, statefile)
         wait_controller(state)
         wait_controller(state, user=True)
@@ -418,6 +435,8 @@ export WAYLAND_DISPLAY=/tmp/magicdesk-wayland/wayland-0
         return
 
     state = json.loads(statefile.read_text())
+    if args.awake_display and (state.get('offscreen') or state.get('headless')):
+        parser.error('--awake-display requires an Android-hosted graphical fixture')
     transport = load_transport()
     config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
     client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '),
@@ -473,7 +492,7 @@ export WAYLAND_DISPLAY=/tmp/magicdesk-wayland/wayland-0
     elif args.action == 'capture':
         assert not state.get('headless'), 'Headless fixture has no display'
         keep_display_awake(client, state, statefile)
-        selection = (dict(graphicsSessionId=state['sessionId']) if state.get('offscreen')
+        selection = (dict(graphicsSessionId=state['sessionId'], windowId=state['windowId']) if state.get('offscreen')
                      else dict(displayId=state['display']['id']))
         result = client.call_result('capture_screenshot', selection)
         path = out / (args.value or 'desktop.png')
@@ -483,7 +502,10 @@ export WAYLAND_DISPLAY=/tmp/magicdesk-wayland/wayland-0
         print(shell('tail -60 ' + shlex.quote(state['directory'] + '/boot.log')))
         print(json.dumps(client.call('graphics.list'), indent=2))
     elif args.action == 'stop':
-        stop_owned_resources(client, shell, state)
+        try:
+            stop_owned_resources(client, shell, state)
+        finally:
+            statefile.write_text(json.dumps(state, indent=2))
         for name in ('boot.log', 'control.log', 'desktop.log', 'driver.log', 'desktop.env'):
             if shell('test ! -f ' + shlex.quote(state['directory'] + '/' + name) + ' || echo present').strip():
                 transfer('download', state['directory'] + '/' + name, out / name, overwrite=True)

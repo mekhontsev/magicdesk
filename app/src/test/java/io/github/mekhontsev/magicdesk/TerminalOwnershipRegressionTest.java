@@ -4,6 +4,42 @@ import org.junit.Test;
 
 /** Runs the registry ownership operations with lightweight window/PTY doubles. */
 public final class TerminalOwnershipRegressionTest {
+    @Test public void delayedEofFromClosedPtyCannotRetireAnotherEntryAtSameId() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    String id="terminal-saved";
+                    acquire(id,ignored -> new ConsoleTerminalSession());
+                    var original=ENTRIES.get(id);
+                    close(id);
+                    var replacement=acquire(id,ignored -> new ConsoleTerminalSession());
+                    var view=new ConsoleTerminalView();
+                    register(new HostActivity(),replacement,view,id);
+                    int events=DesktopAutomationEventJournal.events.size();
+                    original.onFinished();
+                    check(!replacement.closed && !view.detached && ENTRIES.get(id).session==replacement,
+                            "late EOF retired the replacement PTY");
+                    check(DesktopAutomationEventJournal.events.size()==events,"stale close emitted lifecycle event");
+                    ENTRIES.get(id).onFinished();
+                    check(replacement.closed && ENTRIES.isEmpty(),"current EOF lost");
+                }
+                """);
+    }
+
+    @Test public void backgroundLookupNeverCallsIntoAnUnrelatedWindow() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() throws Exception {
+                    Activity first=new HostActivity();
+                    var view=new ConsoleTerminalView();
+                    register(first,acquire("terminal-old",ignored -> new ConsoleTerminalSession()),view,"terminal-old");
+                    acquire("terminal-target",ignored -> new ConsoleTerminalSession());
+                    first.destroyed=true;
+                    check(CompletableFuture.supplyAsync(()->find("terminal-target")).get()!=null,"lost target");
+                    check(!view.detached,"lookup mutated a View off the UI thread");
+                    mostRecent();
+                    check(view.detached,"UI observation did not prune destroyed window");
+                }
+                """);
+    }
     @Test public void terminalIdsDoNotRestartWithTheProcess() throws Exception {
         RuntimeSourceFixture.verify(fixture() + """
                 public static void verify() {
@@ -282,16 +318,13 @@ public final class TerminalOwnershipRegressionTest {
                 static class ConsoleTerminalView { boolean detached; void attach(Object a,Object b) { detached=true; } }
                 static class HostActivity extends Activity implements TerminalWindowAttachment.Host {}
                 static class Activity {
-                    boolean finished; int released; public void onTerminalDetached() { released++; }
-                    boolean isDestroyed() { return false; }
+                    boolean finished,destroyed; int released; public void onTerminalDetached() { released++; }
+                    boolean isDestroyed() { return destroyed; }
                     boolean isFinishing() { return finished; }
                     int getTaskId() { return 1; } void finishAndRemoveTask() { finished=true; } }
                 static class DesktopAutomationEventJournal {
                     static List<String> events=new ArrayList<>();
                     static void record(String t,String o,boolean s,String d) { events.add(o+":"+s+":"+d); }
-                }
-                static class ConsoleTerminalRegistry {
-                    static boolean close(String id,String reason) { return Fixture.close(id,reason); }
                 }
                 static class MagicDeskRuntime { static int refreshes; static void refreshNotification() { refreshes++; } }
                 static class TerminalNotifications { static class Session { void close() {} } }
@@ -310,7 +343,7 @@ public final class TerminalOwnershipRegressionTest {
                 static <T> T callOnMain(Callable<T> c) { try { return c.call(); } catch(Exception e) { throw new RuntimeException(e); } }
                 """ + "static " + RuntimeSourceFixture.nestedClass("TerminalWindowAttachment", "TerminalWindowAttachment")
                 + RuntimeSourceFixture.methods("ConsoleTerminalRegistry", "acquire", "register",
-                        "nextId", "validId", "detach", "close", "closeAll", "hide", "find", "findLocked", "pruneLocked",
+                        "nextId", "validId", "detach", "close", "closeEntry", "closeAll", "hide", "find", "findWindow", "pruneLocked",
                         "attachmentGeneration", "hasWindowLocked", "focused", "mostRecent");
     }
 }

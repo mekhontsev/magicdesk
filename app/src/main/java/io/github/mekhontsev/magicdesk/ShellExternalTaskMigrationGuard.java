@@ -8,9 +8,7 @@ import android.view.Display;
 
 import java.io.Closeable;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -39,7 +37,8 @@ final class ShellExternalTaskMigrationGuard implements
     private final Listener mListener;
     private final java.util.function.BooleanSupplier mRefreshFullscreenCaption;
     private final Map<Integer, TaskState> mDesktopTasks = new HashMap<>();
-    private final Set<Integer> mMigratingTasks = new HashSet<>();
+    // An ID may reappear while an earlier move is still queued or retiring.
+    private final Map<Integer, Object> mMigratingTasks = new HashMap<>();
     private final ExecutorService mMigrationExecutor =
             Executors.newSingleThreadExecutor(runnable -> {
                 final Thread thread = new Thread(
@@ -126,6 +125,14 @@ final class ShellExternalTaskMigrationGuard implements
     void onTaskDisplayChanged(
             final int taskId,
             final int newDisplayId) {
+        synchronized (this) {
+            if (!mEnabled) return;
+            if (newDisplayId != mDisplayId && (newDisplayId != Display.DEFAULT_DISPLAY
+                    || !mMembership.ownsPhoneNormalization(mDisplayId))) {
+                forget(taskId);
+                return;
+            }
+        }
         try {
             final Object task = HiddenTaskApi.findTask(
                     mService, newDisplayId, taskId);
@@ -224,23 +231,19 @@ final class ShellExternalTaskMigrationGuard implements
             final Intent intent,
             final String packageName) {
         final TaskState state;
+        final Object claim;
         synchronized (this) {
             state = findPhoneLaunchTarget(intent, packageName);
-            if (state == null
-                    || mMigratingTasks.contains(
-                            Integer.valueOf(state.taskId))) {
-                return true;
-            }
-            mMigratingTasks.add(Integer.valueOf(state.taskId));
+            if (state == null || (claim = reserveMove(state.taskId)) == null) return true;
         }
         try {
-            mMigrationExecutor.execute(() -> migrateToPhone(state));
+            mMigrationExecutor.execute(() -> migrateToPhone(state, claim));
             Log.i(TAG, "intercepted launcher migration task=" + state.taskId
                     + " package=" + state.component.getPackageName());
             return false;
         } catch (RuntimeException error) {
             synchronized (this) {
-                mMigratingTasks.remove(Integer.valueOf(state.taskId));
+                mMigratingTasks.remove(state.taskId, claim);
             }
             report("could not schedule phone migration for task "
                     + state.taskId + ": " + usefulMessage(error));
@@ -264,38 +267,42 @@ final class ShellExternalTaskMigrationGuard implements
         final ComponentName requestedComponent = intent.getComponent();
         final String requestedPackage = requestedComponent == null
                 ? packageName : requestedComponent.getPackageName();
+        TaskState exact = null;
         TaskState packageMatch = null;
+        boolean ambiguousPackage = false;
         for (final TaskState candidate : mDesktopTasks.values()) {
             if (requestedComponent != null
                     && requestedComponent.equals(candidate.component)) {
-                return candidate;
+                if (exact != null) return null;
+                exact = candidate;
             }
             if (requestedPackage != null
                     && requestedPackage.equals(
                             candidate.component.getPackageName())) {
-                if (packageMatch != null) {
-                    return null;
-                }
+                if (packageMatch != null) ambiguousPackage = true;
                 packageMatch = candidate;
             }
         }
-        return packageMatch;
+        return exact != null ? exact : ambiguousPackage ? null : packageMatch;
     }
 
-    private void migrateToPhone(final TaskState state) {
-        final int sourceDisplayId;
-        synchronized (this) {
-            if (!mEnabled || mMembership.hasPhoneDesktop()
-                    || !mMigratingTasks.contains(
-                            Integer.valueOf(state.taskId))) {
-                return;
-            }
-            sourceDisplayId = mDisplayId;
-        }
+    // Called under the guard lock; removal and reconfiguration revoke the claim.
+    private Object reserveMove(int taskId) {
+        if (mMigratingTasks.containsKey(taskId)) return null;
+        final Object claim = new Object();
+        mMigratingTasks.put(taskId, claim);
+        return claim;
+    }
+
+    private void migrateToPhone(final TaskState state, final Object claim) {
         boolean migrated = false;
         try {
-            HiddenTaskApi.requireTask(
-                    mService, sourceDisplayId, state.taskId);
+            final int sourceDisplayId;
+            synchronized (this) {
+                if (!mEnabled || mMembership.hasPhoneDesktop() || mMigratingTasks.get(state.taskId) != claim)
+                    return;
+                sourceDisplayId = mDisplayId;
+            }
             TaskFullscreenMoveCommand.moveTask(
                     mService,
                     state.taskId,
@@ -310,10 +317,8 @@ final class ShellExternalTaskMigrationGuard implements
                     + " to the phone: " + usefulMessage(error));
         } finally {
             synchronized (this) {
-                mMigratingTasks.remove(Integer.valueOf(state.taskId));
-                if (migrated) {
-                    mDesktopTasks.remove(Integer.valueOf(state.taskId));
-                }
+                if (mMigratingTasks.remove(state.taskId, claim) && migrated)
+                    mDesktopTasks.remove(state.taskId);
             }
         }
     }
@@ -322,9 +327,9 @@ final class ShellExternalTaskMigrationGuard implements
             final int taskId,
             final int displayId,
             final Object task) {
-        if (displayId != Display.DEFAULT_DISPLAY
-                || !mMembership.ownsPhoneNormalization(mDisplayId)) {
-            return false;
+        if (displayId != Display.DEFAULT_DISPLAY) return false;
+        synchronized (this) {
+            if (!mEnabled || !mMembership.ownsPhoneNormalization(mDisplayId)) return false;
         }
         final boolean freeform;
         try {
@@ -334,8 +339,9 @@ final class ShellExternalTaskMigrationGuard implements
                     + usefulMessage(error));
             return false;
         }
+        final Object claim;
         synchronized (this) {
-            if (!ExternalTaskMigrationPolicy.shouldNormalizeObservedTask(
+            if (!mMembership.ownsPhoneNormalization(mDisplayId) || !ExternalTaskMigrationPolicy.shouldNormalizeObservedTask(
                     displayId,
                     mEnabled,
                     freeform)) {
@@ -345,27 +351,22 @@ final class ShellExternalTaskMigrationGuard implements
             // stale launch interception state before normalizing its phone
             // windowing mode; a later move back will capture it again.
             mDesktopTasks.remove(Integer.valueOf(taskId));
-            if (mMigratingTasks.contains(Integer.valueOf(taskId))) {
-                return true;
-            }
-            mMigratingTasks.add(Integer.valueOf(taskId));
+            claim = reserveMove(taskId);
+            if (claim == null) return true;
         }
         // The TaskStackListener callback is the earliest reliable point at
         // which display 0 exposes this task. Normalize it before returning so
         // Quickstep cannot bind the transient freeform state.
-        normalizePhoneTask(taskId);
+        normalizePhoneTask(taskId, claim);
         return true;
     }
 
-    private void normalizePhoneTask(final int taskId) {
-        synchronized (this) {
-            if (!mEnabled || !mMembership.ownsPhoneNormalization(mDisplayId)
-                    || !mMigratingTasks.contains(
-                            Integer.valueOf(taskId))) {
-                return;
-            }
-        }
+    private void normalizePhoneTask(final int taskId, final Object claim) {
         try {
+            synchronized (this) {
+                if (!mEnabled || !mMembership.ownsPhoneNormalization(mDisplayId)
+                        || mMigratingTasks.get(taskId) != claim) return;
+            }
             // Alt+Tab and other system task switches bypass activityStarting.
             // Normalization belongs to one external workspace and only while
             // display 0 has no Desktop of its own.
@@ -395,7 +396,7 @@ final class ShellExternalTaskMigrationGuard implements
                     + ": " + usefulMessage(error));
         } finally {
             synchronized (this) {
-                mMigratingTasks.remove(Integer.valueOf(taskId));
+                mMigratingTasks.remove(taskId, claim);
             }
         }
     }
@@ -418,13 +419,7 @@ final class ShellExternalTaskMigrationGuard implements
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     private static final class TaskState {

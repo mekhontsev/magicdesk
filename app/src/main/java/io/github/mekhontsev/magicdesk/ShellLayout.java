@@ -122,8 +122,11 @@ final class ShellLayout {
         final boolean horizontal = reservation.edge() == ShellReservation.Edge.TOP
                 || reservation.edge() == ShellReservation.Edge.BOTTOM;
         final boolean absolute = reservation.origin() == ShellReservation.Origin.OUTPUT;
-        final int start = absolute ? reservation.start() : horizontal ? frame.left() : frame.top();
-        final int end = absolute ? reservation.end() : horizontal ? frame.right() : frame.bottom();
+        final int first = horizontal ? frame.left() : frame.top();
+        final int last = horizontal ? frame.right() : frame.bottom();
+        final int start = absolute ? Math.max(first, reservation.start()) : first;
+        final int end = absolute ? Math.min(last, reservation.end()) : last;
+        if (start >= end) return;
         final ShellSurface.Margins margins = surface.placement().margins();
         final int margin = absolute ? 0 : switch (reservation.edge()) {
             case LEFT -> margins.left();

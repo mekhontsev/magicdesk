@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.content.Context;
+import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,6 +25,21 @@ final class ApplicationDisplayCatalog implements DisplayManager.DisplayListener 
 
     static DesktopDisplayInfo[] read() { return Holder.INSTANCE.snapshot(); }
 
+    static Rect logicalBounds(Context context, int id) {
+        final DisplayManager manager = context.getSystemService(DisplayManager.class);
+        final Display display = manager == null ? null : manager.getDisplay(id);
+        if (display == null || !display.isValid()) return null;
+        final DisplayMetrics metrics = metrics(display);
+        return metrics.widthPixels > 0 && metrics.heightPixels > 0
+                ? new Rect(0, 0, metrics.widthPixels, metrics.heightPixels) : null;
+    }
+
+    private static DisplayMetrics metrics(Display display) {
+        DisplayMetrics metrics = new DisplayMetrics();
+        display.getRealMetrics(metrics);
+        return metrics;
+    }
+
     private synchronized DesktopDisplayInfo[] snapshot() {
         final Display[] displays = manager.getDisplays();
         final java.util.Set<Integer> live = new java.util.HashSet<>();
@@ -32,8 +49,7 @@ final class ApplicationDisplayCatalog implements DisplayManager.DisplayListener 
             final int id = display.getDisplayId();
             live.add(id);
             final String identity = identities.computeIfAbsent(id, unused -> "app-display:" + UUID.randomUUID());
-            final DisplayMetrics metrics = new DisplayMetrics();
-            display.getRealMetrics(metrics);
+            final DisplayMetrics metrics = metrics(display);
             // Public APIs do not expose connection type, trust or stable physical identity.
             result.add(new DesktopDisplayInfo(id, identity, display.getName(), DisplayNames.name(display),
                     id == Display.DEFAULT_DISPLAY ? "phone" : "unknown",

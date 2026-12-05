@@ -1,14 +1,12 @@
 package io.github.mekhontsev.magicdesk.platform.nubia;
 
 import io.github.mekhontsev.magicdesk.ShellAccess;
+import io.github.mekhontsev.magicdesk.UiSubscriptions;
 
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.database.ContentObserver;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -69,12 +67,9 @@ final class ChargeSeparationController {
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final Listener mListener;
     private final boolean mSupported;
-    private ContentObserver mSettingObserver;
-    private BroadcastReceiver mBatteryReceiver;
     private State mState;
-    private boolean mStarted;
+    private UiSubscriptions.Scope mScope;
     private boolean mWritePending;
-    private int mGeneration;
 
     ChargeSeparationController(
             final Context context,
@@ -86,66 +81,15 @@ final class ChargeSeparationController {
                 mSupported,
                 false,
                 -1,
-                readEnabled());
+                false);
     }
 
-    void start() {
-        if (mStarted) {
-            return;
-        }
-        mStarted = true;
-        mGeneration++;
-        if (!mSupported) {
-            dispatchState();
-            return;
-        }
-
-        mSettingObserver = new ContentObserver(mMainHandler) {
-            @Override
-            public void onChange(final boolean selfChange) {
-                refreshSetting();
-            }
-        };
-        mContext.getContentResolver().registerContentObserver(
-                Settings.Global.getUriFor(SETTING),
-                false,
-                mSettingObserver);
-
-        mBatteryReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(
-                    final Context context,
-                    final Intent intent) {
-                refreshBattery(intent);
-            }
-        };
-        final Intent battery = mContext.registerReceiver(
-                mBatteryReceiver,
-                new IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                Context.RECEIVER_NOT_EXPORTED);
-        if (battery != null) {
-            refreshBattery(battery);
-        } else {
-            dispatchState();
-        }
-    }
-
-    void stop() {
-        mStarted = false;
-        mGeneration++;
-        if (mSettingObserver != null) {
-            mContext.getContentResolver().unregisterContentObserver(
-                    mSettingObserver);
-            mSettingObserver = null;
-        }
-        if (mBatteryReceiver != null) {
-            try {
-                mContext.unregisterReceiver(mBatteryReceiver);
-            } catch (IllegalArgumentException ignored) {
-                // The receiver may already be detached during teardown.
-            }
-            mBatteryReceiver = null;
-        }
+    void observe(UiSubscriptions.Scope scope) {
+        mScope = scope;
+        if (mSupported) scope.observe(mContext.getContentResolver(), this::refreshSetting,
+                Settings.Global.getUriFor(SETTING));
+        mState = new State(mSupported, false, -1, mSupported && readEnabled());
+        dispatchState();
     }
 
     State state() {
@@ -155,6 +99,11 @@ final class ChargeSeparationController {
     void setEnabled(
             final boolean enabled,
             final ResultCallback callback) {
+        final var owner = mScope;
+        if (owner == null || !owner.isActive()) {
+            complete(callback, false, "Charge controls are closed");
+            return;
+        }
         if (mWritePending) {
             complete(callback, false, "A charge mode change is already pending");
             return;
@@ -175,9 +124,8 @@ final class ChargeSeparationController {
         }
 
         mWritePending = true;
-        final int generation = mGeneration;
         dispatchState();
-        EXECUTOR.execute(() -> {
+        final Runnable write = () -> {
             boolean success = false;
             String message = "";
             try {
@@ -195,14 +143,19 @@ final class ChargeSeparationController {
             }
             final boolean result = success;
             final String resultMessage = message;
-            mMainHandler.post(() -> {
-                mWritePending = false;
-                refreshSetting();
-                if (mStarted && generation == mGeneration) {
-                    complete(callback, result, resultMessage);
-                }
-            });
-        });
+            mMainHandler.post(() -> finishWrite(owner, callback, result, resultMessage));
+        };
+        try { EXECUTOR.execute(write); }
+        catch (java.util.concurrent.RejectedExecutionException failure) {
+            finishWrite(owner, callback, false, failure.getMessage());
+        }
+    }
+
+    private void finishWrite(UiSubscriptions.Scope owner, ResultCallback callback, boolean success, String message) {
+        mWritePending = false;
+        if (!mScope.isActive()) return;
+        refreshSetting();
+        if (owner == mScope) complete(callback, success, message);
     }
 
     boolean isWritePending() {
@@ -236,7 +189,7 @@ final class ChargeSeparationController {
         }
     }
 
-    private void refreshBattery(final Intent battery) {
+    void onBatteryChanged(final Intent battery) {
         final int level = battery.getIntExtra(
                 BatteryManager.EXTRA_LEVEL, -1);
         final int scale = battery.getIntExtra(
@@ -252,7 +205,7 @@ final class ChargeSeparationController {
                 mSupported,
                 battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
                 percent,
-                readEnabled());
+                mState.enabled);
         dispatchState();
     }
 
@@ -275,7 +228,7 @@ final class ChargeSeparationController {
     }
 
     private void dispatchState() {
-        if (mStarted && mListener != null) {
+        if (mScope != null && mScope.isActive() && mListener != null) {
             mListener.onChargeSeparationChanged(mState);
         }
     }

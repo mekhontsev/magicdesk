@@ -4,7 +4,7 @@ import org.junit.Test;
 
 public final class ShellActivityStartControllerTest {
     @Test public void safetyRejectionRetainsCauseWithoutFailingOpen() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 record Intent() { }
                 interface Listener { boolean onActivityStarting(Intent intent, String packageName); }
                 boolean mEnabled = true;
@@ -37,6 +37,6 @@ public final class ShellActivityStartControllerTest {
                     f.mListeners = new Listener[] {(intent, pkg) -> false};
                     check(!f.allowActivityStart(new Intent(), "settings"), "ordinary policy veto ignored");
                 }
-                """);
+                """, "FailureDiagnostics", "BoundedText");
     }
 }

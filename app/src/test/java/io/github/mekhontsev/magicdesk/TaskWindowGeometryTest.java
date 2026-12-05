@@ -6,6 +6,16 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.*;
 
 public final class TaskWindowGeometryTest {
+    @Test public void toleranceMeasuresDistanceWithoutWrappingAtSignedCoordinates() {
+        final Rect onScreen = rect(0, 0, 1216, 2688);
+        final int min = Integer.MIN_VALUE;
+        assertFalse(TaskWindowGeometry.boundsMatch(onScreen, rect(min, 0, min + 1216, 2688), 0));
+        assertFalse(TaskWindowGeometry.boundsMatch(onScreen, rect(0, min, 1216, min + 2688), Integer.MAX_VALUE));
+        assertFalse(TaskWindowGeometry.near(Integer.MAX_VALUE, min, 1));
+        assertTrue(TaskWindowGeometry.boundsMatch(onScreen, rect(-1, 1, 1215, 2689), 1));
+        assertFalse(TaskWindowGeometry.boundsMatch(onScreen, rect(-1, 1, 1214, 2689), 1));
+    }
+
     @Test public void scalesSizeButNotTheDisplayOrigin() {
         Rect logical = rect(901, 144, 2341, 2210);
         Rect visible = TaskWindowGeometry.displayBounds(logical, 0.4114f);

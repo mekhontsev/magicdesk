@@ -131,7 +131,7 @@ public interface PlatformProjectionDriver {
     /** Apply the physical output mode before desktop tasks are launched. */
     void prepareExternalDisplay(
             Context context,
-            int physicalDisplayId,
+            int physicalDisplayId, String uniqueId,
             DisplayProfileStore.Profile profile) throws IOException;
 
     boolean setDesktopTransports(java.util.Set<Transport> transports);

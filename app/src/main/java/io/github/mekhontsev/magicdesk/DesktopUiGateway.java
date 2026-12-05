@@ -8,11 +8,13 @@ import android.util.Log;
 import android.view.Display;
 import android.widget.Toast;
 
-import java.lang.ref.WeakReference;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeoutException;
 
 /** Process-local gateway to the live desktop host Activity. */
 final class DesktopUiGateway {
@@ -21,6 +23,8 @@ final class DesktopUiGateway {
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final Object mHostLock = new Object();
     private final DesktopSessionRegistry mSession;
+    // Guarded by mHostLock. A new residency on the same display may close before the old one finishes.
+    private final java.util.Map<Integer, CompletableFuture<Void>> mClosing = new java.util.HashMap<>();
 
     private final java.util.Map<android.view.Window, DesktopAutomationUiRegistry> mUiWindows =
             new java.util.WeakHashMap<>();
@@ -84,13 +88,6 @@ final class DesktopUiGateway {
             mSession.workspace(displayId).attachHost(activity);
             AppWindowStateStore.beginSession(mSession.workspace(displayId), mSession.snapshot(displayId).policy());
         }
-        final DesktopDisplayTarget activeTarget = sessionSnapshot(displayId).target();
-        if (displayId == Display.DEFAULT_DISPLAY
-                && activeTarget != null
-                && activeTarget.isDefaultWorkspace()
-                && ShellAccess.isReady()) {
-            LocalDesktopSessionState.markCleanupPending(activity);
-        }
         MagicDeskRuntime.refreshDesktopTasks();
         recordSession("host_registered", displayId, activity.getTaskId());
         return true;
@@ -120,104 +117,87 @@ final class DesktopUiGateway {
         final boolean changingConfigurations =
                 activity.isChangingConfigurations();
         final int displayId = activity.getCurrentDisplayId();
-        final boolean desktopRemoved;
-        final DesktopSessionPolicy policy;
         final DesktopWorkspaceRuntime workspace;
+        final CompletableFuture<Void> closed;
         synchronized (mHostLock) {
             workspace = mSession.workspace(displayId);
-            desktopRemoved = workspace != null && workspace.host() == activity;
-            policy = mSession.snapshot(displayId).policy();
-            if (desktopRemoved) {
-                mSession.unregisterHost(displayId, changingConfigurations);
-            }
+            if (workspace == null || workspace.host() != activity) return;
+            mSession.unregisterHost(displayId, changingConfigurations);
+            if (changingConfigurations) return;
+            closed = beginCloseLocked(displayId);
         }
-        if (!desktopRemoved || changingConfigurations) {
-            return;
-        }
-        DesktopSelfTestRunState.noteDesktopSessionClosed(policy, displayId);
-        if (policy.persistWorkspace) {
-            MagicDeskRuntime.preserveDesktopTasks(displayId);
-        }
-        MagicDeskRuntime.refreshDesktopTasks();
-        MagicDeskRuntime.releaseDesktopWorkspace(workspace, () ->
-                TaskCommandQueue.execute(
-                        () -> flushWindowSessionState(workspace)));
+        releaseClosedWorkspace(workspace, null, closed);
         recordSession("host_unregistered", displayId, activity.getTaskId());
-        if (displayId == Display.DEFAULT_DISPLAY) {
-            MagicDeskRuntime.scheduleLocalDesktopCleanup();
-        }
     }
 
-    void closeDesktopWorkspace(
-            final int displayId,
-            final Runnable completion) {
+    CompletableFuture<Void> closeDesktopWorkspace(final int displayId) {
+        return closeDesktopWorkspace(displayId, null);
+    }
+
+    private CompletableFuture<Void> closeDesktopWorkspace(
+            final int displayId, final DesktopDisplayTarget expected) {
         final DesktopShellActivity activity;
-        final DesktopSessionPolicy policy;
         final DesktopWorkspaceRuntime workspace;
+        final CompletableFuture<Void> closed;
         synchronized (mHostLock) {
-            activity = usableDesktopLocked(displayId, false);
-            final DesktopDisplayTarget target = mSession.snapshot(displayId).target();
-            if (displayId < Display.DEFAULT_DISPLAY
-                    || target == null
-                    || target.workspaceDisplayId != displayId) {
-                if (completion != null) {
-                    completion.run();
-                }
-                return;
-            }
-            policy = mSession.snapshot(displayId).policy();
             workspace = mSession.workspace(displayId);
+            if (workspace == null) {
+                final var pending = mClosing.get(displayId);
+                return pending != null ? pending : CompletableFuture.completedFuture(null);
+            }
+            if (expected != null && !expected.sameBinding(workspace.snapshot().target)) {
+                return CompletableFuture.completedFuture(null);
+            }
+            activity = usableDesktopLocked(displayId, false);
             mSession.close(displayId);
+            closed = beginCloseLocked(displayId);
         }
-        DesktopSelfTestRunState.noteDesktopSessionClosed(policy, displayId);
-        if (policy.persistWorkspace) {
-            MagicDeskRuntime.preserveDesktopTasks(displayId);
-        }
-        final AtomicInteger remainingCloseParts = new AtomicInteger(2);
-        final Runnable closePartFinished = () -> {
-            if (remainingCloseParts.decrementAndGet() == 0
-                    && completion != null) {
-                completion.run();
+        releaseClosedWorkspace(workspace, activity, closed);
+        if (expected != null) recordSession("target_cleared", displayId, -1);
+        return closed;
+    }
+
+    private CompletableFuture<Void> beginCloseLocked(int displayId) {
+        final var closed = new CompletableFuture<Void>();
+        mClosing.put(displayId, closed);
+        return closed;
+    }
+
+    private void releaseClosedWorkspace(final DesktopWorkspaceRuntime workspace,
+            final DesktopShellActivity activity, final CompletableFuture<Void> closed) {
+        final int displayId = workspace.displayId;
+        final var dispatch = CompletableFuture.completedFuture(null).thenRun(() -> ResourceCleanup.run(
+                () -> DesktopSelfTestRunState.noteDesktopSessionClosed(workspace.policy, displayId),
+                () -> { if (workspace.policy.persistWorkspace) MagicDeskRuntime.preserveDesktopTasks(displayId); }
+        ));
+        final var observers = MagicDeskRuntime.releaseDesktopWorkspace(workspace);
+        final var released = observers.handle((unused, failure) -> null);
+        // Each part retains the retired owner, even if the display is reused before dispatch.
+        final var saved = released.thenRunAsync(() -> flushWindowSessionState(workspace), TaskCommandQueue::execute);
+        final var hostClosed = released.thenRunAsync(() -> ResourceCleanup.run(
+                () -> { if (activity != null) activity.releaseDesktopUiWindows(); },
+                () -> { if (activity != null && !activity.isFinishing()) activity.finishAndRemoveTask(); },
+                MagicDeskRuntime::refreshDesktopTasks,
+                () -> { if (displayId == Display.DEFAULT_DISPLAY) MagicDeskRuntime.scheduleLocalDesktopCleanup(); }
+        ), this::dispatchCloseUi);
+        CompletableFuture.allOf(dispatch, observers, saved, hostClosed).whenComplete((ignored, error) -> {
+            if (error == null) closed.complete(null);
+            else {
+                closed.completeExceptionally(error);
+                Log.w(TAG, "Could not finish workspace close: display=" + displayId, error);
             }
-        };
-        final Runnable closeHost = () -> {
-            try {
-                if (activity != null) {
-                    try {
-                        activity.releaseDesktopUiWindows();
-                    } finally {
-                        if (!activity.isFinishing()) {
-                            activity.finishAndRemoveTask();
-                        }
-                    }
-                }
-            } finally {
-                MagicDeskRuntime.refreshDesktopTasks();
-                if (displayId == Display.DEFAULT_DISPLAY) {
-                    MagicDeskRuntime.scheduleLocalDesktopCleanup();
-                }
-                closePartFinished.run();
-            }
-        };
-        MagicDeskRuntime.releaseDesktopWorkspace(workspace, () -> {
-            TaskCommandQueue.execute(() -> {
-                try {
-                    flushWindowSessionState(workspace);
-                } finally {
-                    closePartFinished.run();
-                }
-            });
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                closeHost.run();
-            } else {
-                mMainHandler.post(closeHost);
-            }
+            synchronized (mHostLock) { mClosing.remove(displayId, closed); }
         });
+    }
+
+    private void dispatchCloseUi(final Runnable action) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run();
+        else if (!mMainHandler.post(action)) throw new RejectedExecutionException("Desktop UI unavailable");
     }
 
     private static void flushWindowSessionState(final DesktopWorkspaceRuntime workspace) {
         if (!AppWindowStateStore.endSession(workspace)) {
-            Log.w(TAG, "Could not flush desktop window session state");
+            throw new IllegalStateException("Could not flush desktop window session state");
         }
     }
 
@@ -236,6 +216,18 @@ final class DesktopUiGateway {
                 }
             }
             return mSession.snapshots();
+        }
+    }
+
+    boolean hasWorkspaces() {
+        synchronized (mHostLock) {
+            return mSession.hasWorkspaces();
+        }
+    }
+
+    java.util.Set<Integer> workspaceDisplayIds() {
+        synchronized (mHostLock) {
+            return mSession.displayIds();
         }
     }
 
@@ -262,16 +254,7 @@ final class DesktopUiGateway {
     }
 
     void clearDesktopTarget(final DesktopDisplayTarget target) {
-        synchronized (mHostLock) {
-            final DesktopSessionSnapshot session = mSession.snapshot(target == null ? -1 : target.workspaceDisplayId);
-            if (target == null || session.target() == null || !session.target().sameBinding(target)) {
-                return;
-            }
-            // Rollback must retire a host that appeared just before launch failed.
-            // Clearing only its binding would orphan both the UI and observer.
-            closeDesktopWorkspace(target.workspaceDisplayId, null);
-        }
-        recordSession("target_cleared", target.workspaceDisplayId, -1);
+        if (target != null) closeDesktopWorkspace(target.workspaceDisplayId, target);
     }
 
     DesktopViewport getDesktopViewport(final int displayId) {
@@ -339,57 +322,42 @@ final class DesktopUiGateway {
                 && activity.launchDesktopWebShortcut(shortcut);
     }
 
-    boolean launchAutomationRequest(
-            final DesktopLaunchRequest request,
-            final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
-        if (activity == null || request == null
-                || activity.getCurrentDisplayId() != displayId) {
-            return false;
-        }
-        final boolean[] launched = new boolean[1];
-        final CountDownLatch ready = new CountDownLatch(1);
-        mMainHandler.post(() -> {
-            if (isCurrentHost(activity)) {
-                launched[0] = activity.launchAutomationRequest(request);
-            }
-            ready.countDown();
-        });
-        return await(ready) && launched[0];
-    }
-
     DesktopActivityLaunchResult launchAutomationRequestObserved(
             final DesktopLaunchRequest request,
             final int displayId,
             final long timeoutMillis) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
-        if (activity == null || request == null
-                || activity.getCurrentDisplayId() != displayId) {
-            return DesktopActivityLaunchResult.failed(
-                    "desktop host is unavailable");
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return DesktopActivityLaunchResult.failed(
-                    "observed launch cannot block the UI thread");
-        }
-        final DesktopActivityLaunchResult.Awaiter completion =
-                new DesktopActivityLaunchResult.Awaiter();
-        launchAutomationRequest(request, displayId, completion);
-        return completion.await(timeoutMillis);
+        return observeLaunch(timeoutMillis, done -> launchAutomationRequest(request, displayId, done));
     }
 
     void launchAutomationRequest(final DesktopLaunchRequest request, final int displayId,
             final DesktopActivityLaunchResult.Completion completion) {
         final DesktopShellActivity activity = usableDesktop(displayId, false);
-        mMainHandler.post(() -> {
-            if (activity == null || request == null || !isCurrentHost(activity)
-                    || activity.getCurrentDisplayId() != displayId) {
-                completion.onComplete(DesktopActivityLaunchResult.failed(
-                        "desktop host became unavailable"));
+        dispatchLaunch(activity, displayId, completion, () -> activity.launchAutomationRequest(request, completion));
+    }
+
+    private static DesktopActivityLaunchResult observeLaunch(long timeoutMillis,
+            java.util.function.Consumer<DesktopActivityLaunchResult.Completion> submit) {
+        if (timeoutMillis <= 0) throw new IllegalArgumentException("launch completion timeout must be positive");
+        if (Looper.myLooper() == Looper.getMainLooper())
+            return DesktopActivityLaunchResult.failed("observed launch cannot block the UI thread");
+        var receipt = new DesktopActivityLaunchResult.Awaiter();
+        submit.accept(receipt);
+        return receipt.await(timeoutMillis);
+    }
+
+    private void dispatchLaunch(DesktopShellActivity host, int displayId,
+            DesktopActivityLaunchResult.Completion completion, Runnable launch) {
+        Runnable dispatch = () -> {
+            if (!completion.beginDispatch()) return;
+            if (!isCurrentHost(host) || host.getCurrentDisplayId() != displayId) {
+                completion.onComplete(DesktopActivityLaunchResult.failed("desktop host became unavailable"));
                 return;
             }
-            activity.launchAutomationRequest(request, completion);
-        });
+            try { launch.run(); }
+            catch (RuntimeException error) { completion.onComplete(DesktopActivityLaunchResult.failed(error)); }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) dispatch.run();
+        else if (!mMainHandler.post(dispatch)) completion.onComplete(DesktopActivityLaunchResult.failed("desktop UI unavailable"));
     }
 
     boolean openFilesAt(final String path, final int displayId) {
@@ -402,11 +370,11 @@ final class DesktopUiGateway {
         return true;
     }
 
-    boolean launchApplication(
+    void launchApplication(
             final AppIdentity application,
             final AppLaunchTarget target,
             final DesktopLaunchPresentation presentation,
-            final int displayId) {
+            final int displayId, final DesktopActivityLaunchResult.Completion completion) {
         final DesktopShellActivity activity = usableDesktop(displayId, false);
         if (activity == null
                 || application == null
@@ -415,23 +383,17 @@ final class DesktopUiGateway {
                 || !application.packageName.equals(target.packageName)
                 || presentation == null
                 || activity.getCurrentDisplayId() != displayId) {
-            return false;
+            completion.onComplete(DesktopActivityLaunchResult.failed("desktop launch target is unavailable"));
+            return;
         }
-        final boolean[] launched = new boolean[1];
-        final CountDownLatch ready = new CountDownLatch(1);
-        mMainHandler.post(() -> {
-            if (isCurrentHost(activity) && !activity.isActivityUnavailable()) {
-                final AppItem app = activity.findOrLoadApp(
-                        activity.getLauncherApps(), application, target);
-                if (app != null) {
-                    activity.launchForPresentation(
-                            app, presentation, null, null);
-                    launched[0] = true;
-                }
+        dispatchLaunch(activity, displayId, completion, () -> {
+            final AppItem app = activity.findOrLoadApp(activity.getLauncherApps(), application, target);
+            if (app == null) {
+                completion.onComplete(DesktopActivityLaunchResult.failed("application launcher is unavailable"));
+            } else {
+                activity.launchForPresentation(app, presentation, null, completion);
             }
-            ready.countDown();
         });
-        return await(ready) && launched[0];
     }
 
     DesktopActivityLaunchResult launchApplicationObserved(
@@ -440,44 +402,7 @@ final class DesktopUiGateway {
             final DesktopLaunchPresentation presentation,
             final int displayId,
             final long timeoutMillis) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
-        if (activity == null
-                || application == null
-                || application.profileSerialNumber != activity.appProfile().serialNumber
-                || target == null
-                || !application.packageName.equals(target.packageName)
-                || presentation == null
-                || activity.getCurrentDisplayId() != displayId) {
-            return DesktopActivityLaunchResult.failed(
-                    "desktop host is unavailable");
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return DesktopActivityLaunchResult.failed(
-                    "observed launch cannot block the UI thread");
-        }
-        final DesktopActivityLaunchResult.Awaiter completion =
-                new DesktopActivityLaunchResult.Awaiter();
-        mMainHandler.post(() -> {
-            if (!isCurrentHost(activity)
-                    || activity.getCurrentDisplayId() != displayId) {
-                completion.onComplete(DesktopActivityLaunchResult.failed(
-                        "desktop host became unavailable"));
-                return;
-            }
-            final AppItem app = activity.findOrLoadApp(
-                    activity.getLauncherApps(), application, target);
-            if (app == null) {
-                completion.onComplete(DesktopActivityLaunchResult.failed(
-                        "application launcher is unavailable"));
-                return;
-            }
-            activity.launchForPresentation(
-                    app,
-                    presentation,
-                    null,
-                    completion);
-        });
-        return completion.await(timeoutMillis);
+        return observeLaunch(timeoutMillis, done -> launchApplication(application, target, presentation, displayId, done));
     }
 
     DesktopActivityLaunchResult invokeAppActionObserved(
@@ -513,15 +438,7 @@ final class DesktopUiGateway {
             Log.w(TAG, "Cannot load published application shortcuts", error);
             return DesktopActivityLaunchResult.failed(ShellAccess.usefulMessage(error));
         }
-        final DesktopActivityLaunchResult.Awaiter completion =
-                new DesktopActivityLaunchResult.Awaiter();
-        mMainHandler.post(() -> {
-            if (!isCurrentHost(activity)
-                    || activity.getCurrentDisplayId() != displayId) {
-                completion.onComplete(DesktopActivityLaunchResult.failed(
-                        "desktop host became unavailable"));
-                return;
-            }
+        return observeLaunch(timeoutMillis, completion -> dispatchLaunch(activity, displayId, completion, () -> {
             final AppItem app = activity.findOrLoadApp(
                     activity.getLauncherApps(), application, target);
             if (app == null) {
@@ -541,8 +458,7 @@ final class DesktopUiGateway {
             }
             completion.onComplete(DesktopActivityLaunchResult.failed(
                     "published application shortcut is unavailable"));
-        });
-        return completion.await(timeoutMillis);
+        }));
     }
 
 
@@ -848,52 +764,22 @@ final class DesktopUiGateway {
     }
 
     DesktopUiSnapshot getAutomationUiSnapshot(final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
-        if (activity == null
-                || activity.getCurrentDisplayId() != displayId) {
-            return DesktopUiSnapshot.UNAVAILABLE;
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return activity.getAutomationUiSnapshot();
-        }
-        final DesktopUiSnapshot[] result = new DesktopUiSnapshot[1];
-        final CountDownLatch ready = new CountDownLatch(1);
-        mMainHandler.post(() -> {
-            if (isCurrentHost(activity)
-                    && activity.getCurrentDisplayId() == displayId) {
-                result[0] = activity.getAutomationUiSnapshot();
-            }
-            ready.countDown();
-        });
-        try {
-            if (!ready.await(2L, TimeUnit.SECONDS)) {
-                return DesktopUiSnapshot.UNAVAILABLE;
-            }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            return DesktopUiSnapshot.UNAVAILABLE;
-        }
-        return result[0] == null
-                ? DesktopUiSnapshot.UNAVAILABLE : result[0];
+        return readHostUi(displayId, DesktopShellActivity::getAutomationUiSnapshot, DesktopUiSnapshot.UNAVAILABLE);
+    }
+
+    Boolean automationUiVisible(int displayId, DesktopUiSnapshot.Element element) {
+        return readHostUi(displayId, activity -> activity.automationUiVisible(element), null);
     }
 
     java.util.List<PanelPixelReference.Point> getPanelRenderReference(int displayId, boolean popup) {
-        var activity = usableDesktop(displayId, false);
-        if (activity == null || activity.getCurrentDisplayId() != displayId) return java.util.List.of();
-        var request = new java.util.concurrent.FutureTask<java.util.List<PanelPixelReference.Point>>(() ->
-                isCurrentHost(activity) && activity.getCurrentDisplayId() == displayId
-                        ? activity.getPanelRenderReference(popup) : java.util.List.of());
-        if (Looper.myLooper() == Looper.getMainLooper()) request.run();
-        else mMainHandler.post(request);
-        try {
-            // EVENT_WAIT: main-thread render reference; timeout cancels an unstarted observation.
-            return request.get(2, TimeUnit.SECONDS);
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            return java.util.List.of();
-        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
-            return java.util.List.of();
-        } finally { request.cancel(false); }
+        return readHostUi(displayId, activity -> activity.getPanelRenderReference(popup), java.util.List.of());
+    }
+
+    private <T> T readHostUi(int displayId, java.util.function.Function<DesktopShellActivity, T> read, T unavailable) {
+        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        if (activity == null) return unavailable;
+        return callUi(() -> isCurrentHost(activity) && !activity.isActivityUnavailable()
+                && activity.getCurrentDisplayId() == displayId ? read.apply(activity) : unavailable, unavailable);
     }
 
     DesktopAutomationUiRegistry.Snapshot getAutomationUiElements(
@@ -916,20 +802,7 @@ final class DesktopUiGateway {
 
     private <T> T readAutomationUi(
             final int displayId, final AutomationUiCall<T> call, final T unavailable) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return callAutomationUi(displayId, call, unavailable);
-        }
-        final java.util.concurrent.atomic.AtomicReference<T> result =
-                new java.util.concurrent.atomic.AtomicReference<>(unavailable);
-        final CountDownLatch ready = new CountDownLatch(1);
-        mMainHandler.post(() -> {
-            try {
-                result.set(callAutomationUi(displayId, call, unavailable));
-            } finally {
-                ready.countDown();
-            }
-        });
-        return await(ready) ? result.get() : unavailable;
+        return callUi(() -> callAutomationUi(displayId, call, unavailable), unavailable);
     }
 
     private <T> T callAutomationUi(
@@ -993,14 +866,13 @@ final class DesktopUiGateway {
 
     void syncTaskbarWithSnapshot(
             final int displayId,
-            final TaskRepository.Snapshot snapshot) {
+            final TaskRepository.Snapshot display, final TaskRepository.Snapshot workspace) {
         final DesktopShellActivity activity = usableDesktop(displayId, false);
-        if (activity == null || snapshot == null || !snapshot.available
-                || activity.getCurrentDisplayId() != displayId) {
+        if (activity == null || activity.getCurrentDisplayId() != displayId) {
             return;
         }
         postToHost(activity,
-                () -> activity.syncTaskbarWithSnapshot(snapshot));
+                () -> activity.syncTaskbarWithSnapshot(display, workspace));
     }
 
     private DesktopShellActivity usableDesktop(final int displayId, final boolean requirePanels) {
@@ -1063,19 +935,26 @@ final class DesktopUiGateway {
                 && !activity.isDestroyed();
     }
 
-    private static boolean await(final CountDownLatch ready) {
-        return await(ready, 2L);
-    }
-
-    private static boolean await(
-            final CountDownLatch ready,
-            final long timeoutSeconds) {
+    private <T> T callUi(java.util.function.Supplier<T> action, T unavailable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            try { return action.get(); }
+            catch (RuntimeException error) { Log.w(TAG, "Desktop UI call failed", error); return unavailable; }
+        }
+        var request = new FutureTask<T>(action::get);
+        if (!mMainHandler.post(request)) return unavailable;
         try {
-            return ready.await(timeoutSeconds, TimeUnit.SECONDS);
+            // EVENT_WAIT: UI result. Expiry cancels only work which has not started.
+            return request.get(2, TimeUnit.SECONDS);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            return false;
-        }
+            return unavailable;
+        } catch (TimeoutException error) {
+            return unavailable;
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof Error fatal) throw fatal;
+            Log.w(TAG, "Desktop UI call failed", error.getCause());
+            return unavailable;
+        } finally { request.cancel(false); }
     }
 
     private static void recordSession(

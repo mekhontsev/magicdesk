@@ -24,7 +24,7 @@ final class X11ShellBinding implements AutoCloseable, X11Session.ShellListener {
         try {
             mOutput = scope.snapshot().output();
             mNative = session.bindShell(mOutput.width(), mOutput.height(), this);
-        } catch (RuntimeException error) { mLayout.close(); throw error; }
+        } catch (RuntimeException | Error error) { ResourceCleanup.rollback(error, mLayout::close); throw error; }
         scope.listen(mScopeChanged);
     }
 
@@ -94,11 +94,9 @@ final class X11ShellBinding implements AutoCloseable, X11Session.ShellListener {
         checkThread();
         if (mClosed) return;
         mClosed = true;
-        mScope.unlisten(mScopeChanged);
-        if (mWindows != null) mWindows.close();
-        mNative.close();
-        mLayout.close();
-        mEnded.accept(reason);
+        ResourceCleanup.run(() -> mScope.unlisten(mScopeChanged),
+                () -> { if (mWindows != null) mWindows.close(); }, mNative::close, mLayout::close,
+                () -> mEnded.accept(reason));
     }
     @Override public void close() { closed(""); }
     private static void checkThread() {

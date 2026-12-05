@@ -6,8 +6,8 @@ import java.util.Base64;
 import org.junit.Test;
 
 public class TermuxApplicationRecordsTest {
-    private static String record(String path, String body) {
-        return encoded(path) + "\t" + encoded(body) + "\n";
+    private static String record(String root, String relative, String body) {
+        return encoded(root + '\0' + relative) + "\t" + encoded(body) + "\n";
     }
     private static String encoded(String value) {
         return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
@@ -16,15 +16,26 @@ public class TermuxApplicationRecordsTest {
         return "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=" + exec + "\n";
     }
 
+    @Test public void malformedFileContentsCannotChangeACommandOrRevealAShadowedEntry() {
+        byte[] bytes = application("Bad", "foo!").getBytes(StandardCharsets.UTF_8);
+        bytes[bytes.length - 2] = (byte) 0xff;
+        var result = TermuxApplicationRecords.parse(encoded("/user/applications\0a.desktop") + "\t"
+                + Base64.getEncoder().encodeToString(bytes) + "\n"
+                + record("/system/applications", "a.desktop", application("Shadowed", "b"))
+                + record("/system/applications", "ok.desktop", application("Valid", "ok")) + "END\n");
+        assertEquals(1, result.size());
+        assertEquals("Valid", result.get(0).shortcut.name);
+    }
+
     @Test public void userHiddenEntryMasksSystemEntry() {
         var result = TermuxApplicationRecords.parse(
-                record("/home/test/.local/share/applications/firefox.desktop", application("Hidden", "firefox") + "Hidden=true\n")
-                + record("/prefix/share/applications/firefox.desktop", application("Firefox", "firefox %u")) + "END\n");
+                record("/home/test/.local/share/applications", "firefox.desktop", application("Hidden", "firefox") + "Hidden=true\n")
+                + record("/prefix/share/applications", "firefox.desktop", application("Firefox", "firefox %u")) + "END\n");
         assertTrue(result.isEmpty());
     }
 
     @Test public void importsCommandsNotAndroidPrivileges() {
-        var result = TermuxApplicationRecords.parse(record("/prefix/share/applications/browser.desktop",
+        var result = TermuxApplicationRecords.parse(record("/prefix/share/applications", "browser.desktop",
                 application("Browser", "firefox %u") + "X-MagicDesk-Package=example.application\nX-MagicDesk-ExecBackend=shell\n") + "END\n");
         var shortcut = result.get(0).shortcut;
         assertEquals(DesktopExecBackend.TERMUX, shortcut.execBackend);
@@ -42,14 +53,40 @@ public class TermuxApplicationRecordsTest {
     @Test public void requiresCompleteAndValidTransport() {
         assertThrows(IllegalArgumentException.class, () -> TermuxApplicationRecords.parse(""));
         assertThrows(IllegalArgumentException.class, () -> TermuxApplicationRecords.parse("bad\nEND\n"));
+        String row = record("/user/applications", "a.desktop", application("A", "a"));
+        assertThrows(IllegalArgumentException.class, () -> TermuxApplicationRecords.parse(row.stripTrailing() + "END\n"));
+        assertThrows(IllegalArgumentException.class, () -> TermuxApplicationRecords.parse(row.repeat(257) + "END\n"));
+        assertTrue(TermuxApplicationRecords.parse("END\n").isEmpty());
         assertThrows(IllegalArgumentException.class, () -> TermuxApplicationRecords.parse(
-                record("relative/applications/a.desktop", application("A", "a")) + "END\n"));
+                record("relative/applications", "a.desktop", application("A", "a")) + "END\n"));
+        for (String invalid : new String[]{"/a.desktop", "../a.desktop", "sub/../a.desktop", "bad\0name.desktop"})
+            assertThrows(IllegalArgumentException.class, () -> TermuxApplicationRecords.parse(
+                    record("/user/applications", invalid, application("A", "a")) + "END\n"));
     }
 
     @Test public void presentationIsIndependentFromTheExecutor() {
         assertEquals(3, DesktopExecBackend.values().length);
         assertEquals(DesktopExecBackend.APP, DesktopExecBackend.parse("app"));
         assertThrows(IllegalArgumentException.class, () -> DesktopExecBackend.parse("x11"));
+    }
+
+    @Test public void decodingPublishesSuccessAndFailureOnlyOnTheCatalogOwner() {
+        for (String output : new String[]{"END\n", "truncated"}) {
+            var work = new java.util.ArrayDeque<Runnable>();
+            var main = new java.util.ArrayDeque<Runnable>();
+            var deliveries = new java.util.ArrayList<Boolean>();
+            TermuxApplicationSource.decode(output, work::add, main::add, (entries, error, available) -> {
+                assertTrue(entries.isEmpty());
+                assertEquals(available, error.isEmpty());
+                deliveries.add(available);
+            });
+            assertTrue(main.isEmpty());
+            work.remove().run();
+            assertTrue(deliveries.isEmpty());
+            main.remove().run();
+            assertEquals(java.util.List.of(output.equals("END\n")), deliveries);
+            assertTrue(work.isEmpty() && main.isEmpty());
+        }
     }
 
     @Test public void terminalEntryUsesExistingTermuxConsoleWithoutAnXServer() {
@@ -71,8 +108,8 @@ public class TermuxApplicationRecordsTest {
 
     @Test public void nestedDesktopIdentityMatchesItsFlatXdgOverride() {
         var result = TermuxApplicationRecords.parse(
-                record("/home/test/.local/share/applications/editors-main.desktop", application("Override", "one"))
-                + record("/prefix/share/applications/editors/main.desktop", application("Installed", "two")) + "END\n");
+                record("/home/test/.local/share/applications", "editors-main.desktop", application("Override", "one"))
+                + record("/prefix/share/applications", "editors/main.desktop", application("Installed", "two")) + "END\n");
         assertEquals(1, result.size());
         assertEquals("Override", result.get(0).shortcut.name);
     }

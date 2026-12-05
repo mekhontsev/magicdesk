@@ -10,14 +10,9 @@ import io.github.mekhontsev.magicdesk.platform.honor.HonorWindowingDriver;
 final class PlatformDrivers {
     private static final PlatformDriver GENERIC =
             new GenericAndroidPlatformDriver();
-    private static final PlatformDevice DEVICE = PlatformDevice.current();
-    private static final NubiaFirmwareDetector.Result NUBIA_CAPABILITIES =
-            NubiaFirmwareDetector.detect(DEVICE);
     private static final PlatformDriver CURRENT = resolve(
-            DEVICE,
-            BuildConfig.PLATFORM_OVERRIDE,
-            NUBIA_CAPABILITIES,
-            new HonorPlatformDriver(HonorWindowingDriver.inspect(
+            PlatformDevice.current(), BuildConfig.PLATFORM_OVERRIDE, NubiaFirmwareDetector::detect,
+            () -> new HonorPlatformDriver(HonorWindowingDriver.inspect(
                     android.app.ActivityManager.RunningTaskInfo.class,
                     FrameworkWindowingApi.TRANSACTION_CLASS, FrameworkWindowingApi.TOKEN_CLASS)));
 
@@ -46,24 +41,24 @@ final class PlatformDrivers {
             final PlatformDevice device,
             final String platformOverride,
             final NubiaFirmwareDetector.Result nubiaCapabilities) {
-        return resolve(device, platformOverride, nubiaCapabilities, null);
+        return resolve(device, platformOverride, ignored -> nubiaCapabilities, () -> null);
     }
 
     static PlatformDriver resolve(final PlatformDevice device,
             final String platformOverride,
-            final NubiaFirmwareDetector.Result nubiaCapabilities,
-            final PlatformExtension honor) {
+            final java.util.function.Function<PlatformDevice, NubiaFirmwareDetector.Result> detectNubia,
+            final java.util.function.Supplier<PlatformExtension> detectHonor) {
         if ("android".equals(platformOverride)) {
             return GENERIC;
         }
-        final NubiaPlatformDriver nubia =
-                new NubiaPlatformDriver(nubiaCapabilities);
-        final PlatformMatch nubiaMatch = nubia.match(device);
-        if (!nubiaMatch.matched && honor != null) {
-            return ComposedPlatformDriver.compose(GENERIC, honor, honor.match(device));
+        final var capabilities = detectNubia.apply(device);
+        if (capabilities.isAvailable()) {
+            final var nubia = new NubiaPlatformDriver(capabilities);
+            final var match = nubia.match(device);
+            if (match.matched) return ComposedPlatformDriver.compose(GENERIC, nubia, match);
         }
-        return ComposedPlatformDriver.compose(
-                GENERIC, nubia, nubiaMatch);
+        final var honor = detectHonor.get();
+        return honor == null ? GENERIC : ComposedPlatformDriver.compose(GENERIC, honor, honor.match(device));
     }
 
     static String selectionDetail() {

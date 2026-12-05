@@ -172,9 +172,7 @@ final class DesktopSelfTestFixtureState {
     private static String taskStateDetail(final int displayId) {
         try {
             final StringBuilder detail = new StringBuilder();
-            for (final TaskStackParser.Entry task : TaskStackParser.parse(
-                    ShellAccess.run(
-                            "/system/bin/cmd activity stack list"))) {
+            for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
                 if (task.displayId == displayId && !task.isHome()) {
                     if (detail.length() > 0) {
                         detail.append(';');

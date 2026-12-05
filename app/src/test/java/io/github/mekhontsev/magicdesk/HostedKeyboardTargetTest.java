@@ -72,7 +72,7 @@ public final class HostedKeyboardTargetTest {
     }
 
     @Test public void outputFocusAndKeyboardRevocationCancelTheCapturedStream() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
             static class KeyEvent {
                 static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_BACK=4,KEYCODE_FORWARD=125;
                 int key,scan,action,source;
@@ -95,6 +95,7 @@ public final class HostedKeyboardTargetTest {
                 int keyAt(int i) { return new ArrayList<>(values.keySet()).get(i); }
                 int valueAt(int i) { return new ArrayList<>(values.values()).get(i); }
                 void clear() { values.clear(); }
+                public SparseIntArray clone() { var copy = new SparseIntArray(); copy.values.putAll(values); return copy; }
             }
             static class Output {
                 List<String> events=new ArrayList<>();
@@ -103,7 +104,7 @@ public final class HostedKeyboardTargetTest {
             SparseIntArray keys=new SparseIntArray(); Output output=new Output();
             long keyboardGeneration; boolean inputAllowed=true,keyboardAllowed=true,shown=true,attached=true,focused=true;
             boolean isAttachedToWindow() { return attached; } boolean isShown() { return shown; } boolean isFocused() { return focused; }
-            """ + RuntimeSourceFixture.topLevelMethods("HostedSurfaceView", "keyboardShortcuts", "sendKey", "releaseHeldKeys", "mouseNavigationButton") + """
+            """ + RuntimeSourceFixture.topLevelMethods("HostedSurfaceView", "keyboardShortcuts", "sendKey", "releaseHeldKeys", "releaseHeld", "mouseNavigationButton") + """
             public static void verify() {
                 Fixture view=new Fixture(); var first=view.keyboardShortcuts();
                 for (int source : new int[]{InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_MOUSE_RELATIVE}) {
@@ -129,7 +130,22 @@ public final class HostedKeyboardTargetTest {
                 view.keyboardAllowed=false; check(view.keyboardShortcuts()==null,"disabled keyboard acquired");
                 view.keyboardAllowed=true; view.attached=false; check(view.keyboardShortcuts()==null,"detached surface acquired");
                 view.attached=true; view.focused=false; check(view.keyboardShortcuts()==null,"unfocused view acquired");
+                view.focused=true;
+                var failed=new IllegalStateException("lost keyboard");
+                var replacement=new Output();
+                var broken=new Output(){
+                    void key(int key,int scan,boolean down){
+                        super.key(key,scan,down);
+                        if (!down) {view.output=replacement; view.releaseHeldKeys(); throw failed;}
+                    }
+                };
+                view.output=broken; var chord=view.keyboardShortcuts();
+                chord.key(new KeyEvent(57,56,0)); chord.key(new KeyEvent(113,29,0));
+                try {chord.release(); throw new AssertionError("lost failure");}
+                catch(IllegalStateException e){check(e==failed,"masked failure");}
+                check(broken.events.equals(List.of("57:56+","113:29+","57:56-","113:29-"))
+                    && replacement.events.isEmpty() && view.keys.size()==0,"release crossed output or skipped key");
             }
-            """);
+            """, "ResourceCleanup");
     }
 }

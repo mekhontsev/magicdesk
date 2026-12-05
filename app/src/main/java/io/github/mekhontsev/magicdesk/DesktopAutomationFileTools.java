@@ -13,7 +13,7 @@ final class DesktopAutomationFileTools {
             requireShell();
             final JSONObject args = arguments == null
                     ? new JSONObject() : arguments;
-            final int limit = boundedLimit(args.optInt("limit", 100));
+            final int limit = boundedLimit(AutomationJsonArguments.optionalInt(args, "limit", 100));
             final int offset = cursor(args.optString("cursor", ""));
             final ShellFilePage page = ShellAccess.listShellDirectory(
                     required(args, "path"),

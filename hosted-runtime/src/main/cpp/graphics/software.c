@@ -47,10 +47,10 @@ bool mdg_software_submit(MdgPass *pass) {
         const MdgBox *box = &draw->destination;
         void *source = NULL; size_t source_stride = 0;
         if (!command->solid && !mdg_map(draw->image, false, &source, &source_stride)) { ok = false; break; }
-        int left = fmaxf(fmaxf(0, draw->clip.x), ceilf(box->x - .5f));
-        int top = fmaxf(fmaxf(0, draw->clip.y), ceilf(box->y - .5f));
-        int right = fminf(fminf(image->width, (int64_t)draw->clip.x + draw->clip.width), ceilf(box->x + box->width - .5f));
-        int bottom = fminf(fminf(image->height, (int64_t)draw->clip.y + draw->clip.height), ceilf(box->y + box->height - .5f));
+        int left = fmaxf(draw->clip.x, ceilf(box->x - .5f));
+        int top = fmaxf(draw->clip.y, ceilf(box->y - .5f));
+        int right = fminf(draw->clip.x + draw->clip.width, ceilf(box->x + box->width - .5f));
+        int bottom = fminf(draw->clip.y + draw->clip.height, ceilf(box->y + box->height - .5f));
         for (int y = top; y < bottom; ++y) for (int x = left; x < right; ++x) {
             float value[4];
             if (command->solid) for (unsigned k = 0; k < 4; ++k) value[k] = command->color[k] * 255;

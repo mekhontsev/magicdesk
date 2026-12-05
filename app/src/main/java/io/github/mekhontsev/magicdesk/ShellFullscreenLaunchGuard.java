@@ -74,17 +74,19 @@ final class ShellFullscreenLaunchGuard implements ShellActivityStartController.L
 
     private void protect(final State state) throws ReflectiveOperationException {
         if (state.boundaries().isEmpty()) { return; }
-        final List<FrameworkTaskSnapshot> roots =
-                FrameworkTaskSnapshotSource.readRoots(state.service(), state.displayId());
+        final var roots = FrameworkTaskSnapshotSource.readRoots(state.service(), state.displayId());
         final List<Integer> order = repairOrder(roots, state.boundaries());
         if (order.isEmpty()) { return; }
         final Map<Integer, Object> tokens = new LinkedHashMap<>();
-        for (final FrameworkTaskSnapshot root : roots) {
-            tokens.put(root.taskId, HiddenTaskApi.getTaskToken(root.task));
-        }
         for (final Boundary boundary : state.boundaries()) {
             tokens.put(-boundary.areaId, boundary.areaToken);
             tokens.put(boundary.separatorId, boundary.separatorToken);
+        }
+        for (final var root : roots) {
+            if (root.areaId() == TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId()
+                    && !tokens.containsKey(root.taskId())) {
+                tokens.put(root.taskId(), root.token());
+            }
         }
         final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
         final Object transaction = windowing.newTransaction();
@@ -100,20 +102,20 @@ final class ShellFullscreenLaunchGuard implements ShellActivityStartController.L
     }
 
     /** Top-first root/negative-area IDs; empty means adjacency is already safe. */
-    static List<Integer> repairOrder(final List<FrameworkTaskSnapshot> roots,
+    static List<Integer> repairOrder(final List<FrameworkTaskSnapshotSource.RootEntry> roots,
             final List<Boundary> boundaries) {
         final Map<Integer, Boundary> byArea = new LinkedHashMap<>();
-        final Map<Integer, FrameworkTaskSnapshot> byTask = new LinkedHashMap<>();
+        final Map<Integer, FrameworkTaskSnapshotSource.RootEntry> byTask = new LinkedHashMap<>();
         for (final Boundary boundary : boundaries) { byArea.put(boundary.areaId, boundary); }
         final List<Integer> current = new ArrayList<>();
-        for (final FrameworkTaskSnapshot root : roots) {
-            byTask.put(root.taskId, root);
-            if (byArea.containsKey(root.displayAreaFeatureId)) {
-                final Integer id = -root.displayAreaFeatureId;
+        for (final FrameworkTaskSnapshotSource.RootEntry root : roots) {
+            byTask.put(root.taskId(), root);
+            if (byArea.containsKey(root.areaId())) {
+                final Integer id = -root.areaId();
                 if (!current.contains(id)) { current.add(id); }
-            } else if (root.displayAreaFeatureId
+            } else if (root.areaId()
                     == TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId()) {
-                current.add(root.taskId);
+                current.add(root.taskId());
             }
         }
         final Map<Integer, Integer> separators = new LinkedHashMap<>();
@@ -121,13 +123,12 @@ final class ShellFullscreenLaunchGuard implements ShellActivityStartController.L
             // An area can disappear with its display. Never recreate or move its
             // migrated separator on another display from an in-flight callback.
             if (!current.contains(-boundary.areaId)) { continue; }
-            final FrameworkTaskSnapshot separator = byTask.get(boundary.separatorId);
-            if (separator == null || separator.displayAreaFeatureId
-                    != TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId()
-                    || separator.rootTaskId != separator.taskId) {
+            final FrameworkTaskSnapshotSource.RootEntry separator = byTask.get(boundary.separatorId);
+            if (separator == null || separator.areaId()
+                    != TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId()) {
                 throw new IllegalStateException("fullscreen separator task=" + boundary.separatorId
                         + " for area=" + boundary.areaId + (separator == null ? " is absent"
-                                : " observed in area=" + separator.displayAreaFeatureId));
+                                : " observed in area=" + separator.areaId()));
             }
             separators.put(-boundary.areaId, boundary.separatorId);
         }

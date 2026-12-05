@@ -66,7 +66,24 @@ public final class DesktopHomeSurfaceHostTest {
                 .replace("Function<", "java.util.function.Function<");
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 "static " + source.substring(source.indexOf("final class DesktopHomeSurfaceHost")) + STUBS
-                + "public static void verify() throws Exception { " + body + " }", "ShellBounds");
+                + "public static void verify() throws Exception { " + body + " }", "ShellBounds", "ResourceCleanup");
+    }
+
+    @Test public void oneBrokenOutputCannotStrandOtherViewsOrEndReceipts() throws Exception {
+        verify("""
+            var parent = new FrameLayout(); var owner = new DesktopHomeSurfaceHost(parent, new FrameLayout());
+            var host = owner.host(state -> new HostedShellOutput());
+            var a = host.open(state(ShellSurface.Layer.BACKGROUND, ShellSurface.Keyboard.NONE));
+            var b = host.open(state(ShellSurface.Layer.BACKGROUND, ShellSurface.Keyboard.NONE));
+            var failure = new IllegalStateException("output");
+            parent.views.get(0).output.failure = failure;
+            try { owner.close(); throw new AssertionError("lost failure"); }
+            catch (IllegalStateException e) { check(e==failure,"wrong failure"); }
+            check(a.ended().isCompletedExceptionally() && b.ended().isDone() && !b.ended().isCompletedExceptionally(),
+                "window lifetime receipt stranded");
+            check(parent.views.isEmpty() && owner.windows.isEmpty(), "host retained borrowed views");
+            owner.close();
+            """);
     }
 
     private static final String STUBS = """
@@ -77,7 +94,10 @@ public final class DesktopHomeSurfaceHostTest {
             enum Layer { BACKGROUND, BOTTOM, TOP, OVERLAY } enum Keyboard { NONE, ON_DEMAND }
         }
         static class HostedShellFrame { }
-        static class HostedShellOutput { int closes; void close() { closes++; } }
+        static class HostedShellOutput {
+            int closes; RuntimeException failure;
+            void close() { closes++; if(failure!=null) throw failure; }
+        }
         static class HostedShellWindows {
             record Surface(ShellSurface.Layer layer, ShellSurface.Keyboard keyboard, ShellBounds bounds) {}
             interface Host { void validate(Surface state); Window open(Surface state); }

@@ -17,7 +17,7 @@ final class NativeWindowScaleCorrection {
         return first != null && second != null && first.taskId == second.taskId
                 && first.rootTaskId == second.rootTaskId && first.userId == second.userId
                 && first.displayId == second.displayId
-                && first.displayAreaFeatureId == second.displayAreaFeatureId
+                && first.displayAreaFeatureId >= 0 && first.displayAreaFeatureId == second.displayAreaFeatureId
                 && first.componentName.equals(second.componentName)
                 && first.topActivityName.equals(second.topActivityName);
     }

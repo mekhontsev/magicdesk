@@ -64,9 +64,13 @@ final class HostedShellTextureView extends TextureView implements TextureView.Su
     }
 
     @Override protected void onDetachedFromWindow() {
-        getViewTreeObserver().removeOnPreDrawListener(drawing);
-        close();
-        super.onDetachedFromWindow();
+        try {
+            ResourceCleanup.run(() -> getViewTreeObserver().removeOnPreDrawListener(drawing),
+                    this::close, super::onDetachedFromWindow);
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.rollback(failure, () -> unavailable.accept(failure));
+            throw failure;
+        }
         unavailable.accept(null);
     }
 
@@ -81,9 +85,8 @@ final class HostedShellTextureView extends TextureView implements TextureView.Su
     }
 
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
-        invalidatePresentation();
-        if (!closed) output.setSurface(null, 0, 0);
-        releaseSurface();
+        ResourceCleanup.run(this::invalidatePresentation, () -> { if (!closed) output.setSurface(null, 0, 0); },
+                this::releaseSurface);
         return true;
     }
 
@@ -167,11 +170,11 @@ final class HostedShellTextureView extends TextureView implements TextureView.Su
         admission.revoke();
         input = List.of();
         contact = false;
-        pointer.release();
         var completion = pending;
         pending = null;
-        if (completion != null) completion.completeExceptionally(error);
-        unavailable.accept(error);
+        ResourceCleanup.rollback(error, pointer::release,
+                () -> { if (completion != null) completion.completeExceptionally(error); },
+                () -> unavailable.accept(error));
     }
 
     private void cancelPending(String reason) {
@@ -181,8 +184,9 @@ final class HostedShellTextureView extends TextureView implements TextureView.Su
     }
 
     private void releaseSurface() {
-        if (surface != null) surface.release();
+        var previous = surface;
         surface = null;
+        if (previous != null) previous.release();
     }
 
     @Override public void close() {
@@ -191,9 +195,7 @@ final class HostedShellTextureView extends TextureView implements TextureView.Su
         admission.revoke();
         input = List.of();
         contact = false;
-        pointer.bind(null);
-        output.close();
-        releaseSurface();
-        cancelPending("Shell view released");
+        ResourceCleanup.run(() -> pointer.bind(null), output::close, this::releaseSurface,
+                () -> cancelPending("Shell view released"));
     }
 }

@@ -90,20 +90,22 @@ final class FileClipboardInterop {
     }
 
     static synchronized boolean canPaste(final Context context) {
-        final FileOperationClipboard.Snapshot files = reconciledFiles(context);
-        if (!files.isEmpty()) {
-            return true;
-        }
-        final AndroidClipboardGateway.Metadata metadata =
-                AndroidClipboardGateway.get(context).metadata();
-        return metadata.access == AndroidClipboardGateway.Access.AVAILABLE
-                && metadata.itemCount != 0;
+        return canPaste(() -> AndroidClipboardGateway.get(context).metadata());
+    }
+
+    static boolean canPaste(java.util.function.Supplier<AndroidClipboardGateway.Metadata> read) {
+        final var files = FileOperationClipboard.snapshot();
+        if (!files.isEmpty() && !files.systemPublished) return true;
+        final var metadata = read.get();
+        return !reconcile(files, metadata).isEmpty() || (metadata.access == AndroidClipboardGateway.Access.AVAILABLE
+                && metadata.itemCount != 0);
     }
 
     static synchronized PasteSource resolvePaste(final Context context) {
         final AndroidClipboardGateway clipboard =
                 AndroidClipboardGateway.get(context);
-        final FileOperationClipboard.Snapshot files = reconciledFiles(context);
+        var files = FileOperationClipboard.snapshot();
+        if (files.systemPublished) files = reconcile(files, clipboard.metadata());
         if (!files.isEmpty()) {
             return new PasteSource(
                     PasteKind.INTERNAL_PATHS,
@@ -115,17 +117,18 @@ final class FileClipboardInterop {
         if (android.content != null && !android.content.isEmpty()) {
             return new PasteSource(
                     PasteKind.ANDROID_CONTENT,
-                    FileOperationClipboard.snapshot(),
+                    files,
                     android.content);
         }
         return new PasteSource(
                 PasteKind.NONE,
-                FileOperationClipboard.snapshot(),
+                files,
                 null);
     }
 
     static synchronized void completeMove(final long generation) {
-        FileOperationClipboard.clearIfGeneration(generation);
+        final var cleared = FileOperationClipboard.clearIfGeneration(generation);
+        if (cleared == null || !cleared.systemPublished) return;
         final Context context = MagicDeskApplication.applicationContext();
         if (context != null) {
             AndroidClipboardGateway.get(context)
@@ -139,26 +142,17 @@ final class FileClipboardInterop {
                 FileOperationClipboard.snapshot();
         final AndroidClipboardGateway clipboard =
                 AndroidClipboardGateway.get(context);
-        final AndroidClipboardGateway.Metadata before = clipboard.metadata();
         final AndroidClipboardGateway.OperationResult cleared =
                 clipboard.clear();
-        if (cleared.successful
-                && before.belongsToFileOperation(files.generation)) {
+        if (cleared.successful && files.systemPublished) {
             FileOperationClipboard.clearIfGeneration(files.generation);
         }
         return cleared;
     }
 
-    private static FileOperationClipboard.Snapshot reconciledFiles(
-            final Context context) {
-        final FileOperationClipboard.Snapshot files =
-                FileOperationClipboard.snapshot();
-        if (files.isEmpty() || !files.systemPublished) {
-            return files;
-        }
-        final AndroidClipboardGateway.Metadata android =
-                AndroidClipboardGateway.get(context).metadata();
-        if (android.access == AndroidClipboardGateway.Access.DENIED
+    private static FileOperationClipboard.Snapshot reconcile(
+            final FileOperationClipboard.Snapshot files, final AndroidClipboardGateway.Metadata android) {
+        if (!files.systemPublished || android.access == AndroidClipboardGateway.Access.DENIED
                 || android.access == AndroidClipboardGateway.Access.FAILED
                 || android.access == AndroidClipboardGateway.Access.UNAVAILABLE
                 || android.belongsToFileOperation(files.generation)) {

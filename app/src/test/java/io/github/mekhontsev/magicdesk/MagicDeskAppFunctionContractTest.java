@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 import org.w3c.dom.Document;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import java.nio.charset.StandardCharsets;
@@ -27,18 +28,20 @@ public final class MagicDeskAppFunctionContractTest {
         final Document current = parse(
                 "src/main/assets/magicdesk_app_functions.xml");
 
-        assertEquals(expected, values(v1, "function_id"));
-        assertEquals(expected, values(current, "id"));
-        assertEquals(expected, values(current, "functionId"));
-        assertEquals(expected.size(),
-                current.getElementsByTagName("appfunction").getLength());
+        assertEquals(expected, functionIds(v1, false));
+        assertEquals(expected, functionIds(current, true));
     }
 
     @Test
     public void manifestRestrictsAndVersionGatesService() throws Exception {
-        final String manifest = Files.readString(
-                Path.of("src/main/AndroidManifest.xml"),
-                StandardCharsets.UTF_8);
+        var service = TestManifest.component("service", ".MagicDeskAppFunctionService");
+        TestManifest.assertAttribute(service, "enabled", "@bool/app_functions_available");
+        TestManifest.assertAttribute(service, "exported", "true");
+        TestManifest.assertAttribute(service, "permission", "android.permission.BIND_APP_FUNCTION_SERVICE");
+        TestManifest.assertAttribute(TestManifest.child(service, "property", "android.app.appfunctions"),
+                "value", "magicdesk_app_functions_v1.xml");
+        TestManifest.assertAttribute(TestManifest.child(service, "property", "android.app.appfunctions.v2"),
+                "value", "magicdesk_app_functions.xml");
         final String base = Files.readString(
                 Path.of("src/main/res/values/bools.xml"),
                 StandardCharsets.UTF_8);
@@ -46,15 +49,6 @@ public final class MagicDeskAppFunctionContractTest {
                 Path.of("src/main/res/values-v36/bools.xml"),
                 StandardCharsets.UTF_8);
 
-        assertTrue(manifest.contains(
-                "android:name=\".MagicDeskAppFunctionService\""));
-        assertTrue(manifest.contains(
-                "android:permission=\"android.permission."
-                        + "BIND_APP_FUNCTION_SERVICE\""));
-        assertTrue(manifest.contains(
-                "android:name=\"android.app.appfunctions\""));
-        assertTrue(manifest.contains(
-                "android:name=\"android.app.appfunctions.v2\""));
         assertTrue(base.contains(
                 "name=\"app_functions_available\">false"));
         assertTrue(api36.contains(
@@ -83,16 +77,26 @@ public final class MagicDeskAppFunctionContractTest {
         return factory.newDocumentBuilder().parse(Path.of(path).toFile());
     }
 
-    private static Set<String> values(
-            final Document document, final String tag) {
+    private static Set<String> functionIds(final Document document, boolean current) {
         final Set<String> values = new HashSet<>();
-        final NodeList nodes = document.getElementsByTagName(tag);
-        for (int index = 0; index < nodes.getLength(); index++) {
-            if ("appfunction".equals(
-                    nodes.item(index).getParentNode().getNodeName())) {
-                values.add(nodes.item(index).getTextContent().trim());
-            }
+        final NodeList functions = document.getElementsByTagName("appfunction");
+        for (int index = 0; index < functions.getLength(); index++) {
+            Node function = functions.item(index);
+            String id = field(function, current ? "functionId" : "function_id");
+            if (current) assertEquals(id, field(function, "id"));
+            assertTrue("Duplicate function " + id, values.add(id));
         }
         return values;
+    }
+
+    private static String field(Node parent, String tag) {
+        String value = null;
+        for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (!tag.equals(n.getNodeName())) continue;
+            assertTrue("Duplicate field " + tag, value == null);
+            value = n.getTextContent().trim();
+        }
+        assertTrue("Missing or empty " + tag, value != null && !value.isEmpty());
+        return value;
     }
 }

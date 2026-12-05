@@ -5,7 +5,7 @@ import org.junit.Test;
 public final class DeviceSetupAuditLifecycleTest {
     private static String fixture() throws Exception {
         return """
-                boolean mBusy, mManual = true, unavailable;
+                boolean mBusy, mShellChangedWhileBusy, mManual = true, unavailable;
                 Object mSessionProfile = new Object();
                 DeviceSetupManager.Audit mAudit;
                 int renders, errors, starts;
@@ -32,7 +32,7 @@ public final class DeviceSetupAuditLifecycleTest {
                 static class DeviceSetupManager {
                     static Audit result;
                     static RuntimeException failure;
-                    static Audit audit(Object context, Object profile) {
+                    static Audit audit(Object context) {
                         if (failure != null) throw failure;
                         return result;
                     }
@@ -43,7 +43,7 @@ public final class DeviceSetupAuditLifecycleTest {
                     }
                 }
                 """ + RuntimeSourceFixture.methods("DeviceSetupActivity",
-                "runAudit", "showAuditFailure", "runOperation");
+                "runAudit", "checkSetup", "runOperation", "handleShellStateChanged");
     }
 
     @Test public void manualAuditOnlyRendersReadiness() throws Exception {
@@ -107,9 +107,37 @@ public final class DeviceSetupAuditLifecycleTest {
                     f.runAudit();
                     f.unavailable = true;
                     Thread.drain();
-                    f.showAuditFailure(new IOException());
+                    DeviceSetupManager.failure = new IllegalStateException();
+                    f.runAudit();
+                    Thread.drain();
                     check(f.starts == 1 && f.renders == 1 && f.errors == 0,
                             "destroyed Activity handled an audit callback");
+                }
+                """);
+    }
+
+    @Test public void serviceChangeDuringReadOrMutationRequiresFreshEvidence() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    for (boolean mutation : new boolean[] {false, true}) {
+                        Fixture f = new Fixture();
+                        f.mManual = false;
+                        int[] actions = {0};
+                        DeviceSetupManager.Audit stale = new DeviceSetupManager.Audit(true);
+                        DeviceSetupManager.result = stale;
+                        if (mutation) f.runOperation(1, () -> { actions[0]++; return stale; });
+                        else f.runAudit();
+                        f.handleShellStateChanged();
+                        f.handleShellStateChanged();
+                        Thread.workers.remove().run();
+                        check(f.starts == 0 && f.renders == 0, "stale readiness published");
+                        check(Thread.workers.size() == 1, "expected one fresh read");
+                        DeviceSetupManager.result = new DeviceSetupManager.Audit(mutation);
+                        Thread.drain();
+                        check(f.mAudit == DeviceSetupManager.result && f.renders == 1
+                                && !f.mBusy && f.starts == 0, "refresh launched or lost result");
+                        check(actions[0] == (mutation ? 1 : 0), "mutation was replayed");
+                    }
                 }
                 """);
     }

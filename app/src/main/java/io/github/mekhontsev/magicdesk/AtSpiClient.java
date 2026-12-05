@@ -15,7 +15,7 @@ final class AtSpiClient {
     private static final String FOCUS_RULE = "type='signal',interface='org.a11y.atspi.Event.Focus'";
     private static final String OWNER_RULE = "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
     final LinuxBusConnection bus;
-    private boolean observing, modernRegistry = true;
+    private boolean released, modernRegistry = true;
     private final Set<String> registeredEvents = new LinkedHashSet<>(), matchRules = new LinkedHashSet<>();
     private Ref root;
     record Ref(String destination, String path) { }
@@ -25,13 +25,14 @@ final class AtSpiClient {
 
     void observe() throws IOException, JSONException { observe(deadline()); }
 
-    synchronized void observe(long deadline) throws IOException, JSONException {
-        if (observing) return;
+    synchronized Ref observe(long deadline) throws IOException, JSONException {
+        if (released) throw new IOException("UI observation released");
+        if (root != null) return root;
         // Keep acknowledged registrations across a short observation deadline.
         // The next observation resumes setup; explicit release owns cleanup.
         for (String rule : List.of(RULE, OWNER_RULE, WINDOW_RULE, FOCUS_RULE)) {
             if (!matchRules.contains(rule)) {
-                bus.request(2, 2, new JSONObject().put("rule", rule), remaining(deadline));
+                bus.changeMatch(true, 2, rule, remaining(deadline));
                 matchRules.add(rule);
             }
         }
@@ -41,7 +42,7 @@ final class AtSpiClient {
                         ? args(v("s", event), v("as", new JSONArray()), v("s", ""))
                         : args(v("s", event), v("as", new JSONArray())), deadline); }
                 catch (LinuxBusConnection.BusError error) {
-                    if (!error.name.equals("org.freedesktop.DBus.Error.InvalidArgs")) throw error;
+                    if (!modernRegistry || !error.name.equals("org.freedesktop.DBus.Error.InvalidArgs")) throw error;
                     modernRegistry = false;
                     registry("RegisterEvent", args(v("s", event), v("as", new JSONArray())), deadline);
                 }
@@ -50,23 +51,28 @@ final class AtSpiClient {
         }
         String owner = scalar(bus.call(2, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                 "GetNameOwner", args(v("s", REGISTRY)), remaining(deadline)), 0);
-        root = new Ref(owner, ROOT); observing = true;
+        return root = new Ref(owner, ROOT);
     }
 
     synchronized void release() {
-        for (String event : registeredEvents) try {
-            registry("DeregisterEvent", modernRegistry ? args(v("s", event), v("s", "")) : args(v("s", event)), deadline());
-        } catch (IOException | JSONException ignored) { }
-        registeredEvents.clear();
-        for (String rule : matchRules) try {
-            bus.request(3, 2, new JSONObject().put("rule", rule), 1000);
-        } catch (IOException | JSONException ignored) { }
-        matchRules.clear(); observing = false; root = null;
+        if (released) return;
+        released = true;
+        try {
+            ResourceCleanup.run(
+                    () -> ResourceCleanup.all(registeredEvents, event -> {
+                        try { registry("DeregisterEvent", modernRegistry ? args(v("s", event), v("s", "")) : args(v("s", event)), deadline()); }
+                        catch (IOException | JSONException ignored) { }
+                    }, null),
+                    () -> ResourceCleanup.all(matchRules, rule -> {
+                        try { bus.changeMatch(false, 2, rule, 1000); }
+                        catch (IOException | JSONException ignored) { }
+                    }, null));
+        } finally { registeredEvents.clear(); matchRules.clear(); root = null; }
     }
 
     List<Ref> applications(long deadline) throws IOException, JSONException {
-        observe(deadline);
-        return references(array(call(root, "Accessible", "GetChildren", new JSONArray(), deadline), 0));
+        Ref observed = observe(deadline);
+        return references(array(call(observed, "Accessible", "GetChildren", new JSONArray(), deadline), 0));
     }
 
     private JSONObject accessibleProperties(Ref ref, long deadline) throws IOException, JSONException {
@@ -75,9 +81,14 @@ final class AtSpiClient {
         for (String name : List.of("Name", "Description", "Parent")) props.put(name,
                 unwrap(call(ref, "org.freedesktop.DBus.Properties", "Get",
                         args(v("s", PREFIX + "Accessible"), v("s", name)), deadline).getJSONObject(0)));
-        try { props.put("AccessibleId", unwrap(call(ref, "Accessible", "GetAccessibleId", new JSONArray(), deadline).getJSONObject(0))); }
-        catch (LinuxBusConnection.BusError error) {
-            if (!missingMember(error)) throw error;
+        try {
+            props.put("AccessibleId", unwrap(call(ref, "org.freedesktop.DBus.Properties", "Get",
+                    args(v("s", PREFIX + "Accessible"), v("s", "AccessibleId")), deadline).getJSONObject(0)));
+        } catch (LinuxBusConnection.BusError error) {
+            if (!missingMember(error) && !error.name.equals("org.freedesktop.DBus.Error.InvalidArgs")) throw error;
+            // Some Qt bridges expose the ID as a method rather than a property.
+            try { props.put("AccessibleId", unwrap(call(ref, "Accessible", "GetAccessibleId", new JSONArray(), deadline).getJSONObject(0))); }
+            catch (LinuxBusConnection.BusError methodError) { if (!missingMember(methodError)) throw methodError; }
         }
         return props;
     }

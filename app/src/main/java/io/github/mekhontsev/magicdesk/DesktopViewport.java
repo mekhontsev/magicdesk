@@ -1,7 +1,9 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.content.res.Resources;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.view.DisplayCutout;
 import android.view.WindowInsets;
 import android.view.WindowMetrics;
 
@@ -24,13 +26,11 @@ final class DesktopViewport {
     private final int mContentRight;
     private final int mContentBottom;
 
-    static DesktopViewport fromPhoneDesktopWindowMetrics(
-            final WindowMetrics metrics) {
-        if (metrics == null) {
-            return new DesktopViewport(new Rect(0, 0, 1, 1), 0, 0, 0, 0);
-        }
-        return fromPhoneDesktopWindowMetrics(
-                metrics, metrics.getWindowInsets());
+    final int nativeCaptionTop;
+
+    private static final class FrameworkBarSize {
+        static final int ID = Resources.getSystem().getIdentifier(
+                "status_bar_height_default", "dimen", "android");
     }
 
     static DesktopViewport fromDisplayBounds(final Rect bounds) {
@@ -38,7 +38,7 @@ final class DesktopViewport {
     }
 
     static DesktopViewport fromPhoneDesktopWindowMetrics(
-            final WindowMetrics metrics,
+            final Resources resources, final WindowMetrics metrics,
             final WindowInsets windowInsets) {
         if (metrics == null) {
             return new DesktopViewport(new Rect(0, 0, 1, 1), 0, 0, 0, 0);
@@ -49,12 +49,19 @@ final class DesktopViewport {
                 ? Insets.NONE
                 : windowInsets.getInsetsIgnoringVisibility(
                         WindowInsets.Type.systemBars());
-        return new DesktopViewport(
-                metrics.getBounds(),
-                insets.left,
-                insets.top,
-                insets.right,
-                insets.bottom);
+        final Rect display = metrics.getBounds();
+        int captionInset = insets.top;
+        if (windowInsets != null && windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.statusBars()).top > 0 && FrameworkBarSize.ID != 0) {
+            // WMShell DisplayLayout uses the display's nominal status-bar size
+            // and cutout, not the status-bar window frame reported to HOME.
+            final DisplayCutout cutout = windowInsets.getDisplayCutout();
+            captionInset = Math.max(cutout == null ? 0 : cutout.getSafeInsetTop(),
+                    resources.getDimensionPixelSize(FrameworkBarSize.ID)
+                            + (cutout == null ? 0 : cutout.getWaterfallInsets().top));
+        }
+        return new DesktopViewport(display.left, display.top, display.right, display.bottom,
+                insets.left, insets.top, insets.right, insets.bottom, captionInset);
     }
 
     DesktopViewport(
@@ -83,6 +90,14 @@ final class DesktopViewport {
             final int insetTop,
             final int insetRight,
             final int insetBottom) {
+        this(displayLeft, displayTop, displayRight, displayBottom,
+                insetLeft, insetTop, insetRight, insetBottom, insetTop);
+    }
+
+    DesktopViewport(
+            final int displayLeft, final int displayTop, final int displayRight, final int displayBottom,
+            final int insetLeft, final int insetTop, final int insetRight, final int insetBottom,
+            final int nativeCaptionInsetTop) {
         final boolean valid = displayRight > displayLeft
                 && displayBottom > displayTop;
         mDisplayLeft = valid ? displayLeft : 0;
@@ -101,6 +116,7 @@ final class DesktopViewport {
         mContentTop = mDisplayTop + top;
         mContentRight = mDisplayRight - right;
         mContentBottom = mDisplayBottom - bottom;
+        nativeCaptionTop = mDisplayTop + clampInset(nativeCaptionInsetTop, displayHeight - bottom - 1);
     }
 
     Rect displayBounds() {
@@ -111,6 +127,10 @@ final class DesktopViewport {
     Rect contentBounds() {
         return new Rect(
                 mContentLeft, mContentTop, mContentRight, mContentBottom);
+    }
+
+    Rect nativeCaptionBounds() {
+        return new Rect(mContentLeft, nativeCaptionTop, mContentRight, mContentBottom);
     }
 
     ShellBounds outputGeometry() {
@@ -177,7 +197,8 @@ final class DesktopViewport {
                 && mContentLeft == other.mContentLeft
                 && mContentTop == other.mContentTop
                 && mContentRight == other.mContentRight
-                && mContentBottom == other.mContentBottom;
+                && mContentBottom == other.mContentBottom
+                && nativeCaptionTop == other.nativeCaptionTop;
     }
 
     @Override
@@ -190,7 +211,7 @@ final class DesktopViewport {
                 Integer.valueOf(mContentLeft),
                 Integer.valueOf(mContentTop),
                 Integer.valueOf(mContentRight),
-                Integer.valueOf(mContentBottom));
+                Integer.valueOf(mContentBottom), Integer.valueOf(nativeCaptionTop));
     }
 
     @Override
@@ -200,7 +221,7 @@ final class DesktopViewport {
                 + mDisplayRight + "," + mDisplayBottom + "]"
                 + ", content=["
                 + mContentLeft + "," + mContentTop + "]["
-                + mContentRight + "," + mContentBottom + "]}";
+                + mContentRight + "," + mContentBottom + "], nativeCaptionTop=" + nativeCaptionTop + "}";
     }
 
     private static int clampInset(final int value, final int maximum) {

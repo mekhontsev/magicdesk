@@ -10,6 +10,20 @@ import java.util.concurrent.Executors;
 final class LauncherExports {
     static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(r, "MagicDeskLaunchers"));
 
+    record Prepared(LauncherExportStore.Entry entry, GeneratedContentProvider.Export apk,
+                    GeneratedContentProvider.Export archive) {
+        void discardAsync() {
+            IO.execute(() -> { discard(archive); discard(apk); });
+        }
+
+        private static void discard(GeneratedContentProvider.Export content) {
+            if (content != null) try { content.discard(); }
+            catch (IOException | RuntimeException error) {
+                android.util.Log.w("MagicDesk", "Cannot discard unclaimed launcher export", error);
+            }
+        }
+    }
+
     static LauncherExportStore store(Context context) {
         return new LauncherExportStore(context.getFilesDir().toPath().resolve("launcher-exports"));
     }
@@ -32,7 +46,7 @@ final class LauncherExports {
         }
         int shellUid = source.equals("termux") ? -1
                 : source.equals("guest") && entry.shortcut.execBackend == DesktopExecBackend.APP ? android.system.Os.getuid()
-                : ShellAccess.currentSnapshot().isReady() ? ShellAccess.currentSnapshot().uid : -1;
+                : ShellAccess.currentSnapshot().readyUidOr(-1);
         return new LauncherExportStore.Target(source, path, endpoint, termuxUid, shellUid,
                 AppProfile.current(context).serialNumber);
     }
@@ -47,7 +61,7 @@ final class LauncherExports {
                 throw new IllegalStateException("The launcher Termux identity is unavailable");
         }
         if (target.shellUid() >= 10000 ? target.shellUid() != android.system.Os.getuid()
-                : target.shellUid() >= 0 && (!ShellAccess.isReady() || ShellAccess.currentSnapshot().uid != target.shellUid()))
+                : target.shellUid() >= 0 && ShellAccess.currentSnapshot().readyUidOr(-1) != target.shellUid())
             throw new IllegalStateException("The launcher shell identity is unavailable");
     }
 

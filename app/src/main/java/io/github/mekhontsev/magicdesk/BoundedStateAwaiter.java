@@ -29,16 +29,8 @@ public final class BoundedStateAwaiter {
         VENDOR_STATE
     }
 
-    interface IoProbe<T> {
-        T sample() throws IOException;
-    }
-
-    interface FrameworkProbe<T> {
-        T sample() throws ReflectiveOperationException;
-    }
-
-    interface Probe<T> {
-        T sample();
+    interface Probe<T, E extends Exception> {
+        T sample() throws E;
     }
 
     interface Condition<T> {
@@ -52,51 +44,33 @@ public final class BoundedStateAwaiter {
             final Reason reason,
             final long timeoutMillis,
             final long intervalMillis,
-            final IoProbe<T> probe,
+            final Probe<T, IOException> probe,
             final Condition<T> condition) throws IOException {
-        validate(reason, timeoutMillis, intervalMillis, probe, condition);
-        begin(reason);
-        final long deadlineNanos = deadlineNanos(timeoutMillis);
-        T value;
-        do {
-            value = probe.sample();
-            if (condition.isSatisfied(value)) {
-                complete(reason, false);
-                return value;
-            }
-        } while (pauseUntilNextSample(deadlineNanos, intervalMillis));
-        complete(reason, true);
-        return value;
+        return await(reason, timeoutMillis, intervalMillis, probe, condition);
     }
 
     static <T> T awaitFramework(
             final Reason reason,
             final long timeoutMillis,
             final long intervalMillis,
-            final FrameworkProbe<T> probe,
+            final Probe<T, ReflectiveOperationException> probe,
             final Condition<T> condition)
             throws ReflectiveOperationException {
-        validate(reason, timeoutMillis, intervalMillis, probe, condition);
-        begin(reason);
-        final long deadlineNanos = deadlineNanos(timeoutMillis);
-        T value;
-        do {
-            value = probe.sample();
-            if (condition.isSatisfied(value)) {
-                complete(reason, false);
-                return value;
-            }
-        } while (pauseUntilNextSample(deadlineNanos, intervalMillis));
-        complete(reason, true);
-        return value;
+        return await(reason, timeoutMillis, intervalMillis, probe, condition);
     }
 
     static <T> T awaitUnchecked(
             final Reason reason,
             final long timeoutMillis,
             final long intervalMillis,
-            final Probe<T> probe,
+            final Probe<T, RuntimeException> probe,
             final Condition<T> condition) {
+        return await(reason, timeoutMillis, intervalMillis, probe, condition);
+    }
+
+    private static <T, E extends Exception> T await(
+            final Reason reason, final long timeoutMillis, final long intervalMillis,
+            final Probe<T, E> probe, final Condition<T> condition) throws E {
         validate(reason, timeoutMillis, intervalMillis, probe, condition);
         begin(reason);
         final long deadlineNanos = deadlineNanos(timeoutMillis);

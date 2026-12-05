@@ -26,6 +26,27 @@ public final class ShellFrameworkInitializationTest {
                 check(service.geometry, "window geometry setting was not propagated");
                 check(reads == 1 && callbacks == 1, "repeated initialization");
                 check(connection.snapshot(launcher.inspect()).uid == 2000, "wrong observed UID");
+                check(service.uidReads == 1, "published identity was not taken from the verified handshake");
+                """);
+    }
+
+    @Test public void capturedExecutorOnlyAcquiresABinderVerifiedForItsUid() throws Exception {
+        verify("""
+                connection.connect();
+                launcher.deliver(0, service);
+                var original = connection.requireConnectedUid(2000);
+                connection.clear();
+                try { connection.requireConnectedUid(2000); throw new AssertionError("disconnected service returned"); }
+                catch (IOException expected) { }
+                check(launcher.connections.size() == 1, "reading captured identity started a bind");
+                connection.connect();
+                var replacement = new IShellCommandService();
+                replacement.identity = 0;
+                launcher.deliver(1, replacement);
+                try { connection.requireConnectedUid(2000); throw new AssertionError("different UID accepted"); }
+                catch (IOException expected) { }
+                check(original == service && connection.requireConnectedUid(0) == replacement, "wrong binder retained");
+                check(service.uidReads == 1 && replacement.uidReads == 1, "extra Binder UID round trip");
                 """);
     }
 
@@ -80,6 +101,45 @@ public final class ShellFrameworkInitializationTest {
                 """);
     }
 
+    @Test public void lateTransportErrorCannotTearDownNewOrPendingService() throws Exception {
+        verify("""
+                connection.connect();
+                launcher.deliver(0, service);
+                service.alive = false;
+                handleServiceFailure(new RemoteException());
+                check(launcher.closed == 1 && launcher.connections.size() == 2, "dead service not replaced");
+                handleServiceFailure(new RemoteException());
+                check(launcher.closed == 1 && launcher.connections.size() == 2, "pending bind cancelled");
+                var fresh = new IShellCommandService();
+                launcher.deliver(1, fresh);
+                handleServiceFailure(new RemoteException());
+                check(connection.connectedService() == fresh && launcher.closed == 1, "live service replaced");
+                launcher.connections.get(1).onBindingDied(null);
+                handleServiceFailure(new RemoteException());
+                check(launcher.connections.size() == 3, "notification before RPC error prevented recovery");
+                launcher.connections.get(2).onNullBinding(null);
+                handleServiceFailure(new RemoteException());
+                check(launcher.connections.size() == 3, "rejected bind was retried by stale RPC");
+                """);
+    }
+
+    @Test public void terminalBindingsReleaseOwnershipAndIgnoreLateDelivery() throws Exception {
+        verify("""
+                for (boolean died : new boolean[] {false, true}) {
+                    connection.connect();
+                    int index = launcher.connections.size() - 1;
+                    var attempt = launcher.connections.get(index);
+                    if (died) attempt.onBindingDied(null); else attempt.onNullBinding(null);
+                    launcher.deliver(index, service);
+                    check(connection.connectedService() == null && !connection.isConnecting(), "revived");
+                    check(launcher.closed == index + 1 && callbacks == index + 1, "incorrect release count");
+                    check(connection.snapshot(launcher.inspect()).error.contains(died ? "died" : "rejected"),
+                            "missing binding failure");
+                    connection.clear();
+                }
+                """);
+    }
+
     @Test public void staleApkBinderIsRejected() throws Exception {
         verify("""
                 service.build = "old";
@@ -97,10 +157,12 @@ public final class ShellFrameworkInitializationTest {
                 static int reads, callbacks;
                 static class RemoteException extends Exception {}
                 static class ComponentName {}
-                interface IBinder { boolean pingBinder(); }
+                interface IBinder { boolean pingBinder(); boolean isBinderAlive(); }
                 interface ServiceConnection {
                     void onServiceConnected(ComponentName name, IBinder binder);
                     void onServiceDisconnected(ComponentName name);
+                    default void onNullBinding(ComponentName name) {}
+                    default void onBindingDied(ComponentName name) {}
                 }
                 static class Looper {
                     static final Looper main = new Looper();
@@ -116,12 +178,14 @@ public final class ShellFrameworkInitializationTest {
                 }
                 static class IShellCommandService implements IBinder {
                     String build = "build";
-                    int identity = 2000, toggle;
-                    boolean geometry;
+                    int identity = 2000, toggle, uidReads;
+                    boolean geometry, alive = true;
                     String error;
                     String sourceId() { return build; }
-                    int uid() { return identity; }
+                    int uid() { uidReads++; return identity; }
                     public boolean pingBinder() { return true; }
+                    public boolean isBinderAlive() { return alive; }
+                    IBinder asBinder() { return this; }
                     void initializeFramework(int value, String failure, boolean windowGeometry) throws RemoteException {
                         check(connection.connectedService() == null, "binding published before initialization");
                         if (rejectService) throw new RemoteException();
@@ -186,7 +250,12 @@ public final class ShellFrameworkInitializationTest {
                 static final ShellServiceLauncher launcher = new ShellServiceLauncher();
                 static final ShellServiceConnection connection = new ShellServiceConnection(() -> callbacks++);
                 static final IShellCommandService service = new IShellCommandService();
+                static final ShellServiceConnection SERVICE_CONNECTION = connection;
+                static void clearService() { connection.clear(); }
+                static void refresh() { connection.connect(); }
+                static boolean isServiceTransportFailure(Throwable error) { return error instanceof RemoteException; }
                 """
+                + RuntimeSourceFixture.methods("ShellAccess", "handleServiceFailure")
                 + source.substring(source.indexOf("final class ShellServiceConnection"))
                         .replaceFirst("final class ShellServiceConnection", "static final class ShellServiceConnection")
                 + "public static void verify() throws Exception { " + scenario + " }");

@@ -1,6 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
 import java.io.IOException;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Reads bounded WindowManager ownership failures emitted during a self-test. */
 final class WindowTransitionLogDiagnostics {
@@ -15,16 +17,18 @@ final class WindowTransitionLogDiagnostics {
         if (startedAtMillis <= 0L) {
             return Snapshot.unavailable("self-test start time is unavailable");
         }
-        final long startSecond = startedAtMillis / 1_000L;
-        final String command = "/system/bin/logcat -d -v epoch -T "
-                + startSecond + ".000 -m " + MAX_LOG_LINES
-                + " -s ShellTransitions:E TransitionChain:E";
         try {
             return parse(
-                    ShellAccess.run(command), startedAtMillis, displayId);
+                    ShellAccess.run(logCommand(startedAtMillis)), startedAtMillis, displayId);
         } catch (IOException | RuntimeException error) {
             return Snapshot.unavailable(ShellAccess.usefulMessage(error));
         }
+    }
+
+    static String logCommand(long startedAtMillis) {
+        return String.format(Locale.ROOT, "/system/bin/logcat -d -v epoch -T %d.%03d -m %d"
+                        + " -s ShellTransitions:E TransitionChain:E",
+                startedAtMillis / 1000, startedAtMillis % 1000, MAX_LOG_LINES + 1);
     }
 
     static Snapshot parse(
@@ -41,13 +45,15 @@ final class WindowTransitionLogDiagnostics {
         int includedLines = 0;
         boolean testDisplayReferenced = false;
         boolean magicDeskReferenced = false;
+        final Pattern display = displayId < 0 ? null
+                : Pattern.compile("\\b(?:Display\\{#|display=)" + displayId + "\\b");
         for (final String sourceLine : logcat.split("\\r?\\n")) {
             final String line = sourceLine.trim();
             final long timestampMillis = timestampMillis(line);
             if (timestampMillis < startedAtMillis) {
                 continue;
             }
-            includedLines++;
+            if (++includedLines > MAX_LOG_LINES) break;
             if (line.contains(
                     "Got transitionReady for non-pending transition")) {
                 nonPending++;
@@ -58,9 +64,7 @@ final class WindowTransitionLogDiagnostics {
             if (line.contains("Can't collect into a chain with no transition")) {
                 emptyChain++;
             }
-            if (displayId >= 0
-                    && (line.contains("Display{#" + displayId + ' ')
-                            || line.contains("display=" + displayId))) {
+            if (!testDisplayReferenced && display != null && display.matcher(line).find()) {
                 testDisplayReferenced = true;
             }
             if (line.contains(BuildConfig.APPLICATION_ID)
@@ -76,7 +80,7 @@ final class WindowTransitionLogDiagnostics {
                 emptyChain,
                 testDisplayReferenced,
                 magicDeskReferenced,
-                includedLines >= MAX_LOG_LINES);
+                includedLines > MAX_LOG_LINES);
     }
 
     private static long timestampMillis(final String line) {
@@ -95,8 +99,8 @@ final class WindowTransitionLogDiagnostics {
             while (fraction.length() < 3) {
                 fraction += '0';
             }
-            return seconds * 1_000L + Long.parseLong(fraction);
-        } catch (NumberFormatException ignored) {
+            return Math.addExact(Math.multiplyExact(seconds, 1_000L), Long.parseLong(fraction));
+        } catch (NumberFormatException | ArithmeticException ignored) {
             return -1L;
         }
     }

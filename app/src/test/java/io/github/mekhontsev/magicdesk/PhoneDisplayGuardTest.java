@@ -71,6 +71,79 @@ public final class PhoneDisplayGuardTest {
                         .replace("IOException", "java.io.IOException"));
     }
 
+    @Test public void restoreDoesNotHoldUiStateLockOrReleaseItsOwnerEarly() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static final Object LOCK = new Object();
+                static final String TAG = "power";
+                static class Session { boolean mRestored; }
+                static Session sSession;
+                static boolean sScreenOff;
+                static int resets, refreshes;
+                static class MagicDeskRuntime {
+                    static void refreshPlatformState() {
+                        check(!Thread.holdsLock(LOCK), "UI notification inside lock");
+                        refreshes++;
+                    }
+                }
+                static boolean resetWithoutSession() {
+                    check(!Thread.holdsLock(LOCK), "shell call blocks UI reads");
+                    check(sSession != null && sScreenOff, "reset lost its exclusive owner");
+                    resets++;
+                    return true;
+                }
+                static class CompatibilityDiagnostics { static void record(String a, String b, String c) {} }
+                static class Log { static void w(String tag, String message) {} }
+                public static void verify() {
+                    Session old = new Session();
+                    sSession = new Session();
+                    sScreenOff = true;
+                    onStopped(old, false, false, "stale");
+                    check(sSession != null && sScreenOff && resets == 0, "stale reset");
+                    onStopped(sSession, true, false, "stream closed");
+                    check(sSession == null && !sScreenOff && resets == 1 && refreshes == 1, "missing retirement");
+                    sSession = new Session();
+                    sScreenOff = true;
+                    onStopped(sSession, true, true, "acknowledged");
+                    check(sSession == null && !sScreenOff && resets == 1 && refreshes == 2, "replayed reset");
+                }
+                """ + RuntimeSourceFixture.methods("PhoneDisplayGuard", "onStopped", "publishState"));
+    }
+
+    @Test public void cleanupRetiresBothWorkLeasesEvenAfterReceiverAndCloseFailure() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+                static final String TAG = "power";
+                static final List<String> events = new ArrayList<>();
+                static class Context {
+                    void unregisterReceiver(Object receiver) { events.add("receiver"); throw new IllegalStateException(); }
+                }
+                static class RemoteException extends Exception {}
+                interface IBackgroundWorkLease { void close() throws RemoteException; }
+                static class Log { static void w(String tag, String detail, Exception error) { events.add("logged"); } }
+                boolean mGuardReady = true;
+                String mFailure = "fixture";
+                Object mStream = new Object(), mScreenReceiver = new Object();
+                final CountDownLatch mReady = new CountDownLatch(1), mStopped = new CountDownLatch(1);
+                IBackgroundWorkLease mDisplayWork = () -> { events.add("display"); throw new IllegalStateException(); };
+                IBackgroundWorkLease mWork = () -> events.add("cpu");
+                static void closeQuietly(Closeable c) { try { c.close(); } catch (IOException ignored) {} }
+                String protectionSummary() { events.add("summary"); return ""; }
+                static void onStopped(Fixture f, boolean expected, boolean restored, String detail) {
+                    check(f.mStream == null && !f.mGuardReady && f.mStopped.getCount() == 1, "early completion");
+                    events.add("stop");
+                }
+                public static void verify() {
+                    var f = new Fixture();
+                    f.finish(new Context(), true, () -> events.add("reader"), () -> events.add("stream"), false, false);
+                    check(events.equals(List.of("receiver","reader","stream","stop","summary","display","cpu","logged")),
+                            "resource lifetime: " + events);
+                    check(f.mStopped.getCount() == 0 && f.mReady.getCount() == 0
+                            && f.mDisplayWork == null && f.mWork == null, "incomplete retirement");
+                }
+                """ + RuntimeSourceFixture.methods("PhoneDisplayGuard", "finish", "closeWork")
+                        .replace("android.content.Context", "Context")
+                        .replace("android.os.RemoteException", "RemoteException"), "ResourceCleanup");
+    }
+
     @Test public void unrelatedDesktopCloseCannotReleaseIndependentPanelOwner() throws Exception {
         RuntimeSourceFixture.verify("""
                 static final Object LOCK = new Object(), OPERATION_LOCK = new Object();
@@ -99,6 +172,7 @@ public final class PhoneDisplayGuardTest {
                     Object observation = new Object();
                     boolean cpuHeld = true, released;
                     void release(Object object) { check(object == observation, "wrong resource"); released = true; }
+                    void release(AutoCloseable cleanup) { try { cleanup.close(); } catch (Exception ignored) { } }
                 }
                 static class Protection { boolean released; void release(Lease owner) { released = true; } }
                 final Protection mProtection = new Protection();
@@ -143,7 +217,7 @@ public final class PhoneDisplayGuardTest {
         assertTrue(guard.contains("ShellAccess.acquireBackgroundWork(0, 0, false"));
         assertTrue(guard.contains("setScreenOff(off, android.view.Display.INVALID_DISPLAY, result)"));
         assertTrue(RuntimeSourceFixture.methods("MagicDeskRuntimeService", "closeRuntime")
-                .contains("PhoneDisplayGuard.requestRestore()"));
+                .contains("PhoneDisplayGuard::requestRestore"));
         assertFalse(RuntimeSourceFixture.methods("MagicDeskRuntimeService", "destroyDesktopRuntime")
                 .contains("requestRestore"));
     }

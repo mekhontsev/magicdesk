@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.graphics.Matrix;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
@@ -58,14 +59,20 @@ final class DisplayViewerConnection {
         });
     }
 
-    void motion(MotionEvent event) {
+    void motion(MotionEvent event, Matrix transform) {
         final long generation = mGeneration;
         final MotionEvent copy = MotionEvent.obtain(event);
-        WORKER.execute(() -> {
-            try { if (generation == mGeneration && mLease != null) mLease.motion(copy); }
-            catch (Exception error) { failed(generation, error); }
-            finally { copy.recycle(); }
-        });
+        try {
+            copy.transform(transform);
+            WORKER.execute(() -> {
+                try { if (generation == mGeneration && mLease != null) mLease.motion(copy); }
+                catch (Exception error) { failed(generation, error); }
+                finally { copy.recycle(); }
+            });
+        } catch (RuntimeException error) {
+            copy.recycle();
+            throw error;
+        }
     }
 
     void key(KeyEvent event) {

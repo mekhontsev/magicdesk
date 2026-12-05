@@ -8,7 +8,7 @@ public final class TouchpadAppearanceTest {
         String content = RuntimeSourceFixture.methods("MagicDeskTouchpadActivity", "createContent", "onCreate");
         assertTrue(content.contains("host.setBackgroundColor(Color.BLACK)"));
         assertTrue(content.contains("root.setBackgroundColor(Color.BLACK)"));
-        assertTrue(content.contains("touchSurface.setBackgroundColor(Color.BLACK)"));
+        assertTrue(content.contains("mGestureSurface.setBackgroundColor(Color.BLACK)"));
         assertFalse(content.contains("UiAppearance.background"));
         assertFalse(content.contains("UiAppearance.image"));
         String button = RuntimeSourceFixture.methods("MagicDeskTouchpadActivity", "touchpadIcon");

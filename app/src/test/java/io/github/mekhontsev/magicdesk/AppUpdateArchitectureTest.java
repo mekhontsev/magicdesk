@@ -18,7 +18,7 @@ public final class AppUpdateArchitectureTest {
         assertTrue(source("ShizukuServiceLauncher").contains(".daemon(service.independent)"));
         assertTrue(source("ShellServiceProcess").contains("if (!kind.independent)"));
         assertTrue(source("ShellServiceProcess").contains("owner.linkToDeath(destroy::run, 0)"));
-        assertFalse(source("ShellCommandService").contains("ShellAppUpdate.commit("));
+        assertFalse(source("ShellCommandService").contains("ShellAppUpdate.installer("));
         final String worker = source("ShellAppUpdateService");
         assertTrue(worker.contains("FrameworkPackageInstallerApi.resultCallback("));
         assertTrue(worker.contains("AppUpdateResumeActivity.class.getName()"));
@@ -36,6 +36,18 @@ public final class AppUpdateArchitectureTest {
         assertFalse(framework.contains("INSTALL_ALLOW_DOWNGRADE"));
     }
 
+    @Test public void onlyTheDurableSubmittedStateCanReachTheWorker() throws Exception {
+        String start = RuntimeSourceFixture.methods("MagicDeskAppUpdates", "start");
+        assertTrue(start.contains("static synchronized JSONObject start("));
+        assertTrue(RuntimeSourceFixture.methods("MagicDeskAppUpdates", "status")
+                .contains("static synchronized JSONObject status("));
+        RuntimeSourceFixture.assertOrder(start, "save(preferences, receipt)", "ShellAccess.prepareMagicDeskUpdate(",
+                "AppUpdateReceipt.submitted(");
+        String staged = start.substring(start.indexOf("AppUpdateReceipt.submitted("));
+        RuntimeSourceFixture.assertOrder(staged, "ParcelFileDescriptor.open(", "ui.updatePowerState(",
+                "save(preferences, receipt)", "AppUpdateWorkerConnection.begin(");
+    }
+
     @Test public void installerRestartUsesShellIdentityAndTheRequestedProfile() throws Exception {
         final String framework = source("FrameworkUserApi");
         assertTrue(framework.contains("\"startActivityAsUser\""));
@@ -45,15 +57,11 @@ public final class AppUpdateArchitectureTest {
     }
 
     @Test public void runtimeEntryIsProtected() throws Exception {
-        final String manifest = Files.readString(Path.of("src/main/AndroidManifest.xml"));
-        final String declaration = manifest.substring(manifest.indexOf("android:name=\".AppUpdateResumeActivity\""))
-                .split("/>", 2)[0];
-        assertTrue(declaration.contains("android:permission=\"android.permission.INSTALL_PACKAGES\""));
-        assertTrue(declaration.contains("@android:style/Theme.NoDisplay"));
-        assertFalse(declaration.contains("android:noHistory=\"true\""));
+        var activity = TestManifest.component("activity", ".AppUpdateResumeActivity");
+        TestManifest.assertAttribute(activity, "permission", "android.permission.INSTALL_PACKAGES");
+        TestManifest.assertAttribute(activity, "theme", "@android:style/Theme.NoDisplay");
+        assertFalse(Boolean.parseBoolean(TestManifest.attribute(activity, "noHistory")));
         assertTrue(source("AppUpdateResumeActivity").contains("finish()"));
-        final String service = manifest.substring(manifest.indexOf("android:name=\".MagicDeskRuntimeService\""))
-                .split("</service>", 2)[0];
-        assertTrue(service.contains("android:exported=\"false\""));
+        TestManifest.assertAttribute(TestManifest.component("service", ".MagicDeskRuntimeService"), "exported", "false");
     }
 }

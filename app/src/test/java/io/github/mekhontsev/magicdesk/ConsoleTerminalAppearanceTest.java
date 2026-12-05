@@ -7,9 +7,9 @@ public final class ConsoleTerminalAppearanceTest {
         RuntimeSourceFixture.verify("""
                 static class TextStyle { static final int COLOR_INDEX_FOREGROUND=0,COLOR_INDEX_BACKGROUND=1,COLOR_INDEX_CURSOR=2; }
                 static class AppearanceStore {
-                    static AppearanceStore resolved(Object context) { return (AppearanceStore)context; }
+                    static AppearanceStore presented(Object context) { return (AppearanceStore)context; }
                     boolean night;
-                    AppearanceStore theme(){return this;} AppearanceStore palette(){return this;}
+                    AppearanceStore palette(){return this;}
                     boolean night(){return night;}
                 }
                 static class Colors {

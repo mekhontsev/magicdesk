@@ -224,23 +224,9 @@ tests cannot prove firmware behavior.
 
 ## Build And Release Boundaries
 
-The production build includes these Gradle modules:
-
-- `app`: main MagicDesk APK;
-- `hidden-api-stubs`: compile-only framework signatures;
-- `kernel-fixes`: independent optional APK;
-- `terminal-emulator`: locally maintained terminal parser and screen model;
-- `hosted-runtime`: shared graphical-process context, retained-server lifecycle,
-  Vulkan/software graphics, frame transport and Android presentation;
-- `x11-runtime`: MagicDesk's Android X11 runtime and JNI adapter, linking the
-  fork's native engine. No upstream Java or compile-only X11 stubs are used;
-- `wayland-runtime`: the embedded wlroots compositor, immutable frame
-  transport, Android presenter and authenticated client-FD handoff. wlroots and
-  its non-system dependencies are pinned source builds, not a fork;
-- `audio-runtime`: private-process PipeWire/Pulse protocol endpoints and
-  Android AAudio playback;
-- `launcher-template`: unsigned build-time Activity APK packaged as an asset
-  for launcher export, not a separately distributed application.
+See [Modules](#modules) for ownership and [settings.gradle](../settings.gradle)
+for Gradle project membership. The launcher and Linux Capsule templates are
+build inputs for APK export, not separate release downloads.
 
 The opt-in `commandClientFixture` Gradle property adds `run-command-client`,
 the external caller fixture from `tests/run-command-client`. It does not become
@@ -297,15 +283,16 @@ The kernel module itself is not compiled in normal Android CI. Rebuilding it
 requires the exact upstream kernel source, config, symbol versions, and guarded
 script documented in [VITURE XR resolution fix](xr-resolution-fix.md).
 
-Push CI builds signed development APKs with a unique version suffix and
-publishes the main-app artifact. Pull requests and manual CI runs build unsigned
-release variants without signing secrets. Both routes run
-`scripts/verify-apks.sh` to enforce the main and Kernel Fixes package boundaries.
+Push CI signs the main APK: `develop` gets a unique development version suffix
+and rolling prerelease, while `main` retains the release version. Pull requests
+and manual CI runs build unsigned variants without signing secrets. Both routes
+run `scripts/verify-apks.sh` to enforce APK boundaries.
 
-For a `v*` tag, the release workflow loads signing credentials through
-`gradle/release-signing.gradle`, signs only the main MagicDesk APK, verifies its
-certificate and package boundary, emits checksums, and publishes the APK with its
-corresponding source archive as the tagged release. Source packaging runs before
+For a `v*` tag, the [release workflow](../.github/workflows/release.yml)
+requires successful push CI on the exact `main` commit. It downloads that
+run's APK and corresponding source, checks the build identity, checksums,
+APK signature, package boundaries and version, then publishes both artifacts
+without rebuilding or signing again. Source packaging runs before
 native compilation and includes recursively pinned submodules and their build
 patches; see [Licensing](licensing.md). Development APKs also carry matching source.
 Publish fork commits before a main-repository revision that references them, so

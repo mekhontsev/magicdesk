@@ -14,24 +14,28 @@ final class GuestEnvironmentOperations {
     private static GuestEnvironmentOperations current;
     private final LinkedHashMap<String, Operation> operations = new LinkedHashMap<>();
     private boolean closed;
-    private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(4,
-            action -> new Thread(action, "GuestEnvironmentOperation"));
+    private static final int MAX_ACTIVE = 4, MAX_HISTORY = 64;
+    private final java.util.concurrent.ExecutorService workers;
+
+    GuestEnvironmentOperations(java.util.concurrent.ExecutorService workers) { this.workers = workers; }
 
     static synchronized GuestEnvironmentOperations get() {
-        if (current == null) current = new GuestEnvironmentOperations();
+        if (current == null) current = new GuestEnvironmentOperations(Executors.newFixedThreadPool(MAX_ACTIVE,
+                action -> new Thread(action, "GuestEnvironmentOperation")));
         return current;
     }
 
     static synchronized void closeCurrent() {
         if (current == null) return;
-        current.close();
+        var retiring = current;
         current = null;
+        retiring.close();
     }
 
     private void close() {
         final List<Operation> pending;
         synchronized (this) { closed = true; pending = List.copyOf(operations.values()); workers.shutdown(); }
-        for (Operation operation : pending) operation.cancel();
+        ResourceCleanup.all(pending, Operation::cancel, null);
     }
 
     static String read(CommandExecution execution, String library, String... arguments) throws IOException {
@@ -41,25 +45,24 @@ final class GuestEnvironmentOperations {
     static String read(CommandExecution execution, String library, android.os.CancellationSignal cancellation,
             String... arguments) throws IOException {
         requireGuest(execution);
-        var session = execution.session("");
-        if (cancellation != null) cancellation.setOnCancelListener(session::close);
-        try {
-            var output = new java.io.ByteArrayOutputStream();
-            var result = session.execute(inLibrary(GuestEnvironmentCatalog.command(arguments), library), (bytes, offset, count) -> {
-                if (count > GuestImageFiles.JSON_LIMIT - output.size()) throw new IOException("Guest result exceeds size limit");
-                output.write(bytes, offset, count);
-            });
-            if (result.exitCode() != 0) throw new IOException(result.stderr());
-            return output.toString(StandardCharsets.UTF_8).trim();
-        } finally {
-            if (cancellation != null) cancellation.setOnCancelListener(null);
-            session.close();
+        try (var session = execution.session("")) {
+            if (cancellation != null) cancellation.setOnCancelListener(session::close);
+            try {
+                var output = new java.io.ByteArrayOutputStream();
+                var result = session.execute(inLibrary(GuestEnvironmentCatalog.command(arguments), library), (bytes, offset, count) -> {
+                    if (count > GuestCommandReply.JSON_LIMIT - output.size()) throw new IOException("Guest result exceeds size limit");
+                    output.write(bytes, offset, count);
+                });
+                if (result.exitCode() != 0) throw new IOException(result.stderr());
+                return output.toString(StandardCharsets.UTF_8).trim();
+            } finally {
+                if (cancellation != null) cancellation.setOnCancelListener(null);
+            }
         }
     }
 
-    synchronized JSONObject start(JSONArray values, String library, CommandExecution execution) throws Exception {
+    JSONObject start(JSONArray values, String library, CommandExecution execution) throws Exception {
         requireGuest(execution);
-        if (closed) throw new IOException("Guest operations are closed");
         if (values.length() == 0 || values.length() > 256) throw new IllegalArgumentException("Invalid guest arguments");
         String[] arguments = new String[values.length()];
         int size = 0;
@@ -70,18 +73,31 @@ final class GuestEnvironmentOperations {
         }
         if (!List.of("install", "restore", "backup", "remove", "prune", "dns", "exec", "run").contains(arguments[0]))
             throw new IllegalArgumentException("Unsupported background guest operation");
-        if (operations.values().stream().filter(value -> !value.done).count() >= 4)
+        String command = inLibrary(GuestEnvironmentCatalog.command(arguments), library);
+        return submit(() -> new Operation(command, execution.backend, execution.uid,
+                arguments[0].equals("exec") || arguments[0].equals("run"), execution.session("")), execution);
+    }
+
+    synchronized JSONObject submit(java.util.function.Supplier<Operation> create, CommandExecution execution) throws Exception {
+        if (closed) throw new IOException("Guest operations are closed");
+        if (operations.values().stream().filter(value -> !value.done).count() >= MAX_ACTIVE)
             throw new IOException("Too many active guest operations");
-        while (operations.size() >= 64) {
+        final Operation operation = create.get();
+        final JSONObject receipt;
+        try {
+            receipt = operation.snapshot();
+            operations.put(operation.id, operation);
+            workers.execute(() -> operation.run(execution));
+        } catch (Exception | Error failure) {
+            operations.remove(operation.id);
+            ResourceCleanup.all(List.of(operation.resources), OperationResources::close, failure);
+            throw failure;
+        }
+        if (operations.size() > MAX_HISTORY) {
             String oldest = operations.entrySet().stream().filter(entry -> entry.getValue().done).findFirst().orElseThrow().getKey();
             operations.remove(oldest);
         }
-        String command = inLibrary(GuestEnvironmentCatalog.command(arguments), library);
-        Operation operation = new Operation(command, execution.backend, execution.uid,
-                arguments[0].equals("exec") || arguments[0].equals("run"), execution.session(""));
-        operations.put(operation.id, operation);
-        workers.execute(() -> operation.run(execution));
-        return operation.snapshot();
+        return receipt;
     }
 
     synchronized Operation require(String id) throws IOException {
@@ -108,9 +124,10 @@ final class GuestEnvironmentOperations {
         final DesktopExecBackend backend;
         final boolean playback;
         final OperationResources resources = new OperationResources();
+        final OperationResources.Slot audioSlot;
         final ShellCommandSession session;
         final byte[] tail = new byte[65536];
-        int used;
+        int next;
         long bytes, revision;
         volatile boolean done;
         boolean cancellation;
@@ -121,17 +138,20 @@ final class GuestEnvironmentOperations {
             this.command = command; this.uid = uid; this.playback = playback;
             this.backend = backend;
             this.session = session;
+            audioSlot = playback ? resources.reserve() : null;
+            // Release the command before its audio service, including during partial startup.
+            resources.reserve().attach(session::close);
         }
 
         void run(CommandExecution execution) {
             try {
+                if (resources.isClosed()) return;
                 requireGuest(execution);
                 String environment = "";
                 if (playback) {
-                    var slot = resources.reserve();
                     var context = MagicDeskApplication.applicationContext();
                     var audio = LinuxAudio.prepare(context, execution);
-                    slot.attach(audio);
+                    audioSlot.attach(audio);
                     environment = audio.exports();
                 }
                 var result = session.execute(ShellCommandLine.quote(AndroidShell.path(MagicDeskApplication.applicationContext()))
@@ -140,28 +160,51 @@ final class GuestEnvironmentOperations {
             } catch (Exception failure) {
                 synchronized (this) { error = ShellAccess.usefulMessage(failure); }
             } finally {
-                session.close();
-                resources.close();
-                synchronized (this) { done = true; revision++; notifyAll(); }
+                finish();
             }
         }
 
+        void finish() {
+            try { resources.close(); }
+            catch (RuntimeException failure) { recordCleanupFailure(failure); }
+            finally { synchronized (this) { done = true; revision++; notifyAll(); } }
+        }
+
+        private synchronized void recordCleanupFailure(RuntimeException failure) {
+            if (error.isEmpty()) error = ShellAccess.usefulMessage(failure);
+        }
+
         synchronized void append(byte[] buffer, int offset, int length) {
+            if (length == 0) return;
             bytes += length;
-            if (length >= tail.length) { offset += length - tail.length; length = tail.length; used = 0; }
-            int discard = Math.max(0, used + length - tail.length);
-            if (discard > 0) { System.arraycopy(tail, discard, tail, 0, used - discard); used -= discard; }
-            System.arraycopy(buffer, offset, tail, used, length); used += length;
+            if (length >= tail.length) {
+                System.arraycopy(buffer, offset + length - tail.length, tail, 0, tail.length);
+                next = 0;
+            } else {
+                final int first = Math.min(length, tail.length - next);
+                System.arraycopy(buffer, offset, tail, next, first);
+                if (first < length) System.arraycopy(buffer, offset + first, tail, 0, length - first);
+                next = (next + length) % tail.length;
+            }
             revision++; notifyAll();
+        }
+
+        private String output() {
+            if (bytes <= tail.length || next == 0)
+                return new String(tail, 0, (int) Math.min(bytes, tail.length), StandardCharsets.UTF_8);
+            byte[] ordered = new byte[tail.length];
+            System.arraycopy(tail, next, ordered, 0, tail.length - next);
+            System.arraycopy(tail, 0, ordered, tail.length - next, next);
+            return new String(ordered, StandardCharsets.UTF_8);
         }
 
         void cancel() {
             synchronized (this) {
-                if (done) return;
+                if (done || cancellation) return;
                 cancellation = true; revision++; notifyAll();
             }
-            session.close();
-            resources.close();
+            try { resources.close(); }
+            catch (RuntimeException failure) { recordCleanupFailure(failure); throw failure; }
         }
 
         synchronized JSONObject observe(long after, int timeout) throws Exception {
@@ -177,13 +220,13 @@ final class GuestEnvironmentOperations {
         }
 
         synchronized JSONObject snapshot() throws org.json.JSONException {
-            String state = !done ? "running" : exitCode != null && exitCode == 0 ? "completed"
+            String state = !done ? "running" : error.isEmpty() && exitCode != null && exitCode == 0 ? "completed"
                     : cancellation ? "cancelled" : "failed";
             return new JSONObject().put("operationId", id).put("state", state).put("revision", revision)
                     .put("backend", backend.wireName).put("executorUid", uid).put("cancelRequested", cancellation)
                     .put("exitCode", exitCode == null ? JSONObject.NULL : exitCode)
-                    .put("output", new String(tail, 0, used, StandardCharsets.UTF_8)).put("outputBytes", bytes)
-                    .put("truncated", bytes > used).put("error", error).put("safeToRetry", false);
+                    .put("output", output()).put("outputBytes", bytes)
+                    .put("truncated", bytes > tail.length).put("error", error).put("safeToRetry", false);
         }
     }
 }

@@ -11,7 +11,8 @@ import tempfile
 import time
 
 from test_oci_services import Suite, add_machine_entry_argument
-from graphical_recipe import compile_recipe
+from graphical_recipe import compile_recipe, recipe_command
+from graphical_fixture import FixtureCleanup
 
 
 def main():
@@ -38,10 +39,12 @@ def main():
     suite = Suite(args.build, None if args.installed else args.build, machine_entry=args.machine_entry)
     client = suite.client
     protocol = 'x11' if args.client in ('steam', 'glx') else 'wayland'
-    session = display = display_lease = None
+    display = display_lease = None
     launch_attempted = False
-    owned_executable = suite.runner
-    log, receipt, pidfile = [suite.base + '/' + n for n in ('client.log', 'exit', 'pid')]
+    cleanup = FixtureCleanup(suite.report)
+    tag = suite.report['id']
+    log, receipt = [suite.base + '/' + tag + n for n in ('.log', '.exit')]
+    trace = '/tmp/md-steamos-' + tag + '.trace'
     suite.report.update(store=args.store, probe='steamos-' + args.client,
                         protocol=protocol, renderer=args.renderer, sandboxFlagsDisabled=False)
     print('Fixture:', suite.base, flush=True)
@@ -63,21 +66,12 @@ def main():
     try:
         before = client.call('get_state')
         assert before['readiness']['interactive'] and not before['readiness']['deviceLocked']
-        if args.installed:
-            # Resolve the immutable native executable through the same APK
-            # preparation owner as the launcher, for exact cleanup identity.
-            runtime = suite.command(['/system/bin/sh', '-ec',
-                'prepared=$(CLASSPATH="$MAGICDESK_COMMAND_APK" /system/bin/app_process / '
-                'io.github.mekhontsev.magicdesk.GuestRuntimeMain "$MAGICDESK_GUEST_LIBRARIES" '
-                '"$MAGICDESK_RUNTIME/guest-runtime"); eval "$prepared"; printf "%s\\n" "$md_guest"'], quiet=True).strip()
-            owned_executable = runtime + '/libshroot_guest_run.so'
         classes = args.build / 'recipe-classes'
         suite.report['connectionSourceHashes'] = compile_recipe(classes)
         suite.command(suite.image_command('export-tree', args.store, '/usr/share/X11/xkb', suite.base + '/xkb'))
         with tempfile.TemporaryDirectory() as temporary:
             wrapper = Path(temporary) / 'shroot'
-            wrapper.write_text('#!/system/bin/sh\nprintf "%s\\n" "$$" > ' + shlex.quote(pidfile)
-                               + '\nexec ' + shlex.quote(suite.runner)
+            wrapper.write_text('#!/system/bin/sh\nexec ' + shlex.quote(suite.runner)
                                + (' ' + shlex.join(suite.entry_options) if suite.entry_options else '')
                                + (' --diagnostics' if args.diagnostics else '')
                                + ' --deadline-seconds ' + str(args.timeout) + ' "$@"\n')
@@ -87,8 +81,8 @@ def main():
         display = client.call('create_display', dict(type='virtual', width=1280, height=800, densityDpi=160))
         display_lease = client.call('device.keep_awake',
             dict(displayId=display['id'], durationMillis=1800000))['leaseId']
-        session = client.call('graphics.start', dict(protocol=protocol, backend='shell', connection='routed',
-            name='SteamOS ARM64 ' + args.client, keyboardDirectory=suite.base + '/xkb'))['sessionId']
+        session = cleanup.start_session(client, dict(protocol=protocol, backend='shell', connection='routed',
+            name='SteamOS ARM64 ' + args.client + ' ' + tag, keyboardDirectory=suite.base + '/xkb'))
         suite.report['sessionId'] = session
         state = wait('graphics_ready', sessionId=session)['session']
         assert state['executorUid'] == 2000 and state['serverUid'] not in (0, 2000)
@@ -105,25 +99,24 @@ def main():
         if args.require_shm:
             program = 'case ",${MESA_VK_WSI_DEBUG-}," in *,noshm,*) exit 98;; esac; ' + program
         if args.trace:
-            program = 'exec strace -f -tt -s 160 -o /tmp/md-steamos.trace /bin/sh -ec ' + shlex.quote(program)
+            program = 'exec strace -f -tt -s 160 -o ' + trace + ' /bin/sh -ec ' + shlex.quote(program)
         recipe = subprocess.check_output(['java', '-cp', str(args.build / 'recipe-classes'),
             'io.github.mekhontsev.magicdesk.GraphicalRecipe', 'routed', protocol, args.store,
             args.home, program, args.user], text=True, timeout=20)
-        launch = ('{ env PATH=' + shlex.quote(suite.base + ':/system/bin')
-                  + ' /system/bin/sh -c ' + shlex.quote(recipe)
+        launch = ('{ ' + recipe_command(recipe, suite.base)
                   + '; r=$?; printf "%s\\n" "$r" > ' + shlex.quote(receipt)
                   + '; } > ' + shlex.quote(log) + ' 2>&1')
         suite.report['launch'] = launch
         launch_attempted = True
         client.call('graphics.execute', dict(sessionId=session, command=launch))
         selection = dict(windowTitle=args.window_title) if args.window_title else {}
-        mapped = wait('graphics_window_present', sessionId=session, **selection)['session']
+        mapped = wait('graphics_window_present', sessionId=session, parentWindowId=0, **selection)['session']
         window = next(w for w in mapped['windows'] if w['mapped'] and not w['parentWindowId']
                       and (not args.window_title or w['title'] == args.window_title))
         suite.report['window'] = window
         client.call('graphics.open_window', dict(sessionId=session, windowId=window['windowId'],
                     placement='display', displayId=display['id'], uniqueId=display['uniqueId']))
-        host = wait('graphics_host_attached', sessionId=session, windowId=window['windowId'])['matchingHosts'][0]
+        host = wait('graphics_host_attached', sessionId=session, windowId=window['windowId'], displayId=display['id'])['matchingHosts'][0]
         suite.report['host'] = host
         wait('app_ready', taskId=host['taskId'], displayId=display['id'])
         previous = None
@@ -160,6 +153,15 @@ def main():
                                if args.renderer == 'turnip' else
                                re.search(r'(?i)zink.*llvmpipe', value) for value in renderers)
             assert renderer and 'supervisor failure' not in output, 'No confirmed ' + args.renderer + ' renderer'
+        live = next(s for s in client.call('graphics.list')['sessions'] if s['sessionId'] == session)
+        if any(w['mapped'] and w['windowId'] == window['windowId'] for w in live['windows']):
+            client.call('graphics.close_window', dict(sessionId=session, windowId=window['windowId']))
+        # EVENT_WAIT: the receipt reader reports a completed exit, including nonzero
+        # codes after a close request; a missing or malformed receipt is not an exit.
+        completion = suite.observe([suite.base + '/md-await-exit', receipt], quiet=True, timeout=30)
+        code = completion['exitCode']
+        assert completion['output'].strip() == f'Process exit={code}', completion
+        suite.report['exit'] = str(code)
         after = client.call('get_state')
         assert before['homeLease'] == after['homeLease'] and before['workspaces'] == after['workspaces']
         suite.report['passed'] = args.client != 'steam' or bool(args.window_title)
@@ -169,44 +171,28 @@ def main():
         suite.report['failure'] = repr(error)
         raise
     finally:
-        errors = []
-        try:
-            suite.command(['/system/bin/sh', '-ec', '''
-if test -f "$1"; then
-    pid=$(cat "$1")
-    if test "$(readlink "/proc/$pid/exe")" = "$2"; then
-        kill -TERM "$pid"
-    fi
-    timeout 200 "$3" "$4" || test -s "$4"
-fi
-''', 'fixture', pidfile, owned_executable, suite.base + '/md-await-exit', receipt], timeout=210)
-            if launch_attempted:
+        cleanup.stop_sessions(client)
+        if launch_attempted:
+            with cleanup.step('collect client log'):
                 local_log = args.build / ('steamos-' + args.client + '-' + suite.report['id'] + '.log')
                 suite.download(log, local_log, overwrite=True)
                 suite.report['logFile'] = str(local_log)
-                suite.report['logTail'] = '\n'.join(local_log.read_text(errors='replace').splitlines()[-200:])
-                suite.record_entry(local_log.read_text(errors='replace'))
-                suite.report['exit'] = suite.command(['cat', receipt], quiet=True).strip()
-            if args.trace and launch_attempted:
+                output = local_log.read_text(errors='replace')
+                suite.report['logTail'] = '\n'.join(output.splitlines()[-200:])
+                suite.record_entry(output)
+        if args.trace and launch_attempted:
+            with cleanup.step('collect client trace'):
                 suite.report['trace'] = suite.command([suite.runner, '--store', args.store,
-                    '--user', '0:0', '--deadline-seconds', '20', '--', '/usr/bin/tail', '-400', '/tmp/md-steamos.trace'], quiet=True)
-        except Exception as error:
-            errors.append(str(error))
-        for action in ([lambda: client.call('graphics.stop', dict(sessionId=session)),
-                        lambda: wait('graphics_session_absent', sessionId=session)] if session else []) + (
-                       [lambda: client.call('device.release_awake', dict(leaseId=display_lease))]
-                       if display_lease else []) + (
-                       [lambda: client.call('remove_display', dict(displayId=display['id'], uniqueId=display['uniqueId'])),
-                        lambda: wait('display_absent', displayId=display['id'])] if display else []):
-            try:
-                action()
-            except Exception as error:
-                errors.append(str(error))
-        suite.report['cleanupErrors'] = errors
-        suite.report['passed'] &= not errors
-        suite.finish()
-        if errors:
-            raise RuntimeError(errors)
+                    '--user', '0:0', '--deadline-seconds', '20', '--', '/usr/bin/tail', '-400', trace], quiet=True)
+            with cleanup.step('remove client trace'):
+                suite.command([suite.runner, '--store', args.store, '--user', '0:0',
+                               '--deadline-seconds', '20', '--', '/bin/rm', '-f', '--', trace])
+        if display_lease:
+            with cleanup.step('release awake lease'):
+                client.call('device.release_awake', dict(leaseId=display_lease))
+        if display:
+            cleanup.display(client, display)
+        cleanup.finish(suite.finish)
 
 
 if __name__ == '__main__':

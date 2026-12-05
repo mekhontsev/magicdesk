@@ -100,6 +100,10 @@ public final class ShellFileInfo implements Parcelable {
         return (mode & MODE_TYPE_MASK) == MODE_REGULAR_FILE;
     }
 
+    boolean isDirectRegularFile() {
+        return !directory && !symbolicLink && isRegularFile();
+    }
+
     @Override
     public int describeContents() {
         return 0;

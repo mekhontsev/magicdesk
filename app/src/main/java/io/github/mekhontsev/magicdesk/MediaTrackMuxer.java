@@ -49,9 +49,10 @@ final class MediaTrackMuxer {
                     muxer.start();
 
                     final long originNanos = Math.min(videoStartedNanos, audioStartedNanos);
-                    copyTrack(video, muxer, videoTargetTrack,
+                    final ByteBuffer buffer = ByteBuffer.allocateDirect(DEFAULT_BUFFER_BYTES);
+                    copyTrack(video, buffer, muxer, videoTargetTrack,
                             Math.max(0L, (videoStartedNanos - originNanos) / 1_000L));
-                    copyTrack(audio, muxer, audioTargetTrack,
+                    copyTrack(audio, buffer, muxer, audioTargetTrack,
                             Math.max(0L, (audioStartedNanos - originNanos) / 1_000L));
                     // Finalization is part of success, not best-effort cleanup.
                     muxer.stop();
@@ -75,10 +76,10 @@ final class MediaTrackMuxer {
 
     private static void copyTrack(
             final MediaExtractor extractor,
+            final ByteBuffer buffer,
             final MediaMuxer muxer,
             final int targetTrack,
             final long trackOffsetUs) throws IOException {
-        final ByteBuffer buffer = ByteBuffer.allocateDirect(DEFAULT_BUFFER_BYTES);
         final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         final long firstSampleUs = extractor.getSampleTime();
         if (firstSampleUs < 0) {

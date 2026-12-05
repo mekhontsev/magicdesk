@@ -3,9 +3,12 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/extensions/XInput2.h>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
+#include "command_fifo.h"
 #include <fcntl.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,6 +66,7 @@ int main(int argc,char **argv) {
     XMapWindow(display,window); XFlush(display);
     printf("window %lu\n",window);
     assert(mkfifo(argv[1],0600)==0); int commands=open(argv[1],O_RDWR|O_NONBLOCK|O_CLOEXEC); assert(commands>=0);
+    struct command_line line = {0};
     for(;;) {
         while(XPending(display)) {
             XEvent event; XNextEvent(display,&event);
@@ -89,12 +93,6 @@ int main(int argc,char **argv) {
                 puts("");if(bytes)XFree(bytes);
             }
         }
-        struct pollfd fds[]={{ConnectionNumber(display),POLLIN,0},{commands,POLLIN,0}};
-        // EVENT_WAIT: X events or explicit test commands; the fixture owner bounds process lifetime.
-        assert(poll(fds,2,-1)>=0);
-        if(fds[1].revents&POLLIN) {
-            char input[256];ssize_t size=read(commands,input,sizeof(input)-1); assert(size>0);input[size]=0;
-            char *save=NULL;for(char *line=strtok_r(input,"\n",&save);line;line=strtok_r(NULL,"\n",&save)) command(line);
-        }
+        wait_for_command_or_x(&line, commands, ConnectionNumber(display), command);
     }
 }

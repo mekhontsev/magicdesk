@@ -7,6 +7,9 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 /** Owns archive staging and cancellation; native Shroot owns the storage format. */
@@ -26,14 +29,14 @@ final class EnvironmentArchives {
         requireActive(resources);
         Path directory=Files.createTempDirectory(cache,"linux-archive-");
         Path archive=directory.resolve("backup.tar.zst"), log=directory.resolve("native.log");
-        try {
+        try (java.io.Closeable stage=() -> removeStage(directory)) {
             if (source!=null) copy(source,() -> Files.newOutputStream(archive),resources);
             requireActive(resources);
             run(command.create(source==null ? "backup" : "restore",
                     (source==null ? store : archive).toString(),
                     (source==null ? archive : store).toString()),log,resources);
             if (destination!=null) copy(() -> Files.newInputStream(archive),destination,resources);
-        } finally { removeStage(directory); }
+        }
     }
     private static void copy(Source source,Destination destination,OperationResources resources) throws IOException {
         try (var reader=resources.reserve(); var writer=resources.reserve()) {
@@ -57,11 +60,25 @@ final class EnvironmentArchives {
         }
     }
     private static void run(ProcessBuilder command,Path log,OperationResources resources) throws Exception {
-        Process process=null;
+        // Run on the existing archive worker. Cancellation interrupts its wait, not the UI thread.
+        var nativeWork=new FutureTask<Void>(() -> { runNative(command,log,resources); return null; });
         try (var child=resources.reserve()) {
-            requireActive(resources);
-            process=command.redirectErrorStream(true).redirectOutput(log.toFile()).start();
-            Process captured=process; child.attach(captured::destroy);
+            child.attach(() -> nativeWork.cancel(true));
+            nativeWork.run();
+            // run() is synchronous; get() only unwraps its completed outcome.
+            try { nativeWork.get(); }
+            catch (CancellationException e) { throw new IOException("Archive operation cancelled",e); }
+            catch (ExecutionException e) {
+                if (e.getCause() instanceof Exception error) throw error;
+                if (e.getCause() instanceof Error error) throw error;
+                throw new IOException("Archive process failed",e.getCause());
+            }
+        }
+    }
+    private static void runNative(ProcessBuilder command,Path log,OperationResources resources) throws Exception {
+        requireActive(resources);
+        Process process=command.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
             // EVENT_WAIT: native archive completion; deadline cancels this owned operation.
             if (!process.waitFor(1,TimeUnit.HOURS)) throw new IOException("Archive operation timed out");
             requireActive(resources);
@@ -71,7 +88,7 @@ final class EnvironmentArchives {
                 }
             }
         } finally {
-            if (process!=null && process.isAlive()) {
+            if (process.isAlive()) {
                 process.destroy();
                 try {
                     // EVENT_WAIT: native cancellation completes; timeout force-terminates this child.

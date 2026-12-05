@@ -15,8 +15,11 @@ public final class CapsuleQualification extends Instrumentation {
     public static final class Host extends Service {
         private final OperationResources resources=new OperationResources();
         private HandlerThread worker;
-        @Override public IBinder onBind(Intent ignored) {
+        @Override public void onCreate() {
+            super.onCreate();
             worker=new HandlerThread("Capsule fixture host"); worker.start();
+        }
+        @Override public IBinder onBind(Intent ignored) {
             return new Messenger(new Handler(worker.getLooper(),message->{
                 Bundle response=new Bundle();
                 try {
@@ -46,7 +49,10 @@ public final class CapsuleQualification extends Instrumentation {
                 return true;
             })).getBinder();
         }
-        @Override public void onDestroy() { resources.close(); if (worker!=null) worker.quitSafely(); super.onDestroy(); }
+        @Override public void onDestroy() {
+            try { resources.close(); }
+            finally { worker.quitSafely(); super.onDestroy(); }
+        }
     }
     @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
     @Override public void onStart() {
@@ -108,22 +114,42 @@ public final class CapsuleQualification extends Instrumentation {
                                 op==1 ? "apk add --no-cache dbus at-spi2-core gsettings-desktop-schemas" : "echo ready; read reply"));
                         if (op==1) run(argv,data);
                         else {
-                            var p=process(argv,data).start();
-                            try (var input=new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                                var line=CompletableFuture.supplyAsync(()->input.lines().findFirst().orElse(""));
-                                // EVENT_WAIT: guest announces an authenticated bus or startup fails.
-                                if (!line.get(30,TimeUnit.SECONDS).equals("ready")) throw new IOException("Guest MCP startup: "+line.get());
+                            withReadyGuest(process(argv,data).start(),30,TimeUnit.SECONDS,()->{
                                 if (!request(3,null).getString("accessibility").contains("org.freedesktop.DBus"))
                                     throw new AssertionError("No accessibility bus");
                                 lease.close(); request(4,null);
-                                p.getOutputStream().close();
-                            } finally { p.destroyForcibly(); }
+                            });
                         }
                     } finally { lease.close(); }
                 } finally { broker.release(); }
             }
         } finally { app.unbindService(binding); }
     }
+    interface ReadyCheck { void run() throws Exception; }
+
+    static void withReadyGuest(java.lang.Process process,long timeout,TimeUnit unit,ReadyCheck check) throws Exception {
+        byte[] marker="ready\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        try (var input=process.getOutputStream()) {
+            var ready=CompletableFuture.supplyAsync(()->{
+                try (var output=process.getInputStream()) { return output.readNBytes(marker.length); }
+                catch (IOException error) { throw new UncheckedIOException(error); }
+            });
+            // EVENT_WAIT: exactly the guest's readiness marker; expiry ends the process before waiting on its reader.
+            if (!Arrays.equals(marker,ready.get(timeout,unit))) throw new IOException("Guest did not report ready");
+            check.run();
+        } finally { process.destroyForcibly(); }
+    }
+
+    static String logTail(Path log) throws IOException {
+        try (var file=new RandomAccessFile(log.toFile(),"r")) {
+            long length=file.length();
+            int count=(int)Math.min(length,16*1024L);
+            file.seek(length-count);
+            byte[] tail=new byte[count]; file.readFully(tail);
+            return new String(tail,java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
     private static ProcessBuilder process(List<String> argv,Path dir) {
         var builder=new ProcessBuilder(argv).directory(dir.toFile()).redirectErrorStream(true);
         builder.environment().put("HOME",dir.toString()); builder.environment().put("TMPDIR",dir.toString()); return builder;
@@ -133,8 +159,8 @@ public final class CapsuleQualification extends Instrumentation {
         var p=process(argv,dir).redirectOutput(log.toFile()).start();
         try {
             // EVENT_WAIT: bounded package transfer and command completion; never infer success from elapsed time.
-            if (!p.waitFor(120,TimeUnit.SECONDS) || p.exitValue()!=0)
-                throw new IOException(new String(Files.readAllBytes(log), java.nio.charset.StandardCharsets.UTF_8));
+            if (!p.waitFor(120,TimeUnit.SECONDS)) throw new IOException("Command timed out: "+logTail(log));
+            if (p.exitValue()!=0) throw new IOException("Command exited "+p.exitValue()+": "+logTail(log));
         } finally { p.destroyForcibly(); }
     }
 }

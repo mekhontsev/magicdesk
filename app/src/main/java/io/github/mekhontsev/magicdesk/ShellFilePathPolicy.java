@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -74,15 +75,18 @@ final class ShellFilePathPolicy {
     }
 
     static void rejectRecursiveTarget(
-            final Path source, final Path target) {
+            final Path source, final Path target) throws IOException {
         final Path normalizedSource = source.toAbsolutePath().normalize();
         final Path normalizedTarget = target.toAbsolutePath().normalize();
         if (normalizedTarget.equals(normalizedSource)) {
             throw new IllegalArgumentException(
                     "source and destination are the same");
         }
-        if (Files.isDirectory(source, NO_FOLLOW)
-                && normalizedTarget.startsWith(normalizedSource)) {
+        if (!Files.isDirectory(source, NO_FOLLOW)) return;
+        // The target itself is normally absent; its chosen parent already exists.
+        final Path parent = normalizedTarget.getParent();
+        if (normalizedTarget.startsWith(normalizedSource)
+                || parent != null && parent.toRealPath().startsWith(source.toRealPath())) {
             throw new IllegalArgumentException(
                     "cannot copy a directory into itself");
         }

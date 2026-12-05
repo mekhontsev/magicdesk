@@ -32,6 +32,26 @@ public final class PtyControlProtocolTest {
     }
 
     @Test
+    public void oneInputOperationCanSpanBoundedFrames() throws Exception {
+        int limit = PtyControlProtocol.MAX_DATA_BYTES;
+        byte[] data = new byte[limit + 17];
+        for (int i = 0; i < data.length; ++i) data[i] = (byte)(i % 71);
+        var bytes = new ByteArrayOutputStream();
+        PtyControlProtocol.writeData(new DataOutputStream(bytes), data);
+        var input = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+        byte[] actual = new byte[data.length];
+        int offset = 0;
+        for (int expected : new int[]{limit, 17}) {
+            org.junit.Assert.assertEquals(1, input.readUnsignedByte());
+            org.junit.Assert.assertEquals(expected, input.readInt());
+            input.readFully(actual, offset, expected);
+            offset += expected;
+        }
+        org.junit.Assert.assertEquals(-1, input.read());
+        assertArrayEquals(data, actual);
+    }
+
+    @Test
     public void resizeFrameCarriesRowsThenColumns() throws Exception {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PtyControlProtocol.writeResize(

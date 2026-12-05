@@ -11,44 +11,59 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class AppLogViewerActivityTest {
+    private static void append(AppLogBuffer pending, String text) {
+        pending.append(text.toCharArray(), text.length());
+    }
     @Test
     public void pendingTextKeepsTheNewestTranscriptTail() {
-        final StringBuilder pending = new StringBuilder();
-        AppLogViewerActivity.appendPendingText(pending, "first\n", 12);
-        AppLogViewerActivity.appendPendingText(pending, "second\n", 12);
-        assertEquals("irst\nsecond\n", pending.toString());
-        AppLogViewerActivity.appendPendingText(pending, "0123456789abcdef", 12);
-        assertEquals("456789abcdef", pending.toString());
+        final var pending = new AppLogBuffer(12);
+        append(pending, "first\n");
+        append(pending, "second\n");
+        assertEquals("irst\nsecond\n", pending.drain());
+        append(pending, "0123456789abcdef");
+        assertEquals("456789abcdef", pending.drain());
     }
 
     @Test
     public void aBusyUiCannotAccumulateUnboundedPendingText() {
-        final StringBuilder pending = new StringBuilder();
+        final var pending = new AppLogBuffer(100);
         for (int index = 0; index < 10_000; index++) {
-            AppLogViewerActivity.appendPendingText(pending, "log line\n", 100);
-            assertTrue(pending.length() <= 100);
+            append(pending, "log line\n");
+            assertTrue(pending.size() <= 100);
         }
-        assertTrue(pending.toString().endsWith("log line\n"));
+        assertTrue(pending.drain().endsWith("log line\n"));
     }
 
     @Test
     public void clippingExistingTextDoesNotSplitASurrogatePair() {
-        final StringBuilder pending = new StringBuilder("a\uD83D\uDE00b");
-        AppLogViewerActivity.appendPendingText(pending, "cd", 4);
-        assertEquals("bcd", pending.toString());
+        final var pending = new AppLogBuffer(4);
+        append(pending, "a\uD83D\uDE00b");
+        append(pending, "cd");
+        assertEquals("bcd", pending.drain());
     }
 
     @Test
     public void clippingAnOversizedChunkDoesNotSplitASurrogatePair() {
-        final StringBuilder pending = new StringBuilder("old");
-        AppLogViewerActivity.appendPendingText(pending, "a\uD83D\uDE00bc", 3);
-        assertEquals("bc", pending.toString());
+        final var pending = new AppLogBuffer(3);
+        append(pending, "old");
+        append(pending, "a\uD83D\uDE00bc");
+        assertEquals("bc", pending.drain());
+        append(pending, "x\uD83D");
+        append(pending, "\uDE00bc");
+        assertEquals("bc", pending.drain());
     }
 
     @Test
     public void pendingTextRequiresPositiveCapacity() {
-        assertThrows(IllegalArgumentException.class, () ->
-                AppLogViewerActivity.appendPendingText(new StringBuilder(), "x", 0));
+        assertThrows(IllegalArgumentException.class, () -> new AppLogBuffer(0));
+    }
+
+    @Test public void visibleTrimPreservesWholeLinesAtTheBoundaryAndNeverErasesALongLastLine() {
+        assertEquals(2, AppLogBuffer.displayCut("a\nb\nc\n", 4));
+        assertEquals(4, AppLogBuffer.displayCut("abc\nd\n", 4));
+        assertEquals(2, AppLogBuffer.displayCut("abcde\n", 4));
+        assertEquals(3, AppLogBuffer.displayCut("a\uD83D\uDE00bc", 3));
+        assertEquals(0, AppLogBuffer.displayCut("abcd", 4));
     }
 
     @Test
@@ -59,7 +74,6 @@ public final class AppLogViewerActivityTest {
                 source.indexOf("private void drainPending()"));
         assertTrue(source.contains("view -> clearOutput()"));
         assertTrue(clear.contains("synchronized (mPendingLock)"));
-        assertTrue(clear.indexOf("mPending.setLength(0)")
-                < clear.indexOf("mOutput.setText(\"\")"));
+        RuntimeSourceFixture.assertOrder(clear, "mPending.clear()", "mOutput.setText(\"\")");
     }
 }

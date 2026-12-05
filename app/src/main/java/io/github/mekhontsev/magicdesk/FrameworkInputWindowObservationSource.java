@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Event source for SurfaceFlinger's committed input-window topology. */
@@ -34,7 +35,8 @@ final class FrameworkInputWindowObservationSource implements Closeable,
     private static final AtomicBoolean READ_ERROR_REPORTED =
             new AtomicBoolean();
 
-    private static volatile String sState = "not-started";
+    private static final AtomicInteger ACTIVE_SOURCES = new AtomicInteger();
+    private static volatile String sLastState = "not-started";
     private static volatile String sLastError = "none";
 
     private final Object mLock = new Object();
@@ -78,7 +80,8 @@ final class FrameworkInputWindowObservationSource implements Closeable,
                 closed = mClosed;
                 if (!closed) {
                     mRegistered = true;
-                    sState = "registered";
+                    ACTIVE_SOURCES.incrementAndGet();
+                    sLastState = "registered";
                     sLastError = "none";
                 }
             }
@@ -92,7 +95,8 @@ final class FrameworkInputWindowObservationSource implements Closeable,
         } catch (RuntimeException | LinkageError error) {
             synchronized (mLock) {
                 if (!mClosed) {
-                    sState = "unavailable";
+                    mLatestSnapshot = FrameworkInputWindowState.Snapshot.unavailable();
+                    sLastState = mRegistered ? "sample-unavailable" : "unavailable";
                     sLastError = usefulMessage(error);
                 }
             }
@@ -150,7 +154,7 @@ final class FrameworkInputWindowObservationSource implements Closeable,
                                 TimeUnit.NANOSECONDS.toMillis(
                                         remainingNanos)));
             }
-            return !cancelled.getAsBoolean() && mGeneration > checkpoint;
+            return mRegistered && !mClosed && !cancelled.getAsBoolean() && mGeneration > checkpoint;
         }
     }
 
@@ -170,7 +174,10 @@ final class FrameworkInputWindowObservationSource implements Closeable,
             mClosed = true;
             mPublications.invalidate();
             unregister = mRegistered;
+            if (unregister) ACTIVE_SOURCES.decrementAndGet();
+            sLastState = "closed";
             mRegistered = false;
+            mLatestSnapshot = FrameworkInputWindowState.Snapshot.unavailable();
             mLock.notifyAll();
         }
         if (unregister) {
@@ -180,7 +187,6 @@ final class FrameworkInputWindowObservationSource implements Closeable,
                 Log.w(TAG, "could not unregister input-window events", error);
             }
         }
-        sState = "closed";
     }
 
     FrameworkInputWindowState.Snapshot latestSnapshot() {
@@ -286,7 +292,7 @@ final class FrameworkInputWindowObservationSource implements Closeable,
     }
 
     static String diagnostics() {
-        return "state=" + sState
+        return "activeSources=" + ACTIVE_SOURCES.get() + ", lastState=" + sLastState
                 + ", events=" + EVENTS.get()
                 + ", waits=" + WAITS.get()
                 + ", timeouts=" + TIMEOUTS.get()
@@ -303,7 +309,7 @@ final class FrameworkInputWindowObservationSource implements Closeable,
         final FrameworkInputWindowState.Snapshot snapshot =
                 snapshotFromHandles(handles);
         synchronized (mLock) {
-            if (mClosed) {
+            if (mClosed || !(mStarting || mRegistered)) {
                 return;
             }
             mLatestSnapshot = snapshot;

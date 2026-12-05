@@ -14,8 +14,8 @@ import org.junit.Test;
 public final class DesktopDisplayTaskStateTest {
     private static final int DISPLAY_ID = 71;
 
-    private final DesktopDisplayTaskState mState =
-            new DesktopDisplayTaskState();
+    private int mReleases;
+    private final DesktopDisplayTaskState mState = new DesktopDisplayTaskState(() -> mReleases++);
 
     @Test
     public void copiedWorkspaceRetainsProfileAndPresentation() {
@@ -40,10 +40,10 @@ public final class DesktopDisplayTaskStateTest {
         final TaskRepository.TaskEntry fullscreen = task(2);
         mState.publish(Arrays.asList(first, fullscreen), true);
 
-        mState.beginFullscreenTransition(
+        var entry = mState.beginFullscreenTransition(
                 mState.visibleTasks(), fullscreen.taskId);
         mState.publish(Collections.singletonList(task(3)), true);
-        mState.finishFullscreenTransition(true);
+        entry.finish(true);
 
         assertTaskIds(mState.lastVisibleTasks(), 1);
     }
@@ -53,10 +53,10 @@ public final class DesktopDisplayTaskStateTest {
         final TaskRepository.TaskEntry fullscreen = task(2);
         mState.publish(Arrays.asList(task(1), fullscreen), true);
 
-        mState.beginFullscreenTransition(
+        var entry = mState.beginFullscreenTransition(
                 mState.visibleTasks(), fullscreen.taskId);
         mState.publish(Collections.singletonList(task(3)), true);
-        mState.finishFullscreenTransition(false);
+        entry.finish(false);
 
         assertTaskIds(mState.lastVisibleTasks(), 3);
     }
@@ -64,12 +64,52 @@ public final class DesktopDisplayTaskStateTest {
     @Test
     public void completedTransitionAllowsWorkspaceUpdatesAgain() {
         mState.publish(Collections.singletonList(task(1)), true);
-        mState.beginFullscreenTransition(mState.visibleTasks(), -1);
-        mState.finishFullscreenTransition(true);
+        mState.beginFullscreenTransition(mState.visibleTasks(), -1).finish(true);
 
         mState.publish(Collections.singletonList(task(4)), true);
 
         assertTaskIds(mState.lastVisibleTasks(), 4);
+    }
+
+    @Test
+    public void completionOfFirstEntryCannotThawNewerWorkspace() {
+        mState.publish(Arrays.asList(task(1), task(2), task(3)), true);
+        var first = mState.beginFullscreenTransition(mState.visibleTasks(), 1);
+        var second = mState.beginFullscreenTransition(mState.visibleTasks(), 2);
+        first.finish(false);
+        mState.publish(Collections.singletonList(task(4)), true);
+        assertTaskIds(mState.lastVisibleTasks(), 1, 3);
+        assertEquals(0, mReleases);
+        first.finish(false);
+        second.finish(true);
+        assertEquals(1, mReleases);
+        assertTaskIds(mState.lastVisibleTasks(), 1, 3);
+    }
+
+    @Test
+    public void latestFailureUsesFinalVisibleStackOnlyAfterAllEntriesFinish() {
+        mState.publish(Arrays.asList(task(1), task(2)), true);
+        var first = mState.beginFullscreenTransition(mState.visibleTasks(), 1);
+        var last = mState.beginFullscreenTransition(mState.visibleTasks(), 2);
+        last.finish(false);
+        mState.publish(Collections.singletonList(task(3)), true);
+        assertTaskIds(mState.lastVisibleTasks(), 1);
+        first.finish(true);
+        assertTaskIds(mState.lastVisibleTasks(), 3);
+        assertEquals(1, mReleases);
+    }
+
+    @Test
+    public void oldSessionCannotReleaseNewSessionCapture() {
+        var old = mState.beginFullscreenTransition(Collections.singletonList(task(1)), -1);
+        mState.clear();
+        var current = mState.beginFullscreenTransition(Collections.singletonList(task(2)), -1);
+        old.finish(false);
+        mState.publish(Collections.singletonList(task(3)), true);
+        assertTaskIds(mState.lastVisibleTasks(), 2);
+        assertEquals(0, mReleases);
+        current.finish(true);
+        assertEquals(1, mReleases);
     }
 
     @Test

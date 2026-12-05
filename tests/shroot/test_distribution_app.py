@@ -3,11 +3,14 @@
 import _bootstrap
 import argparse
 from magicdesk_executor import load_transport
+from graphical_fixture import FixtureCleanup, read_restorable_clip, restore_clip
 import base64
 import io
 import json
 import re
 from pathlib import Path
+from contextlib import ExitStack
+from graphical_recipe import native_recipe_tools, recipe_command
 import shlex
 import subprocess
 import time
@@ -70,7 +73,6 @@ def main():
         parser.error("--x11-manager requires X11")
     if args.application == "gles" and args.protocol != "wayland":
         parser.error("The EGL fixture currently uses the Wayland client")
-    repo = _bootstrap.SHROOT
     transport = load_transport()
     config = tomllib.loads((Path.home() / ".codex/config.toml").read_text())["mcp_servers"]["magicdesk"]
     client = transport.Client(config["url"], config["http_headers"]["Authorization"].removeprefix("Bearer "))
@@ -84,14 +86,20 @@ def main():
               "installedProfile": args.installed_profile, "passed": False}
     console = client.call("console.open", {"directory": "/data/local/tmp"})["sessionId"]
     display = session = display_lease = None
+    cleanup = FixtureCleanup(result)
+    staged = ExitStack()
+    tools = None
     clipboard = None
     log = args.runtime + "/" + args.application + "-" + tag + ".log"
     receipt = log + ".exit"
-    document = "/tmp/md-office-" + tag + (".odt" if args.application == "writer" else ".ods")
-    gl_fixture = "/tmp/md-gtk-gl-" + tag + ".py"
+    guest_dir = "/tmp/md-distribution-" + tag
+    owns_guest_dir = False
+    document = guest_dir + "/md-office-" + tag + (".odt" if args.application == "writer" else ".ods")
+    gl_fixture = guest_dir + "/md-gtk-gl-" + tag + ".py"
     edited_text = "guest42"
     expected_text = edited_text if args.application == "writer" else edited_text + "Original fixture"
-    runner = shlex.join([args.runtime + "/libshroot_guest_run.so", "--store", args.store, "--"])
+    runner = shlex.join([args.runtime + "/libshroot_guest_run.so", "--store", args.store,
+                         *(["--user", args.user] if args.user else []), "--"])
 
     def command(value):
         response = client.call("console.execute", {"sessionId": console, "command": value})
@@ -134,44 +142,47 @@ def main():
 
     browser_page = "data:text/html," + urllib.parse.quote("<title>MagicDesk guest fixture</title><h1>Linux browser</h1><input autofocus value='Native guest input'>")
     applications = {
-        "gimp": "cp /home/shell/.config/GIMP/3.0/gimprc /tmp/md-gimprc-" + tag + "; "
-            "printf '\\n(show-welcome-dialog no)\\n' >> /tmp/md-gimprc-" + tag + "; "
-            "exec gimp --new-instance --no-splash --gimprc /tmp/md-gimprc-" + tag,
+        "gimp": 'config="${XDG_CONFIG_HOME:-$HOME/.config}/GIMP/3.0/gimprc"; '
+            "if test -f \"$config\"; then cp \"$config\" " + guest_dir + "/gimprc || exit 1; fi; "
+            "printf '\\n(show-welcome-dialog no)\\n' >> " + guest_dir + "/gimprc && "
+            "exec gimp --new-instance --no-splash --gimprc " + guest_dir + "/gimprc",
         "writer": "exec libreoffice --norestore --nologo " + shlex.quote(document),
         "calc": "exec libreoffice --norestore --nologo " + shlex.quote(document),
-        "firefox": "mkdir /tmp/firefox-" + tag + "; exec firefox-esr --no-remote --new-instance --profile /tmp/firefox-" + tag + " " + shlex.quote(browser_page),
-        "chromium": "exec chromium --no-first-run --no-default-browser-check --user-data-dir=/tmp/chromium-" + tag
+        "firefox": "mkdir " + guest_dir + "/firefox && exec firefox-esr --no-remote --new-instance --profile " + guest_dir + "/firefox " + shlex.quote(browser_page),
+        "chromium": "exec chromium --no-first-run --no-default-browser-check --user-data-dir=" + guest_dir + "/chromium"
             + " --ozone-platform=" + args.protocol + " " + shlex.quote(browser_page),
-        "blender": "exec blender --factory-startup --python-expr "
-            + shlex.quote((repo / "tests/fixtures/md-blender.py").read_text()),
         "gles": "exec es2gears_wayland -info",
         "gtkgl": "exec python3 " + shlex.quote(gl_fixture),
     }
     try:
-        command("ln -sf libshroot_guest_run.so " + shlex.quote(args.runtime + "/shroot"))
+        tools = staged.enter_context(native_recipe_tools(command, cleanup, args.runtime))
+        if args.application == "blender":
+            applications["blender"] = "exec blender --factory-startup --python-expr " + shlex.quote(
+                _bootstrap.fixture("md-blender.py").read_text())
+        if args.application in ("gimp", "writer", "calc", "firefox", "chromium", "gtkgl"):
+            command(runner + " /bin/mkdir -m 700 " + guest_dir)
+            owns_guest_dir = True
         if args.application == "gtkgl":
             source = args.runtime + "/" + Path(gl_fixture).name
-            result["fixture"] = transport.upload(client, str(repo / "tests/fixtures/md-gtk-gl.py"), source)
-            command("cat " + shlex.quote(source) + " | " + runner + " /bin/sh -c "
-                    + shlex.quote("cat > " + shlex.quote(gl_fixture)))
+            result["fixture"] = transport.upload(client, str(_bootstrap.fixture("md-gtk-gl.py")), source)
+            command(runner + " /bin/sh -c " + shlex.quote("cat > " + shlex.quote(gl_fixture)) + " < " + shlex.quote(source))
         if args.application in ("writer", "calc"):
             local = args.build / Path(document).name
             office_document(local, args.application)
             source = args.runtime + "/" + local.name
             result["documentInput"] = transport.upload(client, str(local), source)
-            command("cat " + shlex.quote(source) + " | " + runner + " /bin/sh -c "
-                    + shlex.quote("cat > " + shlex.quote(document)))
+            command(runner + " /bin/sh -c " + shlex.quote("cat > " + shlex.quote(document)) + " < " + shlex.quote(source))
         display = client.call("create_display", {"type": "virtual", "width": 1200, "height": 800, "densityDpi": 160})
         display_lease = client.call("device.keep_awake", {"displayId": display["id"], "durationMillis": 300000})["leaseId"]
-        session = client.call("graphics.start", {"protocol": args.protocol, "backend": "shell", "connection": "routed",
-            "name": "Distribution " + args.application, "keyboardDirectory": args.keyboard_directory})["sessionId"]
+        session = cleanup.start_session(client, {"protocol": args.protocol, "backend": "shell", "connection": "routed",
+            "name": "Distribution " + args.application + " " + tag, "keyboardDirectory": args.keyboard_directory})
         info = wait("graphics_ready", sessionId=session)["session"]
         assert info["executorUid"] == 2000 and info["serverUid"] not in (0, 2000)
         root_host = None
         if args.x11_manager:
             client.call("graphics.open_window", {"sessionId": session, "windowId": 0,
                 "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-            root_host = wait("graphics_host_attached", sessionId=session, windowId=0)["matchingHosts"][0]
+            root_host = wait("graphics_host_attached", sessionId=session, windowId=0, displayId=display["id"])["matchingHosts"][0]
         prefix = "export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; " if args.software else ""
         if args.trace_wayland or (args.application == "writer" and args.protocol == "wayland"):
             prefix += "export WAYLAND_DEBUG=client; "
@@ -188,8 +199,8 @@ def main():
         recipe = subprocess.check_output(["java", "-cp", str(args.build / "recipe-classes"),
             "io.github.mekhontsev.magicdesk.GraphicalRecipe", "routed", args.protocol,
             args.store, args.home, prefix + applications[args.application], args.user], text=True)
-        launch = ("{ timeout 150 env PATH=" + shlex.quote(args.runtime + ":/system/bin")
-            + " " + (shlex.quote(args.trace) + " " if args.trace else "") + "/system/bin/sh -c " + shlex.quote(recipe)
+        launch = ("{ " + recipe_command(recipe, tools,
+            prefix=["timeout", "150", *([args.trace] if args.trace else [])])
             + "; r=$?; printf '%s\\n' \"$r\" > " + shlex.quote(receipt)
             + "; } > " + shlex.quote(log) + " 2>&1")
         result["launch"] = launch
@@ -198,7 +209,7 @@ def main():
         if args.application in ("writer", "calc"):
             titles[args.application] = Path(document).name + " \u2014 LibreOffice " + args.application.title()
         selection = {"windowTitle": titles[args.application]} if args.application in titles else {}
-        mapped = wait("graphics_window_present", sessionId=session, **selection)["session"]
+        mapped = wait("graphics_window_present", sessionId=session, parentWindowId=0, **selection)["session"]
         result["windows"] = mapped["windows"]
         window = next(w for w in mapped["windows"] if w["mapped"] and not w["parentWindowId"]
                       and (not selection or w["title"] == selection["windowTitle"]))
@@ -217,7 +228,7 @@ def main():
         else:
             client.call("graphics.open_window", {"sessionId": session, "windowId": window["windowId"],
                 "placement": "display", "displayId": display["id"], "uniqueId": display["uniqueId"]})
-            host = wait("graphics_host_attached", sessionId=session, windowId=window["windowId"])["matchingHosts"][0]
+            host = wait("graphics_host_attached", sessionId=session, windowId=window["windowId"], displayId=display["id"])["matchingHosts"][0]
         assert not host["managed"]
         wait("task_focused", taskId=host["taskId"], displayId=display["id"])
         wait("app_ready", taskId=host["taskId"], displayId=display["id"])
@@ -247,16 +258,13 @@ def main():
                 client.call("input.key_chord", {"displayId": display["id"], "keys": ["ESCAPE"]})
                 wait("graphics_family_absent", sessionId=session, windowId=window["windowId"], memberType="dialog")
         if args.application in ("writer", "calc"):
-            original_clip = client.call("clipboard.read_text")
-            assert original_clip.get("access") in ("available", "empty") and not original_clip.get("truncated"), "Cannot preserve clipboard"
-            assert not original_clip.get("itemCount") or original_clip.get("mimeTypes") == ["text/plain"], "Cannot replace non-text clipboard"
-            clipboard = original_clip
             if args.application == "writer":
                 client.call("input.key_chord", {"displayId": display["id"], "keys": ["CTRL_LEFT", "A"]})
             else:
                 # Calc's documented document-focus shortcut, independent of toolbar focus.
                 client.call("input.key_chord", {"displayId": display["id"], "keys": ["CTRL_LEFT", "F6"]})
                 client.call("input.key_chord", {"displayId": display["id"], "keys": ["CTRL_LEFT", "MOVE_HOME"]})
+            clipboard = read_restorable_clip(client)
             client.call("input.key_chord", {"displayId": display["id"], "keys": ["CTRL_LEFT", "C"]})
             # EVENT_WAIT: copied data proves that the document, not just its host, is ready.
             result["contentBefore"] = client.call("clipboard.read_text", {"expectedText": "Original fixture", "timeoutMillis": 10000})
@@ -305,7 +313,6 @@ def main():
         client.call("graphics.close_window", {"sessionId": session, "windowId": window["windowId"]})
         wait("graphics_window_absent", sessionId=session, windowId=window["windowId"])
         result["exit"] = command("timeout 25 " + shlex.quote(args.runtime + "/md-await-exit") + " " + shlex.quote(receipt))
-        assert command("cat " + shlex.quote(receipt)).strip() == "0"
         if args.application in ("writer", "calc"):
             encoded = command(runner + " /bin/cat " + shlex.quote(document) + " | base64")
             saved = base64.b64decode(encoded)
@@ -322,49 +329,35 @@ def main():
         print("PASS", args.application, args.protocol, "pixels and zero-status closure", flush=True)
     except Exception as error:
         result["failure"] = str(error)
-        text = command("test ! -f " + shlex.quote(log) + " || cat " + shlex.quote(log))
-        pids = sorted(set(re.findall(r"\(soffice:(\d+)\)", text)))
-        if pids:
-            result["processWaits"] = command("for p in " + " ".join(pids)
-                + "; do for t in /proc/$p/task/*; do printf '%s ' \"$t\"; cat \"$t/wchan\"; "
-                + "printf '\\n'; done; done")
+        with cleanup.step("collect process waits"):
+            text = command("test ! -f " + shlex.quote(log) + " || cat " + shlex.quote(log))
+            pids = sorted(set(re.findall(r"\(soffice:(\d+)\)", text)))
+            if pids:
+                result["processWaits"] = command("for p in " + " ".join(pids)
+                    + "; do for t in /proc/$p/task/*; do printf '%s ' \"$t\"; cat \"$t/wchan\"; "
+                    + "printf '\\n'; done; done")
         raise
     finally:
-        errors = []
-        if clipboard is not None:
-            try:
-                if clipboard.get("text"):
-                    client.call("clipboard.write_text", {"text": clipboard["text"], "sensitive": clipboard.get("sensitive", False)})
-                else:
-                    client.call("clipboard.clear")
-            except Exception as error:
-                errors.append(str(error))
-        try:
+        with cleanup.step("collect application log"):
             result["log"] = command("test ! -f " + shlex.quote(log) + " || cat " + shlex.quote(log))
-        except Exception as error:
-            errors.append(str(error))
-        if session:
-            try:
-                client.call("graphics.stop", {"sessionId": session})
-                wait("graphics_session_absent", sessionId=session)
-            except Exception as error:
-                errors.append(str(error))
+        cleanup.stop_sessions(client)
+        if clipboard is not None:
+            with cleanup.step("restore clipboard"):
+                restore_clip(client, clipboard)
+        if display_lease:
+            with cleanup.step("release awake lease"):
+                client.call("device.release_awake", {"leaseId": display_lease})
         if display:
-            try:
-                if display_lease:
-                    client.call("device.release_awake", {"leaseId": display_lease})
-                client.call("remove_display", {"displayId": display["id"], "uniqueId": display["uniqueId"]})
-                wait("display_absent", displayId=display["id"])
-            except Exception as error:
-                errors.append(str(error))
-        client.call("console.close", {"sessionId": console})
-        result["cleanupErrors"] = errors
-        result["passed"] &= not errors
-        report = json.dumps(result, indent=2) + "\n"
-        (args.build / (args.application + "-" + args.protocol + "-distribution.json")).write_text(report)
-        (args.build / (args.application + "-" + args.protocol + "-" + tag + ".json")).write_text(report)
-        if errors:
-            raise RuntimeError(errors)
+            cleanup.display(client, display)
+        if owns_guest_dir:
+            with cleanup.step("remove guest application files"):
+                command(runner + " /bin/rm -rf -- " + guest_dir)
+        with cleanup.step("release staged launcher"):
+            staged.close()
+        with cleanup.step("close console"):
+            client.call("console.close", {"sessionId": console})
+        prefix = args.application + "-" + args.protocol + "-"
+        cleanup.write(args.build / (prefix + tag + ".json"), args.build / (prefix + "distribution.json"))
 
 
 if __name__ == "__main__":

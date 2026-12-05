@@ -212,15 +212,9 @@ public final class FrameworkWindowingIsolationTest {
     @Test
     public void textTaskQueriesStayInSelfTestDiagnostics()
             throws IOException {
-        final List<String> violations = new ArrayList<>();
-        visitRuntimeSources((relative, contents) -> {
-            if (contents.contains("activity stack list")
-                    && !relative.contains("DesktopSelfTest")) {
-                violations.add(relative);
-            }
-        });
-        assertTrue("Production text task queries: " + violations,
-                violations.isEmpty());
+        assertNoSourceTokensOutside("Text stack query outside independent self-test observation",
+                List.of("io/github/mekhontsev/magicdesk/DesktopSelfTestTasks.java"),
+                "activity stack list");
     }
 
     private static void assertNoSourceTokensOutside(

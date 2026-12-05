@@ -104,10 +104,18 @@ final class AppearanceSignalSources implements AppearanceSignalRegistry.Provider
             worker.setRemoveOnCancelPolicy(true);
         }
         var polling = new Poll(read, publish);
-        pollers++;
         // PERIODIC_SAMPLE: requested CPU/RAM telemetry, not a state-settling wait. No catch-up bursts.
-        polling.future = worker.scheduleWithFixedDelay(polling, 0, 1, TimeUnit.SECONDS);
+        try {
+            polling.future = worker.scheduleWithFixedDelay(polling, 0, 1, TimeUnit.SECONDS);
+        } catch (RuntimeException | Error failure) {
+            stopIdleWorker();
+            throw failure;
+        }
+        pollers++;
         return polling;
+    }
+    private void stopIdleWorker() {
+        if (pollers == 0) { worker.shutdown(); worker = null; }
     }
     private final class Poll implements Runnable, AppearanceSignalRegistry.Registration {
         private final Supplier<Float> read;
@@ -126,42 +134,52 @@ final class AppearanceSignalSources implements AppearanceSignalRegistry.Provider
             synchronized (this) { if (closed) return; closed = true; }
             synchronized (AppearanceSignalSources.this) {
                 future.cancel(false);
-                if (--pollers == 0) { worker.shutdown(); worker = null; }
+                pollers--;
+                stopIdleWorker();
             }
         }
     }
 
     private synchronized AppearanceSignalRegistry.Registration battery(AppearanceSignal signal, Consumer<Sample> publish) {
-        batterySinks.put(signal, publish);
-        if (batteryReceiver == null) {
-            var receiver = new BroadcastReceiver() {
-                @Override public void onReceive(Context ignored, Intent intent) {
-                    synchronized (AppearanceSignalSources.this) {
-                        if (batteryReceiver == this) updateBattery(intent);
+        try {
+            if (batteryReceiver == null) {
+                var receiver = new BroadcastReceiver() {
+                    @Override public void onReceive(Context ignored, Intent intent) {
+                        synchronized (AppearanceSignalSources.this) {
+                            if (batteryReceiver == this) updateBattery(intent);
+                        }
                     }
+                };
+                Intent sticky = null;
+                try {
+                    sticky = context.registerReceiver(receiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                            Context.RECEIVER_NOT_EXPORTED);
+                    batteryReceiver = receiver;
+                } catch (RuntimeException unavailable) {
+                    // The signal remains unknown; another acquisition can retry.
                 }
-            };
-            batteryReceiver = receiver;
-            try {
-                Intent sticky = context.registerReceiver(receiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED);
                 updateBattery(sticky);
-            } catch (RuntimeException error) {
-                batteryReceiver = null;
-                batteryLevel = batteryCharging = Sample.UNKNOWN;
             }
+            batterySinks.put(signal, publish);
+            publish.accept(signal == AppearanceSignal.BATTERY_LEVEL ? batteryLevel : batteryCharging);
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.rollback(failure, () -> releaseBattery(signal, publish));
+            throw failure;
         }
-        publish.accept(signal == AppearanceSignal.BATTERY_LEVEL ? batteryLevel : batteryCharging);
-        return () -> {
-            synchronized (AppearanceSignalSources.this) {
-                batterySinks.remove(signal);
-                if (batterySinks.isEmpty()) {
-                    if (batteryReceiver != null) context.unregisterReceiver(batteryReceiver);
-                    batteryReceiver = null; batteryLevel = batteryCharging = Sample.UNKNOWN;
-                }
-            }
-        };
+        return () -> releaseBattery(signal, publish);
+    }
+
+    private synchronized void releaseBattery(AppearanceSignal signal, Consumer<Sample> publish) {
+        batterySinks.remove(signal, publish);
+        if (!batterySinks.isEmpty()) return;
+        var receiver = batteryReceiver;
+        batteryReceiver = null;
+        batteryLevel = batteryCharging = Sample.UNKNOWN;
+        if (receiver != null) context.unregisterReceiver(receiver);
     }
     private void updateBattery(Intent intent) {
+        var previousLevel = batteryLevel;
+        var previousCharging = batteryCharging;
         boolean present = intent != null && intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false);
         batteryLevel = sample(intent == null ? -1 : batteryLevel(intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
                 intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1), present), Long.MAX_VALUE);
@@ -169,7 +187,7 @@ final class AppearanceSignalSources implements AppearanceSignalRegistry.Provider
                 BatteryManager.BATTERY_STATUS_UNKNOWN), present), Long.MAX_VALUE);
         var level = batterySinks.get(AppearanceSignal.BATTERY_LEVEL);
         var charging = batterySinks.get(AppearanceSignal.BATTERY_CHARGING);
-        if (level != null) level.accept(batteryLevel);
-        if (charging != null) charging.accept(batteryCharging);
+        if (level != null && !previousLevel.equals(batteryLevel)) level.accept(batteryLevel);
+        if (charging != null && !previousCharging.equals(batteryCharging)) charging.accept(batteryCharging);
     }
 }

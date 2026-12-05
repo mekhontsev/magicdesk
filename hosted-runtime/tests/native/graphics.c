@@ -1,5 +1,7 @@
 #include "graphics.h"
+#include "graphics_internal.h"
 #include <assert.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +50,14 @@ static void await_readback(MdgReadback *readback) {
 }
 
 int main(int argc, char **argv) {
+    int channel[2]; assert(pipe(channel) == 0);
+    assert(mdg_fence_status(-1, 0) == 1);
+    assert(mdg_fence_status(channel[0], 0) == 0 && mdg_fence_status(channel[0], 3) == 0);
+    assert(write(channel[1], "x", 1) == 1);
+    assert(mdg_fence_status(channel[0], 0) == 1 && mdg_wait_fence(channel[0]));
+    close(channel[1]);
+    assert(mdg_fence_status(channel[0], 0) < 0 && !mdg_wait_fence(channel[0]));
+    close(channel[0]);
     bool software = argc > 1 && !strcmp(argv[1], "--software");
     bool require_gpu = argc > 1 && !strcmp(argv[1], "--gpu");
     MdgDevice *device = mdg_device_create(software);
@@ -75,6 +85,54 @@ int main(int argc, char **argv) {
         0,0,255,255, 255,255,255,255};
     MdgImage *texture = mdg_image_cpu(device, 2, 2, 8, MDG_RGBA, source);
     assert(texture);
+    assert(!mdg_image_cpu(device, 2, 2, SIZE_MAX, MDG_RGBA, source));
+    uint8_t rows[24];
+    memset(rows, 0x5a, sizeof(rows));
+    assert(!mdg_image_read(texture, rows, SIZE_MAX) && !mdg_image_read(texture, rows, 7));
+    assert(mdg_image_read(texture, rows, 12));
+    for (unsigned i = 0; i < 2; ++i) {
+        assert(!memcmp(rows + 12 * i, source + 8 * i, 8));
+        for (unsigned pad = 8; pad < 12; ++pad) assert(rows[12 * i + pad] == 0x5a);
+    }
+    {
+        uint8_t pixel[] = {0,0,0,255}, result[256];
+        MdgImage *borrowed = mdg_image_cpu(device, 1, 1, 4, MDG_RGBA, pixel);
+        assert(borrowed && pipe(channel) == 0);
+        mdg_image_set_fence(borrowed, channel[0]);
+        MdgPass *pass = mdg_pass_begin(device, target, (float[]){0,0,0,1}, false);
+        assert(pass && mdg_pass_draw(pass, &(MdgDraw){.image = borrowed, .source = {0,0,1,1},
+            .destination = {0,0,8,8}, .clip = {0,0,8,8}, .opacity = 1}));
+        int pending = -1;
+        assert(mdg_pass_submit(pass, &pending) == MDG_SUBMIT_DEFERRED && pending >= 0);
+        assert(mdg_fence_status(pending, 0) == 0);
+        pixel[1] = 211;
+        assert(write(channel[1], "x", 1) == 1 && mdg_fence_status(pending, 0) == 1);
+        close(pending);
+        assert(mdg_pass_submit_and_wait(pass));
+        assert(mdg_image_read(target, result, 32));
+        expect(result, 3, 4, 32, 0,211,0,255);
+        close(channel[1]);
+        mdg_image_unref(borrowed);
+    }
+    {
+        MdgPass *pass = mdg_pass_begin(device, target, (float[]){0,0,0,1}, false);
+        assert(pass);
+        MdgDraw draw = {.image = texture, .source = {0,0,2,2}, .destination = {0,0,8,8},
+            .clip = {INT_MAX, 0, 2, 8}, .opacity = 1};
+        for (int i = 0; i < 2048; ++i) {
+            assert(mdg_pass_draw(pass, &draw));
+            assert(mdg_pass_rect(pass, (MdgBox){0,10,8,8}, (MdgClip){0,0,8,8}, (float[]){1,0,1,1}, false));
+        }
+        draw.clip = (MdgClip){-10, 3, INT_MAX, 1};
+        assert(mdg_pass_draw(pass, &draw));
+        assert(mdg_pass_submit_and_wait(pass));
+        uint8_t pixels[256];
+        assert(mdg_image_read(target, pixels, 32));
+        expect(pixels, 0, 3, 32, 255,0,0,255);
+        expect(pixels, 7, 3, 32, 0,255,0,255);
+        expect(pixels, 0, 2, 32, 0,0,0,255);
+        expect(pixels, 7, 4, 32, 0,0,0,255);
+    }
     for (unsigned iteration = 0; iteration < 30; ++iteration) {
         float clear[] = {0, 0, 0, 1};
         MdgPass *pass = mdg_pass_begin(device, target, clear, false);
@@ -123,7 +181,7 @@ int main(int argc, char **argv) {
         }
         mdg_device_collect(device);
     }
-    unsigned expected_frames = 38;
+    unsigned expected_frames = 40;
 #if defined(__ANDROID__) && !defined(MDG_PORTABLE_TEST)
     for (unsigned format = 1; format <= 5; ++format) {
         if (format != 1 && format != 2 && format != 5) continue;

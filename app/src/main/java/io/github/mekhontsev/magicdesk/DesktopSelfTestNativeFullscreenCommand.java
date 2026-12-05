@@ -15,7 +15,7 @@ public final class DesktopSelfTestNativeFullscreenCommand {
                 && DesktopSelfTestComponents.isFixtureComponent(task.componentName)
                 && task.windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM
                 && task.rootTaskId == task.taskId
-                && task.displayAreaFeatureId == host.displayAreaFeatureId;
+                && task.displayAreaFeatureId >= 0 && task.displayAreaFeatureId == host.displayAreaFeatureId;
     }
 
     public static void main(final String[] args) {

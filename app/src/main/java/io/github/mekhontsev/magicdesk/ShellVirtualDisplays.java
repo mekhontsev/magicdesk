@@ -14,6 +14,7 @@ final class ShellVirtualDisplays implements AutoCloseable {
     private final Context mContext;
     private final Map<Integer, Entry> mDisplays = new LinkedHashMap<>();
     private final java.util.List<ShellDisplayViewer> mViewers = new java.util.ArrayList<>();
+    private boolean mClosed;
 
     ShellVirtualDisplays(final Context context) { mContext = context; }
 
@@ -31,24 +32,26 @@ final class ShellVirtualDisplays implements AutoCloseable {
     }
 
     synchronized DesktopDisplayInfo create(final VirtualDisplaySpec spec, final IBinder owner) {
+        requireOpen();
         if (owner == null) {
             throw new IllegalArgumentException("virtual display owner is required");
         }
         try {
             final FrameworkVirtualDisplayApi api = FrameworkRuntime.current().virtualDisplays();
             final FrameworkVirtualDisplayApi.OwnedDisplay display = api.create(ShellIdentityContext.create(mContext), spec);
-            final int id = display.getDisplay().getDisplayId();
-            final IBinder.DeathRecipient death = () -> releaseOwner(id, owner);
-            boolean linked = false;
             try {
-                owner.linkToDeath(death, 0);
-                linked = true;
                 final DesktopDisplayInfo info = api.describe(display.getDisplay(), true);
-                mDisplays.put(id, new Entry(display, owner, death));
+                final IBinder.DeathRecipient death = () -> releaseOwner(info.id, owner);
+                final Entry entry = new Entry(display, owner, death);
+                owner.linkToDeath(death, 0);
+                try { mDisplays.put(info.id, entry); }
+                catch (RuntimeException | Error error) {
+                    ResourceCleanup.rollback(error, entry::unlink);
+                    throw error;
+                }
                 return info;
-            } catch (RemoteException | ReflectiveOperationException | RuntimeException error) {
-                if (linked) { owner.unlinkToDeath(death, 0); }
-                display.release();
+            } catch (RemoteException | ReflectiveOperationException | RuntimeException | Error error) {
+                ResourceCleanup.rollback(error, display::release);
                 throw error;
             }
         } catch (RemoteException | ReflectiveOperationException
@@ -93,30 +96,37 @@ final class ShellVirtualDisplays implements AutoCloseable {
         closeViewer(displayId);
         entry.display.release();
         mDisplays.remove(displayId);
-        entry.owner.unlinkToDeath(entry.death, 0);
+        entry.unlink();
     }
 
     private synchronized void releaseOwner(final int id, final IBinder owner) {
         final Entry entry = mDisplays.get(id);
         if (entry != null && entry.owner.equals(owner)) {
-            closeViewer(id);
-            entry.display.release();
             mDisplays.remove(id);
+            ResourceCleanup.run(() -> closeViewer(id), entry.display::release);
         }
     }
 
     @Override public synchronized void close() {
-        for (ShellDisplayViewer viewer : new java.util.ArrayList<>(mViewers)) closeViewer(viewer);
-        mViewers.clear();
-        for (final Entry entry : mDisplays.values()) {
-            entry.display.release();
-            entry.owner.unlinkToDeath(entry.death, 0);
+        if (mClosed) return;
+        mClosed = true;
+        try {
+            ResourceCleanup.run(() -> ResourceCleanup.all(mViewers, ShellDisplayViewer::close, null),
+                    () -> ResourceCleanup.all(mDisplays.values(),
+                            entry -> ResourceCleanup.run(entry.display::release, entry::unlink), null));
+        } finally {
+            mViewers.clear();
+            mDisplays.clear();
         }
-        mDisplays.clear();
+    }
+
+    private void requireOpen() {
+        if (mClosed) throw new IllegalStateException("virtual display manager is closed");
     }
 
     synchronized IDisplayViewer openViewer(int sourceId, String sourceUniqueId,
             int outputId, String outputUniqueId, boolean direct, IBinder displayOwner, IBinder viewerOwner) {
+        requireOpen();
         final Entry entry = mDisplays.get(sourceId);
         if (entry != null && !entry.owner.equals(displayOwner)) {
             throw new IllegalArgumentException("virtual source belongs to another client");
@@ -186,5 +196,6 @@ final class ShellVirtualDisplays implements AutoCloseable {
             this.owner = owner;
             this.death = death;
         }
+        void unlink() { owner.unlinkToDeath(death, 0); }
     }
 }

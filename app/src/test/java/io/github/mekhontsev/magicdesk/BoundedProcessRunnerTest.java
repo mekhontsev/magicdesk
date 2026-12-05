@@ -1,6 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -56,6 +58,27 @@ public final class BoundedProcessRunnerTest {
 
         assertEquals("result", BoundedProcessRunner.run(process).output);
         assertStreamsClosed(process);
+    }
+
+    @Test
+    public void failureAcquiringStderrReleasesTheChildAndAcquiredPipes() {
+        final IllegalStateException failure = new IllegalStateException("no stderr");
+        final FakeProcess process = new FakeProcess("", false, 0) {
+            private boolean attempted;
+
+            @Override
+            public InputStream getErrorStream() {
+                assertTrue("cleanup must not retry the failed acquisition", !attempted);
+                attempted = true;
+                throw failure;
+            }
+        };
+
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> BoundedProcessRunner.run(process)));
+        assertTrue("live child leaked", process.destroyed);
+        assertTrue("stdin leaked", process.inputClosed);
+        assertTrue("stdout leaked", process.outputClosed);
     }
 
     @Test
@@ -119,6 +142,39 @@ public final class BoundedProcessRunnerTest {
         assertTrue("stdin leaked", process.inputClosed);
         assertTrue("stdout leaked", process.outputClosed);
         assertTrue("stderr leaked", process.errorClosed);
+    }
+
+    @Test public void collectorFailureCannotPublishPartialOutputAsSuccess() {
+        for (boolean stderr : new boolean[]{false, true}) {
+            var fault = new IllegalStateException("read failed");
+            var broken = new InputStream() {
+                boolean emitted;
+                @Override public int read() { throw fault; }
+                @Override public int read(byte[] bytes) {
+                    if (emitted) throw fault;
+                    emitted = true; bytes[0] = 'x'; return 1;
+                }
+            };
+            var process = new FakeProcess("", true, 0) {
+                @Override public InputStream getInputStream() { return stderr ? super.getInputStream() : broken; }
+                @Override public InputStream getErrorStream() { return stderr ? broken : super.getErrorStream(); }
+            };
+            var failure = assertThrows(IOException.class, () -> BoundedProcessRunner.runBinary(process, 2000, 8, 8));
+            assertSame(fault, failure.getCause());
+            assertTrue(process.inputClosed);
+        }
+    }
+
+    @Test public void nonemptyReadWithoutProgressDoesNotSpinOrAcceptIncompleteData() {
+        var process = new FakeProcess("", true, 0) {
+            @Override public InputStream getInputStream() {
+                return new ByteArrayInputStream(new byte[1]) {
+                    @Override public int read(byte[] b, int offset, int len) { return 0; }
+                };
+            }
+        };
+        IOException error = assertThrows(IOException.class, () -> BoundedProcessRunner.run(process, 2000, 8));
+        assertTrue(error.getCause().getMessage().contains("no read progress"));
     }
 
     private static class FakeProcess extends Process {

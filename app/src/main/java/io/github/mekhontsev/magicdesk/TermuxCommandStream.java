@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
-import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -9,8 +8,6 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 
 /** The same pipe relay as shell commands, bootstrapped through the selected Termux endpoint. */
 final class TermuxCommandStream implements CommandStream {
@@ -31,8 +28,7 @@ final class TermuxCommandStream implements CommandStream {
             if (closed) throw new IOException("Command channel is closed");
             if (socket != null) return socket;
         }
-        byte[] nonce = new byte[32]; new SecureRandom().nextBytes(nonce);
-        String token = java.util.HexFormat.of().formatHex(nonce);
+        String token = PtyBridgeHello.newToken();
         long deadline = android.os.SystemClock.uptimeMillis() + 15000;
         try (ServerSocket listener = new ServerSocket()) {
             synchronized (this) {
@@ -57,11 +53,13 @@ final class TermuxCommandStream implements CommandStream {
                 }
                 boolean accepted = false;
                 try {
-                    peer.setSoTimeout(Math.min(1000, remaining));
-                    var input = new DataInputStream(peer.getInputStream());
-                    if (input.readUnsignedByte() != 17 || input.readInt() != 64) continue;
-                    byte[] hello = new byte[64]; input.readFully(hello);
-                    if (!MessageDigest.isEqual(hello, token.getBytes(StandardCharsets.US_ASCII))) continue;
+                    long budget = deadline - android.os.SystemClock.uptimeMillis();
+                    if (budget <= 0) break;
+                    try {
+                        var hello = PtyBridgeHello.socket(peer, (int)Math.min(PtyBridgeHello.PEER_TIMEOUT_MS, budget),
+                                System::nanoTime);
+                        if (!PtyBridgeHello.command(hello, token)) continue;
+                    } catch (IOException rejected) { continue; }
                     peer.setSoTimeout(0); peer.setTcpNoDelay(true);
                     String setup = AutomationCommandRuntime.get(context).prepareTermux(endpoint);
                     if (!inheritCommandChannel) setup += "unset " + MagicDeskCli.ENDPOINT_ENV + "\n";
@@ -72,11 +70,9 @@ final class TermuxCommandStream implements CommandStream {
                         socket = peer; accepted = true;
                     }
                     return peer;
-                } catch (IOException error) {
-                    synchronized (this) { if (closed) throw error; }
                 } finally {
                     synchronized (this) { connecting = null; }
-                    if (!accepted) peer.close();
+                    if (!accepted) try { peer.close(); } catch (IOException ignored) { }
                 }
             }
             throw new IOException("Termux command connection timed out");

@@ -5,7 +5,6 @@ import java.io.IOException;
 /** Single acquisition boundary for bounded Android input-state snapshots. */
 final class FrameworkInputSnapshotSource {
     private static final String DUMPSYS = "/system/bin/dumpsys";
-    private static final String REMOTE_COMMAND = DUMPSYS + " input";
     private static final long TIMEOUT_MILLIS = 3_000L;
     private static final int OUTPUT_LIMIT_BYTES = 1024 * 1024;
 
@@ -13,22 +12,27 @@ final class FrameworkInputSnapshotSource {
     }
 
     static String readLocal() throws IOException, InterruptedException {
-        final Process process = new ProcessBuilder(DUMPSYS, "input")
-                .redirectErrorStream(true)
-                .start();
-        final BoundedProcessRunner.Result result = BoundedProcessRunner.run(
-                process, TIMEOUT_MILLIS, OUTPUT_LIMIT_BYTES);
+        return capture().text();
+    }
+
+    static BinderPayload capture() throws IOException, InterruptedException {
+        return collect(new ProcessBuilder(DUMPSYS, "input").redirectErrorStream(true).start());
+    }
+
+    static BinderPayload collect(Process process) throws IOException, InterruptedException {
+        final BoundedProcessRunner.BinaryResult result = BoundedProcessRunner.runBinary(
+                process, TIMEOUT_MILLIS, OUTPUT_LIMIT_BYTES, 0);
         if (result.exitCode != 0) {
             throw new IOException(
                     "dumpsys input failed with exit code " + result.exitCode);
         }
-        if (result.truncated) {
+        if (result.stdoutTruncated) {
             throw new IOException("dumpsys input output was truncated");
         }
-        return result.output;
+        return new BinderPayload(result.stdout);
     }
 
     static String readRemote() throws IOException {
-        return ShellAccess.run(REMOTE_COMMAND);
+        return ShellAccess.readInputSnapshot();
     }
 }

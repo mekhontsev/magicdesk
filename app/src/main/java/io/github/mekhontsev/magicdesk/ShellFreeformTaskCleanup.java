@@ -82,11 +82,18 @@ final class ShellFreeformTaskCleanup implements Closeable {
             throws ReflectiveOperationException {
         final Map<Integer, Object> liveTasks = indexTasks(
                 HiddenTaskApi.getAllTasks(mService));
-        final Map<Integer, Object> recentTasks = indexTasks(
-                HiddenTaskApi.getRecentTasks(mService));
+        final Map<Integer, Map<Integer, Object>> recentsByUser = new HashMap<>();
         for (final Record record : disappeared.values()) {
             final Object liveTask = liveTasks.get(Integer.valueOf(record.taskId));
-            final Object recentTask = recentTasks.get(Integer.valueOf(record.taskId));
+            Object recentTask = null;
+            if (liveTask == null) {
+                Map<Integer, Object> recents = recentsByUser.get(record.userId);
+                if (recents == null) {
+                    recents = indexTasks(HiddenTaskApi.getRecentTasks(mService, record.userId));
+                    recentsByUser.put(record.userId, recents);
+                }
+                recentTask = recents.get(record.taskId);
+            }
             final FreeformTaskCleanupPolicy.Action action = decide(
                     record, liveTask, recentTask);
             if (action == FreeformTaskCleanupPolicy.Action.KEEP) {
@@ -123,8 +130,8 @@ final class ShellFreeformTaskCleanup implements Closeable {
                 continue;
             }
             final int taskId = HiddenTaskApi.getTaskId(task);
-            result.put(Integer.valueOf(taskId),
-                    new Record(taskId, packageName, displayId));
+            final int userId = HiddenTaskApi.getTaskUserId(task);
+            if (userId >= 0) result.put(taskId, new Record(taskId, packageName, displayId, userId));
         }
         return result;
     }
@@ -133,6 +140,8 @@ final class ShellFreeformTaskCleanup implements Closeable {
             final Record record,
             final Object liveTask,
             final Object recentTask) throws ReflectiveOperationException {
+        final Object identity = liveTask == null ? recentTask : liveTask;
+        final int observedUserId = identity == null ? -1 : HiddenTaskApi.getTaskUserId(identity);
         final String livePackage = liveTask == null
                 ? null : HiddenTaskApi.getTaskPackage(liveTask);
         final int liveDisplayId = liveTask == null
@@ -146,6 +155,7 @@ final class ShellFreeformTaskCleanup implements Closeable {
         return FreeformTaskCleanupPolicy.decide(
                 record.packageName,
                 record.displayId,
+                record.userId, observedUserId,
                 liveTask != null,
                 livePackage,
                 liveDisplayId,
@@ -166,24 +176,8 @@ final class ShellFreeformTaskCleanup implements Closeable {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
-    private static final class Record {
-        final int taskId;
-        final String packageName;
-        final int displayId;
-
-        Record(final int taskId, final String packageName, final int displayId) {
-            this.taskId = taskId;
-            this.packageName = packageName;
-            this.displayId = displayId;
-        }
-    }
+    private record Record(int taskId, String packageName, int displayId, int userId) {}
 }

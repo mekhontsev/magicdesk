@@ -46,4 +46,20 @@ public final class X11DensityTest {
         density.update(phone, HostedUiScale.resolve(520, 1216, 2498), true);
         assertEquals(195, density.resolve(100));
     }
+
+    @Test public void closingOwnerRestoresFocusHistoryNotRegistrationOrder() {
+        X11Density density = new X11Density(1);
+        Object first = new Object(), second = new Object(), background = new Object();
+        assertFalse(density.update(first, 1, true));
+        assertTrue(density.update(second, 2, true));
+        assertFalse(density.update(background, 3, false));
+        assertTrue(density.update(first, 1.5, true));
+        assertFalse(density.update(second, 2.5, false));
+        assertTrue(density.release(first));
+        assertEquals(240, density.resolve(100));
+        density.release(second);
+        assertEquals(288, density.resolve(100));
+        assertFalse(density.release(background));
+        assertEquals(288, density.resolve(100));
+    }
 }

@@ -65,6 +65,29 @@ public class TerminalTest extends TerminalTestCase {
 		assertEquals("\033[<0;10;10m", mOutput.getOutputAndClear());
 	}
 
+	public void testMouseProtocolDoesNotLocalizeCoordinatesOrChangeDragButtons() throws Exception {
+		var category = java.util.Locale.Category.FORMAT;
+		var original = java.util.Locale.getDefault(category);
+		try {
+			java.util.Locale.setDefault(category, java.util.Locale.forLanguageTag("ar-EG-u-nu-arab"));
+			withTerminalSized(20, 20);
+			enterString("\033[?1000h\033[?1006h");
+			for (int button = 0; button < 3; button++) {
+				mTerminal.sendMouseEvent(button, 12, 9, true);
+				assertEquals("\033[<" + button + ";12;9M", mOutput.getOutputAndClear());
+				mTerminal.sendMouseEvent(32 + button, 12, 9, true);
+				assertEquals("", mOutput.getOutputAndClear());
+			}
+			enterString("\033[?1002h");
+			for (int button = 0; button < 3; button++) {
+				mTerminal.sendMouseEvent(32 + button, 12, 9, true);
+				assertEquals("\033[<" + (32 + button) + ";12;9M", mOutput.getOutputAndClear());
+			}
+		} finally {
+			java.util.Locale.setDefault(category, original);
+		}
+	}
+
 	public void testNormalization() throws UnsupportedEncodingException {
 		// int lowerCaseN = 0x006E;
 		// int combiningTilde = 0x0303;
@@ -128,8 +151,12 @@ public class TerminalTest extends TerminalTestCase {
 		assertEquals("hi", mOutput.getOutputAndClear());
 
 		enterString("\033[?2004h");
+		int previousWrites = mOutput.writes;
 		mTerminal.paste("hi");
 		assertEquals("\033[200~" + "hi" + "\033[201~", mOutput.getOutputAndClear());
+		assertEquals("paste delimiters must not be independently queued", previousWrites + 1, mOutput.writes);
+		mTerminal.paste("a\r\033\nb\n\nc\u009B");
+		assertEquals("\033[200~a\rb\r\rc\033[201~", mOutput.getOutputAndClear());
 
 		enterString("\033[?2004l");
 		mTerminal.paste("hi");

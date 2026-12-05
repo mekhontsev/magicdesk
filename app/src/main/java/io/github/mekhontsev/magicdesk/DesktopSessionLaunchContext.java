@@ -18,7 +18,7 @@ final class DesktopSessionLaunchContext implements DesktopLaunchContext {
     }
 
     @Override public ToolLaunchTarget destination() {
-        return ToolLaunchTarget.resolve("desktop", mActivity.getCurrentDisplayId(), DesktopRuntimeBridge.workspaceDisplayIds());
+        return DesktopRuntimeBridge.resolveToolTarget("desktop", mActivity.getCurrentDisplayId());
     }
 
     @Override

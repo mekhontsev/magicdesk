@@ -112,10 +112,7 @@ public final class CommandConsoleActivity extends Activity
 
     static Intent createScriptIntent(
             final Context context, final String absolutePath) {
-        return new Intent(context, CommandConsoleActivity.class)
-                .putExtra(
-                        EXTRA_INITIAL_DIRECTORY,
-                        ShellScriptLauncher.workingDirectory(absolutePath))
+        return createIntentAtDirectory(context, ShellScriptLauncher.workingDirectory(absolutePath))
                 .putExtra(
                         EXTRA_AUTO_RUN_COMMAND,
                         ShellScriptLauncher.command(absolutePath));
@@ -189,16 +186,9 @@ public final class CommandConsoleActivity extends Activity
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        mBackend = backend(getIntent());
-        DesktopTaskDescription.apply(
-                this,
-                mBackend.title(),
-                R.drawable.ic_file_console);
         BuiltInWindowRegistry.register(this);
         getWindow().setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        mSnapshot = mBackend == DesktopExecBackend.SHELL
-                ? ShellAccess.currentSnapshot() : null;
         mTerminalView = new ConsoleTerminalView(this);
         mActions = new ConsoleTerminalActions(this, mTerminalView, () -> mSession);
         mWindow = new ConsoleTerminalWindow(this, mTerminalView, mActions,
@@ -292,6 +282,10 @@ public final class CommandConsoleActivity extends Activity
         super.onRequestPermissionsResult(
                 requestCode, permissions, grantResults);
         if (requestCode == TermuxIntegration.PERMISSION_REQUEST_CODE) {
+            if (mPermissionRequested && mSession != null && mBackend == DesktopExecBackend.TERMUX
+                    && (grantResults.length == 0 || grantResults[0] != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
+                mSession.rejectStart(new IOException(getString(R.string.console_termux_permission_required)));
+            }
             maybeStartSession();
             updateShellStatus();
         }
@@ -334,7 +328,6 @@ public final class CommandConsoleActivity extends Activity
         if (mTerminalView != null) {
             mTerminalView.onTerminalChanged();
         }
-        updateActions();
     }
 
     @Override
@@ -444,14 +437,14 @@ public final class CommandConsoleActivity extends Activity
     private void openSession(Intent request) {
         if (isFinishing() || isDestroyed()) return;
         String id = terminalId(request);
-        if (id != null && id.equals(mTerminalRegistryId)) {
-            mTerminalView.requestFocus();
-            return;
-        }
-        final DesktopExecBackend requestedBackend = backend(request);
-        final String tmuxId = request.getStringExtra(EXTRA_TMUX_SESSION);
-        final long tmuxCreated = request.getLongExtra(EXTRA_TMUX_CREATED, 0);
         try {
+            final DesktopExecBackend requestedBackend = backend(request);
+            if (id != null && !id.isEmpty() && id.equals(mTerminalRegistryId)) {
+                mTerminalView.requestFocus();
+                return;
+            }
+            final String tmuxId = request.getStringExtra(EXTRA_TMUX_SESSION);
+            final long tmuxCreated = request.getLongExtra(EXTRA_TMUX_CREATED, 0);
             if (tmuxId != null && (requestedBackend != DesktopExecBackend.TERMUX
                     || !TmuxSessionProvider.isSessionId(tmuxId) || tmuxCreated < 0)) {
                 throw new IllegalArgumentException("invalid tmux binding");
@@ -463,7 +456,7 @@ public final class CommandConsoleActivity extends Activity
                             : listener -> {
                                 var files = tmuxId == null ? new ConsoleSessionFiles(getApplicationContext(), requestedBackend)
                                         : TmuxSessionProvider.files(getApplicationContext(), tmuxId, tmuxCreated);
-                                var session = new ConsoleTerminalSession(initialDirectory(request),
+                                var session = new ConsoleTerminalSession(initialDirectory(request, requestedBackend),
                                     mTerminalView.columns(), mTerminalView.rows(), mTerminalView.cellWidth(),
                                     mTerminalView.cellHeight(), requestedBackend, command,
                                     terminalTransportFactory(requestedBackend, files, tmuxId != null), listener);
@@ -542,13 +535,13 @@ public final class CommandConsoleActivity extends Activity
         if (mSession == null
                 || mTerminalView == null
                 || mTerminalView.getWidth() <= 0 || mTerminalView.getHeight() <= 0
-                || mTerminalFailed) {
+                || mTerminalFailed || !mSession.needsStart()) {
             return;
         }
         if (mBackend == DesktopExecBackend.TERMUX) {
             final TermuxIntegration.Endpoint endpoint = TermuxIntegration.inspect(this);
             if (!endpoint.available() && !endpoint.canRequestPermission()) {
-                failTerminal(endpoint.packageName + ": " + endpoint.error);
+                mSession.rejectStart(new IOException(endpoint.packageName + ": " + endpoint.error));
                 return;
             }
             if (endpoint.canRequestPermission()) {
@@ -557,46 +550,27 @@ public final class CommandConsoleActivity extends Activity
                 updateShellStatus();
                 if (!mPermissionRequested) {
                     mPermissionRequested = true;
-                    TermuxIntegration.ensureRunCommandPermission(this);
+                    TermuxIntegration.ensureRunCommandPermission(this, endpoint);
                 }
                 return;
             }
         } else if (mBackend == DesktopExecBackend.SHELL && (mSnapshot == null || !mSnapshot.isReady())) {
             return;
         }
-        if (!mSession.isReady()) {
-            mTerminalStatus = getString(R.string.console_terminal_starting);
-            updateShellStatus();
-            mSession.start();
-        }
-    }
-
-    private void failTerminal(final String message) {
-        if (mTerminalFailed) {
-            return;
-        }
-        mTerminalFailed = true;
-        mTerminalStatus = message;
+        mTerminalStatus = getString(R.string.console_terminal_starting);
         updateShellStatus();
-        updateActions();
+        mSession.start();
     }
 
-    private static String initialDirectory(final Intent intent) {
-        if (intent == null) {
-            return ShellDesktopDirectory.ABSOLUTE_PATH;
-        }
+    private String initialDirectory(final Intent intent, DesktopExecBackend backend) {
         final String directory = intent.getStringExtra(EXTRA_INITIAL_DIRECTORY);
         return directory == null || !directory.startsWith("/")
-                ? ShellDesktopDirectory.ABSOLUTE_PATH : directory;
+                ? backend.home(this) : directory;
     }
 
     static DesktopExecBackend backend(final Intent intent) {
-        try {
-            return DesktopExecBackend.parse(intent == null
-                    ? "" : intent.getStringExtra(EXTRA_BACKEND));
-        } catch (IllegalArgumentException error) {
-            return DesktopExecBackend.SHELL;
-        }
+        if (intent == null || !intent.hasExtra(EXTRA_BACKEND)) return DesktopExecBackend.SHELL;
+        return DesktopExecBackend.parse(intent.getStringExtra(EXTRA_BACKEND));
     }
 
     @Override public void onMetadataChanged() {

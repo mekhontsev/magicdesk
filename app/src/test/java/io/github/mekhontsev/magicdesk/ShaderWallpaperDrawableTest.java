@@ -46,7 +46,7 @@ public final class ShaderWallpaperDrawableTest {
                 plain.start();Choreographer.instance.frame(100_000_000);plain.close();
                 check(starts[0]==1 && Choreographer.instance.frames.isEmpty(),"plain wallpaper acquired telemetry");
             }
-            """, "WallpaperFrameClock", "ShaderSignalBindings", "ShaderWallpaper", "AppearanceSignal", "AppearanceSignalRegistry",
+            """, "WallpaperFrameClock", "ShaderSignalBindings", "ShaderWallpaper", "AppearanceSignal", "AppearanceSignalRegistry", "ResourceCleanup",
                 "ThemeBundleFiles", "ThemeBundle", "ThemeBundleLimits");
     }
 }

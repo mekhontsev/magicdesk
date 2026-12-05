@@ -13,6 +13,42 @@ import org.junit.Test;
 import java.util.List;
 
 public final class DesktopAutomationWaitTest {
+    @Test public void actionLookupOnlyReturnsAbsentAfterASuccessfulInventory() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class TaskRepository {
+                    static class TaskEntry { int taskId = 17; }
+                    record Snapshot(List<TaskEntry> tasks, boolean available, String error) {}
+                    static Snapshot inventory;
+                    static Snapshot loadAllNow() { return inventory; }
+                }
+                public static void verify() throws Exception {
+                    var target = new TaskRepository.TaskEntry();
+                    TaskRepository.inventory = new TaskRepository.Snapshot(List.of(target), true, "");
+                    check(findActionTask(17) == target, "lost task");
+                    check(findActionTask(42) == null, "unexpected task");
+                    TaskRepository.inventory = new TaskRepository.Snapshot(List.of(), false, "offline");
+                    try {
+                        findActionTask(17);
+                        throw new AssertionError("unavailable inventory reported as absence");
+                    } catch (IOException expected) {
+                        check(expected.getMessage().contains("offline"), "inventory error lost");
+                    }
+                }
+                """ + RuntimeSourceFixture.methods("DesktopAutomationController", "findActionTask", "findTask"));
+    }
+
+    @Test public void visibilityRequiresAnObservationForEitherExpectation() throws Exception {
+        for (boolean expected : new boolean[]{true, false}) {
+            for (Boolean visible : new Boolean[]{null, false, true}) {
+                final var result = DesktopAutomationController.visibilityObservation(new JSONObject(), 7, visible, expected);
+                assertEquals(visible != null, result.getBoolean("uiAvailable"));
+                assertEquals(visible != null && visible == expected, result.getBoolean("matched"));
+                assertEquals(visible == null ? JSONObject.NULL : visible, result.get("visible"));
+                assertEquals(7, result.getInt("displayId"));
+            }
+        }
+    }
+
     @Test
     public void selectionIncludesPhoneAndHonorsExplicitDisplayScope() {
         final var desktop = task(41, 4, true);
@@ -88,7 +124,7 @@ public final class DesktopAutomationWaitTest {
 
     @Test
     public void waitLoopUsesJournalWakeWithoutTaskRecheckPolling() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verifyWithLongArguments("""
                 static final long MAX_WAIT_MILLIS = 60000L, WAIT_RECHECK_MILLIS = 200L;
                 static long now;
                 static int observations;
@@ -97,6 +133,7 @@ public final class DesktopAutomationWaitTest {
                 static class JSONObject {
                     Map<String, Object> values = new HashMap<>();
                     boolean has(String key) { return values.containsKey(key); }
+                    Object opt(String key) { return values.get(key); }
                     JSONObject put(String key, Object value) throws JSONException {
                         values.put(key, value); return this;
                     }
@@ -299,7 +336,7 @@ public final class DesktopAutomationWaitTest {
                     check(queries == before, "unknown active observation triggered a fallback");
                 }
                 """ + RuntimeSourceFixture.methods("DesktopAutomationController",
-                "observedWaitTasks", "selectObservedTasks", "filterWaitTasks", "findTask"));
+                "observedWaitTasks", "waitDisplayId", "selectObservedTasks", "filterWaitTasks", "findTask"));
     }
 
     private static JSONObject observe(final String condition, final TaskRepository.Snapshot snapshot,
