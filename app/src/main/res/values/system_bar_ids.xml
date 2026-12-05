@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="whole_screen_desktop" type="id" />
+    <item name="whole_screen_listener" type="id" />
+</resources>

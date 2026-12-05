@@ -151,8 +151,13 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
         if (session != null) state.putString(SESSION, session.id());
         state.putLong(WINDOW, window);
     }
+    @Override public void onMultiWindowModeChanged(boolean multiWindow, android.content.res.Configuration configuration) {
+        super.onMultiWindowModeChanged(multiWindow, configuration);
+        SystemBarInsets.applyWholeScreen(this, wholeDesktopViewer());
+    }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused) SystemBarInsets.applyWholeScreen(this, wholeDesktopViewer());
         if (binding != null) binding.focusChanged();
         if (focused && session != null) {
             session.presentation.refreshHost(this);

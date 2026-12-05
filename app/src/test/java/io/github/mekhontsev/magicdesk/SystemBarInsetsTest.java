@@ -33,10 +33,16 @@ public final class SystemBarInsetsTest {
                     Rect previous;
                     <T> T getParcelableExtra(String key,Class<T> type) { return type.cast(previous); }
                 }
+                static class R { static class id { static final int whole_screen_desktop = 1; } }
+                static class Window {
+                    final View decor; Window(View decor) { this.decor=decor; }
+                    View getDecorView() { return decor; }
+                }
                 static class Activity {
-                    Intent intent=new Intent(); boolean multi=true;
+                    Intent intent=new Intent(); boolean multi=true; View decor=new View();
                     Intent getIntent() { return intent; }
                     boolean isInMultiWindowMode() { return multi; }
+                    Window getWindow() { return new Window(decor); }
                 }
                 static class WindowInsets {
                     static class Type {
@@ -62,6 +68,7 @@ public final class SystemBarInsetsTest {
                     int getPaddingRight() { return right; } int getPaddingBottom() { return bottom; }
                     void setPadding(int l,int t,int r,int b) { left=l;top=t;right=r;bottom=b; }
                     void setOnApplyWindowInsetsListener(Listener value) { listener=value; }
+                    Object tag; Object getTag(int id) { return tag; }
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass("CaptionInsetsHandoff", "CaptionInsetsHandoff") + """
                 static class SystemBarInsets {
@@ -99,6 +106,13 @@ public final class SystemBarInsetsTest {
                     check(fullscreen.top==30, "fullscreen retained caption handoff");
                     host.multi=true; fullscreen.listener.apply(fullscreen,insets);
                     check(fullscreen.top==30, "old caption returned on later multiwindow entry");
+                    Activity desktop=new Activity(); desktop.multi=false; desktop.decor.tag=Boolean.TRUE;
+                    View whole=new View(); SystemBarInsets.addToPadding(whole,true,desktop);
+                    insets.keyboard=0; whole.listener.apply(whole,insets);
+                    check(insets.requested==4 && whole.top==6 && whole.bottom==6 && whole.left==8,
+                            "whole desktop reserved space for system bars");
+                    insets.keyboard=300; whole.listener.apply(whole,insets);
+                    check(whole.bottom==306, "whole desktop ignored the keyboard");
                 }
                 """);
     }
