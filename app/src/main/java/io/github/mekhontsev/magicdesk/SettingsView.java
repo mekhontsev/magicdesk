@@ -154,8 +154,7 @@ final class SettingsView {
         addAction(content, R.drawable.ic_quick_controls, R.string.appearance_title, mActions::configureAppearance);
         addAction(content, R.drawable.ic_keyboard, R.string.settings_language, mActions::configureLanguage);
         addSection(content, R.string.settings_section_desktop);
-        mDesktopSettingsStatus = mUi.sectionTitle(R.string.capability_access_required);
-        content.addView(mDesktopSettingsStatus);
+        mDesktopSettingsStatus = addNotice(content, R.string.capability_access_required);
         mRequestHomeRole = addSwitch(content, R.string.settings_request_home_role);
         mRequestHomeRole.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setRequestHomeRole(checked);
@@ -372,8 +371,7 @@ final class SettingsView {
         mDesktopEnabled.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setDesktopEnabled(checked);
         });
-        mLimitsStatus = mUi.sectionTitle(R.string.access_restart_required);
-        content.addView(mLimitsStatus);
+        mLimitsStatus = addNotice(content, R.string.access_restart_required);
 
         addSection(content, R.string.settings_section_integrations);
         mShellBackend = new TextView(mActivity);
@@ -624,12 +622,6 @@ final class SettingsView {
     private void addSection(
             final LinearLayout parent,
             final int titleResId) {
-        final View divider = new View(mActivity);
-        UiAppearance.background(divider, UiColor.MUTED);
-        final LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        dividerParams.setMargins(0, dp(20), 0, dp(10));
-        parent.addView(divider, dividerParams);
         final TextView title = mUi.sectionTitle(titleResId);
         title.setAccessibilityHeading(true);
         title.setTextSize(16);
@@ -637,9 +629,20 @@ final class SettingsView {
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.setMargins(dp(8), 0, dp(8), dp(5));
+        params.setMargins(dp(8), dp(24), dp(8), dp(6));
         parent.addView(title, params);
         mSections.put(titleResId, title);
+    }
+
+    private TextView addNotice(LinearLayout parent, int textResId) {
+        TextView note = new TextView(mActivity);
+        note.setText(textResId);
+        note.setTextSize(13);
+        note.setTypeface(Typeface.DEFAULT);
+        UiAppearance.text(note, UiColor.ATTENTION);
+        note.setPadding(dp(8), dp(4), dp(8), dp(6));
+        parent.addView(note);
+        return note;
     }
 
     private Switch addSwitch(
