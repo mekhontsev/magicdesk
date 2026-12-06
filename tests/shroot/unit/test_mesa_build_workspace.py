@@ -22,7 +22,7 @@ class MesaWorkspaceTest(unittest.TestCase):
         self.source, self.output, self.sysroot = root / 'source', root / 'output', root / 'sysroot'
         self.source.mkdir()
         self.sysroot.mkdir()
-        (self.source / 'VERSION').write_text('26.2.3\n')
+        (self.source / 'VERSION').write_text('1.2.3\n')
         (self.source / 'value').write_text('before\n')
         self.tools = []
 
@@ -39,7 +39,9 @@ class MesaWorkspaceTest(unittest.TestCase):
                 (build / 'build.ninja').touch()
             return subprocess.CompletedProcess(argv, 0)
         argv = [str(DRIVER), str(self.source), str(self.sysroot), str(self.output), '--driver', 'zink', '--wayland-zink']
-        with patch.object(sys, 'argv', argv), patch('subprocess.check_output', return_value=PATCH), \
+        def exported(command, **kwargs):
+            return {'--print-mesa-source': 'version=1.2.3\n', '--print-mesa-patch': PATCH}[command[-1]]
+        with patch.object(sys, 'argv', argv), patch('subprocess.check_output', side_effect=exported), \
                 patch('subprocess.run', side_effect=execute), redirect_stderr(io.StringIO()):
             runpy.run_path(str(DRIVER), run_name='__main__')
 

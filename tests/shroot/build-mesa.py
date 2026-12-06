@@ -39,7 +39,7 @@ parser.add_argument("sysroot", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument("--driver", choices=["turnip", "zink"], default="turnip")
 parser.add_argument("--wayland-zink", action="store_true",
-                    help="Apply the explicit Mesa 26.2.3 non-DRM EGL test patch to a private source copy")
+                    help="Apply the installer's non-DRM EGL patch to a private copy of its Mesa release")
 args = parser.parse_args()
 source, root, output = (p.resolve() for p in (args.source, args.sysroot, args.output))
 origin = source
@@ -49,9 +49,11 @@ configuration = output / "configuration.json"
 if args.wayland_zink:
     if output.is_relative_to(origin) or origin.is_relative_to(output / "patched-source"):
         parser.error("Patched source and build output must not overlap the source tree")
-    if args.driver != "zink" or (source / "VERSION").read_text().strip() != "26.2.3":
-        parser.error("--wayland-zink requires the Zink driver and Mesa 26.2.3")
     installer = source_root() / "scripts/install_linux.sh"
+    pins = subprocess.check_output(["sh", str(installer), "--print-mesa-source"], text=True)
+    version = dict(line.split("=", 1) for line in pins.splitlines())["version"]
+    if args.driver != "zink" or (source / "VERSION").read_text().strip() != version:
+        parser.error("--wayland-zink requires the Zink driver and Mesa " + version)
     patch = subprocess.check_output(["sh", str(installer), "--print-mesa-patch"])
     patch_id = hashlib.sha256(patch).hexdigest()
     source = output / "patched-source"

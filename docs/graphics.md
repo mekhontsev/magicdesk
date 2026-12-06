@@ -195,7 +195,7 @@ feedback or `wl_drm`. Android KGSL plus Vulkan WSI does not supply that identity
 Consequently, installing a working Vulkan driver does not by itself make EGL's
 default Zink path work. Software GL remains independent of this limitation.
 
-The optional [Mesa 26.2.3 patch in the Linux installer](../scripts/install_linux.sh)
+The optional [Mesa 26.3.1 patch in the Linux installer](../scripts/install_linux.sh)
 routes explicitly selected Zink through Kopper. A non-DRM EGLDevice uses the
 Gallium driver's acceleration capability and physical-device UUID rather than
 assuming that a swrast loader means software rendering. Hardware devices do not
@@ -210,10 +210,11 @@ claim. Different GPUs and distribution builds require their own checks.
 
 The [Linux installer](shroot.md#linux-installer) builds a complete,
 private Linux client stack for `--gpu turnip` and retains a software alternative.
-All distribution recipes share this patch and build identity; only package
-dependencies differ. Its `--print-mesa-patch` export is also the lab's patch
-source. Existing environments need `--resume --gpu turnip` with the updated
-installer; installing an APK alone does not rebuild their private Mesa.
+All recipes build Zink (OpenGL on Vulkan), Turnip (Vulkan on Adreno) and the
+Mesa EGL/GLX libraries from the same pinned archive. The installer exports its
+source pins with `--print-mesa-source` and its patch with `--print-mesa-patch`;
+the lab uses both. Existing environments need `--resume --gpu turnip` with the
+updated installer; installing an APK alone does not rebuild their private Mesa.
 
 Private Mesa libraries carry loader search paths for their own directory and
 the installed prefix. GBM locates its backend through `$ORIGIN/gbm`, so moving

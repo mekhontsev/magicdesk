@@ -55,6 +55,7 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
   --print-graphics-setup  Print the guest graphics setup script without running it
   --print-weston-setup  Print the guest Weston compatibility recipe
   --print-mesa-patch  Print the embedded patch without running the installer
+  --print-mesa-source  Print pinned graphics source versions and SHA-256 values
   --print-flatpak-gl-helper  Print the embedded Flatpak GL publisher
   --print-snap-gpu-helper  Print the embedded Snap GPU publisher
   --print-kwin-patch [6.6.6|6.3.6|6.2.5]  Print the matching embedded KWin patch
@@ -272,7 +273,7 @@ DISTRO
 
 mesa_patch() {
     cat <<'PATCH'
-Mesa 26.2.3: explicitly selected Zink uses Kopper without a DRM render node.
+Mesa 26.3.1: explicitly selected Zink uses Kopper without a DRM render node.
 Non-DRM EGL devices follow the actual Gallium renderer's acceleration and UUID,
 including surfaceless contexts. Software drivers remain software devices.
 KGSL calibrated timestamps use the kernel timestamp ioctl when available;
@@ -290,18 +291,15 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
 --- a/src/util/u_queue.c
 +++ b/src/util/u_queue.c
-@@ -44,6 +44,10 @@
+@@ -44,6 +44,7 @@
 
  /* Define 256MB */
  #define S_256MB (256 * 1024 * 1024)
-+/* Private state: num_threads is the requested count until the first job.
-+ * Empty queues must not create threads before an application enters a sandbox.
-+ */
 +#define UTIL_QUEUE_DEFERRED (1u << 31)
 
  static void
- util_queue_kill_threads(struct util_queue *queue, unsigned keep_num_threads,
-@@ -325,6 +329,8 @@
+ util_queue_kill_threads_locked(struct util_queue *queue, unsigned keep_num_threads);
+@@ -335,6 +336,8 @@
  {
     struct thread_input *input =
        (struct thread_input *) malloc(sizeof(struct thread_input));
@@ -310,21 +308,19 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     input->queue = queue;
     input->thread_index = index;
 
-@@ -362,6 +368,13 @@
+@@ -369,6 +372,11 @@
 
     unsigned old_num_threads = queue->num_threads;
 
 +   if (queue->flags & UTIL_QUEUE_DEFERRED) {
 +      queue->num_threads = num_threads;
-+      if (!locked)
-+         mtx_unlock(&queue->lock);
 +      return;
 +   }
 +
     if (num_threads == old_num_threads) {
-       if (!locked)
-          mtx_unlock(&queue->lock);
-@@ -400,8 +413,6 @@
+       return;
+    }
+@@ -410,8 +418,6 @@
                  unsigned flags,
                  void *global_data)
  {
@@ -333,7 +329,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     /* Form the thread name from process_name and name, limited to 13
      * characters. Characters 14-15 are reserved for the thread number.
      * Character 16 should be 0. Final form: "process:name12"
-@@ -431,7 +442,7 @@
+@@ -441,7 +447,7 @@
     }
 
     queue->create_threads_on_demand = true;
@@ -342,7 +338,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     queue->max_threads = num_threads;
     queue->num_threads = 1;
     queue->max_jobs = max_jobs;
-@@ -452,20 +463,6 @@
+@@ -466,20 +472,6 @@
     if (!queue->threads)
        goto fail;
 
@@ -363,23 +359,21 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     add_to_atexit_list(queue);
     return true;
 
-@@ -491,6 +488,15 @@
-    if (!locked)
-       mtx_lock(&queue->lock);
+@@ -504,6 +496,13 @@
+ {
+    simple_mtx_assert_locked(&queue->finish_lock);
 
 +   if (queue->flags & UTIL_QUEUE_DEFERRED) {
 +      queue->num_threads = MIN2(queue->num_threads, keep_num_threads);
 +      if (!queue->num_threads)
 +         queue->flags &= ~UTIL_QUEUE_DEFERRED;
-+      if (!locked)
-+         mtx_unlock(&queue->lock);
 +      return;
 +   }
 +
+    /* Signal all threads to terminate. */
     if (keep_num_threads >= queue->num_threads) {
-       if (!locked)
-          mtx_unlock(&queue->lock);
-@@ -555,6 +561,19 @@
+       return;
+@@ -568,6 +567,19 @@
 
     if (!locked)
        mtx_lock(&queue->lock);
@@ -387,7 +381,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 +      unsigned wanted = queue->num_threads;
 +      queue->flags &= ~UTIL_QUEUE_DEFERRED;
 +      queue->num_threads = 0;
-+      util_queue_adjust_num_threads(queue, wanted, true);
++      util_queue_adjust_num_threads_locked(queue, wanted);
 +      if (!queue->num_threads) {
 +         /* add_job has no error return: never drop work or leave an unsignalled
 +          * fence when the first worker cannot be started.
@@ -399,16 +393,16 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     if (queue->num_threads == 0) {
        if (!locked)
           mtx_unlock(&queue->lock);
-@@ -699,7 +718,7 @@
+@@ -714,7 +726,7 @@
     mtx_lock(&queue->lock);
 
     /* The number of threads can be changed to 0, e.g. by the atexit handler. */
 -   if (!queue->num_threads) {
 +   if (!queue->num_threads || (queue->flags & UTIL_QUEUE_DEFERRED)) {
        mtx_unlock(&queue->lock);
+       simple_mtx_unlock(&queue->finish_lock);
        return;
-    }
-@@ -736,7 +755,7 @@
+@@ -753,7 +765,7 @@
  util_queue_get_thread_time_nano(struct util_queue *queue, unsigned thread_index)
  {
     /* Allow some flexibility by not raising an error. */
@@ -420,7 +414,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
 --- a/src/glx/drisw_glx.c
 +++ b/src/glx/drisw_glx.c
-@@ -634,6 +634,12 @@
+@@ -620,6 +620,12 @@
 
     /* this is only relevant if zink bits are set */
     glx_driver &= (GLX_DRIVER_ZINK_INFER | GLX_DRIVER_ZINK_YES);
@@ -433,25 +427,25 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     const char *driver = glx_driver && !kopper_disable ? "zink" : "swrast";
 
     psc = calloc(1, sizeof *psc);
-@@ -642,7 +648,7 @@
+@@ -628,7 +634,7 @@
     psc->kopper = !strcmp(driver, "zink");
     psc->base.driverName = strdup(driver);
 
 -   if (glx_driver)
 +   if (psc->kopper)
-       loader_extensions_local = kopper_extensions_noshm;
+       loader_funcs = &loader_funcs_noshm;
  #ifdef HAVE_SYS_SHM_H
     else if (!x11_xcb_display_supports_xshm(XGetXCBConnection(priv->dpy), &xshm_opcode))
-@@ -650,7 +656,7 @@
+@@ -636,7 +642,7 @@
  #endif
     else
-       loader_extensions_local = loader_extensions_shm;
+       loader_funcs = &loader_funcs_shm;
 -   priv->driver = glx_driver ? GLX_DRIVER_ZINK_YES : GLX_DRIVER_SW;
 +   priv->driver = psc->kopper ? GLX_DRIVER_ZINK_YES : GLX_DRIVER_SW;
 
-    if (!dri_screen_init(&psc->base, priv, screen, -1, loader_extensions_local, driver_name_is_inferred)) {
+    if (!dri_screen_init(&psc->base, priv, screen, -1, loader_funcs, driver_name_is_inferred)) {
        if (!glx_driver || !driver_name_is_inferred)
-@@ -664,7 +670,7 @@
+@@ -650,7 +656,7 @@
     psp->createDrawable = driswCreateDrawable;
     psp->swapBuffers = driswSwapBuffers;
 
@@ -460,9 +454,10 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        psp->copySubBuffer = drisw_copy_sub_buffer;
 
     if (psc->kopper) {
+
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
-@@ -3297,7 +3297,7 @@ dri2_initialize_wayland_swrast(_EGLDisplay *disp)
+@@ -3338,7 +3338,7 @@
  EGLBoolean
  dri2_initialize_wayland(_EGLDisplay *disp)
  {
@@ -471,6 +466,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        return dri2_initialize_wayland_swrast(disp);
     else
        return dri2_initialize_wayland_drm(disp);
+
 --- a/src/egl/main/egldevice.h
 +++ b/src/egl/main/egldevice.h
 @@ -60,6 +60,9 @@
@@ -483,9 +479,10 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  enum _egl_device_extension {
     _EGL_DEVICE_SOFTWARE,
     _EGL_DEVICE_DRM,
+
 --- a/src/egl/main/egldevice.c
 +++ b/src/egl/main/egldevice.c
-@@ -78,8 +78,8 @@
+@@ -79,8 +79,8 @@
        dev_list = dev_list->Next;
 
  #ifdef HAVE_LIBDRM
@@ -496,8 +493,8 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  #endif
        free(dev->device_info.vendor_name);
        free(dev->device_info.renderer_name);
-@@ -113,6 +113,32 @@
-    .EXT_device_drm_render_node = EGL_TRUE,
+@@ -115,6 +115,32 @@
+    .EXT_device_type = EGL_TRUE,
  };
 
 +/* A render-capable driver can have a physical device without a DRM node.
@@ -529,7 +526,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  #ifdef HAVE_LIBDRM
  extern const _EGLDriver _eglDriver;
  /*
-@@ -143,8 +169,8 @@
+@@ -145,8 +171,8 @@
     while (dev->Next) {
        dev = dev->Next;
 
@@ -540,7 +537,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
           return 1;
     }
 
-@@ -328,10 +354,8 @@
+@@ -351,10 +377,8 @@
  {
  #ifdef HAVE_LIBDRM
     drmDevicePtr device = _eglDeviceDrm(dev);
@@ -553,7 +550,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  #endif
 
     switch (name) {
-@@ -434,6 +458,11 @@
+@@ -457,6 +481,11 @@
     assert(_eglDeviceSupports(dev, _EGL_DEVICE_SOFTWARE));
     count++;
 
@@ -565,17 +562,10 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  #ifdef HAVE_LIBDRM
     drmDevicePtr devices[64];
     int num_devs, ret;
+
 --- a/src/egl/drivers/dri2/egl_dri2.c
 +++ b/src/egl/drivers/dri2/egl_dri2.c
-@@ -47,6 +47,7 @@
- #include <sys/stat.h>
- #include <sys/types.h>
- #include "dri_screen.h"
-+#include "pipe/p_screen.h"
-
- #ifdef HAVE_WAYLAND_PLATFORM
- #include "linux-dmabuf-unstable-v1-client-protocol.h"
-@@ -831,6 +832,21 @@
+@@ -850,6 +850,21 @@
     _EGLDevice *dev;
     int render_fd;
 
@@ -635,7 +625,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
 --- a/src/freedreno/vulkan/tu_knl.h
 +++ b/src/freedreno/vulkan/tu_knl.h
-@@ -128,6 +128,7 @@
+@@ -129,6 +129,7 @@
     VkResult (*device_init)(struct tu_device *dev);
     void (*device_finish)(struct tu_device *dev);
     int (*device_get_gpu_timestamp)(struct tu_device *dev, uint64_t *ts);
@@ -643,6 +633,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     int (*device_get_suspend_count)(struct tu_device *dev, uint64_t *suspend_count);
     VkResult (*device_check_status)(struct tu_device *dev);
     int (*submitqueue_new)(struct tu_device *dev, struct tu_queue *queue);
+
 --- a/src/freedreno/vulkan/tu_device.cc
 +++ b/src/freedreno/vulkan/tu_device.cc
 @@ -39,6 +39,7 @@
@@ -653,7 +644,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  #include "tu_pass.h"
  #include "tu_query_pool.h"
  #include "tu_queue.h"
-@@ -192,6 +193,9 @@
+@@ -206,6 +207,9 @@
                        struct vk_device_extension_table *ext)
  {
     bool has_gralloc = vk_android_get_ugralloc() != NULL;
@@ -663,7 +654,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     /* device->has_raytracing contains the value of the SW fuse. If the
      * device doesn't have a fuse (i.e. a740), we have to ignore it because
      * kgsl returns false. If it does have a fuse, enable raytracing if the
-@@ -207,7 +211,7 @@
+@@ -221,7 +225,7 @@
        .KHR_acceleration_structure = has_raytracing,
        .KHR_bind_memory2 = true,
        .KHR_buffer_device_address = true,
@@ -671,8 +662,8 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 +      .KHR_calibrated_timestamps = has_calibrated_timestamps,
        .KHR_compute_shader_derivatives = true,
        .KHR_copy_commands2 = true,
-       // TODO workaround for https://github.com/KhronosGroup/VK-GL-CTS/issues/525
-@@ -304,7 +308,7 @@
+       .KHR_create_renderpass2 = true,
+@@ -319,7 +323,7 @@
        .EXT_attachment_feedback_loop_dynamic_state = true,
        .EXT_attachment_feedback_loop_layout = true,
        .EXT_border_color_swizzle = true,
@@ -681,9 +672,10 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        .EXT_color_write_enable = true,
        .EXT_conditional_rendering = true,
        .EXT_conservative_rasterization = device->info->chip >= 7,
+
 --- a/src/freedreno/vulkan/tu_knl_kgsl.cc
 +++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
-@@ -1703,10 +1703,28 @@
+@@ -1813,10 +1813,28 @@
  }
 
  static int
@@ -714,7 +706,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  }
 
  static int
-@@ -1754,6 +1772,7 @@
+@@ -1864,6 +1882,7 @@
        .device_init = kgsl_device_init,
        .device_finish = kgsl_device_finish,
        .device_get_gpu_timestamp = kgsl_device_get_gpu_timestamp,
@@ -722,7 +714,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        .device_get_suspend_count = kgsl_device_get_suspend_count,
        .device_check_status = kgsl_device_check_status,
        .submitqueue_new = kgsl_submitqueue_new,
-@@ -1791,10 +1810,8 @@
+@@ -1898,10 +1917,7 @@
  VkResult
  tu_knl_kgsl_load(struct tu_instance *instance, int fd)
  {
@@ -730,11 +722,11 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 -      return vk_errorf(instance, VK_ERROR_INITIALIZATION_FAILED,
 -                       "I can't KHR_display");
 -   }
-+   /* KGSL is render-only. The common display WSI accepts master_fd == -1
-+    * and enumerates no displays; requesting the extension is still valid. */
++   /* KGSL is render-only; display WSI enumerates no displays. */
 
-    struct tu_physical_device *device = (struct tu_physical_device *)
+    struct tu_physical_device *device = static_cast<struct tu_physical_device *>(
        vk_zalloc(&instance->vk.alloc, sizeof(*device), 8,
+
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
 @@ -34,6 +34,9 @@
@@ -747,7 +739,15 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  #include "zink_state.h"
  #include "nir_to_spirv/nir_to_spirv.h" // for SPIRV_VERSION
 
-@@ -1892,6 +1895,45 @@
+@@ -91,6 +94,7 @@
+
+ #ifdef HAVE_LIBDRM
+ #include "drm-uapi/dma-buf.h"
++#include "util/dmabuf_completion.h"
+ #include <xf86drm.h>
+ #endif
+
+@@ -1972,6 +1976,45 @@
  }
 
  static void
@@ -793,7 +793,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  zink_flush_frontbuffer(struct pipe_screen *pscreen,
                         struct pipe_context *pctx,
                         struct pipe_resource *pres,
-@@ -1904,9 +1946,12 @@
+@@ -1984,9 +2027,12 @@
     struct zink_resource *res = zink_resource(pres);
     struct zink_context *ctx = zink_context(pctx);
 
@@ -808,41 +808,57 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
     ctx = zink_tc_context_unwrap(pctx);
 
-@@ -3862,9 +3907,10 @@
+@@ -2566,7 +2612,7 @@
+       return VK_NULL_HANDLE;
+    }
+
+-   int ret = drmIoctl(fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &export);
++   int ret = mesa_dmabuf_export_sync_file(fd, &export);
+    close(fd);
+    if (ret) {
+       if (errno == ENOTTY || errno == EBADF || errno == ENOSYS) {
+@@ -2622,7 +2668,7 @@
+          .flags = write ? DMA_BUF_SYNC_RW : DMA_BUF_SYNC_READ,
+          .fd = sync_file_fd,
+       };
+-      int ioctl_ret = drmIoctl(fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &import);
++      int ioctl_ret = mesa_dmabuf_import_sync_file(fd, &import);
+       if (ioctl_ret) {
+          if (errno == ENOTTY || errno == EBADF || errno == ENOSYS) {
+             assert(!"how did this fail?");
+@@ -3964,9 +4010,10 @@
     struct zink_screen *ret = zink_internal_create_screen(config, -1, -1, 0);
     if (ret) {
        ret->drm_fd = -1;
--   }
--
--   return &ret->base;
 +      ret->winsys = winsys;
-+   }
-+
+    }
+
+-   return &ret->base;
 +   return ret ? &ret->base : NULL;
  }
 
  static inline int
+
 --- a/src/gallium/drivers/zink/zink_types.h
 +++ b/src/gallium/drivers/zink/zink_types.h
-@@ -1268,6 +1268,9 @@
+@@ -1328,6 +1328,8 @@
+ /* "gfx" includes mesh here */
  struct zink_resource {
     struct threaded_resource base;
-
 +   struct sw_displaytarget *sw_dt;
 +   unsigned sw_stride, sw_level;
-+
+
     enum pipe_format internal_format:16;
-
-    struct zink_resource_object *obj;
-@@ -1367,6 +1370,8 @@
-
+    bool is_sparse;
+@@ -1434,6 +1436,8 @@
  struct zink_screen {
     struct pipe_screen base;
-+
-+   struct sw_winsys *winsys;
 
++   struct sw_winsys *winsys;
++
     const char *vendor_name;
     const char *device_name;
+
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
 @@ -47,6 +47,7 @@
@@ -853,19 +869,20 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
  #if !defined(__APPLE__)
  #define ZINK_USE_DMABUF
-@@ -254,6 +255,9 @@
-    struct zink_resource *res = zink_resource(pres);
+@@ -262,6 +263,9 @@
     /* prevent double-free when unrefing internal surfaces */
     res->base.b.reference.count = 999;
-+
+
 +   if (res->sw_dt)
 +      screen->winsys->displaytarget_destroy(screen->winsys, res->sw_dt);
-
++
  #ifdef HAVE_LIBDRM
     if (res->ro_scanout)
+       renderonly_scanout_destroy(res->ro_scanout, screen->ro);
+
 --- a/src/gallium/winsys/sw/dri/dri_sw_winsys.c
 +++ b/src/gallium/winsys/sw/dri/dri_sw_winsys.c
-@@ -428,7 +428,8 @@
+@@ -425,7 +425,8 @@
     ws->base.displaytarget_map = dri_sw_displaytarget_map;
     ws->base.displaytarget_unmap = dri_sw_displaytarget_unmap;
 
@@ -875,6 +892,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
     return &ws->base;
  }
+
 --- a/src/vulkan/wsi/wsi_common_x11.c
 +++ b/src/vulkan/wsi/wsi_common_x11.c
 @@ -407,18 +407,6 @@
@@ -924,7 +942,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     }
 
     if (!visual_supported(get_visualtype_for_window(conn, window, NULL, NULL))) {
-@@ -1240,6 +1224,8 @@
+@@ -1260,6 +1244,8 @@
 
  struct x11_swapchain {
     struct wsi_swapchain                        base;
@@ -933,7 +951,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
     bool                                         has_dri3_modifiers;
     bool                                         has_mit_shm;
-@@ -1775,7 +1761,8 @@
+@@ -1799,7 +1785,8 @@
         !wsi_device->x11.ignore_suboptimal)
        options |= XCB_PRESENT_OPTION_SUBOPTIMAL;
 
@@ -943,7 +961,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
     if (!chain->base.image_info.explicit_sync) {
        ++chain->sent_image_count;
-@@ -1841,17 +1828,21 @@
+@@ -1865,17 +1852,21 @@
  }
  #endif
  /**
@@ -968,7 +986,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
     xcb_void_cookie_t cookie;
     void *myptr = image->base.cpu_map;
-@@ -1866,7 +1857,7 @@
+@@ -1890,7 +1881,7 @@
           const uint8_t *data = (const uint8_t*)myptr + (rect.y * stride_b) + (rect.x * 4);
           for (int j = 0; j < rect.height; j++) {
              cookie = xcb_put_image(chain->conn, XCB_IMAGE_FORMAT_Z_PIXMAP,
@@ -977,7 +995,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
                                     rect.width,
                                     1,
                                     rect.x, rect.y + j,
-@@ -1879,7 +1870,7 @@
+@@ -1903,7 +1894,7 @@
        }
     } else if (size < max_req_len) {
        cookie = xcb_put_image(chain->conn, XCB_IMAGE_FORMAT_Z_PIXMAP,
@@ -986,7 +1004,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
                               chain->gc,
                               image->base.row_pitches[0] / 4,
                               chain->extent.height,
-@@ -1894,7 +1885,7 @@
+@@ -1918,7 +1909,7 @@
        while (y_todo) {
           int this_lines = MIN2(num_lines, y_todo);
           cookie = xcb_put_image(chain->conn, XCB_IMAGE_FORMAT_Z_PIXMAP,
@@ -995,20 +1013,20 @@ Explicit worker counts and normal parallel scheduling are retained after startup
                                  chain->gc,
                                  image->base.row_pitches[0] / 4,
                                  this_lines,
-@@ -1905,6 +1896,12 @@
-          y_start += this_lines;
-          y_todo -= this_lines;
+@@ -1931,6 +1922,12 @@
        }
-+   }
-+
+    }
+
 +   if (image->pixmap) {
 +#ifdef HAVE_X11_DRM
 +      return x11_present_to_x11_dri3(chain, image_index, target_msc, present_mode);
 +#endif
-    }
-
++   }
++
     xcb_flush(chain->conn);
-@@ -2074,8 +2071,8 @@
+
+    /* We don't have queued present here.
+@@ -2098,8 +2095,8 @@
     x11_capture_trace(chain);
 
     VkResult result;
@@ -1019,7 +1037,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     else
  #ifdef HAVE_X11_DRM
        result = x11_present_to_x11_dri3(chain, image_index, target_msc, present_mode);
-@@ -2522,7 +2519,7 @@
+@@ -2546,7 +2543,7 @@
 
        /* Not necessary to block when we have explicit sync */
        bool need_fence_wait =
@@ -1028,7 +1046,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
              !chain->base.image_info.explicit_sync;
 
        bool need_timing_fence_wait = x11_swapchain_present_timing_is_out_of_order_completion(
-@@ -2627,7 +2624,7 @@
+@@ -2651,7 +2648,7 @@
        return result;
 
     image->update_region = None;
@@ -1037,7 +1055,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        return VK_SUCCESS;
 
  #ifdef HAVE_X11_DRM
-@@ -2638,7 +2635,22 @@
+@@ -2662,7 +2659,22 @@
     image->update_region = xcb_generate_id(chain->conn);
     xcb_xfixes_create_region(chain->conn, image->update_region, 0, NULL);
 
@@ -1061,7 +1079,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        image->shmseg = xcb_generate_id(chain->conn);
 
        xcb_shm_attach(chain->conn,
-@@ -2766,6 +2778,7 @@
+@@ -2790,6 +2802,7 @@
     xcb_discard_reply(chain->conn, cookie.sequence);
 
  fail_image:
@@ -1069,7 +1087,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     wsi_destroy_image(&chain->base, &image->base);
 
  #else
-@@ -2780,11 +2793,14 @@
+@@ -2804,11 +2817,14 @@
                   struct x11_image *image)
  {
     xcb_void_cookie_t cookie;
@@ -1088,7 +1106,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
  #endif
 
        cookie = xcb_free_pixmap(chain->conn, image->pixmap);
-@@ -2913,7 +2929,7 @@
+@@ -2937,7 +2953,7 @@
  {
     const struct wsi_device *wsi_device = chain->base.wsi;
 
@@ -1097,7 +1115,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        return false;
 
     struct wsi_drm_image_params drm_image_params;
-@@ -3201,7 +3217,9 @@
+@@ -3225,7 +3241,9 @@
     struct wsi_base_image_params *image_params = NULL;
     struct wsi_cpu_image_params cpu_image_params;
     uint64_t *modifiers[2] = {NULL, NULL};
@@ -1108,7 +1126,7 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        cpu_image_params = (struct wsi_cpu_image_params) {
           .base.image_type = WSI_IMAGE_TYPE_CPU,
           .alloc_shm = wsi_conn->has_mit_shm ? &alloc_shm : NULL,
-@@ -3272,6 +3290,9 @@
+@@ -3296,6 +3314,9 @@
     chain->status = VK_SUCCESS;
     chain->has_dri3_modifiers = wsi_conn->has_dri3_modifiers;
     chain->has_mit_shm = wsi_conn->has_mit_shm;
@@ -1120,7 +1138,33 @@ Explicit worker counts and normal parallel scheduling are retained after startup
 
 --- a/src/vulkan/wsi/wsi_common_drm.c
 +++ b/src/vulkan/wsi/wsi_common_drm.c
-@@ -367,6 +367,9 @@
+@@ -36,6 +36,7 @@
+ #include "drm-uapi/drm_fourcc.h"
+ #include "drm-uapi/dma-buf.h"
+ #include "util/libsync.h"
++#include "util/dmabuf_completion.h"
+
+ #include <errno.h>
+ #include <time.h>
+@@ -51,7 +52,7 @@
+       .flags = DMA_BUF_SYNC_RW,
+       .fd = -1,
+    };
+-   int ret = drmIoctl(dma_buf_fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &export);
++   int ret = mesa_dmabuf_export_sync_file(dma_buf_fd, &export);
+    if (ret) {
+       if (errno == ENOTTY || errno == EBADF || errno == ENOSYS) {
+          return VK_ERROR_FEATURE_NOT_PRESENT;
+@@ -73,7 +74,7 @@
+       .flags = DMA_BUF_SYNC_RW,
+       .fd = sync_file_fd,
+    };
+-   int ret = drmIoctl(dma_buf_fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &import);
++   int ret = mesa_dmabuf_import_sync_file(dma_buf_fd, &import);
+    if (ret) {
+       if (errno == ENOTTY || errno == EBADF || errno == ENOSYS) {
+          return VK_ERROR_FEATURE_NOT_PRESENT;
+@@ -367,6 +368,9 @@
  VkResult
  wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain)
  {
@@ -1130,12 +1174,6 @@ Explicit worker counts and normal parallel scheduling are retained after startup
     /* We don't need implicit sync if explicit sync is available through the
      * window system protocol.
      */
-PATCH
-    mesa_completion_patch
-}
-
-mesa_completion_patch() {
-    cat <<'PATCH'
 --- /dev/null
 +++ b/src/util/dmabuf_completion.h
 @@ -0,0 +1,69 @@
@@ -1208,30 +1246,6 @@ mesa_completion_patch() {
 +   return mesa_dmabuf_wait(sync->fd, POLLIN);
 +}
 +#endif
---- a/src/gallium/drivers/zink/zink_screen.c
-+++ b/src/gallium/drivers/zink/zink_screen.c
-@@ -99,1 +99,2 @@
--#include "drm-uapi/dma-buf.h"
-+#include "drm-uapi/dma-buf.h"
-+#include "util/dmabuf_completion.h"
-@@ -2532,1 +2532,1 @@
--   int ret = drmIoctl(fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &export);
-+   int ret = mesa_dmabuf_export_sync_file(fd, &export);
-@@ -2591,1 +2591,1 @@
--      int ioctl_ret = drmIoctl(fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &import);
-+      int ioctl_ret = mesa_dmabuf_import_sync_file(fd, &import);
---- a/src/vulkan/wsi/wsi_common_drm.c
-+++ b/src/vulkan/wsi/wsi_common_drm.c
-@@ -38,1 +38,2 @@
--#include "util/libsync.h"
-+#include "util/libsync.h"
-+#include "util/dmabuf_completion.h"
-@@ -54,1 +54,1 @@
--   int ret = drmIoctl(dma_buf_fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &export);
-+   int ret = mesa_dmabuf_export_sync_file(dma_buf_fd, &export);
-@@ -76,1 +76,1 @@
--   int ret = drmIoctl(dma_buf_fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &import);
-+   int ret = mesa_dmabuf_import_sync_file(dma_buf_fd, &import);
 PATCH
 }
 
@@ -3619,7 +3633,8 @@ MESA_OPTIONS
 }
 
 mesa_source() {
-    printf '%s\n' 'version=26.2.3' 'archive_sha=1628058a8d2c0615975de5a15ab7bbb9638c50000b5bed9456ff423ea034a81f'
+    printf '%s\n' 'version=26.3.1' 'archive_sha=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961'
+    printf '%s\n' 'protocols_version=1.49' 'protocols_sha=ec4c8f74942d6dff7ace8b4ce4764f0ef9ff618a935d974ea77edee2ad240b14'
 }
 
 mesa_probe_source() {
@@ -4451,7 +4466,7 @@ prepare_meson() {
     if [ -n "$meson_tool" ] && python3 -c '
 import re, sys
 match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[.-].*)?", sys.argv[1])
-sys.exit(0 if match and tuple(map(int, match.groups())) >= (1, 4, 0) else 1)
+sys.exit(0 if match and tuple(map(int, match.groups())) >= (1, 5, 0) else 1)
 ' "$("$meson_tool" --version)"; then return; fi
     meson_version=1.7.2
     meson_sha=4d40d63aa748a9c139cc41ab9bffe43edd113c5639d78bde81544ca955aea890
@@ -4477,10 +4492,8 @@ sys.exit(0 if match and tuple(map(int, match.groups())) >= (1, 4, 0) else 1)
 }
 
 prepare_wayland_protocols() {
-    pkg-config --atleast-version=1.41 wayland-protocols && return
+    pkg-config --atleast-version="$protocols_version" wayland-protocols && return
     # XML build inputs only: do not replace the distribution's Wayland runtime.
-    protocols_version=1.41
-    protocols_sha=2786b6b1b79965e313f2c289c12075b9ed700d41844810c51afda10ee329576b
     protocols_prefix=$work/tools/wayland-protocols-$protocols_version
     if [ ! -f "$protocols_prefix/.complete" ]; then
         protocols_archive=/var/cache/magicdesk/mesa/downloads/wayland-protocols-$protocols_version.tar.xz
@@ -4496,7 +4509,10 @@ prepare_wayland_protocols() {
         rm -rf "$work/protocols-source" "$work/protocols-build" "$protocols_prefix"
         mkdir -p "$work/protocols-source"
         tar --no-same-owner -xJf "$protocols_archive" --strip-components=1 -C "$work/protocols-source"
-        "$meson_tool" setup "$work/protocols-build" "$work/protocols-source" \
+        # Request upstream's XML-only installation. An auto-detected older
+        # scanner can reject unrelated protocols when generating optional headers.
+        PKG_CONFIG_LIBDIR=/dev/null PKG_CONFIG_PATH= \
+            "$meson_tool" setup "$work/protocols-build" "$work/protocols-source" \
             --prefix="$protocols_prefix" --wrap-mode=nodownload -Dtests=false </dev/null
         "$meson_tool" install -C "$work/protocols-build" </dev/null
         touch "$protocols_prefix/.complete"
@@ -5629,13 +5645,25 @@ NIXOS_KWIN_PATCH
 NIXOS_SETUP
     mesa_source
     cat <<'NIXOS_SETUP'
-printf '{ version = "%s"; sha256 = "%s"; }\n' "$version" "$archive_sha" > magicdesk-files/mesa-source.nix
+printf '{ version = "%s"; sha256 = "%s"; protocols = { version = "%s"; sha256 = "%s"; }; }\n' \
+    "$version" "$archive_sha" "$protocols_version" "$protocols_sha" > magicdesk-files/mesa-source.nix
 cat > magicdesk-mesa.nix <<'NIXOS_MESA'
 { lib, stdenv, fetchurl, meson, ninja, pkg-config, bison, flex, python3,
   libdrm, expat, zstd, zlib, elfutils, wayland, wayland-protocols, wayland-scanner,
   libglvnd, vulkan-headers, glslang, libx11, libxext, libxfixes, libxxf86vm,
   libxrandr, libxshmfence, libxcb }:
 let source = import ./magicdesk-files/mesa-source.nix;
+    protocols = if lib.versionAtLeast wayland-protocols.version source.protocols.version then wayland-protocols
+      else stdenv.mkDerivation {
+        pname = "magicdesk-wayland-protocols";
+        inherit (source.protocols) version;
+        src = fetchurl {
+          url = "https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/${source.protocols.version}/downloads/wayland-protocols-${source.protocols.version}.tar.xz";
+          inherit (source.protocols) sha256;
+        };
+        nativeBuildInputs = [ meson ninja pkg-config ];
+        mesonFlags = [ "-Dtests=false" "--wrap-mode=nodownload" ];
+      };
 in stdenv.mkDerivation {
   pname = "magicdesk-mesa";
   inherit (source) version;
@@ -5647,7 +5675,7 @@ in stdenv.mkDerivation {
   '';
   nativeBuildInputs = [ meson ninja pkg-config bison flex wayland-scanner
     (python3.withPackages (p: [ p.mako p.pyyaml p.ply p.packaging ])) ];
-  buildInputs = [ libdrm expat zstd zlib elfutils wayland wayland-protocols libglvnd
+  buildInputs = [ libdrm expat zstd zlib elfutils wayland protocols libglvnd
     vulkan-headers glslang libx11 libxext libxfixes libxxf86vm libxrandr libxshmfence libxcb ];
   mesonFlags = lib.filter (value: value != "")
     (lib.splitString "\n" (builtins.readFile ./magicdesk-files/mesa-options)) ++ [
@@ -7018,6 +7046,7 @@ package_exec() (
     admin_exec "$package_target" --env DEBIAN_FRONTEND=noninteractive --env SYSTEMD_IN_CHROOT=1 --env LC_ALL=C "$@"
 )
 if [ "$#" = 1 ] && [ "$1" = --print-mesa-patch ]; then mesa_patch; exit 0; fi
+if [ "$#" = 1 ] && [ "$1" = --print-mesa-source ]; then mesa_source; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-flatpak-gl-helper ]; then flatpak_gl_helper; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-snap-gpu-helper ]; then snap_gpu_helper; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-system-setup ]; then system_setup; exit 0; fi

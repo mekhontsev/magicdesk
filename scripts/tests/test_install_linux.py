@@ -2878,7 +2878,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         self.assertIn("dev->local_fd, &timestamp) == 0", result.stdout)
         self.assertIn("kgsl_read_gpu_timestamp(dev->fd, ts)", result.stdout)
         self.assertIn('-   if (instance->vk.enabled_extensions.KHR_display)', result.stdout)
-        self.assertIn('+   /* KGSL is render-only.', result.stdout)
+        self.assertIn('.can_query_gpu_timestamp = kgsl_can_query_gpu_timestamp,', result.stdout)
         for extension in ("KHR_calibrated_timestamps", "EXT_calibrated_timestamps"):
             self.assertIn(f"+      .{extension} = has_calibrated_timestamps,", result.stdout)
         self.assertEqual([], self.calls())
@@ -2891,7 +2891,9 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         self.assertIn('chain->image_info.image_type != WSI_IMAGE_TYPE_DRM', patch)
         parsed = subprocess.run(['git', 'apply', '--numstat'], input=patch,
                                 text=True, capture_output=True, check=True)
-        self.assertIn('3\t0\tsrc/vulkan/wsi/wsi_common_drm.c', parsed.stdout)
+        files = [row.split('\t')[2] for row in parsed.stdout.splitlines()]
+        self.assertIn('src/vulkan/wsi/wsi_common_drm.c', files)
+        self.assertEqual(len(files), len(set(files)), 'each source must be patched in one pass')
         self.assertIn('(chain->cpu_present || x11_needs_wait_for_fences(', patch)
         self.assertIn('if (image->shm_fence)', patch)
         self.assertNotIn('MDWSI', patch)
@@ -2963,11 +2965,12 @@ sys.exit(int(os.environ['BUILD_STATUS']))
 
     def protocols_helper(self):
         payload = self.run_script('--print-graphics-setup').stdout
-        return payload[payload.index('prepare_wayland_protocols() {'):payload.index('\nprepare_glvnd() {')]
+        pins = [line for line in payload.splitlines() if line.startswith(('protocols_version=', 'protocols_sha='))]
+        return '\n'.join(pins) + '\n' + payload[payload.index('prepare_wayland_protocols() {'):payload.index('\nprepare_glvnd() {')]
 
     def test_protocols_bootstrap_keeps_sufficient_system_version(self):
         tool = self.directory / 'pkg-config'
-        tool.write_text('#!/bin/sh\ntest "$1" = --atleast-version=1.41 && test "$2" = wayland-protocols\n')
+        tool.write_text('#!/bin/sh\ntest "$1" = --atleast-version=1.49 && test "$2" = wayland-protocols\n')
         tool.chmod(0o755)
         run = subprocess.run(['sh', '-eu', '-c', self.protocols_helper() +
                               '\nprepare_wayland_protocols\nprintf "%s" "$PKG_CONFIG_PATH"'],
@@ -2978,7 +2981,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
 
     def test_protocols_bootstrap_reuses_private_build_inputs(self):
         tool = self.directory / 'pkg-config'
-        prefix = self.directory / 'tools/wayland-protocols-1.41'
+        prefix = self.directory / 'tools/wayland-protocols-1.49'
         prefix.mkdir(parents=True)
         (prefix / '.complete').touch()
         tool.write_text('#!/bin/sh\ncase "$PKG_CONFIG_PATH" in */share/pkgconfig:/previous) exit 0;; *) exit 1;; esac\n')
@@ -2996,7 +2999,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
             tool = self.directory / name
             tool.write_text('#!/bin/sh\n' + body + '\n')
             tool.chmod(0o755)
-        (self.directory / 'wayland-protocols-1.41.tar.xz.part').write_text('invalid archive')
+        (self.directory / 'wayland-protocols-1.49.tar.xz.part').write_text('invalid archive')
         helper = self.protocols_helper().replace('/var/cache/magicdesk/mesa/downloads', str(self.directory))
         run = subprocess.run(['sh', '-eu', '-c', helper + '\nprepare_wayland_protocols'],
                              env=dict(self.environment, work=str(self.directory)),
@@ -3067,7 +3070,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         tools = self.directory / 'tools' / 'meson-1.7.2'
         tools.mkdir(parents=True)
         (tools / '.complete').touch()
-        for version, system in [('1.3.2', False), ('1.4.0', True), ('1.7.2', True),
+        for version, system in [('1.4.2', False), ('1.5.0', True), ('1.7.2', True),
                                 ('1.10.0', True), ('unknown', False)]:
             with self.subTest(version=version):
                 system_meson.write_text('#!/bin/sh\nprintf "%s\\n" "' + version + '"\n')

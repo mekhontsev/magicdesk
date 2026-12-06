@@ -5,7 +5,10 @@
 #include <stdint.h>
 #include <sys/ioctl.h>
 #include <xf86drm.h>
+static int test_poll(struct pollfd *fds, nfds_t count, int timeout);
+#define poll test_poll
 #include "src/util/dmabuf_completion.h"
+#undef poll
 
 static int denial, validation = EINVAL, poll_error, interrupts;
 static unsigned exports, imports, validations, waits;
@@ -29,7 +32,7 @@ int drmIoctl(int fd, unsigned long command, void *argument) {
     return denial ? -1 : 0;
 }
 
-int poll(struct pollfd *fds, nfds_t count, int timeout) {
+static int test_poll(struct pollfd *fds, nfds_t count, int timeout) {
     assert(count == 1 && timeout == -1);
     assert(fds->fd == (imports ? 43 : 42) && fds->events == expected_events);
     ++waits;
