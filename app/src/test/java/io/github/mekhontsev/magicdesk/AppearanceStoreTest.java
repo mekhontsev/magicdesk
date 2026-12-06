@@ -86,7 +86,7 @@ public final class AppearanceStoreTest {
                 """ + RuntimeSourceFixture.nestedClass("AppearanceStore", "Resolved")
                         + RuntimeSourceFixture.nestedClass("AppearanceStore", "ResolvedAppearance")
                         + RuntimeSourceFixture.topLevelMethods("AppearanceStore", "assets", "presented", "resolved", "current")
-                        + RuntimeSourceFixture.methods("AppearanceStore", "change", "prepareAssets", "pruneUnusedBundles") + """
+                        + RuntimeSourceFixture.methods("AppearanceStore", "change", "prepareAssets", "pruneUnusedBundles", "finishRestore") + """
                 }
                 static void prune() {
                     try { AppearanceStore.pruneUnusedBundles(); }
@@ -171,6 +171,16 @@ public final class AppearanceStoreTest {
                     try { AppearanceStore.prepareAssets(new ShellAppearance(new ShellResources("during-cleanup"))); }
                     catch (IllegalStateException expected) { failed = true; }
                     check(failed, "cleanup gate allowed new asset preparation");
+                    AppearanceStore.sPruning = false;
+                    var saved = new WorkspaceAppearance("saved-bundle");
+                    AppearanceStore.sLoading = saved;
+                    var before = AppearanceStore.sResolved;
+                    check(AppearanceStore.finishRestore(before, AppearanceStore.sAssetGeneration, saved, Map.of()), "fallback not published");
+                    check(AppearanceStore.sResolved.state() == saved && AppearanceStore.assets(null) == ThemeAssets.Prepared.EMPTY,
+                            "decoding failure lost the saved theme or published an invalid asset");
+                    prune();
+                    check(ThemeAssets.retained.contains("saved-bundle"), "cleanup removed the saved bundle after fallback");
+                    check(!AppearanceStore.finishRestore(before, generation, saved, Map.of()), "stale decoder overwrote the winner");
                 }
                 """);
     }

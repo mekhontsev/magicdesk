@@ -51,18 +51,24 @@ public final class AppearanceStore {
         final Context app = context.getApplicationContext();
         sLoading = pending;
         new Thread(() -> {
+            Map<ShellResources, ThemeAssets.Prepared> prepared;
             try {
-                var prepared = WorkspaceAppearanceAssets.prepare(app, pending.resources(), Map.of(), Map.of());
-                synchronized (AppearanceStore.class) {
-                    if (sPruning || sAssetGeneration != generation || sResolved != before || sLoading != pending) return;
-                    sResolved = new Resolved(pending, prepared); sLoading = null;
-                }
-                changed();
+                prepared = WorkspaceAppearanceAssets.prepare(app, pending.resources(), Map.of(), Map.of());
             } catch (Exception error) {
-                synchronized (AppearanceStore.class) { if (sLoading == pending) sLoading = null; }
                 android.util.Log.w("MagicDeskAppearance", "Could not prepare saved appearance assets", error);
+                prepared = Map.of();
             }
+            if (finishRestore(before, generation, pending, prepared)) changed();
         }, "MagicDeskAppearance").start();
+    }
+
+    private static synchronized boolean finishRestore(Resolved before, long generation, WorkspaceAppearance pending,
+            Map<ShellResources, ThemeAssets.Prepared> prepared) {
+        if (sLoading != pending) return false;
+        sLoading = null;
+        if (sPruning || sAssetGeneration != generation || sResolved != before) return false;
+        sResolved = new Resolved(pending, prepared);
+        return true;
     }
 
     public static ShellAppearance current() { return sResolved.state().current(); }
