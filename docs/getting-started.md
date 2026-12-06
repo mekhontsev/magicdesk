@@ -267,9 +267,9 @@ Choose one of these entries to run an individual application.
 
 For a whole Linux desktop in one viewer, open **Xfce Desktop** with the `xfce`
 profile, **Weston Desktop** with `weston`, or **Plasma Desktop** with `plasma`
-on Debian or SteamOS. Fedora's `gnome` profile adds
-**GNOME Shell (development kit)**; it remains experimental and needs a working
-Linux system bus. The `apps` profile does not install a whole desktop, and `none`
+on Debian, Ubuntu 26.04, SteamOS or NixOS. Fedora and Ubuntu 26.04 also offer
+**GNOME Shell (development kit)**. Long-press its entry, open **Launch options**
+and enable **Start system services** for the Linux system bus. The `apps` profile does not install a whole desktop, and `none`
 installs console tools only. See the [profile limits](shroot.md#linux-installer).
 
 For a login shell, choose **Terminal sessions > New session > Shroot environments**,

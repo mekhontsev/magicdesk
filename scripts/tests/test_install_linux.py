@@ -106,8 +106,11 @@ if stage in ("exec", "login"):
     initial = os.environ.get('TEST_NIXOS_UNACTIVATED') and not bootstrap.exists()
     if initial and stage == 'login':
         sys.exit(1)
-    if stage == 'exec' and any(a.endswith('-bash-interactive-5.3p9/bin/bash') for a in args):
+    if stage == 'exec' and any('-bash-interactive-' in a and a.endswith('/bin/bash') for a in args):
         script = sys.stdin.read()
+        version = os.environ.get('TEST_DISTRO_VERSION', '26.11')
+        if f'[ "$VERSION_ID" = "{version}" ]' not in script:
+            sys.exit(1)
         if 'exec "$system/activate"' in script:
             bootstrap.write_text(script)
             sys.exit(0)
@@ -119,14 +122,14 @@ if stage in ("exec", "login"):
     stage = "setup" if "-s" in args else "detect" if len(args) == 8 else "validate"
     if stage == "detect":
         distro = os.environ.get("TEST_DISTRO", "debian")
-        versions = {"ubuntu": "26.04", "alpine": "3.25.0", "fedora": "45"}
+        versions = {"ubuntu": "26.04", "alpine": "3.25.0", "fedora": "45", "nixos": "26.11"}
         version = os.environ.get("TEST_DISTRO_VERSION", versions.get(distro, ""))
         print(f"{distro}:{version}")
     if stage == "setup":
         payload = sys.stdin.read()
         if args[-3] in ("turnip", "software", "auto"):
             stage = "graphics"
-        if "version=6.3.6" in payload:
+        if "work=/var/cache/magicdesk/kwin/" in payload:
             stage = "kwin"
         if "version=13.0.4" in payload:
             stage = "weston"
@@ -205,7 +208,7 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         self.assertIn('auto      Current network (recommended)', output)
         self.assertIn('preserve  Keep the Linux image/current Linux DNS settings', output)
         self.assertIn('Network [auto]', output)
-        self.assertGreater(output.index('Network [auto]'), output.index('Additional settings ('))
+        self.assertGreater(output.index('Network [auto]'), output.index('Additional settings?'))
         self.assertEqual([['dns', '--check', 'system']], self.dns_checks())
         self.assertIn('Linux is ready: work', output)
 
@@ -236,7 +239,7 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
             self.assertEqual([], self.calls())
 
     def test_source_builds_run_dependencies_before_compilers(self):
-        for distro, gpu in (('steamos', 'auto'), ('debian', 'turnip')):
+        for distro, gpu in (('steamos', 'auto'), ('debian', 'turnip'), ('ubuntu', 'turnip')):
             with self.subTest(distro=distro, gpu=gpu):
                 self.log.unlink(missing_ok=True)
                 result = self.run_script('--yes', '--resume', '--distro', distro,
@@ -280,7 +283,7 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
                     with self.subTest(recipe=suffix, family=family, phase=phase):
                         result = subprocess.run(['sh', '-c', fragment], capture_output=True,
                                                 text=True, timeout=5,
-                                                env={**os.environ, 'family': family, 'build_phase': phase})
+                                                env={**os.environ, 'family': family, 'ID': 'debian', 'build_phase': phase})
                         self.assertEqual(0, result.returncode, result.stderr)
                         self.assertEqual(expected, result.stdout)
 
@@ -360,7 +363,7 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
     def test_interactive_dns_repair_follows_configuration_and_retries_only_dns(self):
         output = self.questions(b'alpine\nwork\nxfce\nsoftware\nkeep\nkeep\nbasic\nn\nauto\ninvalid\n192.0.2.1\ny\n',
                                 TEST_DNS_ERROR='No active-network DNS servers')
-        self.assertGreater(output.index('Cannot prepare guest DNS'), output.index('Additional settings ('))
+        self.assertGreater(output.index('Cannot prepare guest DNS'), output.index('Additional settings?'))
         self.assertEqual(1, output.count('Distribution ['))
         self.assertEqual([['dns', '--check', value] for value in ('system', 'system', 'invalid', '192.0.2.1')], self.dns_checks())
         install = next(c for c in self.calls() if c[0] == 'install')
@@ -576,6 +579,10 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         self.assertIn('for node in kmsg fuse', prepare)
         self.assertLess(prepare.index('test "$$" = 1'), prepare.index('umask 022'))
         self.assertLess(prepare.index('umask 022'), prepare.index('mkdir'))
+        staging = prepare.index('mktemp -d /tmp/md-init-run.')
+        self.assertLess(prepare.index('mkdir -p /run /tmp /var/tmp'), staging)
+        self.assertLess(staging, prepare.index('rmdir "$run_mounts"'))
+        self.assertLess(prepare.index('rmdir "$run_mounts"'), prepare.index('tmpfs /tmp\n'))
         for persistent in ('/var', '/etc/runlevels', '/etc/rancher', '/var/lib/rancher'):
             self.assertNotIn('tmpfs ' + persistent + '\n', helper)
         subprocess.run(['sh', '-n'], input=helper, text=True, check=True)
@@ -1332,7 +1339,11 @@ packages ninja meson pkgconf
         end = setup.index('\nif [ "$fonts" != keep ]; then', start)
         applications = self.directory / 'local/share/applications'
         applications.mkdir(parents=True)
-        for program in ('xfce4-session', 'weston', 'gnome-shell', 'startplasma-x11', 'startplasma-wayland'):
+        for session_dir in ('xsessions', 'wayland-sessions'):
+            (self.directory / session_dir).mkdir()
+            (self.directory / session_dir / 'plasma.desktop').touch()
+        for program in ('xfce4-session', 'weston', 'gnome-shell', 'startplasma-x11', 'startplasma-wayland',
+                        'kwin_x11', 'kwin_wayland'):
             executable = self.directory / program
             executable.write_text('#!/bin/sh\nexit 0\n')
             executable.chmod(0o755)
@@ -1341,6 +1352,7 @@ packages ninja meson pkgconf
         custom = applications / 'user.desktop'
         custom.write_text('user entry')
         command = setup[start:end].replace('/usr/local/', str(self.directory / 'local') + '/')
+        command = command.replace('/usr/share/', str(self.directory) + '/')
         titles = {'xfce': 'Xfce Desktop', 'weston': 'Weston Desktop', 'gnome': 'GNOME Shell (development kit)',
                   'plasma-x11': 'Plasma Desktop (x11)', 'plasma-wayland': 'Plasma Desktop (wayland)'}
         for gui, modes in [('keep', ['xfce']), ('plasma', ['xfce', 'plasma-x11', 'plasma-wayland']),
@@ -1526,7 +1538,6 @@ packages ninja meson pkgconf
         executable.write_text('#!/bin/sh\nexit 0\n')
         executable.chmod(0o755)
         selection = self.directory / 'plasma-kwin.sh'
-        selection.write_text('kwin_prefix=' + shlex.quote(str(kwin)) + '\n')
         launcher = self.run_script('--print-desktop-session').stdout
         launcher = launcher.replace('/etc/profile.d/', str(profiles) + '/')
         launcher = launcher.replace('/etc/magicdesk/plasma-kwin.sh', str(selection))
@@ -1535,7 +1546,9 @@ packages ninja meson pkgconf
                            DBUS_SESSION_BUS_ADDRESS='unix:path=/existing-bus')
         for key in ('MAGICDESK_MESA_PREFIX', 'KWIN_COMPOSE', 'QT_QUICK_BACKEND'):
             environment.pop(key, None)
-        for gpu in ('software', 'turnip'):
+        for gpu in ('software', 'software-opengl', 'turnip'):
+            selection.write_text('kwin_prefix=' + shlex.quote(str(kwin)) + '\n'
+                                 + ('kwin_software_opengl=yes\n' if gpu == 'software-opengl' else ''))
             (profiles / 'magicdesk-graphics.sh').write_text(
                 'export MAGICDESK_MESA_PREFIX=/opt/private-mesa\n' if gpu == 'turnip' else
                 'export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe\n')
@@ -1549,16 +1562,16 @@ packages ninja meson pkgconf
                     env = captured['env']
                     if mode == 'weston':
                         self.assertIn('--renderer=' + ('gl' if gpu == 'turnip' else 'pixman'), captured['argv'])
-                    elif mode == 'plasma-wayland' and gpu == 'software':
-                        self.assertEqual('Q', env['KWIN_COMPOSE'])
+                    elif mode == 'plasma-wayland' and gpu != 'turnip':
+                        self.assertEqual('Q' if gpu == 'software' else 'O2', env['KWIN_COMPOSE'])
                         self.assertEqual('software', env['QT_QUICK_BACKEND'])
-                    elif mode == 'plasma-x11' and gpu == 'software':
+                    elif mode == 'plasma-x11' and gpu != 'turnip':
                         self.assertNotIn('KWIN_COMPOSE', env)
                         self.assertEqual('software', env['QT_QUICK_BACKEND'])
                     else:
                         self.assertNotIn('KWIN_COMPOSE', env)
                         self.assertNotIn('QT_QUICK_BACKEND', env)
-                    self.assertEqual(mode == 'plasma-wayland' and gpu == 'turnip',
+                    self.assertEqual(mode == 'plasma-wayland' and gpu != 'software',
                                      env['PATH'].startswith(str(kwin / 'bin') + ':'))
                     if gpu == 'turnip':
                         self.assertEqual('/opt/private-mesa', env['MAGICDESK_MESA_PREFIX'])
@@ -1566,7 +1579,7 @@ packages ninja meson pkgconf
         rejected = subprocess.run(['sh', '-c', launcher, 'desktop', 'plasma-wayland'],
                                   env=environment, capture_output=True, text=True, timeout=5)
         self.assertNotEqual(0, rejected.returncode)
-        self.assertIn('Complete Plasma Turnip setup', rejected.stderr)
+        self.assertIn('Complete Plasma Wayland setup', rejected.stderr)
 
     def test_software_profile_uses_verified_lavapipe_on_steamos_only(self):
         payload = self.run_script('--print-graphics-setup', TEST_UID='10001').stdout
@@ -1915,7 +1928,7 @@ packages ninja meson pkgconf
         self.assertIn('m_presentationBuffer = m_backend->backend()->importBuffer', kwin)
         self.assertNotIn('bool WaylandCompositor::createRenderer()', kwin)
         self.assertIn('KGSL is unavailable', Path(str(self.payload) + '.gpu').read_text())
-        self.assertIn('Plasma Desktop (wayland)', result.stdout)
+        self.assertIn('search for Plasma Desktop', result.stdout)
         self.assertNotIn('Individual apps:', result.stdout)
         self.assertEqual(0, subprocess.run(['sh', '-n'], input=kwin, text=True).returncode)
 
@@ -1927,7 +1940,7 @@ packages ninja meson pkgconf
         self.assertTrue(Path(str(self.payload) + '.gpu').is_file())
 
     def test_kwin_patch_versions_share_fence_contract(self):
-        for version in ('6.2.5', '6.3.6', '6.6.6'):
+        for version in ('6.2.5', '6.3.6', '6.6.6', '6.6.7', '6.8.4'):
             result = self.run_script('--print-kwin-patch', version, TEST_UID='10001')
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn('DMA_BUF_IOCTL_EXPORT_SYNC_FILE', result.stdout)
@@ -1937,7 +1950,7 @@ packages ninja meson pkgconf
         self.assertNotEqual(0, self.run_script('--print-kwin-patch', '6.4.0').returncode)
 
     def test_kwin_patch_versions_forward_client_capture_and_retain_host_request(self):
-        for version in ('6.2.5', '6.3.6', '6.6.6'):
+        for version in ('6.2.5', '6.3.6', '6.6.6', '6.6.7', '6.8.4'):
             with self.subTest(version=version):
                 result = self.run_script('--print-kwin-patch', version, TEST_UID='10001')
                 self.assertEqual(0, result.returncode, result.stderr)
@@ -1945,6 +1958,8 @@ packages ninja meson pkgconf
                                       if line.startswith('+') and not line.startswith('+++'))
                 self.assertIn('&PointerInterface::focusedSurfaceChanged', additions)
                 self.assertIn('&LockedPointerV1Interface::lockedChanged', additions)
+                notification = 'lockedPointerRegionChanged' if version == '6.8.4' else 'pointerConstraintsChanged'
+                self.assertIn(f'&SurfaceInterface::{notification}', additions)
                 self.assertIn('PointerConstraints::LifeTime::Persistent', additions)
                 self.assertIn('!locked && m_automaticPointerLock', additions)
                 self.assertIn('m_automaticPointerLock = false;', additions)
@@ -1952,13 +1967,16 @@ packages ninja meson pkgconf
                 self.assertEqual([], self.calls())
 
     def test_kwin_patch_versions_use_enter_coordinates_without_waiting_for_motion(self):
-        for version in ('6.2.5', '6.3.6', '6.6.6'):
+        for version in ('6.2.5', '6.3.6', '6.6.6', '6.6.7', '6.8.4'):
             with self.subTest(version=version):
                 result = self.run_script('--print-kwin-patch', version, TEST_UID='10001')
                 self.assertEqual(0, result.returncode, result.stderr)
                 enter = result.stdout.split('connect(pointer, &Pointer::entered,', 1)[1]
                 enter = enter.split('connect(pointer, &Pointer::left,', 1)[0]
-                if version == '6.6.6':
+                if version == '6.8.4':
+                    self.assertIn('output->transform().inverted().map(inPanel, panelSize)', result.stdout)
+                    self.assertEqual(2, result.stdout.count('+        Q_EMIT pointerMotionAbsolute(position(output, relativeToSurface),'))
+                elif version in ('6.6.6', '6.6.7'):
                     self.assertIn('findSubSurface(m_pointer->enteredSurface())', enter)
                     self.assertIn('output->position() + relativeToSurface', enter)
                     self.assertIn('subsurface ? subsurface->position() : QPoint()', enter)
@@ -1967,7 +1985,8 @@ packages ninja meson pkgconf
                     self.assertIn('+        const QPointF absolutePos = output->geometry().topLeft() + relativeToSurface;', enter)
                     self.assertNotIn('findSubSurface', enter)
                 self.assertIn('std::chrono::steady_clock::now()', enter)
-                self.assertIn('+        Q_EMIT pointerMotionAbsolute(absolutePos, timestamp, this);', enter)
+                if version != '6.8.4':
+                    self.assertIn('+        Q_EMIT pointerMotionAbsolute(absolutePos, timestamp, this);', enter)
                 self.assertEqual([], self.calls())
 
     def test_steamos_update_failure_retains_environment_before_client_setup(self):
@@ -2055,7 +2074,8 @@ packages ninja meson pkgconf
     def test_desktop_launch_hints_match_generated_entry_not_app_protocol(self):
         profiles = (("xfce", "debian", "wayland", "Xfce Desktop"),
                     ("weston", "debian", "x11", "Weston Desktop"),
-                    ("gnome", "fedora", "x11", "GNOME Shell (development kit)"))
+                    ("gnome", "fedora", "x11", "GNOME Shell (development kit)"),
+                    ("gnome", "ubuntu", "wayland", "GNOME Shell (development kit)"))
         for gui, distro, protocol, title in profiles:
             with self.subTest(gui=gui):
                 result = self.run_script("--yes", "--distro", distro, "--gui", gui, "--protocol", protocol)
@@ -2068,6 +2088,21 @@ packages ninja meson pkgconf
                         self.assertNotIn(other_title, hints)
                 if gui == "gnome":
                     self.assertIn("requires a Linux system bus", hints)
+                    self.assertIn('enable Start system services', result.stdout)
+
+    def test_nested_gnome_installs_distro_devkit_and_shared_session_services(self):
+        setup = self.run_script('--print-system-setup').stdout
+        start = setup.index('    case "$gui:$family" in')
+        selection = setup[start:setup.index('\n    esac\n', start) + len('\n    esac')]
+        for family, expected in [('apt', {'systemd-sysv', 'dbus', 'mutter-dev-bin'}),
+                                 ('dnf', {'systemd', 'dbus-broker', 'mutter-devkit'})]:
+            with self.subTest(family=family):
+                result = subprocess.run(
+                    ['sh', '-eu', '-c', 'packages() { printf "%s\\n" "$@"; }\n' + selection],
+                    env=dict(self.environment, gui='gnome', family=family),
+                    capture_output=True, text=True, check=True)
+                self.assertEqual(expected | {'gnome-shell', 'at-spi2-core', 'ptyxis', 'nautilus',
+                                             'gnome-text-editor'}, set(result.stdout.splitlines()))
 
     def test_console_only_hints_do_not_offer_uninstalled_gui(self):
         result = self.run_script("--yes", "--name", "tools", "--gui", "none")
@@ -2096,7 +2131,7 @@ packages ninja meson pkgconf
         plasma = self.run_script('--print-desktop-session').stdout
         self.assertLess(plasma.index('mkdir -p -m 1777 /tmp/.X11-unix'),
                         plasma.index('set -- startplasma-wayland'))
-        self.assertIn('Plasma Desktop (wayland)', result.stdout)
+        self.assertIn('search for Plasma Desktop', result.stdout)
         self.assertEqual("4", self.calls()[-1][-2])
         self.assertEqual(0, subprocess.run(["sh", "-n"], input=kwin, text=True).returncode)
 
@@ -2104,10 +2139,10 @@ packages ninja meson pkgconf
         for distro in ("alpine", "fedora", "arch"):
             result = self.run_script("--yes", "--distro", distro, "--gui", "plasma")
             self.assertNotEqual(0, result.returncode)
-            self.assertIn("requires Debian 13", result.stderr)
+            self.assertIn("not offered", result.stderr)
             self.assertEqual([], self.calls())
 
-    def test_ubuntu_plasma_uses_current_base_and_only_publishes_x11(self):
+    def test_ubuntu_plasma_only_publishes_registered_sessions(self):
         listing = self.run_script('--list').stdout.splitlines()
         self.assertEqual(1, sum(line.startswith('ubuntu') for line in listing))
         result = self.run_script('--yes', '--distro', 'ubuntu', '--gui', 'plasma')
@@ -2115,20 +2150,38 @@ packages ninja meson pkgconf
         download = next(c for c in self.calls() if c[0] == 'download')
         self.assertTrue(download[1].endswith('/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz'))
         self.assertEqual('5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd', download[-1])
-        self.assertNotIn('Plasma Desktop (wayland)', result.stdout)
-        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+        self.assertIn('plasma-session-x11 plasma-session-wayland', self.payload.read_text())
+        self.assertIn('version=6.6.7', Path(str(self.payload) + '.kwin').read_text())
         setup = self.payload.read_text()
         start = setup.index('    # Refresh only installer-owned entries')
-        entries = setup[start:setup.index('    rm -f', start)]
+        entries = setup[start:setup.index('    rm -f /usr/local/bin/', start)]
         entries = entries.replace('/usr/local/share/applications', str(self.directory))
-        subprocess.run(['sh', '-eu', '-c', 'command() { :; }\n' + entries],
-                       env=dict(self.environment, gui='plasma', ID='ubuntu'), check=True)
-        self.assertTrue((self.directory / 'magicdesk-plasma-x11.desktop').exists())
-        self.assertFalse((self.directory / 'magicdesk-plasma-wayland.desktop').exists())
+        entries = entries.replace('/usr/share/', str(self.directory) + '/')
+        def refresh(missing=''):
+            return subprocess.run(['sh', '-eu', '-c', 'command() { [ "$2" != "$missing" ]; }\n' + entries],
+                                  env=dict(self.environment, gui='plasma', ID='ubuntu', missing=missing),
+                                  text=True, capture_output=True)
+        self.assertNotEqual(0, refresh().returncode)
+        for name in ('xsessions', 'wayland-sessions'):
+            (self.directory / name).mkdir()
+            (self.directory / name / 'plasma.desktop').touch()
+        self.assertEqual(0, refresh().returncode)
+        wayland = self.directory / 'magicdesk-plasma-wayland.desktop'
+        self.assertIn('Exec=magicdesk-desktop-session plasma-wayland\n', wayland.read_text())
+        (self.directory / 'xsessions/plasma.desktop').unlink()
+        self.assertEqual(0, refresh().returncode)
+        self.assertFalse((self.directory / 'magicdesk-plasma-x11.desktop').exists())
+        self.assertTrue(wayland.exists())
+        for program in ('kwin_wayland', 'startplasma-wayland'):
+            failure = refresh(program)
+            self.assertNotEqual(0, failure.returncode)
+            self.assertIn(program, failure.stderr)
+            self.assertTrue(wayland.exists())
 
     def test_ubuntu_resume_preserves_release_and_rejects_unsupported_profiles(self):
         for version, gui, accepted in (('24.04', 'keep', True), ('24.04', 'xfce', True),
                                        ('26.04', 'plasma', True), ('24.04', 'plasma', False),
+                                       ('26.04', 'gnome', True), ('24.04', 'gnome', False),
                                        ('25.10', 'keep', False), ('', 'keep', False)):
             with self.subTest(version=version, gui=gui):
                 self.log.unlink(missing_ok=True)
@@ -2220,13 +2273,52 @@ packages ninja meson pkgconf
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(["login", "--probe", "login", "login", "login", "login"], [args[0] for args in self.calls()])
         self.assertEqual(["sh", "debian", "13"], self.calls()[2][-3:])
-        self.assertEqual(["keep", "both", "keep", "keep", "", "keep", "keep", ""], self.system_setup_call()[-8:])
+        self.assertEqual(["keep", "keep", "keep", "keep", "", "keep", "keep", ""], self.system_setup_call()[-8:])
         self.assertTrue(Path(str(self.payload) + '.weston').is_file())
         hints = result.stdout.split("Next steps:\n", 1)[1]
         self.assertIn("Existing GUI entries were preserved", hints)
         self.assertNotIn("Individual apps:", hints)
         self.assertNotIn("Whole desktop:", hints)
         self.assertIn("Console: shroot login existing\n", hints)
+
+    def test_resume_protocol_only_reconciles_managed_application_entries(self):
+        self.assertEqual(0, self.run_script('--resume', '--yes', '--name', 'test',
+                                            '--protocol', 'wayland').returncode)
+        self.assertEqual(['keep', 'wayland'], self.system_setup_call()[-8:-6])
+        setup = self.payload.read_text()
+        start = setup.index('if [ "$gui_services" = yes ] &&')
+        block = setup[start:setup.index('\nfi\n', start) + 4]
+        entries = self.directory / 'entries'
+        entries.mkdir()
+        block = block.replace('/usr/local/share/applications', str(entries))
+        def reconcile(services, protocol, gui='keep'):
+            subprocess.run(['sh', '-eu', '-c', 'command() { :; }\n' + block], check=True,
+                           env=dict(self.environment, gui=gui, family='apt', gui_services=services,
+                                    protocol=protocol))
+        desktop = entries / 'magicdesk-plasma-x11.desktop'
+        desktop.write_text('desktop')
+        other = entries / 'local-editor.desktop'
+        other.write_text('custom')
+        reconcile('no', 'both')
+        reconcile('yes', 'wayland')
+        self.assertEqual({desktop, other}, set(entries.iterdir()))
+        reconcile('yes', 'both', 'apps')
+        reconcile('yes', 'wayland')
+        reconcile('yes', 'keep')
+        self.assertEqual({desktop, other, *(entries / f'magicdesk-{app}-wayland.desktop'
+                                           for app in ('mousepad', 'terminal', 'thunar'))}, set(entries.iterdir()))
+        self.assertEqual('desktop', desktop.read_text())
+        self.assertEqual('custom', other.read_text())
+
+    @unittest.skipUnless(hasattr(os, 'openpty'), 'PTY required')
+    def test_resume_uses_detected_steam_choices_before_confirmation(self):
+        output = self.questions(b'\ny\n\nn\n', args=('--resume', '--name', 'steam', '--gpu', 'keep',
+                                '--timezone', 'keep', '--locale', 'keep'), TEST_DISTRO='steamos')
+        self.assertIn('GUI: plasma/keep [keep]', output)
+        self.assertNotIn('Additional repository packages', output)
+        self.assertNotIn('Downloaded package cache:', output)
+        self.assertIn('Cancelled.', output)
+        self.assertEqual(['login'], [c[0] for c in self.calls()])
 
     def test_weston_maintenance_recipe_is_shared_and_installs_dependencies_first(self):
         result = self.run_script('--yes', '--resume', '--name', 'work', '--gui', 'weston',
@@ -2331,8 +2423,8 @@ packages ninja meson pkgconf
                                  '--gpu', 'turnip', '--jobs', '3', '--package', 'ripgrep')
         self.assertEqual(0, result.returncode, result.stderr)
         download = next(c for c in self.calls() if c[0] == 'download')
-        self.assertIn('https://hydra.nixos.org/build/350465271/download/1/', download[1])
-        self.assertEqual('333b1d718db3d99147ca2b5fb6d533b4aabaac98420d48e9a5369799433352ae', download[-1])
+        self.assertIn('https://hydra.nixos.org/build/356444877/download/1/', download[1])
+        self.assertEqual('575472fb12486b2555e8bb9a90d926212c3b01046f3e8ae425885b3c4e2a1c60', download[-1])
         self.assertEqual([download[2]], [c[1] for c in self.calls() if c[0] == 'install'])
         setup = [c for c in self.calls() if c[0] == 'login' and '-s' in c]
         self.assertEqual(1, len(setup))
@@ -2417,7 +2509,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
 """)
         stub.chmod(0o755)
         canonical = self.directory / 'magicdesk-settings.json'
-        allocation = setup[setup.index('settings=$(mktemp'):setup.index('nix-instantiate --eval')]
+        allocation = setup[setup.index('settings=$(mktemp'):setup.index('write_settings()')]
         draft = self.directory / 'magicdesk-settings.json.new'
         draft.write_text('draft')
         for previous in ('', 'last good'):
@@ -2434,6 +2526,33 @@ sys.exit(int(os.environ['BUILD_STATUS']))
                                      canonical.read_text() if canonical.exists() else '')
                     self.assertEqual('draft', draft.read_text())
                     self.assertEqual([draft], list(self.directory.glob('magicdesk-settings.json.*')))
+
+    def test_nixos_gpu_auto_falls_back_only_on_driver_rejection(self):
+        setup = self.run_script('--print-nixos-setup').stdout
+        probe = setup[setup.index('working_turnip()'):setup.index('\n)\n', setup.index('working_turnip()')) + 3]
+        selection = setup[setup.index('set -- --option sandbox false'):setup.index('\nnixos-rebuild boot')]
+        builder = self.directory / 'nix-build'
+        builder.write_text('#!/bin/sh\nexit "$build_status"\n')
+        builder.chmod(0o755)
+        body = probe + """
+write_settings() { echo "$gpu" > "$settings"; }
+""" + selection + '\nprintf "%s" "$gpu"'
+        settings = self.directory / 'candidate'
+        exe = self.directory / 'candidate.probe'
+        exe.write_text('#!/bin/sh\nprintf "driverID = DRIVER_ID_MESA_%s\\n" "$driver"\nexit "$probe_status"\n')
+        exe.chmod(0o755)
+        for mode, build, driver, status, expected in (
+                ('auto', 0, 'TURNIP', 0, 'turnip'), ('auto', 0, 'LLVMPIPE', 0, 'software'),
+                ('auto', 0, 'TURNIP', 1, 'software'), ('turnip', 0, 'LLVMPIPE', 0, None),
+                ('auto', 23, 'TURNIP', 0, None)):
+            with self.subTest(mode=mode, build=build, driver=driver, status=status):
+                settings.write_text('turnip\n')
+                result = subprocess.run(['sh', '-eu', '-c', body], capture_output=True, text=True,
+                                        env=dict(self.environment, gpu='turnip', jobs='1', requested_gpu=mode,
+                                                 settings=str(settings), driver=driver, build_status=str(build),
+                                                 probe_status=str(status)))
+                self.assertEqual(expected is not None, result.returncode == 0, result.stderr)
+                self.assertEqual(expected or 'turnip', settings.read_text().strip())
 
     def test_apt_service_policy_is_scoped_and_preserves_existing_policy(self):
         setup = self.run_script('--print-system-setup').stdout
@@ -2539,11 +2658,25 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         self.assertNotIn('environment.plasma6.excludePackages', module)
         self.assertIn('pkgs.kdePackages.kwin.overrideAttrs', module)
         self.assertIn('kwin_prefix=${kwin}', module)
-        self.assertIn('patch --batch --forward --fuzz=0 -p1 < ${./magicdesk-files/kwin.patch}', module)
+        self.assertIn('patch --batch --forward --fuzz=0 -p1 < ${kwinPatch}', module)
         self.assertIn('cmakeFlagsArray+=("-DCMAKE_AUTOGEN_PARALLEL=$NIX_BUILD_CORES")', module)
         self.assertNotIn('patchFlags =', module)
-        self.assertIn('cat > magicdesk-files/kwin.patch', self.payload.read_text())
+        self.assertIn('cat > magicdesk-files/kwin-6.8.4.patch', self.payload.read_text())
         self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+
+    def test_nixos_resume_selects_the_images_own_kwin_patch(self):
+        for release, kwin in [('26.05', '6.6.6'), ('26.11', '6.8.4')]:
+            for initial in ('', '1'):
+                with self.subTest(release=release, initial=bool(initial)):
+                    Path(str(self.payload) + '.bootstrap').unlink(missing_ok=True)
+                    result = self.run_script('--yes', '--resume', '--name', 'new-nixos',
+                                             TEST_DISTRO='nixos', TEST_DISTRO_VERSION=release,
+                                             TEST_NIXOS_UNACTIVATED=initial)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    setup = self.payload.read_text()
+                    self.assertIn(f'image_release={release}', setup)
+                    self.assertIn(r'system.stateVersion = \"$image_release\";', setup)
+                    self.assertEqual([kwin], re.findall(r'cat > magicdesk-files/kwin-([\d.]+)\.patch', setup))
 
     def test_nixos_unactivated_image_uses_stock_activation_in_private_mounts(self):
         result = self.run_script('--yes', '--resume', '--name', 'fresh',
@@ -2552,7 +2685,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         bootstrap = Path(str(self.payload) + '.bootstrap').read_text()
         release = self.directory / 'os-release'
         guard = bootstrap.split('umask 022', 1)[0].replace('/etc/os-release', '"$1"')
-        for distro, version, allowed in [('nixos', '26.05', True), ('other', '26.05', False),
+        for distro, version, allowed in [('nixos', '26.11', True), ('other', '26.11', False),
                                          ('nixos', '25.11', False)]:
             release.write_text(f'ID={distro}\nVERSION_ID={version}\n')
             probe = subprocess.run(['sh', '-c', guard + '\necho admitted', 'sh', release],
@@ -2576,7 +2709,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         for distro in ([], ['--distro', 'nixos']):
             result = self.run_script('--yes', '--resume', '--name', 'fresh', '--gui', 'gnome', *distro,
                                      TEST_DISTRO='nixos', TEST_NIXOS_UNACTIVATED='1')
-            self.assertIn('requires Fedora', result.stderr)
+            self.assertIn('not offered', result.stderr)
             self.assertFalse(Path(str(self.payload) + '.bootstrap').exists())
 
     def test_unactivated_nixos_resume_can_cancel_without_activation(self):
@@ -3152,15 +3285,19 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         for body, accepted in [("exit 1", False), ("echo driverID = DRIVER_ID_MESA_LLVMPIPE", False),
                                ("echo driverID = DRIVER_ID_MESA_TURNIP", True)]:
             with self.subTest(body=body):
-                probe.write_text("#!/bin/sh\n" + body + "\n")
+                probe.write_text('#!/bin/sh\nset -eu\n'
+                                 'test -d "$XDG_RUNTIME_DIR" && test "$XDG_RUNTIME_DIR" != "$work"\n'
+                                 'printf "%s" "$XDG_RUNTIME_DIR" >"$PROBE_RECEIPT"\n' + body + '\n')
                 probe.chmod(0o755)
                 profile.write_text("previous profile\n")
                 environment = dict(self.environment, gpu="turnip", ID="debian", automatic="no",
-                                   prefix=str(prefix),
+                                   prefix=str(prefix), XDG_RUNTIME_DIR=str(self.directory),
+                                   PROBE_RECEIPT=str(self.directory / 'probe-runtime'),
                                    candidate=str(profile) + ".new", profile=str(profile), work=str(self.directory))
                 result = subprocess.run(["sh", "-eu", "-c", recipe], env=environment,
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(accepted, result.returncode == 0, result.stderr)
+                self.assertFalse(Path((self.directory / 'probe-runtime').read_text()).exists())
                 if accepted:
                     self.assertIn("MESA_LOADER_DRIVER_OVERRIDE=zink", profile.read_text())
                     self.assertEqual('turnip-completion-v1\n', (self.directory / 'etc-shroot/render-node').read_text())

@@ -417,18 +417,28 @@ not made compatible merely by copying its driver libraries.
 The installer's optional KWin patch is a Linux client-side nested-compositor
 adapter. It accepts DMA-BUF v3 format/modifier events without inventing a DRM
 device. A Wayland EGL display and linear DMA-heap allocator feed KWin's existing
-`EglSwapchain`; the normal DRM/GBM path remains independent. The non-DRM path
-requires real EGL import and native-fence capabilities and probes allocation,
-image import and sync-file exchange before advertising GPU composition.
+`EglSwapchain`; the normal DRM/GBM path remains independent. The adapter tests
+allocation, EGL image import and synchronization before it accepts a renderer.
 Its nested Wayland server publishes v3 import formats without DRM feedback.
 Internal Qt windows use the backend's allocator rather than assuming GBM.
 DRM syncobj and DMA-BUF screencasting require an actual DRM device.
-DMA-BUF reservation fences cover output reuse, internal Qt rendering and sampled client buffers;
-dependencies are queued on the GPU, not waited on by the compositor thread.
+DMA-BUF reservation fences cover output reuse and sampled client buffers.
+With Turnip, fence waits are queued on the GPU. KWin 6.8 can use the same
+linear buffers with a software EGL device: when it cannot export native fences,
+it waits for incoming sync files and finishes its own rendering before handoff.
+This does not put CPU waits on the accelerated path.
 Software composition remains selectable in the Linux installer. These changes
 do not alter MagicDesk's renderer identity, Android hosts or display ownership.
 An unavailable forced OpenGL backend fails startup with a nonzero exit status;
 it does not silently start a QPainter workspace.
+
+On Ubuntu 26.04 ARM64 with KWin 6.6.7, a nested Plasma desktop reports
+OpenGL 4.6 through Zink/Turnip on Adreno 840 (Mesa 26.3.1). This is the
+compositor's own renderer, reported by `org.kde.KWin.supportInformation`
+after Plasma Shell starts, not the renderer of a separate test application.
+On NixOS 26.11, the same KWin 6.8.4 build runs Plasma Wayland with either
+Zink/Turnip on Adreno 840 or llvmpipe. Both sessions reported OpenGL ES 3.2
+with Mesa 26.3.1 and presented a nested Wayland client.
 
 X11's native `LorieGraphics` contract receives a host-owned implementation from
 `x11-runtime`. The engine owns X protocol, output selection, window families and

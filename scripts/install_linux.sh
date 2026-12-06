@@ -18,14 +18,14 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
 
   --distro ID   Debian 13 (default), Ubuntu 26.04 LTS, Alpine 3.25, Fedora 45,
                 Arch Linux ARM, openSUSE Tumbleweed, openKylin 3.0, Deepin 25,
-                Manjaro ARM, Void (glibc), Armtix (runit), NixOS 26.05, or SteamOS ARM64
+                Manjaro ARM, Void (glibc), Armtix (runit), NixOS 26.11, or SteamOS ARM64
   --name NAME   Independent environment name (default: distribution name)
   --image REF   Alternative OCI reference for the SAME distribution/version
   --downloads DIR  Verified archive/wheel cache (default: $HOME/downloads)
-  --gui MODE    none, apps (default), xfce, weston, plasma (Debian/Ubuntu 26.04/SteamOS/NixOS),
-                gnome (Fedora devkit), keep (resume only)
+  --gui MODE    none, apps (default), xfce, weston, plasma, gnome, keep (resume only)
+                See --list for the profiles offered by each recipe.
                 apps: Mousepad, Thunar, Xfce Terminal; xfce: X11 desktop;
-                weston: Wayland desktop; plasma: X11 (also nested Wayland outside Ubuntu);
+                weston: Wayland desktop; plasma: packaged X11 and/or nested Wayland;
                 gnome: experimental nested shell
   --protocol P  x11, wayland, both (default); installer application entries
   --gpu keep    Retain the graphics profile (default)
@@ -50,7 +50,7 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
                 NixOS retains its saved protocol and build jobs unless specified
   --list        Show available distribution/profile combinations
   --print-system-setup  Print the guest setup script without running it
-  --print-nixos-setup  Print the NixOS setup script without running it
+  --print-nixos-setup [RELEASE]  Print the NixOS setup script without running it
   --print-nixos-module  Print the generated NixOS module
   --print-graphics-setup  Print the guest graphics setup script without running it
   --print-weston-setup  Print the guest Weston compatibility recipe
@@ -58,7 +58,7 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
   --print-mesa-source  Print pinned graphics source versions and SHA-256 values
   --print-flatpak-gl-helper  Print the embedded Flatpak GL publisher
   --print-snap-gpu-helper  Print the embedded Snap GPU publisher
-  --print-kwin-patch [6.6.6|6.3.6|6.2.5]  Print the matching embedded KWin patch
+  --print-kwin-patch [VERSION]  Print the matching embedded KWin patch
   --print-recovery-reader  Print the embedded SteamOS image converter
 
 Turnip builds inside Linux, needs several GB of free space and can take a while.
@@ -85,24 +85,41 @@ HELP
         "$MIN_MAGICDESK_VERSION_NAME" "$MIN_MAGICDESK_VERSION_CODE"
 }
 
-configurations() {
-    printf '%s\n' 'Distribution  Version     Source                                   GUI' \
-        'debian        13          Debian official slim rootfs               none/apps/xfce/weston/plasma' \
-        'ubuntu        26.04 LTS   Ubuntu Base official rootfs               none/apps/xfce/weston/plasma (X11)' \
-        'alpine        3.25        Alpine official minirootfs                none/apps/xfce/weston' \
-        'fedora        45          registry.fedoraproject.org/fedora:45       none/apps/xfce/weston/gnome' \
-        'arch          rolling     Arch Linux ARM official rootfs            none/apps/xfce/weston' \
-        'opensuse      Tumbleweed  openSUSE official LXC rootfs               none/apps/xfce/weston' \
-        'openkylin     3.0         openkylin/openkylin:3.0                    none/apps/xfce/weston' \
-        'deepin        25          linuxdeepin/deepin:crimson-arm64            none/apps/xfce/weston' \
-        'manjaro       rolling     Manjaro ARM official rootfs               none/apps/xfce/weston' \
-        'void          rolling     Void official glibc rootfs                none/apps/xfce/weston' \
-        'armtix        rolling     Armtix official runit rootfs              none/apps/xfce/weston' \
-        'nixos         26.05       NixOS official LXC rootfs                 plasma/none/apps/xfce/weston' \
-        'steamos       0.3.0       Valve Steam Frame recovery                plasma (supplied applications)'
+gui_profiles() {
+    case "$1:${2:-}" in
+        steamos:*) echo plasma ;;
+        ubuntu:26.04) echo none/apps/xfce/weston/plasma/gnome ;;
+        fedora:*) echo none/apps/xfce/weston/gnome ;;
+        debian:*|nixos:*) echo none/apps/xfce/weston/plasma ;;
+        *) echo none/apps/xfce/weston ;;
+    esac
+}
+
+configurations() (
+    printf '%s\n' 'Distribution  Version     Source                                   GUI'
+    while IFS='|' read -r distro description; do
+        recipe_defaults
+        release=$version
+        [ "$distro" != ubuntu ] || release="$release LTS"
+        printf '%-13s %-11s %-41s %s\n' "$distro" "$release" "${description:-$source}" "$(gui_profiles "$distro" "$version")"
+    done <<'RECIPES'
+debian|Debian official slim rootfs
+ubuntu|Ubuntu Base official rootfs
+alpine|Alpine official minirootfs
+fedora|
+arch|Arch Linux ARM official rootfs
+opensuse|openSUSE official LXC rootfs
+openkylin|
+deepin|
+manjaro|Manjaro ARM official rootfs
+void|Void official glibc rootfs
+armtix|Armtix official runit rootfs
+nixos|NixOS official LXC rootfs
+steamos|Valve Steam Frame recovery
+RECIPES
     printf '%s\n' 'GUI profiles include Android audio and gamepad client libraries.' \
         'GNOME devkit requires a Linux system bus.'
-}
+)
 
 config_publication() {
     cat <<'CONFIG_PUBLICATION'
@@ -2303,8 +2320,1079 @@ PATCH
     fi
 }
 
+kwin_patch_6_8() {
+    cat <<'KWIN_68'
+--- a/autotests/integration/drm_test.cpp
++++ b/autotests/integration/drm_test.cpp
+@@ -229,7 +229,7 @@ public:
+     explicit DmabufWindow(std::function<void(Test::XdgToplevel *toplevel)> setup = [](Test::XdgToplevel *toplevel) { })
+         : m_surface(Test::createSurface())
+         , m_shellSurface(Test::createXdgToplevelSurface(m_surface.get(), setup))
+-        , m_device(GpuManager::self()->compatibleRenderDevice(Test::linuxDmabuf()->mainDevice()))
++        , m_device(GpuManager::self()->compatibleRenderDevice(Test::linuxDmabuf()->mainDevice().value()))
+         , m_surfaceFeedback(Test::linuxDmabuf()->getSurfaceFeedback(*m_surface))
+     {
+         connect(m_surfaceFeedback.get(), &WaylandClient::LinuxDmabufFeedbackV1::changed, this, &DmabufWindow::reactToDmabufFeedback);
+--- a/src/backends/wayland/CMakeLists.txt
++++ b/src/backends/wayland/CMakeLists.txt
+@@ -1,4 +1,5 @@
+ target_sources(kwin PRIVATE
++    dmaheapgraphicsbufferallocator.cpp
+     color_manager.cpp
+     wayland_backend.cpp
+     wayland_display.cpp
+--- /dev/null
++++ b/src/backends/wayland/dmaheapgraphicsbufferallocator.cpp
+@@ -0,0 +1,80 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "dmaheapgraphicsbufferallocator.h"
++#include "core/graphicsbuffer.h"
++
++#include <drm_fourcc.h>
++#include <fcntl.h>
++#include <limits>
++#include <linux/dma-heap.h>
++#include <sys/ioctl.h>
++
++namespace KWin::Wayland
++{
++
++class DmaHeapGraphicsBuffer : public GraphicsBuffer
++{
++public:
++    explicit DmaHeapGraphicsBuffer(DmaBufAttributes &&attributes)
++        : m_attributes(std::move(attributes))
++    {
++    }
++
++    QSize size() const override { return {m_attributes.width, m_attributes.height}; }
++    bool hasAlphaChannel() const override { return alphaChannelFromDrmFormat(m_attributes.format); }
++    const DmaBufAttributes *dmabufAttributes() const override { return &m_attributes; }
++    uint32_t format() const override { return m_attributes.format; }
++    uint64_t modifier() const override { return m_attributes.modifier; }
++    uint32_t pitch() const override { return m_attributes.pitch[0]; }
++
++private:
++    DmaBufAttributes m_attributes;
++};
++
++DmaHeapGraphicsBufferAllocator::DmaHeapGraphicsBufferAllocator()
++    : m_heap(open("/dev/dma_heap/system", O_RDONLY | O_CLOEXEC))
++{
++}
++
++bool DmaHeapGraphicsBufferAllocator::isValid() const
++{
++    return m_heap.isValid();
++}
++
++GraphicsBuffer *DmaHeapGraphicsBufferAllocator::allocate(const GraphicsBufferOptions &options)
++{
++    if (!isValid() || options.software || options.size.isEmpty()
++        || !options.modifiers.contains(DRM_FORMAT_MOD_LINEAR)) {
++        return nullptr;
++    }
++    switch (options.format) {
++    case DRM_FORMAT_XRGB8888:
++    case DRM_FORMAT_ARGB8888:
++    case DRM_FORMAT_XBGR8888:
++    case DRM_FORMAT_ABGR8888:
++        break;
++    default:
++        return nullptr;
++    }
++    const uint64_t stride = (uint64_t(options.size.width()) * 4 + 255) & ~uint64_t(255);
++    const uint64_t length = stride * options.size.height();
++    if (stride > std::numeric_limits<uint32_t>::max() || length > std::numeric_limits<int32_t>::max()) {
++        return nullptr;
++    }
++    dma_heap_allocation_data allocation{};
++    allocation.len = length;
++    allocation.fd_flags = O_RDWR | O_CLOEXEC;
++    if (ioctl(m_heap.get(), DMA_HEAP_IOCTL_ALLOC, &allocation) < 0) {
++        return nullptr;
++    }
++    DmaBufAttributes attributes{};
++    attributes.width = options.size.width();
++    attributes.height = options.size.height();
++    attributes.format = options.format;
++    attributes.modifier = DRM_FORMAT_MOD_LINEAR;
++    attributes.planeCount = 1;
++    attributes.fd[0] = FileDescriptor(allocation.fd);
++    attributes.pitch[0] = stride;
++    return new DmaHeapGraphicsBuffer(std::move(attributes));
++}
++
++}
+--- /dev/null
++++ b/src/backends/wayland/dmaheapgraphicsbufferallocator.h
+@@ -0,0 +1,21 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#pragma once
++
++#include "core/graphicsbufferallocator.h"
++#include "utils/filedescriptor.h"
++
++namespace KWin::Wayland
++{
++
++class DmaHeapGraphicsBufferAllocator : public GraphicsBufferAllocator
++{
++public:
++    DmaHeapGraphicsBufferAllocator();
++    bool isValid() const;
++    GraphicsBuffer *allocate(const GraphicsBufferOptions &options) override;
++
++private:
++    FileDescriptor m_heap;
++};
++
++}
+--- a/src/backends/wayland/wayland_backend.cpp
++++ b/src/backends/wayland/wayland_backend.cpp
+@@ -8,6 +8,8 @@
+     SPDX-License-Identifier: GPL-2.0-or-later
+ */
+ #include "wayland_backend.h"
++#include "dmaheapgraphicsbufferallocator.h"
++#include "opengl/egldisplay.h"
+ #include "compositor.h"
+ #include "core/drmdevice.h"
+ #include "core/gpumanager.h"
+@@ -18,6 +20,11 @@
+ #include "wayland_egl_backend.h"
+ #include "wayland_logging.h"
+ #include "wayland_output.h"
++#include "wayland/pointer.h"
++#include "wayland/pointerconstraints_v1.h"
++#include "wayland/seat.h"
++#include "wayland/surface.h"
++#include "wayland_server.h"
+
+ #include <KWayland/Client/keyboard.h>
+ #include <KWayland/Client/pointer.h>
+@@ -87,10 +94,21 @@ WaylandInputDevice::WaylandInputDevice(KWayland::Client::Pointer *pointer, Wayla
+     : m_seat(seat)
+     , m_pointer(pointer)
+ {
+-    connect(pointer, &Pointer::entered, this, [this](quint32 serial, const QPointF &relativeToSurface) {
++    const auto position = [this](WaylandOutput *output, const QPointF &relativeToSurface) {
++        const auto subsurface = m_seat->backend()->findSubSurface(m_pointer->enteredSurface());
++        const QPointF inPanel = relativeToSurface + (subsurface ? subsurface->position() : QPoint());
++        // Match the scaled, rotated surface in WaylandOutput::present for both events.
++        const QSizeF panelSize = QSize(std::round(output->modeSize().width() / output->scale()),
++                                       std::round(output->modeSize().height() / output->scale()));
++        return output->position() + output->transform().inverted().map(inPanel, panelSize);
++    };
++    connect(pointer, &Pointer::entered, this, [this, position](quint32 serial, const QPointF &relativeToSurface) {
+         WaylandOutput *output = m_seat->backend()->findOutput(m_pointer->enteredSurface());
+         Q_ASSERT(output);
+         output->cursor()->setPointer(m_pointer.get());
++        const auto timestamp = std::chrono::duration_cast<std::chrono::microseconds>(
++            std::chrono::steady_clock::now().time_since_epoch());
++        Q_EMIT pointerMotionAbsolute(position(output, relativeToSurface), timestamp, this);
+     });
+     connect(pointer, &Pointer::left, this, [this]() {
+         // wl_pointer.leave carries the wl_surface, but KWayland::Client::Pointer::left does not.
+@@ -102,21 +120,10 @@ WaylandInputDevice::WaylandInputDevice(KWayland::Client::Pointer *pointer, Wayla
+             }
+         }
+     });
+-    connect(pointer, &Pointer::motion, this, [this](const QPointF &relativeToSurface, quint32 time) {
++    connect(pointer, &Pointer::motion, this, [this, position](const QPointF &relativeToSurface, quint32 time) {
+         WaylandOutput *output = m_seat->backend()->findOutput(m_pointer->enteredSurface());
+         Q_ASSERT(output);
+-        const auto subsurface = m_seat->backend()->findSubSurface(m_pointer->enteredSurface());
+-        // A position in the host window is in the coordinates the panel is driven in, while
+-        // the compositor works in the picture as the user sees it. On a rotated display those
+-        // are not the same, so the position has to be turned back.
+-        const QPointF inPanel = relativeToSurface + (subsurface ? subsurface->position() : QPoint());
+-        // Exactly the size the surface is given in WaylandOutput::present(), rounding and all -
+-        // turning a position needs the bounds it was expressed in, and being off by the
+-        // rounding here shifts the pointer by a little more the further it travels.
+-        const QSizeF panelSize = QSize(std::round(output->modeSize().width() / output->scale()),
+-                                       std::round(output->modeSize().height() / output->scale()));
+-        const QPointF absolutePos = output->position() + output->transform().inverted().map(inPanel, panelSize);
+-        Q_EMIT pointerMotionAbsolute(absolutePos, std::chrono::milliseconds(time), this);
++        Q_EMIT pointerMotionAbsolute(position(output, relativeToSurface), std::chrono::milliseconds(time), this);
+     });
+     connect(pointer, &Pointer::buttonStateChanged, this, [this](quint32 serial, quint32 time, quint32 button, Pointer::ButtonState nativeState) {
+         PointerButtonState state;
+@@ -203,22 +210,22 @@ WaylandInputDevice::WaylandInputDevice(KWayland::Client::Touch *touch, WaylandSe
+     connect(touch, &Touch::frameEnded, this, [this]() {
+         Q_EMIT touchFrame(this);
+     });
+-    connect(touch, &Touch::sequenceStarted, this, [this](TouchPoint *tp) {
++    connect(touch, &Touch::sequenceStarted, this, [this](KWayland::Client::TouchPoint *tp) {
+         auto o = m_seat->backend()->findOutput(tp->surface());
+         Q_ASSERT(o);
+         const QPointF position = o->position() + tp->position();
+         Q_EMIT touchDown(tp->id(), position, std::chrono::milliseconds(tp->time()), this);
+     });
+-    connect(touch, &Touch::pointAdded, this, [this](TouchPoint *tp) {
++    connect(touch, &Touch::pointAdded, this, [this](KWayland::Client::TouchPoint *tp) {
+         auto o = m_seat->backend()->findOutput(tp->surface());
+         Q_ASSERT(o);
+         const QPointF position = o->position() + tp->position();
+         Q_EMIT touchDown(tp->id(), position, std::chrono::milliseconds(tp->time()), this);
+     });
+-    connect(touch, &Touch::pointRemoved, this, [this](TouchPoint *tp) {
++    connect(touch, &Touch::pointRemoved, this, [this](KWayland::Client::TouchPoint *tp) {
+         Q_EMIT touchUp(tp->id(), std::chrono::milliseconds(tp->time()), this);
+     });
+-    connect(touch, &Touch::pointMoved, this, [this](TouchPoint *tp) {
++    connect(touch, &Touch::pointMoved, this, [this](KWayland::Client::TouchPoint *tp) {
+         auto o = m_seat->backend()->findOutput(tp->surface());
+         Q_ASSERT(o);
+         const QPointF position = o->position() + tp->position();
+@@ -313,6 +320,9 @@ void WaylandInputBackend::initialize()
+
+     connect(seat, &WaylandSeat::deviceAdded, this, &InputBackend::deviceAdded);
+     connect(seat, &WaylandSeat::deviceRemoved, this, &InputBackend::deviceRemoved);
++    connect(waylandServer()->seat()->pointer(), &PointerInterface::focusedSurfaceChanged,
++            m_backend, &WaylandBackend::watchPointerConstraints);
++    m_backend->watchPointerConstraints();
+ }
+
+ WaylandSeat::WaylandSeat(KWayland::Client::Seat *nativeSeat, WaylandBackend *backend)
+@@ -434,6 +444,10 @@ WaylandBackend::~WaylandBackend()
+     m_buffers.clear();
+
+     m_seat.reset();
++    if (m_ownsRenderDevice) {
++        // eglTerminate must run while its native wl_display still exists.
++        GpuManager::self()->removeDevice(m_renderDevice);
++    }
+     m_display.reset();
+     qCDebug(KWIN_WAYLAND_BACKEND) << "Destroyed Wayland display";
+ }
+@@ -446,7 +460,21 @@ bool WaylandBackend::initialize()
+     }
+
+     if (WaylandClient::LinuxDmabufV1 *dmabuf = m_display->linuxDmabuf()) {
+-        m_renderDevice = GpuManager::self()->compatibleRenderDevice(dmabuf->mainDevice());
++        if (const auto id = dmabuf->mainDevice()) {
++            m_renderDevice = GpuManager::self()->compatibleRenderDevice(*id);
++        } else if (!dmabuf->formats().isEmpty() && epoxy_has_egl_extension(EGL_NO_DISPLAY, "EGL_EXT_platform_base")
++                   && epoxy_has_egl_extension(EGL_NO_DISPLAY, "EGL_KHR_platform_wayland")) {
++            auto allocator = std::make_unique<DmaHeapGraphicsBufferAllocator>();
++            auto display = EglDisplay::create(eglGetPlatformDisplayEXT(EGL_PLATFORM_WAYLAND_KHR, m_display->nativeDisplay(), nullptr), nullptr);
++            if (allocator->isValid() && display && (display->supportsNativeFence() || display->isSoftwareRenderer())
++                && display->hasExtension(QByteArrayLiteral("EGL_EXT_image_dma_buf_import_modifiers"))) {
++                display->setDmaBufSyncRequired(true);
++                auto device = std::make_unique<RenderDevice>(std::move(allocator), std::move(display));
++                m_renderDevice = device.get();
++                m_ownsRenderDevice = true;
++                GpuManager::self()->addDevice(std::move(device));
++            }
++        }
+     }
+
+     createOutputs();
+@@ -585,10 +613,50 @@ bool WaylandBackend::supportsPointerLock()
+
+ void WaylandBackend::togglePointerLock()
+ {
+-    if (!supportsPointerLock()) {
++    m_automaticPointerLock = false;
++    setPointerLock(!m_pointerLockRequested);
++}
++
++void WaylandBackend::watchPointerConstraints()
++{
++    disconnect(m_surfaceConstraintsConnection);
++    disconnect(m_clientLockConnection);
++    if (auto surface = waylandServer()->seat()->focusedPointerSurface()) {
++        m_surfaceConstraintsConnection = connect(surface, &SurfaceInterface::lockedPointerRegionChanged,
++                                                 this, &WaylandBackend::watchPointerConstraints);
++        if (auto lock = surface->lockedPointer()) {
++            m_clientLockConnection = connect(lock, &LockedPointerV1Interface::lockedChanged,
++                                             this, &WaylandBackend::updateClientPointerLock);
++        }
++    }
++    updateClientPointerLock();
++}
++
++void WaylandBackend::updateClientPointerLock()
++{
++    auto surface = waylandServer()->seat()->focusedPointerSurface();
++    auto lock = surface ? surface->lockedPointer() : nullptr;
++    const bool locked = lock && lock->isLocked();
++    if (m_clientPointerLocked == locked) {
++        return;
++    }
++    m_clientPointerLocked = locked;
++    // A manual grab outlives inner-client focus; an automatic grab does not.
++    if (locked && !m_pointerLockRequested) {
++        setPointerLock(true);
++        m_automaticPointerLock = m_pointerLockRequested;
++    } else if (!locked && m_automaticPointerLock) {
++        m_automaticPointerLock = false;
++        setPointerLock(false);
++    }
++}
++
++void WaylandBackend::setPointerLock(bool requested)
++{
++    if (m_pointerLockRequested == requested || !supportsPointerLock()) {
+         return;
+     }
+-    if (!m_seat) {
++    if (!m_seat || !m_seat->pointerDevice()) {
+         return;
+     }
+     auto pointer = m_seat->pointerDevice()->nativePointer();
+@@ -600,9 +668,9 @@ void WaylandBackend::togglePointerLock()
+     }
+
+     for (auto output : std::as_const(m_outputs)) {
+-        output->lockPointer(m_seat->pointerDevice()->nativePointer(), !m_pointerLockRequested);
++        output->lockPointer(pointer, requested);
+     }
+-    m_pointerLockRequested = !m_pointerLockRequested;
++    m_pointerLockRequested = requested;
+ }
+
+ QList<CompositingType> WaylandBackend::supportedCompositors() const
+--- a/src/backends/wayland/wayland_backend.h
++++ b/src/backends/wayland/wayland_backend.h
+@@ -229,6 +229,7 @@ public:
+
+     bool supportsPointerLock();
+     void togglePointerLock();
++    void watchPointerConstraints();
+
+     QList<CompositingType> supportedCompositors() const override;
+
+@@ -258,6 +259,8 @@ Q_SIGNALS:
+
+ private:
+     void createOutputs();
++    void setPointerLock(bool requested);
++    void updateClientPointerLock();
+     void destroyOutputs();
+     WaylandOutput *createOutput(const QString &name, const QSize &size, qreal scale, bool fullscreen, BackendOutput::Capabilities capabilities);
+     void removeOutput(WaylandOutput *output);
+@@ -268,7 +271,12 @@ private:
+     WaylandEglBackend *m_eglBackend = nullptr;
+     QList<WaylandOutput *> m_outputs;
+     bool m_pointerLockRequested = false;
++    bool m_clientPointerLocked = false;
++    bool m_automaticPointerLock = false;
++    QMetaObject::Connection m_surfaceConstraintsConnection;
++    QMetaObject::Connection m_clientLockConnection;
+     RenderDevice *m_renderDevice = nullptr;
++    bool m_ownsRenderDevice = false;
+     std::map<GraphicsBuffer *, std::unique_ptr<WaylandBuffer>> m_buffers;
+ };
+
+--- a/src/backends/wayland/wayland_display.cpp
++++ b/src/backends/wayland/wayland_display.cpp
+@@ -406,8 +406,8 @@ void WaylandDisplay::registry_global(void *data, wl_registry *registry, uint32_t
+         display->m_xdgDecorationManager = std::make_unique<KWayland::Client::XdgDecorationManager>();
+         display->m_xdgDecorationManager->setup(static_cast<zxdg_decoration_manager_v1 *>(wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, std::min(version, 1u))));
+     } else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0) {
+-        if (version < 4) {
+-            qWarning("zwp_linux_dmabuf_v1 v4 or newer is needed");
++        if (version < 3) {
++            qWarning("zwp_linux_dmabuf_v1 v3 or newer is needed");
+             return;
+         }
+         display->m_linuxDmabuf = std::make_unique<WaylandClient::LinuxDmabufV1>(registry, name, std::min(version, 4u));
+--- a/src/backends/wayland/wayland_egl_backend.cpp
++++ b/src/backends/wayland/wayland_egl_backend.cpp
+@@ -93,7 +93,7 @@ std::optional<OutputLayerBeginFrameInfo> WaylandEglLayer::beginFrame(OutputFrame
+     }
+
+     m_buffer = m_swapchain->acquire();
+-    if (!m_buffer) {
++    if (!m_buffer || !m_backend->eglDisplayObject()->acquireDmaBuf(m_buffer->buffer(), true)) {
+         return std::nullopt;
+     }
+
+@@ -125,6 +125,10 @@ bool WaylandEglLayer::endFrame(const Region &renderedDeviceRegion, const Region
+     glFlush();
+     EGLNativeFence releaseFence{m_backend->eglDisplayObject()};
+
++    if (!m_backend->eglDisplayObject()->releaseDmaBuf(m_buffer->buffer(), releaseFence.fileDescriptor(), true)) {
++        return false;
++    }
++
+     // The damage is where the picture changed, and the picture is composed the way the user
+     // sees it. What the host reads is the buffer, which a rotated display fills turned, so
+     // the region has to be turned with it - the journal stays in the picture's own
+@@ -145,6 +149,11 @@ bool WaylandEglLayer::earlyScanoutChecks()
+
+ bool WaylandEglLayer::importScanoutBuffer(GraphicsBuffer *buffer, FileDescriptor &&syncFd, const std::shared_ptr<OutputFrame> &frame)
+ {
++    // An explicit producer fence cannot be passed directly to a v3 parent.
++    if (m_backend->eglDisplayObject()->dmaBufSyncRequired() && syncFd.isValid()
++        && !m_backend->eglDisplayObject()->releaseDmaBuf(buffer, syncFd, true)) {
++        return false;
++    }
+     setBuffer(buffer, Region::infinite());
+     return true;
+ }
+@@ -205,7 +214,7 @@ std::optional<OutputLayerBeginFrameInfo> WaylandEglCursorLayer::beginFrame(Outpu
+     }
+
+     m_buffer = m_swapchain->acquire();
+-    if (!m_buffer) {
++    if (!m_buffer || !m_backend->eglDisplayObject()->acquireDmaBuf(m_buffer->buffer(), true)) {
+         return std::nullopt;
+     }
+
+@@ -229,12 +238,15 @@ bool WaylandEglCursorLayer::endFrame(const Region &renderedDeviceRegion, const R
+     // Flush rendering commands to the dmabuf.
+     glFlush();
+
++    EGLNativeFence releaseFence{m_backend->eglDisplayObject()};
++    if (!m_backend->eglDisplayObject()->releaseDmaBuf(m_buffer->buffer(), releaseFence.fileDescriptor(), true)) {
++        return false;
++    }
+     wl_buffer *buffer = m_backend->backend()->importBuffer(m_buffer->buffer());
+     Q_ASSERT(buffer);
+
+     static_cast<WaylandOutput *>(m_output.get())->cursor()->update(buffer, m_buffer->buffer()->size() / m_output->scale(), (hotspot() / m_output->scale()).toPoint());
+
+-    EGLNativeFence releaseFence{m_backend->eglDisplayObject()};
+     m_swapchain->release(m_buffer, releaseFence.takeFileDescriptor());
+     return true;
+ }
+@@ -299,6 +311,17 @@ bool WaylandEglBackend::init()
+         qCWarning(KWIN_WAYLAND_BACKEND, "Could not initialize rendering context");
+         return false;
+     }
++    if (eglDisplayObject()->dmaBufSyncRequired()) {
++        const auto formats = m_backend->display()->linuxDmabuf()->formats();
++        auto chain = EglSwapchain::create(renderDevice(), {.size = QSize(64, 64), .format = DRM_FORMAT_XRGB8888, .modifiers = formats.value(DRM_FORMAT_XRGB8888)});
++        auto slot = chain ? chain->acquire() : nullptr;
++        EGLNativeFence fence{eglDisplayObject()};
++        if (!slot || !eglDisplayObject()->acquireDmaBuf(slot->buffer(), true)
++            || !eglDisplayObject()->releaseDmaBuf(slot->buffer(), fence.fileDescriptor(), true)) {
++            qCWarning(KWIN_WAYLAND_BACKEND) << "Linear DMA heap EGL import or synchronization unavailable";
++            return false;
++        }
++    }
+     initWayland();
+     return true;
+ }
+--- a/src/backends/wayland/wayland_output.cpp
++++ b/src/backends/wayland/wayland_output.cpp
+@@ -516,7 +516,7 @@ void WaylandOutput::lockPointer(Pointer *pointer, bool lock)
+     }
+
+     Q_ASSERT(!m_pointerLock);
+-    m_pointerLock.reset(m_backend->display()->pointerConstraints()->lockPointer(surface(), pointer, nullptr, PointerConstraints::LifeTime::OneShot));
++    m_pointerLock.reset(m_backend->display()->pointerConstraints()->lockPointer(surface(), pointer, nullptr, PointerConstraints::LifeTime::Persistent));
+     if (!m_pointerLock->isValid()) {
+         m_pointerLock.reset();
+         return;
+@@ -528,7 +528,7 @@ void WaylandOutput::lockPointer(Pointer *pointer, bool lock)
+         Q_EMIT m_backend->pointerLockChanged(true);
+     });
+     connect(m_pointerLock.get(), &LockedPointer::unlocked, this, [this]() {
+-        m_pointerLock.reset();
++        // Keep the request across host focus loss; manual release destroys it.
+         inhibitShortcuts(false);
+         m_hasPointerLock = false;
+         updateWindowTitle();
+--- a/src/compositor.cpp
++++ b/src/compositor.cpp
+@@ -211,6 +211,9 @@ static RenderDevice *selectRenderDevice()
+     if (!s_drmDevicesEnv.isEmpty()) {
+         return GpuManager::self()->softwareDevice();
+     }
++    if (auto nested = GpuManager::self()->findDevice(RenderDevice::AnonymousDeviceId)) {
++        return nested;
++    }
+
+     const auto &devices = GpuManager::self()->renderDevices();
+     if (devices.empty()) {
+@@ -266,7 +269,7 @@ bool Compositor::attemptOpenGLCompositing()
+     }
+     std::unique_ptr<EglBackend> backend = kwinApp()->outputBackend()->createOpenGLBackend(device);
+     if (!backend->init()) {
+-        if (!m_primaryDevice) {
++        if (!m_primaryDevice && GpuManager::self()->softwareDevice() && device != GpuManager::self()->softwareDevice()) {
+             device = GpuManager::self()->softwareDevice();
+             backend = kwinApp()->outputBackend()->createOpenGLBackend(device);
+             if (backend->init()) {
+@@ -308,7 +311,7 @@ bool Compositor::attemptOpenGLCompositing()
+     return true;
+ }
+
+-void Compositor::createRenderer()
++bool Compositor::createRenderer()
+ {
+     // If compositing has been restarted, try to use the last used compositing type.
+     const QList<CompositingType> availableCompositors = kwinApp()->outputBackend()->supportedCompositors();
+@@ -348,9 +351,15 @@ void Compositor::createRenderer()
+             break;
+         } else if (qEnvironmentVariableIsSet("KWIN_COMPOSE")) {
+             qCCritical(KWIN_CORE) << "Could not fulfill the requested compositing mode in KWIN_COMPOSE:" << type << ". Exiting.";
+-            qApp->quit();
++            break;
+         }
+     }
++    if (m_backend) {
++        return true;
++    }
++    qCCritical(KWIN_CORE) << "The used windowing system requires compositing";
++    QMetaObject::invokeMethod(qApp, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
++    return false;
+ }
+
+ void Compositor::start()
+@@ -365,16 +374,8 @@ void Compositor::start()
+     Q_EMIT aboutToToggleCompositing();
+     m_state = State::Starting;
+
+-    if (!m_backend) {
+-        createRenderer();
+-    }
+-
+-    if (!m_backend) {
++    if (!m_backend && !createRenderer()) {
+         m_state = State::Off;
+-
+-        qCCritical(KWIN_CORE) << "The used windowing system requires compositing";
+-        qCCritical(KWIN_CORE) << "We are going to quit KWin now as it is broken";
+-        qApp->quit();
+         return;
+     }
+
+--- a/src/compositor.h
++++ b/src/compositor.h
+@@ -74,7 +74,7 @@ public:
+     RenderBackend *backend() const;
+     RenderDevice *primaryDevice() const;
+
+-    void createRenderer();
++    bool createRenderer();
+
+ Q_SIGNALS:
+     void compositingToggled(bool active);
+--- a/src/core/gpumanager.cpp
++++ b/src/core/gpumanager.cpp
+@@ -132,6 +132,11 @@ void GpuManager::updateCompatibilityMap()
+ {
+     m_compatibleDeviceMap.clear();
+
++    // V3 buffers have no DRM device id. Keep this association internal.
++    if (auto nested = findDevice(RenderDevice::AnonymousDeviceId)) {
++        m_compatibleDeviceMap[nested->deviceId()] = nested;
++    }
++
+     if (m_udmabufDevId) {
+         m_compatibleDeviceMap[*m_udmabufDevId] = m_softwareDevice;
+     }
+@@ -171,6 +176,9 @@ void GpuManager::updateCompatibilityMap()
+ RenderDevice *GpuManager::findCompatibleRenderDevice(drmDevicePtr device) const
+ {
+     auto candidates = m_renderDevices | std::views::filter([device](const auto &renderDevice) {
++        if (renderDevice->deviceId() == RenderDevice::AnonymousDeviceId) {
++            return false;
++        }
+         if (!renderDevice->drmDevice()) {
+             return true;
+         }
+--- a/src/core/renderdevice.cpp
++++ b/src/core/renderdevice.cpp
+@@ -94,7 +94,7 @@ RenderDevice::RenderDevice(std::unique_ptr<DrmDevice> &&device, std::unique_ptr<
+ }
+
+ RenderDevice::RenderDevice(std::unique_ptr<UDmabufAllocator> &&allocator, std::unique_ptr<EglDisplay> &&display, dev_t deviceId)
+-    : m_udmabufAllocator(std::move(allocator))
++    : m_allocator(std::move(allocator))
+     , m_display(std::move(display))
+     , m_vulkanInstance(createVulkanInstance(m_vulkanContext))
+     , m_path(QStringLiteral("/dev/udmabuf"))
+@@ -105,6 +105,17 @@ RenderDevice::RenderDevice(std::unique_ptr<UDmabufAllocator> &&allocator, std::u
+     m_allImportableFormats = getImportFormats(m_display.get(), m_vulkanDevice.get());
+ }
+
++// A nested EGL platform owns import and allocation without a DRM device ID.
++RenderDevice::RenderDevice(std::unique_ptr<GraphicsBufferAllocator> allocator, std::unique_ptr<EglDisplay> display)
++    : m_allocator(std::move(allocator))
++    , m_display(std::move(display))
++    , m_vulkanInstance(nullptr)
++    , m_deviceId(AnonymousDeviceId)
++{
++    fetchName();
++    m_allImportableFormats = getImportFormats(m_display.get(), nullptr);
++}
++
+ RenderDevice::~RenderDevice()
+ {
+ }
+@@ -131,7 +142,7 @@ dev_t RenderDevice::deviceId() const
+
+ GraphicsBufferAllocator *RenderDevice::allocator() const
+ {
+-    return m_udmabufAllocator ? m_udmabufAllocator.get() : m_device->allocator();
++    return m_allocator ? m_allocator.get() : m_device->allocator();
+ }
+
+ EglDisplay *RenderDevice::eglDisplay() const
+--- a/src/core/renderdevice.h
++++ b/src/core/renderdevice.h
+@@ -33,8 +33,10 @@ class KWIN_EXPORT RenderDevice : public QObject
+     Q_OBJECT
+
+ public:
++    static constexpr dev_t AnonymousDeviceId = 0; // Internal v3 routing key, never a feedback device.
+     explicit RenderDevice(std::unique_ptr<DrmDevice> &&device, std::unique_ptr<EglDisplay> &&display);
+     explicit RenderDevice(std::unique_ptr<UDmabufAllocator> &&allocator, std::unique_ptr<EglDisplay> &&display, dev_t deviceId);
++    RenderDevice(std::unique_ptr<GraphicsBufferAllocator> allocator, std::unique_ptr<EglDisplay> display);
+     ~RenderDevice();
+
+     /**
+@@ -113,7 +115,7 @@ private:
+     void fetchName();
+
+     const std::unique_ptr<DrmDevice> m_device;
+-    const std::unique_ptr<UDmabufAllocator> m_udmabufAllocator;
++    const std::unique_ptr<GraphicsBufferAllocator> m_allocator;
+     const std::unique_ptr<EglDisplay> m_display;
+     const vk::raii::Context m_vulkanContext;
+     const vk::raii::Instance m_vulkanInstance;
+--- a/src/main_wayland.cpp
++++ b/src/main_wayland.cpp
+@@ -153,7 +153,9 @@ void ApplicationWayland::performStartup()
+     createA11yManager();
+
+     auto compositor = Compositor::create();
+-    compositor->createRenderer();
++    if (!compositor->createRenderer()) {
++        return;
++    }
+     createWorkspace();
+     createScene();
+     createPlugins();
+--- a/src/opengl/eglbackend.cpp
++++ b/src/opengl/eglbackend.cpp
+@@ -147,7 +147,7 @@ void EglBackend::updateDmabufTranches()
+         });
+     }
+
+-    LinuxDmaBufV1ClientBufferIntegration *dmabuf = waylandServer()->linuxDmabuf();
++    LinuxDmaBufV1ClientBufferIntegration *dmabuf = waylandServer()->ensureLinuxDmabuf(m_renderDevice->deviceId() != RenderDevice::AnonymousDeviceId);
+     dmabuf->setRenderBackend(this);
+     dmabuf->setSupportedFormatsWithModifiers(m_tranches);
+ }
+@@ -168,7 +168,8 @@ bool EglBackend::initClientExtensions()
+
+     m_clientExtensions = clientExtensionsString.split(' ');
+
+-    for (const QByteArray &extension : {QByteArrayLiteral("EGL_EXT_platform_base"), QByteArrayLiteral("EGL_KHR_platform_gbm")}) {
++    const auto platform = m_renderDevice->deviceId() == RenderDevice::AnonymousDeviceId ? QByteArrayLiteral("EGL_KHR_platform_wayland") : QByteArrayLiteral("EGL_KHR_platform_gbm");
++    for (const QByteArray &extension : {QByteArrayLiteral("EGL_EXT_platform_base"), platform}) {
+         if (!hasClientExtension(extension)) {
+             qCWarning(KWIN_OPENGL, "Required client extension %s is not supported", qPrintable(extension));
+             return false;
+--- a/src/opengl/egldisplay.cpp
++++ b/src/opengl/egldisplay.cpp
+@@ -7,6 +7,9 @@
+     SPDX-License-Identifier: GPL-2.0-or-later
+ */
+ #include "egldisplay.h"
++#include "eglnativefence.h"
++#include <linux/dma-buf.h>
++#include <sys/ioctl.h>
+ #include "core/drm_formats.h"
+ #include "core/drmdevice.h"
+ #include "core/gpumanager.h"
+@@ -33,6 +36,58 @@
+ namespace KWin
+ {
+
++void EglDisplay::setDmaBufSyncRequired(bool required)
++{
++    m_dmaBufSyncRequired = required;
++}
++
++bool EglDisplay::dmaBufSyncRequired() const
++{
++    return m_dmaBufSyncRequired;
++}
++
++bool EglDisplay::synchronousDmaBufRendering() const
++{
++    return m_dmaBufSyncRequired && !m_supportsNativeFence && m_isSoftwareRenderer;
++}
++
++bool EglDisplay::acquireDmaBuf(GraphicsBuffer *buffer, bool write)
++{
++    const auto attributes = buffer->dmabufAttributes();
++    if (!m_dmaBufSyncRequired || !attributes) {
++        return true;
++    }
++    for (int plane = 0; plane < attributes->planeCount; ++plane) {
++        dma_buf_export_sync_file sync{.flags = uint32_t(write ? DMA_BUF_SYNC_RW : DMA_BUF_SYNC_READ), .fd = -1};
++        if (ioctl(attributes->fd[plane].get(), DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &sync) < 0) {
++            return false;
++        }
++        auto fence = EGLNativeFence::importFence(this, FileDescriptor(sync.fd));
++        if (!fence.waitSync()) {
++            return false;
++        }
++    }
++    return true;
++}
++
++bool EglDisplay::releaseDmaBuf(GraphicsBuffer *buffer, const FileDescriptor &fence, bool write)
++{
++    const auto attributes = buffer->dmabufAttributes();
++    if (!m_dmaBufSyncRequired || !attributes) {
++        return true;
++    }
++    if (!fence.isValid()) {
++        return synchronousDmaBufRendering();
++    }
++    for (int plane = 0; plane < attributes->planeCount; ++plane) {
++        dma_buf_import_sync_file sync{.flags = uint32_t(write ? DMA_BUF_SYNC_WRITE : DMA_BUF_SYNC_READ), .fd = fence.get()};
++        if (ioctl(attributes->fd[plane].get(), DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &sync) < 0) {
++            return false;
++        }
++    }
++    return true;
++}
++
+ static void epoxyFailureWorkaround()
+ {
+     // do nothing
+--- a/src/opengl/egldisplay.h
++++ b/src/opengl/egldisplay.h
+@@ -25,6 +25,7 @@ namespace KWin
+
+ struct DmaBufAttributes;
+ class GLTexture;
++class FileDescriptor;
+ class GraphicsBuffer;
+ class DrmDevice;
+
+@@ -46,6 +47,11 @@ public:
+     bool isSoftwareRenderer() const;
+     bool supportsBufferAge() const;
+     bool supportsNativeFence() const;
++    void setDmaBufSyncRequired(bool required);
++    bool dmaBufSyncRequired() const;
++    bool synchronousDmaBufRendering() const;
++    bool acquireDmaBuf(GraphicsBuffer *buffer, bool write);
++    bool releaseDmaBuf(GraphicsBuffer *buffer, const FileDescriptor &fence, bool write);
+
+     const FormatModifierMap &nonExternalOnlySupportedDrmFormats() const;
+     const FormatModifierMap &allSupportedDrmFormats() const;
+@@ -90,6 +96,7 @@ private:
+     const std::optional<GpuType> m_type;
+     const bool m_supportsBufferAge;
+     const bool m_supportsNativeFence;
++    bool m_dmaBufSyncRequired = false;
+     const bool m_isSoftwareRenderer;
+     FormatModifierMap m_nonExternalOnlyFormats;
+     FormatModifierMap m_allFormats;
+--- a/src/opengl/eglnativefence.cpp
++++ b/src/opengl/eglnativefence.cpp
+@@ -7,6 +7,9 @@
+ #include "eglnativefence.h"
+ #include "egldisplay.h"
+
++#include <QDeadlineTimer>
++#include <cerrno>
++#include <poll.h>
+ #include <unistd.h>
+
+ namespace KWin
+@@ -22,7 +25,12 @@ EGLNativeFence::EGLNativeFence(EglDisplay *display)
+ {
+     if (!display->supportsNativeFence()) {
+         m_sync = EGL_NO_SYNC_KHR;
+-        glFlush();
++        if (display->synchronousDmaBufRendering()) {
++            // llvmpipe cannot export a sync file. Finish before publishing the buffer.
++            glFinish();
++        } else {
++            glFlush();
++        }
+         return;
+     }
+
+@@ -49,6 +57,12 @@ EGLNativeFence::~EGLNativeFence()
+     }
+ }
+
++EGLNativeFence::EGLNativeFence(EglDisplay *display, FileDescriptor &&importedFd)
++    : m_display(display)
++    , m_fileDescriptor(std::move(importedFd))
++{
++}
++
+ bool EGLNativeFence::isValid() const
+ {
+     return m_sync != EGL_NO_SYNC_KHR && m_fileDescriptor.isValid();
+@@ -66,11 +80,27 @@ FileDescriptor &&EGLNativeFence::takeFileDescriptor()
+
+ bool EGLNativeFence::waitSync() const
+ {
++    if (m_display->synchronousDmaBufRendering()) {
++        if (!m_fileDescriptor.isValid()) {
++            return false;
++        }
++        // EVENT_WAIT: incoming sync-file completion; reject a stalled producer.
++        QDeadlineTimer deadline(1000);
++        pollfd event{m_fileDescriptor.get(), POLLIN, 0};
++        int result;
++        do {
++            result = poll(&event, 1, int(deadline.remainingTime()));
++        } while (result < 0 && errno == EINTR && !deadline.hasExpired());
++        return result > 0 && (event.revents & (POLLIN | POLLERR | POLLNVAL)) == POLLIN;
++    }
+     return eglWaitSync(m_display->handle(), m_sync, 0) == EGL_TRUE;
+ }
+
+ EGLNativeFence EGLNativeFence::importFence(EglDisplay *display, FileDescriptor &&fd)
+ {
++    if (display->synchronousDmaBufRendering()) {
++        return EGLNativeFence(display, std::move(fd));
++    }
+     EGLint attributes[] = {
+         EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fd.get(),
+         EGL_NONE};
+--- a/src/opengl/eglnativefence.h
++++ b/src/opengl/eglnativefence.h
+@@ -33,6 +33,7 @@ public:
+     static EGLNativeFence importFence(EglDisplay *display, FileDescriptor &&fd);
+
+ private:
++    EGLNativeFence(EglDisplay *display, FileDescriptor &&importedFd);
+     EGLSyncKHR m_sync = EGL_NO_SYNC_KHR;
+     EglDisplay *m_display = nullptr;
+     FileDescriptor m_fileDescriptor;
+--- a/src/scene/itemrenderer_opengl.cpp
++++ b/src/scene/itemrenderer_opengl.cpp
+@@ -12,6 +12,7 @@
+ #include "core/renderviewport.h"
+ #include "core/syncobjtimeline.h"
+ #include "effect/effect.h"
++#include "opengl/egldisplay.h"
+ #include "opengl/eglnativefence.h"
+ #include "scene/decorationitem.h"
+ #include "scene/imageitem.h"
+@@ -90,6 +91,14 @@ void ItemRendererOpenGL::endFrame()
+     m_context->popFramebuffer();
+
+     EGLNativeFence fence(m_renderDevice->eglDisplay());
++    for (auto *buffer : m_dmaBufReads) {
++        if (!m_renderDevice->eglDisplay()->releaseDmaBuf(buffer, fence.fileDescriptor(), false)) {
++            // Finish our reads before allowing reuse if the driver rejects the fence.
++            glFinish();
++        }
++        buffer->unref();
++    }
++    m_dmaBufReads.clear();
+     if (fence.isValid()) {
+         for (const auto &releasePoint : m_releasePoints) {
+             releasePoint->addReleaseFence(fence.fileDescriptor());
+@@ -270,6 +279,7 @@ bool ItemRendererOpenGL::createRenderNode(Item *item, RenderContext *context, co
+                     .colorDescription = item->colorDescription(),
+                     .renderingIntent = item->renderingIntent(),
+                     .bufferReleasePoint = texture->releasePoint(),
++                    .buffer = surfaceItem->buffer(),
+                     .paintHole = hole,
+                     .hasFloatingPointColor = texture->isFloatingPoint(),
+                     .layerDebugBox = m_debug.layerEnabled ? std::optional(item->rect()) : std::nullopt,
+@@ -523,6 +533,16 @@ bool ItemRendererOpenGL::renderItem(const RenderTarget &renderTarget, const Rend
+         }
+
+         if (renderNode.texture && !renderNode.paintHole) {
++            auto display = m_renderDevice->eglDisplay();
++            if (display->dmaBufSyncRequired() && renderNode.buffer && renderNode.buffer->dmabufAttributes()
++                && !renderNode.bufferReleasePoint && !m_dmaBufReads.contains(renderNode.buffer)) {
++                if (!display->acquireDmaBuf(renderNode.buffer, false)) {
++                    qCWarning(KWIN_OPENGL) << "Could not acquire client DMA-BUF for reading";
++                    continue;
++                }
++                renderNode.buffer->ref();
++                m_dmaBufReads.insert(renderNode.buffer);
++            }
+             glActiveTexture(GL_TEXTURE0);
+             renderNode.texture->bind();
+         }
+--- a/src/scene/itemrenderer_opengl.h
++++ b/src/scene/itemrenderer_opengl.h
+@@ -33,6 +33,7 @@ public:
+         std::shared_ptr<ColorDescription> colorDescription;
+         RenderingIntent renderingIntent;
+         std::shared_ptr<SyncReleasePoint> bufferReleasePoint;
++        GraphicsBuffer *buffer = nullptr;
+         QVector4D box;
+         QVector4D borderRadius;
+         int borderThickness = 0;
+@@ -100,6 +101,7 @@ private:
+     const std::shared_ptr<EglContext> m_context;
+     bool m_blendingEnabled = false;
+     std::unordered_set<std::shared_ptr<SyncReleasePoint>> m_releasePoints;
++    std::unordered_set<GraphicsBuffer *> m_dmaBufReads;
+
+     struct
+     {
+--- a/src/wayland-client/linuxdmabuf.cpp
++++ b/src/wayland-client/linuxdmabuf.cpp
+@@ -143,7 +143,9 @@ LinuxDmabufV1::LinuxDmabufV1(wl_registry *registry, uint32_t name, uint32_t vers
+     };
+     zwp_linux_dmabuf_v1_add_listener(m_dmabuf, &dmabufListener, this);
+
+-    m_defaultFeedback = std::make_unique<LinuxDmabufFeedbackV1>(zwp_linux_dmabuf_v1_get_default_feedback(m_dmabuf));
++    if (version >= 4) {
++        m_defaultFeedback = std::make_unique<LinuxDmabufFeedbackV1>(zwp_linux_dmabuf_v1_get_default_feedback(m_dmabuf));
++    }
+ }
+
+ LinuxDmabufV1::~LinuxDmabufV1()
+@@ -156,14 +158,14 @@ zwp_linux_dmabuf_v1 *LinuxDmabufV1::handle() const
+     return m_dmabuf;
+ }
+
+-dev_t LinuxDmabufV1::mainDevice() const
++std::optional<dev_t> LinuxDmabufV1::mainDevice() const
+ {
+-    return m_defaultFeedback->mainDevice();
++    return m_defaultFeedback ? std::optional{m_defaultFeedback->mainDevice()} : std::nullopt;
+ }
+
+ FormatModifierMap LinuxDmabufV1::formats() const
+ {
+-    return m_defaultFeedback->formats();
++    return m_defaultFeedback ? m_defaultFeedback->formats() : m_formats;
+ }
+
+ void LinuxDmabufV1::format(void *data, struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v1, uint32_t format)
+@@ -173,7 +175,9 @@ void LinuxDmabufV1::format(void *data, struct zwp_linux_dmabuf_v1 *zwp_linux_dma
+
+ void LinuxDmabufV1::modifier(void *data, struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v1, uint32_t format, uint32_t modifier_hi, uint32_t modifier_lo)
+ {
+-    // Not sent in v4 and onward.
++    auto *self = static_cast<LinuxDmabufV1 *>(data);
++    const uint64_t modifier = (uint64_t(modifier_hi) << 32) | modifier_lo;
++    self->m_formats[format].insert(modifier);
+ }
+
+ wl_buffer *LinuxDmabufV1::importBuffer(GraphicsBuffer *graphicsBuffer) const
+@@ -200,6 +204,9 @@ wl_buffer *LinuxDmabufV1::importBuffer(GraphicsBuffer *graphicsBuffer) const
+
+ std::unique_ptr<LinuxDmabufFeedbackV1> LinuxDmabufV1::getSurfaceFeedback(wl_surface *surface) const
+ {
++    if (!m_defaultFeedback) {
++        return nullptr;
++    }
+     return std::make_unique<LinuxDmabufFeedbackV1>(zwp_linux_dmabuf_v1_get_surface_feedback(m_dmabuf, surface));
+ }
+
+--- a/src/wayland-client/linuxdmabuf.h
++++ b/src/wayland-client/linuxdmabuf.h
+@@ -79,7 +79,7 @@ public:
+     ~LinuxDmabufV1();
+
+     zwp_linux_dmabuf_v1 *handle() const;
+-    dev_t mainDevice() const;
++    std::optional<dev_t> mainDevice() const;
+     FormatModifierMap formats() const;
+     /**
+      * NOTE that it's up to the calling client to take care of the
+@@ -95,6 +95,7 @@ private:
+
+     zwp_linux_dmabuf_v1 *m_dmabuf;
+     std::unique_ptr<LinuxDmabufFeedbackV1> m_defaultFeedback;
++    FormatModifierMap m_formats;
+ };
+
+ }
+--- a/src/wayland/linuxdmabufv1clientbuffer.cpp
++++ b/src/wayland/linuxdmabufv1clientbuffer.cpp
+@@ -30,8 +30,8 @@ namespace KWin
+
+ static const int s_version = 6;
+
+-LinuxDmaBufV1ClientBufferIntegrationPrivate::LinuxDmaBufV1ClientBufferIntegrationPrivate(LinuxDmaBufV1ClientBufferIntegration *q, Display *display)
+-    : QtWaylandServer::zwp_linux_dmabuf_v1(*display, s_version)
++LinuxDmaBufV1ClientBufferIntegrationPrivate::LinuxDmaBufV1ClientBufferIntegrationPrivate(LinuxDmaBufV1ClientBufferIntegration *q, Display *display, bool deviceFeedback)
++    : QtWaylandServer::zwp_linux_dmabuf_v1(*display, deviceFeedback ? s_version : 3)
+     , q(q)
+     , defaultFeedback(new LinuxDmaBufV1Feedback(this))
+ {
+@@ -353,9 +353,9 @@ bool LinuxDmaBufParamsV1::test(Resource *resource, uint32_t width, uint32_t heig
+     return true;
+ }
+
+-LinuxDmaBufV1ClientBufferIntegration::LinuxDmaBufV1ClientBufferIntegration(Display *display)
++LinuxDmaBufV1ClientBufferIntegration::LinuxDmaBufV1ClientBufferIntegration(Display *display, bool deviceFeedback)
+     : QObject(display)
+-    , d(new LinuxDmaBufV1ClientBufferIntegrationPrivate(this, display))
++    , d(new LinuxDmaBufV1ClientBufferIntegrationPrivate(this, display, deviceFeedback))
+ {
+ }
+
+--- a/src/wayland/linuxdmabufv1clientbuffer.h
++++ b/src/wayland/linuxdmabufv1clientbuffer.h
+@@ -70,7 +70,7 @@ class KWIN_EXPORT LinuxDmaBufV1ClientBufferIntegration : public QObject
+     Q_OBJECT
+
+ public:
+-    explicit LinuxDmaBufV1ClientBufferIntegration(Display *display);
++    explicit LinuxDmaBufV1ClientBufferIntegration(Display *display, bool deviceFeedback = true);
+     ~LinuxDmaBufV1ClientBufferIntegration() override;
+
+     RenderBackend *renderBackend() const;
+--- a/src/wayland/linuxdmabufv1clientbuffer_p.h
++++ b/src/wayland/linuxdmabufv1clientbuffer_p.h
+@@ -31,7 +31,7 @@ class LinuxDmaBufV1FormatTable;
+ class LinuxDmaBufV1ClientBufferIntegrationPrivate : public QtWaylandServer::zwp_linux_dmabuf_v1
+ {
+ public:
+-    LinuxDmaBufV1ClientBufferIntegrationPrivate(LinuxDmaBufV1ClientBufferIntegration *q, Display *display);
++    LinuxDmaBufV1ClientBufferIntegrationPrivate(LinuxDmaBufV1ClientBufferIntegration *q, Display *display, bool deviceFeedback);
+
+     LinuxDmaBufV1ClientBufferIntegration *q;
+     std::unique_ptr<LinuxDmaBufV1Feedback> defaultFeedback;
+--- a/src/wayland_server.cpp
++++ b/src/wayland_server.cpp
+@@ -503,10 +503,15 @@ bool WaylandServer::init()
+     return true;
+ }
+
+-LinuxDmaBufV1ClientBufferIntegration *WaylandServer::linuxDmabuf()
++LinuxDmaBufV1ClientBufferIntegration *WaylandServer::linuxDmabuf() const
++{
++    return m_linuxDmabuf;
++}
++
++LinuxDmaBufV1ClientBufferIntegration *WaylandServer::ensureLinuxDmabuf(bool deviceFeedback)
+ {
+     if (!m_linuxDmabuf) {
+-        m_linuxDmabuf = new LinuxDmaBufV1ClientBufferIntegration(m_display);
++        m_linuxDmabuf = new LinuxDmaBufV1ClientBufferIntegration(m_display, deviceFeedback);
+     }
+     return m_linuxDmabuf;
+ }
+--- a/src/wayland_server.h
++++ b/src/wayland_server.h
+@@ -137,7 +137,8 @@ public:
+
+     bool isKeyboardShortcutsInhibited() const;
+
+-    LinuxDmaBufV1ClientBufferIntegration *linuxDmabuf();
++    LinuxDmaBufV1ClientBufferIntegration *linuxDmabuf() const;
++    LinuxDmaBufV1ClientBufferIntegration *ensureLinuxDmabuf(bool deviceFeedback);
+
+     InputMethodV1Interface *inputMethod() const
+     {
+KWIN_68
+}
+
 kwin_patch() {
-    if [ "${1:-}" = 6.6.6 ]; then kwin_patch_6_6; kwin_pointer_patch "$1"; return; fi
+    if [ "${1:-}" = 6.8.4 ]; then kwin_patch_6_8; return; fi
+    case "${1:-}" in 6.6.6|6.6.7) kwin_patch_6_6; kwin_pointer_patch 6.6.6; return ;; esac
     case "${1:-6.3.6}" in 6.2.5|6.3.6) ;; *) return 1 ;; esac
     cat <<'PATCH'
 KWin: nested DMA-BUF v3/EGL rendering without a DRM device.
@@ -3504,25 +4592,26 @@ publish_config /etc/magicdesk/weston.sh 644 - printf "weston_prefix='%s'\n" "$pr
 WESTON
 }
 
+private_kwin_source() {
+    case "$1:$2" in
+        debian:13) echo '6.3.6 27f2205f06d58f1d1f480d2a94ae24022c2f95b9c1fdc5a549f8e143713fce12' ;;
+        ubuntu:26.04) echo '6.6.7 7a395f043d299cd0c6fe985f9dbdcd02eadb2f3d4281aed3acf1c1c5297c355f' ;;
+        steamos:0.3.0) echo '6.2.5 5cc450a6e41105c8c49929b72550b331237f96aafb294690f4707bdc5f776848' ;;
+        *) return 1 ;;
+    esac
+}
+
 plasma_setup() {
-    case "$distro" in steamos) kwin_version=6.2.5 ;; *) kwin_version=6.3.6 ;; esac
+    kwin_version=${kwin_source%% *}
     distribution_support
     build_support
+    printf 'version=%s\narchive_sha=%s\n' "$kwin_version" "${kwin_source#* }"
     cat <<'KWIN_HEAD'
 jobs=$1
 recipe=$2
 [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ] || exit 0
 [ ! -r /etc/profile.d/magicdesk-graphics.sh ] || . /etc/profile.d/magicdesk-graphics.sh
 [ -n "${MAGICDESK_MESA_PREFIX:-}" ] || exit 0
-case "$ID:$VERSION_ID" in
-    debian:13)
-        version=6.3.6
-        archive_sha=27f2205f06d58f1d1f480d2a94ae24022c2f95b9c1fdc5a549f8e143713fce12 ;;
-    steamos:0.3.0)
-        version=6.2.5
-        archive_sha=5cc450a6e41105c8c49929b72550b331237f96aafb294690f4707bdc5f776848 ;;
-    *) echo 'The pinned KWin recipe requires Debian 13 or SteamOS 0.3.0.' >&2; exit 1 ;;
-esac
 prefix=/opt/magicdesk/kwin/$version-$recipe
 work=/var/cache/magicdesk/kwin/$version-$recipe
 mkdir -p /var/lib/magicdesk /etc/magicdesk "$work"
@@ -3534,12 +4623,30 @@ trap 'exit 143' TERM
 cat > "$work/dmaheap.patch" <<'KWIN_PATCH'
 KWIN_HEAD
     kwin_patch "$kwin_version"
+    if [ "$distro" = ubuntu ]; then
+        # Ubuntu's kwin 4:6.6.7-0ubuntu0.1: relax-plasma-internal-build-deps.patch
+        # (Rik Mills). Resolute ships unchanged companion libraries as 6.6.4.
+        cat <<'UBUNTU_KWIN'
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -10,4 +10,4 @@
+-set(PROJECT_DEP_VERSION "6.6.7")
++set(PROJECT_DEP_VERSION "6.6.4")
+ set(QT_MIN_VERSION "6.10.0")
+ set(KF6_MIN_VERSION "6.22.0")
+ set(KDE_COMPILERSETTINGS_LEVEL "5.82")
+UBUNTU_KWIN
+    fi
     cat <<'KWIN_BODY'
 KWIN_PATCH
 if [ ! -f "$prefix/.complete" ]; then
     if [ "$build_phase" != build ]; then
     case "$family" in
     apt)
+    case "$ID" in
+        ubuntu) set -- knighttime-dev libxcb-res0-dev qt6-wayland-private-dev ;;
+        *) set -- qt6-wayland-dev-tools ;;
+    esac
     packages build-essential cmake ninja-build extra-cmake-modules pkgconf patch curl xz-utils \
         gettext hwdata breeze-dev kscreenlocker-dev kwayland-dev \
         libcanberra-dev libcap-dev libdisplay-info-dev libdrm-dev libegl-dev libeis-dev \
@@ -3561,7 +4668,7 @@ if [ ! -f "$prefix/.complete" ]; then
         libxcvt-dev libxkbcommon-dev libxkbcommon-x11-dev plasma-wayland-protocols \
         qt6-5compat-dev qt6-base-dev qt6-base-private-dev qt6-declarative-dev \
         qt6-declarative-private-dev qt6-sensors-dev qt6-svg-dev qt6-tools-dev \
-        qt6-wayland-dev qt6-wayland-dev-tools wayland-protocols xwayland ;;
+        qt6-wayland-dev "$@" wayland-protocols xwayland ;;
     recovery)
         # Arch-style packages already include headers; retain the image's Plasma ABI.
         packages base-devel cmake ninja extra-cmake-modules pkgconf patch curl xz \
@@ -3589,7 +4696,9 @@ if [ ! -f "$prefix/.complete" ]; then
         mv "$work/unpack/kwin-$version" "$source"
         rmdir "$work/unpack"
     fi
-    cmake -S "$source" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    set --
+    if [ "$ID" = ubuntu ]; then set -- -DQTWAYLANDSCANNER_KDE_EXECUTABLE=/usr/lib/qt6/libexec/qtwaylandscanner; fi
+    cmake -S "$source" -B "$work/build" -G Ninja "$@" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_AUTOGEN_PARALLEL="$jobs" \
         -DCMAKE_INSTALL_PREFIX="$prefix" -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF \
         -DKDE_INSTALL_LIBDIR=lib -DKDE_INSTALL_QTPLUGINDIR=lib/qt6/plugins \
@@ -4419,6 +5528,24 @@ unset MESA_VK_WSI_DEBUG
 PROFILE
 }
 
+turnip_admission() {
+    cat <<'TURNIP_ADMISSION'
+working_turnip() (
+    log=$1; shift
+    unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+    # Even with WAYLAND_DISPLAY unset a loader can try the default wayland-0.
+    XDG_RUNTIME_DIR=$(mktemp -d) || exit 1
+    export XDG_RUNTIME_DIR
+    trap 'rmdir -- "$XDG_RUNTIME_DIR"' 0
+    # EVENT_WAIT: enumeration must finish and identify Turnip before profile activation.
+    status=0
+    timeout 30 "$@" > "$log" 2>&1 || status=$?
+    cat "$log"
+    [ "$status" = 0 ] && grep -Eq 'driverID[[:space:]]*=[[:space:]]*DRIVER_ID_MESA_TURNIP([[:space:]]|$)' "$log"
+)
+TURNIP_ADMISSION
+}
+
 # One payload is both fingerprinted and executed; the lab exports the same patch.
 graphics_setup() {
     distribution_support
@@ -4707,6 +5834,9 @@ GPU_BODY
     cat <<'GPU_BODY'
 PROFILE
 }
+GPU_BODY
+    turnip_admission
+    cat <<'GPU_BODY'
 candidate=$(mktemp "$profile.XXXXXXXX")
 reset_profile > "$candidate"
 if [ "$gpu" = turnip ]; then
@@ -4728,16 +5858,11 @@ if [ -r /opt/magicdesk/fex-thunks.json ]; then
     export PRESSURE_VESSEL_FILESYSTEMS_RO="$MAGICDESK_MESA_PREFIX:/opt/magicdesk/fex-thunks.json${PRESSURE_VESSEL_FILESYSTEMS_RO:+:$PRESSURE_VESSEL_FILESYSTEMS_RO}"
 fi
 PROFILE
-    # EVENT_WAIT: Vulkan enumeration exits; timeout rejects a hung driver, never activates it.
-    probe_status=0
-    /bin/sh -c '. "$1"; unset DISPLAY WAYLAND_DISPLAY; exec timeout 30 vulkaninfo --summary' sh "$candidate" \
-        > "$work/vulkan-probe.log" 2>&1 || probe_status=$?
-    cat "$work/vulkan-probe.log"
-    if [ "$probe_status" -ne 0 ] || ! grep -Eq 'driverID[[:space:]]*=[[:space:]]*DRIVER_ID_MESA_TURNIP' "$work/vulkan-probe.log"; then
+    if ! working_turnip "$work/vulkan-probe.log" /bin/sh -ec '. "$1"; exec vulkaninfo --summary' sh "$candidate"; then
         [ "$automatic" = yes ] || {
             echo 'No working Turnip GPU found; the graphics profile is unchanged.' >&2; exit 1;
         }
-        printf 'Turnip could not initialize this GPU (status %s); selecting software rendering.\n' "$probe_status"
+        echo 'Turnip could not initialize this GPU; selecting software rendering.'
         gpu=software
         reset_profile > "$candidate"
     fi
@@ -4932,17 +6057,21 @@ case "$desktop" in
         else
             unset DISPLAY
             export XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
-            if [ -n "${MAGICDESK_MESA_PREFIX:-}" ]; then
-                [ -r /etc/magicdesk/plasma-kwin.sh ] || {
-                    echo 'Complete Plasma Turnip setup before launching the Wayland desktop.' >&2; exit 1;
+            kwin_prefix=; kwin_software_opengl=no
+            [ ! -r /etc/magicdesk/plasma-kwin.sh ] || . /etc/magicdesk/plasma-kwin.sh
+            if [ -n "${MAGICDESK_MESA_PREFIX:-}" ] || [ "$kwin_software_opengl" = yes ]; then
+                [ -n "$kwin_prefix" ] || {
+                    echo 'Complete Plasma Wayland setup before launching this desktop.' >&2; exit 1;
                 }
-                . /etc/magicdesk/plasma-kwin.sh
                 [ -x "$kwin_prefix/bin/kwin_wayland" ] || exit 1
                 export PATH="$kwin_prefix/bin:$PATH"
                 export LD_LIBRARY_PATH="$kwin_prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
                 export QT_PLUGIN_PATH="$kwin_prefix/lib/qt6/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
                 export QML_IMPORT_PATH="$kwin_prefix/lib/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
                 export XDG_DATA_DIRS="$kwin_prefix/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+                if [ -z "${MAGICDESK_MESA_PREFIX:-}" ]; then
+                    export KWIN_COMPOSE=O2 QT_QUICK_BACKEND=software
+                fi
             else
                 # The stock nested compositor has no DRM output in this session.
                 export KWIN_COMPOSE=Q QT_QUICK_BACKEND=software
@@ -5217,6 +6346,7 @@ let
   selected = name: builtins.elem name settings.desktops;
   graphical = settings.desktops != [];
   turnip = settings.gpu == "turnip";
+  plasmaOpenGLOnly = lib.versionAtLeast pkgs.kdePackages.kwin.version "6.8";
   init = pkgs.runCommand "magicdesk-init" {} ''
     mkdir -p $out/bin
     cp ${./magicdesk-files/magicdesk-init} $out/bin/magicdesk-init
@@ -5268,10 +6398,24 @@ let
     ''} $out/magicdesk-gl.trigger
   '';
   mesa = if turnip then pkgs.callPackage ./magicdesk-mesa.nix {} else pkgs.mesa;
-  kwin = assert pkgs.kdePackages.kwin.version == "6.6.6";
+  graphicsProfile = pkgs.writeText "magicdesk-graphics.sh" (builtins.readFile ./magicdesk-files/graphics-profile-reset.sh + ''
+    export LIBGL_DRIVERS_PATH=${mesa}/lib/dri
+    export __EGL_VENDOR_LIBRARY_FILENAMES=${mesa}/share/glvnd/egl_vendor.d/50_mesa.json
+    export MAGICDESK_GRAPHICS_LIBRARY_PATH=${lib.makeLibraryPath [ pkgs.libglvnd pkgs.vulkan-loader mesa ]}
+    export LD_LIBRARY_PATH=$MAGICDESK_GRAPHICS_LIBRARY_PATH''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+  '' + (if turnip then ''
+    unset LIBGL_ALWAYS_SOFTWARE
+    export MAGICDESK_MESA_PREFIX=${mesa} GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=true
+    export VK_DRIVER_FILES=${mesa}/share/vulkan/icd.d/freedreno_icd.aarch64.json
+  '' else ''
+    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+  ''));
+  kwinPatch = ./magicdesk-files + "/kwin-${pkgs.kdePackages.kwin.version}.patch";
+  kwin = assert lib.assertMsg (builtins.pathExists kwinPatch)
+    "No nested Wayland adapter for KWin ${pkgs.kdePackages.kwin.version}";
     pkgs.kdePackages.kwin.overrideAttrs (old: {
       postPatch = (old.postPatch or "") + ''
-        patch --batch --forward --fuzz=0 -p1 < ${./magicdesk-files/kwin.patch}
+        patch --batch --forward --fuzz=0 -p1 < ${kwinPatch}
       '';
       preConfigure = (old.preConfigure or "") + ''
         cmakeFlagsArray+=("-DCMAKE_AUTOGEN_PARALLEL=$NIX_BUILD_CORES")
@@ -5321,9 +6465,17 @@ in {
     ++ lib.optionals (selected "weston") [ weston xwayland
       (desktop "weston" "Weston Desktop" "wayland" "computer") ]
     ++ lib.optionals (selected "plasma") [ kdePackages.plasma-pa
-      (desktop "plasma-x11" "Plasma Desktop (x11)" "x11" "kde")
-      (desktop "plasma-wayland" "Plasma Desktop (wayland)" "wayland" "kde") ];
+      (desktop "plasma-wayland" "Plasma Desktop (wayland)" "wayland" "kde") ]
+    ++ lib.optional (selected "plasma" && !plasmaOpenGLOnly)
+      (desktop "plasma-x11" "Plasma Desktop (x11)" "x11" "kde");
   services.desktopManager.plasma6.enable = selected "plasma";
+  system.build = lib.optionalAttrs turnip {
+    magicdeskTurnipProbe = pkgs.writeShellScript "probe-turnip" ''
+      set -eu
+      . ${graphicsProfile}
+      exec ${pkgs.vulkan-tools}/bin/vulkaninfo --summary
+    '';
+  };
   # The minimal LXC profile disables desktop integration by default.
   xdg.autostart.enable = lib.mkOverride 900 graphical;
   xdg.icons.enable = lib.mkOverride 900 graphical;
@@ -5370,18 +6522,7 @@ in {
       pcm.!default { type pulse }
       ctl.!default { type pulse }
     '';
-    "profile.d/magicdesk-graphics.sh".text = builtins.readFile ./magicdesk-files/graphics-profile-reset.sh + ''
-      export LIBGL_DRIVERS_PATH=${mesa}/lib/dri
-      export __EGL_VENDOR_LIBRARY_FILENAMES=${mesa}/share/glvnd/egl_vendor.d/50_mesa.json
-      export MAGICDESK_GRAPHICS_LIBRARY_PATH=${lib.makeLibraryPath [ pkgs.libglvnd pkgs.vulkan-loader mesa ]}
-      export LD_LIBRARY_PATH=$MAGICDESK_GRAPHICS_LIBRARY_PATH''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-    '' + (if turnip then ''
-      unset LIBGL_ALWAYS_SOFTWARE
-      export MAGICDESK_MESA_PREFIX=${mesa} GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=true
-      export VK_DRIVER_FILES=${mesa}/share/vulkan/icd.d/freedreno_icd.aarch64.json
-    '' else ''
-      export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
-    '');
+    "profile.d/magicdesk-graphics.sh".source = graphicsProfile;
     "magicdesk/root-session/autostart/xfce-polkit.desktop".text = ''
       [Desktop Entry]
       Type=Application
@@ -5392,9 +6533,10 @@ in {
       [autolaunch]
       path=${pkgs.writeShellScript "magicdesk-desktop-ready" "exec ${tools}/bin/magicdesk-desktop-session --ready"}
     '';
-  } // lib.optionalAttrs (turnip && selected "plasma") {
+  } // lib.optionalAttrs (selected "plasma" && (turnip || plasmaOpenGLOnly)) {
     "magicdesk/plasma-kwin.sh".text = ''
       kwin_prefix=${kwin}
+      kwin_software_opengl=${if plasmaOpenGLOnly then "yes" else "no"}
     '';
   } // lib.optionalAttrs turnip {
     "shroot/render-node".text = "turnip-completion-v1\n";
@@ -5485,12 +6627,39 @@ ln -sfn "$(readlink -f "$current")" /run/current-system
 NIXOS_END
 }
 
-nixos_image_shell() {
+nixos_release() {
+    case "$1" in
+        26.05)
+            image_bash=0m1nl6fyb2zn779if6aaswmbwmmdnlwr-bash-interactive-5.3p9
+            image_channel=vbxnw5yg270kybxiv79n39ad1p7bm74c-nixos-26.05.12530.c1ff116587e6
+            plasma_version=6.6.6 ;;
+        26.11)
+            image_bash=wxr1n8i5v5sk40jmmqryf9p7vn4aw3r3-bash-interactive-5.3p20
+            image_channel=f82il5xfqvbs7bkjhrwhcbnl5zg63a1n-nixos-26.11.1344.c8885d2a398f
+            plasma_version=6.8.4 ;;
+        *) fail "Unknown NixOS recipe release: $1" ;;
+    esac
+}
+
+nixos_image_shell() (
+    nixos_release "$1"
     {
-        printf '%s\n' 'set -eu' '. /etc/os-release' '[ "$ID" = nixos ]' '[ "$VERSION_ID" = 26.05 ]'
+        printf '%s\n' 'set -eu' '. /etc/os-release' '[ "$ID" = nixos ]'
+        printf '[ "$VERSION_ID" = "%s" ]\n' "$1"
         cat
     } | shroot exec "$name" --user 0:0 --env HOME=/root -- \
-        /nix/store/0m1nl6fyb2zn779if6aaswmbwmmdnlwr-bash-interactive-5.3p9/bin/bash -s
+        "/nix/store/$image_bash/bin/bash" -s
+)
+
+nixos_unactivated_release() {
+    for release in 26.11 26.05; do
+        if printf '%s\n' '[ ! -x /bin/sh ] || [ ! -s /etc/passwd ]' |
+            nixos_image_shell "$release" >/dev/null 2>&1; then
+            printf 'nixos:%s\n' "$release"
+            return
+        fi
+    done
+    return 1
 }
 
 nixos_bootstrap() {
@@ -5501,7 +6670,7 @@ nixos_bootstrap() {
         nixos_environment
         printf '%s\n' 'exec "$system/activate"'
         nixos_environment_end
-    } | nixos_image_shell
+    } | nixos_image_shell "$version"
 }
 
 plasma_defaults() {
@@ -5519,8 +6688,11 @@ configure_new_plasma() (
 PLASMA_DEFAULTS
 }
 
-nixos_setup() {
+nixos_setup() (
+    nixos_release "$1"
     nixos_environment
+    printf 'image_channel=/nix/store/%s\nimage_release=%s\n' "$image_channel" "$1"
+    turnip_admission
     config_publication
     plasma_defaults
     cat <<'NIXOS_SETUP'
@@ -5540,14 +6712,14 @@ echo 'Activating the initial NixOS configuration...'
 /run/current-system/activate
 if [ ! -e /nix/var/nix/profiles/per-user/root/channels/nixos ]; then
     # Use the source shipped with the verified image, not today's channel head.
-    nix-env -p /nix/var/nix/profiles/per-user/root/channels --set \
-        /nix/store/vbxnw5yg270kybxiv79n39ad1p7bm74c-nixos-26.05.12530.c1ff116587e6
-    nix-channel --add https://channels.nixos.org/nixos-26.05 nixos
+    nix-env -p /nix/var/nix/profiles/per-user/root/channels --set "$image_channel"
+    nix-channel --add "https://channels.nixos.org/nixos-$image_release" nixos
 fi
 gui=$1; protocol=$2; locale_name=$3; zone=$4; new_user=$5; fonts=$6; cache=$7; extras=$8; gpu=$9
 shift 9
 jobs=$1
 configure_new_plasma "$system/sw/share/applications"
+requested_gpu=$gpu
 if [ "$gpu" = auto ]; then
     gpu=software
     if [ -c /dev/kgsl-3d0 ] && [ -r /dev/kgsl-3d0 ] && [ -w /dev/kgsl-3d0 ]; then gpu=turnip; fi
@@ -5566,11 +6738,12 @@ user_list=
 desktop_list=
 case "$gui" in none|keep) ;; *) desktop_list="\"$gui\"" ;; esac
 settings=$(mktemp "$PWD/magicdesk-settings.json.XXXXXXXX")
-trap 'rm -f -- "$settings"' 0
+trap 'rm -f -- "$settings" "$settings.probe" "$settings.log"' 0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-nix-instantiate --eval --strict --json --expr "
+write_settings() {
+    nix-instantiate --eval --strict --json --expr "
 let defaults = { desktops = []; users = []; packages = []; locale = \"keep\"; timezone = \"keep\"; fonts = \"keep\"; gpu = \"software\"; protocol = \"both\"; jobs = 4; };
     old = defaults // (if builtins.pathExists ./magicdesk-settings.json then builtins.fromJSON (builtins.readFile ./magicdesk-settings.json) else {});
     unique = items: builtins.foldl' (result: item: if builtins.elem item result then result else result ++ [item]) [] items;
@@ -5585,6 +6758,8 @@ in old // {
     protocol = if \"$protocol\" == \"keep\" then old.protocol else \"$protocol\";
     jobs = if \"$jobs\" == \"keep\" then old.jobs else builtins.fromJSON \"$jobs\";
 }" > "$settings"
+}
+write_settings
 chmod 644 "$settings"
 if [ "$jobs" = keep ]; then
     jobs=$(nix-instantiate -I "magicdesk-installer-settings=$settings" --eval --strict --json --expr '(builtins.fromJSON (builtins.readFile <magicdesk-installer-settings>)).jobs')
@@ -5636,10 +6811,8 @@ NIXOS_SETUP
     cat <<'NIXOS_SETUP'
 NIXOS_MESA_PATCH
 NIXOS_SETUP
-    cat <<'NIXOS_SETUP'
-cat > magicdesk-files/kwin.patch <<'NIXOS_KWIN_PATCH'
-NIXOS_SETUP
-    kwin_patch 6.6.6
+    printf "cat > magicdesk-files/kwin-%s.patch <<'NIXOS_KWIN_PATCH'\n" "$plasma_version"
+    kwin_patch "$plasma_version"
     cat <<'NIXOS_SETUP'
 NIXOS_KWIN_PATCH
 NIXOS_SETUP
@@ -5701,6 +6874,7 @@ if [ ! -e configuration.nix ] && [ ! -L configuration.nix ]; then
     # LXC exports contain a system closure, not a user's rebuild configuration.
     publish_config configuration.nix 644 - printf '%s\n' '{ ... }: {' \
         '  imports = [ <nixpkgs/nixos/modules/virtualisation/lxc-container.nix> ./magicdesk.nix ];' \
+        "  system.stateVersion = \"$image_release\";" \
         '}'
 fi
 if ! grep -Fq './magicdesk.nix' configuration.nix; then
@@ -5718,8 +6892,20 @@ echo 'Building the NixOS system generation (packages and selected graphics)...'
 # Only this trusted installer build opts out. The installed Nix configuration
 # retains sandboxing; activation and later user builds do not inherit overrides.
 # Only this rebuild sees the candidate. Ordinary rebuilds and retries use the last success.
+set -- --option sandbox false --option filter-syscalls false
+if [ "$gpu" = turnip ]; then
+    # Build failure is not evidence that the device needs software rendering.
+    nix-build '<nixpkgs/nixos>' -A config.system.build.magicdeskTurnipProbe -o "$settings.probe" \
+        -I "magicdesk-installer-settings=$settings" --max-jobs 1 --cores "$jobs" "$@"
+    if ! working_turnip "$settings.log" "$settings.probe"; then
+        [ "$requested_gpu" = auto ] || { echo 'No working Turnip GPU; generation unchanged.' >&2; exit 1; }
+        echo 'Turnip could not initialize this GPU; selecting software rendering.'
+        gpu=software
+        write_settings
+    fi
+fi
 nixos-rebuild boot --no-reexec -I "magicdesk-installer-settings=$settings" --max-jobs 1 --cores "$jobs" \
-    --option sandbox false --option filter-syscalls false
+    "$@"
 mv -fT -- "$settings" magicdesk-settings.json
 echo 'Activating the installed NixOS generation...'
 /nix/var/nix/profiles/system/activate
@@ -5734,7 +6920,7 @@ fi
 echo 'NixOS generation prepared. Configuration: /etc/nixos/configuration.nix'
 NIXOS_SETUP
     nixos_environment_end
-}
+)
 
 init_prepare() {
     cat <<'MD_INIT_PREPARE'
@@ -5750,7 +6936,7 @@ mkdir -p /run /tmp /var/tmp
 run_mounts=
 for leaf in udev magicdesk; do
     if mountpoint -q "/run/$leaf"; then
-        [ -n "$run_mounts" ] || run_mounts=$(mktemp -d /mnt/md-init-run.XXXXXXXX)
+        [ -n "$run_mounts" ] || run_mounts=$(mktemp -d /tmp/md-init-run.XXXXXXXX)
         mkdir "$run_mounts/$leaf"
         mount --move "/run/$leaf" "$run_mounts/$leaf"
     fi
@@ -6293,13 +7479,19 @@ if [ "$gui" != none ] && [ "$gui" != keep ]; then
         weston:xbps) packages weston xorg-server-xwayland ;;
         plasma:apt)
             case "$ID" in
-                ubuntu) set -- plasma-session-x11 ;;
+                ubuntu) set -- plasma-session-x11 plasma-session-wayland kwin-wayland xwayland ;;
                 *) set -- kwin-wayland xwayland ;;
             esac
             packages plasma-desktop plasma-workspace kwin-x11 "$@" \
             dolphin konsole kdialog breeze qml6-module-qtquick-controls \
             qml6-module-qtquick-layouts qml6-module-qtquick-window ;;
-        gnome:dnf) packages gnome-shell mutter-devkit gnome-terminal nautilus gnome-text-editor ;;
+        gnome:*)
+            case "$family" in
+                dnf) set -- systemd dbus-broker mutter-devkit ;;
+                apt) set -- systemd-sysv dbus mutter-dev-bin ;;
+                *) echo "No GNOME devkit packages for $family." >&2; exit 1 ;;
+            esac
+            packages "$@" gnome-shell at-spi2-core ptyxis nautilus gnome-text-editor ;;
     esac
 fi
 if [ "$gui_services" = yes ]; then
@@ -6333,53 +7525,59 @@ fi
 APPLICATIONS
 
 fi
-if [ "$gui" != none ] && [ "$gui" != keep ]; then
+if [ "$gui_services" = yes ] && [ "$gui" != none ] && [ "$protocol" != keep ] && [ "$family" != recovery ]; then
     # Protocol-specific entries are ours; distribution/user launchers are never rewritten.
-    for backend in x11 wayland; do
-        apps='mousepad thunar terminal'
-        [ "$family" != recovery ] || apps=
-        for app in $apps; do
-            entry=/usr/local/share/applications/magicdesk-$app-$backend.desktop
-            if [ "$protocol" != both ] && [ "$protocol" != "$backend" ]; then
-                rm -f "$entry"
-                continue
-            fi
-            case "$app" in
-                mousepad) title=Mousepad; cmd='mousepad --disable-server %F'; icon=org.xfce.mousepad ;;
-                thunar) title=Thunar; cmd='thunar %F'; icon=org.xfce.thunar ;;
-                terminal) title='Xfce Terminal'; cmd='xfce4-terminal --disable-server'; icon=org.xfce.terminal ;;
-            esac
+    for app in mousepad thunar terminal; do
+        base=/usr/local/share/applications/magicdesk-$app
+        if [ "$gui" = keep ] && [ ! -f "$base-x11.desktop" ] && [ ! -f "$base-wayland.desktop" ]; then continue; fi
+        case "$app" in
+            mousepad) title=Mousepad; cmd='mousepad --disable-server %F'; icon=org.xfce.mousepad ;;
+            thunar) title=Thunar; cmd='thunar %F'; icon=org.xfce.thunar ;;
+            terminal) title='Xfce Terminal'; cmd='xfce4-terminal --disable-server'; icon=org.xfce.terminal ;;
+        esac
+        command -v "${cmd%% *}"
+        # Publish the requested variant before removing the old one, so resume can retry.
+        for backend in x11 wayland; do
+            [ "$protocol" = both ] || [ "$protocol" = "$backend" ] || continue
+            entry=$base-$backend.desktop
             printf '[Desktop Entry]\nType=Application\nName=%s (%s)\nExec=env GDK_BACKEND=%s %s\nIcon=%s\nTerminal=false\nCategories=Utility;\nX-MagicDesk-Graphics=%s\n' \
                 "$title" "$backend" "$backend" "$cmd" "$icon" "$backend" > "$entry"
         done
+        case "$protocol" in x11) rm -f "$base-wayland.desktop" ;; wayland) rm -f "$base-x11.desktop" ;; esac
     done
+fi
+if [ "$gui" != none ] && [ "$gui" != keep ]; then
     if [ ! -e /etc/profile.d/magicdesk-graphics.sh ]; then
         printf 'export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe\n' > /etc/profile.d/magicdesk-graphics.sh
-    fi
-    if [ "$family" != recovery ]; then
-        command -v mousepad
-        command -v thunar
-        command -v xfce4-terminal
     fi
 fi
 
 configure_new_plasma /usr/local/share/applications
 if [ "$gui_services" = yes ]; then
     # Refresh only installer-owned entries that exist or were explicitly selected.
+    plasma_entry=no
     for desktop in xfce weston gnome plasma-x11 plasma-wayland; do
-        case "$ID:$desktop" in ubuntu:plasma-wayland) continue ;; esac
         entry=/usr/local/share/applications/magicdesk-$desktop.desktop
         [ "$gui" = "${desktop%%-*}" ] || [ -f "$entry" ] || continue
         case "$desktop" in
             xfce) title='Xfce Desktop'; backend=x11; icon=org.xfce.xfdesktop; program=xfce4-session ;;
             weston) title='Weston Desktop'; backend=wayland; icon=computer; program=weston ;;
             gnome) title='GNOME Shell (development kit)'; backend=wayland; icon=computer; program=gnome-shell ;;
-            plasma-*) backend=${desktop#plasma-}; title="Plasma Desktop ($backend)"; icon=preferences-desktop; program=startplasma-$backend ;;
+            plasma-*)
+                backend=${desktop#plasma-}; title="Plasma Desktop ($backend)"; icon=preferences-desktop; program=startplasma-$backend
+                case "$backend" in x11) sessions=/usr/share/xsessions ;; wayland) sessions=/usr/share/wayland-sessions ;; esac
+                if [ ! -f "$sessions/plasma.desktop" ] && [ ! -f "$sessions/plasma$backend.desktop" ]; then
+                    rm -f "$entry"
+                    continue
+                fi
+                command -v "kwin_$backend" >/dev/null || { echo "Packaged Plasma $backend session is missing kwin_$backend." >&2; exit 1; }
+                plasma_entry=yes ;;
         esac
-        command -v "$program"
+        command -v "$program" >/dev/null || { echo "Missing desktop session program: $program" >&2; exit 1; }
         printf '[Desktop Entry]\nType=Application\nName=%s - %s\nExec=magicdesk-desktop-session %s\nIcon=%s\nTerminal=false\nCategories=System;\nX-MagicDesk-Graphics=%s\nX-MagicDesk-GraphicsMode=desktop\n' \
             "${NAME:-$ID}" "$title" "$desktop" "$icon" "$backend" > "$entry"
     done
+    [ "$gui" != plasma ] || [ "$plasma_entry" = yes ] || { echo 'No packaged Plasma session with its compositor was installed.' >&2; exit 1; }
     rm -f /usr/local/bin/magicdesk-plasma /usr/local/bin/magicdesk-weston
 fi
 
@@ -6893,8 +8091,12 @@ ask() {
     answer=${answer:-$2}
 }
 ask_recipe_setting() {
-    if [ "$resume" = yes ]; then ask "$1 (empty = saved NixOS value, otherwise $2)" ''
+    if [ "$resume:$distro" = yes:nixos ]; then ask "$1 (empty = saved value)" ''
     else ask "$1" "$2"; fi
+}
+validate_name() {
+    case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) fail 'Invalid environment name.' ;; esac
+    [ "${#1}" -le 64 ] || fail 'Name must be at most 64 characters.'
 }
 matches_setting() {
     # grep matches individual lines, but each setting must match as a whole.
@@ -6983,9 +8185,9 @@ recipe_defaults() {
             source_sha=d5b86450b26f7c28fd3a9384615e5b7054d1fb16addcabd8444478598dfb7672
             source_kind=rootfs; version=3.25 ;;
         nixos)
-            source=https://hydra.nixos.org/build/350465271/download/1/nixos-image-lxc-26.05.12530.c1ff116587e6-aarch64-linux.tar.xz
-            source_sha=333b1d718db3d99147ca2b5fb6d533b4aabaac98420d48e9a5369799433352ae
-            source_kind=rootfs; version=26.05 ;;
+            source=https://hydra.nixos.org/build/356444877/download/1/nixos-image-lxc-26.11.1344.c8885d2a398f-aarch64-linux.tar.xz
+            source_sha=575472fb12486b2555e8bb9a90d926212c3b01046f3e8ae425885b3c4e2a1c60
+            source_kind=rootfs; version=26.11 ;;
         fedora) source=registry.fedoraproject.org/fedora:45; version=45 ;;
         arch)
             # Official mirror with working TLS; archive authenticated with upstream's build key.
@@ -7026,11 +8228,10 @@ distribution_id() {
     esac
 }
 gui_notice() {
-    [ "$gui" != gnome ] || printf 'GNOME devkit also needs a Linux system bus; this recipe does not boot one.\n'
+    [ "$gui" != gnome ] || printf 'GNOME Shell (development kit): in Launch options enable Start system services for the Linux system bus. This is a nested shell, not a GDM login.\n'
 }
 uses_build_jobs() {
-    [ "$gpu" = turnip ] || [ "$gpu" = auto ] || [ "$gui" = weston ] ||
-        { [ "$gui" = plasma ] && [ "$distro" != ubuntu ]; }
+    [ "$gpu" = turnip ] || [ "$gpu" = auto ] || [ "$gui" = weston ] || [ "$gui" = plasma ]
 }
 admin_exec() (
     admin_target=$1
@@ -7050,7 +8251,10 @@ if [ "$#" = 1 ] && [ "$1" = --print-mesa-source ]; then mesa_source; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-flatpak-gl-helper ]; then flatpak_gl_helper; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-snap-gpu-helper ]; then snap_gpu_helper; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-system-setup ]; then system_setup; exit 0; fi
-if [ "$#" = 1 ] && [ "$1" = --print-nixos-setup ]; then nixos_setup; exit 0; fi
+if [ "$#" -ge 1 ] && [ "$1" = --print-nixos-setup ]; then
+    [ "$#" -le 2 ] || fail 'Expected one NixOS release.'
+    nixos_setup "${2:-26.11}"; exit 0
+fi
 if [ "$#" = 1 ] && [ "$1" = --print-nixos-module ]; then nixos_module; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-graphics-setup ]; then graphics_setup; exit 0; fi
 if [ "$#" = 1 ] && [ "$1" = --print-weston-setup ]; then weston_setup; exit 0; fi
@@ -7061,7 +8265,7 @@ if [ "$#" = 1 ] && [ "$1" = --print-audio-session ]; then audio_session; exit 0;
 if [ "$#" = 1 ] && [ "$1" = --print-steam-game ]; then steam_game; exit 0; fi
 if [ "$#" -ge 1 ] && [ "$1" = --print-kwin-patch ]; then
     [ "$#" -le 2 ] || fail 'Expected one KWin version.'
-    kwin_patch "${2:-6.3.6}" || fail 'KWin version must be 6.6.6, 6.3.6 or 6.2.5.'
+    kwin_patch "${2:-6.3.6}" || fail 'KWin version must be 6.8.4, 6.6.7, 6.6.6, 6.3.6 or 6.2.5.'
     exit 0
 fi
 if [ "$#" = 1 ] && [ "$1" = --print-recovery-reader ]; then recovery_reader; exit 0; fi
@@ -7110,6 +8314,20 @@ fi
 
 command -v shroot >/dev/null 2>&1 || fail 'Open a MagicDesk User or Shell console with Shroot available first. This installer does not install PRoot environments.'
 require_magicdesk_version
+initial_activation=no
+if [ "$resume" = yes ]; then
+    validate_name "$name"
+    if ! detected=$(admin_exec "$name" -- /bin/sh -c 'set -eu; . /etc/os-release; printf "%s:%s\n" "$ID" "${VERSION_ID:-}"'); then
+        { [ -z "$distro" ] || [ "$distro" = nixos ]; } &&
+            detected=$(nixos_unactivated_release) ||
+            fail 'Cannot identify the existing distribution; setup was not applied.'
+        initial_activation=yes
+    fi
+    detected_version=${detected#*:}
+    detected=$(distribution_id "${detected%%:*}")
+    [ -z "$distro" ] || [ "$distro" = "$detected" ] || fail 'Selected distribution does not match the existing environment.'
+    distro=$detected
+fi
 default_zone=keep
 if [ "$resume" = no ] && [ -z "$zone" ]; then
     default_zone=$(getprop persist.sys.timezone 2>/dev/null) || default_zone=
@@ -7121,6 +8339,19 @@ if [ "$yes" = no ]; then
         configurations
         if [ -z "$distro" ]; then ask 'Distribution' debian; distro=$answer; fi
     fi
+fi
+distro=${distro:-debian}
+recipe_defaults
+if [ "$resume" = yes ]; then
+    case "$distro:$detected_version" in
+        alpine:"$version".*|fedora:"$version"|ubuntu:"$version") ;;
+        alpine:3.23.*) version=3.23 ;;
+        fedora:44|ubuntu:24.04|nixos:26.05|nixos:26.11) version=$detected_version ;;
+        alpine:*|fedora:*|ubuntu:*|nixos:*) fail "Unsupported installed $distro version: $detected_version; setup was not applied." ;;
+    esac
+fi
+choices=$(gui_profiles "$distro" "$version")
+if [ "$yes" = no ]; then
     if [ -z "$name" ]; then ask 'Independent environment name' "${distro:-debian}"; name=$answer; fi
     if [ "$distro" = steamos ]; then
         fonts=${fonts:-keep}
@@ -7128,8 +8359,10 @@ if [ "$yes" = no ]; then
     fi
     if [ -z "$gui" ]; then
         default_gui=apps; [ "$resume" = no ] || default_gui=keep
-        case "$distro" in steamos) default_gui=plasma ;; nixos) [ "$resume" = yes ] || default_gui=plasma ;; esac
-        ask 'GUI: none/apps/xfce/weston/plasma (Debian/Ubuntu 26.04/SteamOS/NixOS)/gnome (Fedora devkit)/keep on resume' "$default_gui"; gui=$answer
+        case "$resume:$distro" in no:steamos|no:nixos) default_gui=plasma ;; esac
+        gui_prompt=$choices
+        [ "$resume" = no ] || gui_prompt=$gui_prompt/keep
+        ask "GUI: $gui_prompt" "$default_gui"; gui=$answer
     fi
     if [ -z "$gpu" ]; then
         default_gpu=keep
@@ -7148,13 +8381,15 @@ if [ "$yes" = no ]; then
     if [ -z "$fonts" ]; then
         ask 'Fonts: basic/cjk/keep' "$(default_fonts)"; fonts=$answer
     fi
-    ask 'Additional settings (guest user, protocol, packages, DNS, cache)? y/N' N
+    ask 'Additional settings? y/N' N
     case "$answer" in
         y|Y|yes|YES)
             if [ -z "$new_user" ]; then ask 'Create guest user (empty = no new account)' ''; new_user=$answer; fi
             if [ "$distro" != steamos ]; then
                 if [ -z "$protocol" ]; then
-                    ask_recipe_setting 'Installer application entries: both/x11/wayland' both; protocol=$answer
+                    if [ "$resume:$gui" = yes:keep ]; then ask 'Installer application entries: both/x11/wayland (empty = unchanged)' ''
+                    else ask_recipe_setting 'Installer application entries: both/x11/wayland' both; fi
+                    protocol=$answer
                 fi
                 ask 'Additional repository packages (space-separated)' "$extras"; extras=$answer
             fi
@@ -7180,8 +8415,7 @@ else locale_name=${locale_name:-system}; fi
 fonts=${fonts:-$(default_fonts)}
 zone=${zone:-$default_zone}
 dns=${dns:-system}
-case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) fail 'Invalid environment name.' ;; esac
-[ "${#name}" -le 64 ] || fail 'Name must be at most 64 characters.'
+[ "$resume" = yes ] || validate_name "$name"
 case "$gui" in none|apps|xfce|weston|plasma|gnome|keep) ;; *) fail 'Invalid GUI profile.' ;; esac
 case "$protocol" in ''|both|x11|wayland) ;; *) fail 'Protocol must be both, x11 or wayland.' ;; esac
 case "$gpu" in keep|software|turnip|auto) ;; *) fail 'GPU must be keep, software, auto or turnip.' ;; esac
@@ -7206,35 +8440,10 @@ if [ -n "$extras" ]; then
     matches_setting "$extras" '^[A-Za-z0-9][A-Za-z0-9+_.-]*( [A-Za-z0-9][A-Za-z0-9+_.-]*)*$' || fail 'Expected repository package names, not options or shell commands.'
 fi
 
-# Read-only validation precedes every existing-environment mutation.
-initial_activation=no
-if [ "$resume" = yes ]; then
-    if ! detected=$(admin_exec "$name" -- /bin/sh -c 'set -eu; . /etc/os-release; printf "%s:%s\n" "$ID" "${VERSION_ID:-}"'); then
-        { [ -z "$distro" ] || [ "$distro" = nixos ]; } &&
-            printf '%s\n' '[ ! -x /bin/sh ] || [ ! -s /etc/passwd ]' | nixos_image_shell ||
-            fail 'Cannot identify the existing distribution; setup was not applied.'
-        detected=nixos
-        initial_activation=yes
-    fi
-    detected_version=${detected#*:}
-    detected=$(distribution_id "${detected%%:*}")
-    [ -z "$distro" ] || [ "$distro" = "$detected" ] || fail 'Selected distribution does not match the existing environment.'
-    distro=$detected
-else
-    distro=${distro:-debian}
-fi
-recipe_defaults
-if [ "$resume" = yes ]; then
-    case "$distro:$detected_version" in
-        alpine:"$version".*|fedora:"$version"|ubuntu:"$version") ;;
-        alpine:3.23.*) version=3.23 ;;
-        fedora:44|ubuntu:24.04) version=$detected_version ;;
-        alpine:*|fedora:*|ubuntu:*) fail "Unsupported installed $distro version: $detected_version; setup was not applied." ;;
-    esac
-fi
 if [ "$resume" = yes ] && [ "$distro" = nixos ]; then
     protocol=${protocol:-keep}; jobs=${jobs:-keep}
 else
+    if [ "$resume:$gui" = yes:keep ]; then protocol=${protocol:-keep}; fi
     protocol=${protocol:-both}; jobs=${jobs:-4}
 fi
 if [ "$distro" = steamos ]; then
@@ -7243,12 +8452,8 @@ if [ "$distro" = steamos ]; then
         && [ "$cache" = keep ] || fail 'SteamOS supports plasma/keep with supplied applications and fonts.'
 fi
 if [ -n "$image" ]; then source_kind=oci; else image=$source; fi
-[ "$gui" != gnome ] || [ "$distro" = fedora ] || fail 'The GNOME devkit recipe requires Fedora. Use apps, Xfce or Weston on other distributions.'
-if [ "$gui" = plasma ]; then
-    case "$distro:$version" in
-        debian:*|ubuntu:26.04|steamos:*|nixos:*) ;;
-        *) fail 'The Plasma recipe requires Debian 13, Ubuntu 26.04, SteamOS 0.3.0 or NixOS 26.05.' ;;
-    esac
+if [ "$gui" != keep ]; then
+    case "/$choices/" in *"/$gui/"*) ;; *) fail "GUI profile $gui is not offered by the $distro $version recipe. Choose: $choices." ;; esac
 fi
 [ "$gui" != none ] || [ "$gpu" = keep ] || fail 'Choose a GUI profile before installing graphics; use --gui keep for an existing GUI.'
 if [ "$resume" = no ]; then
@@ -7266,7 +8471,6 @@ fi
 if [ "$resume" = yes ]; then printf 'Continue the existing environment without replacing user data.\n'
 else printf 'Source: %s\nNetwork: %s\n' "$image" "$(dns_description)"; fi
 [ "$distro" != armtix ] || printf 'Armtix retains its upstream repository signature policy (the supplied rootfs disables package signatures).\n'
-[ "$gui" != gnome ] || printf 'GNOME development kit is experimental; it is not a booted systemd/GDM desktop.\n'
 gui_notice
 if [ "$yes" = no ]; then
     ask 'Continue? y/N' N
@@ -7376,7 +8580,7 @@ setup_build() {
 stage='installing packages and guest settings'
 install_guest_settings() {
     if [ "$distro" = nixos ]; then
-        nixos_setup | setup_exec "$gui" "$protocol" "$locale_name" "$zone" "$new_user" "$fonts" "$cache" "$extras" "$gpu" "$jobs"
+        nixos_setup "$version" | setup_exec "$gui" "$protocol" "$locale_name" "$zone" "$new_user" "$fonts" "$cache" "$extras" "$gpu" "$jobs"
     else
         system_setup | setup_exec "$gui" "$protocol" "$locale_name" "$zone" "$new_user" "$fonts" "$cache" "$extras"
     fi
@@ -7442,7 +8646,7 @@ if [ "$distro" != nixos ] && [ "$gpu" != keep ]; then
     setup_build "$gpu graphics profile" graphics_setup "$gpu" "$jobs"
 fi
 
-if { [ "$distro" = debian ] || [ "$distro" = steamos ]; } && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
+if { [ "$gui" = plasma ] || [ "$gpu" != keep ]; } && kwin_source=$(private_kwin_source "$distro" "$version"); then
     setup_build 'nested Plasma compositor' plasma_setup "$jobs"
 fi
 
@@ -7462,7 +8666,9 @@ if [ "$gui" != none ]; then
 fi
 case "$gui" in
     none) printf 'No GUI was installed by this run. Use a terminal below.\n' ;;
-    keep) printf 'Existing GUI entries were preserved; choose an installed application or desktop.\n' ;;
+    keep)
+        if [ "$protocol" = keep ]; then printf 'Existing GUI entries were preserved.\n'
+        else printf 'Existing desktop selection retained; application protocol requested: %s.\n' "$protocol"; fi ;;
     *)
         app_backends='x11 wayland'
         [ "$distro" != steamos ] || app_backends=
@@ -7476,9 +8682,7 @@ case "$gui" in
             xfce) printf 'Whole desktop: search for Xfce Desktop (X11), environment %s.\n' "$name" ;;
             weston) printf 'Whole desktop: search for Weston Desktop (Wayland), environment %s.\n' "$name" ;;
             plasma)
-                desktops='Plasma Desktop (x11)'
-                [ "$distro" = ubuntu ] || desktops="$desktops or Plasma Desktop (wayland)"
-                printf 'Whole desktop: search for %s, environment %s.\n' "$desktops" "$name" ;;
+                printf 'Whole desktop: search for Plasma Desktop, environment %s. Only installed session types are listed.\n' "$name" ;;
             gnome) printf 'Experimental desktop: search for GNOME Shell (development kit), environment %s; requires a Linux system bus.\n' "$name" ;;
         esac ;;
 esac

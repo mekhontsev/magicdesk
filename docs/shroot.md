@@ -58,8 +58,14 @@ and [SteamOS](#steamos-recovery-image).
 | Terminal only | `none` |
 | Individual windows | `apps`: Mousepad, Thunar and Xfce Terminal |
 | Whole desktop | `xfce` for X11; `weston` for Wayland with Xwayland |
-| KDE Plasma | `plasma` on Ubuntu 26.04 LTS (X11), or Debian, NixOS and SteamOS (X11 and nested Wayland) |
-| Fedora GNOME development kit | `gnome`; needs a Linux system bus, not just a session bus |
+| KDE Plasma | `plasma` on Debian, Ubuntu 26.04 LTS, NixOS and SteamOS. Nested Wayland and X11 are separate sessions. The installer offers the X11 session only where the distribution still ships it. |
+| Nested GNOME Shell | `gnome` on Fedora and Ubuntu 26.04 LTS. Enable **Start system services** in Launch options. This uses [GNOME Shell's nested development kit](https://github.com/GNOME/gnome-shell/blob/gnome-50/docs/building-and-running.md#running-a-nested-instance), not a full login session. Start it as an ordinary Linux user. |
+
+[Plasma 6.8](https://kde.org/announcements/plasma/6/6.8.0/) retired the X11
+desktop session, not X11 applications. It also [removed the QPainter renderer](https://kde.org/announcements/changelogs/plasma/6/6.7.5-6.8.0/).
+Stock KWin on that branch needs a compatible render device for nested Wayland.
+Until MagicDesk can supply that path, the Fedora 45, Arch and Tumbleweed
+recipes offer individual KDE apps through the package manager, not a Plasma desktop.
 
 For example, to install Debian with Xfce:
 
@@ -68,7 +74,10 @@ sh ~/install_linux.sh --distro debian --name work --gui xfce
 ```
 
 Use `--protocol x11|wayland|both` for individual application entries; this
-does not change the desktop's protocol. New environments use Android's locale
+does not change the desktop's protocol. With `--resume --gui keep`, omitting
+the option keeps the existing entries; specifying it changes only entries for
+installer-managed apps. It does not add a GUI to a console installation.
+New environments use Android's locale
 and time zone when available. The font default follows the selected locale
 (CJK fonts for Chinese, Japanese and Korean); SteamOS keeps its supplied fonts.
 When first adding Plasma, the recipe disables automatic guest locking unless
@@ -119,10 +128,16 @@ sh ~/install_linux.sh --distro nixos --name nixos --gpu software
 sh ~/install_linux.sh --name nixos --resume --package ripgrep
 ```
 
-The recipe imports the ARM64 LXC image, registers the Nix store and prepares a
+The recipe imports the NixOS 26.11 ARM64 LXC image, registers the Nix store and prepares a
 system generation with `nixos-rebuild boot`; this does **not** boot PID 1.
-Plasma is the default desktop. Software graphics avoids the private Mesa/KWin
-builds; packages absent from the binary cache may still need compilation.
+Plasma is the default desktop. Software graphics uses the distribution's Mesa.
+KWin versions with QPainter can use the packaged compositor for software rendering;
+OpenGL-only versions need the nested Wayland adaptation even for llvmpipe.
+Packages absent from the binary cache may need compilation.
+With `--gpu auto` or `turnip`, the installer runs Vulkan enumeration with
+the candidate driver's own profile before selecting the generation. Only
+`auto` falls back to software if the GPU is unavailable. A build or download
+failure leaves the existing generation selected.
 
 Edit `/etc/nixos/configuration.nix` for your settings. The installer owns
 `/etc/nixos/magicdesk.nix`. If your existing configuration does not import
