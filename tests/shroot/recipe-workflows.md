@@ -56,6 +56,24 @@ could not be confirmed. The test records its explicit `--locale` and `--timezone
 the installer's Android-locale default. Test that default separately through
 interactive setup, including the keep-on-resume behavior.
 
+Qualify a recipe update separately from developing it. Run the offline installer
+tests first. Then use the same installer revision for each changed base image,
+one device run at a time. For example, with a **new** fixture name:
+
+```sh
+python tests/shroot/test_installer.py --executor shell --distro alpine \
+  --name qa-alpine-fresh --gui none --gpu keep --output build/recipe-qa/alpine.json
+```
+
+The receipt includes the uploaded installer digest, APK identity and separate
+`freshInstall`, `resume` and `userDataAfterResume` phases. Only a passed
+receipt covers the whole case. Starting with `--resume` records
+`resumeExisting`, never a fresh installation. An isolated `--downloads DIR`
+can reuse checksum-verified archives without reusing an installed environment.
+Keep the executor and profile with the result: a minimal install does not
+qualify a graphical session, and a graphical run on an existing store does not
+qualify installation.
+
 Alpine fresh `--gui apps --gpu keep` installation and resume were exercised
 in independent empty catalogs on Android 16. Receipts under
 `build/alpine-regression-523f33b/` are `app/installer-fixed/fresh.json`

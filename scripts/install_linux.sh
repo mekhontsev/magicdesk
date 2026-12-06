@@ -7342,6 +7342,8 @@ case "$family" in
         packages ca-certificates bash coreutils util-linux tzdata locales passwd ;;
     apk)
         refresh_packages
+        # apk add alone leaves failed package scripts marked broken after an interrupted transaction.
+        apk fix </dev/null
         packages ca-certificates bash coreutils util-linux tzdata musl-locales musl-locales-lang lang shadow ;;
     dnf)
         packages ca-certificates bash coreutils util-linux tzdata glibc-langpack-en shadow-utils iptables-nft

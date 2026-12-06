@@ -29,6 +29,7 @@ def main():
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--executor', choices=('app', 'shell'), default='shell')
     parser.add_argument('--library', help='Dedicated library owned by the selected executor')
+    parser.add_argument('--downloads', help='Recipe download cache; independent of the environment library')
     parser.add_argument('--output', type=Path, help='Location of the installer receipt')
     parser.add_argument('--ipv4', action='store_true', help='Set XBPS FORCE_IPV4 for networks without working IPv6')
     args = parser.parse_args()
@@ -39,7 +40,7 @@ def main():
     report = {'distro': args.distro, 'gui': args.gui, 'name': args.name, 'library': args.library,
               'ipv4': args.ipv4, 'gpu': args.gpu, 'jobs': args.jobs,
               'dns': args.dns, 'packages': args.package, 'locale': args.locale, 'timezone': args.timezone,
-              'checks': [], 'passed': False}
+              'downloads': args.downloads, 'phases': {}, 'checks': [], 'passed': False}
     cleanup = ReportedCleanup(report)
     try:
         client, transport = connect(timeout=args.timeout, request_timeout=args.timeout)
@@ -85,6 +86,8 @@ def exercise(client, transport, cleanup, args, destination):
                       '--gpu', args.gpu, '--jobs', str(args.jobs)]
         for package in args.package:
             invocation += ['--package', package]
+        if args.downloads:
+            invocation += ['--downloads', args.downloads]
         invocation += ['--resume'] if args.resume else ['--dns', args.dns]
         remote_log = directory + '/installer.log'
         local_log = destination.parent / (Path(directory).name + '.log')
@@ -106,7 +109,15 @@ def exercise(client, transport, cleanup, args, destination):
         def install(argv):
             command(['sh', '-c', 'log=$1; shift; "$@" >>"$log" 2>&1 || '
                      '{ code=$?; tail -c 8192 "$log"; exit "$code"; }', 'installer-log', remote_log, *argv])
-        install(invocation)
+        def phase(name, action, argv):
+            try:
+                action(argv)
+            except BaseException:
+                report['phases'][name] = 'unconfirmed' if report.get('commandUnconfirmed') else 'failed'
+                raise
+            report['phases'][name] = 'passed'
+
+        phase('resumeExisting' if args.resume else 'freshInstall', install, invocation)
         inspect = command(['shroot', 'inspect', args.name])
         report['environment'] = json.loads(inspect)
         checks = ('set -eu\ncat /etc/os-release\n'
@@ -142,8 +153,9 @@ def exercise(client, transport, cleanup, args, destination):
                     command([*login, 'rm -f -- "$1/data" && rmdir -- "$1"', 'probe', probe])
                     report['guestProbeRemoved'] = True
         releases.callback(remove_probe)
-        install(['sh', script, '--yes', '--name', args.name, '--resume'])
-        command([*login, login_locale_check + 'test "$(cat "$1/data")" = retained', 'probe', probe])
+        phase('resume', install, ['sh', script, '--yes', '--name', args.name, '--resume'])
+        phase('userDataAfterResume', command,
+              [*login, login_locale_check + 'test "$(cat "$1/data")" = retained', 'probe', probe])
         report['passed'] = True
 
 

@@ -14,12 +14,15 @@ import test_installer as installer
 
 
 class InstallerWorkspaceTest(unittest.TestCase):
-    def run_driver(self, fault=None):
+    def run_driver(self, fault=None, *, resume=False):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         receipt = root / 'result.json'
-        argv = ['fixture', '--distro', 'alpine', '--gui', 'none', '--name', 'alpine', '--output', str(receipt)]
+        argv = ['fixture', '--distro', 'alpine', '--gui', 'none', '--name', 'alpine',
+                '--downloads', '/fixture/cache', '--output', str(receipt)]
+        if resume:
+            argv.append('--resume')
         log = []
         def call(name, options=None):
             if name == 'get_state': return {'app': {}}
@@ -67,6 +70,17 @@ class InstallerWorkspaceTest(unittest.TestCase):
                 self.assertEqual(fault is None, any('test "$(cat' in cmd[-3] for cmd in probes))
                 transport.download.assert_called_once()
                 self.assertNotIn('pendingInstallerLog', report)
+                self.assertEqual('passed', report['phases']['freshInstall'])
+                self.assertEqual(fault is None, report['phases'].get('userDataAfterResume') == 'passed')
+                if fault == 'exit':
+                    self.assertEqual('failed', report['phases']['resume'])
+                self.assertTrue(any('--downloads' in cmd and cmd[cmd.index('--downloads') + 1] == '/fixture/cache'
+                                    for cmd in log))
+
+    def test_existing_store_is_never_reported_as_a_clean_install(self):
+        report, _, _ = self.run_driver(resume=True)
+        self.assertEqual({'resumeExisting': 'passed', 'resume': 'passed', 'userDataAfterResume': 'passed'},
+                         report['phases'])
 
     def test_unknown_install_or_uncollected_log_preserves_evidence(self):
         for fault in ('lost', 'download'):
@@ -76,5 +90,6 @@ class InstallerWorkspaceTest(unittest.TestCase):
                 self.assertFalse(report['workspaceRemoved'] or report['passed'])
                 self.assertIn('pendingInstallerLog', report)
                 self.assertEqual(fault == 'lost', bool(report.get('commandUnconfirmed')))
+                self.assertEqual('unconfirmed' if fault == 'lost' else 'passed', report['phases']['resume'])
                 self.assertEqual(fault == 'download', bool(report.get('guestProbeRemoved')))
                 self.assertNotIn('rm', [c[0] for c in log])

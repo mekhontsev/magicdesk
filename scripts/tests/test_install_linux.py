@@ -1072,6 +1072,21 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         self.assertFalse((output / 'systemd-binfmt.service').exists())
         self.assertFalse((output / 'proc-sys-fs-binfmt_misc.mount').exists())
 
+    def test_apk_setup_repairs_broken_transactions_before_adding_packages(self):
+        setup = self.run_script('--print-system-setup').stdout
+        start = setup.index('case "$family" in', setup.index('setup_locked=no'))
+        fragment = setup[start:setup.index('\nesac', start) + len('\nesac')]
+        for status in (0, 23):
+            with self.subTest(status=status):
+                script = f'''family=apk
+refresh_packages() {{ echo refresh; }}
+apk() {{ echo "apk $*"; return {status}; }}
+packages() {{ echo add; }}
+''' + fragment
+                result = subprocess.run(['sh', '-eu', '-c', script], capture_output=True, text=True, timeout=5)
+                self.assertEqual(status, result.returncode, result.stderr)
+                self.assertEqual(['refresh', 'apk fix'] + ([] if status else ['add']), result.stdout.splitlines())
+
     def test_rpm_setup_restores_package_declared_helper_capabilities(self):
         setup = self.run_script('--print-system-setup').stdout
         start = setup.index('case "$family" in', setup.index('setup_locked=no'))
