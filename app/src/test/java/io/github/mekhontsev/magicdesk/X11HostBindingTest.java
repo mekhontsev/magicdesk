@@ -13,6 +13,7 @@ public final class X11HostBindingTest {
                 final Configuration configuration = new Configuration();
                 Configuration getConfiguration() { return configuration; }
             }
+            static class HostedViewerActivity extends Activity { HostedViewerActivity(int task) { super(task); } }
             static class Activity {
                 final int task;
                 boolean focused = true;
@@ -179,7 +180,7 @@ public final class X11HostBindingTest {
             }
             public static void verify() {
                 var session = new X11Sessions.Session(); session.window(-1, true, false);
-                var activity = new Activity(10); var surface = new HostedSurfaceView();
+                var activity = new HostedViewerActivity(10); var surface = new HostedSurfaceView();
                 int[] changes = {0};
                 var host = new X11HostBinding(activity, surface, session, 31, true, () -> changes[0]++);
                 check(session.listeners.size() == 1 && session.densities.contains(host) && session.hosts.contains(10), "host registration");
@@ -204,7 +205,7 @@ public final class X11HostBindingTest {
                 host.onFrame(output, 12, 34, false);
                 check(surface.width == 0 && surface.height == 0, "unavailable frame clears geometry");
 
-                var other = new X11HostBinding(new Activity(20), new HostedSurfaceView(), session, 31, false, () -> {});
+                var other = new X11HostBinding(new HostedViewerActivity(20), new HostedSurfaceView(), session, 31, false, () -> {});
                 other.refresh(31, true);
                 check(other.immersiveRequest() == null && HostedFullscreen.created.size() == 1, "only one fullscreen responder per window");
                 events.clear(); host.close(false);

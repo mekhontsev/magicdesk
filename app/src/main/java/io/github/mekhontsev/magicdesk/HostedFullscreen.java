@@ -1,16 +1,13 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /** Ordinary Android immersive presentation; optional Desktop consumes the same request. */
 final class HostedFullscreen implements AutoCloseable {
     private static final AtomicLong VERSIONS = new AtomicLong();
-    private final Activity activity;
+    private final HostedViewerActivity activity;
     private final View content;
     private final Consumer<Boolean> completed;
     private final HostedFullscreenState state = new HostedFullscreenState();
@@ -19,7 +16,7 @@ final class HostedFullscreen implements AutoCloseable {
     private long version;
     private boolean closed;
 
-    HostedFullscreen(Activity activity, View content, Consumer<Boolean> completed) {
+    HostedFullscreen(HostedViewerActivity activity, View content, Consumer<Boolean> completed) {
         this.activity = activity;
         this.content = content;
         this.completed = completed;
@@ -65,12 +62,7 @@ final class HostedFullscreen implements AutoCloseable {
     }
 
     private void applyBars() {
-        WindowInsetsController bars = activity.getWindow().getInsetsController();
-        if (bars == null) return;
-        if (state.requested()) {
-            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            bars.hide(WindowInsets.Type.systemBars());
-        } else bars.show(WindowInsets.Type.systemBars());
+        activity.clientFullscreen(state.requested());
     }
 
     private void publish() {

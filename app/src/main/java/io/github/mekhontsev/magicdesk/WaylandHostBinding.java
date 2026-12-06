@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import io.github.mekhontsev.magicdesk.wayland.WaylandSession;
 import io.github.mekhontsev.magicdesk.wayland.WaylandViewGeometry;
 import java.util.function.Consumer;
@@ -8,7 +7,7 @@ import java.util.function.Consumer;
 /** Android resources borrowed by one Wayland application host, independently of its server. */
 final class WaylandHostBinding implements AutoCloseable {
     private final HostedSurfaceView surface;
-    private final Activity activity;
+    private final HostedViewerActivity activity;
     private final WaylandSessions.Session session;
     private final long window;
     private final WaylandSession.Output output;
@@ -27,7 +26,7 @@ final class WaylandHostBinding implements AutoCloseable {
     private long fullscreenSerial = -1;
     private float scale;
 
-    WaylandHostBinding(Activity activity, HostedSurfaceView surface, WaylandSessions.Session session, long window) {
+    WaylandHostBinding(HostedViewerActivity activity, HostedSurfaceView surface, WaylandSessions.Session session, long window) {
         this.surface = surface;
         this.activity = activity;
         this.session = session;

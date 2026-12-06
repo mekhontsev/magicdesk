@@ -13,13 +13,13 @@ import android.widget.TextView;
 import io.github.mekhontsev.magicdesk.x11.X11Session;
 
 /** An ordinary Android window onto a retained X server or one selected X client window. */
-public final class X11Activity extends Activity implements
+public final class X11Activity extends HostedViewerActivity implements
         BuiltInWindowRegistry.PresentationSource, BuiltInWindowRegistry.ImmersiveSource,
         BuiltInWindowRegistry.CloseHandler, BuiltInWindowRegistry.ApplicationSource,
         BuiltInWindowRegistry.DesktopPresentationListener, HostedWindowPresentation.ContentHost {
     @Override public long hostedWindowId() { return window; }
     @Override public HostedSurfaceView hostedSurface() { return surface; }
-    @Override public boolean wholeDesktopViewer() { return !application && window == 0; }
+    @Override public boolean wholeDesktopViewer() { return session != null && !application && window == 0; }
     static final String SESSION = "x11_session";
     static final String WINDOW = "x11_window";
     static final String APPLICATION = "x11_application";
@@ -55,7 +55,7 @@ public final class X11Activity extends Activity implements
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         UiAppearance.background(root, UiColor.BACKGROUND);
-        SystemBarInsets.addToPadding(root, true, this);
+        installViewerInsets(root);
         status = new TextView(this);
         UiAppearance.text(status, UiColor.MUTED);
         status.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));

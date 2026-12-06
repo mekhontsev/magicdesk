@@ -79,6 +79,10 @@ Retained X11/Wayland sessions can render without an Android Activity or display.
 offscreen output, request normal client closure, or force-stop the session.
 These controls share the actual protocol session owners with MCP and CLI.
 Closing a whole-desktop viewer retains its session, like detaching a PTY window.
+On the phone, a fullscreen whole-desktop viewer uses the entire screen.
+Swipe from the edge to reveal Android's bars; the on-screen keyboard still
+reserves its space. Opening an individual Linux application or moving the
+viewer into a window does not request this mode.
 
 `HostedOffscreen` is an explicit non-Activity output host, owned by each protocol
 session. It borrows the same native output/input adapter as a viewer.

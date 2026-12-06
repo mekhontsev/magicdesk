@@ -6,6 +6,7 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.view.View;
 import android.view.WindowInsets;
+import java.util.function.Predicate;
 
 /** Keeps full-screen activity content clear of phone system bars and cutouts. */
 final class SystemBarInsets {
@@ -30,6 +31,10 @@ final class SystemBarInsets {
     }
 
     static void addToPadding(final View view, final boolean includeIme, final Activity host) {
+        addToPadding(view, includeIme, host, null);
+    }
+
+    static void addToPadding(View view, boolean includeIme, Activity host, Predicate<WindowInsets> edgeToEdge) {
         Rect previous = host == null ? null
                 : host.getIntent().getParcelableExtra(CAPTION_HANDOFF, Rect.class);
         final CaptionInsetsHandoff handoff = new CaptionInsetsHandoff(previous == null ? Insets.NONE
@@ -40,12 +45,11 @@ final class SystemBarInsets {
         final int right = view.getPaddingRight();
         final int bottom = view.getPaddingBottom();
         view.setOnApplyWindowInsetsListener((target, windowInsets) -> {
-            Insets safeArea = windowInsets.getInsets(
-                    WindowInsets.Type.systemBars()
-                            | WindowInsets.Type.displayCutout()
-                            | (includeIme ? WindowInsets.Type.ime() : 0));
             // DecorView may already have consumed the caption before dispatching to this child.
             WindowInsets published = target.getRootWindowInsets();
+            boolean whole = edgeToEdge != null && edgeToEdge.test(published == null ? windowInsets : published);
+            int chrome = whole ? 0 : WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+            Insets safeArea = windowInsets.getInsets(chrome | (includeIme ? WindowInsets.Type.ime() : 0));
             safeArea = Insets.max(safeArea, handoff.resolve(published == null ? Insets.NONE
                             : published.getInsets(WindowInsets.Type.captionBar()),
                     host != null && host.isInMultiWindowMode()));

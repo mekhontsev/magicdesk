@@ -27,6 +27,7 @@ public final class WaylandHostBindingTest {
                 void release() { log.add("surface"); if (fail) throw new IllegalStateException("release"); }
             }
             static class Activity { }
+            static class HostedViewerActivity extends Activity { }
             static class WaylandTouchSettings { static boolean enabled(Activity a) { return false; } }
             record WaylandSurfaceOutput(Handle h,boolean t) { }
             record WaylandContentExchange(Activity a, WaylandSessions.Session s, Handle h) { }
@@ -43,13 +44,13 @@ public final class WaylandHostBindingTest {
             Handle commands, taskRequests, fullscreen; Object geometry;
             public static void verify() {
                 var surface = new HostedSurfaceView(); surface.fail = true;
-                try { new Fixture(new Activity(), surface, new WaylandSessions.Session(), 23); throw new AssertionError(); }
+                try { new Fixture(new HostedViewerActivity(), surface, new WaylandSessions.Session(), 23); throw new AssertionError(); }
                 catch (IllegalStateException e) {
                     check("bind".equals(e.getMessage()) && e.getSuppressed().length == 1, "lost bind or cleanup error");
                 }
                 check(log.equals(List.of("control","surface","output")), "partial host leaked: " + log);
                 log.clear(); surface.fail = false;
-                var f = new Fixture(new Activity(), surface, new WaylandSessions.Session(),23);
+                var f = new Fixture(new HostedViewerActivity(), surface, new WaylandSessions.Session(),23);
                 try { f.close(); throw new AssertionError(); }
                 catch (IllegalStateException e) { check("exchange".equals(e.getMessage()), "wrong failure"); }
                 f.close();

@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -11,7 +10,7 @@ import android.widget.TextView;
 import io.github.mekhontsev.magicdesk.wayland.WaylandSession;
 
 /** An Android host borrows one Wayland toplevel; it does not own the compositor. */
-public final class WaylandActivity extends Activity implements WaylandSessions.Listener,
+public final class WaylandActivity extends HostedViewerActivity implements WaylandSessions.Listener,
         BuiltInWindowRegistry.PresentationSource, BuiltInWindowRegistry.CloseHandler, BuiltInWindowRegistry.ImmersiveSource,
         BuiltInWindowRegistry.ApplicationSource, BuiltInWindowRegistry.DesktopPresentationListener, HostedWindowPresentation.ContentHost {
     @Override public long hostedWindowId() { return window; }
@@ -51,7 +50,7 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         UiAppearance.background(root, UiColor.BACKGROUND);
-        SystemBarInsets.addToPadding(root, true, this);
+        installViewerInsets(root);
         status = new TextView(this);
         UiAppearance.text(status, UiColor.MUTED);
         status.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));

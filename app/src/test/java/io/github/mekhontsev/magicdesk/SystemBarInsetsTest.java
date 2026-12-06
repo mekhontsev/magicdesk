@@ -35,6 +35,9 @@ public final class SystemBarInsetsTest {
                 }
                 static class Activity {
                     Intent intent=new Intent(); boolean multi=true;
+                    Window w=new Window(); Display display=new Display();
+                    Window getWindow() { return w; } Display getDisplay() { return display; }
+                    public void onConfigurationChanged(Configuration c) {}
                     Intent getIntent() { return intent; }
                     boolean isInMultiWindowMode() { return multi; }
                 }
@@ -44,7 +47,11 @@ public final class SystemBarInsetsTest {
                         static int displayCutout() { return 2; }
                         static int ime() { return 4; }
                         static int captionBar() { return 8; }
+                        static int statusBars() { return 16; }
+                        static int navigationBars() { return 32; }
                     }
+                    int visible;
+                    boolean isVisible(int type) { return (visible & type) == type; }
                     int keyboard, requested, caption;
                     Insets getInsets(int mask) {
                         if(mask==8) return Insets.of(0,caption,0,0);
@@ -58,15 +65,33 @@ public final class SystemBarInsetsTest {
                     int left=8,top=6,right=8,bottom=6; Listener listener;
                     WindowInsets published;
                     WindowInsets getRootWindowInsets() { return published; }
+                    void requestApplyInsets() {}
                     int getPaddingLeft() { return left; } int getPaddingTop() { return top; }
                     int getPaddingRight() { return right; } int getPaddingBottom() { return bottom; }
                     void setPadding(int l,int t,int r,int b) { left=l;top=t;right=r;bottom=b; }
                     void setOnApplyWindowInsetsListener(Listener value) { listener=value; }
                 }
-                """ + "static " + RuntimeSourceFixture.nestedClass("CaptionInsetsHandoff", "CaptionInsetsHandoff") + """
+                static class Configuration {}
+                static class Display { static final int DEFAULT_DISPLAY=0; int id; int getDisplayId() {return id;} }
+                static class WindowInsetsController {
+                    static final int BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE=2;
+                    int hides, shown, behavior=5;
+                    int getSystemBarsBehavior(){return behavior;} void setSystemBarsBehavior(int b){behavior=b;}
+                    void hide(int mask){hides++;} void show(int mask){shown=mask;}
+                }
+                static class Window {
+                    View decor=new View(); WindowInsetsController controller=new WindowInsetsController();
+                    boolean fits=true; void setDecorFitsSystemWindows(boolean value){fits=value;}
+                    View getDecorView(){return decor;} WindowInsetsController getInsetsController(){return controller;}
+                }
+                """ + "static " + RuntimeSourceFixture.nestedClass("HostedViewerActivity", "HostedViewerActivity")
+                        + "static " + RuntimeSourceFixture.nestedClass("CaptionInsetsHandoff", "CaptionInsetsHandoff") + """
+                static class Viewer extends HostedViewerActivity {
+                    boolean desktop=true; public boolean wholeDesktopViewer(){return desktop;}
+                }
                 static class SystemBarInsets {
                     static final String CAPTION_HANDOFF="caption";
-                """ + RuntimeSourceFixture.methods("SystemBarInsets", "addToPadding") + """
+                """ + RuntimeSourceFixture.methods("SystemBarInsets", "addToPadding").replace("Predicate<","java.util.function.Predicate<") + """
                 }
                 public static void verify() {
                     View view=new View(); WindowInsets insets=new WindowInsets();
@@ -99,6 +124,26 @@ public final class SystemBarInsetsTest {
                     check(fullscreen.top==30, "fullscreen retained caption handoff");
                     host.multi=true; fullscreen.listener.apply(fullscreen,insets);
                     check(fullscreen.top==30, "old caption returned on later multiwindow entry");
+                    Viewer viewer=new Viewer(); View root=new View(); viewer.installViewerInsets(root);
+                    var bars=viewer.w.controller; viewer.w.decor.published=insets;
+                    insets.visible=32; insets.keyboard=0; root.listener.apply(root,insets);
+                    check(bars.hides==0 && bars.shown==0, "windowed host took the system bars");
+                    viewer.multi=false; viewer.display.id=1; root.listener.apply(root,insets);
+                    check(bars.hides==0, "external host took the system bars");
+                    viewer.display.id=0; viewer.desktop=false; root.listener.apply(root,insets);
+                    check(bars.hides==0, "individual client acquired desktop immersion");
+                    viewer.desktop=true; root.listener.apply(root,insets);
+                    check(!viewer.w.fits && bars.hides==1 && root.left==8 && root.top==6, "phone desktop retained a band");
+                    root.listener.apply(root,insets);
+                    check(bars.hides==1, "transient swipe was hidden");
+                    insets.keyboard=300; insets.visible=36; root.listener.apply(root,insets);
+                    check(root.bottom==306 && bars.hides==1, "keyboard overlap");
+                    insets.keyboard=0; insets.visible=32; root.listener.apply(root,insets);
+                    check(root.bottom==6 && bars.hides==2, "IME left navigation visible");
+                    viewer.clientFullscreen(true); viewer.multi=true; root.listener.apply(root,insets);
+                    check(viewer.w.fits && bars.shown==0, "viewer exit revoked independent client request");
+                    viewer.clientFullscreen(false);
+                    check(bars.shown==32 && bars.behavior==5, "previously hidden status bar or behavior not preserved");
                 }
                 """);
     }

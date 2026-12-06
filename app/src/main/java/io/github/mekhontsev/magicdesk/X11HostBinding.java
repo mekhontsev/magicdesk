@@ -1,12 +1,11 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import io.github.mekhontsev.magicdesk.x11.X11Session;
 import io.github.mekhontsev.magicdesk.x11.X11WindowManagement;
 
 /** One Android host's borrowed resources. Session, density, clipboard and fullscreen keep their own policies. */
 final class X11HostBinding implements X11Sessions.Listener {
-    private final Activity activity;
+    private final HostedViewerActivity activity;
     private final HostedSurfaceView surface;
     private final X11Sessions.Session session;
     private final boolean application;
@@ -23,7 +22,7 @@ final class X11HostBinding implements X11Sessions.Listener {
     private long window;
     private boolean closed;
 
-    X11HostBinding(Activity activity, HostedSurfaceView surface, X11Sessions.Session session,
+    X11HostBinding(HostedViewerActivity activity, HostedSurfaceView surface, X11Sessions.Session session,
             long window, boolean application, Runnable changed) {
         this.activity = activity;
         this.surface = surface;
