@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RuntimeShader;
 import android.graphics.drawable.Drawable;
 import android.view.Choreographer;
@@ -17,13 +18,13 @@ final class ShaderWallpaperDrawable extends Drawable implements Choreographer.Fr
     private final WallpaperFrameClock clock;
     private final Choreographer frames = Choreographer.getInstance();
     private final Consumer<Throwable> failure;
-    private final int width, height, fallbackColor;
+    private final int fallbackColor;
     private final ShaderSignalBindings signals;
     private boolean running, broken;
 
-    ShaderWallpaperDrawable(RuntimeShader shader, int width, int height, int fps, int fallbackColor,
+    ShaderWallpaperDrawable(RuntimeShader shader, int fps, int fallbackColor,
             ShaderSignalBindings signals, Consumer<Throwable> failure) {
-        this.shader = shader; this.width = width; this.height = height; this.failure = failure;
+        this.shader = shader; this.failure = failure;
         this.fallbackColor = fallbackColor;
         this.signals = signals;
         clock = new WallpaperFrameClock(fps);
@@ -65,8 +66,11 @@ final class ShaderWallpaperDrawable extends Drawable implements Choreographer.Fr
         if (broken) return;
         broken = true; close(); failure.accept(error);
     }
-    @Override public int getIntrinsicWidth() { return width; }
-    @Override public int getIntrinsicHeight() { return height; }
+    @Override protected void onBoundsChange(Rect bounds) {
+        if (broken || bounds.isEmpty()) return;
+        try { shader.setFloatUniform("md_resolution", bounds.width(), bounds.height()); }
+        catch (RuntimeException error) { fail(error); }
+    }
     @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
     @Override public void setColorFilter(ColorFilter colorFilter) { paint.setColorFilter(colorFilter); invalidateSelf(); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }

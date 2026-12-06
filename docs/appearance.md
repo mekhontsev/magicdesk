@@ -382,11 +382,12 @@ video track, have a duration of at most five minutes, and declare no more than
 playback errors retain that poster. Compressed animation/video data and posters
 count toward the aggregate 96 MiB live appearance-media budget across workspaces.
 
-Wallpaper uses a fixed physical-display center crop by default (**cover**), independent of system-bar
-insets and process density. `resources.wallpaperFit` selects the alignment: `cover` fills the display
+Wallpaper follows the current desktop bounds, including after rotation. By default, `resources.wallpaperFit`
+is **cover**: it fills the desktop
 and crops the overflow, while `contain` shows the whole source centered with the theme backdrop visible
 around it. The same alignment applies to the shared custom wallpaper file and the bundled image; AGSL
-shader wallpapers always fill the output. Each workspace owns its playback instance. Video
+shader wallpapers always fill the output. Each workspace owns its playback instance; resizing
+the desktop changes the framing without restarting playback. Video
 loops silently without requesting audio focus. Hidden or off-screen hosts,
 power saving, reduced motion and disabled Android animations release playback
 and display the static poster. Losing HOME focus alone does not stop playback.

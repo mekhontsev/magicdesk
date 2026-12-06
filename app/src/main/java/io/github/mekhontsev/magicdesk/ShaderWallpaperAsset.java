@@ -15,13 +15,13 @@ final class ShaderWallpaperAsset {
 
     ShaderWallpaperAsset(ShaderWallpaper spec, Map<String, Bitmap> textures) throws IOException {
         this.spec = spec; this.textures = Map.copyOf(textures); this.program = spec.program();
-        createShader(1, 1); // Validate generated declarations, compilation and bindings before publication.
+        createShader(); // Validate generated declarations, compilation and bindings before publication.
     }
 
-    RuntimeShader createShader(int width, int height) throws IOException {
+    RuntimeShader createShader() throws IOException {
         try {
             RuntimeShader shader = new RuntimeShader(program);
-            shader.setFloatUniform("md_resolution", width, height);
+            shader.setFloatUniform("md_resolution", 1, 1);
             shader.setFloatUniform("md_time", 0);
             for (var uniform : spec.signals()) shader.setFloatUniform(uniform.name(), uniform.fallback(), 0);
             for (var uniform : spec.floats()) {

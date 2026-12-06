@@ -8,7 +8,6 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
 import android.system.Os;
-import android.util.DisplayMetrics;
 import android.util.Log;
 import android.widget.FrameLayout;
 
@@ -200,9 +199,7 @@ final class DesktopWallpaperController {
         final WallpaperAsset themeWallpaper = AppearanceStore.assets(mActivity).wallpaper();
         mThemeWallpaper = themeWallpaper;
         final int generation = mLoadGeneration.incrementAndGet();
-        final DisplayMetrics metrics = mWallpaperView.getResources().getDisplayMetrics();
-        final int targetWidth = Math.max(1, metrics.widthPixels);
-        final int targetHeight = Math.max(1, metrics.heightPixels);
+        final var target = mWallpaperView.decodeTarget();
         final BooleanSupplier cancelled = () -> generation != mLoadGeneration.get();
         mExecutor.execute(new Runnable() {
             @Override
@@ -210,7 +207,7 @@ final class DesktopWallpaperController {
                 try {
                     ContentStreamCopy.checkCancelled(cancelled);
                     final WallpaperResult result = themeWallpaper == null ? loadWallpaper(
-                            targetWidth, targetHeight, cancelled) : new WallpaperResult(themeWallpaper, true, false);
+                            target.getWidth(), target.getHeight(), cancelled) : new WallpaperResult(themeWallpaper, true, false);
                     if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) {
                         if (themeWallpaper == null) result.asset.poster().recycle();
                         return;
@@ -224,7 +221,7 @@ final class DesktopWallpaperController {
                             }
                             mUsingCustomWallpaper = result.custom;
                             mUsingFallbackWallpaper = result.fallback;
-                            mWallpaperView.show(result.asset, targetWidth, targetHeight, () -> {
+                            mWallpaperView.show(result.asset, () -> {
                                 if (mStarted && generation == mLoadGeneration.get() && !mActivity.isActivityUnavailable()) {
                                     mRendered = true;
                                     recordRenderedEvent(result);

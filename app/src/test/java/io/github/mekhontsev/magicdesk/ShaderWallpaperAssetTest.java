@@ -28,10 +28,11 @@ public final class ShaderWallpaperAssetTest {
                     List.of(new ShaderWallpaper.SignalUniform("load", AppearanceSignal.CPU_USAGE, .25f, 500)));
                 Map<String,Bitmap> textures = new HashMap<>(); textures.put("wallpapers/paper.png", new Bitmap());
                 var asset = new ShaderWallpaperAsset(spec, textures); textures.clear();
-                var first = asset.createShader(100, 200); var second = asset.createShader(400, 300);
+                var first = asset.createShader(); var second = asset.createShader();
+                first.setFloatUniform("md_resolution", 100, 200);
                 check(first != second, "mutable shader shared by outputs");
                 check(((float[]) first.values.get("md_resolution"))[0] == 100, "first output size overwritten");
-                check(((float[]) second.values.get("md_resolution"))[0] == 400, "second output size missing");
+                check(((float[]) second.values.get("md_resolution"))[0] == 1, "resizing one output changed the other");
                 check(((float[]) first.values.get("direction"))[1] == 2 && first.values.get("paper") instanceof BitmapShader,
                     "uniform or texture not bound");
                 check(asset.retainedBytes() > 128, "retained texture or source omitted from budget");
