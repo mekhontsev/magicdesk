@@ -118,7 +118,9 @@ if stage in ("exec", "login"):
         sys.exit(23 if os.environ.get("TEST_FAIL") == "converter" else 0)
     stage = "setup" if "-s" in args else "detect" if len(args) == 8 else "validate"
     if stage == "detect":
-        print(os.environ.get("TEST_DISTRO", "debian"))
+        distro = os.environ.get("TEST_DISTRO", "debian")
+        version = os.environ.get("TEST_DISTRO_VERSION", "26.04" if distro == "ubuntu" else "")
+        print(f"{distro}:{version}")
     if stage == "setup":
         payload = sys.stdin.read()
         if args[-3] in ("turnip", "software", "auto"):
@@ -417,6 +419,30 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         self.assertEqual('1', Path(str(self.payload) + '.attempts').read_text())
         self.assertNotIn('Package setup: retry', result.stdout)
 
+    @unittest.skipUnless(hasattr(os, 'openpty'), 'PTY required')
+    def test_dns_cancel_after_package_error_retains_original_failure(self):
+        output = self.questions(b'alpine\nwork\nnone\nkeep\nkeep\nkeep\nkeep\nn\ny\ndns\ninvalid\ncancel\n',
+                                expected_exit=23, TEST_SETUP_FAILURES='1')
+        self.assertIn('Cancelled.', output)
+        self.assertEqual(1, sum(c[0] == 'install' for c in self.calls()))
+
+    def test_retry_hint_replays_only_valid_resume_options(self):
+        import shlex
+        options = ('--protocol', 'x11', '--cache', 'clean', '--create-user', 'alex',
+                   '--package', 'git', '--package', 'curl')
+        for distro, extra in (('ubuntu', options), ('nixos', ())):
+            with self.subTest(distro=distro):
+                self.log.unlink(missing_ok=True)
+                result = self.run_script('--yes', '--resume', '--name', 'work', *extra,
+                                         TEST_DISTRO=distro, TEST_FAIL='setup')
+                self.assertEqual(23, result.returncode)
+                args = shlex.split(result.stderr.split('Retry: sh ~/install_linux.sh ')[1])
+                original = self.system_setup_call()
+                self.log.unlink()
+                result = self.run_script('--yes', *args, TEST_DISTRO=distro)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(original, self.system_setup_call())
+
     def test_minimum_and_newer_versions_are_accepted_with_one_query(self):
         for version in (MIN_VERSION_CODE, MIN_VERSION_CODE + 1, 2147483647):
             with self.subTest(version=version):
@@ -492,7 +518,7 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         self.assertIn(["dns", "work", "system", "--replace"], self.calls())
         self.assertEqual(["login", "work", "--user", "root", "--env", "DEBIAN_FRONTEND=noninteractive",
                           "--env", "SYSTEMD_IN_CHROOT=1", "--env", "LC_ALL=C",
-                          "--", "/bin/sh", "-s", "--", "apps", "both", "keep", "keep", "", "basic", "keep", ""], self.system_setup_call())
+                          "--", "/bin/sh", "-s", "--", "apps", "both", "keep", "UTC", "", "basic", "keep", ""], self.system_setup_call())
         self.assertIn("Linux is ready: work", result.stdout)
         payload = self.payload.read_text()
         self.assertIn('apt-get install -y --no-install-recommends "$@" </dev/null', payload)
@@ -508,7 +534,9 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
                                  '--gpu', 'turnip', FORCE_IPV4='1')
         self.assertEqual(0, result.returncode, result.stderr)
         stages = [call for call in self.calls() if call[0] == 'login' and '-s' in call]
-        self.assertEqual(5, len(stages))
+        self.assertEqual([[], ['MAGICDESK_BUILD_PHASE=dependencies'], ['MAGICDESK_BUILD_PHASE=build']],
+                         [[arg for arg in call if arg.startswith('MAGICDESK_BUILD_PHASE=')] for call in stages])
+        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
         for call in stages:
             self.assertIn('FORCE_IPV4=1', call)
         self.assertNotIn('FORCE_IPV4=1', next(call for call in self.calls() if call[0] == 'install'))
@@ -1607,7 +1635,11 @@ packages ninja meson pkgconf
         for gui, existing, expected in (
                 ('apps', (), {'pavucontrol'}),
                 ('xfce', (), {'pavucontrol', 'xfce4-pulseaudio-plugin'}),
-                ('keep', ('xfce', 'plasma-wayland'), {'pavucontrol', 'xfce4-pulseaudio-plugin', 'plasma-pa'})):
+                ('keep', ('plasma-x11',), {'pavucontrol', 'plasma-pa', 'systemsettings', 'kscreen'}),
+                ('keep', ('xfce', 'plasma-wayland'),
+                 {'pavucontrol', 'xfce4-pulseaudio-plugin', 'plasma-pa', 'systemsettings', 'kscreen'})):
+            for entry in applications.iterdir():
+                entry.unlink()
             for mode in existing:
                 (applications / f'magicdesk-{mode}.desktop').touch()
             # EVENT_WAIT: dependency selection exits without starting a package manager.
@@ -2068,11 +2100,65 @@ packages ninja meson pkgconf
         self.assertEqual(0, subprocess.run(["sh", "-n"], input=kwin, text=True).returncode)
 
     def test_plasma_rejects_unsupported_distributions_before_mutation(self):
-        for distro in ("ubuntu", "alpine", "fedora", "arch"):
+        for distro in ("alpine", "fedora", "arch"):
             result = self.run_script("--yes", "--distro", distro, "--gui", "plasma")
             self.assertNotEqual(0, result.returncode)
             self.assertIn("requires Debian 13", result.stderr)
             self.assertEqual([], self.calls())
+
+    def test_ubuntu_plasma_uses_current_base_and_only_publishes_x11(self):
+        listing = self.run_script('--list').stdout.splitlines()
+        self.assertEqual(1, sum(line.startswith('ubuntu') for line in listing))
+        result = self.run_script('--yes', '--distro', 'ubuntu', '--gui', 'plasma')
+        self.assertEqual(0, result.returncode, result.stderr)
+        download = next(c for c in self.calls() if c[0] == 'download')
+        self.assertTrue(download[1].endswith('/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz'))
+        self.assertEqual('5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd', download[-1])
+        self.assertNotIn('Plasma Desktop (wayland)', result.stdout)
+        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+        setup = self.payload.read_text()
+        start = setup.index('    # Refresh only installer-owned entries')
+        entries = setup[start:setup.index('    rm -f', start)]
+        entries = entries.replace('/usr/local/share/applications', str(self.directory))
+        subprocess.run(['sh', '-eu', '-c', 'command() { :; }\n' + entries],
+                       env=dict(self.environment, gui='plasma', ID='ubuntu'), check=True)
+        self.assertTrue((self.directory / 'magicdesk-plasma-x11.desktop').exists())
+        self.assertFalse((self.directory / 'magicdesk-plasma-wayland.desktop').exists())
+
+    def test_ubuntu_resume_preserves_release_and_rejects_unsupported_profiles(self):
+        for version, gui, accepted in (('24.04', 'keep', True), ('24.04', 'xfce', True),
+                                       ('26.04', 'plasma', True), ('24.04', 'plasma', False),
+                                       ('25.10', 'keep', False), ('', 'keep', False)):
+            with self.subTest(version=version, gui=gui):
+                self.log.unlink(missing_ok=True)
+                result = self.run_script('--yes', '--resume', '--name', 'work', '--gui', gui,
+                                         TEST_DISTRO='ubuntu', TEST_DISTRO_VERSION=version)
+                self.assertEqual(accepted, result.returncode == 0, result.stderr)
+                if accepted:
+                    self.assertTrue(any(c[-3:] == ['sh', 'ubuntu', version] for c in self.calls()))
+                    self.assertFalse(any(c[0] in ('install', 'download', 'dns') for c in self.calls()))
+                else:
+                    self.assertEqual(['login'], [c[0] for c in self.calls()])
+
+    def test_new_plasma_locker_is_a_default_and_not_a_resume_migration(self):
+        result = self.run_script('--yes', '--distro', 'ubuntu', '--gui', 'plasma')
+        self.assertEqual(0, result.returncode, result.stderr)
+        setup = self.payload.read_text()
+        locker = self.directory / 'xdg/kscreenlockerrc'
+        snippet = setup[setup.index('publish_config() ('):setup.index('\n)\n') + 3]
+        start = setup.index('configure_new_plasma() (')
+        snippet += setup[start:setup.index('\n)\n', start) + 3].replace('/etc/xdg', str(locker.parent))
+        snippet += 'gui=plasma; configure_new_plasma "$1"'
+        command = ['sh', '-eu', '-c', snippet, 'sh', str(self.directory)]
+        subprocess.run(command, check=True)
+        self.assertIn('Autolock=false', locker.read_text())
+        locker.write_text('[Daemon]\nAutolock=true\n')
+        subprocess.run(command, check=True)
+        self.assertEqual('[Daemon]\nAutolock=true\n', locker.read_text())
+        locker.unlink()
+        (self.directory / 'magicdesk-plasma-x11.desktop').touch()
+        subprocess.run(command, check=True)
+        self.assertFalse(locker.exists())
 
     def test_kwin_recipe_identity_does_not_depend_on_build_parallelism(self):
         fingerprints = []
@@ -2106,7 +2192,7 @@ packages ninja meson pkgconf
         self.assertEqual(23, result.returncode, result.stderr)
         self.assertIn("preparing the nested Plasma compositor", result.stderr)
         self.assertIn("--name plasma --resume", result.stderr)
-        self.assertIn("GUI=plasma GPU=turnip", result.stderr)
+        self.assertIn("--gui plasma --gpu turnip", result.stderr)
         self.assertNotIn("Linux is ready", result.stdout)
         self.assertNotIn("install", [args[0] for args in self.calls()])
 
@@ -2249,7 +2335,7 @@ packages ninja meson pkgconf
         self.assertEqual([download[2]], [c[1] for c in self.calls() if c[0] == 'install'])
         setup = [c for c in self.calls() if c[0] == 'login' and '-s' in c]
         self.assertEqual(1, len(setup))
-        self.assertEqual(['xfce', 'both', 'keep', 'keep', '', 'basic', 'keep', 'ripgrep', 'turnip', '3'], setup[0][-10:])
+        self.assertEqual(['xfce', 'both', 'keep', 'UTC', '', 'basic', 'keep', 'ripgrep', 'turnip', '3'], setup[0][-10:])
         script = self.payload.read_text()
         self.assertIn('nix-store --load-db < /nix-path-registration', script)
         self.assertIn('nixos-rebuild boot --no-reexec', script)
@@ -2614,6 +2700,16 @@ sys.exit(int(os.environ['BUILD_STATUS']))
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual('fr_CA.UTF-8', self.system_setup_call()[-6])
 
+    def test_fonts_follow_locale_only_for_implicit_fresh_selection(self):
+        for options, expected in (((), 'cjk'), (('--fonts', 'basic'), 'basic'),
+                                  (('--locale', 'fr_FR.UTF-8'), 'basic'),
+                                  (('--resume', '--name', 'work', '--locale', 'system'), 'keep')):
+            with self.subTest(options=options):
+                self.log.unlink(missing_ok=True)
+                result = self.run_script('--yes', *options, TEST_ANDROID_LOCALES='ja-JP')
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(expected, self.system_setup_call()[-3])
+
     def test_locale_does_not_guess_region_script_or_another_preferred_language(self):
         for tag in ('', 'null', 'de', 'sr-Latn-RS', 'es-419', 'en-US-POSIX', 'bad,en-US', '$(id)'):
             with self.subTest(tag=tag):
@@ -2670,11 +2766,12 @@ sys.exit(int(os.environ['BUILD_STATUS']))
                      ("--locale", "en_US.UTF-8\nde_DE.UTF-8"), ("--create-user", "alex\nsam"),
                      ("--package", "curl\nwget"), ("--package", "curl\n"), ("--package", "curl\r"),
                      ("--cache", "all"), ("--arch-sandbox", "disable-filesystem"),
-                     ("--gui", "none", "--gpu", "turnip")]:
+                     ("--gui", "none", "--gpu", "turnip"), ("--gui", "keep")]:
             with self.subTest(args=args):
                 result = self.run_script("--yes", *args)
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual([], self.calls())
+                self.assertEqual([], self.dns_checks())
 
     def test_arch_uses_package_sandbox_without_opt_out_or_signature_changes(self):
         result = self.run_script("--yes", "--distro", "arch")
@@ -2956,7 +3053,8 @@ sys.exit(int(os.environ['BUILD_STATUS']))
                                  "--jobs", "3", TEST_FAIL="graphics")
         self.assertEqual(23, result.returncode, result.stderr)
         self.assertIn("--name gpu-work --resume", result.stderr)
-        self.assertIn("GPU=turnip jobs=3", result.stderr)
+        self.assertIn("--gpu turnip", result.stderr)
+        self.assertIn("--jobs 3", result.stderr)
         self.assertNotIn("Linux is ready", result.stdout)
         self.assertNotIn("install", [args[0] for args in self.calls()])
 

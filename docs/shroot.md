@@ -58,7 +58,7 @@ and [SteamOS](#steamos-recovery-image).
 | Terminal only | `none` |
 | Individual windows | `apps`: Mousepad, Thunar and Xfce Terminal |
 | Whole desktop | `xfce` for X11; `weston` for Wayland with Xwayland |
-| KDE Plasma | `plasma` on Debian, NixOS or SteamOS |
+| KDE Plasma | `plasma` on Ubuntu 26.04 LTS (X11), or Debian, NixOS and SteamOS (X11 and nested Wayland) |
 | Fedora GNOME development kit | `gnome`; needs a Linux system bus, not just a session bus |
 
 For example, to install Debian with Xfce:
@@ -67,7 +67,13 @@ For example, to install Debian with Xfce:
 sh ~/install_linux.sh --distro debian --name work --gui xfce
 ```
 
-Use `--protocol x11|wayland|both` for recipe-created application entries.
+Use `--protocol x11|wayland|both` for individual application entries; this
+does not change the desktop's protocol. New environments use Android's locale
+and time zone when available. The font default follows the selected locale
+(CJK fonts for Chinese, Japanese and Korean); SteamOS keeps its supplied fonts.
+When first adding Plasma, the recipe disables automatic guest locking unless
+the guest already configures it. Resuming an installed desktop does not change
+its lock settings. Android's lock and the user's KDE settings are unchanged.
 `--create-user NAME` creates a guest account with a **locked** password. To
 use it for a desktop that locks, set its password inside Linux as guest root
 with `passwd NAME`, then choose that user in [Launch options](#systemd-openrc-and-runit).
@@ -96,7 +102,9 @@ Resume detects the installed distribution, reruns package setup and refreshes
 recipe-owned helpers (including `magicdesk-init`) and launchers. It does not
 redownload the rootfs, replace user launchers or reset the saved DNS. Package
 setup may still need network access. Do not pass `--image` or `--dns` with
-`--resume`. Specify a profile to add or change it, for example
+`--resume`. Ubuntu 24.04 environments resume in place with their existing
+profile choices; the installer does not upgrade them to 26.04. Specify a
+supported profile to add or change it, for example on Debian
 `sh ~/install_linux.sh --name work --resume --gui plasma --gpu turnip`.
 
 Closing a console **window** retains the PTY: reopen **Terminal sessions** to

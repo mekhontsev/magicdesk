@@ -16,16 +16,16 @@ independently of the distribution. Installation output stays in this console.
 New environments use software rendering unless Turnip is selected; SteamOS
 defaults to automatic Turnip detection and a Wayland Plasma desktop.
 
-  --distro ID   Debian 13 (default), Ubuntu 24.04, Alpine 3.23, Fedora 44,
+  --distro ID   Debian 13 (default), Ubuntu 26.04 LTS, Alpine 3.23, Fedora 44,
                 Arch Linux ARM, openSUSE Tumbleweed, openKylin 3.0, Deepin 25,
                 Manjaro ARM, Void (glibc), Armtix (runit), NixOS 26.05, or SteamOS ARM64
   --name NAME   Independent environment name (default: distribution name)
   --image REF   Alternative OCI reference for the SAME distribution/version
   --downloads DIR  Verified archive/wheel cache (default: $HOME/downloads)
-  --gui MODE    none, apps (default), xfce, weston, plasma (Debian 13/SteamOS/NixOS),
-                gnome (Fedora devkit), keep
+  --gui MODE    none, apps (default), xfce, weston, plasma (Debian/Ubuntu 26.04/SteamOS/NixOS),
+                gnome (Fedora devkit), keep (resume only)
                 apps: Mousepad, Thunar, Xfce Terminal; xfce: X11 desktop;
-                weston: Wayland desktop; plasma: X11 and nested Wayland desktops;
+                weston: Wayland desktop; plasma: X11 (also nested Wayland outside Ubuntu);
                 gnome: experimental nested shell
   --protocol P  x11, wayland, both (default); installer application entries
   --gpu keep    Retain the graphics profile (default)
@@ -35,11 +35,11 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
   --jobs N      Compiler jobs (Mesa/KWin/Weston and Nix), 1-8 (default: 4)
   --locale L    system (Android locale; default for new installs), keep,
                 or a UTF-8 locale such as en_US.UTF-8; resume defaults to keep
-  --timezone Z  IANA zone, system (Android zone), or keep (default)
+  --timezone Z  IANA zone, system (Android zone; default for new installs), or keep
   --create-user USER  Create an optional guest account, with a locked password
                 Select it later with login --user or the shortcut User field;
                 this does not change the image account or grant Android root
-  --fonts F    basic (default), cjk (also Chinese/Japanese/Korean), keep
+  --fonts F     basic, cjk (default for Chinese/Japanese/Korean locales), keep
   --package P   Additional repository package (repeatable)
   --cache C     keep (default), clean (package downloads only, not Mesa work)
   --dns POLICY  auto (default: current network), preserve (image DNS), or IP[,IP...]
@@ -87,7 +87,7 @@ HELP
 configurations() {
     printf '%s\n' 'Distribution  Version     Source                                   GUI' \
         'debian        13          Debian official slim rootfs               none/apps/xfce/weston/plasma' \
-        'ubuntu        24.04       Ubuntu Base official rootfs               none/apps/xfce/weston' \
+        'ubuntu        26.04 LTS   Ubuntu Base official rootfs               none/apps/xfce/weston/plasma (X11)' \
         'alpine        3.23        Alpine official minirootfs                none/apps/xfce/weston' \
         'fedora        44          registry.fedoraproject.org/fedora:44       none/apps/xfce/weston/gnome' \
         'arch          rolling     Arch Linux ARM official rootfs            none/apps/xfce/weston' \
@@ -98,7 +98,7 @@ configurations() {
         'void          rolling     Void official glibc rootfs                none/apps/xfce/weston' \
         'armtix        rolling     Armtix official runit rootfs              none/apps/xfce/weston' \
         'nixos         26.05       NixOS official LXC rootfs                 plasma/none/apps/xfce/weston' \
-        'steamos       0.3.0       Valve Steam Frame recovery                plasma/keep (supplied applications)'
+        'steamos       0.3.0       Valve Steam Frame recovery                plasma (supplied applications)'
     printf '%s\n' 'GUI profiles include Android audio and gamepad client libraries.' \
         'GNOME devkit requires a Linux system bus.'
 }
@@ -5488,9 +5488,25 @@ nixos_bootstrap() {
     } | nixos_image_shell
 }
 
+plasma_defaults() {
+    cat <<'PLASMA_DEFAULTS'
+configure_new_plasma() (
+    [ "$gui" = plasma ] || return 0
+    for backend in x11 wayland; do
+        [ ! -e "$1/magicdesk-plasma-$backend.desktop" ] || return 0
+    done
+    locker=/etc/xdg/kscreenlockerrc
+    [ ! -e "$locker" ] && [ ! -L "$locker" ] || return 0
+    mkdir -p /etc/xdg
+    publish_config "$locker" 644 - printf '[Daemon]\nAutolock=false\nLockOnResume=false\n'
+)
+PLASMA_DEFAULTS
+}
+
 nixos_setup() {
     nixos_environment
     config_publication
+    plasma_defaults
     cat <<'NIXOS_SETUP'
 mkdir -p /var/lib/magicdesk /etc/nixos /run /tmp /var/tmp
 exec 9>/var/lib/magicdesk/installer.lock
@@ -5515,6 +5531,7 @@ fi
 gui=$1; protocol=$2; locale_name=$3; zone=$4; new_user=$5; fonts=$6; cache=$7; extras=$8; gpu=$9
 shift 9
 jobs=$1
+configure_new_plasma "$system/sw/share/applications"
 if [ "$gpu" = auto ]; then
     gpu=software
     if [ -c /dev/kgsl-3d0 ] && [ -r /dev/kgsl-3d0 ] && [ -w /dev/kgsl-3d0 ]; then gpu=turnip; fi
@@ -6023,6 +6040,7 @@ MD_INIT_EXEC
 
 system_setup() {
     distribution_support
+    plasma_defaults
     printf "install_init_session() {\nmkdir -p /usr/local/bin\ncat > /usr/local/bin/magicdesk-init <<'MD_INIT_SESSION'\n"
     init_session
     printf "MD_INIT_SESSION\nchmod 755 /usr/local/bin/magicdesk-init\n}\n"
@@ -6213,8 +6231,12 @@ if { [ "$gui" != none ] && [ "$gui" != keep ]; } || [ -x /usr/local/bin/magicdes
     if [ "$gui" = xfce ] || [ -f /usr/local/share/applications/magicdesk-xfce.desktop ]; then
         packages xfce4-pulseaudio-plugin
     fi
-    if [ "$gui" = plasma ] || [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ]; then
-        packages plasma-pa
+    if [ "$gui" = plasma ] || [ -f /usr/local/share/applications/magicdesk-plasma-x11.desktop ] ||
+        [ -f /usr/local/share/applications/magicdesk-plasma-wayland.desktop ]; then
+        case "$family" in
+            apt) packages plasma-pa systemsettings kscreen ;;
+            *) packages plasma-pa ;;
+        esac
     fi
 fi
 if [ "$gui" != none ] && [ "$gui" != keep ]; then
@@ -6241,8 +6263,13 @@ if [ "$gui" != none ] && [ "$gui" != keep ]; then
         weston:pacman) packages weston xorg-xwayland ;;
         weston:zypper) packages weston xwayland ;;
         weston:xbps) packages weston xorg-server-xwayland ;;
-        plasma:apt) packages plasma-desktop plasma-workspace kwin-wayland kwin-x11 \
-            dolphin konsole kdialog breeze xwayland qml6-module-qtquick-controls \
+        plasma:apt)
+            case "$ID" in
+                ubuntu) set -- plasma-session-x11 ;;
+                *) set -- kwin-wayland xwayland ;;
+            esac
+            packages plasma-desktop plasma-workspace kwin-x11 "$@" \
+            dolphin konsole kdialog breeze qml6-module-qtquick-controls \
             qml6-module-qtquick-layouts qml6-module-qtquick-window ;;
         gnome:dnf) packages gnome-shell mutter-devkit gnome-terminal nautilus gnome-text-editor ;;
     esac
@@ -6308,9 +6335,11 @@ if [ "$gui" != none ] && [ "$gui" != keep ]; then
     fi
 fi
 
+configure_new_plasma /usr/local/share/applications
 if [ "$gui_services" = yes ]; then
     # Refresh only installer-owned entries that exist or were explicitly selected.
     for desktop in xfce weston gnome plasma-x11 plasma-wayland; do
+        case "$ID:$desktop" in ubuntu:plasma-wayland) continue ;; esac
         entry=/usr/local/share/applications/magicdesk-$desktop.desktop
         [ "$gui" = "${desktop%%-*}" ] || [ -f "$entry" ] || continue
         case "$desktop" in
@@ -6879,6 +6908,13 @@ ask_dns() {
     ask 'Network' "$dns_default"
     dns=$answer
 }
+default_fonts() {
+    case "$resume:$distro:$locale_name" in
+        yes:*|*:steamos:*) printf 'keep\n' ;;
+        *:*:ja_*|*:*:ko_*|*:*:zh_*) printf 'cjk\n' ;;
+        *) printf 'basic\n' ;;
+    esac
+}
 check_dns() {
     while :; do
         [ "$dns" != auto ] || dns=system
@@ -6890,7 +6926,7 @@ check_dns() {
         [ "$yes" = no ] || fail 'Retry with --dns auto, --dns IP[,IP...] or --dns preserve.'
         ask_dns cancel
         case "$dns" in
-            cancel) printf 'Cancelled.\n'; exit 0 ;;
+            cancel) printf 'Cancelled.\n'; exit "$1" ;;
         esac
     done
 }
@@ -6911,9 +6947,9 @@ recipe_defaults() {
             source_sha=bbeda6b4abb749f743f4547ef5a28070a14de8caef211daa5afb78d5b5fa21ba
             source_kind=rootfs; version=13 ;;
         ubuntu)
-            source=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz
-            source_sha=a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2
-            source_kind=rootfs; version=24.04 ;;
+            source=https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz
+            source_sha=5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd
+            source_kind=rootfs; version=26.04 ;;
         alpine)
             source=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-minirootfs-3.23.6-aarch64.tar.gz
             source_sha=b17a57958e29735ff0e6e64254d958e65903687a70ca30cc430b33a965ad49d7
@@ -6963,6 +6999,10 @@ distribution_id() {
 }
 gui_notice() {
     [ "$gui" != gnome ] || printf 'GNOME devkit also needs a Linux system bus; this recipe does not boot one.\n'
+}
+uses_build_jobs() {
+    [ "$gpu" = turnip ] || [ "$gpu" = auto ] || [ "$gui" = weston ] ||
+        { [ "$gui" = plasma ] && [ "$distro" != ubuntu ]; }
 }
 admin_exec() (
     admin_target=$1
@@ -7041,6 +7081,11 @@ fi
 
 command -v shroot >/dev/null 2>&1 || fail 'Open a MagicDesk User or Shell console with Shroot available first. This installer does not install PRoot environments.'
 require_magicdesk_version
+default_zone=keep
+if [ "$resume" = no ] && [ -z "$zone" ]; then
+    default_zone=$(getprop persist.sys.timezone 2>/dev/null) || default_zone=
+    default_zone=${default_zone:-keep}
+fi
 if [ "$yes" = no ]; then
     [ -t 0 ] || fail 'Interactive input is unavailable. Save the script before running it, or use --yes.'
     if [ "$resume" = no ]; then
@@ -7055,25 +7100,24 @@ if [ "$yes" = no ]; then
     if [ -z "$gui" ]; then
         default_gui=apps; [ "$resume" = no ] || default_gui=keep
         case "$distro" in steamos) default_gui=plasma ;; nixos) [ "$resume" = yes ] || default_gui=plasma ;; esac
-        ask 'GUI: none/apps/xfce/weston/plasma (Debian/SteamOS/NixOS)/gnome (Fedora devkit)/keep' "$default_gui"; gui=$answer
+        ask 'GUI: none/apps/xfce/weston/plasma (Debian/Ubuntu 26.04/SteamOS/NixOS)/gnome (Fedora devkit)/keep on resume' "$default_gui"; gui=$answer
     fi
     if [ -z "$gpu" ]; then
         default_gpu=keep
         if [ "$distro" = steamos ] && [ "$resume" = no ]; then default_gpu=auto; fi
         ask 'Graphics: keep/software/auto/turnip (Adreno KGSL; builds Mesa)' "$default_gpu"; gpu=$answer
     fi
-    if { [ "$gpu" = turnip ] || [ "$gpu" = auto ] || [ "$gui" = plasma ] || [ "$gui" = weston ]; } && [ -z "$jobs" ]; then
+    if uses_build_jobs && [ -z "$jobs" ]; then
         ask_recipe_setting 'Compiler jobs for Mesa/KWin/Weston (1-8)' 4; jobs=$answer
     fi
     if [ -z "$locale_name" ]; then
         default_locale=system; [ "$resume" = no ] || default_locale=keep
         ask 'Locale: system (Android), keep, or UTF-8 locale' "$default_locale"; locale_name=$answer
     fi
-    if [ -z "$zone" ]; then ask 'Timezone: system, IANA zone, or keep' keep; zone=$answer; fi
+    [ "$locale_name" != system ] || locale_name=$(android_locale)
+    if [ -z "$zone" ]; then ask 'Timezone: system, IANA zone, or keep' "$default_zone"; zone=$answer; fi
     if [ -z "$fonts" ]; then
-        default_fonts=basic; [ "$resume" = no ] || default_fonts=keep
-        [ "$distro" != steamos ] || default_fonts=keep
-        ask 'Fonts: basic/cjk/keep' "$default_fonts"; fonts=$answer
+        ask 'Fonts: basic/cjk/keep' "$(default_fonts)"; fonts=$answer
     fi
     ask 'Additional settings (guest user, protocol, packages, DNS, cache)? y/N' N
     case "$answer" in
@@ -7094,17 +7138,18 @@ if [ "$yes" = no ]; then
 fi
 name=${name:-${distro:-debian}}
 if [ "$resume" = yes ]; then
-    gui=${gui:-keep}; fonts=${fonts:-keep}
+    gui=${gui:-keep}
 elif [ "$distro" = steamos ]; then
-    gui=${gui:-plasma}; gpu=${gpu:-auto}; fonts=${fonts:-keep}
+    gui=${gui:-plasma}; gpu=${gpu:-auto}
 elif [ "$distro" = nixos ]; then
-    gui=${gui:-plasma}; fonts=${fonts:-basic}
-else gui=${gui:-apps}; fonts=${fonts:-basic}; fi
+    gui=${gui:-plasma}
+else gui=${gui:-apps}; fi
 gpu=${gpu:-keep}
 if [ "$resume" = yes ]; then locale_name=${locale_name:-keep}
 else locale_name=${locale_name:-system}; fi
 [ "$locale_name" != system ] || locale_name=$(android_locale)
-zone=${zone:-keep}
+fonts=${fonts:-$(default_fonts)}
+zone=${zone:-$default_zone}
 dns=${dns:-system}
 case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) fail 'Invalid environment name.' ;; esac
 [ "${#name}" -le 64 ] || fail 'Name must be at most 64 characters.'
@@ -7135,20 +7180,27 @@ fi
 # Read-only validation precedes every existing-environment mutation.
 initial_activation=no
 if [ "$resume" = yes ]; then
-    if ! detected=$(admin_exec "$name" -- /bin/sh -c '. /etc/os-release; printf "%s\n" "$ID"'); then
+    if ! detected=$(admin_exec "$name" -- /bin/sh -c 'set -eu; . /etc/os-release; printf "%s:%s\n" "$ID" "${VERSION_ID:-}"'); then
         { [ -z "$distro" ] || [ "$distro" = nixos ]; } &&
             printf '%s\n' '[ ! -x /bin/sh ] || [ ! -s /etc/passwd ]' | nixos_image_shell ||
             fail 'Cannot identify the existing distribution; setup was not applied.'
         detected=nixos
         initial_activation=yes
     fi
-    detected=$(distribution_id "$detected")
+    detected_version=${detected#*:}
+    detected=$(distribution_id "${detected%%:*}")
     [ -z "$distro" ] || [ "$distro" = "$detected" ] || fail 'Selected distribution does not match the existing environment.'
     distro=$detected
 else
     distro=${distro:-debian}
 fi
 recipe_defaults
+if [ "$resume:$distro" = yes:ubuntu ]; then
+    case "$detected_version" in
+        "$version"|24.04) version=$detected_version ;;
+        *) fail "Unsupported installed Ubuntu version: $detected_version; setup was not applied." ;;
+    esac
+fi
 if [ "$resume" = yes ] && [ "$distro" = nixos ]; then
     protocol=${protocol:-keep}; jobs=${jobs:-keep}
 else
@@ -7161,15 +7213,23 @@ if [ "$distro" = steamos ]; then
 fi
 if [ -n "$image" ]; then source_kind=oci; else image=$source; fi
 [ "$gui" != gnome ] || [ "$distro" = fedora ] || fail 'The GNOME devkit recipe currently requires Fedora 44. Use apps, Xfce or Weston on other distributions.'
-[ "$gui" != plasma ] || [ "$distro" = debian ] || [ "$distro" = steamos ] || [ "$distro" = nixos ] || fail 'The Plasma recipe requires Debian 13, SteamOS 0.3.0 or NixOS 26.05.'
+if [ "$gui" = plasma ]; then
+    case "$distro:$version" in
+        debian:*|ubuntu:26.04|steamos:*|nixos:*) ;;
+        *) fail 'The Plasma recipe requires Debian 13, Ubuntu 26.04, SteamOS 0.3.0 or NixOS 26.05.' ;;
+    esac
+fi
 [ "$gui" != none ] || [ "$gpu" = keep ] || fail 'Choose a GUI profile before installing graphics; use --gui keep for an existing GUI.'
-[ "$resume" = yes ] || check_dns
+if [ "$resume" = no ]; then
+    [ "$gui" != keep ] || fail 'A new environment has no GUI to keep; choose a GUI profile or none.'
+    check_dns 0
+fi
 
 printf '\n%s %s ARM64 | %s | GUI=%s | graphics=%s\n' "$distro" "$version" "$name" "$gui" "$gpu"
 printf 'Library: %s | runtime: Shroot (managed)\n' "${MAGICDESK_GUEST_HOME:-$HOME/linux}"
 printf 'Locale=%s | timezone=%s | fonts=%s | application entries=%s\n' "$locale_name" "$zone" "$fonts" "$protocol"
 printf 'Guest account=%s | extra packages=%s | package cache=%s\n' "${new_user:-unchanged}" "${extras:-none}" "$cache"
-if [ "$gpu" = turnip ] || [ "$gpu" = auto ] || [ "$gui" = plasma ] || [ "$gui" = weston ]; then
+if uses_build_jobs; then
     printf 'Compiler jobs for Mesa/KWin/Weston: %s\n' "$jobs"
 fi
 if [ "$resume" = yes ]; then printf 'Continue the existing environment without replacing user data.\n'
@@ -7201,15 +7261,20 @@ finish() {
     if [ "$status" -ne 0 ]; then
         printf '\nInstallation stopped while %s (exit %s).\n' "$stage" "$status" >&2
         if [ "$import_committed" = yes ] || [ "$ready" = yes ]; then
-            printf 'Environment retained. Repeat your options with --name %s --resume (do not reinstall).\n' "$name" >&2
-            printf 'GUI=%s GPU=%s jobs=%s locale=%s timezone=%s fonts=%s\n' \
-                "$gui" "$gpu" "$jobs" "$locale_name" "$zone" "$fonts" >&2
+            set -- --name "$name" --resume --gui "$gui" --gpu "$gpu" --locale "$locale_name" \
+                --timezone "$zone" --fonts "$fonts" --cache "$cache"
+            [ "$protocol" = keep ] || set -- "$@" --protocol "$protocol"
+            [ "$jobs" = keep ] || set -- "$@" --jobs "$jobs"
+            [ -z "$new_user" ] || set -- "$@" --create-user "$new_user"
+            for package in $extras; do set -- "$@" --package "$package"; done
+            printf 'Environment retained. Retry: sh ~/install_linux.sh %s\n' "$*" >&2
         else
             printf 'Inspect shroot list before retrying an interrupted installation.\n' >&2
         fi
     fi
 }
 trap finish 0
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 runtime_features=$(shroot --probe)
@@ -7300,7 +7365,7 @@ while :; do
             retry) break ;;
             dns)
                 ask_dns "$dns"
-                check_dns
+                check_dns "$setup_status"
                 [ "$dns" = preserve ] || shroot dns "$name" "$dns" --replace
                 break ;;
             cancel) exit "$setup_status" ;;
@@ -7346,7 +7411,7 @@ if [ "$distro" != nixos ] && [ "$gpu" != keep ]; then
     setup_build "$gpu graphics profile" graphics_setup "$gpu" "$jobs"
 fi
 
-if [ "$distro" != nixos ] && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
+if { [ "$distro" = debian ] || [ "$distro" = steamos ]; } && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
     setup_build 'nested Plasma compositor' plasma_setup "$jobs"
 fi
 
@@ -7379,7 +7444,10 @@ case "$gui" in
             apps) printf 'The apps profile adds individual applications, not a whole Linux desktop.\n' ;;
             xfce) printf 'Whole desktop: search for Xfce Desktop (X11), environment %s.\n' "$name" ;;
             weston) printf 'Whole desktop: search for Weston Desktop (Wayland), environment %s.\n' "$name" ;;
-            plasma) printf 'Whole desktop: search for Plasma Desktop (x11) or Plasma Desktop (wayland), environment %s.\n' "$name" ;;
+            plasma)
+                desktops='Plasma Desktop (x11)'
+                [ "$distro" = ubuntu ] || desktops="$desktops or Plasma Desktop (wayland)"
+                printf 'Whole desktop: search for %s, environment %s.\n' "$desktops" "$name" ;;
             gnome) printf 'Experimental desktop: search for GNOME Shell (development kit), environment %s; requires a Linux system bus.\n' "$name" ;;
         esac ;;
 esac
