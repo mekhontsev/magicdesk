@@ -2599,6 +2599,7 @@ write_settings() { echo "$gpu" > "$settings"; }
         self.assertIn('sandbox = true;', module)
         self.assertIn('settings.packages', module)
         self.assertIn('settings.users', module)
+        self.assertIn('lib.optionalString (settings.locale != "keep") \'\'\n    unset LC_ALL\n', module)
         self.assertIn('hardware.graphics', module)
         self.assertIn('lib.makeLibraryPath [ pkgs.libglvnd pkgs.vulkan-loader mesa ]', module)
         for option in ('autostart', 'icons', 'mime', 'sounds'):
@@ -3128,6 +3129,53 @@ write_settings() { echo "$gpu" > "$settings"; }
         self.assertNotIn('libglvnd-dev', alpine)
         self.assertIn('prepare_glvnd\n', graphics)
         self.assertIn('cp -a "$private_glvnd/lib/." "$work/stage$prefix/lib/"', graphics)
+
+    def test_mesa_cache_is_shared_by_recipes_not_published_profiles(self):
+        fhs = self.run_script('--print-graphics-setup').stdout
+        nix = self.run_script('--print-nixos-setup').stdout
+        policy = nix.split("<<'NIXOS_MESA_CACHE'\n", 1)[1].split('\nNIXOS_MESA_CACHE\n', 1)[0]
+        self.assertIn(policy, fhs)
+        self.assertIn('mesa_cache_environment "$work"', fhs)
+        self.assertIn('in ccacheStdenv.mkDerivation {\n  pname = "magicdesk-mesa"', nix)
+        self.assertIn('mesa_cache_environment "$NIX_BUILD_TOP"', nix)
+        self.assertIn('NIX_OUTPATH_USED_AS_RANDOM_SEED = builtins.hashString "sha256" "mesa-${stdenv.hostPlatform.config}";', nix)
+        self.assertNotIn('CCACHE_SLOPPINESS', nix)
+        self.assertIn('CCACHE_DISABLE=1', nix)
+        self.assertNotIn('extra-sandbox-paths', nix)
+        for frontend in ('apt', 'apk', 'dnf', 'pacman|recovery', 'zypper', 'xbps'):
+            self.assertRegex(fhs, re.escape(frontend) + r'\) packages [^\n]*\bccache\b')
+
+    @unittest.skipUnless(shutil.which('ccache') and shutil.which('cc'), 'Requires ccache and a C compiler')
+    def test_mesa_cache_reuses_only_matching_compilations(self):
+        nix = self.run_script('--print-nixos-setup').stdout
+        policy = nix.split("<<'NIXOS_MESA_CACHE'\n", 1)[1].split('\nNIXOS_MESA_CACHE\n', 1)[0]
+        cache = self.directory / 'cache'
+        env = {k: v for k, v in os.environ.items() if not k.startswith('CCACHE_')}
+        env['CCACHE_CONFIGPATH'] = os.devnull
+        def stats():
+            data = subprocess.check_output(['ccache', '--print-stats'], text=True,
+                                           env=dict(env, CCACHE_DIR=str(cache)))
+            values = dict(line.split() for line in data.splitlines())
+            return (int(values['cache_miss']),
+                    int(values['direct_cache_hit']) + int(values['preprocessed_cache_hit']))
+
+        for n, (header, flag, expected) in enumerate(((10, 1, (1, 0)), (10, 1, (1, 1)),
+                                                      (20, 1, (2, 1)), (20, 2, (3, 1)))):
+            work = self.directory / f'mesa-recipe-{n}'
+            src = work / 'source'
+            src.mkdir(parents=True)
+            build = work / 'build'
+            build.mkdir()
+            (src / 'config.h').write_text(f'#define VALUE {header}\n')
+            (src / 'main.c').write_text('#include "config.h"\nint main(void) { return VALUE + FLAG; }\n')
+            subprocess.run(['sh', '-ec', policy + '\nmesa_cache=$1; mesa_cache_environment "$2"\n'
+                            'ccache cc -I"$2/source" -DFLAG="$3" -MD -MF main.d '
+                            '-c ../source/main.c -o main.o', 'mesa-cache', str(cache), str(work),
+                            str(flag)], cwd=build, env=env, check=True)
+            self.assertIn('config.h', (build / 'main.d').read_text())
+            subprocess.run(['cc', 'main.o', '-o', 'example'], cwd=build, check=True)
+            self.assertEqual(header + flag, subprocess.run([build / 'example']).returncode)
+            self.assertEqual(expected, stats())
 
     def protocols_helper(self):
         payload = self.run_script('--print-graphics-setup').stdout

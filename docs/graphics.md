@@ -215,6 +215,12 @@ Mesa EGL/GLX libraries from the same pinned archive. The installer exports its
 source pins with `--print-mesa-source` and its patch with `--print-mesa-patch`;
 the lab uses both. Existing environments need `--resume --gpu turnip` with the
 updated installer; installing an APK alone does not rebuild their private Mesa.
+The native Mesa recipe uses a bounded 1 GB C/C++ compiler cache per Linux environment at
+`/var/cache/magicdesk/mesa/ccache`. The first build fills it; later recipes
+can reuse unchanged compilations, but still link and stage a separate driver
+before activation. Removing this cache costs build time, not the installed
+driver. Only the trusted installer build on NixOS uses the guest cache;
+ordinary sandboxed Nix builds do not need access to it.
 
 Private Mesa libraries carry loader search paths for their own directory and
 the installed prefix. GBM locates its backend through `$ORIGIN/gbm`, so moving

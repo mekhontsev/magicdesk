@@ -560,6 +560,22 @@ class BootHelpers(unittest.TestCase):
             self.assertEqual([11], children(10, 'pid:[2]', root))
             self.assertEqual([], children(9, 'pid:[1]', root))
 
+    def test_nspawn_cleanup_preserves_other_publications(self):
+        snapshot = runpy.run_path(str(_bootstrap.SHROOT_TESTS / 'fixtures' /
+                                      'nspawn-command-boot.py'))['port_publications']
+        def rules(*elements, family='ip'):
+            return {'nftables': [{'map': dict(family=family, table='io.systemd.nat',
+                    name='map_port_ipport', elem=list(elements))}]}
+        tcp = [{'concat': ['tcp', 56676]}, {'concat': ['10.231.245.2', 24567]}]
+        udp = [{'concat': ['udp', 56676]}, tcp[1]]
+        baseline = snapshot(rules(tcp, udp), required=False)
+        self.assertEqual(baseline, snapshot(rules(udp, tcp), required=True))
+        self.assertNotEqual(baseline, snapshot(rules(tcp), required=True))
+        self.assertNotEqual(baseline, snapshot(rules(tcp, udp, ['new']), required=True))
+        self.assertEqual([], snapshot(rules(tcp, family='ip6'), required=False))
+        with self.assertRaises(AssertionError):
+            snapshot({'nftables': []}, required=True)
+
     def test_nspawn_command_uses_separate_fixture(self):
         with patch.object(sys, 'argv', ['nspawn', '--session', 'session.json',
                                       '--machine', 'test-image', '--command']), \

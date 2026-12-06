@@ -122,7 +122,7 @@ def exercise(client, transport, cleanup, args, destination):
         report['environment'] = json.loads(inspect)
         checks = ('set -eu\ncat /etc/os-release\n'
                   'test "$(cat /etc/locale.conf)" = ' + shlex.quote('LANG=' + args.locale) + '\n'
-                  'test "$(readlink /etc/localtime)" = ' + shlex.quote('/usr/share/zoneinfo/' + args.timezone) + '\n'
+                  'test /etc/localtime -ef "${TZDIR:-/usr/share/zoneinfo}"/' + shlex.quote(args.timezone) + '\n'
                   'test "$(id -u mdtester)" -ge 1000\n'
                   'jq -n 42\n'
                   'if command -v mousepad; then command -v thunar; command -v xfce4-terminal; '
@@ -139,7 +139,7 @@ def exercise(client, transport, cleanup, args, destination):
                        '  done\n'
                        '  [ "$found" = yes ] || { echo "Missing library: $library" >&2; exit 1; }\n'
                        'done\n')
-        command(['shroot', 'exec', args.name, '--user', 'root', '--', '/bin/sh', '-c', checks])
+        command(['shroot', 'login', args.name, '--user', 'root', '--', '/bin/sh', '-lc', checks])
         login_locale_check = ('set -eu; test "$LANG" = ' + shlex.quote(args.locale) + '; '
                               'test "${LC_ALL:-$LANG}" = ' + shlex.quote(args.locale) + '; ')
         probe = '/home/mdtester/.' + Path(directory).name

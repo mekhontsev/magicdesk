@@ -74,6 +74,53 @@ Keep the executor and profile with the result: a minimal install does not
 qualify a graphical session, and a graphical run on an existing store does not
 qualify installation.
 
+### Current Recipe Matrix
+
+The targets below are the public ARM64 recipes from `install_linux.sh --list`.
+The install column covers **Shell, no GUI, GPU unchanged**: a new writable
+instance, ordinary-user login, a bare resume, and retention of the user's file.
+It does not qualify User execution, a graphical backend, or a system workload.
+Keep those results separate in the [distribution workload matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md);
+results from an older base do not transfer to its replacement.
+
+| Recipe | Current target | Install qualification |
+| --- | --- | --- |
+| Debian | 13 (trixie, pinned slim rootfs) | Passed |
+| Ubuntu | 26.04.1 LTS | Passed |
+| Alpine | 3.25.0 | Passed |
+| Fedora | 45 | Passed |
+| Arch | Arch Linux ARM rolling, pinned rootfs digest | Not requalified |
+| openSUSE | Tumbleweed, checksum of the downloaded snapshot | Not requalified |
+| openKylin | 3.0 | Passed |
+| Deepin | 25, crimson-arm64 | Not requalified |
+| Manjaro | ARM rolling, 20261102 rootfs | Passed |
+| Void | ARM64 glibc rolling, 20250202 rootfs | Not requalified |
+| Armtix | ARM64 runit rolling, 20260921 rootfs | Not requalified |
+| NixOS | 26.11, c8885d2a398f LXC image | Passed |
+| SteamOS | Steam Frame 0.3.0, recovery 20260922.5153644 | Plasma-only; use the SteamOS installer driver |
+
+Phone receipts: `build/recipe-accept-ca51d5e9-ZBWwdao4/`:
+`debian-fresh.json`, `ubuntu-fresh.json`, `alpine-fresh-fixed.json`,
+`fedora-fresh-retry.json`, `openkylin-fresh-retry.json`, `manjaro-fresh.json`
+and `nixos-fresh-fixed.json`.
+For OCI tags and moving archive URLs, use the receipt's image identity rather
+than the tag or filename when comparing two runs.
+
+Ubuntu 26.04.1 also has a **Shell / Plasma Wayland** workload run on a separate
+installation. Both Snap browsers (Chromium and Firefox) passed fresh and repeat
+launches, input, WebGL and file selection; the document portal passed grant and
+revocation for each browser. Chromium and VS Code reported a sandboxed,
+accelerated GPU process with the recipe's Mesa. VS Code also passed its debugger
+and reload checks. System workloads passed for rootless and rootful Docker and
+Podman, BuildKit, LXC, nspawn, machinectl, the selected LTP cases, QEMU TCG,
+libvirt with a networked VM, and standalone and systemd-managed k3s. See
+`ubuntu-2604-wayland/matrix.md` under the phone receipts for individual logs
+and the separate strict systemd shutdown results. The first shutdown with the
+`cups` Snap revision 1274 is **U**: its stop script calls a missing package
+path, leaving a lock that makes subsequent stops return success without doing
+the work. The package archive and failed journal are in the same receipts.
+These are not User-mode results.
+
 Alpine fresh `--gui apps --gpu keep` installation and resume were exercised
 in independent empty catalogs on Android 16. Receipts under
 `build/alpine-regression-523f33b/` are `app/installer-fixed/fresh.json`
@@ -126,6 +173,15 @@ explicit diagnostic cases. Docker's `--image-archive /guest/path/image.tar`
 loads a prepared image when it is absent, instead of pulling from a registry;
 the requested image must be present after loading. This separates local container
 acceptance from download availability without weakening the network checks.
+When preparing a minimal Ubuntu 26.04 test store without APT recommendations,
+include `passt` for rootless Podman, `aardvark-dns` for named peers on a
+Podman bridge, `containernetworking-plugins` for BuildKit's CNI worker,
+`nftables` for the nspawn port-cleanup check and `ipxe-qemu` for QEMU's
+virtio NIC option ROM in the libvirt VM network test. The Snap document-grant test
+uses the `flatpak` CLI to export and revoke files through the document portal;
+installing or running the Snap browsers themselves does not require Flatpak.
+These are dependencies of the corresponding tests, not prerequisites for
+installing Ubuntu or launching Plasma.
 `--trace-runtime` traces the fixture-owned rootless Docker runtime for diagnosis;
 `--trace-network` attaches to its daemon after set-ID startup and image
 preparation, and observes network, namespace and capability calls. Neither

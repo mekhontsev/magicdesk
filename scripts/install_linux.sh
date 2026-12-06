@@ -304,6 +304,8 @@ Readback requires a presenting winsys; Kopper's loader-less DRI winsys does not
 advertise that callback, so offscreen flushes retain their original no-op behavior.
 Worker queues start on their first submitted job, not empty initialization, so
 driver enumeration/context setup does not prevent a later single-thread sandbox.
+GLThread also defers its thread-local context setup until the first offloaded
+batch. Context queries and inline batches do not need a background thread.
 Explicit worker counts and normal parallel scheduling are retained after startup.
 
 --- a/src/util/u_queue.c
@@ -428,6 +430,80 @@ Explicit worker counts and normal parallel scheduling are retained after startup
        return 0;
 
     return util_thread_get_time_nano(queue->threads[thread_index]);
+
+--- a/src/mesa/main/glthread.c
++++ b/src/mesa/main/glthread.c
+@@ -163,7 +163,7 @@
+ {
+    struct glthread_state *glthread = &ctx->GLThread;
+
+-   if (!glthread->thread_sched_enabled)
++   if (!glthread->thread_sched_enabled || !glthread->worker_started)
+       return;
+
+    /* Apply our thread scheduling policy for better multithreading
+@@ -250,7 +250,19 @@
+
+    _mesa_glthread_enable(ctx);
+
+-   /* Execute the thread initialization function in the thread. */
++   glthread->thread_sched_enabled = ctx->pipe->set_context_param &&
++                                    util_thread_scheduler_enabled();
++   util_thread_scheduler_init_state(&glthread->thread_sched_state);
++}
++
++static void
++glthread_start_worker(struct gl_context *ctx)
++{
++   struct glthread_state *glthread = &ctx->GLThread;
++   /* Only an offloaded batch needs a background context. Inline execution
++    * in _mesa_glthread_finish uses the caller's current context instead.
++    */
++   glthread->worker_started = true;
+    struct util_queue_fence fence;
+    util_queue_fence_init(&fence);
+    util_queue_add_job(&glthread->queue, ctx, &fence,
+@@ -258,9 +270,6 @@
+    util_queue_fence_wait(&fence);
+    util_queue_fence_destroy(&fence);
+
+-   glthread->thread_sched_enabled = ctx->pipe->set_context_param &&
+-                                    util_thread_scheduler_enabled();
+-   util_thread_scheduler_init_state(&glthread->thread_sched_state);
+    glthread_apply_thread_sched_policy(ctx, true);
+ }
+
+@@ -368,7 +377,10 @@
+    if (!glthread->used)
+       return; /* the batch is empty */
+
+-   glthread_apply_thread_sched_policy(ctx, false);
++   if (!glthread->worker_started)
++      glthread_start_worker(ctx);
++   else
++      glthread_apply_thread_sched_policy(ctx, false);
+    glthread_finalize_batch(glthread, &glthread->stats.num_offloaded_items);
+
+    struct glthread_batch *next = glthread->next_batch;
+@@ -398,7 +410,7 @@
+     * dri interface entrypoints), in which case we don't need to actually
+     * synchronize against ourself.
+     */
+-   if (u_thread_is_self(glthread->queue.threads[0]))
++   if (glthread->worker_started && u_thread_is_self(glthread->queue.threads[0]))
+       return;
+
+    struct glthread_batch *last = &glthread->batches[glthread->last];
+--- a/src/mesa/main/glthread.h
++++ b/src/mesa/main/glthread.h
+@@ -206,6 +206,7 @@
+    /** Whether GLThread is enabled. */
+    bool enabled;
+    bool inside_begin_end;
++   bool worker_started;
+    bool thread_sched_enabled;
+
+    /** Display lists. */
 
 --- a/src/glx/drisw_glx.c
 +++ b/src/glx/drisw_glx.c
@@ -4719,6 +4795,16 @@ publish_config /etc/magicdesk/plasma-kwin.sh 644 - printf "kwin_prefix='%s'\n" "
 KWIN_BODY
 }
 
+mesa_cache_support() {
+    cat <<'MESA_CACHE'
+mesa_cache=/var/cache/magicdesk/mesa/ccache
+mesa_cache_environment() {
+    export CCACHE_DIR="$mesa_cache" CCACHE_BASEDIR="$1"
+    export CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=1G
+}
+MESA_CACHE
+}
+
 mesa_options() {
     cat <<'MESA_OPTIONS'
 -Dauto_features=disabled
@@ -5550,6 +5636,7 @@ TURNIP_ADMISSION
 graphics_setup() {
     distribution_support
     build_support
+    mesa_cache_support
     cat <<'GPU_HEAD'
 set -eu
 umask 022
@@ -5720,7 +5807,7 @@ GPU_HEAD
 MESA_PATCH
     if [ "$build_phase" != build ]; then
     case "$family" in
-    apt) packages build-essential meson ninja-build pkg-config \
+    apt) packages build-essential meson ccache ninja-build pkg-config \
         python3-mako python3-yaml python3-ply python3-packaging bison flex patch curl xz-utils glslang-tools \
         libdrm-dev libexpat1-dev libzstd-dev zlib1g-dev libelf-dev \
         libwayland-dev libwayland-egl-backend-dev wayland-protocols libglvnd-dev libvulkan-dev vulkan-tools mesa-utils \
@@ -5728,22 +5815,22 @@ MESA_PATCH
         libxrandr-dev libxshmfence-dev libxcb-glx0-dev libxcb-randr0-dev \
         libxcb-shm0-dev libxcb-dri3-dev libxcb-present-dev libxcb-sync-dev \
         libxcb-xfixes0-dev ;;
-    apk) packages build-base meson ninja pkgconf python3 py3-mako py3-yaml py3-ply py3-packaging bison flex \
+    apk) packages build-base meson ccache ninja pkgconf python3 py3-mako py3-yaml py3-ply py3-packaging bison flex \
         patch curl xz glslang-dev linux-headers libdrm-dev expat-dev zstd-dev zlib-dev elfutils-dev \
         wayland-dev wayland-protocols mesa-dev vulkan-headers vulkan-tools \
         libx11-dev libxext-dev libxfixes-dev libxxf86vm-dev libxrandr-dev libxshmfence-dev libxcb-dev ;;
-    dnf) packages gcc gcc-c++ meson ninja-build pkgconf-pkg-config python3-mako python3-pyyaml \
+    dnf) packages gcc gcc-c++ meson ccache ninja-build pkgconf-pkg-config python3-mako python3-pyyaml \
         python3-ply python3-packaging bison flex patch curl xz glslang libdrm-devel expat-devel libzstd-devel zlib-ng-compat-devel \
         elfutils-libelf-devel wayland-devel wayland-protocols-devel libglvnd-devel vulkan-headers vulkan-tools \
         libX11-devel libXext-devel libXfixes-devel libXxf86vm-devel libXrandr-devel libxshmfence-devel libxcb-devel ;;
-    pacman|recovery) packages base-devel meson ninja pkgconf python-mako python-yaml python-ply python-packaging bison flex \
+    pacman|recovery) packages base-devel meson ccache ninja pkgconf python-mako python-yaml python-ply python-packaging bison flex \
         patch curl xz glslang libdrm expat zstd zlib libelf wayland wayland-protocols libglvnd vulkan-headers \
         vulkan-tools libx11 libxext libxfixes libxxf86vm libxrandr libxshmfence libxcb ;;
-    zypper) packages gcc gcc-c++ make meson ninja pkgconf-pkg-config python3-Mako python3-PyYAML \
+    zypper) packages gcc gcc-c++ make meson ccache ninja pkgconf-pkg-config python3-Mako python3-PyYAML \
         python3-ply python3-packaging bison flex patch curl xz glslang-devel libdrm-devel libexpat-devel libzstd-devel zlib-devel \
         libelf-devel wayland-devel wayland-protocols-devel libglvnd-devel vulkan-headers vulkan-tools \
         libX11-devel libXext-devel libXfixes-devel libXxf86vm-devel libXrandr-devel libxshmfence-devel libxcb-devel ;;
-    xbps) packages base-devel meson ninja pkg-config python3-Mako python3-yaml python3-ply python3-packaging bison flex \
+    xbps) packages base-devel meson ccache ninja pkg-config python3-Mako python3-yaml python3-ply python3-packaging bison flex \
         patch curl xz glslang libdrm-devel expat-devel libzstd-devel zlib-devel elfutils-devel \
         wayland-devel wayland-protocols libglvnd-devel Vulkan-Headers Vulkan-Tools \
         libX11-devel libXext-devel libXfixes-devel libXxf86vm-devel libXrandr-devel libxshmfence-devel libxcb-devel ;;
@@ -5775,6 +5862,9 @@ MESA_PATCH
         prepare_meson
         prepare_wayland_protocols
         prepare_glvnd
+        install -d -m 0700 "$mesa_cache"
+        mesa_cache_environment "$work"
+        export CC="ccache ${CC:-cc}" CXX="ccache ${CXX:-c++}"
         # Both KMDs are needed: Vulkan WSI also uses the DRM image allocator.
         set -- --prefix="$prefix" --libdir=lib --buildtype=release --wrap-mode=nodownload \
             "-Dc_link_args=-Wl,-rpath,\$ORIGIN:\$ORIGIN/..:$prefix/lib" \
@@ -6495,7 +6585,9 @@ in {
   programs.dconf.enable = lib.mkIf graphical true;
   services.dbus.enable = lib.mkIf graphical true;
   hardware.graphics = lib.mkIf graphical { enable = true; package = mesa; };
-  environment.extraInit = lib.mkIf graphical ''
+  environment.extraInit = lib.optionalString (settings.locale != "keep") ''
+    unset LC_ALL
+  '' + lib.optionalString graphical ''
     . /etc/profile.d/magicdesk-applications.sh
     . /etc/profile.d/magicdesk-graphics.sh
   '';
@@ -6800,6 +6892,19 @@ NIXOS_SETUP
     mesa_probe_source
     cat <<'NIXOS_SETUP'
 NIXOS_MESA_PROBE
+cat > magicdesk-files/mesa-cache.sh <<'NIXOS_MESA_CACHE'
+NIXOS_SETUP
+    mesa_cache_support
+    cat <<'NIXOS_SETUP'
+NIXOS_MESA_CACHE
+if [ "$gpu" = turnip ] || { [ "$gpu" = keep ] && [ -r /etc/magicdesk/mesa-prefix ]; }; then
+    . ./magicdesk-files/mesa-cache.sh
+    if getent group nixbld >/dev/null; then
+        install -d -m 2770 -g nixbld "$mesa_cache"
+    else
+        install -d -m 0700 "$mesa_cache"
+    fi
+fi
 cat > magicdesk-files/mesa-options <<'NIXOS_MESA_OPTIONS'
 NIXOS_SETUP
     mesa_options
@@ -6821,7 +6926,7 @@ NIXOS_SETUP
 printf '{ version = "%s"; sha256 = "%s"; protocols = { version = "%s"; sha256 = "%s"; }; }\n' \
     "$version" "$archive_sha" "$protocols_version" "$protocols_sha" > magicdesk-files/mesa-source.nix
 cat > magicdesk-mesa.nix <<'NIXOS_MESA'
-{ lib, stdenv, fetchurl, meson, ninja, pkg-config, bison, flex, python3,
+{ lib, stdenv, ccacheStdenv, fetchurl, meson, ninja, pkg-config, bison, flex, python3,
   libdrm, expat, zstd, zlib, elfutils, wayland, wayland-protocols, wayland-scanner,
   libglvnd, vulkan-headers, glslang, libx11, libxext, libxfixes, libxxf86vm,
   libxrandr, libxshmfence, libxcb }:
@@ -6837,14 +6942,26 @@ let source = import ./magicdesk-files/mesa-source.nix;
         nativeBuildInputs = [ meson ninja pkg-config ];
         mesonFlags = [ "-Dtests=false" "--wrap-mode=nodownload" ];
       };
-in stdenv.mkDerivation {
+in ccacheStdenv.mkDerivation {
   pname = "magicdesk-mesa";
   inherit (source) version;
+  # Keep GCC's reproducible-build seed independent of the publication path.
+  NIX_OUTPATH_USED_AS_RANDOM_SEED = builtins.hashString "sha256" "mesa-${stdenv.hostPlatform.config}";
   src = fetchurl { url = "https://archive.mesa3d.org/mesa-${source.version}.tar.xz"; inherit (source) sha256; };
   patches = [ ./magicdesk-files/mesa.patch ];
   patchFlags = [ "-p1" "--fuzz=0" ];
   postPatch = ''
     patchShebangs --build .
+  '';
+  preConfigure = ''
+    source ${./magicdesk-files/mesa-cache.sh}
+    if test -d "$mesa_cache" && test -w "$mesa_cache"; then
+      mesa_cache_environment "$NIX_BUILD_TOP"
+      export CCACHE_UMASK=007
+    else
+      # Ordinary sandboxed rebuilds need no writable host cache.
+      export CCACHE_DISABLE=1 CCACHE_DIR="$TMPDIR/ccache"
+    fi
   '';
   nativeBuildInputs = [ meson ninja pkg-config bison flex wayland-scanner
     (python3.withPackages (p: [ p.mako p.pyyaml p.ply p.packaging ])) ];
