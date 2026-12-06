@@ -102,8 +102,9 @@ Resume detects the installed distribution, reruns package setup and refreshes
 recipe-owned helpers (including `magicdesk-init`) and launchers. It does not
 redownload the rootfs, replace user launchers or reset the saved DNS. Package
 setup may still need network access. Do not pass `--image` or `--dns` with
-`--resume`. Ubuntu 24.04 environments resume in place with their existing
-profile choices; the installer does not upgrade them to 26.04. Specify a
+`--resume`. Ubuntu 24.04, Alpine 3.23 and Fedora 44 environments resume
+in place; selecting a newer base image for new installs does not upgrade
+an existing distribution to a different release. Specify a
 supported profile to add or change it, for example on Debian
 `sh ~/install_linux.sh --name work --resume --gui plasma --gpu turnip`.
 

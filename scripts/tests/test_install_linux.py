@@ -119,7 +119,8 @@ if stage in ("exec", "login"):
     stage = "setup" if "-s" in args else "detect" if len(args) == 8 else "validate"
     if stage == "detect":
         distro = os.environ.get("TEST_DISTRO", "debian")
-        version = os.environ.get("TEST_DISTRO_VERSION", "26.04" if distro == "ubuntu" else "")
+        versions = {"ubuntu": "26.04", "alpine": "3.25.0", "fedora": "45"}
+        version = os.environ.get("TEST_DISTRO_VERSION", versions.get(distro, ""))
         print(f"{distro}:{version}")
     if stage == "setup":
         payload = sys.stdin.read()
@@ -2283,7 +2284,7 @@ packages ninja meson pkgconf
         self.assertFalse(any(c[0] in ('install', 'remove') for c in self.calls()))
 
     def test_distribution_profiles_share_setup_and_selected_image(self):
-        images = {"fedora": "registry.fedoraproject.org/fedora:44", "openkylin": "openkylin/openkylin:latest",
+        images = {"fedora": "registry.fedoraproject.org/fedora:45", "openkylin": "openkylin/openkylin:3.0",
                   "deepin": "linuxdeepin/deepin:crimson-arm64"}
         for distro, source in images.items():
             for gui in ("none", "apps", "xfce", "weston"):
@@ -2751,12 +2752,29 @@ sys.exit(int(os.environ['BUILD_STATUS']))
     def test_resume_detects_distribution_but_rejects_mismatch(self):
         result = self.run_script("--yes", "--name", "work", "--resume", TEST_DISTRO="alpine")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(["sh", "alpine", "3.23"], self.calls()[2][-3:])
+        self.assertEqual(["sh", "alpine", "3.25"], self.calls()[2][-3:])
         self.log.unlink()
         result = self.run_script("--yes", "--name", "work", "--resume", "--distro", "debian", TEST_DISTRO="alpine")
         self.assertNotEqual(0, result.returncode)
         self.assertEqual(1, len(self.calls()))
         self.assertFalse("-s" in self.calls()[0])
+
+    def test_resume_uses_installed_alpine_and_fedora_release(self):
+        for distro, installed, branch in (
+                ('alpine', '3.23.6', '3.23'), ('alpine', '3.25.1', '3.25'),
+                ('fedora', '44', '44'), ('fedora', '45', '45'),
+                ('alpine', 'edge', None), ('fedora', 'rawhide', None)):
+            with self.subTest(distro=distro, installed=installed):
+                self.log.unlink(missing_ok=True)
+                result = self.run_script('--yes', '--resume', '--name', 'existing',
+                                         TEST_DISTRO=distro, TEST_DISTRO_VERSION=installed)
+                if branch is None:
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertEqual(['login'], [c[0] for c in self.calls()])
+                else:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(['sh', distro, branch], self.calls()[2][-3:])
+                    self.assertFalse(any(c[0] in ('download', 'install', 'dns') for c in self.calls()))
 
     def test_invalid_settings_fail_before_any_environment_call(self):
         for args in [("--resume",), ("--distro", "unknown"), ("--timezone", "../etc"),
@@ -2786,7 +2804,7 @@ sys.exit(int(os.environ['BUILD_STATUS']))
         self.assertEqual(0, result.returncode)
         self.assertIn("Arch Linux ARM official rootfs", result.stdout)
         self.assertNotIn("menci/archlinuxarm", result.stdout)
-        self.assertIn("registry.fedoraproject.org/fedora:44", result.stdout)
+        self.assertIn("registry.fedoraproject.org/fedora:45", result.stdout)
         self.assertEqual([], self.calls())
 
     def test_dns_is_explicit_and_resume_does_not_replace_it(self):

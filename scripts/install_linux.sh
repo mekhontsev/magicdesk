@@ -16,7 +16,7 @@ independently of the distribution. Installation output stays in this console.
 New environments use software rendering unless Turnip is selected; SteamOS
 defaults to automatic Turnip detection and a Wayland Plasma desktop.
 
-  --distro ID   Debian 13 (default), Ubuntu 26.04 LTS, Alpine 3.23, Fedora 44,
+  --distro ID   Debian 13 (default), Ubuntu 26.04 LTS, Alpine 3.25, Fedora 45,
                 Arch Linux ARM, openSUSE Tumbleweed, openKylin 3.0, Deepin 25,
                 Manjaro ARM, Void (glibc), Armtix (runit), NixOS 26.05, or SteamOS ARM64
   --name NAME   Independent environment name (default: distribution name)
@@ -89,11 +89,11 @@ configurations() {
     printf '%s\n' 'Distribution  Version     Source                                   GUI' \
         'debian        13          Debian official slim rootfs               none/apps/xfce/weston/plasma' \
         'ubuntu        26.04 LTS   Ubuntu Base official rootfs               none/apps/xfce/weston/plasma (X11)' \
-        'alpine        3.23        Alpine official minirootfs                none/apps/xfce/weston' \
-        'fedora        44          registry.fedoraproject.org/fedora:44       none/apps/xfce/weston/gnome' \
+        'alpine        3.25        Alpine official minirootfs                none/apps/xfce/weston' \
+        'fedora        45          registry.fedoraproject.org/fedora:45       none/apps/xfce/weston/gnome' \
         'arch          rolling     Arch Linux ARM official rootfs            none/apps/xfce/weston' \
         'opensuse      Tumbleweed  openSUSE official LXC rootfs               none/apps/xfce/weston' \
-        'openkylin     3.0         openkylin/openkylin:latest                 none/apps/xfce/weston' \
+        'openkylin     3.0         openkylin/openkylin:3.0                    none/apps/xfce/weston' \
         'deepin        25          linuxdeepin/deepin:crimson-arm64            none/apps/xfce/weston' \
         'manjaro       rolling     Manjaro ARM official rootfs               none/apps/xfce/weston' \
         'void          rolling     Void official glibc rootfs                none/apps/xfce/weston' \
@@ -6971,22 +6971,22 @@ recipe_defaults() {
     source_checksum=
     case "$distro" in
         debian)
-            source=https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/cf1f4a45447842b45e9952e0f018ae734a7341c7/trixie/slim/oci/blobs/rootfs.tar.gz
-            source_sha=bbeda6b4abb749f743f4547ef5a28070a14de8caef211daa5afb78d5b5fa21ba
+            source=https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/657d5664bd8e7d6833fa48225b8110774cc17666/trixie/slim/oci/blobs/rootfs.tar.gz
+            source_sha=48fb00926fe468d83ca04ee6775f36350d17e0f328dfcb03aadb5de0c52ae3f6
             source_kind=rootfs; version=13 ;;
         ubuntu)
             source=https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz
             source_sha=5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd
             source_kind=rootfs; version=26.04 ;;
         alpine)
-            source=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-minirootfs-3.23.6-aarch64.tar.gz
-            source_sha=b17a57958e29735ff0e6e64254d958e65903687a70ca30cc430b33a965ad49d7
-            source_kind=rootfs; version=3.23 ;;
+            source=https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz
+            source_sha=d5b86450b26f7c28fd3a9384615e5b7054d1fb16addcabd8444478598dfb7672
+            source_kind=rootfs; version=3.25 ;;
         nixos)
             source=https://hydra.nixos.org/build/350465271/download/1/nixos-image-lxc-26.05.12530.c1ff116587e6-aarch64-linux.tar.xz
             source_sha=333b1d718db3d99147ca2b5fb6d533b4aabaac98420d48e9a5369799433352ae
             source_kind=rootfs; version=26.05 ;;
-        fedora) source=registry.fedoraproject.org/fedora:44; version=44 ;;
+        fedora) source=registry.fedoraproject.org/fedora:45; version=45 ;;
         arch)
             # Official mirror with working TLS; archive authenticated with upstream's build key.
             source=https://de3.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
@@ -6998,11 +6998,11 @@ recipe_defaults() {
             source=https://download.opensuse.org/ports/aarch64/tumbleweed/appliances/opensuse-tumbleweed-image.aarch64-lxc.tar.xz
             source_checksum=$source.sha256
             source_kind=rootfs; version=Tumbleweed ;;
-        openkylin) source=openkylin/openkylin:latest; version=3.0 ;;
+        openkylin) source=openkylin/openkylin:3.0; version=3.0 ;;
         deepin) source=linuxdeepin/deepin:crimson-arm64; version=25 ;;
         manjaro)
-            source=https://github.com/manjaro-arm/rootfs/releases/download/20261012/Manjaro-ARM-aarch64-latest.tar.gz
-            source_sha=1ae540a80e21e1ca55e0576df9618fd2865cf4596b8204d20780f225aca5164a
+            source=https://github.com/manjaro-arm/rootfs/releases/download/20261102/Manjaro-ARM-aarch64-latest.tar.gz
+            source_sha=9840d044552f5af222d040fd444361fbbb6406d9a9bcbe9f7d08263875686b26
             source_kind=rootfs; version=rolling ;;
         void)
             source=https://repo-default.voidlinux.org/live/20250202/void-aarch64-ROOTFS-20250202.tar.xz
@@ -7224,10 +7224,12 @@ else
     distro=${distro:-debian}
 fi
 recipe_defaults
-if [ "$resume:$distro" = yes:ubuntu ]; then
-    case "$detected_version" in
-        "$version"|24.04) version=$detected_version ;;
-        *) fail "Unsupported installed Ubuntu version: $detected_version; setup was not applied." ;;
+if [ "$resume" = yes ]; then
+    case "$distro:$detected_version" in
+        alpine:"$version".*|fedora:"$version"|ubuntu:"$version") ;;
+        alpine:3.23.*) version=3.23 ;;
+        fedora:44|ubuntu:24.04) version=$detected_version ;;
+        alpine:*|fedora:*|ubuntu:*) fail "Unsupported installed $distro version: $detected_version; setup was not applied." ;;
     esac
 fi
 if [ "$resume" = yes ] && [ "$distro" = nixos ]; then
@@ -7241,7 +7243,7 @@ if [ "$distro" = steamos ]; then
         && [ "$cache" = keep ] || fail 'SteamOS supports plasma/keep with supplied applications and fonts.'
 fi
 if [ -n "$image" ]; then source_kind=oci; else image=$source; fi
-[ "$gui" != gnome ] || [ "$distro" = fedora ] || fail 'The GNOME devkit recipe currently requires Fedora 44. Use apps, Xfce or Weston on other distributions.'
+[ "$gui" != gnome ] || [ "$distro" = fedora ] || fail 'The GNOME devkit recipe requires Fedora. Use apps, Xfce or Weston on other distributions.'
 if [ "$gui" = plasma ]; then
     case "$distro:$version" in
         debian:*|ubuntu:26.04|steamos:*|nixos:*) ;;
