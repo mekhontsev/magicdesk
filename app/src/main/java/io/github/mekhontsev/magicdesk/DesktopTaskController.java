@@ -33,7 +33,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     private static final String TAG = "MagicDeskTasks";
-    private static final String MAGICDESK_PACKAGE = "io.github.mekhontsev.magicdesk";
+    private static final String MAGICDESK_PACKAGE = BuildConfig.APPLICATION_ID;
     private static final long EVENT_DEBOUNCE_MILLIS = 120;
     private static final long WATCHER_RESTART_MILLIS = 1000;
     private final Context mApplicationContext;

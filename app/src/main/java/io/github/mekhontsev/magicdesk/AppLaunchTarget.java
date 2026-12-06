@@ -90,18 +90,7 @@ public final class AppLaunchTarget {
     }
 
     private boolean matchesComponent(final String flattened) {
-        if (flattened == null) {
-            return false;
-        }
-        final int separator = flattened.indexOf('/');
-        if (separator <= 0
-                || !packageName.equals(flattened.substring(0, separator))) {
-            return false;
-        }
-        final String rawClass = flattened.substring(separator + 1);
-        final String fullClass = rawClass.startsWith(".")
-                ? packageName + rawClass : rawClass;
-        return activityClassName.equals(fullClass);
+        return ComponentNames.matches(flattened, packageName, activityClassName);
     }
 
     @Override

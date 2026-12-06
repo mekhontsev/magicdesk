@@ -2,7 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 public final class AppProcessCommand {
     private static final String PACKAGE_NAME =
-            "io.github.mekhontsev.magicdesk";
+            BuildConfig.APPLICATION_ID;
     private static final String APK_ASSIGNMENT =
             "APK=$(/system/bin/pm path " + PACKAGE_NAME
                     + " | /system/bin/cut -d: -f2-"

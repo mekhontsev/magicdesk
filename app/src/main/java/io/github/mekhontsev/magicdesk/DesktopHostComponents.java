@@ -4,12 +4,11 @@ import android.content.ComponentName;
 
 /** Defines the concrete Activities that can own a desktop host task. */
 final class DesktopHostComponents {
+    /** The installed package; it may differ from the Java namespace in test or variant builds. */
     static final String PACKAGE_NAME = BuildConfig.APPLICATION_ID;
-    static final String EXTERNAL_HOME_CLASS =
-            PACKAGE_NAME + ".DesktopActivity";
-    static final String PHONE_HOME_CLASS =
-            PACKAGE_NAME + ".PhoneHomeActivity";
-    static final String INDEPENDENT_CLASS = PACKAGE_NAME + ".IndependentDesktopActivity";
+    static final String EXTERNAL_HOME_CLASS = DesktopActivity.class.getName();
+    static final String PHONE_HOME_CLASS = PhoneHomeActivity.class.getName();
+    static final String INDEPENDENT_CLASS = IndependentDesktopActivity.class.getName();
 
     private DesktopHostComponents() {
     }

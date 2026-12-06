@@ -35,8 +35,7 @@ final class FrameworkSecondaryHomeApi {
     }
 
     void claim() throws ReflectiveOperationException {
-        replace(new ComponentName(BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + ".DesktopActivity"));
+        replace(new ComponentName(BuildConfig.APPLICATION_ID, DesktopHostComponents.EXTERNAL_HOME_CLASS));
     }
 
     void restore(final Context context, final String previous)

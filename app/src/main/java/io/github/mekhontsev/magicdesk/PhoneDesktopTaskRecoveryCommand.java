@@ -9,7 +9,7 @@ import java.util.Set;
 /** Revives Recent tasks needed to reconcile WMShell's phone desktop state. */
 public final class PhoneDesktopTaskRecoveryCommand {
     private static final String MAGICDESK_PACKAGE =
-            "io.github.mekhontsev.magicdesk";
+            BuildConfig.APPLICATION_ID;
 
     private PhoneDesktopTaskRecoveryCommand() {
     }

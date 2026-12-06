@@ -358,22 +358,7 @@ final class DesktopSelfTestTasks {
     static boolean hasClass(
             final String component,
             final String className) {
-        if (component == null || className == null) {
-            return false;
-        }
-        final int separator = component.indexOf('/');
-        if (separator != DesktopSelfTestComponents.PACKAGE_NAME.length()
-                || !component.startsWith(DesktopSelfTestComponents.PACKAGE_NAME)
-                || separator + 1 >= component.length()) {
-            return false;
-        }
-        final String activity = component.substring(separator + 1);
-        if (className.equals(activity)) {
-            return true;
-        }
-        return activity.startsWith(".")
-                && className.equals(
-                        component.substring(0, separator) + activity);
+        return ComponentNames.matches(component, DesktopSelfTestComponents.PACKAGE_NAME, className);
     }
 
     interface TaskPredicate {

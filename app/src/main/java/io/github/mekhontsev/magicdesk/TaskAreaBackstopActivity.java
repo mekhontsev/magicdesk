@@ -19,7 +19,7 @@ public final class TaskAreaBackstopActivity extends Activity {
     private static final String EXTRA_INPUT_POLICY =
             BuildConfig.APPLICATION_ID + ".extra.BACKSTOP_INPUT_POLICY";
     private static final String CLASS_NAME =
-            BuildConfig.APPLICATION_ID + ".TaskAreaBackstopActivity";
+            TaskAreaBackstopActivity.class.getName();
     static final ComponentName COMPONENT = new ComponentName(
             BuildConfig.APPLICATION_ID,
             CLASS_NAME);
@@ -71,11 +71,7 @@ public final class TaskAreaBackstopActivity extends Activity {
     }
 
     static boolean isBackstopComponentName(final String componentName) {
-        return (BuildConfig.APPLICATION_ID + "/" + CLASS_NAME)
-                        .equals(componentName)
-                || (BuildConfig.APPLICATION_ID
-                        + "/.TaskAreaBackstopActivity")
-                        .equals(componentName);
+        return ComponentNames.matches(componentName, BuildConfig.APPLICATION_ID, CLASS_NAME);
     }
 
     @Override

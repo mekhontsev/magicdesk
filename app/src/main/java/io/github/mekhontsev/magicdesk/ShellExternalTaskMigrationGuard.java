@@ -22,7 +22,7 @@ final class ShellExternalTaskMigrationGuard implements
 
     private static final String TAG = "MagicDeskTasks";
     private static final String MAGICDESK_PACKAGE =
-            "io.github.mekhontsev.magicdesk";
+            BuildConfig.APPLICATION_ID;
     private static final int WINDOWING_MODE_FREEFORM = 5;
     private static final int NON_PHONE_LAUNCH_FLAGS =
             Intent.FLAG_ACTIVITY_CLEAR_TOP

@@ -53,7 +53,7 @@ public final class TaskDisplayAreaLaunchCommand {
     }
 
     private static final String PACKAGE_NAME =
-            "io.github.mekhontsev.magicdesk";
+            BuildConfig.APPLICATION_ID;
     private static final String ACTIVITY_CLASS =
             "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity";
     private static final String BROWSER_ACTIVITY_CLASS =

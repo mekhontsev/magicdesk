@@ -6,6 +6,17 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class DesktopInfrastructureTasksTest {
+    @Test public void shortComponentNamesAreRelativeToTheInstalledPackageOnly() {
+        String cls = DesktopChromeActivity.class.getName();
+        String namespace = DesktopChromeActivity.class.getPackage().getName();
+        String variant = namespace + ".debug";
+        assertTrue(ComponentNames.matches(variant + "/" + cls, variant, cls));
+        assertTrue(ComponentNames.matches(namespace + "/.DesktopChromeActivity", namespace, cls));
+        assertFalse(ComponentNames.matches(variant + "/.DesktopChromeActivity", variant, cls));
+        assertFalse(ComponentNames.matches(namespace + "/" + cls, variant, cls));
+        assertFalse(ComponentNames.matches(variant + "/", variant, cls));
+    }
+
     @Test
     public void classifiesDesktopChromeAndBackstop() {
         assertTrue(DesktopInfrastructureTasks.isComponentName(

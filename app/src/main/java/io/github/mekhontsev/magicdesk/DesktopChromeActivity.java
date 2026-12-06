@@ -22,7 +22,7 @@ public final class DesktopChromeActivity extends Activity {
     private static final String EXTRA_DISPLAY_ID =
             "magicdesk_chrome_display_id";
     private static final String CLASS_NAME =
-            BuildConfig.APPLICATION_ID + ".DesktopChromeActivity";
+            DesktopChromeActivity.class.getName();
     static final ComponentName COMPONENT = new ComponentName(
             BuildConfig.APPLICATION_ID, CLASS_NAME);
 

@@ -5,9 +5,8 @@ import android.content.ComponentName;
 /** Identifies MagicDesk tasks that support the desktop but are not applications. */
 final class DesktopInfrastructureTasks {
     private static final String PACKAGE = BuildConfig.APPLICATION_ID;
-    private static final String CHROME = PACKAGE + ".DesktopChromeActivity";
-    private static final String BACKSTOP =
-            PACKAGE + ".TaskAreaBackstopActivity";
+    private static final String CHROME = DesktopChromeActivity.class.getName();
+    private static final String BACKSTOP = TaskAreaBackstopActivity.class.getName();
 
     private DesktopInfrastructureTasks() {
     }
@@ -66,8 +65,8 @@ final class DesktopInfrastructureTasks {
     }
 
     static boolean isRegularLauncher(String componentName) {
-        return isClassName(componentName, PACKAGE + ".LauncherHomeActivity")
-                || isClassName(componentName, PACKAGE + ".LauncherSecondaryHomeActivity");
+        return isClassName(componentName, LauncherHomeActivity.class.getName())
+                || isClassName(componentName, LauncherSecondaryHomeActivity.class.getName());
     }
 
     private static boolean isClass(
@@ -81,9 +80,6 @@ final class DesktopInfrastructureTasks {
     private static boolean isClassName(
             final String componentName,
             final String className) {
-        return (PACKAGE + "/" + className).equals(componentName)
-                || (PACKAGE + "/."
-                        + className.substring(PACKAGE.length() + 1))
-                        .equals(componentName);
+        return ComponentNames.matches(componentName, PACKAGE, className);
     }
 }
