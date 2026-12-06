@@ -1249,4 +1249,13 @@
     <string name="settings_home_start_menu">Menú Inicio</string>
     <string name="settings_choose_home">Elegir la aplicación de inicio predeterminada</string>
     <string name="settings_launcher_close_desktop">Cierra el escritorio antes de cambiar esta opción.</string>
+    <string name="appearance_network">Red</string>
+    <string name="appearance_volume">Volumen</string>
+    <string name="network_status_wifi">Conectado a Wi-Fi</string>
+    <string name="network_status_cellular">Datos móviles</string>
+    <string name="network_status_ethernet">Ethernet conectado</string>
+    <string name="network_status_connected">Conectado</string>
+    <string name="network_status_offline">Sin conexión a internet</string>
+    <string name="volume_status_muted">Volumen silenciado</string>
+    <string name="volume_status_level">Volumen %1$d%%</string>
 </resources>

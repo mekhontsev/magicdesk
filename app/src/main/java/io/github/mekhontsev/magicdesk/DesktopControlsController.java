@@ -37,10 +37,10 @@ final class DesktopControlsController {
     private String mLastStatusText;
     DesktopControlsController(
             final DesktopShellActivity activity,
-            final DesktopUiFactory ui) {
+            final DesktopUiFactory ui, final DesktopMediaVolume volume) {
         mActivity = activity;
         mUi = ui;
-        mAudio = new DesktopAudioPanelController(activity, ui);
+        mAudio = new DesktopAudioPanelController(activity, ui, volume);
         mPlatformControls = PlatformDrivers.current()
                 .createSystemControls(activity, ui);
         mPointerSpeed = new PointerSpeedPanelController(activity, ui);

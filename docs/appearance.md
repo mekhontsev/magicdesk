@@ -23,6 +23,7 @@ publication path as imported documents:
 | [Glass Dock](../app/src/main/assets/themes/glass-dock.json) | Translucent floating dock and grid-style Start; initially dark. |
 | [Two Panels](../app/src/main/assets/themes/two-panels.json) | Top status panel with Start, plus a separate bottom task dock. |
 | [Contours](../app/src/main/assets/themes/contours.json) | Animated AGSL contour wallpaper and translucent bottom panel. |
+| [Horizon](../app/src/main/assets/themes/horizon.json) | Inset bottom panel with network and media volume indicators when space permits. |
 
 Secondary controls adapt to available width. Start, tasks, open tasks and quick
 controls remain available. These bundled themes contain no external assets or
@@ -32,6 +33,7 @@ dark presentation, using explicit color variants, the fixed base or Android's
 semantic palette. Material and Cupertino initially follow Android's light/dark mode.
 Material is inspired by [MaterialDesk](https://github.com/y9hack337/MaterialDesk);
 its presentation is expressed entirely through the shared theme schema.
+Horizon is based on [springkill's panel design](https://github.com/mekhontsev/magicdesk/pull/48).
 Cupertino's dock uses translucency without blur so icons can extend beyond its
 background during magnification; its top bar and popups request system blur.
 Neither theme installs a separate shell or a global application menu.
@@ -309,7 +311,10 @@ consumers conservatively avoid an edge band. Non-reserving panels overlay the
 workspace. These reservations do not alter Android task-area ownership.
 
 Components are `start`, `tasks`, `show_desktop`, `open_tasks`, `notifications`,
-`keyboard_layout`, `phone_screen`, `quick_controls`, `battery`, `clock`, `spacer`.
+`keyboard_layout`, `phone_screen`, `quick_controls`, `network`, `volume`, `battery`, `clock`, `spacer`.
+The optional network indicator identifies Android's default network transport, not
+internet reachability. Clicking either indicator opens Quick Controls. Scrolling
+over volume adjusts the media stream. The clock uses the device locale and 12/24-hour setting.
 They retain production action controllers and semantic automation identities.
 Each accepts `widthDp` (0 for automatic, otherwise 32-240), `minViewportDp`
 (0-4096), `visibility` (`always`, `expanded`, `external`), and `group` (`start`,

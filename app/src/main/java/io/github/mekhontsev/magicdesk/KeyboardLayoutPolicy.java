@@ -17,6 +17,7 @@ final class KeyboardLayoutPolicy {
             final int selectedIndex) {
         final Layout selected = layouts.get(selectedIndex);
         final String language = languageCode(selected.locale());
+        if (language.isEmpty()) return "";
         int matchingLanguages = 0;
         for (final Layout layout : layouts) {
             if (language.equals(languageCode(layout.locale()))) {
@@ -55,7 +56,7 @@ final class KeyboardLayoutPolicy {
 
     private static String languageCode(final Locale locale) {
         if (locale == null || locale.getLanguage().isEmpty()) {
-            return "??";
+            return "";
         }
         return locale.getLanguage().toUpperCase(Locale.ROOT);
     }

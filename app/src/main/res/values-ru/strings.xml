@@ -1261,4 +1261,13 @@
     <string name="settings_home_start_menu">Меню «Пуск»</string>
     <string name="settings_choose_home">Выбрать домашнее приложение по умолчанию</string>
     <string name="settings_launcher_close_desktop">Чтобы изменить регистрацию лаунчера, закройте рабочий стол.</string>
+    <string name="appearance_network">Сеть</string>
+    <string name="appearance_volume">Громкость</string>
+    <string name="network_status_wifi">Подключено к Wi-Fi</string>
+    <string name="network_status_cellular">Мобильная передача данных</string>
+    <string name="network_status_ethernet">Подключено к Ethernet</string>
+    <string name="network_status_connected">Подключено</string>
+    <string name="network_status_offline">Нет подключения к интернету</string>
+    <string name="volume_status_muted">Звук отключён</string>
+    <string name="volume_status_level">Громкость %1$d%%</string>
 </resources>

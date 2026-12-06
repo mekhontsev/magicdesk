@@ -1237,4 +1237,13 @@
     <string name="settings_home_start_menu">Start menu</string>
     <string name="settings_choose_home">Choose default Home app</string>
     <string name="settings_launcher_close_desktop">Close Desktop before changing launcher registration.</string>
+    <string name="appearance_network">Network</string>
+    <string name="appearance_volume">Volume</string>
+    <string name="network_status_wifi">Wi-Fi connected</string>
+    <string name="network_status_cellular">Mobile data</string>
+    <string name="network_status_ethernet">Ethernet connected</string>
+    <string name="network_status_connected">Connected</string>
+    <string name="network_status_offline">No internet connection</string>
+    <string name="volume_status_muted">Volume muted</string>
+    <string name="volume_status_level">Volume %1$d%%</string>
 </resources>

@@ -14,7 +14,8 @@ final class ShellThemes {
             new Entry("cupertino", R.string.appearance_theme_cupertino),
             new Entry("glass-dock", R.string.appearance_theme_glass_dock),
             new Entry("two-panels", R.string.appearance_theme_two_panels),
-            new Entry("contours", R.string.appearance_theme_contours));
+            new Entry("contours", R.string.appearance_theme_contours),
+            new Entry("horizon", R.string.appearance_theme_horizon));
     interface Source { InputStream open(String path) throws IOException; }
     private ShellThemes() { }
 

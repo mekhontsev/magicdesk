@@ -1225,4 +1225,13 @@
     <string name="settings_home_start_menu">开始菜单</string>
     <string name="settings_choose_home">选择默认主屏幕应用</string>
     <string name="settings_launcher_close_desktop">请先关闭桌面，再更改此设置。</string>
+    <string name="appearance_network">网络</string>
+    <string name="appearance_volume">音量</string>
+    <string name="network_status_wifi">已连接 Wi-Fi</string>
+    <string name="network_status_cellular">移动数据</string>
+    <string name="network_status_ethernet">已连接以太网</string>
+    <string name="network_status_connected">已连接</string>
+    <string name="network_status_offline">无网络连接</string>
+    <string name="volume_status_muted">已静音</string>
+    <string name="volume_status_level">音量 %1$d%%</string>
 </resources>

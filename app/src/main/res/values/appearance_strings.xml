@@ -13,6 +13,7 @@
     <string name="appearance_color_transparent">Transparent</string>
     <string name="appearance_title">Appearance</string>
     <string name="appearance_choose_theme">Choose theme</string>
+    <string name="appearance_theme_horizon">Horizon</string>
     <string name="appearance_theme_workbench">Workbench</string>
     <string name="appearance_theme_material" translatable="false">Material</string>
     <string name="appearance_theme_cupertino" translatable="false">Cupertino</string>

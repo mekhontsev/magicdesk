@@ -1,0 +1,87 @@
+{
+  "version": 6,
+  "preset": "dark",
+  "palette": {
+    "mode": "system",
+    "light": {
+      "background": "#EEF1F6", "panel": "#F8FAFD", "surface": "#E4E8EF",
+      "surface_low": "#FFFFFF", "surface_high": "#D9DEE7",
+      "text": "#1B1F27", "muted": "#596171", "outline": "#8B93A3",
+      "accent": "#2F6FEB", "on_accent": "#FFFFFF",
+      "accent_container": "#DCE7FD", "on_accent_container": "#0E2C66",
+      "danger": "#C8303F", "attention": "#9A5C00", "hover": "#E1E6EE",
+      "desktop_text": "#FFFFFF"
+    },
+    "dark": {
+      "background": "#14171C", "panel": "#1C2027", "surface": "#262B34",
+      "surface_low": "#181B21", "surface_high": "#313743",
+      "text": "#ECEFF4", "muted": "#A6AEBC", "outline": "#6E7686",
+      "accent": "#79A6FF", "on_accent": "#0A1D42",
+      "accent_container": "#21365E", "on_accent_container": "#DCE6FF",
+      "danger": "#FF7C88", "attention": "#F0C16A", "hover": "#2C323D",
+      "desktop_text": "#FFFFFF"
+    }
+  },
+  "typography": { "font": "sans", "scale": 1 },
+  "shape": { "radiusScale": 1, "borderDp": 1 },
+  "backdrop": { "opacity": 0.9, "blurRadiusDp": 28 },
+  "composition": {
+    "panels": [
+      {
+        "id": "panel", "edge": "bottom",
+        "style": {
+          "length": "fill", "sideGapDp": 8, "edgeGapDp": 8, "thicknessDp": 48, "paddingDp": 4, "radiusDp": 14,
+          "backdrop": { "opacity": 0.84, "blurRadiusDp": 28 }, "reserveSpace": true
+        },
+        "components": [
+          { "type": "start", "group": "start", "widthDp": 48, "label": "" },
+          { "type": "open_tasks", "group": "start", "minViewportDp": 560 },
+          { "type": "tasks", "group": "start", "indicator": "line" },
+          { "type": "keyboard_layout", "group": "end", "minViewportDp": 800 },
+          { "type": "phone_screen", "group": "end", "minViewportDp": 800 },
+          { "type": "notifications", "group": "end", "minViewportDp": 480 },
+          { "type": "network", "group": "end", "minViewportDp": 640 },
+          { "type": "volume", "group": "end", "minViewportDp": 560 },
+          { "type": "battery", "group": "end", "minViewportDp": 640, "battery": "icon" },
+          { "type": "quick_controls", "group": "end" },
+          { "type": "clock", "group": "end", "clock": "time", "widthDp": 88 },
+          { "type": "show_desktop", "group": "end", "widthDp": 32, "minViewportDp": 640 }
+        ]
+      }
+    ],
+    "start": { "sections": ["apps", "recent", "running", "tools"], "presentation": "list", "navigation": "scroll", "tileWidthDp": 120, "iconSizeDp": 32, "gapDp": 2 }
+  },
+  "controls": {
+    "action_button": {
+      "radiusDp": 10, "borderDp": 1, "paddingHorizontalDp": 16, "paddingVerticalDp": 8,
+      "minHeightDp": 40, "textWeight": 500,
+      "normal": { "fill": "surface_low", "content": "text", "outline": "outline" },
+      "states": { "hover": { "fill": "hover", "content": "text", "outline": "outline" }, "pressed": { "fill": "surface_high", "content": "text", "outline": "accent" } }
+    },
+    "panel_button": {
+      "radiusDp": 10, "normal": { "fill": "transparent", "content": "text" },
+      "states": { "hover": { "fill": "hover", "content": "text" }, "selected": { "fill": "accent_container", "content": "on_accent_container" } }
+    },
+    "search_field": {
+      "radiusDp": 10, "paddingHorizontalDp": 14, "textSizeSp": 14,
+      "normal": { "fill": "surface_low", "content": "text", "outline": "outline" }
+    },
+    "tab": {
+      "radiusDp": 10, "textWeight": 500,
+      "normal": { "fill": "transparent", "content": "muted" },
+      "states": { "selected": { "fill": "accent_container", "content": "on_accent_container" } }
+    },
+    "switch": {
+      "normal": { "fill": "surface_high", "content": "outline" },
+      "states": { "selected": { "fill": "accent", "content": "on_accent" } }
+    },
+    "settings_row": {
+      "radiusDp": 12, "minHeightDp": 52,
+      "normal": { "fill": "surface_low", "content": "text" },
+      "states": { "hover": { "fill": "hover", "content": "text" }, "selected": { "fill": "accent_container", "content": "on_accent_container", "outline": "accent" } }
+    },
+    "app_tile": { "radiusDp": 10, "normal": { "fill": "transparent", "content": "text" } }
+  },
+  "feedback": { "normal": "transparent", "hover": "hover", "pressed": "surface_high", "selected": "accent_container", "focused": "hover", "disabled": "transparent", "outline": "accent" },
+  "motion": { "panels": "slide_scale", "taskbar": "slide", "durationMs": 160, "feedbackMs": 80, "curve": "ease_out", "distanceDp": 8, "scaleFrom": 0.98, "wallpaper": true }
+}

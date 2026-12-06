@@ -315,7 +315,8 @@ public abstract class DesktopShellActivity extends Activity
         mStartMenuController = new StartMenuController(this, mUi);
         mTaskOverviewController = new TaskOverviewController(this, mUi);
         mContextMenuController = new DesktopContextMenuController(this, mUi);
-        mTaskbarController = new TaskbarController(this, mUi);
+        final var volume = new DesktopMediaVolume(this);
+        mTaskbarController = new TaskbarController(this, mUi, volume);
         mTaskbarRevealController =
                 new DesktopTaskbarRevealController(this);
         refreshSettings();
@@ -326,7 +327,7 @@ public abstract class DesktopShellActivity extends Activity
         mAppTasks = new AppTaskController(this);
         mTaskSnapshots = new DesktopTaskSnapshotController(this);
         mDisplayDensityController = new DisplayDensityController(this);
-        mDesktopControls = new DesktopControlsController(this, mUi);
+        mDesktopControls = new DesktopControlsController(this, mUi, volume);
         mSystemPanelController = new SystemPanelController(this, mUi);
         mSessionController = new MagicDeskSessionController(this);
         mLauncherApps = new LauncherAppRepository(this);

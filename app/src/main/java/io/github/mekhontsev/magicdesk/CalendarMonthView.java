@@ -16,9 +16,12 @@ import java.util.Locale;
 /** Native shell calendar; date arithmetic is delegated to java.time. */
 final class CalendarMonthView extends LinearLayout {
     private final Locale mLocale = getResources().getConfiguration().getLocales().get(0);
+    private final DateTimeFormatter mMonthTitle = DateTimeFormatter.ofPattern(
+            android.text.format.DateFormat.getBestDateTimePattern(mLocale, "yMMMM"), mLocale);
     private final Button[] mDays = new Button[42];
     private final TextView mTitle;
     private LocalDate mSelected = LocalDate.now();
+    private LocalDate mRenderedToday;
     private CalendarMonth mMonth = monthOf(mSelected);
 
     CalendarMonthView(Context context, DesktopUiFactory ui) {
@@ -61,7 +64,13 @@ final class CalendarMonthView extends LinearLayout {
         }
         render();
     }
-    void today() { mSelected = LocalDate.now(); mMonth = monthOf(mSelected); render(); }
+    void today() {
+        var now = LocalDate.now();
+        if (now.equals(mRenderedToday) && now.equals(mSelected) && YearMonth.from(now).equals(mMonth.month())) return;
+        mSelected = now;
+        mMonth = monthOf(now);
+        render();
+    }
     private CalendarMonth monthOf(LocalDate date) {
         return new CalendarMonth(YearMonth.from(date), WeekFields.of(mLocale).getFirstDayOfWeek());
     }
@@ -70,8 +79,9 @@ final class CalendarMonthView extends LinearLayout {
         render();
     }
     private void render() {
-        mTitle.setText(mMonth.month().format(DateTimeFormatter.ofPattern("LLLL uuuu", mLocale)));
+        mTitle.setText(mMonth.month().format(mMonthTitle));
         final LocalDate today = LocalDate.now();
+        mRenderedToday = today;
         final var description = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(mLocale);
         for (int i = 0; i < mDays.length; i++) {
             final LocalDate date = mMonth.dayAt(i);

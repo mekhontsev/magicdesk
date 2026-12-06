@@ -1249,4 +1249,13 @@
     <string name="settings_home_start_menu">Menu Démarrer</string>
     <string name="settings_choose_home">Choisir l’application d’accueil par défaut</string>
     <string name="settings_launcher_close_desktop">Fermez le bureau avant de modifier ce réglage.</string>
+    <string name="appearance_network">Réseau</string>
+    <string name="appearance_volume">Volume</string>
+    <string name="network_status_wifi">Wi-Fi connecté</string>
+    <string name="network_status_cellular">Données mobiles</string>
+    <string name="network_status_ethernet">Ethernet connecté</string>
+    <string name="network_status_connected">Connecté</string>
+    <string name="network_status_offline">Aucune connexion Internet</string>
+    <string name="volume_status_muted">Son coupé</string>
+    <string name="volume_status_level">Volume %1$d %%</string>
 </resources>

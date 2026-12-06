@@ -105,6 +105,7 @@ final class CalendarPanelController {
             return;
         }
         mCaptureInteractionStack.run();
+        mCalendarView.today();
         final int areaWidth = contentBounds.width();
         final int areaHeight = contentBounds.height();
         final int width = Math.max(1, Math.min(dp(380), areaWidth - dp(16)));

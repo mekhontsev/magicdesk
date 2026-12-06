@@ -32,7 +32,18 @@ public final class ShellThemesTest {
         try (var paths = Files.list(Path.of("src/main/assets/themes"))) {
             assertEquals(files, paths.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
         }
-        assertEquals(java.util.Set.of("workbench", "material", "cupertino", "glass-dock", "two-panels", "contours"), ids);
+        assertEquals(java.util.Set.of("workbench", "material", "cupertino", "glass-dock", "two-panels", "contours", "horizon"), ids);
+    }
+
+    @Test public void trayIndicatorsAreOptInAndRespectViewportThresholds() throws Exception {
+        var defaults = ShellComposition.defaults().panels().get(0).components();
+        var horizon = load("horizon").composition().panels().get(0).components();
+        for (var kind : List.of(ShellComposition.Kind.NETWORK, ShellComposition.Kind.VOLUME)) {
+            assertFalse(defaults.stream().anyMatch(item -> item.type() == kind));
+            var component = horizon.stream().filter(item -> item.type() == kind).findFirst().orElseThrow();
+            assertFalse(component.visible(false, true, component.minViewportDp() - 1));
+            assertTrue(component.visible(false, true, component.minViewportDp()));
+        }
     }
 
     @Test public void invalidNamesNeverOpenPathsAndMalformedDocumentsCloseTheirInput() {

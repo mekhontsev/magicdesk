@@ -1237,4 +1237,13 @@
     <string name="settings_home_start_menu">Startmenü</string>
     <string name="settings_choose_home">Standard-Startbildschirm auswählen</string>
     <string name="settings_launcher_close_desktop">Schließen Sie vor dieser Änderung den Desktop.</string>
+    <string name="appearance_network">Netzwerk</string>
+    <string name="appearance_volume">Lautstärke</string>
+    <string name="network_status_wifi">WLAN verbunden</string>
+    <string name="network_status_cellular">Mobile Daten</string>
+    <string name="network_status_ethernet">Ethernet verbunden</string>
+    <string name="network_status_connected">Verbunden</string>
+    <string name="network_status_offline">Keine Internetverbindung</string>
+    <string name="volume_status_muted">Ton aus</string>
+    <string name="volume_status_level">Lautstärke %1$d%%</string>
 </resources>

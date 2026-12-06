@@ -1225,4 +1225,13 @@
     <string name="settings_home_start_menu">スタートメニュー</string>
     <string name="settings_choose_home">デフォルトのホームアプリを選択</string>
     <string name="settings_launcher_close_desktop">この設定を変更する前にデスクトップを閉じてください。</string>
+    <string name="appearance_network">ネットワーク</string>
+    <string name="appearance_volume">音量</string>
+    <string name="network_status_wifi">Wi-Fi に接続済み</string>
+    <string name="network_status_cellular">モバイルデータ</string>
+    <string name="network_status_ethernet">イーサネットに接続済み</string>
+    <string name="network_status_connected">接続済み</string>
+    <string name="network_status_offline">インターネットに接続されていません</string>
+    <string name="volume_status_muted">ミュート中</string>
+    <string name="volume_status_level">音量 %1$d%%</string>
 </resources>

@@ -78,12 +78,16 @@ public final class UiSubscriptions {
         }
 
         public void receive(Context context, String action, Consumer<Intent> changed) {
+            receive(context, new IntentFilter(action), changed);
+        }
+
+        void receive(Context context, IntentFilter actions, Consumer<Intent> changed) {
             final var receiver = new BroadcastReceiver() {
                 @Override public void onReceive(Context ignored, Intent intent) {
                     if (active) changed.accept(intent);
                 }
             };
-            acquire(() -> context.registerReceiver(receiver, new IntentFilter(action), Context.RECEIVER_NOT_EXPORTED),
+            acquire(() -> context.registerReceiver(receiver, actions, Context.RECEIVER_NOT_EXPORTED),
                     () -> context.unregisterReceiver(receiver));
         }
 

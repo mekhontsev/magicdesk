@@ -22,11 +22,11 @@ public final class KeyboardLayoutPolicyTest {
     }
 
     @Test
-    public void unknownLocaleGetsStableCode() {
-        assertEquals(
-                "??",
-                KeyboardLayoutPolicy.compactCode(
-                        Arrays.asList(layout("unknown", null)), 0));
+    public void unnamedLanguagesDoNotInventCodesOrNumberedVariants() {
+        var layouts = List.of(layout("unknown", null), layout("root", Locale.ROOT), layout("us", Locale.US));
+        assertEquals("", KeyboardLayoutPolicy.compactCode(layouts, 0));
+        assertEquals("", KeyboardLayoutPolicy.compactCode(layouts, 1));
+        assertEquals("EN", KeyboardLayoutPolicy.compactCode(layouts, 2));
     }
 
     private static TestLayout layout(

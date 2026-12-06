@@ -8,7 +8,7 @@ import java.util.Objects;
 public record ShellComposition(List<ShellPanel> panels, Start start) {
     public enum Kind {
         START, TASKS, SHOW_DESKTOP, OPEN_TASKS, NOTIFICATIONS, KEYBOARD_LAYOUT,
-        PHONE_SCREEN, QUICK_CONTROLS, BATTERY, CLOCK, SPACER
+        PHONE_SCREEN, QUICK_CONTROLS, BATTERY, CLOCK, NETWORK, VOLUME, SPACER
     }
     public enum Visibility { ALWAYS, EXPANDED, EXTERNAL }
     public enum Clock { TIME, DATE, DATE_TIME }
@@ -88,6 +88,8 @@ public record ShellComposition(List<ShellPanel> panels, Start start) {
     }
     public static ShellComposition defaults() {
         return new ShellComposition(List.of(new ShellPanel("main", ShellPanel.Edge.BOTTOM, ShellAppearance.PanelStyle.defaults(),
-                java.util.Arrays.stream(Kind.values()).filter(k -> k != Kind.SPACER).map(Component::of).toList())), Start.defaults());
+                List.of(Kind.START, Kind.TASKS, Kind.SHOW_DESKTOP, Kind.OPEN_TASKS, Kind.NOTIFICATIONS,
+                        Kind.KEYBOARD_LAYOUT, Kind.PHONE_SCREEN, Kind.QUICK_CONTROLS, Kind.BATTERY,
+                        Kind.CLOCK).stream().map(Component::of).toList())), Start.defaults());
     }
 }
