@@ -1246,4 +1246,5 @@
     <string name="network_status_offline">Keine Internetverbindung</string>
     <string name="volume_status_muted">Ton aus</string>
     <string name="volume_status_level">Lautstärke %1$d%%</string>
+    <string name="action_use_system_wallpaper">Android-Hintergrund verwenden</string>
 </resources>

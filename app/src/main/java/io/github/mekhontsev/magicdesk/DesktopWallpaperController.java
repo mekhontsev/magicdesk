@@ -10,6 +10,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.widget.FrameLayout;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -26,7 +27,11 @@ final class DesktopWallpaperController {
 
     private final DesktopShellActivity mActivity;
     private final Context mContext;
-    private final WallpaperView mWallpaperView;
+    private final FrameLayout mRoot;
+    private final WorkspaceWallpaperSource mSource;
+    private final UiSubscriptions mSubscriptions = new UiSubscriptions();
+    private WallpaperView mWallpaperView;
+    private AndroidWallpaperWindow mAndroidWindow;
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final AtomicInteger mLoadGeneration = new AtomicInteger();
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor(
@@ -45,24 +50,29 @@ final class DesktopWallpaperController {
     private final Runnable mAppearanceChanged = this::appearanceChanged;
 
     private void appearanceChanged() {
-        if (AppearanceStore.assets(mActivity).wallpaper() != mThemeWallpaper) reload();
+        if (mWallpaperView != null && AppearanceStore.assets(mActivity).wallpaper() != mThemeWallpaper) reload();
     }
 
-    DesktopWallpaperController(final DesktopShellActivity activity) {
+    DesktopWallpaperController(final DesktopShellActivity activity, final FrameLayout root) {
         mActivity = activity;
         mContext = activity.getApplicationContext();
-        mWallpaperView = new WallpaperView(activity, mExecutor);
+        mRoot = root;
+        mSource = WorkspaceWallpaperSource.forHost(activity);
     }
 
-    WallpaperView view() { return mWallpaperView; }
+    WorkspaceWallpaperSource source() { return mSource; }
 
     void start() {
         if (mStarted) {
             return;
         }
         mStarted = true;
-        AppearanceStore.listen(mAppearanceChanged);
-        reload();
+        if (mSource.available()) AndroidWallpaperWindow.prepare(mActivity.getWindow());
+        mSubscriptions.start(scope -> {
+            scope.acquire(() -> AppearanceStore.listen(mAppearanceChanged), () -> AppearanceStore.unlisten(mAppearanceChanged));
+            mSource.observe(scope, this::selectSource);
+        });
+        selectSource();
     }
 
     void stop() {
@@ -70,14 +80,51 @@ final class DesktopWallpaperController {
             return;
         }
         mStarted = false;
-        AppearanceStore.unlisten(mAppearanceChanged);
         mRendered = false;
         mLoadGeneration.incrementAndGet();
-        ResourceCleanup.run(mWallpaperView::close, mExecutor::shutdownNow);
+        ResourceCleanup.run(mSubscriptions::stop, this::releaseSource, mExecutor::shutdownNow);
+    }
+
+    private void selectSource() {
+        if (!mStarted) return;
+        boolean android = mSource.usesAndroid();
+        if (android ? mAndroidWindow != null : mWallpaperView != null) return;
+        int generation = mLoadGeneration.incrementAndGet();
+        mRendered = mUsingCustomWallpaper = mUsingFallbackWallpaper = false;
+        releaseSource();
+        if (android) {
+            mAndroidWindow = new AndroidWallpaperWindow(mActivity.getWindow());
+            // A committed transparent host frame, not a readback of Android's private wallpaper surface.
+            mRoot.getViewTreeObserver().registerFrameCommitCallback(() -> mMainHandler.post(() -> {
+                if (mStarted && generation == mLoadGeneration.get() && !mActivity.isActivityUnavailable()) {
+                    mRendered = true;
+                    recordRenderedEvent(null);
+                }
+            }));
+            mRoot.invalidate();
+        } else {
+            mWallpaperView = new WallpaperView(mActivity, mExecutor);
+            UiAppearance.background(mWallpaperView, UiColor.BACKGROUND);
+            mRoot.addView(mWallpaperView, 0, new FrameLayout.LayoutParams(-1, -1));
+            reload();
+        }
+    }
+
+    private void releaseSource() {
+        if (mWallpaperView != null) {
+            mWallpaperView.close();
+            mRoot.removeView(mWallpaperView);
+            mWallpaperView = null;
+            mThemeWallpaper = null;
+        }
+        if (mAndroidWindow != null) {
+            mAndroidWindow.close();
+            mAndroidWindow = null;
+        }
     }
 
     void useDefaultWallpaper() {
-        if (!mStarted) {
+        if (!mStarted || mAndroidWindow != null) {
             return;
         }
         try {
@@ -146,7 +193,7 @@ final class DesktopWallpaperController {
     }
 
     private void reload() {
-        if (!mStarted) {
+        if (!mStarted || mWallpaperView == null) {
             return;
         }
         mRendered = false;
@@ -205,27 +252,26 @@ final class DesktopWallpaperController {
 
     private void recordRenderedEvent(final WallpaperResult result) {
         try {
+            var details = new org.json.JSONObject().put("displayId", mActivity.getCurrentDisplayId())
+                    .put("viewWidth", mRoot.getWidth()).put("viewHeight", mRoot.getHeight())
+                    .put("displayDensity", mRoot.getResources().getDisplayMetrics().densityDpi);
+            if (result == null) {
+                details.put("source", "android").put("mediaKind", "system").put("custom", false).put("fallback", false);
+            } else {
+                details.put("source", result.fallback ? "fallback" : result.custom ? "custom" : "bundled")
+                        .put("custom", result.custom).put("fallback", result.fallback)
+                        .put("mediaKind", result.asset.kind().name().toLowerCase(java.util.Locale.ROOT))
+                        .put("bitmapWidth", result.asset.poster().getWidth())
+                        .put("bitmapHeight", result.asset.poster().getHeight())
+                        .put("bitmapDensity", result.asset.poster().getDensity())
+                        .put("fit", AppearanceStore.current(mActivity).resources().fit().name().toLowerCase(java.util.Locale.ROOT));
+            }
             DesktopAutomationEventJournal.record(
                     "ui",
                     "wallpaper_rendered",
                     true,
                     "display=" + mActivity.getCurrentDisplayId(),
-                    new org.json.JSONObject()
-                            .put("displayId", mActivity.getCurrentDisplayId())
-                            .put("custom", result.custom)
-                            .put("fallback", result.fallback)
-                            .put("source", result.fallback ? "fallback"
-                                    : result.custom ? "custom" : "bundled")
-                            .put("mediaKind", result.asset.kind().name().toLowerCase(java.util.Locale.ROOT))
-                            .put("bitmapWidth", result.asset.poster().getWidth())
-                            .put("bitmapHeight", result.asset.poster().getHeight())
-                            .put("bitmapDensity", result.asset.poster().getDensity())
-                            .put("viewWidth", mWallpaperView.getWidth())
-                            .put("viewHeight", mWallpaperView.getHeight())
-                            .put("displayDensity", mWallpaperView.getResources()
-                                    .getDisplayMetrics().densityDpi)
-                            .put("fit", AppearanceStore.current(mActivity).resources().fit()
-                                    .name().toLowerCase(java.util.Locale.ROOT)));
+                    details);
         } catch (org.json.JSONException ignored) {
             DesktopAutomationEventJournal.record(
                     "ui", "wallpaper_rendered", true,

@@ -1234,4 +1234,5 @@
     <string name="network_status_offline">インターネットに接続されていません</string>
     <string name="volume_status_muted">ミュート中</string>
     <string name="volume_status_level">音量 %1$d%%</string>
+    <string name="action_use_system_wallpaper">システムの壁紙を使用</string>
 </resources>

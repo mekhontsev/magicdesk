@@ -1246,4 +1246,5 @@
     <string name="network_status_offline">No internet connection</string>
     <string name="volume_status_muted">Volume muted</string>
     <string name="volume_status_level">Volume %1$d%%</string>
+    <string name="action_use_system_wallpaper">Use Android wallpaper</string>
 </resources>

@@ -1234,4 +1234,5 @@
     <string name="network_status_offline">无网络连接</string>
     <string name="volume_status_muted">已静音</string>
     <string name="volume_status_level">音量 %1$d%%</string>
+    <string name="action_use_system_wallpaper">使用系统壁纸</string>
 </resources>

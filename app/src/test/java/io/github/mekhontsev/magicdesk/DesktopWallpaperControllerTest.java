@@ -17,6 +17,89 @@ public final class DesktopWallpaperControllerTest {
     @Rule
     public final TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void systemWallpaperRequiresBothThePhoneScopeAndItsActualDisplay() {
+        assertTrue(WorkspaceWallpaperSource.supportsAndroid(WorkspaceWallpaperSource.PHONE, 0));
+        org.junit.Assert.assertFalse(WorkspaceWallpaperSource.supportsAndroid("workspace:hdmi", 0));
+        org.junit.Assert.assertFalse(WorkspaceWallpaperSource.supportsAndroid(WorkspaceWallpaperSource.PHONE, 4));
+        org.junit.Assert.assertFalse(WorkspaceWallpaperSource.supportsAndroid(null, 0));
+    }
+
+    @Test public void changingSourceReleasesTheRendererAndInvalidatesOldFrameCallbacks() throws Exception {
+        RuntimeSourceFixture.verify("""
+            static class Source { boolean system; boolean usesAndroid() { return system; } }
+            static class Root {
+                java.util.Queue<Runnable> frames = new java.util.ArrayDeque<>();
+                Root getViewTreeObserver() { return this; }
+                void registerFrameCommitCallback(Runnable r) { frames.add(r); }
+                void invalidate() {}
+                void addView(Object v, int index, Object lp) {}
+                void removeView(Object v) {}
+            }
+            static class FrameLayout { record LayoutParams(int w, int h) {} }
+            static class Host { Object getWindow() { return this; } boolean isActivityUnavailable() { return false; } }
+            static class AndroidWallpaperWindow {
+                static int active; AndroidWallpaperWindow(Object window) { active++; }
+                void close() { active--; }
+            }
+            static class WallpaperView {
+                static int active; WallpaperView(Object host, Object worker) { active++; }
+                void close() { active--; }
+            }
+            enum UiColor { BACKGROUND }
+            static class UiAppearance { static void background(Object view, UiColor color) {} }
+            final Root mRoot = new Root();
+            final Host mActivity = new Host(); final Object mExecutor = new Object();
+            final Source mSource = new Source();
+            final java.util.concurrent.atomic.AtomicInteger mLoadGeneration = new java.util.concurrent.atomic.AtomicInteger();
+            static class Main { void post(Runnable r) { r.run(); } }
+            final Main mMainHandler = new Main();
+            WallpaperView mWallpaperView; AndroidWallpaperWindow mAndroidWindow; Object mThemeWallpaper;
+            boolean mStarted = true, mRendered, mUsingCustomWallpaper, mUsingFallbackWallpaper;
+            int loads, events;
+            void reload() { loads++; }
+            void recordRenderedEvent(Object result) { events++; }
+            """ + RuntimeSourceFixture.methods("DesktopWallpaperController", "selectSource", "releaseSource") + """
+            public static void verify() {
+                var f = new Fixture();
+                f.mSource.system = true; f.selectSource(); f.selectSource();
+                check(f.loads == 0 && WallpaperView.active == 0 && AndroidWallpaperWindow.active == 1, "cold system startup");
+                check(!f.mRendered && f.mRoot.frames.size() == 1, "not ready until a frame is committed");
+                f.mSource.system = false; f.selectSource();
+                f.mRoot.frames.remove().run();
+                check(f.loads == 1 && !f.mRendered && f.events == 0, "late Android frame ignored");
+                check(WallpaperView.active == 1 && AndroidWallpaperWindow.active == 0, "restored managed rendering");
+                f.mSource.system = true; f.selectSource(); f.mRoot.frames.remove().run();
+                check(f.mRendered && f.events == 1 && WallpaperView.active == 0, "only current system frame accepted");
+                f.releaseSource();
+                check(AndroidWallpaperWindow.active == 0, "window restored on release");
+            }
+            """);
+    }
+
+    @Test public void aPhoneStartingWithManagedWallpaperPreparesTransparencyBeforeTheFirstFrame() throws Exception {
+        RuntimeSourceFixture.verify("""
+            boolean mStarted;
+            final Runnable mAppearanceChanged = () -> {};
+            static class AppearanceStore { static void listen(Runnable r) {} static void unlisten(Runnable r) {} }
+            static class Scope { void acquire(Runnable acquire, Runnable release) { acquire.run(); } }
+            static class Subs { void start(java.util.function.Consumer<Scope> c) { c.accept(new Scope()); } }
+            static class Source { boolean available; boolean available() { return available; }
+                void observe(Scope s, Runnable r) {} }
+            static class Host { boolean prepared; Host getWindow() { return this; } }
+            static class AndroidWallpaperWindow { static void prepare(Host h) { h.prepared = true; } }
+            final Source mSource = new Source(); final Host mActivity = new Host(); final Subs mSubscriptions = new Subs();
+            int selections;
+            void selectSource() { selections++; check(mActivity.prepared == mSource.available, "wrong initial surface"); }
+            """ + RuntimeSourceFixture.methods("DesktopWallpaperController", "start") + """
+            public static void verify() {
+                for (boolean phone : new boolean[]{false, true}) {
+                    Fixture f = new Fixture(); f.mSource.available = phone;
+                    f.start(); f.start(); check(f.selections == 1, "selected twice");
+                }
+            }
+            """);
+    }
+
     @Test
     public void absentCustomFileRestoresBundledWallpaperAndClearsCache() throws Exception {
         verifySourceSelection("""

@@ -400,7 +400,14 @@ selected workspace's sparse patch; it carries no binary assets.
 
 ### Wallpaper Selection
 
-The effective workspace appearance selects the wallpaper in this order:
+On the phone desktop, **Use Android wallpaper** in the desktop context menu lets
+Android draw its current home wallpaper, including live wallpapers. Uncheck it
+to return to the previous MagicDesk background. This choice belongs to the phone
+workspace, not to a theme: it survives a restart, is not exported and does not
+affect HDMI or virtual displays. MagicDesk does not copy the system wallpaper
+or run its own wallpaper player while Android draws it.
+
+When MagicDesk draws the wallpaper, the source order is:
 
 1. `resources.shader`, using `resources.wallpaper` as its static poster when set.
 2. `resources.wallpaper` from the selected resource bundle.
@@ -408,7 +415,9 @@ The effective workspace appearance selects the wallpaper in this order:
 4. The bundled MagicDesk image when no custom source is selected.
 
 **Set as desktop wallpaper** in Files updates the shared media file, not an
-appearance override. It remains behind any effective theme wallpaper or shader.
+appearance override. A successful selection from the phone workspace also returns
+that workspace to MagicDesk rendering; choosing a file on another display does
+not change the phone's source. The file remains behind any effective theme wallpaper or shader.
 **Use MagicDesk wallpaper** in the desktop context menu clears wallpaper/shader
 selection for that workspace's appearance scope and removes the shared media
 file. Other workspaces retain their own theme resources; workspaces using the

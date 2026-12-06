@@ -20,7 +20,7 @@ final class DesktopWallpaperFileAction {
                 && (mimeType.startsWith("image/") || mimeType.equals("video/mp4") || mimeType.equals("video/webm"));
     }
 
-    static void apply(final ShellFileInfo file) throws IOException {
+    static void apply(final ShellFileInfo file, final WorkspaceWallpaperSource workspace) throws IOException {
         if (!supports(file)) {
             throw new IOException("selected file is not wallpaper media");
         }
@@ -33,5 +33,6 @@ final class DesktopWallpaperFileAction {
                 ShellAccess.openVerifiedShellFile(file, "r")) {
             ShellAccess.writeDesktopWallpaper(source);
         }
+        workspace.selectAndroid(false);
     }
 }

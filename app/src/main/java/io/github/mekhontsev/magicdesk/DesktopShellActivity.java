@@ -1,8 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import static io.github.mekhontsev.magicdesk.UiColor.BACKGROUND;
-import static io.github.mekhontsev.magicdesk.UiColor.PANEL;
-
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityOptions;
@@ -234,7 +231,7 @@ public abstract class DesktopShellActivity extends Activity
             overridePendingTransition(0, 0);
             return;
         }
-        final String appearanceKey = registrationTarget.isDefaultWorkspace() ? "workspace:phone"
+        final String appearanceKey = registrationTarget.isDefaultWorkspace() ? WorkspaceWallpaperSource.PHONE
                 : registrationTarget.output.profileKey.isEmpty() ? null : "workspace:" + registrationTarget.output.profileKey;
         if (appearanceKey != null) AppearanceStore.bindScope(this, getCurrentDisplayId(), appearanceKey);
         mUi = new DesktopUiFactory(this);
@@ -944,6 +941,13 @@ public abstract class DesktopShellActivity extends Activity
         };
     }
 
+    private static android.graphics.drawable.Drawable systemBarScrim(boolean top) {
+        var direction = top ? android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+                : android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP;
+        return new android.graphics.drawable.GradientDrawable(direction, new int[] {
+                0x99000000, 0x99000000, 0x00000000 });
+    }
+
     // GestureDetector routes confirmed taps through performClick().
     @SuppressLint("ClickableViewAccessibility")
     private View createDesktopContentView() {
@@ -960,16 +964,10 @@ public abstract class DesktopShellActivity extends Activity
         mDesktopPanelWindowController.shellScope().listen(mShellObservation);
         mShellPresentation.listen(mShellObservation);
         mShellTasks.catalog.listen(mShellObservation);
-        UiAppearance.background(root, BACKGROUND);
 
         final FrameLayout desktopViewport = new FrameLayout(this);
 
-        mDesktopWallpaperController = new DesktopWallpaperController(this);
-        final WallpaperView wallpaper = mDesktopWallpaperController.view();
-        UiAppearance.background(wallpaper, BACKGROUND);
-        root.addView(wallpaper, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        mDesktopWallpaperController = new DesktopWallpaperController(this, root);
         mDesktopWallpaperController.start();
 
         final FrameLayout shellBackground = new FrameLayout(this);
@@ -980,13 +978,13 @@ public abstract class DesktopShellActivity extends Activity
         // tasks. Cover its reserved viewport inset so desktop wallpaper does
         // not reduce the contrast of the system icons.
         final View statusBarBackdrop = new View(this);
-        UiAppearance.background(statusBarBackdrop, PANEL);
+        statusBarBackdrop.setBackground(systemBarScrim(true));
         statusBarBackdrop.setImportantForAccessibility(
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         root.addView(statusBarBackdrop, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, 0));
         final View navigationBarBackdrop = new View(this);
-        UiAppearance.background(navigationBarBackdrop, PANEL);
+        navigationBarBackdrop.setBackground(systemBarScrim(false));
         navigationBarBackdrop.setImportantForAccessibility(
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         final FrameLayout.LayoutParams navigationBackdropParams =
@@ -1245,6 +1243,8 @@ public abstract class DesktopShellActivity extends Activity
         hideAllPanels();
         mDesktopWallpaperController.useDefaultWallpaper();
     }
+
+    WorkspaceWallpaperSource wallpaperSource() { return mDesktopWallpaperController.source(); }
 
     void setWallpaperFit(final ShellResources.WallpaperFit fit) {
         try {

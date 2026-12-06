@@ -502,6 +502,8 @@ The existing `wallpaper_rendered` event records the selected source (`bundled`,
 `custom`, or `fallback`), media kind, poster/view dimensions, density and the
 effective `fit` (`cover` or `contain`) after the
 frame commits. `wallpaper_playback` records playback state changes separately.
+When Android draws the phone wallpaper, the controller releases its renderer.
+The transparent host's frame commit emits `source=android`, without poster metrics.
 Bundled artwork provenance is documented in [Artwork](artwork.md).
 Each background load owns a unique temporary cache file. The existing load
 generation cancels superseded work before provider reads, between transfer

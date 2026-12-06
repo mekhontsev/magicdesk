@@ -415,11 +415,12 @@ final class DesktopFolderController {
         if (mReleased || file == null) {
             return;
         }
+        final var source = mActivity.wallpaperSource();
         mExecutor.execute(() -> {
             try {
                 final ShellFileInfo info = ShellAccess.getShellFileInfo(
                         absolutePath(file));
-                DesktopWallpaperFileAction.apply(info);
+                DesktopWallpaperFileAction.apply(info, source);
                 mHandler.post(() -> {
                     if (!mReleased) {
                         mActivity.setStatus(R.string

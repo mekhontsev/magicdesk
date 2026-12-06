@@ -1270,4 +1270,5 @@
     <string name="network_status_offline">Нет подключения к интернету</string>
     <string name="volume_status_muted">Звук отключён</string>
     <string name="volume_status_level">Громкость %1$d%%</string>
+    <string name="action_use_system_wallpaper">Использовать обои Android</string>
 </resources>

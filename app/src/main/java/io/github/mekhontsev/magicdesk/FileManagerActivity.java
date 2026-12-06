@@ -1222,9 +1222,10 @@ public final class FileManagerActivity extends Activity
             return;
         }
         mView.setStatus(getString(R.string.file_manager_setting_wallpaper));
+        final var source = WorkspaceWallpaperSource.forHost(this);
         mWorker.execute(() -> {
             try {
-                DesktopWallpaperFileAction.apply(file);
+                DesktopWallpaperFileAction.apply(file, source);
                 runOnUiThread(() -> {
                     if (!mDestroyed) {
                         mView.setStatus(getString(

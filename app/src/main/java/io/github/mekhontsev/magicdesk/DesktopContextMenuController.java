@@ -346,12 +346,19 @@ final class DesktopContextMenuController {
                 UiColor.SURFACE,
                 true,
                 view -> mActivity.chooseDesktopWallpaper());
-        addAction(
-                R.string.action_use_default_wallpaper,
-                UiColor.SURFACE,
-                mActivity.isUsingCustomDesktopWallpaper(),
-                view -> mActivity.useDefaultDesktopWallpaper());
-        addSubmenuAction(R.string.action_wallpaper_fit, view -> showWallpaperFitMenu(x, y));
+        var source = mActivity.wallpaperSource();
+        boolean android = source.usesAndroid();
+        if (source.available()) {
+            addCheckableAction(R.string.action_use_system_wallpaper, android, (selected, done) -> {
+                source.selectAndroid(selected);
+                done.run();
+            });
+        }
+        if (!android) {
+            addAction(R.string.action_use_default_wallpaper, UiColor.SURFACE, mActivity.isUsingCustomDesktopWallpaper(),
+                    view -> mActivity.useDefaultDesktopWallpaper());
+            addSubmenuAction(R.string.action_wallpaper_fit, view -> showWallpaperFitMenu(x, y));
+        }
         addAction(
                 R.string.action_refresh,
                 UiColor.ACCENT,

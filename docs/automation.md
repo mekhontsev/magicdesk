@@ -1916,6 +1916,9 @@ These values are captured once after
 the selected poster commits; readiness does not require active animation.
 Theme resources, including shaders, use `source=custom`; the source field does
 not distinguish a theme resource from the shared Desktop media file.
+For the phone's Android wallpaper, `source=android` and `mediaKind=system`
+mean the transparent desktop frame committed. Android owns the wallpaper layer;
+there are no bitmap or fit fields, and this is not a readback of that layer.
 `wallpaper_playback` reports `playing`, `paused` or `fallback` with the display
 and media kind. Playback is per output and obeys scoped `motion.wallpaper`,
 visibility, display power and reduced-motion policy.

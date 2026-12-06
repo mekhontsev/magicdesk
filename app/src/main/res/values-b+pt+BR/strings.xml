@@ -1258,4 +1258,5 @@
     <string name="network_status_offline">Sem conexão com a internet</string>
     <string name="volume_status_muted">Volume silenciado</string>
     <string name="volume_status_level">Volume %1$d%%</string>
+    <string name="action_use_system_wallpaper">Usar o plano de fundo do Android</string>
 </resources>
