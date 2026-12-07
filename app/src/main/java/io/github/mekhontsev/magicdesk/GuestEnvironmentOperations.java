@@ -44,12 +44,24 @@ final class GuestEnvironmentOperations {
 
     static String read(CommandExecution execution, String library, android.os.CancellationSignal cancellation,
             String... arguments) throws IOException {
+        return readCommand(execution, inLibrary(GuestEnvironmentCatalog.command(arguments), library), cancellation);
+    }
+
+    static String readAndroid(CommandExecution execution, String library, String... arguments) throws IOException {
+        return readCommand(execution, inLibrary(androidCommand(arguments), library), null);
+    }
+
+    private static String androidCommand(String... arguments) {
+        return "magicdesk linux " + String.join(" ", java.util.Arrays.stream(arguments).map(ShellCommandLine::quote).toList());
+    }
+
+    private static String readCommand(CommandExecution execution, String command, android.os.CancellationSignal cancellation) throws IOException {
         requireGuest(execution);
         try (var session = execution.session("")) {
             if (cancellation != null) cancellation.setOnCancelListener(session::close);
             try {
                 var output = new java.io.ByteArrayOutputStream();
-                var result = session.execute(inLibrary(GuestEnvironmentCatalog.command(arguments), library), (bytes, offset, count) -> {
+                var result = session.execute(command, (bytes, offset, count) -> {
                     if (count > GuestCommandReply.JSON_LIMIT - output.size()) throw new IOException("Guest result exceeds size limit");
                     output.write(bytes, offset, count);
                 });
@@ -71,9 +83,10 @@ final class GuestEnvironmentOperations {
             if (arguments[i].indexOf('\0') >= 0 || (size += arguments[i].length()) > 65536)
                 throw new IllegalArgumentException("Invalid guest arguments");
         }
-        if (!List.of("install", "restore", "backup", "remove", "prune", "dns", "exec", "run").contains(arguments[0]))
+        if (!List.of("install", "restore", "backup", "remove", "prune", "dns", "resolver", "exec", "run").contains(arguments[0]))
             throw new IllegalArgumentException("Unsupported background guest operation");
-        String command = inLibrary(GuestEnvironmentCatalog.command(arguments), library);
+        String command = inLibrary(arguments[0].equals("dns") ? androidCommand(arguments)
+                : GuestEnvironmentCatalog.command(arguments), library);
         return submit(() -> new Operation(command, execution.backend, execution.uid,
                 arguments[0].equals("exec") || arguments[0].equals("run"), execution.session("")), execution);
     }
@@ -113,7 +126,7 @@ final class GuestEnvironmentOperations {
     }
 
     private static String inLibrary(String command, String library) {
-        return library.isEmpty() ? command : "MAGICDESK_GUEST_HOME="
+        return library.isEmpty() ? command : "SHROOT_LIBRARY="
                 + ShellCommandLine.quote(GuestEnvironment.absolute(library, "environment library")) + " " + command;
     }
 

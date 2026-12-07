@@ -26,6 +26,13 @@ public class GuestEnvironmentLibraryTest {
         final Map<String, JSONObject> records = new LinkedHashMap<>();
         final Map<Path, String> applications = new HashMap<>();
         final Map<String, String> icons = new HashMap<>();
+        GuestEnvironmentLibrary.Environment add(Path root, String name) throws Exception {
+            String id = UUID.randomUUID().toString();
+            Path store = root.resolve("instances").resolve(UUID.randomUUID().toString());
+            records.put(name, new JSONObject().put("name", name).put("id", id).put("image", "")
+                    .put("source", "fixture").put("store", store.toString()));
+            return new GuestEnvironmentLibrary.Environment(name, id, "", "fixture", store);
+        }
         Exception failure;
         @Override public String invoke(String... args) throws Exception {
             commands.add(List.of(args));
@@ -34,16 +41,7 @@ public class GuestEnvironmentLibraryTest {
                 String operation = args[2];
                 if (operation.equals("list")) return new JSONArray(records.values()).toString();
                 if (operation.equals("resolve")) return records.get(args[3]).toString();
-                if (operation.equals("remove")) { records.remove(args[3]); return ""; }
-                if (operation.equals("prune") || operation.equals("backup") || operation.equals("resolver")) return "";
-                if (operation.equals("install") || operation.equals("restore")) {
-                    String source = args[3];
-                    String name = args[5];
-                    records.put(name, new JSONObject().put("name", name).put("id", UUID.randomUUID().toString())
-                            .put("image", "").put("source", source)
-                            .put("store", Path.of(args[1], "instances", UUID.randomUUID().toString()).toString()));
-                    return "Native progress\n";
-                }
+                if (operation.equals("resolver")) return "";
                 throw new AssertionError(operation);
             }
             Path path = Path.of(args[1]);
@@ -72,36 +70,11 @@ public class GuestEnvironmentLibraryTest {
         return new JSONArray(output.toString(StandardCharsets.UTF_8));
     }
 
-    @Test public void delegatesCatalogMutationWithoutTouchingNativeRecords() throws Exception {
-        Path root = temporary.newFolder().toPath();
-        Images images = new Images();
-        var library = library(root, images);
-        String source = "/archive with ' spaces.tar";
-        var environment = library.install(source, GuestEnvironmentLibrary.SourceKind.ROOTFS, "work", "nameserver 192.0.2.1\n");
-        assertEquals(List.of("--library", root.toString(), "install", source, "--name", "work", "--rootfs",
-                "--resolver", "nameserver 192.0.2.1\n"), images.commands.get(0));
-        assertEquals(List.of("--library", root.toString(), "resolve", "work"), images.commands.get(1));
-        assertEquals(source, environment.source());
-        assertNotEquals(environment.id(), environment.store().getFileName().toString());
-        assertEquals(environment, library.list().get(0));
-        library.backup("work", Path.of("/backup with spaces.tar.zst"));
-        assertEquals(List.of("--library", root.toString(), "backup", "work", "/backup with spaces.tar.zst"),
-                images.commands.get(images.commands.size() - 1));
-        library.resolver("work", "nameserver 192.0.2.2\n", true);
-        assertEquals(List.of("--library", root.toString(), "resolver", "work", "nameserver 192.0.2.2\n", "--replace"),
-                images.commands.get(images.commands.size() - 1));
-        library.remove("work");
-        library.prune();
-        assertEquals(List.of("--library", root.toString(), "prune"), images.commands.get(images.commands.size() - 1));
-        try (var files = Files.list(root)) { assertEquals(0, files.count()); }
-    }
-
     @Test public void unusedExecutorHasNoCatalogSideEffects() throws Exception {
         Path root = temporary.getRoot().toPath().resolve("unused");
         Images images = new Images();
         var library = library(root, images);
         assertTrue(library.list().isEmpty());
-        assertEquals(0, library.catalog().length());
         assertFalse(Files.exists(root));
         assertTrue(images.commands.isEmpty());
         images.failure = new IOException("missing explicit library: " + root);
@@ -113,28 +86,16 @@ public class GuestEnvironmentLibraryTest {
         Path root = temporary.newFolder().toPath();
         Images images = new Images();
         var library = library(root, images);
-        var environment = library.restore(Path.of("/saved.tar.zst"), "work");
+        var environment = images.add(root, "work");
         library.stop("work", "a".repeat(32));
         assertEquals(List.of("stop", environment.store().toString(), "a".repeat(32)),
                 images.commands.get(images.commands.size() - 1));
         assertEquals(environment.store().toString(), library.inspect("work").getString("store"));
         images.failure = new IOException("native library busy");
-        assertSame(images.failure, assertThrows(IOException.class, () -> library.remove("work")));
+        assertSame(images.failure, assertThrows(IOException.class, () -> library.resolver("work", "nameserver ::1", true)));
         assertSame(images.failure, assertThrows(IOException.class, library::list));
-        assertSame(images.failure, assertThrows(IOException.class, library::prune));
         for (String name : List.of("", "../oops", "-option", "a/b", "a\n", ".", ".."))
             assertThrows(IllegalArgumentException.class, () -> library.resolve(name));
-    }
-
-    @Test public void namedLaunchRetainsArgumentsInOriginalShell() {
-        String script = GuestRuntimeCommand.BODY;
-        assertTrue(script.contains("md_store=$(md_library resolve \"${1-}\")"));
-        assertTrue(script.contains("exec \"$md_guest/libshroot_cli.so\" \"$md_action\" \"$md_store\" \"$@\""));
-        // Only quoted preparation assignments are evaluated, never guest argv.
-        assertEquals(1, script.split("eval ", -1).length - 1);
-        assertTrue(script.contains("eval \"$md_prepared\""));
-        assertTrue(script.contains("md_launch \"$md_guest/libshroot_cli.so\" \"$md_action\" \"$md_store\" \"$@\""));
-        assertFalse(script.contains("exec /system/bin/app_process"));
     }
 
     private static String desktop(String path, String icon, boolean hidden) throws Exception {
@@ -143,9 +104,9 @@ public class GuestEnvironmentLibraryTest {
     }
 
     @Test public void metadataDoesNotFetchArtworkAndIconsResolveOnlyRequestedImmutableOwners() throws Exception {
-        Path root = temporary.newFolder().toPath(), archive = temporary.newFile().toPath();
+        Path root = temporary.newFolder().toPath();
         Images images = new Images(); var library = library(root, images);
-        var a = library.restore(archive, "first"); var b = library.restore(archive, "second");
+        var a = images.add(root, "first"); var b = images.add(root, "second");
         images.applications.put(a.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         images.applications.put(b.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         images.icons.put(a.store() + ":editor", "aa"); images.icons.put(b.store() + ":editor", "bb");
@@ -155,16 +116,16 @@ public class GuestEnvironmentLibraryTest {
         String key = "guest:" + a.id() + ":editor.desktop";
         assertEquals("aa", library.icons(List.of(key)).getJSONObject(0).getString("png"));
         assertFalse(images.commands.stream().anyMatch(c -> c.contains(b.store().toString())));
-        library.remove("first"); library.restore(archive, "first");
+        images.records.remove("first"); images.add(root, "first");
         assertFalse(library.icons(List.of(key)).getJSONObject(0).has("png"));
         assertThrows(IllegalArgumentException.class, () -> library.icons(List.of("guest:../bad:file.desktop")));
         assertThrows(IllegalArgumentException.class, () -> library.icons(java.util.Collections.nCopies(5, key)));
     }
 
     @Test public void hiddenEntriesMaskLowerArtworkAndOneFailureDoesNotDiscardOtherIcons() throws Exception {
-        Path root = temporary.newFolder().toPath(), archive = temporary.newFile().toPath();
+        Path root = temporary.newFolder().toPath();
         Images images = new Images(); var library = library(root, images);
-        var a = library.restore(archive, "first");
+        var a = images.add(root, "first");
         images.applications.put(a.store(), desktop("/root/.local/share/applications/hidden.desktop", "editor", true)
                 + desktop("/usr/share/applications/hidden.desktop", "editor", false)
                 + desktop("/usr/share/applications/bad.desktop", "broken", false)
@@ -183,9 +144,9 @@ public class GuestEnvironmentLibraryTest {
     }
 
     @Test public void unavailableEnvironmentDoesNotHideHealthyApplicationsOrArtwork() throws Exception {
-        Path root = temporary.newFolder().toPath(), archive = temporary.newFile().toPath();
+        Path root = temporary.newFolder().toPath();
         Images images = new Images(); var library = library(root, images);
-        var bad = library.restore(archive, "bad"); var good = library.restore(archive, "good");
+        var bad = images.add(root, "bad"); var good = images.add(root, "good");
         images.applications.put(bad.store(), "unavailable");
         images.applications.put(good.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         images.icons.put(good.store() + ":editor", "abcd");
@@ -208,10 +169,10 @@ public class GuestEnvironmentLibraryTest {
     }
 
     @Test public void interruptionStopsMetadataAndArtworkAtTheInterruptedCommand() throws Exception {
-        Path root = temporary.newFolder().toPath(), archive = temporary.newFile().toPath();
+        Path root = temporary.newFolder().toPath();
         Images images = new Images();
-        var first = library(root, images).restore(archive, "first");
-        var second = library(root, images).restore(archive, "second");
+        var first = images.add(root, "first");
+        var second = images.add(root, "second");
         images.applications.put(first.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         var keys = List.of("guest:" + first.id() + ":editor.desktop", "guest:" + second.id() + ":editor.desktop");
         for (String stage : List.of("catalog", "icon-records", "icon-pixels")) {
@@ -234,14 +195,14 @@ public class GuestEnvironmentLibraryTest {
     }
 
     @Test public void combinedCatalogIsBoundedInWireBytesBeforePublishingOrReadingMoreStores() throws Exception {
-        Path root = temporary.newFolder().toPath(), archive = temporary.newFile().toPath();
+        Path root = temporary.newFolder().toPath();
         Images images = new Images();
         var catalog = library(root, images);
         String entry = new JSONObject().put("text", "\u754c".repeat(GuestCommandReply.JSON_LIMIT / 6)).toString();
         int wireBytes = entry.getBytes(StandardCharsets.UTF_8).length;
         assertTrue(wireBytes > GuestCommandReply.JSON_LIMIT / 2 && wireBytes < GuestCommandReply.JSON_LIMIT);
         for (String name : List.of("first", "second", "unneeded"))
-            images.applications.put(catalog.restore(archive, name).store(), entry);
+            images.applications.put(images.add(root, name).store(), entry);
         images.commands.clear();
         var output = new ByteArrayOutputStream();
         assertThrows(IOException.class, () -> catalog.writeApplications(output));

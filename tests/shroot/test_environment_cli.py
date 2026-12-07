@@ -62,16 +62,18 @@ def exercise(client, args, cleanup, console, directory, lease):
         return result['output']
 
     def guest(*argv, success=True):
-        return command(['env', 'MAGICDESK_GUEST_HOME=' + directory + '/library',
+        return command(['env', 'SHROOT_LIBRARY=' + directory + '/library',
                         'shroot', *argv], success=success)
 
     command(['mkdir', '-p', directory + '/rw', directory + '/ro'])
     guest('--help')
+    resolver = [] if args.dns == 'preserve' else [
+        '--replace-resolver', command(['magicdesk', 'linux', 'dns', '--print', args.dns])]
     names = []
     for index, image in enumerate(args.images):
         client.call('device.keep_awake', {'durationMillis': 1800000, 'leaseId': lease})
         name = 'linux-' + str(index)
-        guest('install', image, '--name', name, '--dns', args.dns)
+        guest('install', image, '--name', name, *resolver)
         names.append(name)
         output = guest('exec', name, '--', '/bin/sh', '-c',
                        'set -eu\ntest "$(id -u)" = 0\nmkdir -p /mnt /media\n'
@@ -83,17 +85,17 @@ def exercise(client, args, cleanup, console, directory, lease):
         assert command(['cat', directory + '/rw/value']) == 'attached'
         guest('login', name, '--', '/bin/sh', '-c', 'test "$(cat /tmp/manager-value)" = private')
         guest('run', name, '--', '/bin/sh', '-c', 'test "$(cat /tmp/manager-value)" = private')
-        inspected = json.loads(guest('inspect', name))
+        inspected = json.loads(guest('inspect', guest('path', name).strip()))
         assert inspected['kind'] == 'instance' and inspected['guestUsers'] == 1
-    guest('install', args.images[0], '--name', 'independent', '--dns', args.dns)
+    guest('install', args.images[0], '--name', 'independent', *resolver)
     names.append('independent')
     guest('exec', 'independent', '--', '/bin/sh', '-c', 'test ! -e /tmp/manager-value')
-    guest('install', args.images[0], '--name', 'independent', '--dns', args.dns, success=False)
-    assert len(guest('list').strip().splitlines()) == len(names)
+    guest('install', args.images[0], '--name', 'independent', *resolver, success=False)
+    assert {entry['name'] for entry in json.loads(guest('list'))} == set(names)
     verify_busy(client, cleanup, directory, names[0], guest)
     guest('backup', names[0], directory + '/backup.tar.zst')
     guest('restore', directory + '/backup.tar.zst', '--name', 'restored')
-    restored = json.loads(guest('inspect', 'restored'))
+    restored = json.loads(guest('inspect', guest('path', 'restored').strip()))
     assert not restored['sources']
     for name in names:
         guest('remove', name)
@@ -101,7 +103,7 @@ def exercise(client, args, cleanup, console, directory, lease):
     guest('exec', 'restored', '--', '/bin/sh', '-c', 'test "$(cat /tmp/manager-value)" = private')
     guest('remove', 'restored')
     guest('prune')
-    assert not guest('list').strip()
+    assert json.loads(guest('list')) == []
 
 
 def verify_busy(client, cleanup, directory, name, guest):
@@ -132,7 +134,7 @@ def verify_busy(client, cleanup, directory, name, guest):
         holding = client.call('console.open', {'backend': 'shell'})['sessionId']
         def hold():
             try:
-                text = shlex.join(['timeout', '120', 'env', 'MAGICDESK_GUEST_HOME=' + directory + '/library',
+                text = shlex.join(['timeout', '120', 'env', 'SHROOT_LIBRARY=' + directory + '/library',
                                    'shroot', 'exec', name, '--', 'wget', '-qO-',
                                    'http://127.0.0.1:' + str(server.server_port) + rendezvous])
                 held.append(client.call('console.execute', {'sessionId': holding, 'command': text}))

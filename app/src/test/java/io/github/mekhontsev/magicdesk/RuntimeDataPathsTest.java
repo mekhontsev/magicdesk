@@ -23,7 +23,7 @@ public final class RuntimeDataPathsTest {
         ShellExecutionEnvironment.apply(environment, 1210647, false, local, "/apk/libmagicdesk_mksh.so");
         assertEquals("u12_a647", environment.get("USER"));
         assertEquals(app.toString(), environment.get("HOME"));
-        assertEquals(local.linux().toString(), environment.get("MAGICDESK_GUEST_HOME"));
+        assertEquals(local.linux().toString(), environment.get("SHROOT_LIBRARY"));
         assertFalse(environment.containsKey("FPATH"));
         assertThrows(IllegalArgumentException.class, () -> RuntimeDataPaths.privileged(10647));
     }

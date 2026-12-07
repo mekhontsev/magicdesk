@@ -77,7 +77,7 @@ def main():
         client.call('guest.stop', {'name': name, 'launchId': live[0]['launchId']})
         remaining = await_observation(lambda: client.call('guest.launches', {'name': name})['launches'], lambda value: len(value) == 1, 'exact stop')
         assert remaining[0]['launchId'] == live[1]['launchId'], remaining
-        command('shroot', 'stop', name, remaining[0]['launchId'])
+        command('magicdesk', 'linux', 'stop', name, remaining[0]['launchId'])
         for operation in operations: finish(client.call('guest.status', {'operationId': operation}))
         operations.clear()
         assert not client.call('guest.launches', {'name': name})['launches']

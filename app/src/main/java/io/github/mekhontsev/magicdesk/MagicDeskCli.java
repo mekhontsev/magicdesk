@@ -24,6 +24,10 @@ public final class MagicDeskCli {
     private MagicDeskCli() { }
 
     public static void main(String[] args) {
+        if (args.length != 0 && args[0].equals("linux")) {
+            System.exit(MagicDeskLinuxCli.local(java.util.Arrays.copyOfRange(args, 1, args.length)));
+            return;
+        }
         System.exit(run(args, System.in, System.out, System.err, MagicDeskCli::execute));
     }
 
@@ -159,6 +163,7 @@ public final class MagicDeskCli {
         if (command == null) {
             out.append("Usage: magicdesk COMMAND [--argument VALUE] [--args JSON|@file|-]\n")
                     .append("       magicdesk COMMAND --help|--schema\n");
+            out.append("       magicdesk linux --help  (local User or Shell console)\n");
             out.append("\nApplication commands:\n");
             final JSONArray catalog = AutomationCommandCatalog.definitions();
             final List<String> rows = new ArrayList<>();

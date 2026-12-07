@@ -71,7 +71,7 @@ final class ShellExecutionEnvironment {
         environment.put("XDG_STATE_HOME", paths.state().toString());
         environment.put("MAGICDESK_RUNTIME", paths.runtime().toString());
         environment.put("MAGICDESK_TOOLS", paths.tools().toString());
-        environment.put("MAGICDESK_GUEST_HOME", paths.linux().toString());
+        environment.put("SHROOT_LIBRARY", paths.linux().toString());
         environment.put("PATH", paths.tools() + ":" + SYSTEM_PATH);
         environment.put("USER", uid == 0 ? "root" : uid == 2000 ? "shell" : "u" + uid / 100000 + "_a" + (uid % 100000 - 10000));
         environment.put("LOGNAME", environment.get("USER"));

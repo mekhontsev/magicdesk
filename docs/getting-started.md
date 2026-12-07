@@ -132,10 +132,11 @@ service. If **Shell** is missing, complete the [privileged-service setup](#insta
 Shell remains named **Shell** when its actual access is root; Control Panel shows
 that access separately. You do not need to start MagicDesk Desktop.
 
-Choose **User** or **Shell** for `shroot` commands and the Linux installer, not
-**Termux Console** or **Shroot environments**. Those choices open shells in
-Termux or an installed Linux environment instead. The selected executor is saved
-for new consoles; existing sessions and saved launchers keep their own selection.
+Choose the host that should own the installation. **User** and **Shell** include
+Shroot. **Termux Console** uses Termux's own library and needs Shroot installed
+in Termux. The same installer and native commands work in all three. **Shroot
+environments** opens an already installed guest, not its host console.
+Existing sessions and saved launchers keep their selected executor.
 
 Commands marked as running **inside Linux** belong in a terminal in that
 environment, opened through **Shroot environments** or `shroot login NAME`.

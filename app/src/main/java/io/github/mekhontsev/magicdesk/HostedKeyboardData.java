@@ -41,7 +41,7 @@ final class HostedKeyboardData {
             if (!selection.guestStore().isEmpty()) {
                 commands = execution.session("");
                 exported = Path.of(execution.temporaryDirectory()).resolve("xkb-" + java.util.UUID.randomUUID()).toString();
-                String command = GuestEnvironmentCatalog.command("image", "export-tree", selection.guestStore(),
+                String command = GuestEnvironmentCatalog.command("export-tree", selection.guestStore(),
                         selection.directory(), exported);
                 var result = commands.execute(command);
                 if (result.exitCode() != 0) throw new IOException("Cannot export guest XKB data: " + result.output());

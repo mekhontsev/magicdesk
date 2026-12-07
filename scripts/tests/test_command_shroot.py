@@ -112,7 +112,8 @@ class ShrootAdapter(unittest.TestCase):
         self.with_lease(run)
 
     def test_delegated_image_and_raw_launch(self):
-        for prefix in (['exec', '/store'], ['login', '/store'], ['run', '/store'], ['--store', '/store']):
+        for prefix in (['exec', '/store'], ['login', '/store'], ['run', '/store'], ['--store', '/store'],
+                       ['--library', 'library with spaces', '--parent-pid', '42', '--runtime', '/runtime', 'exec', 'work']):
             with self.subTest(prefix=prefix):
                 result = self.delegated(prefix + ['--env', 'PATH=/custom', '--magicdesk', '--', '/bin/sh'])
                 self.assertEqual(result.returncode, 0, result.stderr)

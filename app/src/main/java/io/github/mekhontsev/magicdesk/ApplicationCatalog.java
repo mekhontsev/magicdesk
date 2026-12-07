@@ -178,7 +178,7 @@ final class ApplicationCatalog {
                         var execution = new CommandExecution(context, backend);
                         if (backend == DesktopExecBackend.SHELL && execution.uid != owner)
                             throw new IllegalStateException("Guest catalog executor changed");
-                        var source = GuestApplicationRecords.parse(GuestEnvironmentOperations.read(execution, "", "applications"), backend);
+                        var source = GuestApplicationRecords.parse(GuestEnvironmentOperations.readAndroid(execution, "", "applications"), backend);
                         entries.addAll(source.entries());
                         if (!source.error().isEmpty()) errors.add(backend.wireName + ": " + source.error());
                     } catch (Exception failure) { errors.add(backend.wireName + ": " + ShellAccess.usefulMessage(failure)); }

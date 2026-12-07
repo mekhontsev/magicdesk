@@ -82,7 +82,7 @@ final class GuestEnvironmentCatalog {
                     });
             return () -> TermuxCommandResultReceiver.cancel(request);
         }
-        return new CommandExecution(context, backend).start(command("list", "--json"), "", "Guest catalog", null,
+        return new CommandExecution(context, backend).start(command("list"), "", "Guest catalog", null,
                 (code, output, error) -> {
                     if (error != null || code != 0) loaded.complete(List.of(), error != null ? error : new IOException(output));
                     else deliver(output, backend, loaded);
@@ -97,7 +97,7 @@ final class GuestEnvironmentCatalog {
     }
 
     static String storeCommand(Entry entry, String operation, String... args) {
-        var words = new ArrayList<>(entry.backend().shrootCli().storeCommand(operation, entry.store()));
+        var words = new ArrayList<>(List.of(GuestLaunchPlan.TOOL, operation, entry.store()));
         words.addAll(List.of(args));
         return String.join(" ", words.stream().map(ShellCommandLine::quote).toList());
     }

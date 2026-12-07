@@ -103,7 +103,7 @@ Creating another account does not change the user of an already running desktop.
 it does not follow later Wi-Fi or VPN changes. For Android Private DNS, choose
 explicit guest DNS addresses or keep a working image resolver. No public
 resolver is selected for you. To refresh an inactive environment after changing
-networks, use `shroot dns work system --replace` in its MagicDesk Console.
+networks, use `magicdesk linux dns work system --replace` in its MagicDesk Console.
 On an IPv4-only network, Void's package downloads can be limited to IPv4 with
 `FORCE_IPV4=1 sh ~/install_linux.sh --distro void`.
 
@@ -208,15 +208,23 @@ Alternatively, in **MagicDesk Console**:
 
 ```sh
 shroot list
-shroot inspect work
+magicdesk linux inspect work
 shroot login work
 ```
 
 Run Linux commands such as `apt` in that login shell. Use `exit` to return to
 MagicDesk Console. To run a single command instead, use
 `shroot exec work -- /usr/bin/id`. Each launch starts its own process tree.
-Use `shroot launches work` to list active IDs and `shroot stop work ID` to
+Use `magicdesk linux launches work` to list active IDs and `magicdesk linux stop work ID` to
 cancel one. Stopping a launch does not remove the environment.
+
+`shroot` uses the same native commands in User, Shell and standalone Termux.
+`shroot list` returns JSON; `shroot path work` prints only the store path.
+Use `magicdesk linux --help` for Android-specific commands in a User or Shell
+console. These use the calling console's identity, not a global selected guest.
+Normal launches still attach the folders and services selected for that store.
+Plain `shroot install` preserves the image's resolver by default. ShrootKit
+requests Android DNS explicitly and installs it before publishing the new name.
 
 `shroot --print-library` shows where the selected executor stores Linux.
 Start discovers applications from that executor's default library; pointing a

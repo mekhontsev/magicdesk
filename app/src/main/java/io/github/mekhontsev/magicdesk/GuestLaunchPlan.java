@@ -15,10 +15,6 @@ public record GuestLaunchPlan(GuestEnvironment environment, String directory, Li
             return this == MAGICDESK ? "\"$MAGICDESK_ANDROID_SHELL\" \"$MAGICDESK_TOOLS/shroot\"" : TOOL;
         }
 
-        List<String> storeCommand(String operation, String store) {
-            return this == STANDALONE ? List.of(TOOL, operation, store)
-                    : List.of(TOOL, "image", operation, store);
-        }
     }
     public GuestLaunchPlan(GuestEnvironment environment, String directory, List<String> command) {
         this(environment, directory, command, false);
@@ -61,7 +57,7 @@ public record GuestLaunchPlan(GuestEnvironment environment, String directory, Li
         if (cli == Cli.STANDALONE && (!environment.image() || magicDesk))
             throw new IllegalArgumentException("The standalone Shroot CLI requires a store and no Android command bridge");
         var result = new ArrayList<>(environment.image()
-                ? cli.storeCommand(command.isEmpty() ? "login" : "exec", environment.store())
+                ? List.of(TOOL, command.isEmpty() ? "login" : "exec", environment.store())
                 : List.of(TOOL, "--store", environment.store(), "--home", environment.home()));
         if (!directory.isEmpty()) result.addAll(List.of("--cwd", directory));
         if (environment.image() && !environment.home().isEmpty()) result.addAll(List.of("--env", "HOME=" + environment.home()));

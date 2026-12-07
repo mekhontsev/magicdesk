@@ -11,13 +11,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 /** Presentation adapter to the native catalog; never reads or mutates its records. */
 final class GuestEnvironmentLibrary {
     interface Images { String invoke(String... arguments) throws Exception; }
-    enum SourceKind { REGISTRY, OCI, ROOTFS }
     record Environment(String name, String id, String image, String source, Path store) { }
     private final Path root;
     private final boolean defaultLibrary;
@@ -37,26 +35,10 @@ final class GuestEnvironmentLibrary {
         return images.invoke(command.toArray(String[]::new));
     }
 
-    Environment install(String source, SourceKind kind, String name, String resolver) throws Exception {
-        validateName(name);
-        var arguments = new ArrayList<>(List.of("install", source, "--name", name));
-        if (kind != SourceKind.REGISTRY) arguments.add("--" + kind.name().toLowerCase(Locale.ROOT));
-        if (resolver != null) arguments.addAll(List.of("--resolver", resolver));
-        progress.accept(invoke(arguments.toArray(String[]::new)));
-        return resolve(name);
-    }
-
     void resolver(String name, String contents, boolean replace) throws Exception {
         validateName(name);
         progress.accept(replace ? invoke("resolver", name, contents, "--replace")
                 : invoke("resolver", name, contents));
-    }
-
-    JSONArray catalog() throws Exception {
-        JSONArray result = new JSONArray();
-        for (Environment item : list()) result.put(new JSONObject().put("name", item.name()).put("id", item.id())
-                .put("source", item.source()).put("store", item.store().toString()));
-        return result;
     }
 
     void writeApplications(OutputStream destination) throws Exception {
@@ -154,22 +136,6 @@ final class GuestEnvironmentLibrary {
         return result;
     }
 
-    Environment restore(Path archive, String name) throws Exception {
-        validateName(name);
-        progress.accept(invoke("restore", archive.toAbsolutePath().toString(), "--name", name));
-        return resolve(name);
-    }
-
-    void backup(String name, Path destination) throws Exception {
-        validateName(name);
-        progress.accept(invoke("backup", name, destination.toAbsolutePath().toString()));
-    }
-
-    void remove(String name) throws Exception {
-        validateName(name);
-        progress.accept(invoke("remove", name));
-    }
-
     Environment resolve(String name) throws Exception {
         validateName(name);
         return environment(new JSONObject(invoke("resolve", name)));
@@ -214,8 +180,6 @@ final class GuestEnvironmentLibrary {
         if (id == null || !id.matches("[0-9a-f]{32}")) throw new IllegalArgumentException("Invalid launch identity");
         images.invoke("stop", resolve(name).store().toString(), id);
     }
-
-    void prune() throws Exception { progress.accept(invoke("prune")); }
 
     static void validateName(String name) {
         if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"))

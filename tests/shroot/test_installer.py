@@ -73,7 +73,7 @@ def exercise(client, transport, cleanup, args, destination):
 
         report['executor'] = {'mode': args.executor, 'uid': report['workspaceUid']}
         if args.library:
-            command(['export', 'MAGICDESK_GUEST_HOME=' + args.library])
+            command(['export', 'SHROOT_LIBRARY=' + args.library])
         if args.ipv4:
             command(['export', 'FORCE_IPV4=1'])
         source = _bootstrap.RECIPE
@@ -118,7 +118,7 @@ def exercise(client, transport, cleanup, args, destination):
             report['phases'][name] = 'passed'
 
         phase('resumeExisting' if args.resume else 'freshInstall', install, invocation)
-        inspect = command(['shroot', 'inspect', args.name])
+        inspect = command(['magicdesk', 'linux', 'inspect', args.name])
         report['environment'] = json.loads(inspect)
         checks = ('set -eu\ncat /etc/os-release\n'
                   'test "$(cat /etc/locale.conf)" = ' + shlex.quote('LANG=' + args.locale) + '\n'

@@ -132,7 +132,7 @@ final class ApplicationIcons {
                     var args = new java.util.ArrayList<String>();
                     args.add("icons");
                     selected.forEach(key -> args.add(key.guestReference()));
-                    String text = GuestEnvironmentOperations.read(execution, "", args.toArray(String[]::new));
+                    String text = GuestEnvironmentOperations.readAndroid(execution, "", args.toArray(String[]::new));
                     if (text.length() > keys.size() * 34000) throw new IllegalArgumentException("Icon reply too large");
                     var records = new JSONArray(text);
                     for (int i = 0; i < records.length(); i++) {

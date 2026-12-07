@@ -16,13 +16,17 @@ public class GuestRuntimeTest {
 
     @Test public void printLibraryNeedsNoAndroidRuntimeAndUsesExecutorHome() throws Exception {
         Path home = temporary.newFolder().toPath();
+        var fake = Files.writeString(home.resolve("libshroot_cli.so"),
+                "#!/bin/sh\nif [ \"$1\" = --library ]; then echo \"$2\"; else echo \"$SHROOT_LIBRARY\"; fi\n");
+        assertTrue(fake.toFile().setExecutable(true));
         for (List<String> args : List.of(List.of("--print-library"),
                 List.of("--library", "custom path", "--print-library"))) {
             var command = new java.util.ArrayList<>(List.of("sh", "-c", GuestRuntimeCommand.BODY, "shroot"));
             command.addAll(args);
             var builder = new ProcessBuilder(command).redirectErrorStream(true);
-            builder.environment().remove("MAGICDESK_GUEST_HOME");
+            builder.environment().remove("SHROOT_LIBRARY");
             builder.environment().remove("MAGICDESK_COMMAND_APK");
+            builder.environment().put("MAGICDESK_GUEST_LIBRARIES", home.toString());
             builder.environment().put("HOME", home.toString());
             String output = FixtureCommand.output(builder, 0, 5000);
             assertEquals((args.size() == 1 ? home.resolve("linux").toString() : "custom path") + "\n", output);
@@ -30,24 +34,27 @@ public class GuestRuntimeTest {
         assertFalse(Files.exists(home.resolve("linux")));
     }
 
-    @Test public void publicCommandAndHelpUseShroot() throws Exception {
-        assertEquals("shroot", GuestLaunchPlan.TOOL);
-        var output = new java.io.ByteArrayOutputStream();
-        var previous = System.out;
-        try (var capture = new java.io.PrintStream(output, true, java.nio.charset.StandardCharsets.UTF_8)) {
-            System.setOut(capture);
-            GuestEnvironmentMain.execute(null, new String[]{"--help"});
-        } finally {
-            System.setOut(previous);
+    @Test public void portableCommandsReachNativeCliWithoutRequotingOrKernelProbe() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path prepare = Files.writeString(root.resolve("prepare"),
+                "#!/bin/sh\nprintf 'md_guest=$BUNDLE\\nmd_commands=$BUNDLE\\n'\n");
+        Path cli = Files.writeString(root.resolve("libshroot_cli.so"),
+                "#!/bin/sh\nprintf '%s\\n' \"$SHROOT_LIBRARY\" \"$@\"; exit 37\n");
+        assertTrue(prepare.toFile().setExecutable(true));
+        assertTrue(cli.toFile().setExecutable(true));
+        var script = GuestRuntimeCommand.BODY.replace("/system/bin/app_process", prepare.toString());
+        for (var args : List.of(List.of("--help"), List.of("exec", "--help"), List.of("resolve", "work"),
+                List.of("rootfs-formats"), List.of("list"), List.of("inspect", "./a b"),
+                List.of("install", "https://example.invalid/a", "--rootfs", "--name", "a", "--sha256", "ff",
+                        "--ca-file", "--dns", "--replace-resolver", "nameserver ::1\n"),
+                List.of("--runtime", "/runtime", "--library", "custom dir", "list"))) {
+            var command = new java.util.ArrayList<>(List.of("sh", "-c", script, "shroot"));
+            command.addAll(args);
+            var pb = new ProcessBuilder(command);
+            pb.environment().putAll(java.util.Map.of("BUNDLE", root.toString(), "MAGICDESK_GUEST_LIBRARIES", "/lib",
+                    "SHROOT_LIBRARY", "/selected", "MAGICDESK_COMMAND_APK", "/apk", "MAGICDESK_RUNTIME", "/runtime"));
+            assertEquals("/selected\n" + String.join("\n", args) + "\n", FixtureCommand.output(pb, 37, 5000));
         }
-        String help = output.toString(java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(help.contains("shroot install "));
-        assertTrue(help.contains("shroot login "));
-        assertTrue(help.contains("shroot exec "));
-        assertTrue(help.contains("shroot backup "));
-        assertTrue(help.contains("SHROOT_MACHINE_ENTRY=0"));
-        assertFalse(help.contains("shroot libc"));
-        assertFalse(help.contains("magicdesk-guest"));
     }
 
     @Test public void launchPlanKeepsHostAndGuestPathsAndArgumentsSeparate() {
@@ -191,14 +198,7 @@ public class GuestRuntimeTest {
     @Test public void imageToolIsStagedWithItsRunnerButOnlyExecutionProbesKernel() {
         assertTrue(GuestRuntimeArtifacts.FILES.contains("libshroot_guest_image.so"));
         String script = GuestRuntimeCommand.BODY;
-        int start = script.indexOf("image) shift");
-        int end = script.indexOf("--import) exec", start);
-        assertTrue(start > 0 && end > start);
-        String branch = script.substring(start, end);
-        assertTrue(branch.contains("if [ \"${1-}\" = run ] ||"));
-        assertTrue(branch.contains("--probe >/dev/null || exit $?"));
-        assertTrue(branch.contains("exec \"$md_guest/libshroot_cli.so\" \"$@\""));
-        assertFalse(branch.contains("su "));
+        assertTrue(script.contains("md_cli \"$@\""));
     }
 
     @Test public void graphicalConnectionBelongsToRecipeNotIdentityOrFileEnvironment() {

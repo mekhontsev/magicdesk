@@ -21,7 +21,7 @@ final class RunCommandLaunch {
         String resolvedCommand, resolvedDirectory = request.directory();
         boolean background = request.mode().equals("background");
         if (request.backend().equals("shroot")) {
-            var entry = GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(executor, "", cancellation, "list", "--json"), executor.backend).stream()
+            var entry = GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(executor, "", cancellation, "list"), executor.backend).stream()
                     .filter(value -> value.id().equals(request.environmentId())).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Unknown Shroot environmentId"));
             if (background) {

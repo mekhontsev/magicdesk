@@ -44,7 +44,7 @@ public final class ShellExecutionEnvironmentTest {
         assertEquals("/home/shell/cache", environment.get("XDG_CACHE_HOME"));
         assertEquals("/home/shell/files/state", environment.get("XDG_STATE_HOME"));
         assertEquals("/home/shell/no_backup/runtime", environment.get("MAGICDESK_RUNTIME"));
-        assertEquals("/home/shell/linux", environment.get("MAGICDESK_GUEST_HOME"));
+        assertEquals("/home/shell/linux", environment.get("SHROOT_LIBRARY"));
         assertEquals("shell", environment.get("USER"));
         assertTrue(environment.get("PATH").startsWith(
                 "/home/shell/files/bin:/system/bin"));

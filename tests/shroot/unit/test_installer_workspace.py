@@ -35,7 +35,7 @@ class InstallerWorkspaceTest(unittest.TestCase):
             code, out = 0, ''
             if cmd[0] == 'id':
                 out = '2000\n' + str(root)
-            elif cmd[:2] == ['shroot', 'inspect']:
+            elif cmd[:3] == ['magicdesk', 'linux', 'inspect']:
                 out = '{}'
             elif cmd[-1] == '--resume':
                 if fault == 'lost': raise OSError('transport lost')

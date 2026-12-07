@@ -57,7 +57,7 @@ Extras:
 | `backend` | Required: `app`, `shell`, `termux`, or `shroot`. |
 | `executorUid` | Required for app/Shell/Shroot: the actual executor UID. Shell accepts `2000` or `0`; app accepts only MagicDesk\'s UID. Omit for Termux. |
 | `termuxPackage` | Required only for Termux, e.g. `com.termux`. |
-| `environmentId` | Required only for Shroot; stable UUID from `shroot list --json`. |
+| `environmentId` | Required only for Shroot; stable UUID from `shroot list` (JSON). |
 | `program` | Required absolute executable path in the selected environment. |
 | `arguments` | String array, at most 256 items. No implicit shell expansion. |
 | `environment` | Up to 128 string-valued environment overrides for the program. |

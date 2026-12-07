@@ -9,12 +9,12 @@ final class AutomationGuestEnvironments {
             CommandExecution execution = name.equals("guest.status") || name.equals("guest.cancel") ? null
                     : new CommandExecution(MagicDeskApplication.applicationContext(), DesktopExecBackend.parse(args.optString("backend", "shell")));
             JSONObject data = switch (name) {
-                case "guest.list" -> new JSONObject().put("environments", new JSONArray(GuestEnvironmentOperations.read(execution, args.optString("library", ""), "list", "--json")));
-                case "guest.inspect" -> new JSONObject(GuestEnvironmentOperations.read(execution, args.optString("library", ""), "inspect", args.getString("name")));
-                case "guest.launches" -> new JSONObject().put("launches", new JSONArray(GuestEnvironmentOperations.read(execution,
+                case "guest.list" -> new JSONObject().put("environments", new JSONArray(GuestEnvironmentOperations.read(execution, args.optString("library", ""), "list")));
+                case "guest.inspect" -> new JSONObject(GuestEnvironmentOperations.readAndroid(execution, args.optString("library", ""), "inspect", args.getString("name")));
+                case "guest.launches" -> new JSONObject().put("launches", new JSONArray(GuestEnvironmentOperations.readAndroid(execution,
                         args.optString("library", ""), "launches", args.getString("name"))));
                 case "guest.stop" -> {
-                    GuestEnvironmentOperations.read(execution, args.optString("library", ""), "stop", args.getString("name"), args.getString("launchId"));
+                    GuestEnvironmentOperations.readAndroid(execution, args.optString("library", ""), "stop", args.getString("name"), args.getString("launchId"));
                     yield new JSONObject().put("accepted", true).put("launchId", args.getString("launchId"));
                 }
                 case "guest.start" -> GuestEnvironmentOperations.get().start(args.getJSONArray("arguments"), args.optString("library", ""), execution);

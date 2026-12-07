@@ -13,7 +13,14 @@ int md_command_shroot(int argc, char **argv) {
     if (argc < 3 || argv[0][0] != '/' || argv[1][0] != '/') return 2;
     const char *directory = argv[0];
     --argc; ++argv;
-    int prefix = !strcmp(argv[1], "run") || !strcmp(argv[1], "exec") || !strcmp(argv[1], "login") ? 3 : 1;
+    int prefix = 1;
+    while (prefix < argc && (!strcmp(argv[prefix],"--runtime") || !strcmp(argv[prefix],"--parent-pid")
+            || !strcmp(argv[prefix],"--library"))) {
+        if (prefix+1 >= argc) return 2;
+        prefix += 2;
+    }
+    if (prefix < argc && (!strcmp(argv[prefix],"run") || !strcmp(argv[prefix],"exec")
+            || !strcmp(argv[prefix],"login"))) prefix += 2;
     if (argc < prefix) return 2;
     char **command = calloc((size_t)argc + 16, sizeof(*command));
     if (!command) return 125;

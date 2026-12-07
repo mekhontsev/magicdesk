@@ -25,7 +25,7 @@ a release, also exercise the ordinary user path with the packaged APK:
 1. Open [MagicDesk Console](../../docs/getting-started.md#open-the-android-shell-console)
    and download the maintained installer.
 2. Use the default environment library, without a test-only
-   `MAGICDESK_GUEST_HOME` override or staged helper bundle.
+   `SHROOT_LIBRARY` override or staged helper bundle.
 3. Exercise interactive configuration, DNS repair/cancellation before image
    work, and package-setup retry in the same environment after a resolver
    failure. Use a new independent environment name and retain an incompatible

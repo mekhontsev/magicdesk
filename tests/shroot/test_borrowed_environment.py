@@ -20,7 +20,7 @@ def main():
     shell = Suite(args.output / 'shell', executor='shell')
     try:
         store = shell.command(['/system/bin/sh', '-ec',
-            'MAGICDESK_GUEST_HOME="$1" shroot path "$2"', 'resolve', str(args.library), args.name], quiet=True).strip()
+            'SHROOT_LIBRARY="$1" shroot path "$2"', 'resolve', str(args.library), args.name], quiet=True).strip()
         shell.command(shell.image_command('prepare', store), quiet=True)
         if shell.command(shell.image_command('launches', store), quiet=True).strip():
             raise RuntimeError('Stop the installed environment before borrowing it')

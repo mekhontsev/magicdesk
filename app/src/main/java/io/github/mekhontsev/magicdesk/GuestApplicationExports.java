@@ -23,7 +23,7 @@ final class GuestApplicationExports {
         LauncherExports.requireIdentity(context,target);
         var execution=new CommandExecution(context,target.shellUid()>=10000 ? DesktopExecBackend.APP : DesktopExecBackend.SHELL);
         if (execution.uid!=target.shellUid()) throw new SecurityException("Environment executor changed");
-        var environments=GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(execution,"","list","--json"),execution.backend);
+        var environments=GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(execution,"","list"),execution.backend);
         var source=environments.stream().filter(value -> value.store().equals(target.path())).findFirst()
                 .orElseThrow(() -> new IOException("Linux environment is no longer installed"));
         var identity=LauncherSigningIdentity.load();

@@ -53,6 +53,10 @@ final class GuestLaunchSettings {
     static String arguments() {
         return "md_launch_root=\"$HOME/"+DIR+"\"\n"+"""
                 if [ -d "$md_launch_root" ]; then
+                    case "$md_store" in */*|.|..) ;; *)
+                        md_store=$(md_parent=; md_cli path "$md_store") || exit $?
+                        md_selected= ;;
+                    esac
                     md_launch_store=${md_store%/}
                     case "$md_launch_store/" in /*/../*|*/./*|*//*|[!/]*) md_launch_store=$(realpath -- "$md_store") || exit 1;; esac
                     md_launch_file="$md_launch_root$md_launch_store"
