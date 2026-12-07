@@ -54,15 +54,17 @@ public final class IndependentEnvironmentLifecycleTest {
                 """);
     }
 
-    @Test public void connectionAcceptanceAndCancellationSurviveLateServiceBinding() throws Exception {
-        String source=Path.of("../guest-template/src/main/java/io/github/mekhontsev/magicdesk/guestapp/EnvironmentActivity.java")
-                .toAbsolutePath().normalize().toString();
-        String methods=RuntimeSourceFixture.methods(source,"onActivityResult","deliverConnectionResult","onServiceConnected");
+    @Test public void connectionAndArchiveResultsSurviveLateServiceBinding() throws Exception {
+        var guest=Path.of("../guest-template/src/main/java/io/github/mekhontsev/magicdesk/guestapp").toAbsolutePath().normalize();
+        String methods=RuntimeSourceFixture.methods(guest.resolve("EnvironmentActivity.java").toString(),
+                "onActivityResult","deliverConnectionResult","onServiceConnected");
+        String archive=RuntimeSourceFixture.nestedClass(guest.resolve("EnvironmentService.java").toString(),"Archive");
         RuntimeSourceFixture.verify("""
                 interface IBinder { }
                 static class ComponentName { }
-                static class Intent { Object getData() { return null; } }
+                static class Intent { final Object uri=new Object(); Object getData() { return uri; } }
                 static class EnvironmentService {
+                """ + archive + """
                     Runnable observer;
                     Intent accepted;
                     int cancelled;
@@ -82,9 +84,16 @@ public final class IndependentEnvironmentLifecycleTest {
                     Terminal terminal=new Terminal();
                     Runnable updated=() -> { };
                     Object pending;
-                    boolean pendingExport,waitingForArchive,pendingConnectionResult;
+                    EnvironmentService.Archive pendingAction;
+                    boolean waitingForArchive,pendingConnectionResult;
                     Intent pendingConnection;
-                    void openPending() { }
+                    Object receivedUri;
+                    EnvironmentService.Archive receivedAction;
+                    void openPending() {
+                        if (service==null || pending==null) return;
+                        check(receivedUri==null,"Archive delivered twice");
+                        receivedUri=pending; receivedAction=pendingAction; pending=null;
+                    }
                 """ + methods + """
                 }
                 public static void verify() {
@@ -101,6 +110,27 @@ public final class IndependentEnvironmentLifecycleTest {
                             check(!activity.pendingConnectionResult && activity.pendingConnection==null,"Result retained after delivery");
                             activity.deliverConnectionResult();
                             check(service.cancelled==(accept ? 0 : 1),"Cancellation delivered twice");
+                            check(activity.receivedUri==null,"Connection result treated as archive");
+                        }
+                    }
+                    var actions=Map.of(1,EnvironmentService.Archive.IMPORT,7,EnvironmentService.Archive.BACKUP,
+                            10,EnvironmentService.Archive.TRANSFER);
+                    for (var route : actions.entrySet()) for (boolean bound : new boolean[]{false,true}) {
+                        for (boolean accept : new boolean[]{false,true}) {
+                            var activity=new Activity();
+                            var service=new EnvironmentService();
+                            if (bound) activity.service=service;
+                            activity.waitingForArchive=true;
+                            var reply=new Intent();
+                            activity.onActivityResult(route.getKey(),accept ? -1 : 0,reply);
+                            check(!activity.waitingForArchive,"Picker stayed pending");
+                            if (!bound) {
+                                check(activity.pending==(accept ? reply.uri : null),"Archive lost before binding");
+                                activity.onServiceConnected(new ComponentName(),new EnvironmentService.Connection(service));
+                            }
+                            check(activity.receivedUri==(accept ? reply.uri : null)
+                                    && activity.receivedAction==(accept ? route.getValue() : null),"Wrong archive delivery");
+                            check(service.accepted==null && service.cancelled==0,"Archive result treated as connection");
                         }
                     }
                 }
