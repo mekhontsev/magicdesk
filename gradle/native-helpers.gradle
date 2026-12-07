@@ -203,17 +203,19 @@ def configureGuest = tasks.register('configureGuestRuntime', Exec) {
     doFirst {
         commandLine(['cmake', '-S', rootProject.file('native/shroot'), '-B', guestBuild,
                 '-G', 'Ninja', "-DANDROID_PLATFORM_LEVEL=${android.defaultConfig.minSdk}",
-                "-DSHROOT_BUILD_TESTS=${guestFixtures}"] + cmakeAndroidTarget())
+                "-DSHROOT_BUILD_TESTS=${guestFixtures}", '-DSHROOT_BUILD_CURL_TOOL=ON',
+                '-DSHROOT_CURL_TOOL_CA_PATH=/apex/com.android.conscrypt/cacerts'] + cmakeAndroidTarget())
     }
 }
 def buildGuest = tasks.register('buildGuestRuntime', Exec) {
     dependsOn configureGuest
-    commandLine 'cmake', '--build', guestBuild, '--target', 'shroot-cli', 'bootstrap', 'supervisor', 'run', 'service', 'image', '--parallel', '2'
+    commandLine 'cmake', '--build', guestBuild, '--target', 'shroot-cli', 'bootstrap', 'supervisor', 'run', 'service', 'image', 'curl', '--parallel', '2'
 }
 def packageGuest = tasks.register('packageGuestRuntime', Copy) {
     dependsOn buildGuest
     from(guestBuild) { include 'libshroot_guest_bootstrap.so', 'libshroot_guest_supervisor.so', 'libshroot_guest_run.so', 'libshroot_guest_service.so', 'libshroot_guest_image.so' }
     from(new File(guestBuild, 'shroot')) { rename { 'libshroot_cli.so' } }
+    from(new File(guestBuild, '_deps/shroot_curl-build/src/curl')) { rename { 'libmagicdesk_curl.so' } }
     into new File(nativeOutputRoot, 'arm64-v8a')
     doFirst {
         delete fileTree(new File(nativeOutputRoot, 'arm64-v8a')) {

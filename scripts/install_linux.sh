@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from a saved file in a MagicDesk User or Shell console; stdin is used for questions.
+# Run from a saved file in the host console; stdin is used for questions.
 set -eu
 
 # Raise this floor only when recipes require newer APK behavior.
@@ -42,8 +42,9 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
   --fonts F     basic, cjk (default for Chinese/Japanese/Korean locales), keep
   --package P   Additional repository package (repeatable)
   --cache C     keep (default), clean (package downloads only, not Mesa work)
-  --dns POLICY  auto (default: current network), preserve (image DNS), or IP[,IP...]
-                auto/system copies the current network's DNS once; VPN is allowed
+  --dns POLICY  auto (default), preserve (image DNS), or IP[,IP...]
+                auto/system uses the Android network in MagicDesk or the host
+                resolv.conf in standalone Shroot (Termux: $PREFIX/etc/resolv.conf)
                 Android Private DNS needs an explicit guest DNS choice
   --yes         Accept the selected configuration without questions
   --resume      Continue in --name NAME; detect distribution, preserve GUI by default
@@ -81,7 +82,7 @@ nixos-rebuild boot. Edit configuration.nix for your own settings; --resume
 retains it. Plasma is the default desktop. Packages use Nix attributes, for example --package ripgrep.
 Graphical sessions run independently; selecting a generation does not boot its system services.
 HELP
-    printf '\nRequires MagicDesk %s or newer (versionCode %s).\n' \
+    printf '\nRecipe downloads require curl. In a MagicDesk console, the installer requires MagicDesk %s or newer (versionCode %s).\n' \
         "$MIN_MAGICDESK_VERSION_NAME" "$MIN_MAGICDESK_VERSION_CODE"
 }
 
@@ -8107,22 +8108,54 @@ if __name__ == '__main__':
 READER
 }
 
+download_file() (
+    command -v curl >/dev/null 2>&1 || fail 'Downloading recipe files requires curl.'
+    part=$(mktemp "${2%/*}/.shroot-download.XXXXXXXX") || exit 1
+    trap 'rm -f -- "$part"' 0
+    trap 'exit 1' HUP INT TERM
+    status=$(curl -q --globoff --fail --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 30 --speed-time 60 --speed-limit 1 \
+        --output "$part" --write-out '%{http_code}' -- "$1") || exit $?
+    [ "$status" = 200 ] || fail "Incomplete download: HTTP $status for $1"
+    if [ "$#" = 3 ]; then
+        actual=$(sha256sum < "$part") || exit 1
+        [ "${actual%% *}" = "$3" ] || fail "SHA-256 mismatch for $1"
+    fi
+    mv -fT -- "$part" "$2"
+)
+
 download_verified() {
     file="$downloads/${1##*/}"
     if [ -f "$file" ] && [ ! -L "$file" ]; then
         actual=$(sha256sum "$file"); actual=${actual%% *}
         if [ "$actual" = "$2" ]; then printf 'Using verified %s\n' "$file"; return; fi
     fi
-    magicdesk download "$1" "$file" --sha256 "$2"
+    download_file "$1" "$file" "$2"
 }
 
-import_helper() { MAGICDESK_GUEST_HOME="$import_work/library" shroot "$@"; }
+import_helper() { shroot --library "$import_work/library" "$@"; }
+
+rootfs_formats() {
+    if [ "$installer_host" = magicdesk ]; then shroot image rootfs-formats
+    else shroot rootfs-formats; fi
+}
+
+install_image() (
+    runner=$1; shift
+    if [ "$installer_host" = magicdesk ]; then set -- "$@" --dns "$dns"
+    elif [ "$dns" != preserve ]; then set -- "$@" --replace-resolver "$resolver_text"; fi
+    "$runner" install "$@"
+)
 
 prepare_downloads() {
     # An explicit library need not exist until its first install. An existing
     # or inaccessible catalog must still pass native admission before download.
-    library=${MAGICDESK_GUEST_HOME:-}
-    if [ -z "$library" ] || [ -e "$library" ] || [ -L "$library" ] ||
+    if [ "$installer_host" = standalone ]; then
+        shroot list >/dev/null
+        if shroot resolve "$name" >/dev/null 2>&1; then
+            fail "Environment $name already exists; use --resume to continue setup."
+        fi
+    elif [ -z "$library" ] || [ -e "$library" ] || [ -L "$library" ] ||
         [ ! -x "$(dirname -- "$library")" ]; then
         environments=$(shroot list)
         if printf '%s\n' "$environments" | cut -f1 | grep -Fxq "$name"; then
@@ -8143,20 +8176,20 @@ prepare_import_helper() {
     mkdir "$import_work/exchange"
     # Validate the selected DNS policy before fetching the multi-GB recovery archive.
     stage='preparing the temporary Python environment'
-    import_helper install 'python@sha256:fe368aeff9df1995b57f0aa9bbced949a2a98fb3e6dfd92568e5f6acea6220f7' --name unpack --dns "$dns"
+    install_image import_helper 'python@sha256:fe368aeff9df1995b57f0aa9bbced949a2a98fb3e6dfd92568e5f6acea6220f7' --name unpack
 }
 
 prepare_rootfs() {
     prepare_downloads
     case "$source" in
         *.xz)
-            shroot image rootfs-formats 2>/dev/null | grep -Fxq xz ||
-                fail 'This rootfs requires XZ support. Update MagicDesk and open a new User or Shell console before installing.' ;;
+            rootfs_formats 2>/dev/null | grep -Fxq xz ||
+                fail 'This rootfs requires XZ support. Update MagicDesk or your standalone Shroot before installing.' ;;
     esac
     if [ -n "$source_checksum" ]; then
         stage="reading the official $distro rootfs checksum"
         checksum_file="$downloads/${source##*/}.sha256"
-        magicdesk download "$source_checksum" "$checksum_file"
+        download_file "$source_checksum" "$checksum_file"
         source_sha=$(awk -v name="${source##*/}" '
             NF == 2 && ($2 == name || $2 == "*" name) {
                 if (length($1) != 64 || $1 ~ /[^0-9A-Fa-f]/) exit 1
@@ -8264,10 +8297,53 @@ default_fonts() {
         *) printf 'basic\n' ;;
     esac
 }
+prepare_dns() {
+    if [ "$installer_host" = magicdesk ]; then shroot dns --check "$dns"; return; fi
+    case "$dns" in
+        preserve) return 0 ;;
+        system)
+            file=/etc/resolv.conf
+            if [ -n "${PREFIX:-}" ] && [ -r "$PREFIX/etc/resolv.conf" ]; then file=$PREFIX/etc/resolv.conf; fi
+            awk '$1 == "nameserver" && NF >= 2 && ++n <= 3 {print "nameserver " $2}
+                 END {if (!n) exit 1}' "$file" || { printf 'No nameservers available in %s\n' "$file" >&2; return 1; } ;;
+        *)
+            matches_setting "$dns" '^[0-9A-Fa-f:.,]+$' || return 1
+            printf '%s\n' "$dns" | awk -F, '
+                function ipv4(s, a,i) {
+                    if (split(s,a,"[.]") != 4) return 0
+                    for (i=1;i<=4;i++) if (a[i] !~ /^[0-9]+$/ || a[i] ~ /^0[0-9]/ || a[i]+0 > 255) return 0
+                    return 1
+                }
+                function groups(s, a,n,i) {
+                    if (s == "") return 0
+                    n=split(s,a,":")
+                    for (i=1;i<=n;i++) if (!length(a[i]) || length(a[i])>4 || a[i] !~ /^[0-9A-Fa-f]+$/) return -1
+                    return n
+                }
+                function address(s, p,l,r,v4) {
+                    if (!index(s,":")) return ipv4(s)
+                    if (index(s,".")) {
+                        v4=s; sub(/^.*:/,"",v4)
+                        if (!ipv4(v4)) return 0
+                        s=substr(s,1,length(s)-length(v4)) "0:0"
+                    }
+                    p=index(s,"::")
+                    if (!p) return groups(s)==8
+                    l=groups(substr(s,1,p-1)); r=groups(substr(s,p+2))
+                    return l>=0 && r>=0 && l+r<8
+                }
+                { if (NF>3) exit 1; for (i=1;i<=NF;i++) { if (!address($i)) exit 1; print "nameserver " $i } }' ||
+                { printf 'Expected 1-3 IPv4 or IPv6 nameserver addresses.\n' >&2; return 1; } ;;
+    esac
+}
 check_dns() {
     while :; do
         [ "$dns" != auto ] || dns=system
-        if dns_error=$(shroot dns --check "$dns" 2>&1); then return; fi
+        if dns_error=$(prepare_dns 2>&1); then
+            resolver_text="$dns_error
+"
+            return
+        fi
         printf '\nCannot prepare guest DNS.\n%s\n' "$dns_error" >&2
         printf '%s\n' \
             'Check the current connection, then choose auto to try again, or choose another DNS option.' \
@@ -8428,11 +8504,18 @@ while [ "$#" -gt 0 ]; do
 done
 if [ "$resume" = yes ]; then
     [ -n "$name" ] || fail '--resume requires --name NAME.'
-    [ -z "$dns" ] && [ -z "$image" ] || fail '--resume retains image and DNS; use shroot dns to change DNS.'
+    [ -z "$dns" ] && [ -z "$image" ] || fail '--resume retains the installed image and DNS; omit --image and --dns.'
 fi
 
-command -v shroot >/dev/null 2>&1 || fail 'Open a MagicDesk User or Shell console with Shroot available first. This installer does not install PRoot environments.'
-require_magicdesk_version
+command -v shroot >/dev/null 2>&1 || fail 'This installer requires Shroot in the host console. It does not install PRoot environments.'
+if [ -n "${MAGICDESK_GUEST_LIBRARIES:-}" ]; then
+    installer_host=magicdesk
+    require_magicdesk_version
+    library=${MAGICDESK_GUEST_HOME:-}
+else
+    installer_host=standalone
+    library=$(shroot --print-library) || fail 'Cannot locate the standalone Shroot library.'
+fi
 initial_activation=no
 if [ "$resume" = yes ]; then
     validate_name "$name"
@@ -8581,7 +8664,7 @@ if [ "$resume" = no ]; then
 fi
 
 printf '\n%s %s ARM64 | %s | GUI=%s | graphics=%s\n' "$distro" "$version" "$name" "$gui" "$gpu"
-printf 'Library: %s | runtime: Shroot (managed)\n' "${MAGICDESK_GUEST_HOME:-$HOME/linux}"
+printf 'Library: %s | runtime: Shroot (%s)\n' "${library:-$HOME/linux}" "$installer_host"
 printf 'Locale=%s | timezone=%s | fonts=%s | application entries=%s\n' "$locale_name" "$zone" "$fonts" "$protocol"
 printf 'Guest account=%s | extra packages=%s | package cache=%s\n' "${new_user:-unchanged}" "${extras:-none}" "$cache"
 if uses_build_jobs; then
@@ -8631,8 +8714,7 @@ trap finish 0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-runtime_features=$(shroot --probe)
-printf '%s\n' "$runtime_features"
+if [ "$installer_host" = magicdesk ]; then shroot --probe; else shroot --version; fi
 if [ "$resume" = no ]; then
     case "$source_kind" in
         recovery) prepare_recovery ;;
@@ -8640,12 +8722,12 @@ if [ "$resume" = no ]; then
     esac
     stage='installing the Linux image'
     case "$source_kind" in
-        recovery) shroot install "$image" --oci --name "$name" --dns "$dns" ;;
-        rootfs) shroot install "$image" --rootfs --name "$name" --dns "$dns" ;;
-        oci) shroot install "$image" --name "$name" --dns "$dns" ;;
+        recovery) install_image shroot "$image" --oci --name "$name" ;;
+        rootfs) install_image shroot "$image" --rootfs --name "$name" ;;
+        oci) install_image shroot "$image" --name "$name" ;;
     esac
     import_committed=yes
-    if [ "$dns" != preserve ]; then
+    if [ "$installer_host" = magicdesk ] && [ "$dns" != preserve ]; then
         stage='applying selected DNS to the new environment'
         shroot dns "$name" "$dns" --replace || {
             dns_status=$?
@@ -8720,7 +8802,10 @@ while :; do
             dns)
                 ask_dns "$dns"
                 check_dns "$setup_status"
-                [ "$dns" = preserve ] || shroot dns "$name" "$dns" --replace
+                if [ "$dns" != preserve ]; then
+                    if [ "$installer_host" = magicdesk ]; then shroot dns "$name" "$dns" --replace
+                    else shroot resolver "$name" "$resolver_text" --replace; fi
+                fi
                 break ;;
             cancel) exit "$setup_status" ;;
             *) printf 'Choose retry, dns, or cancel.\n' >&2 ;;
@@ -8777,6 +8862,12 @@ stage=complete
 printf '\nLinux is ready: %s (%s %s)\n' "$name" "$distro" "$version"
 gui_notice
 printf '\nNext steps:\n'
+if [ "$installer_host" = standalone ]; then
+    printf 'Console: shroot login %s\n' "$name"
+    if [ -n "$new_user" ]; then printf 'User console: shroot login %s --user %s\n' "$name" "$new_user"; fi
+    printf 'Backup (close its applications first): shroot backup %s "$HOME/%s.tar.zst"\n' "$name" "$name"
+    exit 0
+fi
 if [ "$gui" != none ]; then
     printf 'In MagicDesk Control Panel, select a display and open Apps (Start).\n'
     printf 'Press Refresh beside the search field to load installed Linux entries.\n'

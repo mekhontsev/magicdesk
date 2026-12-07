@@ -31,22 +31,19 @@ public final class MagicDeskCli {
     interface ArgumentSource { String read(String value) throws IOException; }
 
     static int run(String[] argv, InputStream input, PrintStream out, PrintStream err, Executor executor) {
-        if (argv.length > 0 && argv[0].equals("download")) {
-            return DownloadCommand.run(argv, out, err, HttpGet.SYSTEM);
-        }
-        return runApplication(argv, value -> readArguments(value, input), out, err, executor, true);
+        return runApplication(argv, value -> readArguments(value, input), out, err, executor);
     }
 
     static int runApplication(String[] argv, ArgumentSource source, PrintStream out, PrintStream err,
-            Executor executor, boolean showAndroidHelp) {
+            Executor executor) {
         try {
             if (argv.length == 0 || argv[0].equals("--help")) {
-                out.print(help(null, showAndroidHelp));
+                out.print(help(null));
                 return 0;
             }
             final String name = argv[0];
             if (argv.length == 2 && argv[1].equals("--help")) {
-                out.print(help(AutomationCommandCatalog.describe(name), showAndroidHelp));
+                out.print(help(AutomationCommandCatalog.describe(name)));
                 return 0;
             }
             if (argv.length == 2 && argv[1].equals("--schema")) {
@@ -157,14 +154,11 @@ public final class MagicDeskCli {
         return AutomationCommandWire.decodeText(bytes);
     }
 
-    private static String help(JSONObject command, boolean showAndroidHelp) throws JSONException {
+    private static String help(JSONObject command) throws JSONException {
         final StringBuilder out = new StringBuilder();
         if (command == null) {
             out.append("Usage: magicdesk COMMAND [--argument VALUE] [--args JSON|@file|-]\n")
                     .append("       magicdesk COMMAND --help|--schema\n");
-            if (showAndroidHelp) out.append("       magicdesk download [--sha256 HASH] URL FILE\n\n")
-                    .append("Local commands (no command channel):\n")
-                    .append("download  Download and atomically replace a file\n");
             out.append("\nApplication commands:\n");
             final JSONArray catalog = AutomationCommandCatalog.definitions();
             final List<String> rows = new ArrayList<>();

@@ -51,7 +51,7 @@ final class AutomationCliWire {
             write(out, value);
             // EVENT_WAIT: guest supplies its own stdin/file; socket deadline bounds a missing response.
             return read(in, AutomationCommandWire.REQUEST_LIMIT);
-        }, stdout, stderr, executor, false);
+        }, stdout, stderr, executor);
         if (stdout.checkError() || stderr.checkError()) throw new IOException("CLI output delivery failed; outcome unknown");
         out.writeInt(EXIT);
         out.writeInt(status);

@@ -91,7 +91,8 @@ into ART or the freestanding syscall bootstrap.
 The native guest image utility links libarchive 3.8.9 (BSD-style licenses),
 zlib 1.3.2 (zlib license), Zstandard 1.5.7 (BSD license), liblzma 5.8.4
 (0BSD, XZ decoding only), and Mbed TLS 3.6.7 (Apache-2.0) for SHA-256.
-HTTPS installation uses libcurl 8.23.0 with Mbed TLS, not a bundled curl command.
+HTTPS installation uses libcurl 8.23.0 with Mbed TLS. User and Shell consoles
+also include the curl HTTP(S) command built from the same sources.
 See Shroot's [archive dependencies](https://github.com/mekhontsev/shroot/blob/develop/image-dependencies.cmake)
 and [HTTP/TLS dependencies](https://github.com/mekhontsev/shroot/blob/develop/cmake/ImageHttp.cmake)
 for the pinned sources. Their notices are packaged under `assets/licenses/guest-images`,

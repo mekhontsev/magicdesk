@@ -1,6 +1,7 @@
 """Installer orchestration without modifying the host or downloading packages."""
 import configparser
 import errno
+import hashlib
 import io
 import json
 import os
@@ -32,6 +33,12 @@ class InstallLinuxTest(unittest.TestCase):
         self.version_log = self.directory / "version.jsonl"
         self.dns_log = self.directory / "dns.jsonl"
         self.payload = self.directory / "guest.sh"
+        # Substitute only the published payload digests: downloads and cache hits
+        # still go through the real verifier with known fixture bytes.
+        self.script = self.directory / "install_linux.sh"
+        digest = hashlib.sha256(b"rootfs").hexdigest()
+        self.script.write_text(re.sub(r"(source_sha=|download_verified [^\n]+ ')[a-f0-9]{64}",
+                                      lambda m: m[1] + digest, SCRIPT.read_text()))
         stub = self.directory / "shroot"
         stub.write_text("#!" + sys.executable + r'''
 import json, os, sys
@@ -40,6 +47,10 @@ if Path(sys.argv[0]).name == "id":
     print(os.environ.get("TEST_UID", "2000"))
     sys.exit(0)
 args = sys.argv[1:]
+if args[:1] == ["--library"]:
+    path = Path(args[1])
+    assert path.name == "library" and path.parent.parent == Path(os.environ["TMPDIR"])
+    args = args[2:]
 if Path(sys.argv[0]).name == "settings":
     assert args == ["--user", "current", "get", "system", "system_locales"]
     print(os.environ.get("TEST_ANDROID_LOCALES", "null"))
@@ -76,11 +87,16 @@ if args[:2] == ["dns", "--check"]:
             sys.exit(1)
     sys.exit(0)
 with open(os.environ["TEST_LOG"], "a") as log:
-    log.write(json.dumps(args) + "\n")
+    event = ["download", args[-1], args[args.index("--output")+1]] if Path(sys.argv[0]).name == "curl" else args
+    log.write(json.dumps(event) + "\n")
 stage = args[0]
 if stage == "--probe":
     print(os.environ.get("TEST_RUNTIME_FEATURES", "machine-entry=1"))
-if args == ["image", "rootfs-formats"]:
+if stage == "--print-library":
+    print(str(Path(os.environ["HOME"]) / "native-library"))
+if stage == "resolve":
+    sys.exit(0 if args[1] in os.environ.get("TEST_ENVIRONMENTS", "").splitlines() else 1)
+if args in (["image", "rootfs-formats"], ["rootfs-formats"]):
     print(os.environ.get("TEST_ROOTFS_FORMATS", "tar\ngzip\nzstd\nxz"))
     sys.exit(int(os.environ.get("TEST_FORMATS_STATUS", "0")))
 if stage == "path":
@@ -89,16 +105,22 @@ if stage == "path":
 if args[:2] == ["image", "exec"]:
     args = args[1:]
     stage = "exec"
-if Path(sys.argv[0]).name == "magicdesk":
+if Path(sys.argv[0]).name == "curl":
+    import hashlib
+    assert args[0] == "-q" and args[args.index("--proto")+1] == "=https"
+    assert args[args.index("--proto-redir")+1] == "=https" and args[-2] == "--"
+    payload = b"rootfs"
     if os.environ.get("TEST_FAIL") == "download":
         print("test download/checksum failure", file=sys.stderr)
         sys.exit(23)
-    if args[1].endswith('.sha256'):
-        default = 'a' * 64 + '  ' + Path(args[1][:-7]).name + '\n'
-        Path(args[2]).write_text(os.environ.get('TEST_CHECKSUM', default))
+    if args[-1].endswith(".sha256"):
+        default = hashlib.sha256(payload).hexdigest() + "  " + Path(args[-1][:-7]).name
+        payload = os.environ.get('TEST_CHECKSUM', default).encode()
     else:
-        Path(args[2]).write_bytes(b"test download")
-    sys.exit(0)
+        payload = os.environ.get("TEST_ARCHIVE", "rootfs").encode()
+    Path(args[args.index("--output")+1]).write_bytes(payload)
+    print(os.environ.get("TEST_HTTP_STATUS", "200"), end="")
+    sys.exit(int(os.environ.get("TEST_CURL_EXIT", "0")))
 if stage == "list":
     print(os.environ.get("TEST_ENVIRONMENTS", ""))
 if stage in ("exec", "login"):
@@ -154,17 +176,17 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         (self.directory / "id").chmod(0o755)
         shutil.copyfile(stub, self.directory / "magicdesk")
         (self.directory / "magicdesk").chmod(0o755)
-        for command in ("settings", "getprop"):
+        for command in ("settings", "getprop", "curl"):
             shutil.copyfile(stub, self.directory / command)
             (self.directory / command).chmod(0o755)
         self.environment = dict(os.environ, HOME=str(self.directory), PATH=str(self.directory) + os.pathsep + os.environ["PATH"],
                                 TEST_LOG=str(self.log), TEST_PAYLOAD=str(self.payload), TMPDIR=str(self.directory),
-                                TEST_DNS_LOG=str(self.dns_log),
+                                TEST_DNS_LOG=str(self.dns_log), MAGICDESK_GUEST_LIBRARIES="fixture", MAGICDESK_COMMAND_APK="fixture.apk",
                                 TEST_VERSION_LOG=str(self.version_log), TEST_VERSION_CODE=str(MIN_VERSION_CODE))
 
     def run_script(self, *args, **environment):
         # EVENT_WAIT: installer exit; timeout fails a stuck subprocess.
-        return subprocess.run(["sh", str(SCRIPT), *args], input="", text=True, capture_output=True,
+        return subprocess.run(["sh", str(self.script), *args], input="", text=True, capture_output=True,
                               env=dict(self.environment, **environment), timeout=15)
 
     def calls(self):
@@ -178,6 +200,60 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
 
     def dns_checks(self):
         return [json.loads(line) for line in self.dns_log.read_text().splitlines()] if self.dns_log.exists() else []
+
+    def test_standalone_download_cache_and_resolver(self):
+        options = ('--yes', '--distro', 'opensuse', '--dns', '::1,192.0.2.1')
+        for cached in (False, True):
+            self.log.unlink(missing_ok=True)
+            result = self.run_script(*options, MAGICDESK_GUEST_LIBRARIES='')
+            self.assertEqual(0, result.returncode, result.stderr)
+            calls = self.calls()
+            fetches = [c[1] for c in calls if c[0] == 'download']
+            self.assertEqual(1 if cached else 2, len(fetches))
+            self.assertTrue(fetches[0].endswith('.sha256'))
+            self.assertIn(['rootfs-formats'], calls)
+            install = next(c for c in calls if c[0] == 'install')
+            self.assertEqual(['--replace-resolver', 'nameserver ::1\nnameserver 192.0.2.1\n'], install[-2:])
+            self.assertEqual([], self.version_calls())
+            self.assertNotIn('--magicdesk', result.stdout)
+
+    def test_standalone_bad_response_does_not_replace_cache(self):
+        cache = self.directory / 'downloads'
+        cache.mkdir()
+        old = cache / 'alpine-minirootfs-3.25.0-aarch64.tar.gz'
+        old.write_bytes(b'old')
+        for fault in ({'TEST_ARCHIVE': 'wrong digest'}, {'TEST_HTTP_STATUS': '206'}, {'TEST_CURL_EXIT': '18'}):
+            self.log.unlink(missing_ok=True)
+            result = self.run_script('--yes', '--distro', 'alpine', '--dns', 'preserve',
+                                     MAGICDESK_GUEST_LIBRARIES='', **fault)
+            self.assertNotEqual(0, result.returncode)
+            self.assertEqual(b'old', old.read_bytes())
+            self.assertEqual([old], list(cache.iterdir()))
+            self.assertFalse(any(c[0] == 'install' for c in self.calls()))
+
+    def test_standalone_oci_dns_and_resume_without_downloader(self):
+        (self.directory / 'curl').unlink()
+        prefix = self.directory / 'prefix'
+        (prefix / 'etc').mkdir(parents=True)
+        (prefix / 'etc/resolv.conf').write_text('search example\nnameserver 192.0.2.9\n')
+        for dns in ('system', 'preserve', '::ffff:192.0.2.1'):
+            self.log.unlink(missing_ok=True)
+            result = self.run_script('--yes', '--distro', 'fedora', '--dns', dns,
+                                     MAGICDESK_GUEST_LIBRARIES='', PREFIX=str(prefix))
+            self.assertEqual(0, result.returncode, result.stderr)
+            install = next(c for c in self.calls() if c[0] == 'install')
+            self.assertEqual(dns != 'preserve', '--replace-resolver' in install)
+            if dns == 'system':
+                self.assertEqual('nameserver 192.0.2.9\n', install[-1])
+        for dns in ('1.2.3.999', '::1:::2', '::1,', '::::', '1.1.1.1,::1,::1,::1'):
+            self.log.unlink(missing_ok=True)
+            result = self.run_script('--yes', '--distro', 'alpine', '--dns', dns, MAGICDESK_GUEST_LIBRARIES='')
+            self.assertNotEqual(0, result.returncode)
+            self.assertEqual([['--print-library']], self.calls())
+        self.log.unlink()
+        result = self.run_script('--yes', '--resume', '--name', 'debian', '--gui', 'none', MAGICDESK_GUEST_LIBRARIES='')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(all(c[0] in ('--print-library', '--version', 'login') for c in self.calls()))
 
     def test_dns_failure_stops_unattended_install_before_any_image_work(self):
         for distro in ('alpine', 'steamos', 'void'):
@@ -510,7 +586,7 @@ if os.environ.get("TEST_FAIL") == stage and "MAGICDESK_BUILD_PHASE=dependencies"
         if MIN_VERSION_CODE == int(properties["magicDeskVersionCode"]):
             self.assertEqual(properties["magicDeskVersionName"], MIN_VERSION_NAME)
         result = self.run_script("--help")
-        self.assertIn("Requires MagicDesk " + MIN_VERSION_NAME, result.stdout)
+        self.assertIn("requires MagicDesk " + MIN_VERSION_NAME, result.stdout)
         self.assertIn("versionCode " + str(MIN_VERSION_CODE), result.stdout)
 
     def test_apps_install_uses_existing_commands_and_keeps_guest_setup_on_stdin(self):
@@ -1738,7 +1814,7 @@ packages ninja meson pkgconf
         calls = self.calls()
         downloads = [c for c in calls if c[0] == 'download']
         self.assertEqual(4, len(downloads))
-        self.assertTrue(all('--sha256' in c for c in downloads))
+        self.assertTrue(all(Path(c[2]).parent == self.directory / 'downloads' for c in downloads))
         installs = [c for c in calls if c[0] == 'install']
         self.assertIn('python@sha256:', installs[0][1])
         self.assertEqual(['--name', 'unpack', '--dns', 'system'], installs[0][2:])
@@ -2164,7 +2240,7 @@ packages ninja meson pkgconf
         self.assertEqual(0, result.returncode, result.stderr)
         download = next(c for c in self.calls() if c[0] == 'download')
         self.assertTrue(download[1].endswith('/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz'))
-        self.assertEqual('5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd', download[-1])
+        self.assertIn('source_sha=5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd', SCRIPT.read_text())
         self.assertIn('plasma-session-x11 plasma-session-wayland', self.payload.read_text())
         self.assertIn('version=6.6.7', Path(str(self.payload) + '.kwin').read_text())
         setup = self.payload.read_text()
@@ -2411,7 +2487,7 @@ packages ninja meson pkgconf
             with self.subTest(distro=distro, gui=gui):
                 self.log.unlink(missing_ok=True)
                 result = self.run_script('--yes', '--distro', distro, '--gui', gui,
-                                         '--downloads', str(self.directory / 'downloads'))
+                                         '--downloads', str(self.directory / gui / distro))
                 self.assertEqual(0, result.returncode, result.stderr)
                 calls = self.calls()
                 downloads = [c for c in calls if c[0] == 'download']
@@ -2419,16 +2495,13 @@ packages ninja meson pkgconf
                     self.assertEqual(2, len(downloads))
                     checksum = downloads.pop(0)
                     self.assertEqual(checksum[1], downloads[0][1] + '.sha256')
-                    self.assertEqual(downloads[0][-1], 'a' * 64)
                 self.assertEqual(1, len(downloads))
                 self.assertTrue(downloads[0][1].startswith('https://'))
-                self.assertEqual('--sha256', downloads[0][-2])
-                self.assertRegex(downloads[0][-1], r'^[0-9a-f]{64}$')
                 install = next(c for c in calls if '--rootfs' in c)
                 self.assertEqual(['--rootfs', '--name', distro, '--dns', 'system'], install[2:])
                 self.assertEqual(gui, next(c for c in calls if '-s' in c)[-8])
                 self.assertEqual(0, subprocess.run(['sh', '-n', str(self.payload)]).returncode)
-                self.assertEqual(downloads[0][2], install[1])
+                self.assertEqual(self.directory / gui / distro / Path(downloads[0][1]).name, Path(install[1]))
                 self.assertEqual([install], [c for c in calls if c[0] == 'install'])
                 self.assertEqual(install[1].endswith('.xz'), ['image', 'rootfs-formats'] in calls)
                 self.assertFalse(list(self.directory.glob('magicdesk-import-*')))
@@ -2439,8 +2512,9 @@ packages ninja meson pkgconf
         self.assertEqual(0, result.returncode, result.stderr)
         download = next(c for c in self.calls() if c[0] == 'download')
         self.assertIn('https://hydra.nixos.org/build/356444877/download/1/', download[1])
-        self.assertEqual('575472fb12486b2555e8bb9a90d926212c3b01046f3e8ae425885b3c4e2a1c60', download[-1])
-        self.assertEqual([download[2]], [c[1] for c in self.calls() if c[0] == 'install'])
+        self.assertIn('source_sha=575472fb12486b2555e8bb9a90d926212c3b01046f3e8ae425885b3c4e2a1c60', SCRIPT.read_text())
+        self.assertEqual([str(self.directory / 'downloads' / Path(download[1]).name)],
+                         [c[1] for c in self.calls() if c[0] == 'install'])
         setup = [c for c in self.calls() if c[0] == 'login' and '-s' in c]
         self.assertEqual(1, len(setup))
         self.assertEqual(['xfce', 'both', 'keep', 'UTC', '', 'basic', 'keep', 'ripgrep', 'turnip', '3'], setup[0][-10:])
@@ -2773,7 +2847,6 @@ write_settings() { echo "$gpu" > "$settings"; }
         downloads = [c for c in self.calls() if c[0] == 'download']
         self.assertEqual(2, len(downloads))
         self.assertEqual(downloads[1][1] + '.sha256', downloads[0][1])
-        self.assertEqual(['--sha256', 'a' * 64], downloads[1][-2:])
         self.assertNotIn('Snapshot', downloads[1][1])
 
     def test_rolling_rootfs_rejects_invalid_or_ambiguous_checksums(self):
@@ -2975,7 +3048,7 @@ write_settings() { echo "$gpu" > "$settings"; }
             with self.subTest(stage=stage):
                 self.log.unlink(missing_ok=True)
                 self.payload.unlink(missing_ok=True)
-                result = self.run_script("--yes", TEST_FAIL=stage)
+                result = self.run_script("--yes", "--downloads", str(self.directory / stage), TEST_FAIL=stage)
                 self.assertEqual(23, result.returncode)
                 self.assertEqual(count, len(self.calls()))
                 self.assertNotIn("Linux is ready", result.stdout)
@@ -3586,7 +3659,7 @@ write_settings() { echo "$gpu" > "$settings"; }
     def questions(self, answers, expected_exit=0, args=(), **environment):
         master, slave = os.openpty()
         self.addCleanup(os.close, master)
-        process = subprocess.Popen(["sh", str(SCRIPT), *args], stdin=slave, stdout=slave, stderr=slave,
+        process = subprocess.Popen(["sh", str(self.script), *args], stdin=slave, stdout=slave, stderr=slave,
                                    env=dict(self.environment, **environment))
         os.close(slave)
         def cleanup():

@@ -63,12 +63,13 @@ public final class AndroidShell {
 
     static void installAliases(Path directory, String shell) throws IOException {
         Path executable = Path.of(shell);
-        for (String name : new String[]{"sh", "mksh"}) {
+        for (String name : new String[]{"sh", "mksh", "curl"}) {
+            Path target = name.equals("curl") ? executable.resolveSibling("libmagicdesk_curl.so") : executable;
             Path alias = directory.resolve(name);
-            if (Files.isSymbolicLink(alias) && Files.readSymbolicLink(alias).equals(executable)) continue;
+            if (Files.isSymbolicLink(alias) && Files.readSymbolicLink(alias).equals(target)) continue;
             Path temporary = directory.resolve(".shell-" + UUID.randomUUID());
             try {
-                Files.createSymbolicLink(temporary, executable);
+                Files.createSymbolicLink(temporary, target);
                 Files.move(temporary, alias, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } finally { Files.deleteIfExists(temporary); }
         }

@@ -34,7 +34,7 @@ labels them accordingly; MagicDesk does not silently switch identity.
 In the selected **MagicDesk Console**, outside Linux:
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh &&
+curl -fL --proto '=https' -o ~/install_linux.sh https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh &&
     sh ~/install_linux.sh
 ```
 
@@ -42,6 +42,22 @@ Download first rather than piping the script into `sh`: the installer reads
 your answers from the terminal. Use the installer from the matching release
 tag for an older APK, or from `develop` when testing unreleased changes with
 a development APK.
+
+With [standalone Shroot](https://github.com/mekhontsev/shroot) installed in
+Termux or on ARM64 Linux, use the **host shell**, outside the guest:
+
+```sh
+curl -fL --proto '=https' --proto-redir '=https' \
+    https://raw.githubusercontent.com/mekhontsev/magicdesk/develop/scripts/install_linux.sh \
+    -o ~/install_linux.sh && sh ~/install_linux.sh
+```
+
+The installer uses the library shown by `shroot --print-library`. Recipe
+archives are verified before replacing files in `--downloads`; OCI images
+are fetched by Shroot. DNS defaults to the host's `resolv.conf`
+(`$PREFIX/etc/resolv.conf` in Termux). Use `--dns preserve` to keep image
+settings. To resume, run the saved script in the same host shell with
+`--name NAME --resume`; it does not fetch the image again.
 
 Choose a distribution, an environment name and a GUI profile. Run
 `sh ~/install_linux.sh --list` for the current combinations by distribution,

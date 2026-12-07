@@ -207,13 +207,12 @@ Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
 **Shell**, then run:
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh &&
+curl -fL --proto '=https' -o ~/install_linux.sh https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh &&
     sh ~/install_linux.sh
 ```
 
-The URL is the maintained installer on `main`. Repeating the download replaces
-the script only after a successful transfer, without changing installed Linux
-environments. User uses MagicDesk's private app data directory as `~`.
+The URL is the maintained installer on `main`. Downloading the script does not
+change installed Linux environments. User uses MagicDesk's private app data directory as `~`.
 Shell UID 2000 uses `/data/local/tmp/magicdesk/`; Shell with UID 0 uses
 `/data/local/tmp/magicdesk/root`. Linux installations live in `~/linux`.
 Run resume and management commands with the same executor as the installation.

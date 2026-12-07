@@ -247,41 +247,22 @@ The ordinary Console uses Android's shell; Termux is optional. The CLI needs
 neither Python nor an enabled MCP server or MCP token setup. Application commands
 use the inherited local channel, not a network MCP connection.
 
-### Local Downloads
+### HTTP Requests
 
-The Android CLI provides a local operation independent of the command channel,
-running app, Desktop and Shroot:
-
-```sh
-magicdesk download [--sha256 HASH] URL FILE
-```
-
-It streams HTTP(S) directly under the calling UID, verifies TLS certificates,
-follows bounded redirects without HTTPS downgrades, and optionally checks a
-64-digit SHA-256 digest. The destination's parent must exist. A private temporary
-file in that directory is atomically renamed over the destination only after
-complete receipt and verification; a failed transfer leaves the destination
-unchanged. Connect/read timeouts fail the transfer, with no automatic retry.
-Progress and errors use stderr; stdin and stdout remain untouched. Exit status
-is 0 after publication, 1 for a transfer/file error, and 2 for invalid arguments.
-Normal termination cleans up the temporary file; a forcibly killed process can
-leave a `.magicdesk-download-*.part` file, never a partial destination.
-
-For an interactive installer, save the script before invoking it:
+User and Shell consoles include `curl` for HTTP and HTTPS. It runs as the
+calling UID without an app command channel. It verifies HTTPS against Android's
+system CA directory; use `--cacert FILE` for a private CA. This build supports
+HTTP/1.1, including JSON requests, but not HTTP/2 or multipart form uploads.
+Run `curl -V` for its protocols and features. Termux and Linux guests keep their own tools.
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh &&
-    sh ~/install_linux.sh
+curl -I https://example.org/
+curl -fsS http://127.0.0.1:8080/health
 ```
 
-Run the script only after the download succeeds. The maintained
-[Linux installer](shroot.md#linux-installer) uses this stable URL; release
-tags also retain their exact scripts. The downloader itself never executes
-downloaded content. In shell consoles, `~` is
-`/data/local/tmp/magicdesk`; root uses its separate
-`/data/local/tmp/magicdesk/root`. Termux keeps its own home. This local
-subcommand belongs to the Android `app_process` entry point, not the delegated
-Linux command client or MCP catalog.
+The [Linux installer](shroot.md#linux-installer) verifies recipe archives
+before replacing their cached copies. A plain `curl -o FILE` does not provide
+that guarantee.
 
 ### Application Commands
 

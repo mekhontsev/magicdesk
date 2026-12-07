@@ -52,7 +52,8 @@ public final class AndroidShellTest {
         }
         assertEquals("unchanged old executable", Files.readString(original));
         assertEquals("unchanged new executable", Files.readString(next));
-        try (var files = Files.list(directory)) { assertEquals(2, files.count()); }
+        assertEquals(next.resolveSibling("libmagicdesk_curl.so"), Files.readSymbolicLink(directory.resolve("curl")));
+        try (var files = Files.list(directory)) { assertEquals(3, files.count()); }
     }
 
     @Test public void termuxSetupDoesNotReplaceItsShellOrInstallShAliases() {

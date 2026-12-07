@@ -216,8 +216,8 @@ code. To give a distribution its own Android UID, create a
 
 Open MagicDesk, tap the terminal icon beside **Settings**, then choose
 **New session > User** or **Shell**. The installer uses that console's Linux
-library; use the same executor when resuming. Run these commands there, not in
-Termux or inside Linux. No MagicDesk Desktop session is needed; see
+library; use the same executor when resuming. Run the commands below in that
+console, outside the guest. No MagicDesk Desktop session is needed; see
 [opening the Android shell console](docs/getting-started.md#open-the-android-shell-console)
 for access setup and other terminal types.
 
@@ -227,9 +227,13 @@ so the installer can read your answers:
 
 ```sh
 channel=main
-magicdesk download "https://raw.githubusercontent.com/mekhontsev/magicdesk/$channel/scripts/install_linux.sh" ~/install_linux.sh &&
+curl -fL --proto '=https' -o ~/install_linux.sh "https://raw.githubusercontent.com/mekhontsev/magicdesk/$channel/scripts/install_linux.sh" &&
     sh ~/install_linux.sh
 ```
+
+The same [installer works with standalone Shroot](docs/shroot.md#linux-installer)
+in Termux or on ARM64 Linux. There it uses the host's `curl` and Shroot library,
+not MagicDesk's User or Shell library.
 
 **First launch:** once installation finishes, open your program or desktop from
 **Apps**. For a login shell, choose **New session > Shroot environments** in the
