@@ -24,6 +24,11 @@ final class EnvironmentArchives {
     static void backup(Path cache,Path store,Destination destination,Command command,OperationResources resources) throws Exception {
         transfer(cache,store,null,destination,command,resources);
     }
+    static void exportCapsule(Path cache,Path store,Path installedApk,Destination backup,Destination apk,
+            Command command,OperationResources resources) throws Exception {
+        backup(cache,store,backup,command,resources);
+        copy(() -> Files.newInputStream(installedApk),apk,resources);
+    }
     private static void transfer(Path cache,Path store,Source source,Destination destination,
             Command command,OperationResources resources) throws Exception {
         requireActive(resources);

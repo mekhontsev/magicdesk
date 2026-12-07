@@ -1,0 +1,7 @@
+<resources>
+    <string name="capsule_empty">Este APK contiene el motor de Linux. Importa la copia de la distribución (.tar.zst) para acceder a sus archivos y al terminal.</string>
+    <string name="capsule_import">Importar copia</string>
+    <string name="capsule_export">Exportar APK y copia</string>
+    <string name="capsule_exporting">Exportando el APK y la copia de Linux</string>
+    <string name="capsule_exported">APK y copia guardados. En el otro dispositivo, instala el APK, ábrelo e importa el archivo .tar.zst.</string>
+</resources>

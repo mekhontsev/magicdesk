@@ -19,9 +19,10 @@ public final class EnvironmentActivity extends Activity {
     private EnvironmentService service;
     private EnvironmentTerminalView terminal;
     private TextView status;
+    private LinearLayout empty;
     private boolean bound;
     private Uri pending;
-    private boolean pendingExport;
+    private EnvironmentService.Archive pendingAction=EnvironmentService.Archive.IMPORT;
     private boolean waitingForArchive;
     private Intent pendingConnection;
     private boolean pendingConnectionResult;
@@ -45,9 +46,9 @@ public final class EnvironmentActivity extends Activity {
     private void openPending() {
         if (service==null) return;
         if (waitingForArchive) { refresh(); return; }
-        if (pending!=null && pendingExport) {
-            Uri archive=pending; pending=null; pendingExport=false;
-            if (service.installed() && !service.active()) service.exportArchive(archive);
+        if (pending!=null && pendingAction!=EnvironmentService.Archive.IMPORT) {
+            Uri archive=pending; pending=null;
+            if (service.installed() && !service.active()) service.archive(archive,pendingAction);
             else service.status="End the session before saving a backup";
         } else if (pending!=null && !service.installed() && !service.active()) {
             Uri archive=pending;
@@ -57,19 +58,20 @@ public final class EnvironmentActivity extends Activity {
                     .setMessage("This creates a private copy for this application.")
                     .setNegativeButton(android.R.string.cancel,(dialog,which) -> pending=null)
                     .setOnCancelListener(dialog -> pending=null)
-                    .setPositiveButton("Import",(dialog,which) -> { pending=null; selected.importArchive(archive); }).show();
+                    .setPositiveButton("Import",(dialog,which) -> { pending=null; selected.archive(archive,EnvironmentService.Archive.IMPORT); }).show();
         } else service.open();
         refresh();
     }
 
     @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent); setIntent(intent); pending=intent.getData(); pendingExport=false; openPending();
+        super.onNewIntent(intent); setIntent(intent); pending=intent.getData(); pendingAction=EnvironmentService.Archive.IMPORT; openPending();
     }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         pending=state==null ? getIntent().getData() : state.getParcelable("pending",Uri.class);
-        pendingExport=state!=null && state.getBoolean("pendingExport");
+        if (state!=null && state.containsKey("archiveAction"))
+            pendingAction=EnvironmentService.Archive.valueOf(state.getString("archiveAction"));
         waitingForArchive=state!=null && state.getBoolean("waitingForArchive");
         pendingConnection=state==null ? null : state.getParcelable("connection",Intent.class);
         pendingConnectionResult=state!=null && state.getBoolean("connectionResult");
@@ -79,6 +81,16 @@ public final class EnvironmentActivity extends Activity {
         layout.addView(toolbar,new LinearLayout.LayoutParams(-1,-2)); setActionBar(toolbar);
         status=new TextView(this); status.setPadding(16,8,16,8);
         layout.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        empty=new LinearLayout(this); empty.setOrientation(LinearLayout.VERTICAL);
+        int margin=Math.round(16*getResources().getDisplayMetrics().density);
+        empty.setPadding(margin,margin,margin,margin);
+        var explanation=new TextView(this); explanation.setText(R.string.capsule_empty);
+        empty.addView(explanation,new LinearLayout.LayoutParams(-1,-2));
+        var choose=new android.widget.Button(this); choose.setText(R.string.capsule_import);
+        choose.setOnClickListener(v -> chooseArchive(1));
+        empty.addView(choose,new LinearLayout.LayoutParams(-2,-2));
+        empty.setVisibility(View.GONE);
+        layout.addView(empty,new LinearLayout.LayoutParams(-1,-2));
         terminal=new EnvironmentTerminalView(this);
         layout.addView(terminal,new LinearLayout.LayoutParams(-1,0,1));
         layout.setOnApplyWindowInsetsListener((view,insets) -> {
@@ -94,7 +106,10 @@ public final class EnvironmentActivity extends Activity {
     private void refresh() {
         if (service==null) return;
         if (service.closed()) { finish(); return; }
-        String text=service.installed() ? service.status : service.active() ? service.status : "No Linux environment";
+        boolean installed=service.installed();
+        empty.setVisibility(!installed && !service.active() ? View.VISIBLE : View.GONE);
+        terminal.setVisibility(installed ? View.VISIBLE : View.GONE);
+        String text=service.status;
         status.setText(text); status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         terminal.refreshInput(); terminal.invalidate(); invalidateOptionsMenu();
         if (!service.awaitingTerminalChoice()) {
@@ -109,12 +124,13 @@ public final class EnvironmentActivity extends Activity {
         }
     }
     @Override public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0,1,0,"Import backup"); menu.add(0,2,1,"New terminal"); menu.add(0,3,2,"End session");
+        menu.add(0,1,0,R.string.capsule_import); menu.add(0,2,1,"New terminal"); menu.add(0,3,2,"End session");
         boolean internet=io.github.mekhontsev.magicdesk.StandaloneNetwork.allowed(this);
         if (internet && android.os.Build.VERSION.SDK_INT>=37) menu.add(0,4,3,"Local network access");
         menu.add(0,5,4,"Connect to MagicDesk");
         menu.add(0,6,5,"Disconnect from MagicDesk");
         menu.add(0,7,6,"Export backup");
+        menu.add(0,10,7,R.string.capsule_export);
         menu.add(0,8,7,io.github.mekhontsev.magicdesk.connections.R.string.folder_title);
         if (internet) menu.add(0,9,8,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
         return true;
@@ -124,15 +140,15 @@ public final class EnvironmentActivity extends Activity {
         menu.findItem(2).setEnabled(service!=null && service.installed() && !service.active());
         menu.findItem(3).setEnabled(service!=null && service.active());
         menu.findItem(7).setEnabled(service!=null && service.installed() && !service.active());
+        menu.findItem(10).setEnabled(menu.findItem(7).isEnabled());
         menu.findItem(5).setEnabled(service!=null && service.canConnectHost());
         menu.findItem(6).setEnabled(service!=null && service.connected()); return true;
     }
     @Override public boolean onOptionsItemSelected(MenuItem item) {
         if (service==null) return false;
-        if (item.getItemId()==1) {
-            waitingForArchive=true;
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1);
-        } else if (item.getItemId()==2) service.startTerminal();
+        int id=item.getItemId();
+        if (id==1 || id==7 || id==10) chooseArchive(id);
+        else if (item.getItemId()==2) service.startTerminal();
         else if (item.getItemId()==3) {
             EnvironmentService selected=service;
             confirmation=new AlertDialog.Builder(this).setTitle("End Linux session?")
@@ -146,12 +162,6 @@ public final class EnvironmentActivity extends Activity {
                 new AlertDialog.Builder(this).setMessage(error.toString()).setPositiveButton(android.R.string.ok,null).show();
             }
         } else if (item.getItemId()==6) { service.disconnectHost(); refresh(); }
-        else if (item.getItemId()==7) {
-            waitingForArchive=true;
-            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zstd")
-                    .putExtra(Intent.EXTRA_TITLE,"linux-backup.tar.zst"),7);
-        }
         else if (item.getItemId()==8) startActivity(new Intent(this,
                 io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.class)
                 .putExtra(io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.SCOPE,
@@ -160,13 +170,28 @@ public final class EnvironmentActivity extends Activity {
         else return super.onOptionsItemSelected(item);
         return true;
     }
+    private void chooseArchive(int request) {
+        if (waitingForArchive) return;
+        Intent picker=switch(request) {
+            case 1 -> new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            case 7 -> new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/zstd").putExtra(Intent.EXTRA_TITLE,"linux-backup.tar.zst");
+            case 10 -> new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            default -> throw new IllegalArgumentException();
+        };
+        waitingForArchive=true;
+        startActivityForResult(picker,request);
+    }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if (request==1 || request==7) waitingForArchive=false;
-        if ((request==1 || request==7) && result==RESULT_OK && data!=null && data.getData()!=null) {
-            pending=data.getData();
-            pendingExport=request==7;
-            openPending();
+        if (request==1 || request==7 || request==10) {
+            waitingForArchive=false;
+            if (result==RESULT_OK && data!=null && data.getData()!=null) {
+                pending=data.getData();
+                pendingAction=request==10 ? EnvironmentService.Archive.TRANSFER : request==7
+                        ? EnvironmentService.Archive.BACKUP : EnvironmentService.Archive.IMPORT;
+                openPending();
+            }
         }
         if (request==5) {
             pendingConnection=result==RESULT_OK ? data : null;
@@ -182,7 +207,7 @@ public final class EnvironmentActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state); state.putParcelable("pending",pending);
-        state.putBoolean("pendingExport",pendingExport);
+        state.putString("archiveAction",pendingAction.name());
         state.putBoolean("waitingForArchive",waitingForArchive);
         state.putParcelable("connection",pendingConnection);
         state.putBoolean("connectionResult",pendingConnectionResult);

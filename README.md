@@ -340,12 +340,14 @@ See [Android launcher exports](docs/desktop-entries.md#android-launcher-exports)
 ### A Linux Distribution As Its Own Android App
 
 A **Linux Capsule** is a distribution you can install, launch and uninstall
-like any other Android app. Unlike a launcher-only APK, it contains its own
-Shroot runtime, terminal and private copy of the distribution. It uses the
+like any other Android app. Its APK provides the Shroot runtime and terminal;
+on first launch it imports the distribution into the app's private storage. It uses the
 phone's kernel and runs without MagicDesk, Shizuku or Android root.
 
 To create one, open **Console > New session > Shroot environments**, select the
-distribution and choose **Install Linux as an application**.
+distribution and choose **Install Linux as an application**. MagicDesk supplies
+the initial backup. To [move the capsule to another phone](docs/linux-applications.md#data-and-updates),
+take both the APK and a backup of its current Linux files.
 
 Android's UID, SELinux and seccomp protections apply to the Linux processes.
 Even guest root cannot access another package's private data by default: this

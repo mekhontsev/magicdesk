@@ -1,0 +1,7 @@
+<resources>
+    <string name="capsule_empty">Este APK contém o runtime Linux. Importe o backup da distribuição (.tar.zst) para abrir os arquivos e o terminal.</string>
+    <string name="capsule_import">Importar backup</string>
+    <string name="capsule_export">Exportar APK e backup</string>
+    <string name="capsule_exporting">Exportando APK e backup do Linux</string>
+    <string name="capsule_exported">APK e backup salvos. No outro dispositivo, instale o APK, abra o aplicativo e importe o arquivo .tar.zst.</string>
+</resources>

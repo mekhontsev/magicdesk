@@ -1235,4 +1235,7 @@
     <string name="volume_status_muted">已静音</string>
     <string name="volume_status_level">音量 %1$d%%</string>
     <string name="action_use_system_wallpaper">使用系统壁纸</string>
+    <string name="capsule_preparing">正在准备 Linux 应用…</string>
+    <string name="capsule_uninstall">卸载 Linux 应用</string>
+    <string name="capsule_uninstall_data">卸载 %1$s 并删除其私有 Linux 文件？MagicDesk 中的源环境不受影响。如需保留在应用中所做的更改，请先从该应用导出备份。</string>
 </resources>

@@ -1259,4 +1259,7 @@
     <string name="volume_status_muted">Son coupé</string>
     <string name="volume_status_level">Volume %1$d %%</string>
     <string name="action_use_system_wallpaper">Utiliser le fond d\'écran Android</string>
+    <string name="capsule_preparing">Préparation de l’application Linux…</string>
+    <string name="capsule_uninstall">Désinstaller l’application Linux</string>
+    <string name="capsule_uninstall_data">Désinstaller %1$s et supprimer ses fichiers Linux privés ? L’environnement source dans MagicDesk sera conservé. Pour garder les modifications, exportez d’abord une sauvegarde depuis l’application.</string>
 </resources>

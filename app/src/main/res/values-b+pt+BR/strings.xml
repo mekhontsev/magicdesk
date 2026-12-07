@@ -1259,4 +1259,7 @@
     <string name="volume_status_muted">Volume silenciado</string>
     <string name="volume_status_level">Volume %1$d%%</string>
     <string name="action_use_system_wallpaper">Usar o plano de fundo do Android</string>
+    <string name="capsule_preparing">Preparando o aplicativo Linux…</string>
+    <string name="capsule_uninstall">Desinstalar o aplicativo Linux</string>
+    <string name="capsule_uninstall_data">Desinstalar %1$s e excluir os arquivos privados do Linux? O ambiente original no MagicDesk será mantido. Para preservar as alterações, primeiro exporte um backup no aplicativo.</string>
 </resources>

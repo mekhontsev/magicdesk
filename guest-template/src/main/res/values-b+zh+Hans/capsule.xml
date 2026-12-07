@@ -1,0 +1,7 @@
+<resources>
+    <string name="capsule_empty">此 APK 包含 Linux 运行时。导入发行版备份（.tar.zst）即可打开文件和终端。</string>
+    <string name="capsule_import">导入备份</string>
+    <string name="capsule_export">导出 APK 和备份</string>
+    <string name="capsule_exporting">正在导出 APK 和 Linux 备份</string>
+    <string name="capsule_exported">已保存 APK 和备份。在另一台设备上安装并打开 APK，然后导入 .tar.zst 文件。</string>
+</resources>

@@ -46,6 +46,20 @@ public class EnvironmentArchivesTest {
             assertTrue(error.getMessage().contains("rejected")); assertFalse(opened.get()); empty(cache);
         }
     }
+    @Test public void transferPreservesSignedApkAndBacksUpCurrentGuestSeparately() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath(), store=temporary.newFolder("store").toPath();
+        Path apk=temporary.newFile("installed.apk").toPath();
+        byte[] signed=new byte[]{0,80,75,-1,0};
+        Files.write(apk,signed);
+        Files.writeString(store.resolve("changed"),"written after installation");
+        var backup=new ByteArrayOutputStream(); var installer=new ByteArrayOutputStream();
+        try (var resources=new OperationResources()) {
+            EnvironmentArchives.exportCapsule(cache,store,apk,() -> backup,() -> installer,
+                    command("test \"$1\" = backup && cp \"$2/changed\" \"$3\""),resources);
+            assertEquals("written after installation",backup.toString("UTF-8"));
+            assertArrayEquals(signed,installer.toByteArray()); empty(cache);
+        }
+    }
     @Test public void destinationCloseFailureIsNotReportedAsSuccessfulBackup() throws Exception {
         Path cache=temporary.newFolder("cache").toPath();
         try (var resources=new OperationResources()) {

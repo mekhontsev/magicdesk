@@ -1247,4 +1247,7 @@
     <string name="volume_status_muted">Volume muted</string>
     <string name="volume_status_level">Volume %1$d%%</string>
     <string name="action_use_system_wallpaper">Use Android wallpaper</string>
+    <string name="capsule_preparing">Preparing Linux app…</string>
+    <string name="capsule_uninstall">Uninstall Linux app</string>
+    <string name="capsule_uninstall_data">Uninstall %1$s and delete its private Linux files? The source environment in MagicDesk is not affected. To keep changes made in the app, export a backup from it first.</string>
 </resources>

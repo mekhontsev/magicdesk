@@ -1271,4 +1271,7 @@
     <string name="volume_status_muted">Звук отключён</string>
     <string name="volume_status_level">Громкость %1$d%%</string>
     <string name="action_use_system_wallpaper">Использовать обои Android</string>
+    <string name="capsule_preparing">Подготовка приложения Linux…</string>
+    <string name="capsule_uninstall">Удалить приложение Linux</string>
+    <string name="capsule_uninstall_data">Удалить %1$s вместе с его личными файлами Linux? Исходное окружение в MagicDesk сохранится. Чтобы сохранить изменения, сделанные в приложении, сначала экспортируйте из него резервную копию.</string>
 </resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="capsule_empty">この APK には Linux の実行環境が含まれています。ディストリビューションのバックアップ（.tar.zst）を読み込むと、ファイルと端末を開けます。</string>
+    <string name="capsule_import">バックアップを読み込む</string>
+    <string name="capsule_export">APK とバックアップを書き出す</string>
+    <string name="capsule_exporting">APK と Linux バックアップを書き出しています</string>
+    <string name="capsule_exported">APK とバックアップを保存しました。移行先で APK をインストールして開き、.tar.zst ファイルを読み込んでください。</string>
+</resources>

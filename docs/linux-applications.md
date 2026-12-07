@@ -27,10 +27,19 @@ options. **Unknown** means MagicDesk could not determine the effective setting.
 
 ## Data And Updates
 
-The export is a portable native backup, including guest inode metadata, not a
-shared mutable directory. The source environment remains unchanged. The first
-import copies the backup through an Android read grant; **Import backup** can
-instead select a backup through the system document picker.
+The APK contains the runtime, not the distribution's files. When MagicDesk
+installs the app, it grants it access to the initial backup. Import creates a
+private copy; changes in the capsule do not change the source environment.
+
+**To move a capsule to another device:**
+
+1. In the capsule, end the Linux session, then choose **Export APK and backup**
+   and select a folder. It receives the installed, signed APK and a fresh
+   `.tar.zst` backup including guest files and inode metadata.
+2. Copy both files to the other device and install the APK.
+3. Open the installed app, tap **Import backup** and select the `.tar.zst`
+   file. MagicDesk is not needed on the receiving device. Reconnect Android
+   folders there if needed; Android does not transfer document grants.
 
 Exporting the same source identity again updates the same signed package. An
 update replaces its bundled runtime without importing over its private store.

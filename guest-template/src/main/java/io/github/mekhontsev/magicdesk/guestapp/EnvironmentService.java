@@ -119,18 +119,22 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         return builder;
     }
 
-    void importArchive(Uri uri) { archive(uri,true); }
-    void exportArchive(Uri uri) { archive(uri,false); }
-    private void archive(Uri uri,boolean restore) {
+    enum Archive { IMPORT, BACKUP, TRANSFER }
+    void archive(Uri uri,Archive action) {
+        boolean restore=action==Archive.IMPORT;
         if (active() || closed || restore==installed()) return;
         var resources=new OperationResources(); operation=resources;
         var owner=lifetime.reserve(); owner.attach(resources);
-        status=restore ? "Restoring Linux" : "Saving Linux backup"; notifyChanged();
+        status=restore ? "Restoring Linux" : action==Archive.TRANSFER ? getString(R.string.capsule_exporting) : "Saving Linux backup";
+        notifyChanged();
         work.execute(() -> {
             Exception failure=null;
             try {
                 if (restore) EnvironmentArchives.restore(getCacheDir().toPath(),store(),
                         () -> getContentResolver().openInputStream(uri),this::command,resources);
+                else if (action==Archive.TRANSFER) CapsuleExportFolder.write(getContentResolver(),uri,
+                        getApplicationInfo().loadLabel(getPackageManager()).toString(),getCacheDir().toPath(),store(),
+                        Path.of(getApplicationInfo().sourceDir),this::command,resources);
                 else EnvironmentArchives.backup(getCacheDir().toPath(),store(),
                         () -> getContentResolver().openOutputStream(uri,"wt"),this::command,resources);
             } catch (Exception error) {
@@ -142,7 +146,8 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 // Complete on the same thread that accepts cancellation, before releasing its token.
                 boolean cancelled=resources.isClosed();
                 owner.close(); operation=null;
-                status=cancelled ? "Archive operation cancelled" : error!=null ? error.toString() : restore ? "" : "Backup saved";
+                status=cancelled ? "Archive operation cancelled" : error!=null ? error.toString() : restore ? "" :
+                        action==Archive.TRANSFER ? getString(R.string.capsule_exported) : "Backup saved";
                 notifyChanged();
                 if (restore && !cancelled && error==null && !closed) startTerminal();
             });

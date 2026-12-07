@@ -15,6 +15,7 @@ public final class LauncherExportActivity extends Activity {
     private static final int INSTALL_PERMISSION = 1, INSTALL = 2, REMOVE = 3;
     private Model model;
     private AlertDialog dialog;
+    private AlertDialog uninstallWarning;
     private int pendingRequest;
     private Integer returnedResult;
     private android.widget.CheckBox network;
@@ -65,9 +66,9 @@ public final class LauncherExportActivity extends Activity {
             }
             model.changed = this::render;
             var builder = UiDialogs.builder(this).setTitle(model.environment() ? R.string.guest_install_application : R.string.launcher_export_title)
-                    .setMessage(R.string.launcher_export_preparing)
+                    .setMessage(preparingMessage())
                     .setPositiveButton(R.string.launcher_export_install, null)
-                    .setNeutralButton(R.string.launcher_export_remove, null)
+                    .setNeutralButton(model.environment() ? R.string.capsule_uninstall : R.string.launcher_export_remove, null)
                     .setNegativeButton(android.R.string.cancel, (ignored, which) -> finish());
             if (model.environment()) {
                 network=new android.widget.CheckBox(this);
@@ -92,7 +93,7 @@ public final class LauncherExportActivity extends Activity {
                         model.choosing=false; model.confirmed=true; render(); model.prepare();
                     } else install();
                 });
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> remove());
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> confirmRemoval());
                 render();
             });
             dialog.show();
@@ -129,6 +130,7 @@ public final class LauncherExportActivity extends Activity {
             model.changed = null;
             if (isFinishing()) model.close();
         }
+        if (uninstallWarning != null) uninstallWarning.dismiss();
         if (dialog != null) dialog.dismiss();
         super.onDestroy();
     }
@@ -139,9 +141,10 @@ public final class LauncherExportActivity extends Activity {
         if (deliverResult()) return;
         boolean idle = pendingRequest == 0 && model.removing == null;
         boolean ready = model.entry != null && model.uri != null && model.error == null;
+        boolean installed = model.entry != null && LauncherExports.installed(this, model.entry);
         dialog.setMessage(model.error != null ? getString(R.string.launcher_export_failed, ShellAccess.usefulMessage(model.error))
                 : model.choosing ? getString(io.github.mekhontsev.magicdesk.connections.R.string.net_apk_choice)
-                : model.entry == null ? getString(R.string.launcher_export_preparing) : model.entry.label());
+                : !ready ? getString(preparingMessage()) : model.entry.label());
         if (network!=null) {
             network.setVisibility(model.choosing ? android.view.View.VISIBLE : android.view.View.GONE);
             processWarning.setVisibility(model.choosing && processLimitOn ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -149,11 +152,24 @@ public final class LauncherExportActivity extends Activity {
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(idle && (ready || model.choosing));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(model.choosing ? io.github.mekhontsev.magicdesk.connections.R.string.net_prepare
-                : model.entry != null && LauncherExports.installed(this, model.entry)
+                : installed
                 ? R.string.launcher_export_update : R.string.launcher_export_install);
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(model.entry == null ? android.view.View.GONE : android.view.View.VISIBLE);
+        boolean removable = model.environment() ? installed : model.entry != null;
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(removable ? android.view.View.VISIBLE : android.view.View.GONE);
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(idle && model.entry != null
                 && (model.choosing || ready || model.error != null));
+    }
+
+    private int preparingMessage() {
+        return model.environment() ? R.string.capsule_preparing : R.string.launcher_export_preparing;
+    }
+
+    private void confirmRemoval() {
+        if (!model.environment()) { remove(); return; }
+        uninstallWarning = UiDialogs.builder(this).setTitle(R.string.capsule_uninstall)
+                .setMessage(getString(R.string.capsule_uninstall_data, model.entry.label()))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.capsule_uninstall, (d, w) -> remove()).show();
     }
 
     private void install() {

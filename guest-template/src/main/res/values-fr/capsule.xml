@@ -1,0 +1,7 @@
+<resources>
+    <string name="capsule_empty">Cet APK contient le moteur Linux. Importez la sauvegarde de la distribution (.tar.zst) pour accéder à ses fichiers et au terminal.</string>
+    <string name="capsule_import">Importer une sauvegarde</string>
+    <string name="capsule_export">Exporter l’APK et la sauvegarde</string>
+    <string name="capsule_exporting">Export de l’APK et de la sauvegarde Linux</string>
+    <string name="capsule_exported">APK et sauvegarde enregistrés. Sur l’autre appareil, installez l’APK, ouvrez-le et importez le fichier .tar.zst.</string>
+</resources>

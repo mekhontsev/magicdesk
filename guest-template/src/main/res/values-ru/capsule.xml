@@ -1,0 +1,7 @@
+<resources>
+    <string name="capsule_empty">В APK находится среда запуска Linux. Импортируйте резервную копию дистрибутива (.tar.zst), чтобы открыть его файлы и терминал.</string>
+    <string name="capsule_import">Импортировать копию</string>
+    <string name="capsule_export">Экспорт APK и резервной копии</string>
+    <string name="capsule_exporting">Экспорт APK и копии Linux</string>
+    <string name="capsule_exported">APK и копия сохранены. На другом устройстве установите APK, откройте его и импортируйте файл .tar.zst.</string>
+</resources>

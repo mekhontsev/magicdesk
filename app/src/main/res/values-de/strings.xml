@@ -1247,4 +1247,7 @@
     <string name="volume_status_muted">Ton aus</string>
     <string name="volume_status_level">Lautstärke %1$d%%</string>
     <string name="action_use_system_wallpaper">Android-Hintergrund verwenden</string>
+    <string name="capsule_preparing">Linux-App wird vorbereitet…</string>
+    <string name="capsule_uninstall">Linux-App deinstallieren</string>
+    <string name="capsule_uninstall_data">%1$s deinstallieren und die privaten Linux-Dateien löschen? Die Quellumgebung in MagicDesk bleibt erhalten. Exportiere zuerst ein Backup aus der App, um ihre Änderungen zu behalten.</string>
 </resources>

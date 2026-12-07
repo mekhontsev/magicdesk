@@ -1,0 +1,7 @@
+<resources>
+    <string name="capsule_empty">Diese APK enthält die Linux-Laufzeit. Importiere das Backup der Distribution (.tar.zst), um ihre Dateien und das Terminal zu öffnen.</string>
+    <string name="capsule_import">Backup importieren</string>
+    <string name="capsule_export">APK und Backup exportieren</string>
+    <string name="capsule_exporting">APK und Linux-Backup werden exportiert</string>
+    <string name="capsule_exported">APK und Backup gespeichert. Installiere die APK auf dem anderen Gerät, öffne sie und importiere die .tar.zst-Datei.</string>
+</resources>
