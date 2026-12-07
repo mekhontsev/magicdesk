@@ -76,7 +76,7 @@ def exercise(client, transport, cleanup, args, destination):
             command(['export', 'MAGICDESK_GUEST_HOME=' + args.library])
         if args.ipv4:
             command(['export', 'FORCE_IPV4=1'])
-        source = source_root() / 'scripts/install_linux.sh'
+        source = _bootstrap.RECIPE
         script = directory + '/install_linux.sh'
         files = AppFiles(client, console=console) if args.executor == 'app' else None
         report['upload'] = files.transfer(script, source, upload=True) if files else transport.upload(client, source, script)

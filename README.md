@@ -221,13 +221,11 @@ console, outside the guest. No MagicDesk Desktop session is needed; see
 [opening the Android shell console](docs/getting-started.md#open-the-android-shell-console)
 for access setup and other terminal types.
 
-Use `main` with the stable APK, `develop` with the development APK, or the
-matching release tag with an older APK. Download the script before running it
-so the installer can read your answers:
+[ShrootKit](https://github.com/mekhontsev/shrootkit) publishes the Linux recipes
+independently of the APK. Download the installer before running it so it can read your answers:
 
 ```sh
-channel=main
-curl -fL --proto '=https' -o ~/install_linux.sh "https://raw.githubusercontent.com/mekhontsev/magicdesk/$channel/scripts/install_linux.sh" &&
+curl -fL --proto '=https' -o ~/install_linux.sh https://github.com/mekhontsev/shrootkit/releases/latest/download/install_linux.sh &&
     sh ~/install_linux.sh
 ```
 

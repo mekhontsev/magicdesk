@@ -85,14 +85,6 @@ jobs:
       - name: Verify Wayland build boundary fixtures
         run: python3 -m unittest discover -s scripts/tests -p test_wayland_build.py
 
-      - name: Verify Linux installer fixtures
-        run: |
-          python3 -m unittest discover -s scripts/tests -p test_install_linux.py
-          python3 -m unittest discover -s scripts/tests -p test_flatpak_gl.py
-          python3 -m unittest discover -s scripts/tests -p test_snap_gpu.py
-          python3 -m unittest discover -s scripts/tests -p test_mesa_probe.py
-          python3 -m unittest discover -s scripts/tests -p test_recovery_reader.py
-
       - name: Verify native shell build with spaces in paths
         shell: bash
         run: |

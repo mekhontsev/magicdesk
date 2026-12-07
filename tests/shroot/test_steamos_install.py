@@ -6,7 +6,6 @@ installed APK's CLI and the selected executor's library and download cache.
 """
 import _bootstrap
 import argparse
-from magicdesk_executor import source_root
 from fixture_cleanup import finish_scratch_suite
 import hashlib
 import os
@@ -25,7 +24,7 @@ def main():
     args = parser.parse_args()
     if args.executor not in ('app', 'shell'):
         parser.error('The installed APK recipe requires an app or shell executor')
-    installer = source_root() / 'scripts/install_linux.sh'
+    installer = _bootstrap.RECIPE
     fingerprint = hashlib.sha256(installer.read_bytes()).hexdigest()
     suite = Suite(Path('build/steamos-install-results'), executor=args.executor)
     try:

@@ -2,7 +2,9 @@
 
 Use these checks for the installer, catalog, graphics or Android file exchange.
 Run the commands from the MagicDesk checkout, with the [integration adapter](README.md)
-and the Shroot build matching the APK. Set these paths before the examples:
+and the Shroot build matching the APK. Drivers use the ShrootKit revision pinned
+in `vendor/shrootkit`; they do not fetch the latest installer at run time.
+Set these paths before the examples:
 
 ```sh
 export APP_TESTS="$PWD/tests/shroot"

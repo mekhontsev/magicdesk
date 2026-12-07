@@ -207,18 +207,18 @@ Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
 **Shell**, then run:
 
 ```sh
-curl -fL --proto '=https' -o ~/install_linux.sh https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh &&
+curl -fL --proto '=https' -o ~/install_linux.sh https://github.com/mekhontsev/shrootkit/releases/latest/download/install_linux.sh &&
     sh ~/install_linux.sh
 ```
 
-The URL is the maintained installer on `main`. Downloading the script does not
+The URL is the latest [ShrootKit release](https://github.com/mekhontsev/shrootkit/releases).
+Downloading the script does not
 change installed Linux environments. User uses MagicDesk's private app data directory as `~`.
 Shell UID 2000 uses `/data/local/tmp/magicdesk/`; Shell with UID 0 uses
 `/data/local/tmp/magicdesk/root`. Linux installations live in `~/linux`.
 Run resume and management commands with the same executor as the installation.
 Download before executing so the script can read your answers from the terminal; do not pipe it into `sh`.
-For unreleased installer changes, use `develop` with the development APK.
-To match a specific APK, use its release tag instead of the branch name.
+For reproducible installs, use an installer from a numbered ShrootKit release.
 
 Choose a distribution, environment name, GUI profile, graphics driver,
 compiler job count, language and optional user. Installation and

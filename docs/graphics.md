@@ -195,7 +195,7 @@ feedback or `wl_drm`. Android KGSL plus Vulkan WSI does not supply that identity
 Consequently, installing a working Vulkan driver does not by itself make EGL's
 default Zink path work. Software GL remains independent of this limitation.
 
-The optional [Mesa 26.3.1 patch in the Linux installer](../scripts/install_linux.sh)
+The optional [Mesa 26.3.1 patch in the ShrootKit installer](https://github.com/mekhontsev/shrootkit/blob/main/install_linux.sh)
 routes explicitly selected Zink through Kopper. A non-DRM EGLDevice uses the
 Gallium driver's acceleration capability and physical-device UUID rather than
 assuming that a swrast loader means software rendering. Hardware devices do not

@@ -4,3 +4,6 @@
 [submodule "native/shroot"]
 	path = native/shroot
 	url = https://github.com/mekhontsev/shroot.git
+[submodule "vendor/shrootkit"]
+	path = vendor/shrootkit
+	url = https://github.com/mekhontsev/shrootkit.git

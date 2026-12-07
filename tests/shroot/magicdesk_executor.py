@@ -31,12 +31,12 @@ def executor(output, mode, prefix, *, config=None, server=None):
 
 
 def init_prepare():
-    return subprocess.check_output(['sh', str(source_root() / 'scripts/install_linux.sh'),
+    return subprocess.check_output(['sh', str(_bootstrap.RECIPE),
                                    '--print-init-prepare'], text=True)
 
 
 def init_helper():
-    return subprocess.check_output(['sh', str(source_root() / 'scripts/install_linux.sh'),
+    return subprocess.check_output(['sh', str(_bootstrap.RECIPE),
                                    '--print-init-session'], text=True)
 
 

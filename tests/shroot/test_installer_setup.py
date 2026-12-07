@@ -6,7 +6,6 @@ Android catalog registration, rendered GUI workflows or init-system boot.
 """
 import _bootstrap
 import argparse
-from magicdesk_executor import source_root
 import hashlib
 import ipaddress
 from pathlib import Path
@@ -29,7 +28,7 @@ def main():
                         help='Explicit test resolver; repeat for multiple servers, omit to retain DNS')
     parser.add_argument('--output', type=Path, default=Path('build/installer-setup-results'))
     args = parser.parse_args()
-    installer = source_root() / 'scripts/install_linux.sh'
+    installer = _bootstrap.RECIPE
     # EVENT_WAIT: script emission must finish; timeout is failure, not readiness.
     payload = subprocess.check_output(['sh', str(installer), '--print-system-setup'], timeout=15)
     suite = Suite(args.output, args.build)

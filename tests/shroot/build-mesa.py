@@ -2,7 +2,6 @@
 """Cross-build test-owned Linux Mesa libraries; never install a driver into Android."""
 import _bootstrap
 import argparse
-from magicdesk_executor import source_root
 from pathlib import Path
 import subprocess
 import json
@@ -49,7 +48,7 @@ configuration = output / "configuration.json"
 if args.wayland_zink:
     if output.is_relative_to(origin) or origin.is_relative_to(output / "patched-source"):
         parser.error("Patched source and build output must not overlap the source tree")
-    installer = source_root() / "scripts/install_linux.sh"
+    installer = _bootstrap.RECIPE
     pins = subprocess.check_output(["sh", str(installer), "--print-mesa-source"], text=True)
     version = dict(line.split("=", 1) for line in pins.splitlines())["version"]
     if args.driver != "zink" or (source / "VERSION").read_text().strip() != version:

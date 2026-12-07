@@ -10,7 +10,9 @@ Use `native/shroot` as the Shroot working checkout. It is an independent Git
 repository: read `native/shroot/AGENTS.md` before engine, CLI, library, storage
 or native test work, and again after session recovery. Work on its `develop`
 branch for engine changes, not a detached HEAD. MagicDesk owns the Android
-adapters, Linux Capsule packaging, installer recipes and integration tests.
+adapters, Linux Capsule packaging and Android integration tests. ShrootKit
+owns installer recipes and their host tests. Work in `vendor/shrootkit` for
+recipe changes; publish the recipe commit before updating the MagicDesk pin.
 
 Gradle and the integration drivers use that same checkout by default. A local
 build sees its working tree; CI uses the Shroot commit recorded by MagicDesk.
@@ -36,7 +38,7 @@ or report the verified bounds and what prevents narrowing them. Explain which
 coverage missed it; passing unit tests do not replace the failed workload.
 
 After each distribution matrix run, check the result against that distribution's
-recipe in `scripts/install_linux.sh`. Check that product prerequisites come
+recipe in `vendor/shrootkit/install_linux.sh`. Check that product prerequisites come
 from the recipe rather than incidental lab setup. Run the installer tests and
 exercise the relevant install or resume path; an installed-store or resume
 check does not establish that a clean install works.
@@ -59,8 +61,8 @@ retired implementation descriptions or step-by-step experiment history; Git
 and run artifacts retain those details. Keep the rationale for current safety
 constraints. Release notes are the dedicated place for version-specific changes.
 
-Document APK packaging, installer recipes, Android services and graphical
-integration here. Link to Shroot for standalone commands, kernel contracts
+Document APK packaging, Android services and graphical integration here. Link
+to ShrootKit for installer recipes and Shroot for standalone commands, kernel contracts
 and engine qualification. Keep recipe-specific fixture payloads beside their
 MagicDesk drivers; sharing an executor does not make a fixture an engine test.
 

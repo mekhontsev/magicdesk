@@ -73,7 +73,7 @@ def main():
         profile_path = output / 'module-profile.json'
         profile_path.write_text(json.dumps(profile, indent=2) + '\n')
         suite.upload(profile_path, work + '/module-profile.json', overwrite=True)
-        patch = subprocess.check_output(['sh', 'scripts/install_linux.sh', '--print-kwin-patch', profile['version']], text=True)
+        patch = subprocess.check_output(['sh', str(_bootstrap.RECIPE), '--print-kwin-patch', profile['version']], text=True)
         pointer_patch = output / 'pointer.patch'
         pointer_patch.write_text(patch[patch.rindex('--- a/src/backends/wayland/wayland_backend.cpp'):])
         suite.upload(pointer_patch, work + '/pointer.patch', overwrite=True)
