@@ -30,9 +30,10 @@ record GuestSessionOptions(String user, boolean boot) {
         var probe = path + "u=$(id -u) && g=$(id -g) && printf '%s:%s' \"$u\" \"$g\"";
         var root = new GuestLaunchPlan(new GuestEnvironment(env.store(), "", "0:0", true), "/",
                 List.of("/bin/sh"), plan.magicDesk(), plan.network()).launcherArguments(cli);
-        String check = path + "command -v magicdesk-init >/dev/null && magicdesk-init --help | grep -q -- --session || "
-                + "{ echo 'Update magicdesk-init with sh ~/shrootkit --name NAME --resume before starting system services.' >&2; exit 1; }; "
-                + "exec magicdesk-init --session \"$@\"";
+        String check = path + "if command -v shrootkit-init >/dev/null; then exec shrootkit-init --session \"$@\"; fi; "
+                + "if command -v magicdesk-init >/dev/null && magicdesk-init --help | grep -q -- --session; "
+                + "then exec magicdesk-init --session \"$@\"; fi; "
+                + "echo 'Run sh ~/shrootkit --name NAME --resume in the host console to install shrootkit-init.' >&2; exit 1";
         return "md_ids=$(" + start + " -- /bin/sh -c " + ShellCommandLine.quote(probe) + ") || exit $?; "
                 + "exec " + launcher + " " + words(root.subList(1, root.size()))
                 + (plan.network().mode() != GuestNetworkProfile.Mode.HOST ? ""

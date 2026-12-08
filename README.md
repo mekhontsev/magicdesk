@@ -251,7 +251,7 @@ See the [installer guide](docs/shroot.md#linux-installer) for desktop choices,
 image sources, graphics and network settings.
 
 **Update an existing environment:** updating the APK does not replace
-`magicdesk-init` inside Linux. Download the matching installer as above, then
+`shrootkit-init` inside Linux. Download the matching installer as above, then
 run these commands in the same **User** or **Shell** console used to install it:
 
 ```sh

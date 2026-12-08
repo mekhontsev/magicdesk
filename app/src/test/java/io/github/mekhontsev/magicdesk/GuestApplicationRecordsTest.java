@@ -24,12 +24,12 @@ public class GuestApplicationRecordsTest {
             var record = entry(A, "work", "/usr/share/applications/session.desktop", "Name=Session\nExec=session\n" + flags + "\n");
             for (var backend : new DesktopExecBackend[]{DesktopExecBackend.APP, DesktopExecBackend.SHELL}) {
                 var item = GuestApplicationRecords.parse(new JSONArray().put(record).toString(), backend).entries().get(0);
-                assertFalse(item.shortcut.exec.contains("magicdesk-init"));
+                assertFalse(item.shortcut.exec.contains("shrootkit-init"));
                 for (boolean boot : new boolean[]{false, true}) {
                     var spec = item.guestLaunch.apply(new GuestSessionOptions("alice", boot));
                     assertEquals(backend, spec.execBackend);
                     assertTrue(spec.exec.contains("alice"));
-                    assertEquals(boot, spec.exec.contains("magicdesk-init"));
+                    assertEquals(boot, spec.exec.contains("shrootkit-init"));
                     assertEquals(boot, spec.exec.contains("0:0"));
                     assertEquals(spec.terminal, item.shortcut.terminal);
                     DesktopLaunchRequest.from(spec).prepareExec();

@@ -122,7 +122,7 @@ sh ~/shrootkit --name work --resume
 ```
 
 Resume detects the installed distribution, reruns package setup and refreshes
-recipe-owned helpers (including `magicdesk-init`) and launchers. It does not
+recipe-owned helpers (including `shrootkit-init`) and launchers. It does not
 redownload the rootfs, replace user launchers or reset the saved DNS. Package
 setup may still need network access. Do not pass `--image` or `--dns` with
 `--resume`. Ubuntu 24.04, Alpine 3.23 and Fedora 44 environments resume
@@ -325,7 +325,7 @@ shroot login work --user 0:0 --network routed
 Then, **inside Linux**:
 
 ```sh
-exec magicdesk-init
+exec shrootkit-init
 ```
 
 If the helper is missing, [resume the recipe](#resume-an-interrupted-installation)
@@ -368,7 +368,7 @@ for tested engines, storage and networking backends.
 
 ### K3s
 
-Boot Debian or Alpine with [`magicdesk-init`](#systemd-openrc-and-runit) and
+Boot Debian or Alpine with [`shrootkit-init`](#systemd-openrc-and-runit) and
 `--network routed`. In that **booted guest root console**, install k3s once:
 
 ```sh

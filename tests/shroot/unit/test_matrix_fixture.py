@@ -364,7 +364,7 @@ assert controller['execute']('probe', command) == 7
             self.assertEqual(prefix, command[:len(prefix)])
             self.assertEqual('bridge', command[command.index('--network') + 1])
             script = command[command.index('-c') + 1]
-            self.assertEqual(['/fixture with space/magicdesk-init', '/usr/bin/python3',
+            self.assertEqual(['/fixture with space/shrootkit-init', '/usr/bin/python3',
                               '/fixture with space/k3s-boot.py', mode, '/fixture with space',
                               'systemd', *arguments], shlex.split(script))
 
@@ -387,7 +387,7 @@ assert controller['execute']('probe', command) == 7
             command = test_k3s_boot.boot_command(['/runner'], '/fixture', 'systemd',
                                                'owned', 240, mode, *arguments, binary=binary)
             self.assertEqual(binary + '/script', command[command.index('--') + 1])
-            self.assertEqual(['/fixture/magicdesk-init', binary + '/python3',
+            self.assertEqual(['/fixture/shrootkit-init', binary + '/python3',
                               '/fixture/k3s-boot.py', mode, '/fixture', 'systemd', *arguments],
                              shlex.split(command[command.index('-c') + 1]))
 

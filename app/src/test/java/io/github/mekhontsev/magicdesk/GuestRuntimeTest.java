@@ -93,6 +93,35 @@ public class GuestRuntimeTest {
             assertThrows(IllegalStateException.class, () -> GuestLaunchPlan.requireIdentity(uid));
     }
 
+    @Test public void bootPrefersShrootKitAndOnlyFallsBackForAnOlderInstallation() throws Exception {
+        var dir = temporary.newFolder().toPath();
+        var cli = Files.writeString(dir.resolve("shroot"), """
+                #!/bin/sh
+                while [ "$1" != -- ]; do shift; done
+                shift
+                exec "$@"
+                """);
+        assertTrue(cli.toFile().setExecutable(true));
+        var plan = new GuestLaunchPlan(new GuestEnvironment("/store", "", "", true), "/test dir",
+                List.of("/bin/echo", "one two"));
+        var invocation = new GuestSessionOptions("", true).invocation(plan, GuestLaunchPlan.Cli.STANDALONE, "");
+        var pb = new ProcessBuilder("sh", "-ec", invocation).redirectErrorStream(true);
+        pb.environment().put("PATH", dir + ":" + System.getenv("PATH"));
+        assertTrue(FixtureCommand.output(pb, 1, 5000).contains("--resume"));
+
+        var old = Files.writeString(dir.resolve("magicdesk-init"), "#!/bin/sh\necho 'no session support'\n");
+        assertTrue(old.toFile().setExecutable(true));
+        assertTrue(FixtureCommand.output(pb, 1, 5000).contains("--resume"));
+        String args = "printf '%s\\n' \"$1\" \"$3\" \"$4\" \"$5\"\n";
+        Files.writeString(old, "#!/bin/sh\nif [ \"$1\" = --help ]; then echo --session; exit; fi\necho legacy\n" + args);
+        String passed = "--session\n/test dir\n/bin/echo\none two\n";
+        assertEquals("legacy\n" + passed, FixtureCommand.output(pb, 0, 5000));
+
+        var current = Files.writeString(dir.resolve("shrootkit-init"), "#!/bin/sh\necho current\n" + args + "exit 23\n");
+        assertTrue(current.toFile().setExecutable(true));
+        assertEquals("current\n" + passed, FixtureCommand.output(pb, 23, 5000));
+    }
+
     @Test public void rejectsIncompleteAndAmbiguousPlans() {
         for (String invalid : List.of("", "relative", "/", "/a\0b"))
             assertThrows(IllegalArgumentException.class, () -> new GuestEnvironment(invalid, "/tmp", ""));

@@ -34,10 +34,10 @@ def main():
         suite.command(['mkdir', '-m', '755', payload, helpers, commands])
         if not args.installed:
             with tempfile.TemporaryDirectory() as directory:
-                helper = Path(directory) / 'magicdesk-init'
+                helper = Path(directory) / 'shrootkit-init'
                 helper.write_text(init_helper())
-                suite.upload(helper, payload + '/magicdesk-init')
-            suite.chmod('755', payload + '/magicdesk-init')
+                suite.upload(helper, payload + '/shrootkit-init')
+            suite.chmod('755', payload + '/shrootkit-init')
         suite.chmod('711', suite.base)
         suite.command(['touch', payload + '/session-result', helpers + '/marker', commands + '/marker'])
         suite.chmod('666', payload + '/session-result')
@@ -68,7 +68,7 @@ else
 fi
 printf 'PASS %s %s\\n' "$manager" "$1" > /mnt/session-result
 '''
-        helper = ['/bin/sh', '-c', 'exec magicdesk-init "$@"', 'sh'] if args.installed else ['/mnt/magicdesk-init']
+        helper = ['/bin/sh', '-c', 'exec shrootkit-init "$@"', 'sh'] if args.installed else ['/mnt/shrootkit-init']
         command = helper + ['--session', uid + ':' + gid, '/', '/bin/sh', '-c', probe,
                             'probe', uid + ':' + gid, "a'b", '']
         if args.pty:

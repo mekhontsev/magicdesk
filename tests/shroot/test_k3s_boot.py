@@ -84,10 +84,10 @@ def run(args):
         suite.chmod('700', suite.base + '/crash-launch')
         suite.command([suite.base + '/crash-launch'])
         with tempfile.TemporaryDirectory() as directory:
-            helper = Path(directory) / 'magicdesk-init'
+            helper = Path(directory) / 'shrootkit-init'
             helper.write_text(adapter().init_helper())
-            suite.upload(helper, suite.base + '/magicdesk-init')
-            suite.chmod('700', suite.base + '/magicdesk-init')
+            suite.upload(helper, suite.base + '/shrootkit-init')
+            suite.chmod('700', suite.base + '/shrootkit-init')
             prepared = True
             if args.service_provider == 'nixos':
                 assert system, 'NixOS requires an installed system generation'
@@ -209,7 +209,7 @@ def boot_command(prefix, target, init, label, limit, mode, *arguments, diagnosti
     return prefix + diagnostic_options(diagnostics) + ['--network', 'bridge', '--statistics',
         '--env', 'SHROOT_GUEST_LABEL=' + label, '--deadline-seconds', str(limit), '--',
         binary + '/script', '-q', '-e', '-c',
-        shlex.join([target + '/magicdesk-init', binary + '/python3', target + '/k3s-boot.py',
+        shlex.join([target + '/shrootkit-init', binary + '/python3', target + '/k3s-boot.py',
                     mode, target, init, *arguments]), '/dev/null']
 
 
