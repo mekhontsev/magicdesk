@@ -38,7 +38,7 @@ or report the verified bounds and what prevents narrowing them. Explain which
 coverage missed it; passing unit tests do not replace the failed workload.
 
 After each distribution matrix run, check the result against that distribution's
-recipe in `vendor/shrootkit/install_linux.sh`. Check that product prerequisites come
+recipe in `vendor/shrootkit/shrootkit`. Check that product prerequisites come
 from the recipe rather than incidental lab setup. Run the installer tests and
 exercise the relevant install or resume path; an installed-store or resume
 check does not establish that a clean install works.

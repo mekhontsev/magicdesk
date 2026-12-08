@@ -29,7 +29,7 @@ def main():
     suite = Suite(Path('build/steamos-install-results'), executor=args.executor)
     try:
         suite.report.update(environment=args.name, installerSha256=fingerprint)
-        suite.upload(installer, suite.base + '/install_linux.sh')
+        suite.upload(installer, suite.base + '/shrootkit')
         options = ['--distro', 'steamos', '--name', args.name,
                    '--gui', args.gui, '--gpu', args.gpu, '--fonts', 'keep', '--yes']
         if args.downloads:
@@ -38,7 +38,7 @@ def main():
             options.append('--resume')
         else:
             options.extend(['--dns', '1.1.1.1'])
-        suite.command(['/system/bin/sh', suite.base + '/install_linux.sh', *options], timeout=3600)
+        suite.command(['/system/bin/sh', suite.base + '/shrootkit', *options], timeout=3600)
         suite.report['store'] = suite.command(['shroot', 'path', args.name]).strip()
         suite.command(['shroot', 'exec', args.name, '--', '/bin/sh', '-ec',
                        'test "$(id -un)" = steamos; test -x "$HOME/.local/share/Steam/steamrtarm64/steam"; '

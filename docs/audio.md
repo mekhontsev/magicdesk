@@ -77,7 +77,7 @@ not become Unix socket paths. Native and PRoot clients retain their required
 filesystem endpoints. The optional connection grants protocol access, not host
 commands or files, and revocation leaves unrelated audio owners running.
 
-`install_linux.sh` installs PipeWire client support with GUI profiles. Individual
+ShrootKit installs PipeWire client support with GUI profiles. Individual
 applications connect directly. The shared `magicdesk-desktop-session` launcher
 uses `magicdesk-audio-session`, which owns a guest PipeWire core, WirePlumber and
 PipeWire's Pulse compatibility server. Its client context owns the standard

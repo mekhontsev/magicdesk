@@ -208,8 +208,8 @@ Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
 **Shell**, then run:
 
 ```sh
-curl -fL --proto '=https' -o ~/install_linux.sh https://github.com/mekhontsev/shrootkit/releases/latest/download/install_linux.sh &&
-    sh ~/install_linux.sh
+curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
+    sh ~/shrootkit
 ```
 
 The URL is the latest [ShrootKit release](https://github.com/mekhontsev/shrootkit/releases).
@@ -242,7 +242,7 @@ requirements and the `steamos` guest account.
 To refresh the recipe after an APK update or finish an interrupted install,
 download the matching installer again. In the original executor, use
 `shroot list` to find the environment name, then run
-`sh ~/install_linux.sh --name NAME --resume`, replacing `NAME` with that name.
+`sh ~/shrootkit --name NAME --resume`, replacing `NAME` with that name.
 This updates the guest helpers and reruns package setup without importing
 the rootfs again. See [resume options](shroot.md#resume-an-interrupted-installation).
 Avoid replacing the APK while the installer is running: its console PTY will end.
@@ -286,7 +286,7 @@ distribution name. For an optional account created during installation, append
 `--user USER` to the login command.
 
 To add a desktop to an existing environment, explicitly resume package setup,
-for example `sh ~/install_linux.sh --name debian --resume --gui xfce`, then refresh
+for example `sh ~/shrootkit --name debian --resume --gui xfce`, then refresh
 Start again. Existing environment names are never silently replaced;
 `--resume` without `--gui` preserves the installed GUI configuration.
 

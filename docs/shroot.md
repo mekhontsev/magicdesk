@@ -36,8 +36,8 @@ Run [ShrootKit](https://github.com/mekhontsev/shrootkit) in the selected
 in the Termux or ARM64 Linux host shell:
 
 ```sh
-curl -fL --proto '=https' -o ~/install_linux.sh https://github.com/mekhontsev/shrootkit/releases/latest/download/install_linux.sh &&
-    sh ~/install_linux.sh
+curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
+    sh ~/shrootkit
 ```
 
 Download first rather than piping the script into `sh`: the installer reads
@@ -57,7 +57,7 @@ settings. To resume, run the saved script in the same host shell with
 `--name NAME --resume`; it does not fetch the image again.
 
 Choose a distribution, an environment name and a GUI profile. Run
-`sh ~/install_linux.sh --list` for the current combinations by distribution,
+`sh ~/shrootkit --list` for the current combinations by distribution,
 or `--help` for noninteractive options. A recipe prepares Linux packages,
 guest helpers and launchers; it does not open the desktop or boot system
 services during installation.
@@ -83,7 +83,7 @@ recipes offer individual KDE apps through the package manager, not a Plasma desk
 For example, to install Debian with Xfce:
 
 ```sh
-sh ~/install_linux.sh --distro debian --name work --gui xfce
+sh ~/shrootkit --distro debian --name work --gui xfce
 ```
 
 Use `--protocol x11|wayland|both` for individual application entries; this
@@ -108,7 +108,7 @@ explicit guest DNS addresses or keep a working image resolver. No public
 resolver is selected for you. To refresh an inactive environment after changing
 networks, use `magicdesk linux dns work system --replace` in its MagicDesk Console.
 On an IPv4-only network, Void's package downloads can be limited to IPv4 with
-`FORCE_IPV4=1 sh ~/install_linux.sh --distro void`.
+`FORCE_IPV4=1 sh ~/shrootkit --distro void`.
 
 ### Resume An Interrupted Installation
 
@@ -118,7 +118,7 @@ original executor and run:
 
 ```sh
 shroot list
-sh ~/install_linux.sh --name work --resume
+sh ~/shrootkit --name work --resume
 ```
 
 Resume detects the installed distribution, reruns package setup and refreshes
@@ -129,7 +129,7 @@ setup may still need network access. Do not pass `--image` or `--dns` with
 in place; selecting a newer base image for new installs does not upgrade
 an existing distribution to a different release. Specify a
 supported profile to add or change it, for example on Debian
-`sh ~/install_linux.sh --name work --resume --gui plasma --gpu turnip`.
+`sh ~/shrootkit --name work --resume --gui plasma --gpu turnip`.
 
 Closing a console **window** retains the PTY: reopen **Terminal sessions** to
 return to the running installer. **End session**, process death or APK
@@ -138,8 +138,8 @@ replacement ends the PTY; use `--resume` in a new console in that case.
 ### NixOS
 
 ```sh
-sh ~/install_linux.sh --distro nixos --name nixos --gpu software
-sh ~/install_linux.sh --name nixos --resume --package ripgrep
+sh ~/shrootkit --distro nixos --name nixos --gpu software
+sh ~/shrootkit --name nixos --resume --package ripgrep
 ```
 
 The recipe imports the NixOS 26.11 ARM64 LXC image, registers the Nix store and prepares a
@@ -163,7 +163,7 @@ with Nix tools; `--cache clean` is not Nix garbage collection.
 ### SteamOS Recovery Image
 
 ```sh
-sh ~/install_linux.sh --distro steamos --name steamos --yes
+sh ~/shrootkit --distro steamos --name steamos --yes
 ```
 
 Allow **about 35 GB free** during conversion and import. The recipe uses
@@ -183,7 +183,7 @@ for every game or Proton configuration.
 Verified downloads remain in `~/downloads` unless you choose `--downloads DIR`.
 If conversion fails, the console prints the retained work directory. If the
 environment was imported but package or graphics setup failed, use
-`sh ~/install_linux.sh --name steamos --resume --gui plasma --gpu auto`.
+`sh ~/shrootkit --name steamos --resume --gui plasma --gpu auto`.
 
 ### Graphics Drivers
 

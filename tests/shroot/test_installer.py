@@ -77,7 +77,7 @@ def exercise(client, transport, cleanup, args, destination):
         if args.ipv4:
             command(['export', 'FORCE_IPV4=1'])
         source = _bootstrap.RECIPE
-        script = directory + '/install_linux.sh'
+        script = directory + '/shrootkit'
         files = AppFiles(client, console=console) if args.executor == 'app' else None
         report['upload'] = files.transfer(script, source, upload=True) if files else transport.upload(client, source, script)
         invocation = ['sh', script, '--yes', '--name', args.name, '--distro', args.distro,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute install_linux.sh's guest setup in a disposable prepared store.
+"""Execute shrootkit's guest setup in a disposable prepared store.
 
 This validates the actual package/keyring/settings payload, not image download,
 Android catalog registration, rendered GUI workflows or init-system boot.

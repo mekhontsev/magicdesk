@@ -31,7 +31,7 @@ record GuestSessionOptions(String user, boolean boot) {
         var root = new GuestLaunchPlan(new GuestEnvironment(env.store(), "", "0:0", true), "/",
                 List.of("/bin/sh"), plan.magicDesk(), plan.network()).launcherArguments(cli);
         String check = path + "command -v magicdesk-init >/dev/null && magicdesk-init --help | grep -q -- --session || "
-                + "{ echo 'Update magicdesk-init with install_linux.sh --resume before starting system services.' >&2; exit 1; }; "
+                + "{ echo 'Update magicdesk-init with sh ~/shrootkit --name NAME --resume before starting system services.' >&2; exit 1; }; "
                 + "exec magicdesk-init --session \"$@\"";
         return "md_ids=$(" + start + " -- /bin/sh -c " + ShellCommandLine.quote(probe) + ") || exit $?; "
                 + "exec " + launcher + " " + words(root.subList(1, root.size()))

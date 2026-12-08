@@ -78,7 +78,7 @@ qualify installation.
 
 ### Current Recipe Matrix
 
-The targets below are the public ARM64 recipes from `install_linux.sh --list`.
+The targets below are the public ARM64 recipes from `shrootkit --list`.
 The install column covers **Shell, no GUI, GPU unchanged**: a new writable
 instance, ordinary-user login, a bare resume, and retention of the user's file.
 It does not qualify User execution, a graphical backend, or a system workload.
@@ -136,7 +136,7 @@ The graphical checks used the installed Turnip stores, not these minimal install
 ### Recipe Setup And Graphics
 
 `test_installer_setup.py BUILD STORE [--dns ADDRESS]` runs the actual guest
-payload emitted by `install_linux.sh --print-system-setup` in a disposable store.
+payload emitted by `shrootkit --print-system-setup` in a disposable store.
 It records the payload hash, uses the production offline resolver owner when DNS
 is explicitly selected, and retains the recipe's package/keyring cleanup.
 It defaults to `--gui none`; `--gui xfce|weston|apps` and `--fonts basic`

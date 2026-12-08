@@ -225,8 +225,8 @@ for access setup and other terminal types.
 independently of the APK. Download the installer before running it so it can read your answers:
 
 ```sh
-curl -fL --proto '=https' -o ~/install_linux.sh https://github.com/mekhontsev/shrootkit/releases/latest/download/install_linux.sh &&
-    sh ~/install_linux.sh
+curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
+    sh ~/shrootkit
 ```
 
 The same [installer works with standalone Shroot](docs/shroot.md#linux-installer)
@@ -256,7 +256,7 @@ run these commands in the same **User** or **Shell** console used to install it:
 
 ```sh
 shroot list
-sh ~/install_linux.sh --name debian --resume
+sh ~/shrootkit --name debian --resume
 ```
 
 Replace `debian` with the name shown by `shroot list`. Resume refreshes the
