@@ -21,8 +21,15 @@ final class ShellScriptFile {
     private ShellScriptFile() { }
 
     static void install(Path target, String contents, boolean executable) throws IOException {
+        install(target, contents, executable ? EXECUTABLE : PRIVATE);
+    }
+
+    static void installReadable(Path target, String contents) throws IOException {
+        install(target, contents, PosixFilePermissions.fromString("r--r--r--"));
+    }
+
+    private static void install(Path target, String contents, Set<PosixFilePermission> mode) throws IOException {
         byte[] bytes = contents.getBytes(StandardCharsets.UTF_8);
-        var mode = executable ? EXECUTABLE : PRIVATE;
         if (matches(target, bytes, mode)) return;
         Path temporary = Files.createTempFile(target.getParent(), ".magicdesk-script-", ".tmp");
         try {

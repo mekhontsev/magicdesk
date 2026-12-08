@@ -1029,6 +1029,7 @@
     <string name="console_font_size_value">%1$d sp</string>
     <string name="settings_section_console">Konsole</string>
     <string name="graphics_renderer">Renderer</string>
+    <string name="shroot_venus">System-Vulkan (Venus) für Shroot (X11)</string>
     <string name="graphics_renderer_automatic">Automatisch</string>
     <string name="graphics_renderer_software">Software</string>
     <string name="settings_console_font_size">Standardschriftgröße</string>

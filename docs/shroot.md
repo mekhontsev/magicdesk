@@ -193,6 +193,9 @@ KGSL. On SteamOS the default is **auto**: select Turnip when supported, otherwis
 use software. An explicit Turnip request reports failure rather than silently
 changing driver. A failed download or compile is not an unsupported-GPU result.
 
+For X11, MagicDesk can instead use [Android's system Vulkan driver through
+Venus](graphics.md) without rebuilding the distribution.
+
 Allow several GB for a driver build. `--jobs N` controls Mesa, KWin and Weston
 compiler parallelism (1–8, default 4). A failed build retains the previous
 profile; successful changes apply to **new** launches. Neither profile replaces

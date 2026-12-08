@@ -74,6 +74,7 @@ final class SettingsView {
         void configureConsoleFontSize();
         void setConsoleVolumeBlackScreen(boolean enabled);
         void configureGraphicsRenderer();
+        void setShrootVenus(boolean enabled);
 
         void openDeviceSetup();
 
@@ -128,6 +129,7 @@ final class SettingsView {
     private TextView mConsoleFontSize;
     private Switch mConsoleVolumeBlackScreen;
     private TextView mGraphicsRenderer;
+    private android.widget.Switch mShrootVenus;
     private TextView mShellBackend;
     private TextView mMaximumAccess;
     private TextView mLimitsStatus;
@@ -201,6 +203,10 @@ final class SettingsView {
         mGraphicsRenderer.setTextSize(12);
         addAction(content, R.drawable.ic_quick_controls, R.string.graphics_renderer,
                 mActions::configureGraphicsRenderer, mGraphicsRenderer);
+        mShrootVenus = addSwitch(content, R.string.shroot_venus);
+        mShrootVenus.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setShrootVenus(checked);
+        });
 
         addSection(content, R.string.settings_section_input);
         mWaylandTouch = addSwitch(content, R.string.settings_wayland_direct_touch);
@@ -445,6 +451,7 @@ final class SettingsView {
         mConsoleVolumeBlackScreen.setChecked(ConsolePreferences.volumeBlackScreen(mActivity));
         mWaylandTouch.setChecked(WaylandTouchSettings.enabled(mActivity));
         mGraphicsRenderer.setText(GraphicalPreferences.rendererLabel(GraphicalPreferences.renderer(mActivity)));
+        mShrootVenus.setChecked(GraphicalPreferences.venus(mActivity));
         for (final IntegrationPackage integration : IntegrationPackage.values()) {
             final String saved = integration.configured(mActivity);
             mIntegrationPackages.get(integration).setText(integration.restartRequired(mActivity)

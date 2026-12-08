@@ -63,7 +63,8 @@ final class WaylandExecution {
     }
 
     Closeable startServer(CommandExecution.Completion completion) throws IOException {
-        services = LinuxLaunchServices.prepare(context, commands, id, fileEnvironment);
+        services = LinuxLaunchServices.prepare(context, commands, id, fileEnvironment,
+                hasRoutedEndpoint() ? GraphicalProtocol.WAYLAND : null);
         return services.start(this::startServerProcess, completion);
     }
 

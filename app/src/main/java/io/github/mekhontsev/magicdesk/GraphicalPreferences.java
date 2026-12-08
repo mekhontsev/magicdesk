@@ -7,6 +7,16 @@ import io.github.mekhontsev.magicdesk.hosted.HostedRenderer;
 final class GraphicalPreferences {
     private GraphicalPreferences() { }
 
+    static boolean venus(Context context) {
+        return "venus".equals(context.getSharedPreferences("graphics", Context.MODE_PRIVATE)
+                .getString("shroot-driver", "distribution"));
+    }
+
+    static void setVenus(Context context, boolean enabled) {
+        context.getSharedPreferences("graphics", Context.MODE_PRIVATE).edit()
+                .putString("shroot-driver", enabled ? "venus" : "distribution").apply();
+    }
+
     static HostedRenderer renderer(Context context) {
         return HostedRenderer.fromId(context.getSharedPreferences("graphics", Context.MODE_PRIVATE)
                 .getString("renderer", HostedRenderer.AUTOMATIC.id));

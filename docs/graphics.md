@@ -13,6 +13,30 @@ privileged access. Existing sessions and replacement viewers retain the mode
 captured at session creation; stop and start a session to change its renderer.
 This controls MagicDesk's rendering, not the Linux application's Mesa driver.
 
+**Settings > Linux graphics > System Vulkan (Venus) for Shroot (X11)** selects
+Android's Vulkan driver for new managed Shroot X11 sessions (User or Shell).
+Leave it off to use the distribution's current profile, including Turnip on
+Adreno. Wayland keeps that profile: the bundled Venus client can submit a
+DMA-BUF without an explicit layout, which the compositor cannot safely import.
+The option does not change native Termux, PRoot,
+Capsules, ordinary terminal sessions or the Android compositor. Restart the
+graphical session, not the phone, after changing it.
+
+Venus runs a per-session renderer under MagicDesk's ordinary app UID. Only
+the selected executor UID may connect. A read-only launch profile selects the
+bundled ARM64 glibc (2.38+) Venus ICD; OpenGL applications need the
+distribution's Mesa Zink driver. The guest also needs its Vulkan loader and
+the ICD's XCB, Wayland, DRM, zlib, zstd and Expat dependencies. The managed
+graphical launcher checks the guest driver before starting the application;
+an incompatible driver is an error, not an automatic switch to software.
+The compatibility report distinguishes the configured choice from the last
+observed Android device or guest initialization result. Android or Mesa
+offering Vulkan alone does not guarantee compatible memory sharing.
+
+Device coverage: on Adreno 840, an Ubuntu User guest rendered a textured
+Vulkan cube to X11; an Ubuntu Shell guest presented Zink OpenGL frames.
+GPU buffer and pixel readback were checked separately. Mali is untested.
+
 The compatibility report's **Linux graphics (passive)** section reads Android's
 [declared Vulkan features](https://developer.android.com/reference/android/content/pm/PackageManager#FEATURE_VULKAN_HARDWARE_VERSION)
 and the last ordinary X11/Wayland compositor startup observations. Successful

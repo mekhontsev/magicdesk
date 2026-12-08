@@ -79,7 +79,7 @@ final class X11Sessions {
                 if (session.stopped()) return;
                 var resource = session.resources.reserve();
                 try {
-                    resource.attach(execution.startServer(session.launch, (code, output, error) -> {
+                    resource.attach(execution.startServer(session.launch, graphics.connectionMode() == GraphicalConnectionMode.ROUTED, (code, output, error) -> {
                         resource.close();
                         if (!session.stopped()) session.fail(error != null ? error
                                 : new IllegalStateException("X11 server exited (" + code + "): " + output));

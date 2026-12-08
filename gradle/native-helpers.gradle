@@ -340,6 +340,26 @@ def packageSettingsLicenses = tasks.register('packageLinuxSettingsLicenses', Syn
     into new File(settingsLicenses, 'licenses/dbus')
 }
 
+def venusBuild = layout.buildDirectory.dir('venus').get().asFile
+def configureVenus = tasks.register('configureVenus', Exec) {
+    inputs.files rootProject.fileTree('native/venus')
+    inputs.property 'nativeTarget', nativeTarget
+    outputs.file new File(venusBuild, 'build.ninja')
+    doFirst {
+        commandLine(['cmake', '-S', rootProject.file('native/venus'), '-B', venusBuild,
+                     '-G', 'Ninja'] + cmakeAndroidTarget())
+    }
+}
+def buildVenus = tasks.register('buildVenus', Exec) {
+    dependsOn configureVenus
+    commandLine 'cmake', '--build', venusBuild, '--parallel', '2'
+}
+def packageVenus = tasks.register('packageVenus', Copy) {
+    dependsOn buildVenus
+    from new File(venusBuild, 'jni')
+    into new File(nativeOutputRoot, 'arm64-v8a')
+}
 tasks.named('preBuild').configure {
+    dependsOn packageVenus
     dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
 }

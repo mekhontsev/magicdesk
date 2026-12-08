@@ -1018,6 +1018,7 @@
     <string name="console_font_size_value">%1$d sp</string>
     <string name="settings_section_console">控制台</string>
     <string name="graphics_renderer">渲染器</string>
+    <string name="shroot_venus">Shroot 使用系统 Vulkan（Venus） (X11)</string>
     <string name="graphics_renderer_automatic">自动</string>
     <string name="graphics_renderer_software">软件</string>
     <string name="settings_console_font_size">默认字号</string>

@@ -1,5 +1,16 @@
 # Third-Party Notices
 
+## Shroot system Vulkan
+
+The optional Venus session uses Mesa 26.2.5's ARM64 glibc Vulkan ICD,
+virglrenderer 1.3.0 and libepoxy 1.5.10 from the
+[DroidDeck component release](https://github.com/Droid-Deck/DroidDeck-Components/releases/tag/venus-dualsrc-463ba9ef).
+Its [source and Android patches](https://github.com/Droid-Deck/DroidDeck/tree/463ba9ef79b2934a9a620e3d8d96b484d341ad75/tools/venus)
+identify these binaries. MagicDesk builds the vtest listener from virglrenderer
+sources with a session-owned Android socket. The component's optional Mali
+layer and original test executable are not packaged. See the
+[license notices](LICENSES/venus), also included in the APK.
+
 ## Lucide icons
 
 MagicDesk controls use Lucide's `sliders-horizontal`, `settings`, `volume-2`,

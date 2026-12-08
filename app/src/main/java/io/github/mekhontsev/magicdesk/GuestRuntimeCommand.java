@@ -47,11 +47,11 @@ public final class GuestRuntimeCommand {
                 case "$md_store" in
                   */*|.|..) [ -z "$md_selected" ] || md_cli "$md_action" "$md_store" "$@" ;;
                 esac
-            """ + GuestLaunchSettings.arguments() + LinuxAudioEnvironment.shrootArguments()
+            """ + GuestLaunchSettings.arguments() + VenusEnvironment.arguments() + LinuxAudioEnvironment.shrootArguments()
                 + GamepadWire.shrootArguments() + TerminalFilesEnvironment.shrootArguments() + """
                 md_bridged=yes; md_cli "$md_action" "$md_store" "$@" ;;
               --store)
-            """ + LinuxAudioEnvironment.shrootArguments() + GamepadWire.shrootArguments()
+            """ + VenusEnvironment.arguments() + LinuxAudioEnvironment.shrootArguments() + GamepadWire.shrootArguments()
                 + TerminalFilesEnvironment.shrootArguments() + """
                 md_launch "$md_guest/libshroot_guest_run.so" "$@" ;;
               help|-h) set -- --help ;;

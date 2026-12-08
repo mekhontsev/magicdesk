@@ -595,6 +595,12 @@ public final class SettingsActivity extends Activity
     }
 
     @Override
+    public void setShrootVenus(boolean enabled) {
+        GraphicalPreferences.setVenus(this, enabled);
+        render();
+    }
+
+    @Override
     public void configureGraphicsRenderer() {
         var modes = io.github.mekhontsev.magicdesk.hosted.HostedRenderer.values();
         String[] labels = java.util.Arrays.stream(modes)

@@ -10,6 +10,15 @@ esac
 XDG_RUNTIME_DIR=$(umask 077; mktemp -d /tmp/magicdesk-runtime.XXXXXX)
 export XDG_RUNTIME_DIR XDG_SESSION_TYPE
 
+if [ "${MAGICDESK_SHROOT_VENUS:-}" = 1 ]; then
+    . /etc/profile.d/magicdesk-graphics.sh
+    md_gpu=$(LD_PRELOAD=/tmp/magicdesk-helpers/libmagicdesk_venus_probe.so /bin/sh -c 'exit 125') || {
+        printf '%s\n' 'MagicDesk Venus: guest driver initialization failed; requires ARM64 glibc 2.38+ and Mesa/Vulkan libraries.' >&2
+        exit 1
+    }
+    printf '%s\n' "$md_gpu" >&2
+fi
+
 # /proc encodes whitespace and backslashes as octal escapes. Keep the encoded
 # records until each helper invocation; never evaluate mount-table content.
 md_session_mounts() {

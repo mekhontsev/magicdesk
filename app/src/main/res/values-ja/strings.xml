@@ -1018,6 +1018,7 @@
     <string name="console_font_size_value">%1$d sp</string>
     <string name="settings_section_console">コンソール</string>
     <string name="graphics_renderer">レンダラー</string>
+    <string name="shroot_venus">Shroot でシステム Vulkan (Venus) を使用 (X11)</string>
     <string name="graphics_renderer_automatic">自動</string>
     <string name="graphics_renderer_software">ソフトウェア</string>
     <string name="settings_console_font_size">既定のフォントサイズ</string>

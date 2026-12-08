@@ -9,7 +9,14 @@ public final class LinuxLaunchServicesTest {
                 static boolean reject=true;
                 static final RuntimeException failure=new IllegalStateException("automation unavailable");
                 static class Context {}
-                static class CommandExecution { interface Completion { void complete(int code,String text,Throwable error); } }
+                enum GraphicalProtocol { X11, WAYLAND }
+                static class CommandExecution { int uid; interface Completion { void complete(int code,String text,Throwable error); } }
+                static class GraphicalPreferences { static boolean venus(Context context){ throw new AssertionError("non-routed launch checked Venus"); } }
+                static class VenusSession extends Lease {
+                    VenusSession(){super("venus");}
+                    static VenusSession start(Context c,CommandExecution executor) throws IOException {return new VenusSession();}
+                    CommandExecution.Completion observe(CommandExecution.Completion c){return c;}
+                }
                 static class Lease implements Closeable {
                     final String name; Lease(String name){this.name=name;}
                     public void close(){events.add(name); if(name.equals("gamepad")) throw new IllegalStateException(name);}
@@ -33,18 +40,18 @@ public final class LinuxLaunchServicesTest {
                 static class LinuxAutomationEnvironment { static String command(String cmd,String shell){return cmd;} }
                 """ + "static " + RuntimeSourceFixture.nestedClass("LinuxLaunchServices", "LinuxLaunchServices") + """
                 public static void verify() throws Exception {
-                    try { LinuxLaunchServices.prepare(null,null,"id",""); throw new AssertionError("accepted"); }
+                    try { LinuxLaunchServices.prepare(null,null,"id","",null); throw new AssertionError("accepted"); }
                     catch(RuntimeException expected) {check(expected==failure,"launch error masked");}
                     check(events.equals(List.of("gamepad","audio")), "partial startup leaked " + events);
                     check(failure.getSuppressed().length==1, "cleanup error lost");
                     events.clear(); reject=false;
-                    var services=LinuxLaunchServices.prepare(null,null,"id","");
+                    var services=LinuxLaunchServices.prepare(null,null,"id","",GraphicalProtocol.WAYLAND);
                     try { services.close(); throw new AssertionError("release error lost"); }
                     catch(IllegalStateException expected){check(expected.getMessage().equals("gamepad"),"release cause");}
                     services.close();
                     check(events.equals(List.of("automation","gamepad","audio")), "incomplete or duplicate release " + events);
                     events.clear();
-                    var early=LinuxLaunchServices.prepare(null,null,"id","");
+                    var early=LinuxLaunchServices.prepare(null,null,"id","",null);
                     var handle=early.start(done->{
                         done.complete(0,"out",null);
                         return () -> events.add("late-server");
@@ -55,7 +62,7 @@ public final class LinuxLaunchServicesTest {
                     handle.close();
                     check(events.equals(List.of("automation","gamepad","audio","done","late-server")), "early exit " + events);
                     events.clear();
-                    var broken=LinuxLaunchServices.prepare(null,null,"id","");
+                    var broken=LinuxLaunchServices.prepare(null,null,"id","",null);
                     var primary=new IOException("spawn");
                     try {broken.start(done->{throw primary;},(code,text,error)->{throw new AssertionError("not started");});
                         throw new AssertionError("accepted");}

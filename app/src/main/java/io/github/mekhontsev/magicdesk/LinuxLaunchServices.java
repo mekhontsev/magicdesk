@@ -11,18 +11,21 @@ final class LinuxLaunchServices implements Closeable {
     private final LinuxAudio audio;
     final LinuxGamepads gamepads;
     private final LinuxAutomationLaunch automation;
+    private final VenusSession venus;
     private final boolean nativeEnvironment;
 
     private LinuxLaunchServices(OperationResources leases, LinuxAudio audio, LinuxGamepads gamepads,
-            LinuxAutomationLaunch automation, boolean nativeEnvironment) {
+            LinuxAutomationLaunch automation, boolean nativeEnvironment, VenusSession venus) {
         this.leases = leases;
         this.audio = audio;
         this.gamepads = gamepads;
         this.automation = automation;
         this.nativeEnvironment = nativeEnvironment;
+        this.venus = venus;
     }
 
-    static LinuxLaunchServices prepare(Context context, CommandExecution commands, String graphicsId, String environment) {
+    static LinuxLaunchServices prepare(Context context, CommandExecution commands, String graphicsId, String environment,
+            GraphicalProtocol routedProtocol) throws IOException {
         var leases = new OperationResources();
         try {
             var audioSlot = leases.reserve();
@@ -40,8 +43,14 @@ final class LinuxLaunchServices implements Closeable {
                 CompatibilityDiagnostics.record("LINUX-AUTOMATION-001", "Linux automation is unavailable",
                         ShellAccess.usefulMessage(error), error);
             }
-            return new LinuxLaunchServices(leases, audio, gamepads, automation, environment.isEmpty());
-        } catch (RuntimeException | Error failure) {
+            VenusSession venus = null;
+            if (routedProtocol == GraphicalProtocol.X11 && GraphicalPreferences.venus(context)) {
+                var slot = leases.reserve();
+                venus = VenusSession.start(context, commands);
+                slot.attach(venus);
+            }
+            return new LinuxLaunchServices(leases, audio, gamepads, automation, environment.isEmpty(), venus);
+        } catch (IOException | RuntimeException | Error failure) {
             ResourceCleanup.all(java.util.List.of(leases), OperationResources::close, failure);
             throw failure;
         }
@@ -64,7 +73,11 @@ final class LinuxLaunchServices implements Closeable {
     }
 
     String exports() { return audio.exports() + (gamepads == null ? "" : gamepads.exports())
-            + (automation == null ? "" : automation.exports()); }
+            + (automation == null ? "" : automation.exports()) + (venus == null ? "" : venus.exports()); }
+
+    CommandExecution.Completion observe(CommandExecution.Completion done) {
+        return venus == null ? done : venus.observe(done);
+    }
 
     String command(String command, String shell) {
         if (!nativeEnvironment || automation == null) return command;

@@ -1,0 +1,78 @@
+--- vtest_server.c
++++ vtest_server.c
+@@ -402,35 +402,16 @@
+    }
+ }
+ 
++int md_venus_listen(const char *name);
++int md_venus_accept(int listener);
++
+ static void vtest_server_open_socket(void)
+ {
+-   struct sockaddr_un un;
+-
+-   server.socket = socket(PF_UNIX, SOCK_STREAM, 0);
++   server.socket = md_venus_listen(server.socket_name);
+    if (server.socket < 0) {
+-      goto err;
+-   }
+-
+-   memset(&un, 0, sizeof(un));
+-   un.sun_family = AF_UNIX;
+-
+-   snprintf(un.sun_path, sizeof(un.sun_path), "%s", server.socket_name);
+-
+-   unlink(un.sun_path);
+-
+-   if (bind(server.socket, (struct sockaddr *)&un, sizeof(un)) < 0) {
+-      goto err;
+-   }
+-
+-   if (listen(server.socket, 1) < 0){
+-      goto err;
++      perror("Venus session socket");
++      exit(1);
+    }
+-
+-   return;
+-
+-err:
+-   perror("Failed to setup socket.");
+-   exit(1);
+ }
+ 
+ static void vtest_server_wait_clients(void)
+@@ -441,6 +422,8 @@
+    int ret;
+ 
+    FD_ZERO(&read_fds);
++   /* The graphical session owns our stdin pipe. EOF includes app death. */
++   FD_SET(STDIN_FILENO, &read_fds);
+ 
+    LIST_FOR_EACH_ENTRY(client, &server.active_clients, head) {
+       FD_SET(client->in_fd, &read_fds);
+@@ -473,6 +456,9 @@
+       exit(1);
+    }
+ 
++   if (FD_ISSET(STDIN_FILENO, &read_fds))
++      exit(0);
++
+    LIST_FOR_EACH_ENTRY(client, &server.active_clients, head) {
+       if (FD_ISSET(client->in_fd, &read_fds)) {
+          client->in_fd_ready = true;
+@@ -488,11 +474,9 @@
+    }
+ 
+    if (server.socket >= 0 && FD_ISSET(server.socket, &read_fds)) {
+-      int new_fd = accept(server.socket, NULL, NULL);
+-      if (new_fd < 0) {
+-         perror("Failed to accept socket.");
+-         exit(1);
+-      }
++      int new_fd = md_venus_accept(server.socket);
++      if (new_fd < 0)
++         return;
+ 
+       if (vtest_server_add_client(new_fd, new_fd)) {
+          perror("Failed to add client.");

@@ -8,9 +8,10 @@ import zipfile
 VERIFY = Path(__file__).resolve().parents[1] / "verify-apks.sh"
 HELPERS = ("uinput_bridge", "pty_bridge", "mksh", "service_launcher", "process_signal", "screenrecord", "guest_files",
            "command_client", "command_bridge", "linux_settings",
-           "wayland_executor", "wayland_client", "graphics_host")
+           "wayland_executor", "wayland_client", "graphics_host", "venus_server", "venus_icd", "venus_probe")
 SHROOT_HELPERS = ("guest_bootstrap", "guest_supervisor", "guest_run", "guest_service", "guest_image", "cli")
-RUNTIME_LIBS = ["libXlorie.so", *(VERIFY.parents[1] / "audio-runtime/native-libraries.txt").read_text().splitlines()]
+RUNTIME_LIBS = ["libXlorie.so", "libepoxy.so", "libvirglrenderer.so", "libvirgl_render_server.so",
+                *(VERIFY.parents[1] / "audio-runtime/native-libraries.txt").read_text().splitlines()]
 
 
 class VerifyApksTest(unittest.TestCase):

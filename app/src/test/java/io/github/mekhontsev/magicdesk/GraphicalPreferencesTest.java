@@ -32,9 +32,13 @@ public final class GraphicalPreferencesTest {
                 var context = new Context();
                 var first = GraphicalPreferences.renderer(context);
                 check(first == HostedRenderer.AUTOMATIC && !first.softwareOnly(), "default renderer");
+                check(!GraphicalPreferences.venus(context), "guest driver changed by default");
+                GraphicalPreferences.setVenus(context,true);
+                check(GraphicalPreferences.venus(context) && first==GraphicalPreferences.renderer(context), "guest choice changed compositor");
                 GraphicalPreferences.setRenderer(context, HostedRenderer.SOFTWARE);
                 var second = GraphicalPreferences.renderer(context);
                 check(second.softwareOnly() && !first.softwareOnly(), "existing capture changed");
+                check(GraphicalPreferences.venus(context), "compositor changed guest choice");
                 check(context.preferences.values.get("renderer").equals("software"), "stable persisted id");
                 GraphicalPreferences.setRenderer(context, HostedRenderer.AUTOMATIC);
                 check(second.softwareOnly() && !GraphicalPreferences.renderer(context).softwareOnly(), "reset capture");

@@ -384,6 +384,10 @@ the recipe also builds compatible KWin or Weston components. Zink supplies OpenG
 over Vulkan; the embedded X11/Wayland host presents the result through Android. This does
 not replace Android's graphics driver or require managed Desktop.
 
+For Shroot X11 sessions, **Settings > Linux graphics** also offers **System
+Vulkan (Venus)**. It uses the Android GPU driver without installing Turnip.
+Leave it off to keep the distribution's graphics profile.
+
 Software rendering remains available. GPU admission uses capability probes,
 not just the GPU name or kernel version. An APK update does not rebuild an
 installed environment's Mesa: use the installer's resume option when updating
