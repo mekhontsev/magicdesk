@@ -11,7 +11,7 @@ import org.junit.rules.TemporaryFolder;
 
 public final class LinuxLaunchRecipeTest {
     @Test public void shortcutsRetainExplicitCommandAccessForEveryPresentation() {
-        for (var kind : List.of(LinuxLaunchRecipe.Kind.GUEST, LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.PROOT)) {
+        for (var kind : List.of(LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.PROOT)) {
             for (var presentation : LinuxLaunchRecipe.Presentation.values()) {
                 for (var protocol : GraphicalProtocol.values()) {
                     var environment = new LinuxLaunchRecipe.Environment(kind, kind == LinuxLaunchRecipe.Kind.PROOT ? "debian" : "/store",
@@ -221,7 +221,7 @@ public final class LinuxLaunchRecipeTest {
     }
 
     @Test public void guestRuntimeSharesNormalEntriesWithoutTermuxOrAnInventedExecutor() {
-        var environment = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.GUEST,
+        var environment = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST,
                 "/prepared/store ' one", DesktopExecBackend.SHELL, "/prepared/xkb");
         for (var protocol : GraphicalProtocol.values()) for (var mode : LinuxLaunchRecipe.Presentation.values()) {
             var app = LinuxLaunchRecipe.build("Guest", environment, "printf '%s' \"$HOME\"", "/tmp", "", mode,
@@ -264,8 +264,8 @@ public final class LinuxLaunchRecipeTest {
                 new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.PROOT, "debian"),
                 new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.SCRIPT, "/chroot/debian/enter", DesktopExecBackend.SHELL, "/xkb"),
                 new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.SCRIPT, "/chroot/alpine/enter", DesktopExecBackend.SHELL, "/xkb"),
-                new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.GUEST, "/guest/debian", DesktopExecBackend.SHELL, "/xkb"),
-                new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.GUEST, "/guest/ubuntu", DesktopExecBackend.SHELL, "/xkb"));
+                new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST, "/guest/debian", DesktopExecBackend.SHELL, "/xkb"),
+                new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST, "/guest/ubuntu", DesktopExecBackend.SHELL, "/xkb"));
         var executor = java.util.concurrent.Executors.newFixedThreadPool(environments.size());
         try {
             var results = executor.invokeAll(environments.stream().map(environment ->

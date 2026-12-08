@@ -214,12 +214,9 @@
     <string name="command_app_linux_method">Linux 启动方式</string>
     <string name="command_app_linux_script">启动脚本（绝对路径）</string>
     <string name="x11_keyboard_directory">XKB 数据目录（宿主路径）</string>
-    <string-array name="command_app_linux_methods">
-        <item>PRoot (proot-distro)</item>
-        <item>自定义脚本（chroot 或其他）</item>
-        <item>Shroot</item>
-    </string-array>
-    <string name="command_app_guest_store">已准备的客体存储（宿主路径）</string>
+    <string name="command_app_proot_method">PRoot (proot-distro)</string>
+    <string name="command_app_script_method">自定义脚本（chroot 或其他）</string>
+    <string name="command_app_enter_environment_path">输入环境路径</string>
     <string name="command_app_guest_directory">Linux 内的工作目录</string>
     <string name="command_app_linux_user">Linux 用户（可选）</string>
     <string name="command_app_linux_user_hint">启动器默认值</string>

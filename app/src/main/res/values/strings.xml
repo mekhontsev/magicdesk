@@ -217,12 +217,10 @@
     <string name="command_app_linux_script">Launcher script (absolute path)</string>
     <string name="x11_keyboard_directory">Keyboard data (XKB)</string>
     <string name="graphics_keyboard_hint">Built-in (optional path override)</string>
-    <string-array name="command_app_linux_methods">
-        <item>PRoot (proot-distro)</item>
-        <item>Custom script (chroot or other)</item>
-        <item>Shroot</item>
-    </string-array>
-    <string name="command_app_guest_store">Prepared guest store (host path)</string>
+    <string name="command_app_proot_method">PRoot (proot-distro)</string>
+    <string name="command_app_script_method">Custom script (chroot or other)</string>
+    <string name="command_app_shroot_method" translatable="false">Shroot</string>
+    <string name="command_app_enter_environment_path">Enter environment path</string>
     <string name="command_app_guest_directory">Working directory inside Linux</string>
     <string name="command_app_linux_user">Linux user (optional)</string>
     <string name="guest_session_options">Launch options…</string>

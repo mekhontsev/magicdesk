@@ -1,14 +1,16 @@
 package io.github.mekhontsev.magicdesk;
 
-/** Device fixture encodes the shortcut editor's real recipe, without starting app services. */
+/** Runs prepared test stores through the production graphical shortcut path. */
 public final class GuestRecipeFixture {
+    static DesktopApplicationShortcut shortcut(String name, String store, String keyboard, String command, GraphicalProtocol protocol) {
+        var plan = GuestGraphicalConnection.plan(new GuestEnvironment(store, "/tmp", ""), "/", command, protocol);
+        return LinuxLaunchRecipe.graphicalGuest(name, plan, DesktopExecBackend.SHELL, keyboard, false, protocol, GuestSessionOptions.DIRECT);
+    }
+
     public static void main(String[] args) {
         if (args.length != 6)
             throw new IllegalArgumentException("Expected protocol, store, XKB directory, name, guest command and receipt prefix");
-        var environment = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.GUEST,
-                args[1], DesktopExecBackend.SHELL, args[2]);
-        var shortcut = LinuxLaunchRecipe.build(args[3], environment, args[4], "/", "",
-                LinuxLaunchRecipe.Presentation.APPLICATION, GraphicalProtocol.parse(args[0]));
+        var shortcut = shortcut(args[3], args[1], args[2], args[4], GraphicalProtocol.parse(args[0]));
         String command = DesktopExecTemplate.expandArguments(shortcut.exec, DesktopLaunchArguments.empty(),
                 shortcut.name, shortcut.icon, "");
         String prefix = args[5];

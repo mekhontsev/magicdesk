@@ -55,6 +55,21 @@ public class GuestConfigurationTest {
         assertEquals("'shroot' 'login' '/library/instances/id' '--'", arguments);
     }
 
+    @Test public void magicDeskShortcutsOnlyOfferInstalledShrootOrScript() {
+        var shroot = LinuxLaunchRecipe.Kind.MANAGED_GUEST;
+        for (var backend : List.of(DesktopExecBackend.APP, DesktopExecBackend.SHELL)) {
+            for (boolean graphical : List.of(false, true))
+                assertEquals(List.of(shroot, LinuxLaunchRecipe.Kind.SCRIPT), LinuxEnvironmentPicker.methods(backend, graphical));
+            for (String invalid : List.of("", "debian", "./work", "/", "/a\0b"))
+                assertThrows(IllegalArgumentException.class, () -> new LinuxLaunchRecipe.Environment(shroot, invalid, backend, ""));
+            var env = new LinuxLaunchRecipe.Environment(shroot, "/custom library/work", backend, "");
+            var launch = LinuxLaunchRecipe.build("Work", env, "", "", "1000:1000", LinuxLaunchRecipe.Presentation.TERMINAL);
+            assertEquals(backend, launch.execBackend);
+            assertEquals("'shroot' 'login' '/custom library/work' '--user' '1000:1000' '--'",
+                    DesktopExecTemplate.expandArguments(launch.exec, DesktopLaunchArguments.empty(), "Work", "", ""));
+        }
+    }
+
     @Test public void graphicsGetsKeyboardFromItsStoreAndRetainsFileIdentity() {
         var env = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST, "/library/instances/id", DesktopExecBackend.SHELL, "");
         for (var protocol : GraphicalProtocol.values()) {

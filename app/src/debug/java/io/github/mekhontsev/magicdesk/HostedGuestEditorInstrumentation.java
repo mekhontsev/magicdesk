@@ -83,10 +83,7 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
                         session = WaylandSessions.start(context, "Guest editor fixture", command, "", DesktopExecBackend.TERMUX,
                                 new GraphicalLaunchOptions(GraphicalProtocol.WAYLAND, false, "", "", ""), null);
                     } else {
-                        var environment = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.GUEST,
-                                guestStore, DesktopExecBackend.SHELL, keyboard);
-                        var recipe = LinuxLaunchRecipe.build("Guest editor fixture", environment, command, "/", "",
-                                LinuxLaunchRecipe.Presentation.APPLICATION, GraphicalProtocol.WAYLAND);
+                        var recipe = GuestRecipeFixture.shortcut("Guest editor fixture", guestStore, keyboard, command, GraphicalProtocol.WAYLAND);
                         String launch = DesktopExecTemplate.expandArguments(recipe.exec, DesktopLaunchArguments.empty(),
                                 recipe.name, recipe.icon, "");
                         session = WaylandSessions.start(context.createDisplayContext(display), "Guest editor fixture", launch,

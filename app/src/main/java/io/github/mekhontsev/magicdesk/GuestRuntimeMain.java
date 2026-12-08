@@ -25,7 +25,7 @@ public final class GuestRuntimeMain {
             }
             System.out.println("md_guest=" + ShellCommandLine.quote(runtime.toString()));
             switch (arguments[3]) {
-                case "run", "exec", "login", "--store", "image" -> {
+                case "run", "exec", "login", "--store" -> {
                     Path commands = uid == 0 || uid == 2000 ? runtime.resolve("commands")
                             : GuestRuntimeArtifacts.commands(Path.of(arguments[0]), Path.of(arguments[1]));
                     System.out.println("md_commands=" + ShellCommandLine.quote(commands.toString()));

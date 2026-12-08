@@ -216,12 +216,9 @@
     <string name="command_app_linux_method">Inicializador do Linux</string>
     <string name="command_app_linux_script">Script de inicialização (caminho absoluto)</string>
     <string name="x11_keyboard_directory">Diretório de dados XKB (caminho no host)</string>
-    <string-array name="command_app_linux_methods">
-        <item>PRoot (proot-distro)</item>
-        <item>Script personalizado (chroot ou outro)</item>
-        <item>Shroot</item>
-    </string-array>
-    <string name="command_app_guest_store">Armazenamento preparado do convidado (caminho no host)</string>
+    <string name="command_app_proot_method">PRoot (proot-distro)</string>
+    <string name="command_app_script_method">Script personalizado (chroot ou outro)</string>
+    <string name="command_app_enter_environment_path">Digitar o caminho do ambiente</string>
     <string name="command_app_guest_directory">Diretório de trabalho dentro do Linux</string>
     <string name="command_app_linux_user">Usuário do Linux (opcional)</string>
     <string name="command_app_linux_user_hint">Padrão do inicializador</string>

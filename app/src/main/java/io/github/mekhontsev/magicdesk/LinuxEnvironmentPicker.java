@@ -13,10 +13,11 @@ import java.util.List;
 /** Dialog-scoped entry selection from the selected executor's environment catalog. */
 final class LinuxEnvironmentPicker extends LinearLayout {
     private final Spinner method;
-    private final LinearLayout prootFields;
+    private final LinearLayout catalogFields;
+    private final CheckBox manualPath;
+    private final EditText instancePath;
     private final LinearLayout scriptFields;
     private final EditText script;
-    private final TextView scriptTitle;
     private final EditText keyboard;
     private final LinearLayout keyboardFields;
     private final Spinner choices;
@@ -48,21 +49,32 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         method = new Spinner(context);
         updateMethods();
         addView(method, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        prootFields = new LinearLayout(context);
-        prootFields.setOrientation(VERTICAL);
-        addView(prootFields);
+        catalogFields = new LinearLayout(context);
+        catalogFields.setOrientation(VERTICAL);
+        addView(catalogFields);
         title = new TextView(context);
         title.setText(R.string.command_app_proot_environment);
         title.setTextSize(12);
-        prootFields.addView(title);
+        catalogFields.addView(title);
         choices = new Spinner(context);
         choices.setContentDescription(context.getString(R.string.command_app_proot_environment));
-        prootFields.addView(choices, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        catalogFields.addView(choices, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         status = new TextView(context);
-        prootFields.addView(status);
+        catalogFields.addView(status);
+        manualPath = new CheckBox(context);
+        manualPath.setText(R.string.command_app_enter_environment_path);
+        manualPath.setVisibility(View.GONE);
+        addView(manualPath);
+        instancePath = new EditText(context);
+        instancePath.setSingleLine(true);
+        instancePath.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        instancePath.setHint(R.string.file_manager_path_hint);
+        instancePath.setVisibility(View.GONE);
+        addView(instancePath);
+        manualPath.setOnCheckedChangeListener((button, checked) -> showSource(selectedKind()));
         scriptFields = new LinearLayout(context);
         scriptFields.setOrientation(VERTICAL);
-        scriptTitle = new TextView(context);
+        TextView scriptTitle = new TextView(context);
         scriptTitle.setText(R.string.command_app_linux_script);
         scriptTitle.setTextSize(12);
         scriptFields.addView(scriptTitle);
@@ -96,11 +108,16 @@ final class LinuxEnvironmentPicker extends LinearLayout {
 
     void preselect(GuestEnvironmentCatalog.Entry entry) {
         preferred = entry;
+        manualPath.setChecked(false);
         configure(entry.backend(), false, false);
         method.setSelection(kinds.indexOf(LinuxLaunchRecipe.Kind.MANAGED_GUEST));
     }
 
     void configure(DesktopExecBackend value, boolean graphical, boolean active) {
+        if (backend != value) {
+            manualPath.setChecked(false);
+            instancePath.setText("");
+        }
         if (backend != value || this.graphical != graphical) {
             backend = value;
             this.graphical = graphical;
@@ -113,7 +130,7 @@ final class LinuxEnvironmentPicker extends LinearLayout {
 
     static List<LinuxLaunchRecipe.Kind> methods(DesktopExecBackend backend, boolean graphical) {
         if (backend != DesktopExecBackend.TERMUX)
-            return List.of(LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.SCRIPT, LinuxLaunchRecipe.Kind.GUEST);
+            return List.of(LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.SCRIPT);
         return graphical ? List.of(LinuxLaunchRecipe.Kind.PROOT, LinuxLaunchRecipe.Kind.SCRIPT)
                 : List.of(LinuxLaunchRecipe.Kind.PROOT, LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.SCRIPT);
     }
@@ -129,10 +146,11 @@ final class LinuxEnvironmentPicker extends LinearLayout {
     }
 
     private void updateMethods() {
-        String[] labels = getResources().getStringArray(R.array.command_app_linux_methods);
-        UiChoiceAdapter.bind(method,
-                kinds.stream().map(kind -> kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST
-                        ? getContext().getString(R.string.guest_environments) : labels[kind.ordinal()]).toList());
+        UiChoiceAdapter.bind(method, kinds.stream().map(kind -> getContext().getString(switch (kind) {
+            case PROOT -> R.string.command_app_proot_method;
+            case SCRIPT -> R.string.command_app_script_method;
+            case MANAGED_GUEST -> R.string.command_app_shroot_method;
+        })).toList());
     }
 
     private LinuxLaunchRecipe.Kind selectedKind() {
@@ -155,16 +173,23 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         load(kind);
     }
 
+    private void showSource(LinuxLaunchRecipe.Kind kind) {
+        boolean managed = kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST;
+        boolean manual = managed && manualPath.isChecked();
+        catalogFields.setVisibility(kind == LinuxLaunchRecipe.Kind.PROOT || managed && !manual ? View.VISIBLE : View.GONE);
+        manualPath.setVisibility(managed ? View.VISIBLE : View.GONE);
+        instancePath.setVisibility(manual ? View.VISIBLE : View.GONE);
+        scriptFields.setVisibility(kind == LinuxLaunchRecipe.Kind.SCRIPT ? View.VISIBLE : View.GONE);
+    }
+
     private void load(LinuxLaunchRecipe.Kind kind) {
         boolean proot = kind == LinuxLaunchRecipe.Kind.PROOT;
         boolean managed = kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST;
         magicDesk.setVisibility(kind != LinuxLaunchRecipe.Kind.SCRIPT && !(managed && backend == DesktopExecBackend.TERMUX)
                 ? View.VISIBLE : View.GONE);
-        prootFields.setVisibility(proot || managed ? View.VISIBLE : View.GONE);
-        scriptFields.setVisibility(proot || managed ? View.GONE : View.VISIBLE);
+        showSource(kind);
         title.setText(managed ? R.string.guest_environments : R.string.command_app_proot_environment);
         choices.setContentDescription(title.getText());
-        scriptTitle.setText(kind == LinuxLaunchRecipe.Kind.GUEST ? R.string.command_app_guest_store : R.string.command_app_linux_script);
         final int expected = generation;
         choices.setAdapter(null);
         if (!proot && !managed) return;
@@ -215,15 +240,16 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         var kind = selectedKind();
         if (loadedKind != kind || loadedBackend != backend) throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
         if (kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST) {
-            Object selection = choices.getSelectedItem();
-            if (!(selection instanceof GuestEnvironmentCatalog.Entry item)) throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
-            return new LinuxLaunchRecipe.Environment(kind, item.store(), backend, "",
+            String store;
+            if (manualPath.isChecked()) store = instancePath.getText().toString();
+            else if (choices.getSelectedItem() instanceof GuestEnvironmentCatalog.Entry item) store = item.store();
+            else throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
+            return new LinuxLaunchRecipe.Environment(kind, store, backend, "",
                     backend != DesktopExecBackend.TERMUX && magicDesk.isChecked());
         }
         if (kind != LinuxLaunchRecipe.Kind.PROOT)
             return new LinuxLaunchRecipe.Environment(kind, script.getText().toString(),
-                    backend, keyboardFields.getVisibility() == View.VISIBLE ? keyboard.getText().toString() : "",
-                    kind == LinuxLaunchRecipe.Kind.GUEST && magicDesk.isChecked());
+                    backend, keyboardFields.getVisibility() == View.VISIBLE ? keyboard.getText().toString() : "");
         Object selected = choices.getSelectedItem();
         if (selected == null) throw new IllegalArgumentException(
                 getContext().getString(R.string.command_app_proot_select));

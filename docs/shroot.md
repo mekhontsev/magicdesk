@@ -223,6 +223,10 @@ cancel one. Stopping a launch does not remove the environment.
 
 `shroot` uses the same native commands in User, Shell and standalone Termux.
 `shroot list` returns JSON; `shroot path work` prints only the store path.
+When creating a Linux shortcut, select **Shroot** and choose the installed
+environment from the list, or select **Enter environment path** and enter
+the absolute path printed by `shroot path work` in the owning executor.
+Both choices launch the same instance with the same settings.
 Use `magicdesk linux --help` for Android-specific commands in a User or Shell
 console. These use the calling console's identity, not a global selected guest.
 Normal launches still attach the folders and services selected for that store.

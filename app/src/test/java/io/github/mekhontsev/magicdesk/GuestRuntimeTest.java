@@ -53,7 +53,9 @@ public class GuestRuntimeTest {
                 List.of("dns", "--print", "system"), List.of("install", "ref", "--name", "work", "--dns", "system"),
                 List.of("--runtime", "/runtime", "--library", "custom dir", "list"),
                 List.of("--runtime", "/runtime", "login", "work"), List.of("exec", "work", "--", "/bin/true"),
-                List.of("run", "./a b"), List.of("--store", "/prepared", "--", "/bin/true"))) {
+                List.of("run", "./a b"), List.of("--store", "/prepared", "--", "/bin/true"),
+                List.of("image", "login", "/instance with spaces", "--user", "1000:1000", "--"),
+                List.of("image", "exec", "/instance 'one'", "--", "/bin/echo", "--store", "two words"))) {
             var command = new java.util.ArrayList<>(List.of("sh", "-c", script, "shroot"));
             command.addAll(args);
             var pb = new ProcessBuilder(command);
@@ -62,7 +64,20 @@ public class GuestRuntimeTest {
             pb.environment().put("MAGICDESK_COMMAND_BRIDGE", bridge.toString());
             pb.environment().putAll(java.util.Map.of("BUNDLE", root.toString(), "MAGICDESK_GUEST_LIBRARIES", "/lib",
                     "SHROOT_LIBRARY", "/selected", "MAGICDESK_COMMAND_APK", "/apk", "MAGICDESK_RUNTIME", "/runtime"));
-            assertEquals("/selected\n" + String.join("\n", args) + "\n", FixtureCommand.output(pb, 37, 5000));
+            var expected = args.get(0).equals("image") ? args.subList(1, args.size()) : args;
+            assertEquals("/selected\n" + String.join("\n", expected) + "\n", FixtureCommand.output(pb, 37, 5000));
+        }
+    }
+
+    @Test public void imageCompatibilityIsLimitedToPublishedShortcutForms() throws Exception {
+        for (var args : List.of(List.of("image"), List.of("image", "login"), List.of("image", "run", "/store"),
+                List.of("image", "exec", "alias"), List.of("image", "login", "./relative"),
+                List.of("image", "exec:/invalid"), List.of("image", "remove", "/store"))) {
+            var command = new java.util.ArrayList<>(List.of("sh", "-c", GuestRuntimeCommand.BODY, "shroot"));
+            command.addAll(args);
+            var pb = new ProcessBuilder(command).redirectErrorStream(true);
+            pb.environment().put("MAGICDESK_GUEST_LIBRARIES", "/unused");
+            assertTrue(FixtureCommand.output(pb, 125, 5000).contains("absolute/instance"));
         }
     }
 

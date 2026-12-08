@@ -215,12 +215,9 @@
     <string name="command_app_linux_method">Linux-Starter</string>
     <string name="command_app_linux_script">Startskript (absoluter Pfad)</string>
     <string name="x11_keyboard_directory">XKB-Datenverzeichnis (Host-Pfad)</string>
-    <string-array name="command_app_linux_methods">
-        <item>PRoot (proot-distro)</item>
-        <item>Eigenes Skript (chroot oder anderes)</item>
-        <item>Shroot</item>
-    </string-array>
-    <string name="command_app_guest_store">Vorbereiteter Gastspeicher (Host-Pfad)</string>
+    <string name="command_app_proot_method">PRoot (proot-distro)</string>
+    <string name="command_app_script_method">Eigenes Skript (chroot oder anderes)</string>
+    <string name="command_app_enter_environment_path">Umgebungspfad eingeben</string>
     <string name="command_app_guest_directory">Arbeitsverzeichnis in Linux</string>
     <string name="command_app_linux_user">Linux-Benutzer (optional)</string>
     <string name="command_app_linux_user_hint">Starter-Standard</string>

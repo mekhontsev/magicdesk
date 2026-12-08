@@ -6,7 +6,7 @@ import java.util.TreeSet;
 /** Linux entry adapters produce ordinary Exec recipes, never own containers or privilege startup. */
 final class LinuxLaunchRecipe {
     enum Presentation { TERMINAL, APPLICATION, DESKTOP }
-    enum Kind { PROOT, SCRIPT, GUEST, MANAGED_GUEST }
+    enum Kind { PROOT, SCRIPT, MANAGED_GUEST }
 
     record Environment(Kind kind, String target, DesktopExecBackend backend, String keyboardDirectory, boolean magicDesk) {
         Environment(Kind kind, String target, DesktopExecBackend backend, String keyboardDirectory) {
@@ -18,13 +18,12 @@ final class LinuxLaunchRecipe {
             if (target != null && target.indexOf('\0') >= 0) throw new IllegalArgumentException("Invalid Linux environment");
             target = target == null ? "" : target.trim();
             if (kind == Kind.PROOT) requireName(target);
+            else if (kind == Kind.MANAGED_GUEST) GuestEnvironment.absolute(target, "environment store");
             else if (!target.startsWith("/") || target.length() > 4096)
                 throw new IllegalArgumentException("Enter the absolute path of a launcher script");
             if (backend == null) throw new IllegalArgumentException("Select an executor");
             if (kind == Kind.PROOT && backend != DesktopExecBackend.TERMUX)
                 throw new IllegalArgumentException("proot-distro requires Termux");
-            if (kind == Kind.GUEST && backend == DesktopExecBackend.TERMUX)
-                throw new IllegalArgumentException("Unmanaged guest roots require the MagicDesk launcher");
             if (magicDesk && kind == Kind.SCRIPT)
                 throw new IllegalArgumentException("Prepared scripts supply their own command client mapping");
             keyboardDirectory = HostedKeyboardSource.normalize(keyboardDirectory);
@@ -60,13 +59,13 @@ final class LinuxLaunchRecipe {
         if (protocol == null) throw new IllegalArgumentException("Select a graphical protocol");
         if (user != null && user.indexOf('\0') >= 0) throw new IllegalArgumentException("Invalid Linux user name");
         user = user == null ? "" : user.trim();
-        if (environment.kind() != Kind.GUEST && environment.kind() != Kind.MANAGED_GUEST && !user.isEmpty() && !user.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\$?"))
+        if (environment.kind() != Kind.MANAGED_GUEST && !user.isEmpty() && !user.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\$?"))
             throw new IllegalArgumentException("Invalid Linux user name");
         command = DesktopExecCommand.normalize(command);
         directory = DesktopExecWorkingDirectory.normalize(directory);
         if (command.isEmpty() && presentation != Presentation.TERMINAL)
             throw new IllegalArgumentException("Enter a Linux command");
-        if (environment.kind() == Kind.GUEST || environment.kind() == Kind.MANAGED_GUEST)
+        if (environment.kind() == Kind.MANAGED_GUEST)
             return guest(name, environment, command, directory, user, presentation, protocol, boot);
         if (boot) throw new IllegalArgumentException("Boot requires a managed Shroot environment");
 
@@ -136,31 +135,35 @@ final class LinuxLaunchRecipe {
     private static DesktopApplicationShortcut guest(String name, Environment environment, String command,
             String directory, String user, Presentation presentation, GraphicalProtocol protocol, boolean boot) {
         boolean graphical = presentation != Presentation.TERMINAL;
-        boolean managed = environment.kind() == Kind.MANAGED_GUEST;
-        if (boot && !managed) throw new IllegalArgumentException("Boot requires a managed Shroot environment");
         if (graphical && environment.backend() == DesktopExecBackend.TERMUX)
             throw new IllegalArgumentException("Termux Shroot terminal recipes do not host a MagicDesk graphical session");
-        String keyboard = environment.keyboardDirectory().isEmpty() ? "guest:" + environment.target() : environment.keyboardDirectory();
-        var identity = new GuestEnvironment(environment.target(), managed ? "" : "/tmp", user, managed);
-        String cwd = directory.isEmpty() && !managed ? "/" : directory;
+        var identity = new GuestEnvironment(environment.target(), "", user, true);
         if (environment.magicDesk() && !command.isEmpty())
             command = "export PATH=/run/magicdesk:\"$PATH\"; " + command;
-        var plan = graphical ? GuestGraphicalConnection.plan(identity, cwd, command, protocol)
-                : new GuestLaunchPlan(identity, cwd, command.isEmpty()
-                        ? managed ? List.of() : List.of("/bin/sh", "-l") : List.of("/bin/sh", "-lc", command));
+        var plan = graphical ? GuestGraphicalConnection.plan(identity, directory, command, protocol)
+                : new GuestLaunchPlan(identity, directory, command.isEmpty() ? List.of() : List.of("/bin/sh", "-lc", command));
         plan = new GuestLaunchPlan(plan.environment(), plan.directory(), plan.command(), environment.magicDesk(), plan.network());
         var options = boot ? new GuestSessionOptions(user, true) : GuestSessionOptions.DIRECT;
-        String exec = DesktopExecTemplate.encodeArguments(graphical
-                ? List.of("env", "SHROOT_GUEST_LABEL=" + name, "sh", "-c",
-                        GuestGraphicalConnection.invocation(plan, protocol, true, options))
-                : boot ? List.of("sh", "-ec", options.invocation(plan, environment.backend().shrootCli(), ""))
+        if (graphical) return graphicalGuest(name, plan, environment.backend(), environment.keyboardDirectory(),
+                presentation == Presentation.DESKTOP, protocol, options);
+        String exec = DesktopExecTemplate.encodeArguments(boot
+                ? List.of("sh", "-ec", options.invocation(plan, environment.backend().shrootCli(), ""))
                 : plan.arguments(environment.backend().shrootCli()));
         DesktopExecTemplate.expandArguments(exec, DesktopLaunchArguments.empty(), name, "", "");
-        return new DesktopApplicationShortcut(name, graphical ? "computer" : "utilities-terminal",
-                exec, null, "", DesktopLaunchMode.AUTO, false, environment.backend(), !graphical)
-                .withLiteralExec(true).withGraphics(graphical ? new GraphicalLaunchOptions(protocol,
-                        presentation == Presentation.DESKTOP, keyboard, "",
-                        "GUEST:" + environment.target().length() + ":" + environment.target() + ":" + user, GraphicalConnectionMode.ROUTED) : null);
+        return new DesktopApplicationShortcut(name, "utilities-terminal", exec, null, "", DesktopLaunchMode.AUTO,
+                false, environment.backend(), true).withLiteralExec(true);
+    }
+
+    static DesktopApplicationShortcut graphicalGuest(String name, GuestLaunchPlan plan, DesktopExecBackend backend,
+            String keyboardDirectory, boolean desktop, GraphicalProtocol protocol, GuestSessionOptions options) {
+        String store = plan.environment().store();
+        String exec = DesktopExecTemplate.encodeArguments(List.of("env", "SHROOT_GUEST_LABEL=" + name, "sh", "-c",
+                GuestGraphicalConnection.invocation(plan, protocol, true, options)));
+        DesktopExecTemplate.expandArguments(exec, DesktopLaunchArguments.empty(), name, "", "");
+        return new DesktopApplicationShortcut(name, "computer", exec, null, "", DesktopLaunchMode.AUTO,
+                false, backend, false).withLiteralExec(true).withGraphics(new GraphicalLaunchOptions(protocol,
+                        desktop, keyboardDirectory.isEmpty() ? "guest:" + store : keyboardDirectory, "",
+                        "GUEST:" + store.length() + ":" + store + ":" + plan.environment().user(), GraphicalConnectionMode.ROUTED));
     }
 
     private static String q(String value) { return ShellCommandLine.quote(value); }

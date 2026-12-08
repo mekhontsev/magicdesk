@@ -216,12 +216,9 @@
     <string name="command_app_linux_method">Lanzador de Linux</string>
     <string name="command_app_linux_script">Script de inicio (ruta absoluta)</string>
     <string name="x11_keyboard_directory">Directorio de datos XKB (ruta del anfitrión)</string>
-    <string-array name="command_app_linux_methods">
-        <item>PRoot (proot-distro)</item>
-        <item>Script personalizado (chroot u otro)</item>
-        <item>Shroot</item>
-    </string-array>
-    <string name="command_app_guest_store">Almacenamiento del invitado preparado (ruta del anfitrión)</string>
+    <string name="command_app_proot_method">PRoot (proot-distro)</string>
+    <string name="command_app_script_method">Script personalizado (chroot u otro)</string>
+    <string name="command_app_enter_environment_path">Introducir la ruta del entorno</string>
     <string name="command_app_guest_directory">Directorio de trabajo dentro de Linux</string>
     <string name="command_app_linux_user">Usuario de Linux (opcional)</string>
     <string name="command_app_linux_user_hint">Predeterminado del lanzador</string>

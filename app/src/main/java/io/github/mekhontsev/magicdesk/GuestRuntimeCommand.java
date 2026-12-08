@@ -27,6 +27,11 @@ public final class GuestRuntimeCommand {
             }
             md_bridged=no
             md_guest="${MAGICDESK_GUEST_LIBRARIES:?Shroot is unavailable}"
+            # Saved desktop entries use "image login|exec" with an absolute instance path.
+            if [ "${1-}" = image ]; then
+                case "${2-}" in login|exec) case "${3-}" in /*) shift ;; esac ;; esac
+                [ "$1" != image ] || { echo 'Expected: shroot image login|exec /absolute/instance' >&2; exit 125; }
+            fi
             if [ -x "$md_guest/libshroot_cli.so" ]; then
                 case "${1-}" in
                   --print-library|--help|--version) md_cli "$@" ;;
@@ -35,16 +40,6 @@ public final class GuestRuntimeCommand {
             fi
             md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" /system/bin/app_process / io.github.mekhontsev.magicdesk.GuestRuntimeMain "${MAGICDESK_GUEST_LIBRARIES:?Shroot is unavailable}" "${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime" "$md_root" "${1-}") || exit $?
             eval "$md_prepared"
-            case "${1-}" in
-              image) shift
-                case "${1-}" in run|exec|login|backup|remove|resolver)
-                    if [ "$#" -ge 2 ]; then
-                        md_action=$1; md_store=$2; shift 2
-                        case "$md_store" in ''|*/*) ;; *) md_store=./$md_store ;; esac
-                        set -- "$md_action" "$md_store" "$@"
-                    fi ;;
-                esac ;;
-            esac
             case "${1-}" in
               run|exec|login)
                 [ "$#" -ge 2 ] && [ "$2" != --help ] || md_cli "$@"
@@ -55,7 +50,6 @@ public final class GuestRuntimeCommand {
             """ + GuestLaunchSettings.arguments() + LinuxAudioEnvironment.shrootArguments()
                 + GamepadWire.shrootArguments() + TerminalFilesEnvironment.shrootArguments() + """
                 md_bridged=yes; md_cli "$md_action" "$md_store" "$@" ;;
-              --import) exec "$md_guest/libshroot_guest_service.so" "$@" ;;
               --store)
             """ + LinuxAudioEnvironment.shrootArguments() + GamepadWire.shrootArguments()
                 + TerminalFilesEnvironment.shrootArguments() + """
