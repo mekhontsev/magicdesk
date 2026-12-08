@@ -72,6 +72,24 @@ public final class DesktopSelfTestGeometryTest {
     }
 
     @Test
+    public void evaluatesSnapAgainstTheCurrentWorkAreaAfterInsetsSettle() {
+        // The navigation bar shrank after the viewport was verified, which lowers the work area.
+        final DesktopSelfTestGeometry verified = new DesktopSelfTestGeometry(
+                rect(0, 0, 3392, 2400), rect(0, 105, 3392, 2263), 316)
+                .withObservedWindow(rect(271, 321, 1696, 1616));
+        final DesktopSelfTestGeometry current = verified.withWorkArea(rect(0, 105, 3392, 2273));
+
+        assertFalse(verified.isSnapped(rect(0, 105, 1696, 2273), true));
+        assertTrue(current.isSnapped(rect(0, 105, 1696, 2273), true));
+        assertTrue(current.isNativeSideBySide(
+                rect(0, 105, 1696, 2273), rect(1696, 105, 3392, 2273)));
+        assertRect(current.workArea, 0, 105, 3392, 2273);
+        assertRect(current.displayBounds, 0, 0, 3392, 2400);
+        assertEquals(verified.densityDpi, current.densityDpi);
+        assertFalse(current.isSnapped(rect(0, 105, 1200, 2273), true));
+    }
+
+    @Test
     public void reusesWindowManagerMinimumSizeAcrossPlacements() {
         final DesktopSelfTestGeometry geometry = new DesktopSelfTestGeometry(
                 rect(0, 0, 1216, 2688),

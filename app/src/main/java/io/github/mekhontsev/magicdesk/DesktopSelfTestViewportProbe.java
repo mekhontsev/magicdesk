@@ -26,6 +26,16 @@ final class DesktopSelfTestViewportProbe {
                 snapshot.display, snapshot.workArea, snapshot.rotation);
     }
 
+    /**
+     * {@code geometry} with the work area the Desktop reports for {@code displayId} now, or
+     * unchanged while the Desktop reports none.
+     */
+    static DesktopSelfTestGeometry current(
+            final DesktopSelfTestGeometry geometry, final int displayId) {
+        final Rect workArea = DesktopRuntimeBridge.getDesktopWorkAreaBounds(displayId);
+        return workArea == null || workArea.isEmpty() ? geometry : geometry.withWorkArea(workArea);
+    }
+
     static DesktopSelfTestGeometry awaitInputViewport(
             final Context context,
             final int displayId,

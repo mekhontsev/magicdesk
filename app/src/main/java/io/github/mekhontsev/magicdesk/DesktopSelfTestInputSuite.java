@@ -737,6 +737,8 @@ final class DesktopSelfTestInputSuite {
             final int firstTaskId,
             final int secondTaskId,
             final DesktopSelfTestGeometry geometry) throws IOException {
+        final DesktopSelfTestGeometry current =
+                DesktopSelfTestViewportProbe.current(geometry, displayId);
         TaskStackParser.Entry first = null;
         TaskStackParser.Entry second = null;
         for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
@@ -752,8 +754,8 @@ final class DesktopSelfTestInputSuite {
         if (first == null || second == null
                 || !"freeform".equals(first.windowingMode)
                 || !"freeform".equals(second.windowingMode)
-                || !isMaximizedBounds(first.bounds, geometry)
-                || !isMaximizedBounds(second.bounds, geometry)) {
+                || !isMaximizedBounds(first.bounds, current)
+                || !isMaximizedBounds(second.bounds, current)) {
             return null;
         }
         return new MaximizedTaskPair(
@@ -1923,7 +1925,7 @@ final class DesktopSelfTestInputSuite {
                 "NATIVE-SNAP-003",
                 "Verify native side-by-side placement",
                 () -> inspectSideBySidePlacement(
-                        leftBounds, rightBounds, geometry));
+                        displayId, leftBounds, rightBounds, geometry));
         check(result,
                 "FOCUS-006",
                 "Switch mouse focus after native caption placement",
@@ -2042,7 +2044,8 @@ final class DesktopSelfTestInputSuite {
                                 && task.visible
                                 && !DesktopSelfTestGeometry.matches(
                                         task.bounds, beforeBounds)
-                                && geometry.isSnapped(
+                                && DesktopSelfTestViewportProbe.current(
+                                        geometry, displayId).isSnapped(
                                         DesktopSelfTestGeometry.toRect(
                                         task.bounds), left));
                 waitForCaptionInputFrame(
@@ -2119,10 +2122,12 @@ final class DesktopSelfTestInputSuite {
     }
 
     private static String inspectSideBySidePlacement(
+            final int displayId,
             final Rect left,
             final Rect right,
             final DesktopSelfTestGeometry geometry) throws IOException {
-        if (!geometry.isNativeSideBySide(left, right)) {
+        if (!DesktopSelfTestViewportProbe.current(geometry, displayId)
+                .isNativeSideBySide(left, right)) {
             throw new IOException("unexpected native placement: left="
                     + left + ", right=" + right);
         }

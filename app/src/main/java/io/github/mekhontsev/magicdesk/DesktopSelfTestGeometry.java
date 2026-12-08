@@ -162,6 +162,24 @@ final class DesktopSelfTestGeometry {
                 windowBounds.top + captionHeight - verticalInset);
     }
 
+    /**
+     * This geometry with the Desktop's work area {@code current}. System bar insets can settle
+     * after the viewport was first verified, and the Desktop places windows in its current work
+     * area.
+     */
+    DesktopSelfTestGeometry withWorkArea(final Rect current) {
+        return new DesktopSelfTestGeometry(
+                displayBounds,
+                current,
+                densityDpi,
+                displayRotation,
+                minimumWindowWidth,
+                minimumWindowHeight,
+                inputDisplayBounds,
+                inputOutputBounds,
+                separateInputOutput);
+    }
+
     DesktopSelfTestGeometry withObservedWindow(final Rect bounds) {
         if (!containsWindow(bounds)) {
             throw new IllegalArgumentException(
