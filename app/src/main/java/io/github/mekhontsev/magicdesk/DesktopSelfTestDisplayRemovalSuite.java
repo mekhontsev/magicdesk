@@ -186,11 +186,22 @@ final class DesktopSelfTestDisplayRemovalSuite {
     }
 
     static boolean hasFullscreenTaskArea(int displayId, String hierarchy) throws IOException {
-        if (!hierarchy.startsWith("ACTIVITY MANAGER CONTAINERS") || !hierarchy.contains(" ROOT type=")
-                || hierarchy.contains("DUMP TIMEOUT")) {
+        if (!withoutDumpBanners(hierarchy).startsWith("ACTIVITY MANAGER CONTAINERS")
+                || !hierarchy.contains(" ROOT type=") || hierarchy.contains("DUMP TIMEOUT")) {
             throw new IOException("activity container hierarchy unavailable");
         }
         return hierarchy.contains(" " + ShellFullscreenTaskPlanes.slotNamePrefix(displayId));
+    }
+
+    /** Some firmware starts each dump with a {@code ---- TIME ... ----} line before its header. */
+    private static String withoutDumpBanners(String dump) {
+        String rest = dump;
+        while (rest.startsWith("---- ")) {
+            final int end = rest.indexOf('\n');
+            if (end < 0 || !rest.substring(0, end).stripTrailing().endsWith(" ----")) break;
+            rest = rest.substring(end + 1);
+        }
+        return rest;
     }
 
     private static String waitForSafeTaskMigration(

@@ -15,7 +15,14 @@ public final class DesktopSelfTestTasksTest {
         assertFalse(DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1, other));
         assertTrue(DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1,
                 other + " " + ShellFullscreenTaskPlanes.slotNamePrefix(1) + "2 type=undefined\n"));
-        for (String invalid : new String[] {"", "permission denied", "ACTIVITY MANAGER CONTAINERS", root + "DUMP TIMEOUT"}) {
+        // ColorOS dumpsys starts with a time banner before the service's own header.
+        assertTrue(DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1,
+                "---- TIME 2026/12/9 06:33:56 ----\n" + root + " "
+                        + ShellFullscreenTaskPlanes.slotNamePrefix(1) + "2 type=undefined\n"));
+        assertFalse(DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1,
+                "---- TIME 2026/12/9 06:33:56 ----\n" + other));
+        for (String invalid : new String[] {"", "permission denied", "ACTIVITY MANAGER CONTAINERS",
+                root + "DUMP TIMEOUT", "---- TIME 2026/12/9 06:33:56 ----\npermission denied ROOT type="}) {
             org.junit.Assert.assertThrows(java.io.IOException.class,
                     () -> DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1, invalid));
         }
