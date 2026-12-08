@@ -137,6 +137,7 @@ See [appearance and theme format](docs/appearance.md) and
 Use **Apps** in Phone Control Panel to open tools on the phone or another allowed
 display. The terminal button beside Settings opens the shared session picker;
 **Apps > Terminal sessions** uses Start's selected destination.
+See [User and Shell console commands](docs/getting-started.md#user-and-shell-console-commands) for the tools in those consoles.
 
 ### Files And Content
 

@@ -243,7 +243,8 @@ confinement boundary against an authorized shell.
 
 New MagicDesk Console and Termux Console shells provide `magicdesk` in `PATH`.
 It also works in child shell scripts and MagicDesk-launched background commands.
-The ordinary Console uses Android's shell; Termux is optional. The CLI needs
+The [User and Shell consoles](getting-started.md#user-and-shell-console-commands)
+use MagicDesk's bundled mksh; Termux is optional. The CLI needs
 neither Python nor an enabled MCP server or MCP token setup. Application commands
 use the inherited local channel, not a network MCP connection.
 

@@ -9,6 +9,7 @@ device checks.
 - [Install](#install)
 - [Open Tools](#open-tools)
 - [Open The Android Shell Console](#open-the-android-shell-console)
+- [User and Shell console commands](#user-and-shell-console-commands)
 - [Open Linux Applications](#open-linux-applications)
 - [Install Linux With Shroot](#install-linux-with-shroot)
 - [Choose Or Create A Display](#choose-or-create-a-display)
@@ -142,6 +143,28 @@ Commands marked as running **inside Linux** belong in a terminal in that
 environment, opened through **Shroot environments** or `shroot login NAME`.
 After `shroot login`, enter `exit` to return to the outer MagicDesk Console
 before running further environment-management commands.
+
+#### User And Shell Console Commands
+
+Both host consoles include the same MagicDesk tools. Choosing **Shell** changes
+the Android identity and what it can access, not which tools the APK supplies.
+
+| Command | What it does |
+| --- | --- |
+| `sh`, `mksh` | Run a shell or shell script with MagicDesk's bundled mksh. |
+| `curl` | Make HTTP and HTTPS requests. Run `curl -V` to see the features in this build. [Examples and certificates](automation.md#http-requests) |
+| `shroot` | Manage Linux environments or enter one with `shroot login NAME`. Run `shroot --help` for its commands. |
+| `magicdesk` | Control the app. Use `magicdesk --help` for app commands and `magicdesk linux --help` for Android-specific Linux integration. [CLI reference](automation.md#application-commands) |
+| `magicdesk-connect` | Run a program with temporary access to the MagicDesk command interface. Used by PRoot launchers; not needed to run `magicdesk` in this console. [Details](automation.md#linux-command-access) |
+
+**Android** supplies tools such as `ls`, `id` and `toybox`. Run `toybox` to
+list its commands on this device, or `command -v NAME` to check what the
+current shell would run.
+
+**ShrootKit** is a separate [download](#install-linux-with-shroot): run
+`sh ~/shrootkit` in the host console. Its `shrootkit-init` command runs
+**inside the installed Linux environment** to [boot system services](shroot.md#systemd-openrc-and-runit).
+Termux sessions and Linux guests use their own tools, including their own `curl` if installed.
 
 ## Open Linux Applications
 
