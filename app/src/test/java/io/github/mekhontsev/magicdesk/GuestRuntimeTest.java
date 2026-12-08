@@ -40,6 +40,9 @@ public class GuestRuntimeTest {
                 "#!/bin/sh\nprintf 'md_guest=$BUNDLE\\nmd_commands=$BUNDLE\\n'\n");
         Path cli = Files.writeString(root.resolve("libshroot_cli.so"),
                 "#!/bin/sh\nprintf '%s\\n' \"$SHROOT_LIBRARY\" \"$@\"; exit 37\n");
+        Path bridge = Files.writeString(root.resolve("bridge"), "#!/bin/sh\nshift 2; exec \"$@\"\n");
+        assertTrue(bridge.toFile().setExecutable(true));
+        Files.createSymbolicLink(root.resolve("libshroot_guest_run.so"), cli);
         assertTrue(prepare.toFile().setExecutable(true));
         assertTrue(cli.toFile().setExecutable(true));
         var script = GuestRuntimeCommand.BODY.replace("/system/bin/app_process", prepare.toString());
@@ -47,10 +50,16 @@ public class GuestRuntimeTest {
                 List.of("rootfs-formats"), List.of("list"), List.of("inspect", "./a b"),
                 List.of("install", "https://example.invalid/a", "--rootfs", "--name", "a", "--sha256", "ff",
                         "--ca-file", "--dns", "--replace-resolver", "nameserver ::1\n"),
-                List.of("--runtime", "/runtime", "--library", "custom dir", "list"))) {
+                List.of("dns", "--print", "system"), List.of("install", "ref", "--name", "work", "--dns", "system"),
+                List.of("--runtime", "/runtime", "--library", "custom dir", "list"),
+                List.of("--runtime", "/runtime", "login", "work"), List.of("exec", "work", "--", "/bin/true"),
+                List.of("run", "./a b"), List.of("--store", "/prepared", "--", "/bin/true"))) {
             var command = new java.util.ArrayList<>(List.of("sh", "-c", script, "shroot"));
             command.addAll(args);
             var pb = new ProcessBuilder(command);
+            pb.environment().keySet().removeIf(k -> k.startsWith("MAGICDESK_"));
+            pb.environment().put("HOME", root.toString());
+            pb.environment().put("MAGICDESK_COMMAND_BRIDGE", bridge.toString());
             pb.environment().putAll(java.util.Map.of("BUNDLE", root.toString(), "MAGICDESK_GUEST_LIBRARIES", "/lib",
                     "SHROOT_LIBRARY", "/selected", "MAGICDESK_COMMAND_APK", "/apk", "MAGICDESK_RUNTIME", "/runtime"));
             assertEquals("/selected\n" + String.join("\n", args) + "\n", FixtureCommand.output(pb, 37, 5000));
@@ -174,10 +183,7 @@ public class GuestRuntimeTest {
         assertTrue(GuestRuntimeCommand.BODY.contains("md_launch \"$md_guest/libshroot_guest_run.so\" \"$@\""));
         assertTrue(GuestRuntimeCommand.BODY.contains("--shroot \"$md_commands\" \"$@\""));
         assertFalse(GuestRuntimeCommand.BODY.contains("exec /system/bin/app_process"));
-        assertTrue(GuestRuntimeCommand.BODY.contains("--probe >/dev/null || exit $?"));
         assertTrue(GuestRuntimeArtifacts.FILES.contains("libshroot_guest_supervisor.so"));
-        assertTrue(GuestRuntimeCommand.BODY.contains("\"$md_guest/libshroot_guest_supervisor.so\" \"$md_guest/libshroot_guest_bootstrap.so\""));
-        assertFalse(GuestRuntimeCommand.BODY.contains("--probe) exec \"$md_guest/libshroot_guest_bootstrap.so\""));
         assertFalse(GuestRuntimeCommand.BODY.contains("--libc-registry"));
         assertFalse(GuestRuntimeCommand.BODY.contains("SHROOT_LIBC"));
         assertFalse(GuestRuntimeCommand.BODY.contains("SHROOT_MACHINE_ENTRY"));

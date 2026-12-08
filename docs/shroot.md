@@ -1,9 +1,9 @@
 # Linux in MagicDesk
 
 Install an ARM64 Linux distribution, open its terminal, or run its applications
-and desktop in Android windows. MagicDesk provides the console, installer,
-launchers, display and audio. [Shroot](https://github.com/mekhontsev/shroot)
-runs the guest programs on the existing kernel. You do not need Termux, a VM
+and desktop in Android windows. MagicDesk provides the console, launchers,
+display and audio. ShrootKit installs the distribution and
+[Shroot](https://github.com/mekhontsev/shroot) runs its programs on the existing kernel. You do not need Termux, a VM
 or a managed MagicDesk Desktop.
 
 - [Install Linux](#linux-installer) or [resume an existing installation](#resume-an-interrupted-installation).
@@ -46,7 +46,9 @@ your answers from the terminal. For reproducible installs, select a numbered
 If an older MagicDesk console does not include `curl`, follow the Linux installer
 instructions in that APK's MagicDesk release tag.
 
-The installer uses the library shown by `shroot --print-library`. Recipe
+The installer uses the library shown by `shroot --print-library`. User and
+Shell consoles identify themselves with `MAGICDESK_CONSOLE=1`. Opening Termux
+through MagicDesk does not change its installer host or library. Recipe
 archives are verified before replacing files in `--downloads`; OCI images
 are fetched by Shroot. DNS defaults to the Android network in MagicDesk and the
 host's `resolv.conf` in standalone Shroot (`$PREFIX/etc/resolv.conf` in Termux).
@@ -88,8 +90,9 @@ Use `--protocol x11|wayland|both` for individual application entries; this
 does not change the desktop's protocol. With `--resume --gui keep`, omitting
 the option keeps the existing entries; specifying it changes only entries for
 installer-managed apps. It does not add a GUI to a console installation.
-New environments use Android's locale
-and time zone when available. The font default follows the selected locale
+New environments use the host's locale and time zone when available: Android
+settings in MagicDesk and Termux, Linux settings on an ARM64 Linux host.
+The font default follows the selected locale
 (CJK fonts for Chinese, Japanese and Korean); SteamOS keeps its supplied fonts.
 When first adding Plasma, the recipe disables automatic guest locking unless
 the guest already configures it. Resuming an installed desktop does not change

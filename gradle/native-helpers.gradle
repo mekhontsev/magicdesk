@@ -195,7 +195,7 @@ gradle.taskGraph.whenReady { graph ->
 }
 def configureGuest = tasks.register('configureGuestRuntime', Exec) {
     inputs.files rootProject.fileTree('native/shroot') {
-        include 'CMakeLists.txt', '*.cmake', 'cmake/**', 'lwip/CMakeLists.txt', 'tests/*.cmake'
+        include 'VERSION', 'CMakeLists.txt', '*.cmake', 'cmake/**', 'lwip/CMakeLists.txt', 'tests/*.cmake'
     }
     inputs.property 'nativeTarget', nativeTarget
     inputs.property 'guestFixtures', guestFixtures

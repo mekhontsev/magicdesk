@@ -16,7 +16,9 @@ public final class TermuxCommandWrappersTest {
         String setup = CommandShellEnvironment.termuxSetup("12345:fixture", "/example/base.apk", libraries);
         Path bash = Path.of(System.getenv().getOrDefault("PREFIX", "/usr"), "bin/bash");
         ProcessBuilder builder = new ProcessBuilder(bash.toString(), "--noprofile", "--norc", "-c",
-                setup + "test \"$(command -v magicdesk-connect)\" = \"$HOME/.local/libexec/magicdesk/magicdesk-connect\"");
+                setup + "test -z \"${MAGICDESK_CONSOLE+x}\" && "
+                        + "test \"$(command -v magicdesk-connect)\" = \"$HOME/.local/libexec/magicdesk/magicdesk-connect\"");
+        builder.environment().put("MAGICDESK_CONSOLE", "1");
         builder.environment().put("HOME", temporary.getRoot().toString());
         return FixtureCommand.run(builder.redirectErrorStream(true), 10_000).exitCode;
     }

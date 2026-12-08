@@ -25,9 +25,6 @@ public final class GuestRuntimeCommand {
                 if [ "$md_bridged" = yes ]; then md_launch "$md_guest/libshroot_cli.so" "$@"; fi
                 exec "$md_guest/libshroot_cli.so" "$@"
             }
-            md_android() {
-                CLASSPATH="$MAGICDESK_COMMAND_APK" /system/bin/app_process / io.github.mekhontsev.magicdesk.MagicDeskCli linux --library "$md_root" "$@"
-            }
             md_bridged=no
             md_guest="${MAGICDESK_GUEST_LIBRARIES:?Shroot is unavailable}"
             if [ -x "$md_guest/libshroot_cli.so" ]; then
@@ -55,44 +52,11 @@ public final class GuestRuntimeCommand {
                 case "$md_store" in
                   */*|.|..) [ -z "$md_selected" ] || md_cli "$md_action" "$md_store" "$@" ;;
                 esac
-                "$md_guest/libshroot_guest_supervisor.so" "$md_guest/libshroot_guest_bootstrap.so" --probe >/dev/null || exit $?
             """ + GuestLaunchSettings.arguments() + LinuxAudioEnvironment.shrootArguments()
                 + GamepadWire.shrootArguments() + TerminalFilesEnvironment.shrootArguments() + """
                 md_bridged=yes; md_cli "$md_action" "$md_store" "$@" ;;
-              dns) md_android "$@"; exit $? ;;
-              install)
-                md_translate=no
-                for md_arg do [ "$md_arg" != --dns ] || md_translate=yes; done
-                [ "$md_translate" = yes ] || md_cli "$@"
-                # Published recipes may request Android DNS. Preserve native arguments,
-                # including option-looking values, and leave validation to the CLI.
-                shift
-                [ "$#" -gt 0 ] || md_cli install
-                md_source=$1; shift; md_n=$#; md_dns=; md_resolver=
-                while [ "$md_n" -gt 0 ]; do
-                    md_opt=$1; shift; md_n=$((md_n - 1))
-                    case "$md_opt" in
-                      --oci|--rootfs) set -- "$@" "$md_opt"; continue ;;
-                    esac
-                    if [ "$md_n" = 0 ]; then set -- "$@" "$md_opt"; break; fi
-                    md_value=$1; shift; md_n=$((md_n - 1))
-                    case "$md_opt" in
-                      --dns) [ -z "$md_dns" ] && [ -n "$md_value" ] || exit 125; md_dns=$md_value ;;
-                      *) case "$md_opt" in --resolver|--replace-resolver) md_resolver=1 ;; esac
-                         set -- "$@" "$md_opt" "$md_value" ;;
-                    esac
-                done
-                if [ -n "$md_dns" ]; then
-                    [ -z "$md_resolver" ] || { echo 'Select either --dns or literal resolver contents' >&2; exit 125; }
-                    if [ "$md_dns" != preserve ]; then
-                        md_contents=$(md_android dns --print "$md_dns") || exit $?
-                        set -- "$@" --resolver "$md_contents"
-                    fi
-                fi
-                md_cli install "$md_source" "$@" ;;
               --import) exec "$md_guest/libshroot_guest_service.so" "$@" ;;
               --store)
-                "$md_guest/libshroot_guest_supervisor.so" "$md_guest/libshroot_guest_bootstrap.so" --probe >/dev/null || exit $?
             """ + LinuxAudioEnvironment.shrootArguments() + GamepadWire.shrootArguments()
                 + TerminalFilesEnvironment.shrootArguments() + """
                 md_launch "$md_guest/libshroot_guest_run.so" "$@" ;;

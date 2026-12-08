@@ -57,6 +57,7 @@ final class CommandShellEnvironment {
         environment.remove("MAGICDESK_COMMAND_CLIENT");
         environment.remove("MAGICDESK_COMMAND_BRIDGE");
         environment.remove(GuestRuntimeCommand.LIBRARIES_ENV);
+        environment.remove("MAGICDESK_CONSOLE");
         environment.remove("FPATH");
         if (values == null) return;
         environment.put(MagicDeskCli.ENDPOINT_ENV, values.endpoint);
@@ -65,12 +66,13 @@ final class CommandShellEnvironment {
         environment.put("MAGICDESK_COMMAND_BRIDGE", values.libraries + "/libmagicdesk_command_bridge.so");
         environment.put(APK_ENV, values.apk);
         environment.put(GuestRuntimeCommand.LIBRARIES_ENV, values.libraries);
+        environment.put("MAGICDESK_CONSOLE", "1");
         if (values.functions != null) environment.put("FPATH", values.functions);
     }
 
     static String termuxSetup(String endpoint, String apk, String libraries) {
         // The script carries no authority: only this invocation inherits the private channel.
-        return "export " + MagicDeskCli.ENDPOINT_ENV + "=" + ShellCommandLine.quote(endpoint) + "\n"
+        return "unset MAGICDESK_CONSOLE\nexport " + MagicDeskCli.ENDPOINT_ENV + "=" + ShellCommandLine.quote(endpoint) + "\n"
                 + "export MAGICDESK_COMMAND_BUILD=" + ShellCommandLine.quote(BuildConfig.SOURCE_ID) + "\n"
                 + "export MAGICDESK_COMMAND_CLIENT=" + ShellCommandLine.quote(libraries + "/libmagicdesk_command_client.so") + "\n"
                 + "export MAGICDESK_COMMAND_BRIDGE=" + ShellCommandLine.quote(libraries + "/libmagicdesk_command_bridge.so") + "\n"
