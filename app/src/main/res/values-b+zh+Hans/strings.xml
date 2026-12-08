@@ -904,7 +904,12 @@
     <string name="setup_choose_display_target">桌面显示器</string>
     <string name="setup_status_checking">正在检查设备…</string>
     <string name="setup_status_unsupported">此 Android 平台无法运行托管桌面。</string>
-    <string name="setup_status_configuration_required">托管桌面需要额外的系统配置。</string>
+    <string name="setup_status_configuration_required">选择桌面使用的窗口设置。</string>
+    <string name="setup_window_choices">窗口设置</string>
+    <string name="setup_window_keep">使用当前设置</string>
+    <string name="setup_window_override">强制启用 Android 窗口模式</string>
+    <string name="setup_window_current_status">桌面将使用 Android 当前的窗口设置。部分应用可能只能全屏打开。</string>
+    <string name="setup_window_override_warning">此操作会更改整个设备的窗口设置，包括手机屏幕。厂商的悬浮窗可能被替换，也可能需要重新启动 Android。</string>
     <string name="setup_status_reboot_required">请重启 Android 以启用新的窗口配置。</string>
     <string name="setup_status_shizuku_not_installed">请连续点按版本号七次以启用开发者选项，然后安装并启动官方 Shizuku 应用。</string>
     <string name="setup_status_shizuku_stopped">请启用开发者选项和无线调试，然后启动 Shizuku。</string>

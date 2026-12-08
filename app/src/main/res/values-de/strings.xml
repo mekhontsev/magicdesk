@@ -914,7 +914,12 @@
     <string name="setup_choose_display_target">Desktop-Bildschirm</string>
     <string name="setup_status_checking">Gerät wird geprüft…</string>
     <string name="setup_status_unsupported">Diese Android-Plattform kann den verwalteten Desktop nicht ausführen.</string>
-    <string name="setup_status_configuration_required">Der verwaltete Desktop erfordert weitere Systemeinstellungen.</string>
+    <string name="setup_status_configuration_required">Wähle die Fenstereinstellungen für den Desktop.</string>
+    <string name="setup_window_choices">Fenstereinstellungen</string>
+    <string name="setup_window_keep">Aktuelle Einstellungen verwenden</string>
+    <string name="setup_window_override">Android-Fenstermodus erzwingen</string>
+    <string name="setup_window_current_status">Der Desktop verwendet die aktuellen Android-Fenstereinstellungen. Manche Apps werden möglicherweise nur im Vollbild geöffnet.</string>
+    <string name="setup_window_override_warning">Dies ändert die Fenstereinstellungen für das gesamte Gerät einschließlich des Telefonbildschirms. Schwebende Fenster des Herstellers können ersetzt werden. Ein Neustart von Android kann erforderlich sein.</string>
     <string name="setup_status_reboot_required">Android neu starten, um die neue Fensterkonfiguration zu aktivieren.</string>
     <string name="setup_status_shizuku_not_installed">Entwickleroptionen durch siebenmaliges Tippen auf die Build-Nummer aktivieren, dann die offizielle Shizuku-App installieren und starten.</string>
     <string name="setup_status_shizuku_stopped">Entwickleroptionen und drahtloses Debugging aktivieren, dann Shizuku starten.</string>

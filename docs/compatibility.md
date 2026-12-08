@@ -89,10 +89,17 @@ rendering, Start, windowed launch, fullscreen/restore and cleanup retain the
 system HOME holder. Acquisition-refusal rollback has unit coverage; equivalent
 managed Desktop behavior on HONOR/API 37 remains unverified.
 
-Device Setup enables freeform support and forced activity resizing through the
-authorized service, normally shell UID 2000. Changing these required provisioning values
-requires a reboot through the setup flow. They survive Close Desktop;
-Restore defaults removes the overrides.
+In **Device Setup > Window setup**, **Use current settings** leaves Android's
+window settings and optional firmware properties untouched. Try this first to
+keep the phone's native floating windows or gaming sidebar while using an external
+display. The firmware still decides which apps can open in freeform; this choice
+neither proves support nor undoes previous system changes.
+
+**Enable Android window overrides** enables freeform support and forced activity
+resizing through the authorized service, normally shell UID 2000. These overrides
+affect all displays and survive Close Desktop. Restore defaults removes them;
+Android may need a restart to apply or remove them. Choosing current settings
+does not dismiss a restart already pending from an earlier setup change.
 
 **Settings > Android system** exposes Android's optional
 `force_desktop_mode_on_external_displays` setting. The switch reads the actual
@@ -523,7 +530,7 @@ not multiplied into phone/wired/wireless/simulated driver combinations.
 This is diagnostic permission evidence only. MagicDesk routes physical devices
 through Android; it does not open or write their event nodes.
 
-After required Desktop setup and any requested reboot, the report should show
+After applying Android window overrides and any requested reboot, the report should show
 the common freeform/resizable settings enabled. The selected Nubia extension
 also recommends `false` for `persist.wm.debug.desktop_mode_enforce_device_restrictions`
 and `persist.wm.debug.desktop_use_rounded_corners`. These are optional: denied

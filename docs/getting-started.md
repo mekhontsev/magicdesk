@@ -417,8 +417,10 @@ not restart them.
 Only managed Desktop needs this preparation:
 
 1. On Android 15+, open **Settings > Device setup**.
-2. Complete the required freeform/resizable setup and any applicable platform
-   checks.
+2. Under **Window setup**, choose **Use current settings** to try the desktop
+   without changing Android's window settings, including those on the phone.
+   If the firmware cannot open the windows you need, you can return here and
+   explicitly **Enable Android window overrides**. These affect all displays.
 3. Reboot only if setup requests it; cached framework configuration may require
    that step. MagicDesk never reboots automatically.
 4. Restart Shizuku as needed and reopen MagicDesk.

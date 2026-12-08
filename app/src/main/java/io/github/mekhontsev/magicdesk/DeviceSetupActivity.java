@@ -270,19 +270,25 @@ public final class DeviceSetupActivity extends Activity {
                     R.string.setup_status_configuration_required);
             UiAppearance.text(mSetupView.summary(), UiColor.ATTENTION);
             mSetupView.primaryAction().setText(
-                    R.string.setup_action_configure);
+                    R.string.setup_window_choices);
             mSetupView.primaryAction().setOnClickListener(
-                    view -> configureDevice());
+                    view -> chooseWindowSetup());
             setCloseAction();
             return;
         }
-        mSetupView.summary().setText(R.string.setup_status_ready);
+        mSetupView.summary().setText(audit.keepWindowSettings
+                ? R.string.setup_window_current_status : R.string.setup_status_ready);
         UiAppearance.text(mSetupView.summary(), UiColor.ACCENT);
         mSetupView.primaryAction().setText(mManual
                 ? R.string.setup_action_done : R.string.setup_action_continue);
         mSetupView.primaryAction().setOnClickListener(view -> startMagicDesk());
-        mSetupView.secondaryAction().setText(R.string.setup_action_recheck);
-        mSetupView.secondaryAction().setOnClickListener(view -> runAudit());
+        if (mManual) {
+            mSetupView.secondaryAction().setText(R.string.setup_window_choices);
+            mSetupView.secondaryAction().setOnClickListener(view -> chooseWindowSetup());
+        } else {
+            mSetupView.secondaryAction().setText(R.string.setup_action_recheck);
+            mSetupView.secondaryAction().setOnClickListener(view -> runAudit());
+        }
     }
 
     private void setCloseAction() {
@@ -326,10 +332,27 @@ public final class DeviceSetupActivity extends Activity {
         }
     }
 
-    private void configureDevice() {
-        runOperation(
-                R.string.setup_status_applying,
-                () -> DeviceSetupManager.configure(getApplicationContext()));
+    private void chooseWindowSetup() {
+        UiDialogs.builder(this)
+                .setTitle(R.string.setup_window_choices)
+                .setItems(new String[]{getString(R.string.setup_window_keep),
+                        getString(R.string.setup_window_override)}, (dialog, choice) -> {
+                    if (choice == 0) {
+                        checkSetup(R.string.setup_status_checking,
+                                () -> DeviceSetupManager.keepWindowSettings(getApplicationContext()), true);
+                    } else {
+                        UiDialogs.builder(this)
+                                .setTitle(R.string.setup_window_override)
+                                .setMessage(R.string.setup_window_override_warning)
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(R.string.setup_action_configure, (d, which) ->
+                                        runOperation(R.string.setup_status_applying,
+                                                () -> DeviceSetupManager.configure(getApplicationContext())))
+                                .show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     void confirmDeviceRestrictions(final View ignored) {

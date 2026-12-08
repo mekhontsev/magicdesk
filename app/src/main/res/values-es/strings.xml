@@ -924,7 +924,12 @@
     <string name="setup_choose_display_target">Pantalla del escritorio</string>
     <string name="setup_status_checking">Comprobando dispositivo…</string>
     <string name="setup_status_unsupported">Esta plataforma Android no puede ejecutar el escritorio gestionado.</string>
-    <string name="setup_status_configuration_required">El escritorio administrado requiere configuración adicional del sistema.</string>
+    <string name="setup_status_configuration_required">Elige la configuración de ventanas para el escritorio.</string>
+    <string name="setup_window_choices">Configurar ventanas</string>
+    <string name="setup_window_keep">Usar la configuración actual</string>
+    <string name="setup_window_override">Forzar ventanas de Android</string>
+    <string name="setup_window_current_status">El escritorio usará la configuración de ventanas actual de Android. Algunas aplicaciones podrían abrirse solo a pantalla completa.</string>
+    <string name="setup_window_override_warning">Esto cambia las ventanas de todo el dispositivo, incluida la pantalla del teléfono. Puede sustituir las ventanas flotantes del fabricante y requerir un reinicio de Android.</string>
     <string name="setup_status_reboot_required">Reinicia Android para activar la nueva configuración de ventanas.</string>
     <string name="setup_status_shizuku_not_installed">Activa las opciones de desarrollador tocando siete veces el número de compilación y luego instala e inicia la app oficial de Shizuku.</string>
     <string name="setup_status_shizuku_stopped">Activa las opciones de desarrollador y la depuración inalámbrica y luego inicia Shizuku.</string>

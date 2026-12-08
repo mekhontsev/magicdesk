@@ -279,7 +279,8 @@ an unknown result is not permission to install again. See
 
 ## Persistent Setup Versus Session State
 
-Desktop setup on API 35+ manages two common global overrides:
+Desktop setup on API 35+ can use the current firmware policy without writing
+system settings. Explicit Android window setup manages two common global overrides:
 
 ```text
 enable_freeform_support = 1

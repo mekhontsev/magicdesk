@@ -15,6 +15,7 @@ import java.util.Map;
 public final class DeviceSetupManager {
     private static final String FREEFORM_SETTING = "enable_freeform_support";
     private static final String RESIZABLE_SETTING = "force_resizable_activities";
+    private static final String KEEP_WINDOW_SETTINGS = "keep_window_settings";
     private DeviceSetupManager() {
     }
 
@@ -78,8 +79,8 @@ public final class DeviceSetupManager {
         final boolean resizableEnabled = "1".equals(resizableValue);
         final boolean restrictionsDisabled = "false".equals(restrictionsValue);
         final boolean roundedCornersDisabled = "false".equals(roundedCornersValue);
-        final boolean configurationReady = hasRequiredWindowingSettings(
-                freeformEnabled, resizableEnabled);
+        final boolean keepWindowSettings = context.getSharedPreferences(
+                "magicdesk_device_setup", Context.MODE_PRIVATE).getBoolean(KEEP_WINDOW_SETTINGS, false);
         return new Audit(
                 runtimeError,
                 shellState,
@@ -101,10 +102,23 @@ public final class DeviceSetupManager {
                 resizableEnabled,
                 restrictionsDisabled,
                 roundedCornersDisabled,
-                configurationReady,
+                keepWindowSettings,
                 rebootRequired,
                 shellReady && RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT)
                         ? NativeDesktopController.refresh() : FrameworkDesktopShellApi.fromHelp(null));
+    }
+
+    static Audit keepWindowSettings(final Context context) throws IOException {
+        RuntimeCapabilities.requireDesktop();
+        setKeepWindowSettings(context, true);
+        return audit(context);
+    }
+
+    private static void setKeepWindowSettings(Context context, boolean keep) throws IOException {
+        var prefs = context.getSharedPreferences("magicdesk_device_setup", Context.MODE_PRIVATE);
+        if (prefs.getBoolean(KEEP_WINDOW_SETTINGS, false) != keep
+                && !prefs.edit().putBoolean(KEEP_WINDOW_SETTINGS, keep).commit())
+            throw new IOException("Could not save Desktop window setup choice");
     }
 
     static Audit configure(final Context context) throws IOException {
@@ -119,6 +133,8 @@ public final class DeviceSetupManager {
                     "requires a supported Android 15 platform");
         }
 
+        if (!SystemDesktopModeSetting.canChange())
+            throw new IOException("Close Desktop before changing Android window settings");
         final String command = globalSettingsCommand(
                 before.freeformEnabled,
                 before.resizableEnabled);
@@ -133,6 +149,7 @@ public final class DeviceSetupManager {
             // Optional writes alone require a restart only after verified change.
             SetupRebootMarker.record(context, before.bootId);
         }
+        setKeepWindowSettings(context, false);
         final Audit after = audit(context);
         if (!after.configurationReady) {
             throw new IOException(
@@ -346,6 +363,7 @@ public final class DeviceSetupManager {
         final boolean restrictionsDisabled;
         final boolean roundedCornersDisabled;
         final boolean configurationReady;
+        final boolean keepWindowSettings;
         final boolean rebootRequired;
         final FrameworkDesktopShellApi desktopShell;
 
@@ -370,7 +388,7 @@ public final class DeviceSetupManager {
                 final boolean resizableEnabled,
                 final boolean restrictionsDisabled,
                 final boolean roundedCornersDisabled,
-                final boolean configurationReady,
+                final boolean keepWindowSettings,
                 final boolean rebootRequired,
                 final FrameworkDesktopShellApi desktopShell) {
             this.runtimeError = runtimeError;
@@ -393,7 +411,9 @@ public final class DeviceSetupManager {
             this.resizableEnabled = resizableEnabled;
             this.restrictionsDisabled = restrictionsDisabled;
             this.roundedCornersDisabled = roundedCornersDisabled;
-            this.configurationReady = configurationReady;
+            this.keepWindowSettings = keepWindowSettings;
+            this.configurationReady = keepWindowSettings
+                    || hasRequiredWindowingSettings(freeformEnabled, resizableEnabled);
             this.rebootRequired = rebootRequired;
             this.desktopShell = desktopShell;
         }

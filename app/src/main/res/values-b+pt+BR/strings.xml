@@ -924,7 +924,12 @@
     <string name="setup_choose_display_target">Tela da área de trabalho</string>
     <string name="setup_status_checking">Verificando dispositivo…</string>
     <string name="setup_status_unsupported">Esta plataforma Android não pode executar a área de trabalho gerenciada.</string>
-    <string name="setup_status_configuration_required">O desktop gerenciado precisa de configuração adicional do sistema.</string>
+    <string name="setup_status_configuration_required">Escolha as configurações de janelas da área de trabalho.</string>
+    <string name="setup_window_choices">Configurar janelas</string>
+    <string name="setup_window_keep">Usar configurações atuais</string>
+    <string name="setup_window_override">Forçar o modo de janelas do Android</string>
+    <string name="setup_window_current_status">A área de trabalho usará as configurações atuais de janelas do Android. Alguns apps podem abrir apenas em tela cheia.</string>
+    <string name="setup_window_override_warning">Isso altera as janelas de todo o dispositivo, inclusive da tela do telefone. As janelas flutuantes do fabricante podem ser substituídas, e talvez seja necessário reiniciar o Android.</string>
     <string name="setup_status_reboot_required">Reinicie o Android para ativar a nova configuração de janelas.</string>
     <string name="setup_status_shizuku_not_installed">Ative as opções do desenvolvedor tocando sete vezes no número da versão e depois instale e inicie o app oficial do Shizuku.</string>
     <string name="setup_status_shizuku_stopped">Ative as opções do desenvolvedor e a depuração sem fio, depois inicie o Shizuku.</string>

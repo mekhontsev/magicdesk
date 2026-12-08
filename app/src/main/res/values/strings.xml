@@ -920,7 +920,12 @@
     <string name="setup_choose_display_target">Desktop display</string>
     <string name="setup_status_checking">Checking device&#8230;</string>
     <string name="setup_status_unsupported">This Android platform cannot run the managed desktop.</string>
-    <string name="setup_status_configuration_required">Managed Desktop needs additional system configuration.</string>
+    <string name="setup_status_configuration_required">Choose the window settings for Desktop.</string>
+    <string name="setup_window_choices">Window setup</string>
+    <string name="setup_window_keep">Use current settings</string>
+    <string name="setup_window_override">Enable Android window overrides</string>
+    <string name="setup_window_current_status">Desktop will use the existing Android window settings. Some apps may only open fullscreen.</string>
+    <string name="setup_window_override_warning">This changes window settings for the whole device, including the phone screen. It can replace manufacturer floating windows and may require restarting Android.</string>
     <string name="setup_status_reboot_required">Restart Android to activate the new windowing configuration.</string>
     <string name="setup_status_shizuku_not_installed">Enable Developer options by tapping Build number seven times, then install and start the official Shizuku app.</string>
     <string name="setup_status_shizuku_stopped">Enable Developer options and Wireless debugging, then start Shizuku.</string>

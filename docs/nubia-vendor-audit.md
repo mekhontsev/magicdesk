@@ -221,9 +221,10 @@ exception is not accepted as success; failed readback retains the bounded reply
 in diagnostics. Each property failure is recorded
 without preventing the other operation; only a verified optional change can
 add a reboot requirement. Diagnostics retains the raw property values rather
-than interpreting an empty value as a disabled restriction. Shared setup also enables
+than interpreting an empty value as a disabled restriction. Setup with Android window overrides also enables
 `enable_freeform_support` and `force_resizable_activities` through shell access
-on every platform. These shared settings and any pending reboot remain required.
+on every platform. **Use current settings** applies none of these overrides;
+an already pending reboot remains required.
 Android's optional `force_desktop_mode_on_external_displays` is
 controlled separately from ordinary MagicDesk Settings; it is not part of
 firmware readiness or a Nubia API.

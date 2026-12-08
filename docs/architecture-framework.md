@@ -487,15 +487,17 @@ setting names and vendor services can change across firmware.
 ## Device Setup And Recovery
 
 Device Setup requires Android 15+, a selected compatible platform driver, and
-a live, authorized shell UserService. Every platform audits the two required
-Android settings:
+a live, authorized shell UserService. Every platform audits two Android settings;
+these values are required only when using explicit system overrides:
 
 ```text
 Settings.Global enable_freeform_support = 1
 Settings.Global force_resizable_activities = 1
 ```
 
-`DeviceSetupManager` owns these common requirements; `PlatformWindowingDriver`
+`DeviceSetupManager` owns this choice. Keeping current settings records only
+an app preference; it does not write either global or vendor properties, claim
+firmware freeform support, or bypass a pending restart. `PlatformWindowingDriver`
 adds only optional firmware-specific configuration. A session owns its temporary
 display windowing default and restores that separately.
 

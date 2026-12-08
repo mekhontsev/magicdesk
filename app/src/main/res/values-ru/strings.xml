@@ -938,7 +938,12 @@
     <string name="setup_choose_display_target">Экран рабочего стола</string>
     <string name="setup_status_checking">Проверка устройства…</string>
     <string name="setup_status_unsupported">Эта платформа Android не поддерживает управляемый рабочий стол.</string>
-    <string name="setup_status_configuration_required">Для управляемого рабочего стола нужна дополнительная настройка системы.</string>
+    <string name="setup_status_configuration_required">Выберите настройки окон для рабочего стола.</string>
+    <string name="setup_window_choices">Настройка окон</string>
+    <string name="setup_window_keep">Использовать текущие настройки</string>
+    <string name="setup_window_override">Принудительно включить окна Android</string>
+    <string name="setup_window_current_status">Будут использованы текущие настройки окон Android. Некоторые приложения могут открываться только на весь экран.</string>
+    <string name="setup_window_override_warning">Изменятся настройки окон всего устройства, включая экран телефона. Штатные плавающие окна производителя могут быть заменены, а для применения может потребоваться перезагрузка Android.</string>
     <string name="setup_status_reboot_required">Перезапустите Android для применения новой конфигурации окон.</string>
     <string name="setup_status_shizuku_not_installed">Включите режим разработчика, нажав семь раз на номер сборки, затем установите и запустите официальное приложение Shizuku.</string>
     <string name="setup_status_shizuku_stopped">Включите режим разработчика и беспроводную отладку, затем запустите Shizuku.</string>

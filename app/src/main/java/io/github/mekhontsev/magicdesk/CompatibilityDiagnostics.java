@@ -305,7 +305,8 @@ public final class CompatibilityDiagnostics {
                 .append("Desktop workspaces: ").append(DesktopRuntimeBridge.workspaceTargets()).append('\n')
                 .append("Desktop task observers: ").append(desktopTaskRuntimeDetail()).append('\n')
                 .append("System provisioning: ")
-                .append(audit.configurationReady ? "ready" : "incomplete").append('\n')
+                .append(audit.keepWindowSettings ? "using current Android window settings"
+                        : audit.configurationReady ? "ready" : "incomplete").append('\n')
                 .append("Reboot pending: ").append(audit.rebootRequired).append('\n')
                 .append("Phone rotation: auto=")
                 .append(Settings.System.getInt(
@@ -342,12 +343,10 @@ public final class CompatibilityDiagnostics {
                                 + (audit.shellState.version >= 0 ? ", launcherApi=" + audit.shellState.version : "")
                                 + ", service uid=" + audit.shellState.uid
                         : audit.runtimeError);
-        appendCheck(report, "WM-FREEFORM-001", audit.freeformEnabled,
-                "Freeform support setting",
-                expectedValue("1", audit.freeformValue));
-        appendCheck(report, "WM-RESIZE-001", audit.resizableEnabled,
-                "Force resizable activities setting",
-                expectedValue("1", audit.resizableValue));
+        appendWindowSetting(report, "WM-FREEFORM-001", "Freeform support setting",
+                audit.freeformValue, audit.keepWindowSettings);
+        appendWindowSetting(report, "WM-RESIZE-001", "Force resizable activities setting",
+                audit.resizableValue, audit.keepWindowSettings);
         report.append("System desktop mode on external displays: ");
         try {
             report.append(SystemDesktopModeSetting.read(context) ? "enabled" : "disabled");
@@ -907,6 +906,17 @@ public final class CompatibilityDiagnostics {
                 .append(label).append(": ")
                 .append(cleanSingleLine(detail, 500))
                 .append('\n');
+    }
+
+    private static void appendWindowSetting(StringBuilder report, String code, String label,
+            String actual, boolean keep) {
+        if (keep) {
+            report.append("INFO [").append(code).append("] ").append(label)
+                    .append(": using firmware policy, actual=")
+                    .append(TextUtils.isEmpty(actual) ? "<empty>" : actual).append('\n');
+        } else {
+            appendCheck(report, code, "1".equals(actual), label, expectedValue("1", actual));
+        }
     }
 
     private static String expectedValue(final String expected, final String actual) {

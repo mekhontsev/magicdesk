@@ -904,7 +904,12 @@
     <string name="setup_choose_display_target">デスクトップ画面</string>
     <string name="setup_status_checking">端末を確認中…</string>
     <string name="setup_status_unsupported">この Android プラットフォームでは管理対象デスクトップを実行できません。</string>
-    <string name="setup_status_configuration_required">管理対象デスクトップには追加のシステム設定が必要です。</string>
+    <string name="setup_status_configuration_required">デスクトップで使うウィンドウ設定を選んでください。</string>
+    <string name="setup_window_choices">ウィンドウ設定</string>
+    <string name="setup_window_keep">現在の設定を使用</string>
+    <string name="setup_window_override">Android のウィンドウ設定を強制</string>
+    <string name="setup_window_current_status">現在の Android のウィンドウ設定を使います。一部のアプリは全画面でしか開けない場合があります。</string>
+    <string name="setup_window_override_warning">スマートフォンの画面を含む端末全体の設定を変更します。メーカー独自のフローティングウィンドウが置き換わることがあり、Android の再起動が必要になる場合があります。</string>
     <string name="setup_status_reboot_required">新しいウィンドウ設定を有効にするには Android を再起動してください。</string>
     <string name="setup_status_shizuku_not_installed">ビルド番号を 7 回タップして開発者向けオプションを有効にし、公式の Shizuku アプリをインストールして起動してください。</string>
     <string name="setup_status_shizuku_stopped">開発者向けオプションとワイヤレスデバッグを有効にしてから、Shizuku を起動してください。</string>

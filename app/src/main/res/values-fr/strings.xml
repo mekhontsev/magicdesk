@@ -924,7 +924,12 @@
     <string name="setup_choose_display_target">Écran du bureau</string>
     <string name="setup_status_checking">Vérification de l\'appareil…</string>
     <string name="setup_status_unsupported">Cette plateforme Android ne peut pas exécuter le bureau géré.</string>
-    <string name="setup_status_configuration_required">Le bureau géré nécessite une configuration système supplémentaire.</string>
+    <string name="setup_status_configuration_required">Choisissez les paramètres de fenêtres du bureau.</string>
+    <string name="setup_window_choices">Réglage des fenêtres</string>
+    <string name="setup_window_keep">Utiliser les paramètres actuels</string>
+    <string name="setup_window_override">Forcer le mode fenêtres Android</string>
+    <string name="setup_window_current_status">Le bureau utilisera les paramètres de fenêtres actuels. Certaines applications peuvent uniquement s’ouvrir en plein écran.</string>
+    <string name="setup_window_override_warning">Les paramètres de fenêtres changeront sur tout l’appareil, y compris sur l’écran du téléphone. Cela peut remplacer les fenêtres flottantes du fabricant et nécessiter un redémarrage d’Android.</string>
     <string name="setup_status_reboot_required">Redémarrez Android pour activer la nouvelle configuration des fenêtres.</string>
     <string name="setup_status_shizuku_not_installed">Activez les options pour les développeurs en touchant sept fois le numéro de build, puis installez et démarrez l\'application officielle Shizuku.</string>
     <string name="setup_status_shizuku_stopped">Activez les options pour les développeurs et le débogage sans fil, puis démarrez Shizuku.</string>
