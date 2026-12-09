@@ -49,6 +49,7 @@ final class TaskbarController {
     private ShellComposition.Clock mClockPresentation;
     private java.util.Locale mClockLocale;
     private final DesktopMediaVolume mMediaVolume;
+    private final DesktopNetworkStatus mNetwork;
     private TaskbarStatusIndicators mStatusIndicators;
     private boolean mPhoneActionVisible;
     private Button mStartButton;
@@ -71,10 +72,11 @@ final class TaskbarController {
 
     TaskbarController(
             final DesktopShellActivity activity,
-            final DesktopUiFactory ui, final DesktopMediaVolume volume) {
+            final DesktopUiFactory ui, final DesktopMediaVolume volume, final DesktopNetworkStatus network) {
         mActivity = activity;
         mUi = ui;
         mMediaVolume = volume;
+        mNetwork = network;
         mInputMethodMenu = new InputMethodMenuController(activity, ui);
         mOverflow = new TaskbarOverflowController(
                 activity, ui, this::activate);
@@ -303,7 +305,7 @@ final class TaskbarController {
 
         var network = statusButton(taskbar, Kind.NETWORK, R.drawable.ic_network_off, R.string.appearance_network);
         var volume = statusButton(taskbar, Kind.VOLUME, R.drawable.ic_volume, R.string.appearance_volume);
-        mStatusIndicators = new TaskbarStatusIndicators(network, volume, mMediaVolume);
+        mStatusIndicators = new TaskbarStatusIndicators(network, volume, mMediaVolume, mNetwork);
 
         mBatteryStatus = new TextView(mActivity);
         UiAppearance.text(mBatteryStatus, UiColor.MUTED);
@@ -315,7 +317,7 @@ final class TaskbarController {
         mBatteryStatus.setFocusable(true);
         UiAppearance.component(mBatteryStatus, ShellControls.Role.PANEL_BUTTON);
         mBatteryStatus.setOnClickListener(view ->
-                mActivity.toggleSystemPanel());
+                mActivity.toggleSystemPanel(Kind.BATTERY));
         mActivity.registerAutomationUiElement(
                 mBatteryStatus, "taskbar.battery", "button",
                 mActivity.getString(R.string.battery_status_unknown));
@@ -1023,7 +1025,7 @@ final class TaskbarController {
 
     private ImageButton statusButton(LinearLayout bar, Kind kind, int icon, int label) {
         var button = taskbarButton(icon, label);
-        button.setOnClickListener(view -> mActivity.toggleSystemPanel());
+        button.setOnClickListener(view -> mActivity.toggleSystemPanel(kind));
         mActivity.registerAutomationUiElement(button, "taskbar." + kind.name().toLowerCase(java.util.Locale.ROOT),
                 "button", mActivity.getString(label));
         addButton(bar, kind, button);

@@ -7,6 +7,7 @@ import static io.github.mekhontsev.magicdesk.UiColor.TEXT;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -15,14 +16,18 @@ import android.widget.TextView;
 final class SystemPanelController {
     private final DesktopShellActivity mActivity;
     private final DesktopUiFactory mUi;
+    private final DesktopNetworkStatus mNetwork;
+    private final UiSubscriptions mStatus = new UiSubscriptions();
 
     private LinearLayout mPanel;
+    private Button mNetworkButton;
 
     SystemPanelController(
             final DesktopShellActivity activity,
-            final DesktopUiFactory ui) {
+            final DesktopUiFactory ui, final DesktopNetworkStatus network) {
         mActivity = activity;
         mUi = ui;
+        mNetwork = network;
     }
 
     LinearLayout createPanel() {
@@ -37,18 +42,23 @@ final class SystemPanelController {
                     @Override
                     public void onViewAttachedToWindow(final View view) {
                         mActivity.setQuickControlsVisible(true);
+                        mStatus.start(scope -> mNetwork.observe(scope, link -> {
+                            mNetworkButton.setText(link.label);
+                            mUi.setControlIcon(mNetworkButton, link.icon);
+                        }));
                     }
 
                     @Override
                     public void onViewDetachedFromWindow(final View view) {
                         mActivity.setQuickControlsVisible(false);
+                        mStatus.stop();
                     }
                 });
         mPanel = panel;
         return panel;
     }
 
-    void toggle() {
+    void toggle(ShellComposition.Kind anchor) {
         final DesktopPanelWindowController panels = mActivity.panels();
         if (panels == null || mPanel == null) {
             return;
@@ -72,7 +82,7 @@ final class SystemPanelController {
         final int height = Math.min(maxHeight, mPanel.getMeasuredHeight());
         if (!panels.show(
                 mPanel,
-                panels.besideComponent(ShellComposition.Kind.QUICK_CONTROLS, width, height, true, dp(8), dp(8)),
+                panels.besideComponent(anchor, width, height, true, dp(8), dp(8)),
                 false,
                 mActivity.getString(R.string.section_quick_controls))) {
             mActivity.setErrorStatus(
@@ -122,6 +132,17 @@ final class SystemPanelController {
         final LinearLayout content = new LinearLayout(mActivity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, dp(4), 0, 0);
+        mUi.addControlSection(content, R.string.appearance_network, dp(10));
+        mNetworkButton = mUi.controlAction(R.string.state_unavailable,
+                R.drawable.ic_network_off, UiColor.SURFACE);
+        mNetworkButton.setTooltipText(mActivity.getString(R.string.action_wireless_settings));
+        mNetworkButton.setOnClickListener(view -> {
+            mActivity.hideAllPanels();
+            mActivity.invokeDesktopAction("wireless-settings");
+        });
+        content.addView(mNetworkButton, new LinearLayout.LayoutParams(-1, mUi.menuItemHeight()));
+        mActivity.registerAutomationUiElement(mNetworkButton, "quick_controls.network", "button",
+                mActivity.getString(R.string.action_wireless_settings));
         mActivity.populateSystemControls(content, dp(10));
 
         final ScrollView scroll = new ScrollView(mActivity);
