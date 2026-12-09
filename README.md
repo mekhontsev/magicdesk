@@ -230,6 +230,9 @@ curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit
     sh ~/shrootkit
 ```
 
+To refresh the recipes without updating MagicDesk, repeat the `curl` command.
+Downloading the installer does not change existing Linux environments.
+
 The same [installer works with standalone Shroot](docs/shroot.md#linux-installer)
 in Termux or on ARM64 Linux. There it uses the host's `curl` and Shroot library,
 not MagicDesk's User or Shell library.

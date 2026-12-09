@@ -26,14 +26,12 @@ final class DesktopSelfTestViewportProbe {
                 snapshot.display, snapshot.workArea, snapshot.rotation);
     }
 
-    /**
-     * {@code geometry} with the work area the Desktop reports for {@code displayId} now, or
-     * unchanged while the Desktop reports none.
-     */
+    /** Null while the Desktop has no observable placement area. */
     static DesktopSelfTestGeometry current(
             final DesktopSelfTestGeometry geometry, final int displayId) {
         final Rect workArea = DesktopRuntimeBridge.getDesktopWorkAreaBounds(displayId);
-        return workArea == null || workArea.isEmpty() ? geometry : geometry.withWorkArea(workArea);
+        if (workArea == null || workArea.isEmpty()) return null;
+        return geometry.workArea.equals(workArea) ? geometry : geometry.withWorkArea(workArea);
     }
 
     static DesktopSelfTestGeometry awaitInputViewport(

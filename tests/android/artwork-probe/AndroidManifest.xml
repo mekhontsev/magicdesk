@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mekhontsev.magicdesk.test.artwork">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34"/>
+    <application android:hasCode="true" android:label="MagicDesk artwork test"/>
+    <instrumentation android:name="io.github.mekhontsev.magicdesk.LinuxArtworkProbe"
+        android:targetPackage="io.github.mekhontsev.magicdesk.test.artwork"/>
+</manifest>

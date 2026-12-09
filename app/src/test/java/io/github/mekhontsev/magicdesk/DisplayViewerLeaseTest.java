@@ -6,6 +6,7 @@ public final class DisplayViewerLeaseTest {
     @Test public void detachCancelsHeldInputAndReleasesResourcesEvenAfterInjectionFailure() throws Exception {
         RuntimeSourceFixture.verify("""
                 boolean mClosed;
+                boolean mDiscardTouch;
                 MotionEvent mTouch = new MotionEvent();
                 final Map<Integer, KeyEvent> mKeys = new LinkedHashMap<>();
                 final Display mPresentation = new Display();
@@ -14,16 +15,25 @@ public final class DisplayViewerLeaseTest {
                 final Object mDeath = new Object();
                 final List<Integer> actions = new ArrayList<>();
                 boolean failInput;
+                int refuseAction = -1;
+                void requireAttached() { if (mClosed) throw new IllegalStateException(); }
                 static class MotionEvent {
-                    static final int ACTION_CANCEL = 3;
+                    static final int ACTION_DOWN=0, ACTION_UP=1, ACTION_MOVE=2, ACTION_CANCEL=3,
+                            ACTION_POINTER_DOWN=5, ACTION_POINTER_UP=6;
                     int action;
                     boolean recycled;
+                    static MotionEvent event(int action) { var e=new MotionEvent(); e.action=action; return e; }
+                    static MotionEvent obtain(MotionEvent e) { return event(e.action); }
+                    boolean isFromSource(int source) { return true; }
+                    int getActionMasked() { return action; }
                     void setAction(int value) { action = value; }
                     void recycle() { recycled = true; }
                 }
                 static class KeyEvent {
-                    static final int ACTION_UP = 1, FLAG_CANCELED = 32;
+                    static final int ACTION_DOWN=0, ACTION_UP = 1, FLAG_CANCELED = 32;
                     int action;
+                    int getAction() { return action; }
+                    int getKeyCode() { return 1; }
                     int getFlags() { return 0; }
                     static KeyEvent changeAction(KeyEvent event, int action) {
                         KeyEvent result = new KeyEvent(); result.action = action; return result;
@@ -36,15 +46,39 @@ public final class DisplayViewerLeaseTest {
                 static class Display { int detached; void close() { detached++; } }
                 static class Surface { boolean released; void release() { released = true; } }
                 static class Owner { int unlinked; void unlinkToDeath(Object death, int flags) { unlinked++; } }
-                void inject(MotionEvent event) {
+                boolean inject(MotionEvent event) {
                     actions.add(event.action);
                     if (failInput) throw new IllegalStateException("source removed");
+                    return event.action != refuseAction;
                 }
-                void inject(KeyEvent event) {
+                boolean inject(KeyEvent event) {
                     actions.add(event.action);
                     if (failInput) throw new IllegalStateException("source removed");
+                    if (event.action != refuseAction) return true;
+                    refuseAction = -1;
+                    return false;
                 }
                 public static void verify() {
+                    Fixture g = new Fixture();
+                    g.mTouch = null;
+                    check(g.motion(MotionEvent.event(0)), "down");
+                    g.refuseAction = 2;
+                    check(!g.motion(MotionEvent.event(2)), "move refused");
+                    check(!g.motion(MotionEvent.event(1)), "old up dropped");
+                    check(g.motion(MotionEvent.event(0)) && g.motion(MotionEvent.event(1)), "fresh gesture");
+                    check(g.actions.equals(List.of(0, 2, 3, 0, 1)), "wrong gesture recovery: "+g.actions);
+                    g.actions.clear();
+                    check(g.key(new KeyEvent()), "key down");
+                    g.refuseAction = 1;
+                    var up = new KeyEvent(); up.action = 1;
+                    check(!g.key(up) && g.mKeys.isEmpty(), "cancel refused key release");
+                    check(g.actions.equals(List.of(0, 1, 1)), "wrong key recovery: "+g.actions);
+                    g.actions.clear();
+                    check(g.motion(MotionEvent.event(0)), "second down");
+                    g.refuseAction = 3;
+                    check(!g.motion(MotionEvent.event(3)) && g.mTouch != null, "retain refused cancel");
+                    g.close();
+                    check(g.actions.equals(List.of(0, 3, 3)), "close did not retry pending cancel");
                     for (boolean failure : new boolean[]{false, true}) {
                         Fixture f = new Fixture();
                         f.failInput = failure;
@@ -63,6 +97,7 @@ public final class DisplayViewerLeaseTest {
                         check(f.mPresentation.detached == 1, "second close touched detached source");
                     }
                 }
-                """ + RuntimeSourceFixture.methods("ShellDisplayViewer", "close"));
+                """ + RuntimeSourceFixture.methods("ShellDisplayViewer", "motion", "key", "close", "releaseKey")
+                        .replace("android.view.InputDevice.SOURCE_CLASS_POINTER", "2"));
     }
 }

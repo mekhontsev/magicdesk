@@ -1171,7 +1171,7 @@ Metadata discovery does not load image files. Decoding runs on an artwork worker
 and renderers read immutable bitmap snapshots. Completion updates only the
 subscribed image or task presentation, without rebuilding lists. Binding adds
 no synchronous file or command I/O and requires neither Desktop nor an X server.
-See [X11 applications](x11.md#applications) for the bounded PNG lookup policy.
+See [X11 applications](x11.md#applications) for the shared artwork lookup policy.
 
 `LauncherExports` exposes saved Linux catalog entries to Android launchers.
 The build-only `launcher-template` module supplies one unsigned Activity APK;

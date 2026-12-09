@@ -33,8 +33,8 @@ final class ApplicationIcons {
 
     private ApplicationIcons(Context context) {
         this.context = context;
-        termux = new ApplicationIconCache<>(TermuxIconCommand.BATCH_SIZE, 256, this::loadTermux, MAIN::post);
-        guest = new ApplicationIconCache<>(TermuxIconCommand.BATCH_SIZE, 256, this::loadGuest, MAIN::post);
+        termux = new ApplicationIconCache<>(FreedesktopIcons.BATCH_SIZE, 256, this::loadTermux, MAIN::post);
+        guest = new ApplicationIconCache<>(FreedesktopIcons.BATCH_SIZE, 256, this::loadGuest, MAIN::post);
         distributions=new ApplicationIconCache<>(1,32,(entries,done)->IO.execute(()->{
             var entry=entries.get(0);
             GuestAppearance appearance=GuestAppearance.EMPTY;
@@ -133,15 +133,15 @@ final class ApplicationIcons {
                     args.add("icons");
                     selected.forEach(key -> args.add(key.guestReference()));
                     String text = GuestEnvironmentOperations.readAndroid(execution, "", args.toArray(String[]::new));
-                    if (text.length() > keys.size() * 34000) throw new IllegalArgumentException("Icon reply too large");
+                    if (text.length() > keys.size() * (2 * FreedesktopIcons.MAX_BYTES + 2048)) throw new IllegalArgumentException("Icon reply too large");
                     var records = new JSONArray(text);
                     for (int i = 0; i < records.length(); i++) {
                         var record = records.getJSONObject(i);
                         var key = ApplicationIconKey.guest(record.getString("id"), backend);
-                        String png = record.optString("png");
-                        if (!keys.contains(key) || png.isEmpty() || png.length() > 32768) continue;
+                        String artwork = record.optString("artwork");
+                        if (!keys.contains(key) || artwork.isEmpty() || artwork.length() > 2 * FreedesktopIcons.MAX_BYTES) continue;
                         try {
-                            var image = ApplicationIconBitmap.decode(java.util.HexFormat.of().parseHex(png));
+                            var image = ApplicationIconBitmap.decode(java.util.HexFormat.of().parseHex(artwork));
                             if (image != null) images.put(key, image);
                         } catch (IllegalArgumentException ignored) { }
                     }
