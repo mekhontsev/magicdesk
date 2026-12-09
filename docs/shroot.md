@@ -43,6 +43,16 @@ curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit
 Download first rather than piping the script into `sh`: the installer reads
 your answers from the terminal.
 
+**Install Linux** in the Control Panel, in Start and in the Console's guest
+picker is a graphical front end for the same release. In the selected User or
+Shell executor it downloads `~/shrootkit` with MagicDesk's `curl`, reads the
+distributions and GUI profiles that this release offers from `--list-json`, and
+runs it with `--events --yes` and the chosen options. It shows the stage records
+and the install log. It reports success only for `result ok` with exit status
+zero, and offers **Retry** with `--resume` only when the result says
+`resume=yes`. Closing the window does not stop the installation. The console
+command remains the way to use options that the wizard does not show.
+
 The installer uses the library shown by `shroot --print-library`. User and
 Shell consoles identify themselves with `MAGICDESK_CONSOLE=1`. Opening Termux
 through MagicDesk does not change its installer host or library. Recipe
