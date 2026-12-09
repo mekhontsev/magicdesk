@@ -26,7 +26,9 @@ import java.util.concurrent.Executors;
  * that edge. The input owner then moves the existing route to the neighbor in place, and
  * {@link PointerLanding} positions the shared cursor at the matching point using the phone
  * pointer. Crossing exists only while the Desktop shortcut service (the overlay owner) runs
- * and input is routed; a pressed button delivers no hover, so drags never cross.
+ * and input is routed; a pressed button delivers no hover, so drags never cross. A window
+ * follows only when a frame drag released it on the edge ({@link WindowEdgeDrag}), and only
+ * after the route has moved.
  */
 final class PointerEdgeCrossing implements DisplayManager.DisplayListener {
     interface Input {
@@ -158,6 +160,11 @@ final class PointerEdgeCrossing implements DisplayManager.DisplayListener {
         }
         mSet = set;
         mArrangement = arrangement;
+        final Map<Integer, WindowEdgeDrag.Display> displays = new HashMap<>();
+        for (final DisplayArrangementSet.Member member : set.members()) {
+            displays.put(member.displayId(), new WindowEdgeDrag.Display(member.key(), member.width(), member.height()));
+        }
+        WindowEdgeDrag.arrange(arrangement, displays);
         removeStrips();
         for (final DisplayArrangementSet.Member member : set.members()) {
             final List<DisplayArrangement.Span> spans = arrangement.spans(member.key());
@@ -177,6 +184,7 @@ final class PointerEdgeCrossing implements DisplayManager.DisplayListener {
         removeStrips();
         mSet = null;
         mArrangement = null;
+        WindowEdgeDrag.arrange(null, null);
         if (mActive) {
             mActive = false;
             mInput.setActive(false);
@@ -325,7 +333,11 @@ final class PointerEdgeCrossing implements DisplayManager.DisplayListener {
             }
             return;
         }
+        // Every strip hover consumes a released frame drag, so only this crossing can carry it.
+        final WindowEdgeDrag.Released carried = WindowEdgeDrag.claim(displayId, edge);
         if (!atEdge || mArrangement == null || mSet == null || displayId != mInput.readyDisplay()) return;
+        final DisplayArrangementSet set = mSet;
+        final DisplayArrangement arrangement = mArrangement;
         final DisplayArrangementSet.Member source = mSet.byDisplay(displayId);
         if (source == null) return;
         final DisplayArrangement.Crossing crossing = mArrangement.cross(source.key(), edge, Math.round(along));
@@ -341,13 +353,14 @@ final class PointerEdgeCrossing implements DisplayManager.DisplayListener {
         Log.i(TAG, "cross display=" + displayId + " edge=" + edge + " along=" + Math.round(along)
                 + " -> display=" + target.displayId() + " arrival=" + crossing.arrivalEdge()
                 + " at=" + crossing.x() + "," + crossing.y());
-        // A window dragged against this edge by its title follows the pointer.
-        WindowPointerHandoff.onPointerCrossed(mSet, mArrangement, source, edge, Math.round(along));
         // EVENT_WAIT: the input owner's route-moved callback; timeout abandons this crossing.
         mHandler.postDelayed(mRouteMoveTimeout, ROUTE_MOVE_TIMEOUT_MS);
         if (!mInput.crossTo(target.displayId(), () -> {
             mHandler.removeCallbacks(mRouteMoveTimeout);
-            if (mLanding == landing) applyLanding(landing.start());
+            if (mLanding != landing) return;
+            // The pointer is on the neighbor; only now does a released frame drag follow it.
+            if (carried != null) WindowPointerHandoff.carry(set, arrangement, source, carried, Math.round(along));
+            applyLanding(landing.start());
         })) {
             mHandler.removeCallbacks(mRouteMoveTimeout);
             cancelLanding();

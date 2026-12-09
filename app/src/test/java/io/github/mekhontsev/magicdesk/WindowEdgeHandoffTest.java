@@ -5,29 +5,35 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
 import java.util.List;
+import java.util.Map;
+import org.junit.After;
 import org.junit.Test;
 
 public class WindowEdgeHandoffTest {
     private static final DisplayArrangement SIDE_BY_SIDE = DisplayArrangement.of(List.of(
             new DisplayArrangement.Screen("phone", 0, 0, 3392, 2400),
             new DisplayArrangement.Screen("monitor", 3392, 600, 1920, 1080)));
-    private static final int CAPTION = 100;
     private static final DisplayArrangement.Edge RIGHT = DisplayArrangement.Edge.RIGHT;
+    private static final DisplayArrangement.Edge LEFT = DisplayArrangement.Edge.LEFT;
 
     private static WindowEdgeHandoff.Window window(final int id, final int left, final int top,
             final int right, final int bottom) {
         return new WindowEdgeHandoff.Window(id, left, top, right, bottom);
     }
 
+    @After
+    public void reset() {
+        WindowEdgeDrag.arrange(null, null);
+    }
+
     @Test
-    public void aWindowDraggedAgainstTheEdgeByItsTitleFollowsThePointer() {
-        // Dragged by the title near its left end: only 200 of 1000 px lie beyond the edge.
-        final WindowEdgeHandoff.Decision decision = WindowEdgeHandoff.decide(SIDE_BY_SIDE, "phone", RIGHT, 930,
-                List.of(window(7, 3192, 900, 4192, 1500)), CAPTION);
+    public void aCarriedWindowLiesAgainstTheArrivalEdgeAtItsPositionAlongIt() {
+        final WindowEdgeHandoff.Decision decision = WindowEdgeHandoff.carry(SIDE_BY_SIDE, "phone", RIGHT, 930,
+                window(7, 2392, 900, 3392, 1500));
         assertNotNull(decision);
         assertEquals(7, decision.taskId());
         assertEquals("monitor", decision.targetKey());
-        assertEquals(DisplayArrangement.Edge.LEFT, decision.arrivalEdge());
+        assertEquals(LEFT, decision.arrivalEdge());
         final RelativeWindowBounds bounds = decision.bounds();
         assertEquals("against the arrival edge", 0, bounds.x);
         assertEquals(Math.round(1000 * 10_000f / 3392), bounds.width);
@@ -37,41 +43,57 @@ public class WindowEdgeHandoffTest {
     }
 
     @Test
-    public void onlyTheTopmostWindowUnderThePointerQualifies() {
-        final List<WindowEdgeHandoff.Window> covered = List.of(
-                window(1, 2800, 850, 3392, 1600), // on top, inside the display
-                window(2, 3192, 900, 4192, 1500));
-        assertNull(WindowEdgeHandoff.decide(SIDE_BY_SIDE, "phone", RIGHT, 930, covered, CAPTION));
-    }
-
-    @Test
-    public void thePointerMustRestOnTheTitleOfAWindowBeyondTheEdge() {
-        final List<WindowEdgeHandoff.Window> parked = List.of(window(3, 3192, 900, 4192, 1500));
-        assertNull("crossing below the title band", WindowEdgeHandoff.decide(
-                SIDE_BY_SIDE, "phone", RIGHT, 1200, parked, CAPTION));
-        assertNull("window inside the display", WindowEdgeHandoff.decide(SIDE_BY_SIDE, "phone", RIGHT, 930,
-                List.of(window(4, 2392, 900, 3392, 1500)), CAPTION));
-        assertNull("no crossing outside the shared segment", WindowEdgeHandoff.decide(
-                SIDE_BY_SIDE, "phone", RIGHT, 300, List.of(window(5, 3192, 250, 4192, 900)), CAPTION));
-    }
-
-    @Test
-    public void leftAndBottomEdgesCarryWindowsButTheClampedTopDoesNot() {
-        final WindowEdgeHandoff.Decision back = WindowEdgeHandoff.decide(SIDE_BY_SIDE, "monitor",
-                DisplayArrangement.Edge.LEFT, 230, List.of(window(6, -300, 200, 700, 700)), CAPTION);
+    public void onlySharedSegmentsAndNotTheTopEdgeCarryAWindow() {
+        assertNull("no crossing outside the shared segment", WindowEdgeHandoff.carry(
+                SIDE_BY_SIDE, "phone", RIGHT, 300, window(5, 2392, 250, 3392, 900)));
+        final WindowEdgeHandoff.Decision back = WindowEdgeHandoff.carry(SIDE_BY_SIDE, "monitor", LEFT, 230,
+                window(6, 0, 200, 1000, 700));
         assertNotNull(back);
         assertEquals("phone", back.targetKey());
         assertEquals(RelativeWindowBounds.SCALE, back.bounds().x);
         final DisplayArrangement stacked = DisplayArrangement.of(List.of(
                 new DisplayArrangement.Screen("phone", 0, 0, 3392, 2400),
                 new DisplayArrangement.Screen("below", 0, 2400, 3392, 2400)));
-        // Android stops a window with its title just above the bottom edge.
-        final WindowEdgeHandoff.Decision down = WindowEdgeHandoff.decide(stacked, "phone",
-                DisplayArrangement.Edge.BOTTOM, 1500, List.of(window(8, 1000, 2274, 2000, 4196)), CAPTION);
+        final WindowEdgeHandoff.Decision down = WindowEdgeHandoff.carry(stacked, "phone",
+                DisplayArrangement.Edge.BOTTOM, 1500, window(8, 1000, 1400, 2000, 2400));
         assertNotNull(down);
         assertEquals(DisplayArrangement.Edge.TOP, down.arrivalEdge());
         assertEquals(0, down.bounds().y);
-        assertNull(WindowEdgeHandoff.decide(stacked, "below", DisplayArrangement.Edge.TOP, 1500,
-                List.of(window(9, 1000, 0, 2000, 1000)), CAPTION));
+        assertNull(WindowEdgeHandoff.carry(stacked, "below", DisplayArrangement.Edge.TOP, 1500,
+                window(9, 1000, 0, 2000, 1000)));
+    }
+
+    @Test
+    public void aReleasedDragIsClaimedOnlyByTheNextHoverOnItsEdge() {
+        final WindowEdgeDrag.Released drag = new WindowEdgeDrag.Released(0, 7, RIGHT, window(7, 2392, 900, 3392, 1500));
+        WindowEdgeDrag.released(drag);
+        assertEquals(drag, WindowEdgeDrag.claim(0, RIGHT));
+        assertNull("a drag is carried once", WindowEdgeDrag.claim(0, RIGHT));
+        WindowEdgeDrag.released(drag);
+        assertNull("another display's hover", WindowEdgeDrag.claim(2, LEFT));
+        assertNull("that hover dropped the drag", WindowEdgeDrag.claim(0, RIGHT));
+        WindowEdgeDrag.released(drag);
+        assertNull("another edge's hover", WindowEdgeDrag.claim(0, DisplayArrangement.Edge.BOTTOM));
+        assertNull(WindowEdgeDrag.claim(0, RIGHT));
+        WindowEdgeDrag.released(drag);
+        WindowEdgeDrag.clear();
+        assertNull("a new drag drops the released one", WindowEdgeDrag.claim(0, RIGHT));
+    }
+
+    @Test
+    public void framesCrossOnlyAtTheOutermostPixelOfASharedSegment() {
+        assertNull("crossing off", WindowEdgeDrag.crossingEdge(0, 3391, 930));
+        WindowEdgeDrag.arrange(SIDE_BY_SIDE, Map.of(
+                0, new WindowEdgeDrag.Display("phone", 3392, 2400),
+                2, new WindowEdgeDrag.Display("monitor", 1920, 1080)));
+        assertEquals(RIGHT, WindowEdgeDrag.crossingEdge(0, 3391, 930));
+        assertNull("inside the display", WindowEdgeDrag.crossingEdge(0, 3390, 930));
+        assertNull("outside the shared segment", WindowEdgeDrag.crossingEdge(0, 3391, 300));
+        assertNull("the left edge has no neighbor", WindowEdgeDrag.crossingEdge(0, 0, 930));
+        assertEquals(LEFT, WindowEdgeDrag.crossingEdge(2, 0, 500));
+        assertNull("unknown display", WindowEdgeDrag.crossingEdge(5, 0, 500));
+        WindowEdgeDrag.released(new WindowEdgeDrag.Released(0, 7, RIGHT, window(7, 0, 0, 10, 10)));
+        WindowEdgeDrag.arrange(null, null);
+        assertNull("turning crossing off drops a released drag", WindowEdgeDrag.claim(0, RIGHT));
     }
 }

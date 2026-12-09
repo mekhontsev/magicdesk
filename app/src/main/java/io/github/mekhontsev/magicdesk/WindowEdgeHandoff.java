@@ -1,16 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.List;
-
 /**
- * Decides whether the pointer carries a dragged window across a display edge.
- *
- * <p>Android's window drag keeps the cursor on its display, so the cursor stops at the edge
- * while the window extends past it. Once the button is released the cursor crosses there.
- * If the cursor then rests on the title band of the topmost window under it, and that
- * window extends past the same edge, the window was dragged against the edge and moves with
- * the pointer. A window merely parked across an edge stays unless the pointer crosses on its
- * title. Android clamps windows at the top edge, so that edge never carries one.
+ * Places a window that a frame drag carries across a display edge on the neighbor.
+ * {@link WindowEdgeDrag} decides which window that is; this class only computes geometry.
  */
 final class WindowEdgeHandoff {
     /** A window in source display coordinates. */
@@ -19,49 +11,21 @@ final class WindowEdgeHandoff {
     record Decision(int taskId, String targetKey, DisplayArrangement.Edge arrivalEdge,
             RelativeWindowBounds bounds) { }
 
-    // Android lets a window go down until little more than its caption shows above the
-    // bottom edge, so the cursor there may lie somewhat below the title band.
-    static final int BOTTOM_BAND_CAPTIONS = 3;
-
     private WindowEdgeHandoff() {
     }
 
     /**
-     * @param windows the source display's freeform windows, topmost first
-     * @param captionHeight the title band height in source pixels
+     * The neighbor and bounds for {@code window} when the pointer leaves {@code key} at
+     * {@code edge}, or null outside the shared segment. The top edge never carries a window.
      */
-    static Decision decide(final DisplayArrangement arrangement, final String key,
-            final DisplayArrangement.Edge edge, final int along, final List<Window> windows,
-            final int captionHeight) {
+    static Decision carry(final DisplayArrangement arrangement, final String key,
+            final DisplayArrangement.Edge edge, final int along, final Window window) {
         final DisplayArrangement.Screen source = arrangement.screen(key);
         final DisplayArrangement.Crossing crossing = arrangement.cross(key, edge, along);
-        if (source == null || crossing == null || edge == DisplayArrangement.Edge.TOP) return null;
-        final int pointerX = switch (edge) {
-            case LEFT -> 0;
-            case RIGHT -> source.width() - 1;
-            default -> along;
-        };
-        final int pointerY = edge == DisplayArrangement.Edge.BOTTOM ? source.height() - 1 : along;
-        for (final Window window : windows) {
-            if (pointerX < window.left() || pointerX >= window.right()
-                    || pointerY < window.top() || pointerY >= window.bottom()) {
-                continue;
-            }
-            // The topmost window under the pointer decides; another window never qualifies.
-            final boolean beyond = switch (edge) {
-                case LEFT -> window.left() < 0;
-                case RIGHT -> window.right() > source.width();
-                case BOTTOM -> window.bottom() > source.height();
-                case TOP -> false;
-            };
-            final int band = edge == DisplayArrangement.Edge.BOTTOM
-                    ? captionHeight * BOTTOM_BAND_CAPTIONS : captionHeight;
-            if (!beyond || pointerY - window.top() >= band) return null;
-            final DisplayArrangement.Screen target = arrangement.screen(crossing.key());
-            return target == null ? null : new Decision(window.taskId(), target.key(),
-                    crossing.arrivalEdge(), place(source, target, crossing.arrivalEdge(), window));
-        }
-        return null;
+        if (source == null || crossing == null || window == null || edge == DisplayArrangement.Edge.TOP) return null;
+        final DisplayArrangement.Screen target = arrangement.screen(crossing.key());
+        return target == null ? null : new Decision(window.taskId(), target.key(),
+                crossing.arrivalEdge(), place(source, target, crossing.arrivalEdge(), window));
     }
 
     /**
