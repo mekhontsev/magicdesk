@@ -1100,6 +1100,9 @@
     <string name="display_remove_failed">Не удалось удалить экран</string>
     <string name="console_notifications">Уведомления терминала</string>
     <string name="console_session_expired">Сеанс терминала завершён</string>
+    <string name="linux_notifications">Уведомления Linux-приложений</string>
+    <string name="linux_notifications_quiet">Уведомления Linux-приложений (без звука)</string>
+    <string name="linux_notification_expired">Linux-приложение, отправившее это уведомление, закрыто</string>
     <string name="console_link">Ссылка терминала</string>
     <string name="console_commands">История команд</string>
     <string name="console_no_commands">Отметки команд оболочки не получены</string>

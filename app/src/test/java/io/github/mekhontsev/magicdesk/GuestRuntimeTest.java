@@ -324,4 +324,44 @@ public class GuestRuntimeTest {
             assertTrue(client.contains("\napplication\n"));
         }
     }
+
+    @Test public void applicationSessionsRunThroughTheAppearanceHelperWithForwardedPreferences() throws Exception {
+        assumeFalse(System.getProperty("os.name").startsWith("Windows"));
+        var identity = new GuestEnvironment("/store", "/root", "");
+        var application = GuestGraphicalConnection.plan(identity, "/root", "application", GraphicalProtocol.X11, true);
+        int helper = application.command().indexOf(GuestGraphicalConnection.SETTINGS_HELPER);
+        // The helper runs inside the session bus that the guest files helper starts.
+        assertTrue(helper > application.command().indexOf("--session"));
+        assertEquals(List.of(GuestGraphicalConnection.SETTINGS_HELPER, "--", "/bin/sh", "-lc", "application"),
+                application.command().subList(helper, application.command().size()));
+        assertFalse(GuestGraphicalConnection.plan(identity, "/root", "desktop", GraphicalProtocol.X11, false)
+                .command().contains(GuestGraphicalConnection.SETTINGS_HELPER));
+        Path tools = temporary.newFolder().toPath();
+        Path stub = Files.writeString(tools.resolve("shroot"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        assertTrue(stub.toFile().setExecutable(true));
+        for (String endpoint : List.of("appearance-endpoint", "")) {
+            var builder = new ProcessBuilder("sh", "-c",
+                    GuestGraphicalConnection.invocation(application, GraphicalProtocol.X11, true));
+            builder.environment().put("PATH", tools + ":" + System.getenv("PATH"));
+            builder.environment().put("MAGICDESK_GRAPHICS_ENDPOINT", "endpoint");
+            builder.environment().put("DISPLAY", ":3");
+            builder.environment().put("MAGICDESK_GUEST_LIBRARIES", "/host/helpers");
+            builder.environment().put("MAGICDESK_TOOLS", tools.toString());
+            builder.environment().put("MAGICDESK_ANDROID_SHELL", "sh");
+            builder.environment().put("MAGICDESK_GUEST_FILES_SOCKET", "files-socket");
+            builder.environment().put("MAGICDESK_GUEST_FILES_TOKEN", "files-token");
+            builder.environment().remove("MAGICDESK_APPEARANCE_SOCKET");
+            builder.environment().remove("MAGICDESK_APPEARANCE_TOKEN");
+            if (!endpoint.isEmpty()) {
+                builder.environment().put("MAGICDESK_APPEARANCE_SOCKET", endpoint);
+                builder.environment().put("MAGICDESK_APPEARANCE_TOKEN", "preference-token");
+            }
+            var process = builder.start();
+            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(0, process.waitFor());
+            assertTrue(output, output.contains("--env\nMAGICDESK_APPEARANCE_SOCKET=" + endpoint + "\n"));
+            assertTrue(output, output.contains("--env\nMAGICDESK_APPEARANCE_TOKEN="
+                    + (endpoint.isEmpty() ? "" : "preference-token") + "\n"));
+        }
+    }
 }

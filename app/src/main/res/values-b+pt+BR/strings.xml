@@ -1085,6 +1085,9 @@
     <string name="display_remove_failed">Não foi possível remover a tela</string>
     <string name="console_notifications">Notificações do terminal</string>
     <string name="console_session_expired">A sessão de terminal foi encerrada</string>
+    <string name="linux_notifications">Notificações de apps Linux</string>
+    <string name="linux_notifications_quiet">Notificações de apps Linux (silenciosas)</string>
+    <string name="linux_notification_expired">O app Linux que enviou esta notificação foi fechado</string>
     <string name="console_link">Link do terminal</string>
     <string name="console_commands">Histórico de comandos</string>
     <string name="console_no_commands">Nenhum marcador de comando do shell recebido</string>

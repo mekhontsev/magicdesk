@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk.wayland;
 import io.github.mekhontsev.magicdesk.hosted.FramePresentation;
 import io.github.mekhontsev.magicdesk.hosted.HostedFrame;
 import io.github.mekhontsev.magicdesk.hosted.HostedFramePresenter;
+import io.github.mekhontsev.magicdesk.hosted.HostedNotification;
 import io.github.mekhontsev.magicdesk.hosted.HostedServerAttachment;
 import io.github.mekhontsev.magicdesk.hosted.HostedTouchPhase;
 import io.github.mekhontsev.magicdesk.hosted.HostedWindowConstraints;
@@ -39,6 +40,12 @@ public final class WaylandSession implements AutoCloseable {
         default void contentOffer(WaylandDataExchange.Offer offer) { }
         default void dragEvent(long output, long offer, boolean finished, boolean accepted) { }
         default void cursor(long output, android.graphics.Bitmap image, int hotspotX, int hotspotY, boolean hidden) { }
+        /** A desktop notification from settings helper {@code peer}. */
+        default void postNotification(int peer, HostedNotification notification) { }
+        /** The application closed its notification. */
+        default void withdrawNotification(int peer, int id) { }
+        /** The helper ended; its notifications can no longer report actions. */
+        default void notificationPeerClosed(int peer) { }
     }
     public interface ShellListener {
         void changed();
@@ -128,6 +135,20 @@ public final class WaylandSession implements AutoCloseable {
                 output.textState = state;
                 main.post(() -> { if (!closed.get() && !output.released.get()) listener.textInputChanged(id); });
             });
+        }
+        @Override public void postNotification(int peer, int id, int urgency, int flags, int timeout, String app,
+                String summary, String body, String[] actions) {
+            checkCaller();
+            HostedNotification notification = HostedNotification.of(id, urgency, flags, timeout, app, summary, body, actions);
+            main.post(() -> { if (!closed.get()) listener.postNotification(peer, notification); });
+        }
+        @Override public void withdrawNotification(int peer, int id) {
+            checkCaller();
+            main.post(() -> { if (!closed.get()) listener.withdrawNotification(peer, id); });
+        }
+        @Override public void notificationPeerClosed(int peer) {
+            checkCaller();
+            main.post(() -> { if (!closed.get()) listener.notificationPeerClosed(peer); });
         }
         @Override public void pointerCapture(long id, long serial) {
             checkCaller();
@@ -468,6 +489,26 @@ public final class WaylandSession implements AutoCloseable {
             if (closed.get()) return;
             try { server.setColorScheme(value); }
             catch (RemoteException error) { android.util.Log.w("LinuxAppearance", "Wayland settings receiver unavailable", error); }
+        });
+    }
+
+    /** Reports an invoked notification action to the helper that posted the notification. */
+    public void notificationAction(int peer, int id, String key) {
+        HostedNotification.requireActionKey(key);
+        notificationEvent(() -> server.notificationAction(peer, id, key));
+    }
+
+    /** Reports a notification closed in Android, with a freedesktop closure reason. */
+    public void notificationClosed(int peer, int id, int reason) {
+        notificationEvent(() -> server.notificationClosed(peer, id, reason));
+    }
+
+    private void notificationEvent(Command command) {
+        handler.post(() -> {
+            if (closed.get()) return;
+            // The server's death ends the session; a lost event must not end it first.
+            try { command.run(); }
+            catch (RemoteException error) { android.util.Log.w("LinuxNotifications", "Wayland settings receiver unavailable", error); }
         });
     }
 

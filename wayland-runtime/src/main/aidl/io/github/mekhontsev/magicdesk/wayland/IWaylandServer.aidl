@@ -36,6 +36,10 @@ interface IWaylandServer {
     String importContentFile(in ParcelFileDescriptor file, String name);
     oneway void stop();
     oneway void setColorScheme(int value);
+    /** An invoked action of a notification from helper {@code peer}; "default" is the notification itself. */
+    oneway void notificationAction(int peer, int id, String key);
+    /** A notification closed in Android, with a freedesktop closure reason. */
+    oneway void notificationClosed(int peer, int id, int reason);
     oneway void openClient(long request);
     oneway void acceptClient(in ParcelFileDescriptor socket);
     oneway void acceptGuestFiles(in ParcelFileDescriptor socket);

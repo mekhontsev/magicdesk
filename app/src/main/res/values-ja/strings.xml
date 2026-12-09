@@ -1063,6 +1063,9 @@
     <string name="display_remove_failed">画面を削除できませんでした</string>
     <string name="console_notifications">ターミナルの通知</string>
     <string name="console_session_expired">ターミナルセッションは終了しました</string>
+    <string name="linux_notifications">Linux アプリの通知</string>
+    <string name="linux_notifications_quiet">Linux アプリの通知（サイレント）</string>
+    <string name="linux_notification_expired">この通知を送信した Linux アプリは終了しました</string>
     <string name="console_link">ターミナルのリンク</string>
     <string name="console_commands">コマンド履歴</string>
     <string name="console_no_commands">シェルのコマンドマーカーを受信していません</string>

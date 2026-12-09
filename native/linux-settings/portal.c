@@ -143,12 +143,6 @@ oom:
 
 static DBusHandlerResult message(DBusConnection *bus, DBusMessage *request, void *data) {
     MdSettings *settings = data;
-    if (dbus_message_is_signal(request, DBUS_INTERFACE_DBUS, "NameLost")) {
-        const char *name;
-        if (dbus_message_get_args(request, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_INVALID) && !strcmp(name, NAME))
-            settings->replaced = 1;
-        return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    }
     if (dbus_message_get_type(request) != DBUS_MESSAGE_TYPE_METHOD_CALL) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     DBusMessage *reply;
     const char *path = dbus_message_get_path(request);
@@ -173,25 +167,14 @@ static DBusHandlerResult message(DBusConnection *bus, DBusMessage *request, void
     return sent ? DBUS_HANDLER_RESULT_HANDLED : DBUS_HANDLER_RESULT_NEED_MEMORY;
 }
 
-int md_settings_open(MdSettings *settings, unsigned scheme) {
-    *settings = (MdSettings){.scheme = scheme};
-    DBusError error = DBUS_ERROR_INIT;
-    settings->bus = dbus_bus_get_private(DBUS_BUS_SESSION, &error);
-    dbus_error_free(&error);
-    if (!settings->bus) return -1;
-    dbus_connection_set_exit_on_disconnect(settings->bus, FALSE);
-    dbus_connection_set_max_message_size(settings->bus, 65536);
-    dbus_connection_set_max_received_size(settings->bus, 262144);
-    int result = dbus_bus_request_name(settings->bus, NAME,
-            DBUS_NAME_FLAG_DO_NOT_QUEUE | DBUS_NAME_FLAG_ALLOW_REPLACEMENT, &error);
-    dbus_error_free(&error);
-    if (result != DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER) { md_settings_close(settings); return 0; }
-    if (!dbus_connection_add_filter(settings->bus, message, settings, NULL)) { md_settings_close(settings); return -1; }
-    return 1;
+int md_settings_open(MdSettings *settings, DBusConnection *bus, unsigned scheme) {
+    static const DBusObjectPathVTable table = {.message_function = message};
+    settings->scheme = scheme;
+    return md_service_claim(&settings->service, bus, NAME, PATH, &table, settings);
 }
 
 void md_settings_changed(MdSettings *settings, unsigned scheme) {
-    if (settings->scheme == scheme) return;
+    if (!settings->service.bus || settings->scheme == scheme) return;
     settings->scheme = scheme;
     for (unsigned i = 0; i < 2; i++) {
         DBusMessage *signal = dbus_message_new_signal(PATH, SETTINGS, "SettingChanged");
@@ -200,11 +183,7 @@ void md_settings_changed(MdSettings *settings, unsigned scheme) {
         dbus_message_iter_init_append(signal, &root);
         if (dbus_message_iter_append_basic(&root, DBUS_TYPE_STRING, &entries[i].space)
                 && dbus_message_iter_append_basic(&root, DBUS_TYPE_STRING, &entries[i].key)
-                && value(&root, entries + i, scheme)) dbus_connection_send(settings->bus, signal, NULL);
+                && value(&root, entries + i, scheme)) dbus_connection_send(settings->service.bus, signal, NULL);
         dbus_message_unref(signal);
     }
-}
-
-void md_settings_close(MdSettings *settings) {
-    if (settings->bus) { dbus_connection_close(settings->bus); dbus_connection_unref(settings->bus); settings->bus = NULL; }
 }

@@ -22,6 +22,41 @@ public final class RuntimeNotificationContractTest {
     }
 
     @Test
+    public void linuxNotificationsAreListedAsTheirApplications() {
+        for (String channel : new String[] {LinuxNotifications.CHANNEL, LinuxNotifications.QUIET_CHANNEL}) {
+            assertTrue(DesktopNotificationMapper.includeNotification("magicdesk", "magicdesk", channel));
+            org.junit.Assert.assertEquals("Thunderbird", DesktopNotificationMapper.linuxApplication(
+                    "magicdesk", "magicdesk", channel, " Thunderbird "));
+        }
+        // Only MagicDesk's own Linux channels name a Linux application.
+        org.junit.Assert.assertEquals("", DesktopNotificationMapper.linuxApplication(
+                "magicdesk", "other", LinuxNotifications.CHANNEL, "Spoofed"));
+        org.junit.Assert.assertEquals("", DesktopNotificationMapper.linuxApplication(
+                "magicdesk", "magicdesk", TerminalNotifications.CHANNEL, "Spoofed"));
+        org.junit.Assert.assertEquals("", DesktopNotificationMapper.linuxApplication(
+                "magicdesk", "magicdesk", LinuxNotifications.CHANNEL, null));
+    }
+
+    @Test
+    public void linuxNotificationsOpenAnActivityAndDismissWithoutOne() throws Exception {
+        final String show = RuntimeSourceFixture.methods("LinuxNotifications", "show", "open");
+        assertTrue(show.contains("PendingIntent.getActivity(context, 0, intent(LinuxNotificationActivity.class"));
+        assertTrue(show.contains(".setContentIntent(open(key, revision, null))"));
+        assertTrue(show.contains("open(key, revision, notification.keys().get(index))"));
+        // Only the dismissal is a broadcast, and its receiver starts nothing.
+        assertTrue(show.contains(".setDeleteIntent(PendingIntent.getBroadcast("));
+        assertFalse(show.contains("FLAG_AUTO_CANCEL"));
+        final String receiver = Files.readString(Path.of(
+                "src/main/java/io/github/mekhontsev/magicdesk/LinuxNotificationReceiver.java"));
+        assertFalse(receiver.contains("startActivity"));
+        final String manifest = Files.readString(Path.of("src/main/AndroidManifest.xml"));
+        for (String component : new String[] {".LinuxNotificationActivity", ".LinuxNotificationReceiver"}) {
+            final String declaration = manifest.substring(manifest.indexOf("android:name=\"" + component + "\""));
+            assertTrue(declaration.substring(0, declaration.indexOf('>')).contains("android:exported=\"false\""));
+        }
+    }
+
+    @Test
     public void notificationEntryPointsLaunchActivitiesDirectly() throws Exception {
         final String source = Files.readString(Path.of(
                 "src/main/java/io/github/mekhontsev/magicdesk/"

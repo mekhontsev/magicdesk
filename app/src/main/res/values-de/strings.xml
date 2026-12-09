@@ -1074,6 +1074,9 @@
     <string name="display_remove_failed">Bildschirm konnte nicht entfernt werden</string>
     <string name="console_notifications">Terminalbenachrichtigungen</string>
     <string name="console_session_expired">Terminalsitzung beendet</string>
+    <string name="linux_notifications">Benachrichtigungen von Linux-Apps</string>
+    <string name="linux_notifications_quiet">Benachrichtigungen von Linux-Apps (lautlos)</string>
+    <string name="linux_notification_expired">Die Linux-App, die diese Benachrichtigung gesendet hat, wurde beendet</string>
     <string name="console_link">Terminal-Link</string>
     <string name="console_commands">Befehlsverlauf</string>
     <string name="console_no_commands">Keine Shell-Befehlsmarkierungen empfangen</string>

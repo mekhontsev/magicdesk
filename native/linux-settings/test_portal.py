@@ -40,7 +40,7 @@ def preferences(initial=1, *, name_bytes=0):
                 if token != TOKEN.encode():
                     peer.close()
                     continue
-                peer.sendall(bytes([initial]))
+                peer.sendall(frame(1, bytes([initial])))
                 peers.put(peer)
         except OSError:
             pass
@@ -60,6 +60,46 @@ def preferences(initial=1, *, name_bytes=0):
             peers.get_nowait().close()
 
 
+def frame(kind, payload):
+    """Both directions: kind, big-endian 16-bit length, payload."""
+    return bytes([kind, len(payload) >> 8, len(payload) & 0xff]) + payload
+
+
+def receive_frame(peer):
+    header = peer.recv(3, socket.MSG_WAITALL)
+    if len(header) != 3:
+        return None
+    payload = peer.recv(header[1] << 8 | header[2], socket.MSG_WAITALL)
+    return header[0], payload
+
+
+def notification(payload):
+    """Decodes a helper notification frame."""
+    at = 0
+    def take(count):
+        nonlocal at
+        value = payload[at:at + count]
+        at += count
+        return value
+    def number(width, signed=False):
+        return int.from_bytes(take(width), "big", signed=signed)
+    def text(width):
+        return take(number(width)).decode()
+    result = {"id": number(4), "urgency": number(1), "flags": number(1), "timeout": number(4, True),
+              "app": text(2), "summary": text(2), "body": text(2)}
+    result["buttons"] = [(text(1), text(1)) for _ in range(number(1))]
+    assert at == len(payload), (at, len(payload))
+    return result
+
+
+def action(id, key):
+    return frame(2, id.to_bytes(4, "big") + key.encode())
+
+
+def closed(id, reason):
+    return frame(3, id.to_bytes(4, "big") + bytes([reason]))
+
+
 CLIENT = r'''
 import json, os, subprocess, sys
 assert not any(k in os.environ for k in ["MAGICDESK_APPEARANCE_TOKEN", "MAGICDESK_APPEARANCE_SOCKET"])
@@ -73,6 +113,54 @@ for line in sys.stdin:
 '''
 
 
+NOTIFICATIONS = r'''
+import json, queue, subprocess, sys, threading
+monitor = subprocess.Popen(["gdbus", "monitor", "--session", "--dest", "org.freedesktop.Notifications"],
+                           stdout=subprocess.PIPE, text=True)
+signals = queue.Queue()
+threading.Thread(target=lambda: [signals.put(line.strip()) for line in monitor.stdout], daemon=True).start()
+def await_signal(text):
+    while True:
+        try:
+            line = signals.get(timeout=5)
+        except queue.Empty:
+            return None
+        if text in line:
+            return line
+# The owner line follows the monitor's match rule on its connection, so no signal is missed.
+print(json.dumps({"ready": await_signal("is owned by")}), flush=True)
+for line in sys.stdin:
+    args = json.loads(line)
+    if args[0] == "signal":
+        print(json.dumps({"signal": await_signal(args[1])}), flush=True)
+        continue
+    p = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+        "--object-path", "/org/freedesktop/Notifications", "--timeout", "3", "--method", args[0], "--", *args[1:]],
+        text=True, capture_output=True, timeout=5)
+    print(json.dumps({"code": p.returncode, "out": p.stdout, "err": p.stderr}), flush=True)
+monitor.terminate()
+'''
+
+
+LARGE_NOTIFICATION = r"""
+import json, sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+def notify(summary, hints):
+    reply = bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                          "org.freedesktop.Notifications", "Notify",
+                          GLib.Variant("(susssasa{sv}i)", ("Photos", 0, "", summary, "", [], hints, -1)),
+                          None, Gio.DBusCallFlags.NONE, 3000, None)
+    return reply.unpack()[0]
+# EVENT_WAIT: the helper's notification server; the test fails if it never appears.
+for line in sys.stdin:
+    if line.strip() == "image":
+        image = GLib.Variant("(iiibiiay)", (256, 256, 1024, True, 8, 4, bytes(256 * 256 * 4)))
+        print(json.dumps({"id": notify("With image", {"image-data": image})}), flush=True)
+    else:
+        print(json.dumps({"id": notify("Plain", {})}), flush=True)
+"""
+
 class PortalTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -85,10 +173,10 @@ class PortalTest(unittest.TestCase):
         return json.loads(process.stdout.readline())
 
     @contextlib.contextmanager
-    def running(self, env):
-        p = subprocess.Popen([str(HELPER), "--", sys.executable, "-u", "-c", CLIENT],
+    def running(self, env, client=CLIENT):
+        p = subprocess.Popen([str(HELPER), "--", sys.executable, "-u", "-c", client],
                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True)
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
             yield p
         finally:
@@ -96,7 +184,7 @@ class PortalTest(unittest.TestCase):
             try:
                 p.wait(timeout=8)
             except subprocess.TimeoutExpired:
-                p.kill()
+                os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
             errors = p.stderr.read()
             p.stdout.close()
@@ -126,10 +214,87 @@ class PortalTest(unittest.TestCase):
                 error = self.call(p, "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.FileChooser", "version")
                 self.assertNotEqual(0, error["code"])
                 self.assertIn("UnknownProperty", error["err"])
-                peer.sendall(bytes([2]))
+                peer.sendall(frame(1, bytes([2])))
                 updated = self.call(p, "org.freedesktop.portal.Settings.ReadAll", "[]")
                 self.assertIn("<uint32 2>", updated["out"])
                 self.assertNotIn("Adwaita-dark", updated["out"])
+            finally:
+                peer.close()
+
+    def test_notifications_reach_the_host_and_return_actions(self):
+        with preferences() as (env, peers), self.running(env, NOTIFICATIONS) as p:
+            self.assertIn("org.freedesktop.Notifications", self.read(p)["ready"])
+            peer = peers.get(timeout=5)
+            try:
+                capabilities = self.call(p, "org.freedesktop.Notifications.GetCapabilities")
+                self.assertEqual(0, capabilities["code"], capabilities)
+                self.assertIn("'actions'", capabilities["out"])
+                self.assertNotIn("body-markup", capabilities["out"])
+                information = self.call(p, "org.freedesktop.Notifications.GetServerInformation")
+                self.assertIn("('MagicDesk', 'MagicDesk', '1', '1.2')", information["out"])
+                sent = self.call(p, "org.freedesktop.Notifications.Notify", "'Mail'", "0", "'mail-icon'",
+                                 "'New message'", "'Body \u00e9'",
+                                 "['read', 'Mark read', 'default', 'Open', '', 'Empty', 'x', '', 'a', 'A', 'b', 'B', 'c', 'C']",
+                                 "{'urgency': <byte 2>, 'resident': <true>, 'suppress-sound': <false>}", "5000")
+                self.assertEqual(0, sent["code"], sent)
+                self.assertIn("(uint32 1,)", sent["out"])
+                kind, payload = receive_frame(peer)
+                self.assertEqual(2, kind)
+                # "default" is the notification itself; empty actions are skipped; three buttons remain.
+                self.assertEqual({"id": 1, "urgency": 2, "flags": 3, "timeout": 5000, "app": "Mail",
+                                  "summary": "New message", "body": "Body \u00e9",
+                                  "buttons": [("read", "Mark read"), ("a", "A"), ("b", "B")]}, notification(payload))
+
+                peer.sendall(action(1, "read"))
+                self.assertIn("ActionInvoked (uint32 1, 'read')", self.call(p, "signal", "ActionInvoked")["signal"])
+                peer.sendall(closed(1, 2))
+                self.assertIn("NotificationClosed (uint32 1, uint32 2)",
+                              self.call(p, "signal", "NotificationClosed")["signal"])
+
+                replaced = self.call(p, "org.freedesktop.Notifications.Notify", "'Mail'", "1", "''", "'Updated'",
+                                     "''", "[]", "{'suppress-sound': <true>, 'urgency': <byte 7>}", "-1")
+                self.assertIn("(uint32 1,)", replaced["out"], replaced)
+                self.assertEqual({"id": 1, "urgency": 1, "flags": 4, "timeout": -1, "app": "Mail",
+                                  "summary": "Updated", "body": "", "buttons": []},
+                                 notification(receive_frame(peer)[1]))
+                long = self.call(p, "org.freedesktop.Notifications.Notify", "'" + "a" * 200 + "'", "0", "''",
+                                 "'a" + "\u00e9" * 600 + "'", "'" + "x" * 5000 + "'", "[]", "{}", "0")
+                self.assertIn("(uint32 2,)", long["out"])
+                truncated = notification(receive_frame(peer)[1])
+                # Byte 1024 of the summary is inside a character, which is omitted rather than split.
+                self.assertEqual(("a" * 128, "a" + "\u00e9" * 511, "x" * 4096),
+                                 (truncated["app"], truncated["summary"], truncated["body"]))
+
+                closing = self.call(p, "org.freedesktop.Notifications.CloseNotification", "2")
+                self.assertEqual(0, closing["code"], closing)
+                self.assertEqual((3, (2).to_bytes(4, "big")), receive_frame(peer))
+                self.assertIn("NotificationClosed (uint32 2, uint32 3)",
+                              self.call(p, "signal", "NotificationClosed")["signal"])
+                invalid = self.call(p, "org.freedesktop.Notifications.Notify", "'Mail'", "0")
+                self.assertNotEqual(0, invalid["code"])
+                unknown = self.call(p, "org.freedesktop.Notifications.Inhibit")
+                self.assertIn("UnknownMethod", unknown["err"])
+
+                # A malformed host frame ends the worker and releases its names. Calling the name
+                # now could activate a notification server installed in the Linux environment.
+                peer.sendall(frame(9, b""))
+                self.assertIsNone(receive_frame(peer))
+                self.assertIsNotNone(self.call(p, "signal", "does not have an owner")["signal"])
+            finally:
+                peer.close()
+
+    def test_large_messages_do_not_end_the_worker(self):
+        with preferences() as (env, peers), self.running(env, LARGE_NOTIFICATION) as p:
+            peer = peers.get(timeout=5)
+            try:
+                # Images are not shown, but a message above 256 KiB must not disconnect the worker.
+                for number, order, summary in [(1, "image", "With image"), (2, "plain", "Plain")]:
+                    p.stdin.write(order + "\n")
+                    p.stdin.flush()
+                    self.assertEqual({"id": number}, self.read(p))
+                    kind, payload = receive_frame(peer)
+                    self.assertEqual(2, kind)
+                    self.assertEqual(summary, notification(payload)["summary"])
             finally:
                 peer.close()
 
@@ -189,6 +354,51 @@ assert "<uint32 1>" in p.stdout,p.stdout
             result = subprocess.run([str(HELPER), "--", sys.executable, "-c", command, json.dumps(second), str(HELPER)],
                                     env=first, capture_output=True, text=True, timeout=12)
             self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_each_name_is_independent_before_start_and_after_takeover(self):
+        command = r'''
+import ctypes, ctypes.util, subprocess, sys
+dbus = ctypes.CDLL(ctypes.util.find_library("dbus-1") or "libdbus-1.so.3")
+dbus.dbus_bus_get.restype = ctypes.c_void_p
+dbus.dbus_bus_get.argtypes = [ctypes.c_int, ctypes.c_void_p]
+dbus.dbus_bus_request_name.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint, ctypes.c_void_p]
+dbus.dbus_bus_get_unique_name.restype = ctypes.c_char_p
+dbus.dbus_bus_get_unique_name.argtypes = [ctypes.c_void_p]
+bus = dbus.dbus_bus_get(0, None)
+helper, name, timing = sys.argv[1:]
+assert bus
+def claim():
+    assert dbus.dbus_bus_request_name(bus, name.encode(), 6, None) == 1
+def call(dest, path, method, *args):
+    return subprocess.check_output(["gdbus", "call", "--session", "--timeout", "3", "--dest", dest,
+          "--object-path", path, "--method", method, *args], text=True, timeout=6)
+if timing == "before": claim()
+with subprocess.Popen([helper, "--", sys.executable, "-c", "print('ready',flush=True);input()"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as app:
+    try:
+        assert app.stdout.readline().strip() == "ready"
+        if timing == "after": claim()
+        assert dbus.dbus_bus_get_unique_name(bus).decode() in call("org.freedesktop.DBus",
+                "/org/freedesktop/DBus", "org.freedesktop.DBus.GetNameOwner", name)
+        if name == "org.freedesktop.Notifications":
+            assert "<uint32 1>" in call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                    "org.freedesktop.portal.Settings.ReadOne", "org.freedesktop.appearance", "color-scheme")
+        else:
+            assert "MagicDesk" in call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications.GetServerInformation")
+    finally:
+        app.communicate("\\n", timeout=5)
+'''
+        for timing in ("before", "after"):
+            for name in ("org.freedesktop.Notifications", "org.freedesktop.portal.Desktop"):
+                with self.subTest(name=name, timing=timing), preferences() as (env, peers):
+                    run = subprocess.run(["dbus-run-session", "--", sys.executable, "-c", command,
+                                          str(HELPER), name, timing], env=env, capture_output=True, text=True, timeout=20)
+                    self.assertEqual(0, run.returncode, run.stderr)
+                    with peers.get(timeout=5) as peer:
+                        if timing == "after" and name == "org.freedesktop.Notifications":
+                            self.assertEqual((4, b""), receive_frame(peer))
+                        self.assertIsNone(receive_frame(peer))
 
     def test_build_excludes_bus_daemon_and_cli_tools(self):
         build = HELPER.parent

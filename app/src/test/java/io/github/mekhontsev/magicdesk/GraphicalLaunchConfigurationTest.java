@@ -6,7 +6,7 @@ public class GraphicalLaunchConfigurationTest {
     @Test public void applicationLifetimeIsIndependentOfHistory() throws Exception {
         RuntimeSourceFixture.verify("""
             static class Context { }
-            static class WaylandExecution { Commands commands = new Commands(); }
+            static class WaylandExecution { Commands commands = new Commands(); String id = "wayland-1"; }
             static class Commands { String scope="shell:2000"; }
             static class RecentApplicationStore { record Entry(String sourcePath) { } }
             static class GraphicalPresentationPreferences {
@@ -14,10 +14,17 @@ public class GraphicalLaunchConfigurationTest {
                 static int load(Context c, String key) { return 100; }
             }
             static class HostedWindowPresentation { HostedWindowPresentation(Context c, Session s) { } }
+            static class LinuxNotifications {
+                interface Replies { }
+                LinuxNotifications(Context c, String session, String name, HostedWindowPresentation presentation,
+                        java.util.function.Supplier<RecentApplicationStore.Entry> recipe, Replies replies) { }
+            }
             static class Session {
                 Context context; String name, presentationKey; WaylandExecution execution;
                 RecentApplicationStore.Entry recipe; boolean desktop, application; int scalePercent;
                 HostedWindowPresentation presentation;
+                LinuxNotifications notifications;
+                LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() { };
             """ + RuntimeSourceFixture.methods("WaylandSessions", "<init>").replace("private WaylandSessions() { }", "") + """
             }
             public static void verify() {

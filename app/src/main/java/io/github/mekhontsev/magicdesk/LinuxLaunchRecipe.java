@@ -140,7 +140,8 @@ final class LinuxLaunchRecipe {
         var identity = new GuestEnvironment(environment.target(), "", user, true);
         if (environment.magicDesk() && !command.isEmpty())
             command = "export PATH=/run/magicdesk:\"$PATH\"; " + command;
-        var plan = graphical ? GuestGraphicalConnection.plan(identity, directory, command, protocol)
+        var plan = graphical ? GuestGraphicalConnection.plan(identity, directory, command, protocol,
+                        presentation == Presentation.APPLICATION)
                 : new GuestLaunchPlan(identity, directory, command.isEmpty() ? List.of() : List.of("/bin/sh", "-lc", command));
         plan = new GuestLaunchPlan(plan.environment(), plan.directory(), plan.command(), environment.magicDesk(), plan.network());
         var options = boot ? new GuestSessionOptions(user, true) : GuestSessionOptions.DIRECT;

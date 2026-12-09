@@ -12,6 +12,19 @@ theme, unsupported toolkit or startup-only setting can take precedence. Whole
 Linux desktop sessions keep their own settings manager and receive no appearance
 helper. Display density remains a separate contract.
 
+## Application Notifications
+
+On the application session bus, the helper can also serve
+`org.freedesktop.Notifications`. Notifications appear in Android; selecting a
+button or dismissing the notification reports the action to the originating
+helper. Closing that helper removes its notifications. MagicDesk forwards
+bounded text and actions, not guest-supplied artwork or markup.
+
+The Settings portal and the notification service claim their D-Bus names
+independently. Neither replaces an existing provider. If the Linux environment
+takes over either name, the other service remains available. This does not
+install a URI handler or a status notifier watcher.
+
 GTK3 must have the named theme installed in its Linux environment. Termux supplies
 `Adwaita-dark` through `gnome-themes-extra`; without it, GTK3 can report the dark
 theme name while falling back to light styling. MagicDesk does not install themes
@@ -51,7 +64,7 @@ configuration, changing client privilege or involving frame presentation.
 
 `libmagicdesk_linux_settings.so` is a static executable, invoked by the selected
 client executor. Its worker uses libdbus on the client's session bus and ends on
-endpoint closure, bus disconnection or loss of provider ownership. Socket writes
+endpoint closure, bus disconnection or loss of its last service name. Socket writes
 and startup admission are bounded; application launch continues without the
 provider if admission fails. Without a bus address, the wrapper uses an already
 installed `dbus-run-session`; if that command is unavailable, it launches the
@@ -87,4 +100,5 @@ an installed test-only session bus: typed replies, namespace filtering, live
 changes, unavailable portal interfaces, existing-provider priority, missing-bus
 fallback and exclusion of daemon/tool build targets. Override
 `MAGICDESK_SETTINGS_HELPER` to select the helper built by Gradle. The test requires
-`gdbus` and `dbus-run-session` on the test host; these are not APK dependencies.
+`gdbus`, `dbus-run-session`, and Python GObject bindings for the large image-hint
+fixture on the test host; these are not APK dependencies.

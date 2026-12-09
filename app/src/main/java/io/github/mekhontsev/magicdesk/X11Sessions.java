@@ -7,6 +7,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
+import io.github.mekhontsev.magicdesk.hosted.HostedNotification;
+import io.github.mekhontsev.magicdesk.x11.IX11Owner;
 import io.github.mekhontsev.magicdesk.x11.IX11Server;
 import io.github.mekhontsev.magicdesk.x11.X11Session;
 import io.github.mekhontsev.magicdesk.x11.X11DataExchange;
@@ -176,7 +178,41 @@ final class X11Sessions {
         private final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
         private boolean hadApplicationWindow;
         private final Runnable windowTimeout = this::windowReadinessExpired;
-        private final IBinder lifetime = new Binder();
+        private final LinuxNotifications notifications;
+        // The server's link to its retaining host; it also carries the session's settings helper requests.
+        private final IX11Owner.Stub lifetime = new IX11Owner.Stub() {
+            @Override public void postNotification(int peer, int id, int urgency, int flags, int timeout, String app,
+                    String summary, String body, String[] actions) {
+                if (Binder.getCallingUid() != execution.serverUid) return;
+                HostedNotification notification;
+                try { notification = HostedNotification.of(id, urgency, flags, timeout, app, summary, body, actions); }
+                catch (IllegalArgumentException invalid) { return; }
+                MAIN.post(() -> { if (!stopped()) notifications.post(peer, notification); });
+            }
+            @Override public void withdrawNotification(int peer, int id) {
+                if (Binder.getCallingUid() != execution.serverUid) return;
+                MAIN.post(() -> { if (!stopped()) notifications.withdraw(peer, id); });
+            }
+            @Override public void notificationPeerClosed(int peer) {
+                if (Binder.getCallingUid() != execution.serverUid) return;
+                MAIN.post(() -> {
+                    if (stopped()) return;
+                    notifications.peerClosed(peer);
+                });
+            }
+        };
+        private final LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() {
+            @Override public void action(int peer, int id, String key) {
+                IX11Server current = attachedServer();
+                try { if (current != null) current.notificationAction(peer, id, key); }
+                catch (RemoteException ended) { /* The server's death ends the session. */ }
+            }
+            @Override public void closed(int peer, int id, int reason) {
+                IX11Server current = attachedServer();
+                try { if (current != null) current.notificationClosed(peer, id, reason); }
+                catch (RemoteException ended) { /* The server's death ends the session. */ }
+            }
+        };
         private final List<Listener> listeners = new CopyOnWriteArrayList<>();
         private final Runnable timeout = this::readinessExpired;
         private final io.github.mekhontsev.magicdesk.hosted.HostedServerAttachment attachment =
@@ -215,7 +251,11 @@ final class X11Sessions {
             startupCommand = command;
             startupDirectory = directory;
             launch = execution.spec(density.resolve(scalePercent), application, graphics.fileEnvironment());
+            notifications = new LinuxNotifications(context, launch.id, name, presentation, () -> windowRecipe(0),
+                    notificationReplies);
         }
+
+        private synchronized IX11Server attachedServer() { return stopped() ? null : server; }
 
         int scalePercent() { return scalePercent; }
         String fileEnvironment() { return launch.fileEnvironment; }
@@ -622,8 +662,9 @@ final class X11Sessions {
                 MAIN.removeCallbacks(windowTimeout);
             }
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
-            MAIN.post(() -> ResourceCleanup.run(refresh::close, () -> LAUNCHES.remove(id()), presentation::close,
-                    offscreen::close, () -> ResourceCleanup.all(list(), Session::changed, null)));
+            MAIN.post(() -> ResourceCleanup.run(refresh::close, () -> LAUNCHES.remove(id()), notifications::close,
+                    presentation::close, offscreen::close,
+                    () -> ResourceCleanup.all(list(), Session::changed, null)));
             // Revoke admission first: a delayed RUN_COMMAND request must fail before creating X sockets.
             boolean stopServer = attachment.detach();
             WORK.execute(() -> {

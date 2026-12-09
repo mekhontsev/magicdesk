@@ -1063,6 +1063,9 @@
     <string name="display_remove_failed">无法移除显示器</string>
     <string name="console_notifications">终端通知</string>
     <string name="console_session_expired">终端会话已结束</string>
+    <string name="linux_notifications">Linux 应用通知</string>
+    <string name="linux_notifications_quiet">Linux 应用通知（静默）</string>
+    <string name="linux_notification_expired">发送此通知的 Linux 应用已关闭</string>
     <string name="console_link">终端链接</string>
     <string name="console_commands">命令历史</string>
     <string name="console_no_commands">未收到 Shell 命令标记</string>

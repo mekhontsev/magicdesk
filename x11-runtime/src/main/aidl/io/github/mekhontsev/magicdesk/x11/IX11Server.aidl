@@ -1,14 +1,18 @@
 package io.github.mekhontsev.magicdesk.x11;
 
-import android.os.IBinder;
+import io.github.mekhontsev.magicdesk.x11.IX11Owner;
 
 interface IX11Server {
-    void retain(IBinder owner);
+    void retain(IX11Owner owner);
     ParcelFileDescriptor openConnection();
     oneway void acceptClient(in ParcelFileDescriptor socket);
     oneway void acceptGuestFiles(in ParcelFileDescriptor socket);
     oneway void stop();
     oneway void setColorScheme(int value);
+    /** An invoked action of a notification from helper {@code peer}; "default" is the notification itself. */
+    oneway void notificationAction(int peer, int id, String key);
+    /** A notification closed in Android, with a freedesktop closure reason. */
+    oneway void notificationClosed(int peer, int id, int reason);
     ParcelFileDescriptor openContentFile(String uri);
     String importContentFile(in ParcelFileDescriptor source, String name);
 }

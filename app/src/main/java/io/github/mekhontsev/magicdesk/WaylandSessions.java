@@ -80,6 +80,17 @@ final class WaylandSessions {
         final String presentationKey;
         private volatile int scalePercent;
         final HostedWindowPresentation presentation;
+        private final LinuxNotifications notifications;
+        private final LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() {
+            @Override public void action(int peer, int id, String key) {
+                var current = renderer;
+                if (!stopped() && current != null) current.notificationAction(peer, id, key);
+            }
+            @Override public void closed(int peer, int id, int reason) {
+                var current = renderer;
+                if (!stopped() && current != null) current.notificationClosed(peer, id, reason);
+            }
+        };
         final HostedOffscreen offscreen = new HostedOffscreen(window -> surfaceOutput(openOutput(window, 1, 1)),
                 () -> GraphicalSessions.changed(id(), "output_ready"));
         final HostedSessionClose shutdown = new HostedSessionClose();
@@ -216,6 +227,8 @@ final class WaylandSessions {
                     recipe == null ? "" : recipe.sourcePath());
             scalePercent = GraphicalPresentationPreferences.load(context, presentationKey);
             presentation = new HostedWindowPresentation(context, this);
+            notifications = new LinuxNotifications(context, execution.id, name, presentation, () -> this.recipe,
+                    notificationReplies);
         }
 
         private void start(String command, String directory) {
@@ -293,6 +306,14 @@ final class WaylandSessions {
         }
         @Override public void dragEvent(long output, long offer, boolean finished, boolean accepted) {
             if (!stopped()) for (var listener : listeners) listener.dragEvent(output, offer, finished, accepted);
+        }
+        @Override public void postNotification(int peer, io.github.mekhontsev.magicdesk.hosted.HostedNotification notification) {
+            if (!stopped()) notifications.post(peer, notification);
+        }
+        @Override public void withdrawNotification(int peer, int id) { if (!stopped()) notifications.withdraw(peer, id); }
+        @Override public void notificationPeerClosed(int peer) {
+            if (stopped()) return;
+            notifications.peerClosed(peer);
         }
         @Override public synchronized void host(int taskId, long window, boolean focused) { hosts.put(taskId, window); presentation.claim(window); }
         @Override public synchronized void releaseHost(int taskId) { hosts.remove(taskId); }
@@ -495,7 +516,8 @@ final class WaylandSessions {
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
             MAIN.removeCallbacks(timeout);
             MAIN.removeCallbacks(applicationTimeout);
-            ResourceCleanup.run(presentation::close, offscreen::close, this::unregister, () -> {
+            ResourceCleanup.run(notifications::close, presentation::close, offscreen::close,
+                    this::unregister, () -> {
                 var connection = renderer;
                 renderer = null;
                 if (connection != null) connection.close();
