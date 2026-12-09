@@ -31,7 +31,7 @@ labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Linux installer
 
-Run [ShrootKit](https://github.com/mekhontsev/shrootkit) in the selected
+Run the [latest ShrootKit release](https://github.com/mekhontsev/shrootkit/releases/latest) in the selected
 **MagicDesk Console**, outside Linux. With standalone Shroot, run the same commands
 in the Termux or ARM64 Linux host shell:
 
@@ -41,10 +41,7 @@ curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit
 ```
 
 Download first rather than piping the script into `sh`: the installer reads
-your answers from the terminal. For reproducible installs, select a numbered
-[ShrootKit release](https://github.com/mekhontsev/shrootkit/releases).
-If an older MagicDesk console does not include `curl`, follow the Linux installer
-instructions in that APK's MagicDesk release tag.
+your answers from the terminal.
 
 The installer uses the library shown by `shroot --print-library`. User and
 Shell consoles identify themselves with `MAGICDESK_CONSOLE=1`. Opening Termux
