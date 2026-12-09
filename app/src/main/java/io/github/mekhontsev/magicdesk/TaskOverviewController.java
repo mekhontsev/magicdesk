@@ -1,8 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.graphics.Rect;
-
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -17,14 +17,22 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 final class TaskOverviewController {
     private final DesktopShellActivity mActivity;
     private final DesktopUiFactory mUi;
+    private static final int PREVIEW_WIDTH_DP = 200;
+    private static final int PREVIEW_HEIGHT_DP = 120;
+
     private LinearLayout mPanel;
     private int mLoadGeneration;
     private int mContentGeneration;
+    private TaskPreviewSession<Bitmap> mPreviews = new TaskPreviewSession<>();
+    // Preview slots of the tiles currently shown; a repopulated tile replaces its slot.
+    private final Map<Integer, PreviewSlot> mPreviewSlots = new LinkedHashMap<>();
 
     TaskOverviewController(
             final DesktopShellActivity activity,
@@ -92,6 +100,15 @@ final class TaskOverviewController {
         mLoadGeneration++;
     }
 
+    /** The overview was dismissed: the next presentation captures fresh previews. */
+    void onHidden() {
+        mPreviews.close();
+        mPreviews = new TaskPreviewSession<>();
+        mPreviewSlots.clear();
+        mContentGeneration++;
+        mPanel.removeAllViews();
+    }
+
     void populate(final TaskRepository.Snapshot snapshot) {
         populate(snapshot, true);
     }
@@ -104,6 +121,7 @@ final class TaskOverviewController {
         }
         final int contentGeneration = ++mContentGeneration;
         mPanel.removeAllViews();
+        mPreviewSlots.clear();
 
         final LinearLayout header = new LinearLayout(mActivity);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -189,6 +207,7 @@ final class TaskOverviewController {
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
         scrollParams.setMargins(0, dp(12), 0, 0);
         mPanel.addView(scroll, scrollParams);
+        if (isVisible()) requestPreviews();
         if (refreshTerminalProcesses) {
             final List<Integer> taskIds = new ArrayList<>();
             for (final TaskRepository.TaskEntry task : tasks) {
@@ -234,6 +253,7 @@ final class TaskOverviewController {
                 ShellPanelPlacement.centered(width, height),
                 focusable,
                 "MagicDesk open tasks")) {
+            requestPreviews();
             return true;
         }
         mActivity.setErrorStatus(
@@ -242,11 +262,36 @@ final class TaskOverviewController {
         return false;
     }
 
+    /**
+     * Captures each shown window once per presentation. Without the privileged service there is
+     * no task capture, and tiles keep their application icons.
+     */
+    private void requestPreviews() {
+        if (!ShellAccess.isReady()) {
+            return;
+        }
+        final TaskPreviewSession<Bitmap> session = mPreviews;
+        TaskThumbnails.load(session, session.claim(mPreviewSlots.keySet()),
+                dp(PREVIEW_WIDTH_DP), dp(PREVIEW_HEIGHT_DP),
+                (taskId, preview) -> mActivity.runOnUiThread(() -> {
+                    if (mActivity.isActivityUnavailable() || !session.publish(taskId, preview)) {
+                        preview.recycle();
+                        return;
+                    }
+                    final PreviewSlot slot = mPreviewSlots.get(Integer.valueOf(taskId));
+                    if (slot != null) {
+                        slot.show(preview);
+                    }
+                }));
+    }
+
     private View createTaskTile(
             final AppItem app,
             final TaskRepository.TaskEntry task,
             final boolean selected) {
-        final FrameLayout tile = new FrameLayout(mActivity);
+        final LinearLayout tile = new LinearLayout(mActivity);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(dp(6), dp(4), dp(6), dp(6));
         tile.setBackground(mUi.rounded(
                 UiColor.SURFACE,
                 dp(6),
@@ -272,13 +317,16 @@ final class TaskOverviewController {
                 app.packageName,
                 task.taskId);
 
-        final LinearLayout content = new LinearLayout(mActivity);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setGravity(Gravity.CENTER);
-        content.setPadding(dp(8), dp(8), dp(8), dp(6));
+        // Title bar: application icon, window title and close, as above a window.
+        final LinearLayout header = new LinearLayout(mActivity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         final ImageView icon = new ImageView(mActivity);
         UiApplicationIcon.bind(icon, app, UiColor.TEXT);
-        content.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        final LinearLayout.LayoutParams iconParams =
+                new LinearLayout.LayoutParams(dp(18), dp(18));
+        iconParams.setMargins(dp(2), 0, dp(6), 0);
+        header.addView(icon, iconParams);
 
         final TextView label = new TextView(mActivity);
         label.setText(taskLabel);
@@ -286,30 +334,8 @@ final class TaskOverviewController {
         label.setTextSize(12);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setGravity(Gravity.CENTER);
-        final LinearLayout.LayoutParams labelParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
-        labelParams.setMargins(0, dp(5), 0, 0);
-        content.addView(label, labelParams);
-
-        final TextView state = new TextView(mActivity);
-        state.setText(mActivity.getString(
-                R.string.context_task_status,
-                Integer.valueOf(task.taskId),
-                mActivity.getString(task.isFreeform()
-                        ? R.string.badge_window
-                        : R.string.badge_fullscreen)));
-        UiAppearance.text(state, UiColor.MUTED);
-        state.setTextSize(10);
-        state.setGravity(Gravity.CENTER);
-        content.addView(state, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        tile.addView(content, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        header.addView(label, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
         final ImageButton close = new ImageButton(mActivity);
         close.setImageResource(
@@ -327,17 +353,45 @@ final class TaskOverviewController {
                 mActivity.getString(R.string.action_close_window),
                 app.packageName,
                 task.taskId);
-        final FrameLayout.LayoutParams closeParams =
-                new FrameLayout.LayoutParams(
-                        dp(32), dp(32), Gravity.TOP | Gravity.END);
-        tile.addView(close, closeParams);
+        header.addView(close, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        tile.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // The window preview, or its application icon until (or unless) one is captured.
+        final FrameLayout previewFrame = new FrameLayout(mActivity);
+        previewFrame.setBackground(mUi.rounded(
+                UiColor.SURFACE_LOW, dp(4), UiColor.SURFACE_LOW));
+        previewFrame.setClipToOutline(true);
+        final ImageView placeholder = new ImageView(mActivity);
+        UiApplicationIcon.bind(placeholder, app, UiColor.TEXT);
+        previewFrame.addView(placeholder, new FrameLayout.LayoutParams(
+                dp(42), dp(42), Gravity.CENTER));
+        final ImageView preview = new ImageView(mActivity);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setVisibility(View.GONE);
+        previewFrame.addView(preview, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        final LinearLayout.LayoutParams previewParams =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+        previewParams.setMargins(0, dp(2), 0, 0);
+        tile.addView(previewFrame, previewParams);
+
+        final PreviewSlot slot = new PreviewSlot(placeholder, preview);
+        mPreviewSlots.put(Integer.valueOf(task.taskId), slot);
+        final Bitmap captured = mPreviews.preview(task.taskId);
+        if (captured != null) {
+            slot.show(captured);
+        }
         return tile;
     }
 
     private GridLayout.LayoutParams createTileParams() {
         final GridLayout.LayoutParams params = new GridLayout.LayoutParams();
         params.width = 0;
-        params.height = dp(112);
+        params.height = dp(148);
         params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
         params.setMargins(dp(4), dp(4), dp(4), dp(4));
         return params;
@@ -345,5 +399,21 @@ final class TaskOverviewController {
 
     private int dp(final int value) {
         return mUi.dp(value);
+    }
+
+    private static final class PreviewSlot {
+        private final ImageView mPlaceholder;
+        private final ImageView mPreview;
+
+        PreviewSlot(final ImageView placeholder, final ImageView preview) {
+            mPlaceholder = placeholder;
+            mPreview = preview;
+        }
+
+        void show(final Bitmap bitmap) {
+            mPreview.setImageBitmap(bitmap);
+            mPreview.setVisibility(View.VISIBLE);
+            mPlaceholder.setVisibility(View.GONE);
+        }
     }
 }

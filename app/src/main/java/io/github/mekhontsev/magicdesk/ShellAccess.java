@@ -447,9 +447,12 @@ public final class ShellAccess {
         }
     }
 
-    static TaskCapture openTaskCapture(final int taskId, final Rect crop) throws IOException {
+    /** Opens a fresh task frame; a positive maximum scales the PNG down to fit it. */
+    static TaskCapture openTaskCapture(final int taskId, final Rect crop,
+            final int maxWidth, final int maxHeight) throws IOException {
         try {
-            final TaskCapture capture = requireService().openTaskCapture(taskId, crop);
+            final TaskCapture capture = requireService().openTaskCapture(
+                    taskId, crop, maxWidth, maxHeight);
             if (capture == null) throw new IOException("shell service returned no task capture");
             return capture;
         } catch (IllegalArgumentException error) {

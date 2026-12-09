@@ -413,11 +413,17 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public TaskCapture openTaskCapture(final int taskId, final Rect region) {
+    public TaskCapture openTaskCapture(final int taskId, final Rect region,
+            final int maxWidth, final int maxHeight) {
+        if (maxWidth < 0 || maxHeight < 0 || maxWidth > 8192 || maxHeight > 8192) {
+            throw new IllegalArgumentException("invalid task capture size");
+        }
         FrameworkTaskCaptureApi.Frame frame = null;
         try {
             frame = FrameworkRuntime.current().taskCapture().capture(taskId, region);
-            final Bitmap bitmap = frame.bitmap();
+            // Scale before encoding: a preview must not pay for a full-resolution PNG.
+            final Bitmap bitmap = FrameworkTaskCaptureApi.fit(frame.bitmap(), maxWidth, maxHeight);
+            frame = new FrameworkTaskCaptureApi.Frame(frame.info(), bitmap);
             return new TaskCapture(frame.info(), CapturePngPipe.open(() -> bitmap));
         } catch (IllegalArgumentException | Error error) {
             if (frame != null) frame.bitmap().recycle();

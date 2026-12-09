@@ -52,7 +52,7 @@ final class CaptureService {
         final CaptureRequest.Region region = request.region();
         final Rect crop = region == null ? null
                 : new Rect(region.left(), region.top(), region.right(), region.bottom());
-        try (TaskCapture capture = ShellAccess.openTaskCapture(request.id(), crop);
+        try (TaskCapture capture = ShellAccess.openTaskCapture(request.id(), crop, 0, 0);
              InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(capture.png)) {
             final TaskCapture.Info info = capture.info;
             if (info.taskId() != request.id()) throw new IOException("task capture identity mismatch");

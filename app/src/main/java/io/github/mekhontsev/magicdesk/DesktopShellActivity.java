@@ -492,6 +492,7 @@ public abstract class DesktopShellActivity extends Activity
         // otherwise a later Tab or Alt release would switch to a task the user can no longer see.
         if (!visible && mTaskOverviewController != null && mTaskOverviewController.ownsPanel(panel)) {
             resetAltTabState();
+            mTaskOverviewController.onHidden();
         }
         if (mStartMenuController == null
                 || !mStartMenuController.ownsPanel(panel)) {
