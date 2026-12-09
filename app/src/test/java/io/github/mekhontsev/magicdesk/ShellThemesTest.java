@@ -27,7 +27,12 @@ public final class ShellThemesTest {
             assertFalse(theme.resources().hasBundleAssets());
             assertEquals(UiColor.TRANSPARENT, theme.feedback().normal());
             assertNotNull(theme.composition().panelFor(ShellComposition.Kind.START));
-            assertTrue(theme.composition().start().sections().containsAll(List.of(ShellComposition.Section.values())));
+            var sections = theme.composition().start().sections();
+            for (var section : ShellComposition.Section.values()) {
+                if (section == ShellComposition.Section.APPS) continue;
+                assertTrue(entry.id() + "/" + section, sections.contains(section)
+                        || section.source() && sections.contains(ShellComposition.Section.APPS));
+            }
         }
         try (var paths = Files.list(Path.of("src/main/assets/themes"))) {
             assertEquals(files, paths.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));

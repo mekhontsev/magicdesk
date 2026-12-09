@@ -48,7 +48,12 @@ public record ShellComposition(List<ShellPanel> panels, Start start) {
             return new Component(type, widthDp, minViewportDp, visibility, label, clock, position, power, marker);
         }
     }
-    public enum Section { RECENT, APPS, RUNNING, TOOLS }
+    public enum Section { RECENT, APPS, RUNNING, TOOLS, ANDROID, MAGICDESK, TERMUX, LINUX, SHORTCUTS;
+        boolean source() { return switch (this) {
+            case ANDROID, MAGICDESK, TERMUX, LINUX, SHORTCUTS -> true;
+            default -> false;
+        }; }
+    }
     public enum Presentation { GRID, LIST }
     public enum Navigation { SCROLL, PAGES }
     public record Start(List<Section> sections, Presentation presentation, int tileWidthDp, int iconSizeDp,
@@ -56,12 +61,16 @@ public record ShellComposition(List<ShellPanel> panels, Start start) {
         public Start {
             sections = List.copyOf(sections); Objects.requireNonNull(presentation);
             Objects.requireNonNull(navigation);
-            if (!sections.contains(Section.APPS) || new HashSet<>(sections).size() != sections.size()) {
-                throw new IllegalArgumentException("Start sections must include apps and must not repeat");
+            if (!validSections(sections)) {
+                throw new IllegalArgumentException("Choose apps or individual sources; sections must not repeat");
             }
             ShellAppearance.range(tileWidthDp, 80, 200, "tile width");
             ShellAppearance.range(iconSizeDp, 24, 64, "icon size");
             ShellAppearance.range(gapDp, 0, 24, "entry gap");
+        }
+        static boolean validSections(List<Section> sections) {
+            return sections.contains(Section.APPS) != sections.stream().anyMatch(Section::source)
+                    && new HashSet<>(sections).size() == sections.size();
         }
         public static Start defaults() {
             return new Start(List.of(Section.RECENT, Section.APPS, Section.RUNNING, Section.TOOLS),

@@ -1,0 +1,24 @@
+<resources>
+    <string name="start_detail_settings">Android の設定</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">ネットワークとインターネット</string>
+    <string name="settings_page_display">ディスプレイ</string>
+    <string name="settings_page_sound">音とバイブレーション</string>
+    <string name="settings_page_notifications">アプリの通知</string>
+    <string name="settings_page_battery">電池</string>
+    <string name="settings_page_apps">インストール済みアプリ</string>
+    <string name="settings_page_default_apps">デフォルトのアプリ</string>
+    <string name="settings_page_storage">ストレージ</string>
+    <string name="settings_page_language">言語</string>
+    <string name="settings_page_keyboard">画面キーボード</string>
+    <string name="settings_page_physical_keyboard">物理キーボード</string>
+    <string name="settings_page_date">日付と時刻</string>
+    <string name="settings_page_accessibility">ユーザー補助</string>
+    <string name="settings_page_location">位置情報</string>
+    <string name="settings_page_security">セキュリティ</string>
+    <string name="settings_page_about">デバイス情報</string>
+    <string name="settings_page_developer">開発者向けオプション</string>
+    <string name="start_section_android">Android</string>
+    <string name="start_section_shortcuts">デスクトップのショートカット</string>
+</resources>

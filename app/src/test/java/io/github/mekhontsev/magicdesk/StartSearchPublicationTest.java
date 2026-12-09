@@ -16,7 +16,7 @@ public final class StartSearchPublicationTest {
                 }
                 interface Search { void cancel(); }
                 interface Listener { void onResultsChanged(); }
-                int reads, renders, collected;
+                int reads, renders, collected, settingsReads;
                 boolean mReleased, mPrepared=true; int mMode; String mSearchQuery="";
                 Controls mLaunchControls=new Controls(RecentLaunchScope.DESKTOP);
                 List<StartMenuEntry> entries(int mode,boolean search){reads++;return List.of(new StartMenuEntry());}
@@ -33,15 +33,15 @@ public final class StartSearchPublicationTest {
                     final Listener mListener=()->{if(!mSearchQuery.trim().isEmpty()) renderBody();};
                     final java.util.function.Supplier<List<StartMenuEntry>> mEntries=()->entries(mMode,true);
                     void collectEntries(List<StartMenuEntry> entries){collected+=entries.size();}
-                    void collectActions(){} void sortLocalResults(){}
+                    void collectSettings(){settingsReads++;} void collectActions(){} void sortLocalResults(){}
                 """ + RuntimeSourceFixture.methods("StartSearchController","update","normalize") + "}\n"
                 + RuntimeSourceFixture.methods("StartMenuContent","recentChanged") + """
                 public static void verify(){
                     var f=new Fixture(); f.mSearchQuery=" ";
                     f.recentChanged(RecentLaunchScope.DESKTOP);
-                    check(f.reads==0 && f.renders==1,"empty query rebuilt catalog");
+                    check(f.reads==0 && f.settingsReads==0 && f.renders==1,"empty query rebuilt catalog");
                     f.mSearchQuery="browser"; f.recentChanged(RecentLaunchScope.DESKTOP);
-                    check(f.reads==1 && f.collected==1 && f.renders==2,"query not read/rendered exactly once");
+                    check(f.reads==1 && f.settingsReads==1 && f.collected==1 && f.renders==2,"query not read/rendered exactly once");
                 }
                 """);
     }

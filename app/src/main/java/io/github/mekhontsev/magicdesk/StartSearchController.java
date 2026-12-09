@@ -25,6 +25,7 @@ final class StartSearchController implements AutoCloseable {
     private static final long FILE_SEARCH_DEBOUNCE_MILLIS = 180L;
 
     private final Activity mContext;
+    private final AndroidSettingsPages mSettings;
     private final StartMenuScope mScope;
     private final Supplier<List<StartMenuEntry>> mEntries;
     private final Listener mListener;
@@ -46,6 +47,7 @@ final class StartSearchController implements AutoCloseable {
             final Supplier<List<StartMenuEntry>> entries,
             final Listener listener) {
         mContext = context;
+        mSettings = new AndroidSettingsPages(context);
         mScope = scope;
         mEntries = entries;
         mListener = listener;
@@ -118,15 +120,30 @@ final class StartSearchController implements AutoCloseable {
             return;
         }
         collectEntries(mEntries.get());
+        collectSettings();
         if (mScope == StartMenuScope.DESKTOP) {
             collectActions();
         }
         sortLocalResults();
         if (mFileSearch != null && mQuery.length() >= 2 && ShellAccess.isReady()) {
-            mHandler.postDelayed(
-                    mStartFileSearch,
-                    FILE_SEARCH_DEBOUNCE_MILLIS);
+            mHandler.postDelayed(mStartFileSearch, FILE_SEARCH_DEBOUNCE_MILLIS);
         }
+    }
+
+    private void collectSettings() {
+        String detail = mContext.getString(R.string.start_detail_settings);
+        for (var page : AndroidSettingsPages.PAGES) {
+            String label = mContext.getString(page.label());
+            if (matches(label, detail + " " + page.keywords()) && !mSettings.provider(page).isEmpty()) {
+                var shortcut = AndroidSettingsPages.shortcut(page, label, mSettings.iconPackage(page));
+                mLocalResults.add(StartMenuEntry.desktopApplication(new DesktopApplicationRepository.Entry(
+                        shortcut, "", null, false, detail)));
+            }
+        }
+    }
+
+    boolean hasResults() {
+        return !mLocalResults.isEmpty() || !mFileResults.isEmpty();
     }
 
     List<StartMenuEntry> results(final int limit) {
@@ -173,6 +190,7 @@ final class StartSearchController implements AutoCloseable {
     private void collectEntries(final List<StartMenuEntry> entries) {
         final Set<AppLaunchTarget> targets = new LinkedHashSet<>();
         for (final StartMenuEntry entry : entries) {
+            if (entry.recent != null && AndroidSettingsPages.isPage(entry.recent.shortcut(), entry.recent.sourcePath())) continue;
             final String keywords = entry.desktopApplication == null ? entry.detail
                     : entry.detail + " " + entry.desktopApplication.shortcut.exec;
             if (matches(entry.label, keywords)) {

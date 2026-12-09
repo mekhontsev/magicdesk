@@ -327,10 +327,13 @@ Tasks accepts `indicator` (`line`, `dot`, `none`). These presentations reuse
 existing battery observations and task state. Unavailable controls do not start
 their services. [Grouped Dock](themes/grouped-dock.json) combines these options.
 
-`composition.start` declares ordered `sections` (`recent`, `apps`, `running`,
-`tools`), `presentation` (`grid`, `list`), `navigation` (`scroll`, `pages`; default
+`composition.start` declares ordered `sections`, `presentation` (`grid`, `list`), `navigation` (`scroll`, `pages`; default
 `scroll`), `tileWidthDp` (80-200; preferred column width), `iconSizeDp` (24-64), and
-`gapDp` (0-24). `apps` is required and sections cannot repeat. Grid and list use
+`gapDp` (0-24). Use `apps` for the combined catalog or list individual sources:
+`android`, `magicdesk`, `termux`, `linux`, and `shortcuts`. Workbench uses the
+individual sources. Add `recent`, `running`, and `tools` as needed; sections
+cannot repeat. Hiding a source does not remove it from search. Both launcher
+hosts also search Android settings pages available on the device. Grid and list use
 recycled visible entries. Columns adapt to width and icon bounds; page capacity
 uses the measured viewport and cell height, including themed text. There is no
 fixed row count. Both retain the shared catalog, profile identity, search,

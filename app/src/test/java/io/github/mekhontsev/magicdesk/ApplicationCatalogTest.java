@@ -69,16 +69,13 @@ public final class ApplicationCatalogTest {
                 """ + RuntimeSourceFixture.methods("ApplicationCatalog", "sortedUnique"));
     }
 
-    @Test public void coldStartGatesBothGridAndSearchButNotOnTermuxReadiness() throws Exception {
+    @Test public void androidLoadingIsReportedWithoutBlockingOtherSourcesOrAvailableSearchResults() throws Exception {
         final String entries = RuntimeSourceFixture.methods("StartMenuContent", "entries");
-        RuntimeSourceFixture.assertOrder(entries, "!mCatalog.snapshot().android().ready()", "mHost.searchEntries");
-        assertFalse(entries.contains("termux().ready()"));
+        assertFalse(entries.contains(".ready()"));
         final String body = RuntimeSourceFixture.methods("StartMenuContent", "renderBody");
-        var snapshot = java.util.regex.Pattern.compile("(\\w+)\\s*=\\s*mCatalog\\.snapshot\\(\\)\\.android\\(\\)")
-                .matcher(body);
-        assertTrue("renderBody must read the Android catalog", snapshot.find());
-        RuntimeSourceFixture.assertOrder(body, snapshot.group(), "!" + snapshot.group(1) + ".ready()",
-                "R.string.apps_loading", "renderSearchResults()");
+        RuntimeSourceFixture.assertOrder(body, "mCatalog.snapshot().android()", "mMode == MENU_APPS",
+                "sectionMode(ShellComposition.Section.ANDROID)", "!mSearchController.hasResults()",
+                "!androidApps.ready() && waitingForAndroid", "R.string.apps_loading", "renderSearchResults()");
     }
 
     @Test public void startHostsSubscribeToSharedCatalogInsteadOfOwningDiscovery() throws Exception {
