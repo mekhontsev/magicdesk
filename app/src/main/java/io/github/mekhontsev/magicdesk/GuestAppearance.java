@@ -21,12 +21,17 @@ record GuestAppearance(String prettyName, Bitmap logo) {
             if (result.exitCode()!=0) return EMPTY;
             var data=new JSONObject(output.toString(StandardCharsets.UTF_8));
             String name=displayName(data.optString("prettyName"));
-            String png=data.optString("png");
+            String icon=data.optString("logo");
             Bitmap logo=null;
-            if (!png.isEmpty() && png.length()<=262144) {
-                try { logo=ApplicationIconBitmap.decode(java.util.HexFormat.of().parseHex(png),192); }
-                catch (IllegalArgumentException ignored) { }
+            if (FreedesktopIcons.valid(icon)) try {
+                var files=FreedesktopIcons.guest(entry.store(), args->ResourceFiles.output(session,
+                        GuestEnvironmentCatalog.command(args),2*1024*1024));
+                var bytes=files.logo(icon);
+                if (bytes!=null) logo=ApplicationIconBitmap.decode(bytes,192);
+            } catch (Exception unavailable) {
+                android.util.Log.d("MagicDeskIcons","Distribution artwork unavailable",unavailable);
             }
+            execution.requireCurrent();
             return new GuestAppearance(name,logo);
         } catch (IOException | RuntimeException | org.json.JSONException unavailable) { return EMPTY; }
     }

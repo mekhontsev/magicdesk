@@ -84,7 +84,7 @@ final class GuestEnvironmentLibrary {
     }
 
     JSONArray icons(List<String> references) throws Exception {
-        if (references.isEmpty() || references.size() > TermuxIconCommand.BATCH_SIZE)
+        if (references.isEmpty() || references.size() > FreedesktopIcons.BATCH_SIZE)
             throw new IllegalArgumentException("Invalid icon batch size");
         var keys = new java.util.LinkedHashSet<ApplicationIconKey>();
         for (String reference : references) {
@@ -93,46 +93,48 @@ final class GuestEnvironmentLibrary {
             keys.add(key);
         }
         var environments = list();
-        var records = new java.util.HashMap<String, java.util.Map<String, String>>();
-        var pixels = new java.util.HashMap<String, String>();
-        JSONArray result = new JSONArray();
-        for (var key : keys) {
-            var item = new JSONObject().put("id", key.guestReference());
+        var items=new java.util.LinkedHashMap<ApplicationIconKey,JSONObject>();
+        for (var key:keys) items.put(key,new JSONObject().put("id",key.guestReference()));
+        for (var environment:environments) {
+            var selected=keys.stream().filter(k->k.owner().equals(environment.id())).toList();
+            if (selected.isEmpty()) continue;
             try {
-                var environment = environments.stream().filter(value -> value.id().equals(key.owner())).findFirst().orElse(null);
-                if (environment != null) {
-                    var names = records.get(key.owner());
-                    if (names == null) {
-                        names = new java.util.LinkedHashMap<>();
-                        for (var entry : applicationRecords(environment)) {
-                            String id = ApplicationIconKey.desktopId(entry.getString("path"));
-                            if (names.containsKey(id)) continue;
-                            // The first XDG entry owns the ID, including a Hidden entry with no artwork.
-                            var shortcut = DesktopEntryFile.parseGuestApplication(entry.getString("text"));
-                            names.put(id, shortcut == null ? "" : shortcut.icon);
-                        }
-                        records.put(key.owner(), names);
-                    }
-                    String name = names.get(key.name());
-                    if (name != null && TermuxIconCommand.valid(name)) {
-                        String source = key.owner() + ":" + name;
-                        String png = pixels.get(source);
-                        if (png == null) {
-                            png = images.invoke("icon", environment.store().toString(), name).trim();
-                            if (png.length() > 32768 || (png.length() & 1) != 0 || !png.matches("[0-9a-f]*"))
-                                throw new IOException("Invalid guest icon reply");
-                            pixels.put(source, png);
-                        }
-                        item.put("png", png);
-                    }
+                var names=new java.util.HashMap<String,String>();
+                for (var entry:applicationRecords(environment)) {
+                    String id=ApplicationIconKey.desktopId(entry.getString("path"));
+                    if (names.containsKey(id)) continue;
+                    // Even a Hidden entry owns the ID; do not use lower-priority artwork.
+                    var shortcut=DesktopEntryFile.parseGuestApplication(entry.getString("text"));
+                    names.put(id,shortcut==null ? "" : shortcut.icon);
                 }
-            } catch (InterruptedException cancelled) {
-                throw cancelled;
-            } catch (Exception error) {
-                item.put("error", error.getClass().getSimpleName());
+                var requested=selected.stream().map(k->names.get(k.name())).filter(FreedesktopIcons::valid).distinct().toList();
+                if (requested.isEmpty()) continue;
+                var resolver=FreedesktopIcons.guest(environment.store().toString(),images);
+                java.util.Map<String,byte[]> artwork;
+                var errors=new java.util.HashMap<String,String>();
+                try { artwork=resolver.resolve(requested); }
+                catch (InterruptedException cancelled) { throw cancelled; }
+                catch (Exception failedBatch) {
+                    if (requested.size()==1) throw failedBatch;
+                    // Only isolate individual reads after a failed batch.
+                    artwork=new java.util.HashMap<>();
+                    for (String name:requested) try { artwork.putAll(resolver.resolve(List.of(name))); }
+                    catch (InterruptedException cancelled) { throw cancelled; }
+                    catch (Exception unreadable) { errors.put(name,unreadable.getClass().getSimpleName()); }
+                }
+                for (var key:selected) {
+                    String name=names.get(key.name());
+                    if (errors.containsKey(name)) items.get(key).put("error",errors.get(name));
+                    var bytes=artwork.get(name);
+                    if (bytes!=null) items.get(key).put("artwork",java.util.HexFormat.of().formatHex(bytes));
+                }
+            } catch (InterruptedException cancelled) { throw cancelled; }
+            catch (Exception error) {
+                for (var key:selected) items.get(key).put("error",error.getClass().getSimpleName());
             }
-            result.put(item);
         }
+        var result=new JSONArray();
+        for (var item:items.values()) result.put(item);
         return result;
     }
 
