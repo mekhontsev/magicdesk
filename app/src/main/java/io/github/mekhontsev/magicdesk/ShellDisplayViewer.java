@@ -56,37 +56,47 @@ final class ShellDisplayViewer extends IDisplayViewer.Stub {
         mSurface = surface;
     }
 
-    @Override public synchronized void motion(MotionEvent event) {
+    @Override public synchronized boolean motion(MotionEvent event) {
         if (event == null) throw new IllegalArgumentException("missing motion event");
         try {
             requireAttached();
-            inject(event);
             final int action = event.getActionMasked();
+            if (!inject(event)) {
+                // The dispatcher refuses the rest of this gesture too; it has nothing to cancel.
+                // The next gesture starts with its own down event.
+                if (mTouch != null) { mTouch.recycle(); mTouch = null; }
+                return false;
+            }
             if (action == MotionEvent.ACTION_DOWN || mTouch != null) {
                 if (mTouch != null) mTouch.recycle();
                 mTouch = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
                         ? null : MotionEvent.obtain(event);
             }
+            return true;
         } finally { event.recycle(); }
     }
 
-    @Override public synchronized void key(KeyEvent event) {
+    @Override public synchronized boolean key(KeyEvent event) {
         requireAttached();
         if (event == null) throw new IllegalArgumentException("missing key event");
-        inject(event);
+        if (!inject(event)) {
+            // A refused press is not held; a refused release leaves its press to close().
+            return false;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) mKeys.put(event.getKeyCode(), event);
         else if (event.getAction() == KeyEvent.ACTION_UP) mKeys.remove(event.getKeyCode());
+        return true;
     }
 
     private void requireAttached() {
         if (mClosed || mSurface == null) throw new IllegalStateException("viewer is not attached");
     }
 
-    private void inject(InputEvent event) {
+    private boolean inject(InputEvent event) {
         try {
             // Acceptance only: waiting for app delivery can deadlock a viewer's
             // input callback with the task to which it forwards the event.
-            FrameworkRuntime.current().inputInjection().inject(
+            return FrameworkRuntime.current().inputInjection().offer(
                     mSourceDisplayId, event, 0);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("could not inject viewer input", error);

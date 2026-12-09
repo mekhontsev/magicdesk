@@ -19,18 +19,21 @@ public final class DisplayViewerConnectionTest {
                 final Deque<Runnable> jobs = new ArrayDeque<>();
                 final Executor WORKER = jobs::add;
                 final List<Integer> seen = new ArrayList<>();
-                interface Lease { void motion(MotionEvent event); }
-                Lease mLease = event -> { check(!event.recycled, "queued event recycled"); seen.add(event.x); };
+                interface Lease { boolean motion(MotionEvent event); }
+                Lease mLease = event -> { check(!event.recycled, "queued event recycled"); seen.add(event.x); return true; };
                 long mGeneration;
+                final List<Long> delivered = new ArrayList<>();
+                void delivered(long gen, boolean accepted) { check(accepted, "lost viewer verdict"); delivered.add(gen); }
                 void failed(long gen, Exception e) { throw new AssertionError(e); }
                 public static void verify() {
                     var f = new Fixture(); var m = new Matrix(); var e = new MotionEvent(); e.x = 7;
                     f.motion(e, m);
                     check(e.x == 7 && !e.recycled, "framework event was consumed or modified");
                     m.scale = 5; e.x = 9; f.jobs.remove().run();
-                    check(f.seen.equals(List.of(21)), "queued coordinates changed with the UI");
+                    check(f.seen.equals(List.of(21)) && f.delivered.equals(List.of(0L)),
+                            "queued coordinates changed with the UI");
                     f.motion(e, m); f.mGeneration++; f.jobs.remove().run();
-                    check(f.seen.size() == 1 && MotionEvent.copies == 2 && MotionEvent.recycles == 2,
+                    check(f.seen.size() == 1 && f.delivered.size() == 1 && MotionEvent.copies == 2 && MotionEvent.recycles == 2,
                             "stale or duplicate motion delivery/ownership");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayViewerConnection", "motion"));
@@ -78,5 +81,32 @@ public final class DisplayViewerConnectionTest {
                 }
                 """ + RuntimeSourceFixture.methods("DisplayViewerConnection", "failed", "release")
                         .replace("throws android.os.RemoteException", "throws Exception"));
+    }
+
+    @Test public void refusedInputKeepsTheBindingAndIsReportedOncePerBinding() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class CompatibilityDiagnostics {
+                    static int records;
+                    static void record(String code, String message, String detail) { records++; }
+                }
+                volatile long mGeneration = 1;
+                long mRefusalReported;
+                Object mLease = new Object();
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    Object lease = f.mLease;
+                    f.delivered(1, true);
+                    check(CompatibilityDiagnostics.records == 0, "accepted input was reported");
+                    f.delivered(1, false);
+                    f.delivered(1, false);
+                    check(CompatibilityDiagnostics.records == 1, "refusals were not reported once per binding");
+                    check(f.mLease == lease && f.mGeneration == 1, "refused input ended the binding");
+                    f.delivered(0, false);
+                    check(CompatibilityDiagnostics.records == 1, "a replaced binding reported a refusal");
+                    f.mGeneration = 2;
+                    f.delivered(2, false);
+                    check(CompatibilityDiagnostics.records == 2, "a new binding's refusal was not reported");
+                }
+                """ + RuntimeSourceFixture.methods("DisplayViewerConnection", "delivered"));
     }
 }

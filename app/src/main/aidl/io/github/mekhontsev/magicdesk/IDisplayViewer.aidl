@@ -8,7 +8,8 @@ import android.view.KeyEvent;
 /** A revocable presentation/input lease, not ownership of the source display. */
 interface IDisplayViewer {
     void attach(in Surface surface, in SurfaceControl parent);
-    void motion(in MotionEvent event);
-    void key(in KeyEvent event);
+    /** False when the input system refused this event; the lease and presentation remain. */
+    boolean motion(in MotionEvent event);
+    boolean key(in KeyEvent event);
     void close();
 }
