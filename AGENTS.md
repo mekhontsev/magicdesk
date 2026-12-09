@@ -21,6 +21,19 @@ switch the checkout back to the recorded commit. Stage `native/shroot` in
 MagicDesk only to integrate a specific Shroot commit; publish that commit in
 Shroot before publishing the updated pin.
 
+## Architectural Decisions
+
+For a substantial feature, start with what users are trying to do, not with
+the proposed patch. Look at related workflows, what the platform already
+provides, and how comparable projects solve the problem. Ask: if these use
+cases had been known from the start, where would responsibility belong?
+
+Prefer the simplest design that covers the real cases together. That may
+mean using the platform as-is, extending an existing mechanism, or replacing
+a boundary across several subsystems. Prefer a broad refactor over a small
+patch when it leaves the system simpler. Preserve required behavior and
+performance, not the current file layout; verify the affected workflows.
+
 ## Defect Follow-Through
 
 When fixing a defect, audit analogous paths across the owning mechanism and its

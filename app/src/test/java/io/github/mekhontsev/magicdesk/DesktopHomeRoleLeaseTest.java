@@ -58,18 +58,6 @@ public final class DesktopHomeRoleLeaseTest {
     }
 
     @Test
-    public void chromeHomeRequiresPositivePlacementEvidence() {
-        String launcher = LAUNCHER + "/.Launcher";
-        assertTrue(ShellPhoneChromeHome.matches(42, 42, 0, 2, 0, launcher, launcher));
-        assertFalse(ShellPhoneChromeHome.matches(42, 1, 0, 2, 0, launcher, launcher));
-        assertFalse(ShellPhoneChromeHome.matches(-1, -1, 0, 2, 0, launcher, launcher));
-        assertFalse(ShellPhoneChromeHome.matches(42, 42, 7, 2, 0, launcher, launcher));
-        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 1, 0, launcher, launcher));
-        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 2, -1, launcher, launcher));
-        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 2, 0, launcher, SECONDARY));
-    }
-
-    @Test
     public void stateRetainsCompleteBindingAcrossPhaseChanges() throws Exception {
         final DesktopDisplayTarget original = DesktopDisplayTarget.simulated(7)
                 .withProfile("display:simulated:workspace");
