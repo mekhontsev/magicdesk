@@ -4,7 +4,6 @@ import json
 import os
 import pathlib
 import queue
-import select
 import shutil
 import signal
 import socket
@@ -15,7 +14,7 @@ import unittest
 import uuid
 
 HELPER = pathlib.Path(os.environ.get("MAGICDESK_SETTINGS_HELPER",
-                                    "build/linux-settings/libmagicdesk_linux_settings.so")).resolve()
+                                    "app/build/linuxSettings/libmagicdesk_linux_settings.so")).resolve()
 TOKEN = "ab" * 32
 
 
@@ -161,6 +160,14 @@ for line in sys.stdin:
         print(json.dumps({"id": notify("Plain", {})}), flush=True)
 """
 
+def read_fixture_lines(stream, lines):
+    try:
+        for line in stream:
+            lines.put(line)
+    finally:
+        lines.put(None)
+
+
 class PortalTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -169,14 +176,21 @@ class PortalTest(unittest.TestCase):
 
     def read(self, process):
         # EVENT_WAIT: fixture response; timeout fails the test, never substitutes success.
-        self.assertTrue(select.select([process.stdout], [], [], 8)[0], "fixture response timeout")
-        return json.loads(process.stdout.readline())
+        try:
+            line = process.lines.get(timeout=8)
+        except queue.Empty:
+            self.fail("fixture response timeout")
+        self.assertIsNotNone(line, "fixture exited before sending a response")
+        return json.loads(line)
 
     @contextlib.contextmanager
     def running(self, env, client=CLIENT):
         p = subprocess.Popen([str(HELPER), "--", sys.executable, "-u", "-c", client],
                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, start_new_session=True)
+        p.lines = queue.Queue()
+        reader = threading.Thread(target=read_fixture_lines, args=(p.stdout, p.lines), daemon=True)
+        reader.start()
         try:
             yield p
         finally:
@@ -186,6 +200,8 @@ class PortalTest(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
+            reader.join(timeout=8)
+            self.assertFalse(reader.is_alive(), "fixture stdout did not close")
             errors = p.stderr.read()
             p.stdout.close()
             p.stderr.close()
@@ -195,6 +211,12 @@ class PortalTest(unittest.TestCase):
         p.stdin.write(json.dumps([method, *args]) + "\n")
         p.stdin.flush()
         return self.read(p)
+
+    def test_two_responses_from_one_write(self):
+        client = "import sys; sys.stdout.write('1\\n2\\n'); sys.stdout.flush(); sys.stdin.read()"
+        with preferences() as (env, _), self.running(env, client) as p:
+            self.assertEqual(1, self.read(p))
+            self.assertEqual(2, self.read(p))
 
     def test_settings_protocol_live_change_and_lifetime(self):
         with preferences(name_bytes=107) as (env, peers), self.running(env) as p:
