@@ -193,6 +193,10 @@ They use their own PTYs, sockets and controlled input fixtures, not physical inp
 Linux CI runs the same script and cross-compiles the Android helpers through
 the NDK.
 
+After building the debug APK on Android/Termux, run
+`bash tests/android/verify-app-process.sh` to verify Binder inventory transport,
+one-shot command termination and window-dump parsing on ART.
+
 Debug and pull-request builds do not require release-signing credentials.
 
 Choose device verification by the changed layer. Shared tools and automation

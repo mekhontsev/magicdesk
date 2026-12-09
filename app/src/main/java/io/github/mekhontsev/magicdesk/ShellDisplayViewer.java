@@ -23,6 +23,7 @@ final class ShellDisplayViewer extends IDisplayViewer.Stub {
     private final Map<Integer, KeyEvent> mKeys = new LinkedHashMap<>();
     private Surface mSurface;
     private MotionEvent mTouch;
+    private boolean mDiscardTouch;
     private boolean mClosed;
     final int outputDisplayId;
     final boolean direct;
@@ -56,41 +57,73 @@ final class ShellDisplayViewer extends IDisplayViewer.Stub {
         mSurface = surface;
     }
 
-    @Override public synchronized void motion(MotionEvent event) {
+    @Override public synchronized boolean motion(MotionEvent event) {
         if (event == null) throw new IllegalArgumentException("missing motion event");
         try {
             requireAttached();
-            inject(event);
             final int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN || mTouch != null) {
-                if (mTouch != null) mTouch.recycle();
-                mTouch = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
-                        ? null : MotionEvent.obtain(event);
+            if (!event.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)
+                    || (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE
+                    && action != MotionEvent.ACTION_POINTER_DOWN && action != MotionEvent.ACTION_POINTER_UP
+                    && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL)) {
+                return inject(event);
             }
+            if (action == MotionEvent.ACTION_DOWN) {
+                mDiscardTouch = false;
+            } else if (mDiscardTouch || mTouch == null) {
+                return false;
+            }
+            if (!inject(event)) {
+                // A rejected sample does not undo a previously accepted DOWN.
+                // Cancel once; retain it for close if the dispatcher also refuses cancellation.
+                mDiscardTouch = true;
+                if (mTouch != null && action != MotionEvent.ACTION_CANCEL) {
+                    mTouch.setAction(MotionEvent.ACTION_CANCEL);
+                    if (inject(mTouch)) { mTouch.recycle(); mTouch = null; }
+                }
+                return false;
+            }
+            if (mTouch != null) mTouch.recycle();
+            mTouch = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+                    ? null : MotionEvent.obtain(event);
+            return true;
         } finally { event.recycle(); }
     }
 
-    @Override public synchronized void key(KeyEvent event) {
+    @Override public synchronized boolean key(KeyEvent event) {
         requireAttached();
         if (event == null) throw new IllegalArgumentException("missing key event");
-        inject(event);
+        if (!inject(event)) {
+            // Do not leave the target holding a key until the viewer closes.
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                KeyEvent held = mKeys.get(event.getKeyCode());
+                if (held != null && releaseKey(held)) mKeys.remove(event.getKeyCode());
+            }
+            return false;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) mKeys.put(event.getKeyCode(), event);
         else if (event.getAction() == KeyEvent.ACTION_UP) mKeys.remove(event.getKeyCode());
+        return true;
     }
 
     private void requireAttached() {
         if (mClosed || mSurface == null) throw new IllegalStateException("viewer is not attached");
     }
 
-    private void inject(InputEvent event) {
+    private boolean inject(InputEvent event) {
         try {
             // Acceptance only: waiting for app delivery can deadlock a viewer's
             // input callback with the task to which it forwards the event.
-            FrameworkRuntime.current().inputInjection().inject(
+            return FrameworkRuntime.current().inputInjection().offer(
                     mSourceDisplayId, event, 0);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("could not inject viewer input", error);
         }
+    }
+
+    private boolean releaseKey(KeyEvent key) {
+        return inject(KeyEvent.changeTimeRepeat(KeyEvent.changeAction(key, KeyEvent.ACTION_UP),
+                SystemClock.uptimeMillis(), 0, key.getFlags() | KeyEvent.FLAG_CANCELED));
     }
 
     @Override public synchronized void close() {
@@ -106,8 +139,7 @@ final class ShellDisplayViewer extends IDisplayViewer.Stub {
             }
             for (KeyEvent key : mKeys.values()) {
                 try {
-                    inject(KeyEvent.changeTimeRepeat(KeyEvent.changeAction(key, KeyEvent.ACTION_UP),
-                            SystemClock.uptimeMillis(), 0, key.getFlags() | KeyEvent.FLAG_CANCELED));
+                    releaseKey(key);
                 } catch (RuntimeException error) {
                     if (failure == null) failure = error; else failure.addSuppressed(error);
                 }

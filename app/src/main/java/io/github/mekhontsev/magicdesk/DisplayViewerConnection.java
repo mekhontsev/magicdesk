@@ -20,6 +20,8 @@ final class DisplayViewerConnection {
     private android.os.IBinder.DeathRecipient mDeathRecipient;
     private final java.util.function.Consumer<Throwable> mFailure;
     private volatile long mGeneration;
+    /** The binding whose first refused event was reported; worker thread. */
+    private long mRefusalReported;
 
     DisplayViewerConnection(java.util.function.Consumer<Throwable> failure) {
         mFailure = failure;
@@ -65,7 +67,7 @@ final class DisplayViewerConnection {
         try {
             copy.transform(transform);
             WORKER.execute(() -> {
-                try { if (generation == mGeneration && mLease != null) mLease.motion(copy); }
+                try { if (generation == mGeneration && mLease != null) delivered(generation, mLease.motion(copy)); }
                 catch (Exception error) { failed(generation, error); }
                 finally { copy.recycle(); }
             });
@@ -79,9 +81,20 @@ final class DisplayViewerConnection {
         final long generation = mGeneration;
         final KeyEvent copy = new KeyEvent(event);
         WORKER.execute(() -> {
-            try { if (generation == mGeneration && mLease != null) mLease.key(copy); }
+            try { if (generation == mGeneration && mLease != null) delivered(generation, mLease.key(copy)); }
             catch (Exception error) { failed(generation, error); }
         });
+    }
+
+    /**
+     * Worker thread. The input system may refuse one event, such as part of a gesture whose
+     * target changed; that drops the event, not the presentation. Only a failed lease ends it.
+     */
+    private void delivered(long generation, boolean accepted) {
+        if (accepted || generation != mGeneration || mRefusalReported == generation) return;
+        mRefusalReported = generation;
+        CompatibilityDiagnostics.record("DISPLAY-VIEWER-002", "Display viewer input was refused",
+                "The input system refused a forwarded event; later events continue");
     }
 
     void close() {

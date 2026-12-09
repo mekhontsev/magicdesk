@@ -37,10 +37,18 @@ final class FrameworkInputInjectionApi {
     }
 
     void inject(int displayId, InputEvent event, int mode) throws ReflectiveOperationException {
+        if (!offer(displayId, event, mode)) { throw new IllegalStateException("input injection was rejected"); }
+    }
+
+    /**
+     * False when InputDispatcher refuses the event, for example one of a gesture that its
+     * target no longer considers consistent. The refusal concerns that event, not the display.
+     */
+    boolean offer(int displayId, InputEvent event, int mode) throws ReflectiveOperationException {
         if (displayId < 0) { throw new IllegalArgumentException("missing target display"); }
         mDisplayId.invoke(event, displayId);
         final Object result = mInject.getParameterCount() == 2
                 ? mInject.invoke(mManager, event, mode) : mInject.invoke(mManager, event, mode, -1);
-        if (!Boolean.TRUE.equals(result)) { throw new IllegalStateException("input injection was rejected"); }
+        return Boolean.TRUE.equals(result);
     }
 }
