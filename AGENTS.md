@@ -23,16 +23,21 @@ Shroot before publishing the updated pin.
 
 ## Architectural Decisions
 
-For a substantial feature, start with what users are trying to do, not with
-the proposed patch. Look at related workflows, what the platform already
-provides, and how comparable projects solve the problem. Ask: if these use
-cases had been known from the start, where would responsibility belong?
+Start with what users do and what the platform provides, not a proposed patch.
+Use workflows from other projects to test our assumptions, not as a feature
+checklist. Even a workflow no user has requested can reveal two decisions
+that should vary independently. Try a second concrete case: can the same
+mechanisms be combined differently without reimplementing either?
 
-Prefer the simplest design that covers the real cases together. That may
-mean using the platform as-is, extending an existing mechanism, or replacing
-a boundary across several subsystems. Prefer a broad refactor over a small
-patch when it leaves the system simpler. Preserve required behavior and
-performance, not the current file layout; verify the affected workflows.
+If the code imposes one workflow's rule on all others, refactor where that
+rule belongs. Explain why the new design is preferable even if we never ship
+the feature that suggested it. Prefer a broad refactor to a local workaround
+when it leaves a simpler design. If the design already fits, leave it alone;
+do not add unused hooks or extra work to an existing path.
+
+Use tests to protect behavior, ownership guarantees and performance, not an
+incidental division into classes or files. Verify the affected workflows and
+preserve their fast paths.
 
 ## Defect Follow-Through
 
