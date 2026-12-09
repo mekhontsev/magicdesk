@@ -78,6 +78,11 @@ input routing address the workspace. Output mode preparation, transport caption
 policy and monitor-profile selection address the output. A profile still stores
 UI density and output timing together, but their application has different
 owners: density is applied to the workspace, physical timing to the output.
+Phone Desktop keeps Android's existing density unless the user selects a DPI.
+An explicit choice applies only during that phone workspace's session. Its
+recovery record distinguishes an unset Android override from an explicit value,
+restores the prior choice on close or after interruption, and leaves a newer
+Android setting alone. An external workspace does not change the phone's DPI.
 Android runtime display IDs are not physical compositor tokens. Display catalog
 identity validation remains the resource boundary, including rediscovery after
 an output mode change.

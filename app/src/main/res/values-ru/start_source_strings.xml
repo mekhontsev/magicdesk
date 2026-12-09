@@ -1,0 +1,24 @@
+<resources>
+    <string name="start_detail_settings">Настройки Android</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Сеть и интернет</string>
+    <string name="settings_page_display">Экран</string>
+    <string name="settings_page_sound">Звук и вибрация</string>
+    <string name="settings_page_notifications">Уведомления приложений</string>
+    <string name="settings_page_battery">Батарея</string>
+    <string name="settings_page_apps">Установленные приложения</string>
+    <string name="settings_page_default_apps">Приложения по умолчанию</string>
+    <string name="settings_page_storage">Хранилище</string>
+    <string name="settings_page_language">Языки</string>
+    <string name="settings_page_keyboard">Экранная клавиатура</string>
+    <string name="settings_page_physical_keyboard">Физическая клавиатура</string>
+    <string name="settings_page_date">Дата и время</string>
+    <string name="settings_page_accessibility">Специальные возможности</string>
+    <string name="settings_page_location">Местоположение</string>
+    <string name="settings_page_security">Безопасность</string>
+    <string name="settings_page_about">Об устройстве</string>
+    <string name="settings_page_developer">Для разработчиков</string>
+    <string name="start_section_android">Android</string>
+    <string name="start_section_shortcuts">Ярлыки рабочего стола</string>
+</resources>

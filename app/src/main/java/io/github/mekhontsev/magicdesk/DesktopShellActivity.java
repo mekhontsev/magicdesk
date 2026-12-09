@@ -313,7 +313,8 @@ public abstract class DesktopShellActivity extends Activity
         mTaskOverviewController = new TaskOverviewController(this, mUi);
         mContextMenuController = new DesktopContextMenuController(this, mUi);
         final var volume = new DesktopMediaVolume(this);
-        mTaskbarController = new TaskbarController(this, mUi, volume);
+        final var network = new DesktopNetworkStatus(this);
+        mTaskbarController = new TaskbarController(this, mUi, volume, network);
         mTaskbarRevealController =
                 new DesktopTaskbarRevealController(this);
         refreshSettings();
@@ -325,7 +326,7 @@ public abstract class DesktopShellActivity extends Activity
         mTaskSnapshots = new DesktopTaskSnapshotController(this);
         mDisplayDensityController = new DisplayDensityController(this);
         mDesktopControls = new DesktopControlsController(this, mUi, volume);
-        mSystemPanelController = new SystemPanelController(this, mUi);
+        mSystemPanelController = new SystemPanelController(this, mUi, network);
         mSessionController = new MagicDeskSessionController(this);
         mLauncherApps = new LauncherAppRepository(this);
         mInputController = new DesktopInputController(this);
@@ -492,6 +493,7 @@ public abstract class DesktopShellActivity extends Activity
         // otherwise a later Tab or Alt release would switch to a task the user can no longer see.
         if (!visible && mTaskOverviewController != null && mTaskOverviewController.ownsPanel(panel)) {
             resetAltTabState();
+            mTaskOverviewController.onHidden();
         }
         if (mStartMenuController == null
                 || !mStartMenuController.ownsPanel(panel)) {
@@ -1799,7 +1801,11 @@ public abstract class DesktopShellActivity extends Activity
     }
 
     void toggleSystemPanel() {
-        mSystemPanelController.toggle();
+        toggleSystemPanel(ShellComposition.Kind.QUICK_CONTROLS);
+    }
+
+    void toggleSystemPanel(ShellComposition.Kind anchor) {
+        mSystemPanelController.toggle(anchor);
     }
 
     void openDeviceSetup() {

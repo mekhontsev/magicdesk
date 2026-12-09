@@ -37,6 +37,10 @@ final class DisplayDensityController implements AutoCloseable {
         }
         final int displayId = mActivity.getCurrentDisplayId();
         mActivity.setPreferredDesktopDpi(dpi);
+        if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            DesktopDisplayDensity.requestChange();
+            return;
+        }
         mActivity.setStatus(mActivity.getString(
                 R.string.status_dpi_applying,
                 Integer.valueOf(dpi),
@@ -64,6 +68,10 @@ final class DisplayDensityController implements AutoCloseable {
         final int displayId = mActivity.getCurrentDisplayId();
         mActivity.setPreferredDesktopDpi(
                 DesktopPreferences.SYSTEM_DESKTOP_DPI);
+        if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            DesktopDisplayDensity.requestChange();
+            return;
+        }
         mActivity.setStatus(mActivity.getString(
                 R.string.status_dpi_resetting,
                 Integer.valueOf(displayId)));

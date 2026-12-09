@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #endif
 #include "portal.h"
+#include "notifications.h"
+#include "tray.h"
 #include "bus_agent.h"
 #include "web_session.h"
 #include "../magicdesk_child_fds.h"
@@ -47,39 +49,190 @@ fail:
     return -1;
 }
 
+static int send_all(int fd, const void *data, size_t size) {
+    const unsigned char *bytes = data;
+    while (size) {
+        ssize_t count = send(fd, bytes, size, MSG_NOSIGNAL);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return -1;
+        bytes += count;
+        size -= (size_t)count;
+    }
+    return 0;
+}
+
+/* Frames are a kind byte, a big-endian u16 length and a bounded payload. */
+#define HOST_FRAME_LIMIT 1024
+
+static int send_frame(int fd, unsigned char kind, const void *payload, size_t length) {
+    if (length > 0xffff) return -1;
+    unsigned char header[3] = {kind, (unsigned char)(length >> 8), (unsigned char)length};
+    return send_all(fd, header, sizeof(header)) || send_all(fd, payload, length) ? -1 : 0;
+}
+
+static int read_all(int fd, void *data, size_t size) {
+    unsigned char *bytes = data;
+    while (size) {
+        ssize_t count = read(fd, bytes, size);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return -1;
+        bytes += count;
+        size -= (size_t)count;
+    }
+    return 0;
+}
+
+/* The payload buffer holds HOST_FRAME_LIMIT + 1 bytes; text payloads end with a NUL. */
+static int read_frame(int fd, unsigned char *kind, unsigned char *payload, size_t *length) {
+    unsigned char header[3];
+    if (read_all(fd, header, sizeof(header))) return -1;
+    *kind = header[0];
+    *length = (size_t)header[1] << 8 | header[2];
+    if (*length > HOST_FRAME_LIMIT || read_all(fd, payload, *length)) return -1;
+    payload[*length] = 0;
+    return 0;
+}
+
+static uint32_t read_u32(const unsigned char *bytes) {
+    return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
+}
+
+
+/* The host validates the address again and answers with the request's dispatch result. */
+static int forward_uri(void *owner, uint32_t request, const char *uri) {
+    unsigned char payload[4 + MD_URI_LIMIT] = {request >> 24, request >> 16, request >> 8, request};
+    size_t length = strlen(uri);
+    if (!length || length > MD_URI_LIMIT) return -1;
+    memcpy(payload + 4, uri, length);
+    return send_frame(*(int *)owner, 5, payload, 4 + length);
+}
+
+static int forward_notification(void *owner, const MdNotification *notification) {
+    unsigned char payload[MD_NOTIFY_FRAME_BYTES];
+    size_t length = md_notification_encode(notification, payload, sizeof(payload));
+    return length ? send_frame(*(int *)owner, 2, payload, length) : -1;
+}
+
+static int forward_close(void *owner, uint32_t id) {
+    unsigned char payload[4] = {id >> 24, id >> 16, id >> 8, id};
+    return send_frame(*(int *)owner, 3, payload, sizeof(payload));
+}
+
+
+static int forward_tray(void *owner, unsigned char kind, const unsigned char *payload, size_t length) {
+    return send_frame(*(int *)owner, kind, payload, length);
+}
+
+/* A malformed host frame ends the worker, like a closed endpoint. */
+static int host_frame(MdSettings *settings, MdNotifications *notifications, MdTray *tray,
+        unsigned char kind, const unsigned char *payload, size_t length) {
+    if (kind == 1 && length == 1 && payload[0] <= 2) {
+        md_settings_changed(settings, payload[0]);
+        return 0;
+    }
+    if (kind == 2 && length > 4 && !memchr(payload + 4, 0, length - 4)) {
+        md_notifications_action(notifications, read_u32(payload), (const char *)payload + 4);
+        return 0;
+    }
+    if (kind == 3 && length == 5) {
+        md_notifications_closed(notifications, read_u32(payload), payload[4]);
+        return 0;
+    }
+    /* An OpenURI result: 1 when Android dispatched the address, 0 when it did not. */
+    if (kind == 4 && length == 5 && read_u32(payload) && payload[4] <= 1) {
+        md_settings_uri_opened(settings, read_u32(payload), payload[4]);
+        return 0;
+    }
+    if (kind == 5 && length == 5 && payload[4] >= MD_TRAY_ACTIVATE && payload[4] <= MD_TRAY_SCROLL_DOWN)
+        md_tray_action(tray, read_u32(payload), payload[4]);
+    else if (kind == 6 && length == 4) md_tray_menu_shown(tray, read_u32(payload));
+    else if (kind == 7 && length == 8) md_tray_menu_event(tray, read_u32(payload), (int32_t)read_u32(payload + 4));
+    else return -1;
+    return 0;
+}
+
+struct services { MdSettings *settings; MdBusService *notifications; MdTray *tray; int endpoint; };
+
+static DBusHandlerResult name_lost(DBusConnection *bus, DBusMessage *signal, void *data) {
+    (void)bus;
+    if (!dbus_message_has_sender(signal, DBUS_SERVICE_DBUS)
+            || !dbus_message_is_signal(signal, DBUS_INTERFACE_DBUS, "NameLost"))
+        return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    const char *name;
+    struct services *owned = data;
+    if (dbus_message_get_args(signal, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_INVALID)) {
+        if (owned->settings->service.bus && !strcmp(name, owned->settings->service.name))
+            md_settings_close(owned->settings);
+        if (owned->tray->service.bus && !strcmp(name, owned->tray->service.name))
+            md_tray_close(owned->tray);
+        if (owned->notifications->bus && !strcmp(name, owned->notifications->name)) {
+            md_service_drop(owned->notifications);
+            if (send_frame(owned->endpoint, 4, "", 0)) shutdown(owned->endpoint, SHUT_RDWR);
+        }
+    }
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+}
+
 static void serve(int ready) {
     int preferences = connect_preferences();
-    unsigned char scheme, status = 0;
+    unsigned char kind, payload[HOST_FRAME_LIMIT + 1], status = 0;
+    size_t length;
     MdSettings settings = {0};
-    if (preferences < 0 || read(preferences, &scheme, 1) != 1 || scheme > 2) goto done;
-    int admitted = md_settings_open(&settings, scheme);
-    if (admitted <= 0) goto done;
+    MdTray tray = {0};
+    MdNotifications notifications = {0};
+    DBusConnection *bus = NULL;
+    /* The host's first frame is the current color scheme. */
+    if (preferences < 0 || read_frame(preferences, &kind, payload, &length)
+            || kind != 1 || length != 1 || payload[0] > 2) goto done;
+    bus = dbus_bus_get_private(DBUS_BUS_SESSION, NULL);
+    if (!bus) goto done;
+    dbus_connection_set_exit_on_disconnect(bus, FALSE);
+    /* Image hints arrive inline, even though only bounded text/actions are forwarded. */
+    dbus_connection_set_max_message_size(bus, 8 << 20);
+    dbus_connection_set_max_received_size(bus, 16 << 20);
+    struct services owned = {&settings, &notifications.service, &tray, preferences};
+    if (!dbus_connection_add_filter(bus, name_lost, &owned, NULL)) goto done;
+    md_settings_open(&settings, bus, payload[0], forward_uri, &preferences);
+    md_notifications_open(&notifications, bus, forward_notification, forward_close, &preferences);
+    md_tray_open(&tray, bus, forward_tray, &preferences);
+    if (!settings.service.bus && !notifications.service.bus && !tray.service.bus) goto done;
     int busfd;
-    if (!dbus_connection_get_unix_fd(settings.bus, &busfd)) goto done;
+    if (!dbus_connection_get_unix_fd(bus, &busfd)) goto done;
     status = 1;
     if (write(ready, &status, 1) != 1) goto done;
     close(ready); ready = -1;
     for (;;) {
-        if (settings.replaced || !dbus_connection_get_is_connected(settings.bus)) break;
-        DBusDispatchStatus dispatch = dbus_connection_get_dispatch_status(settings.bus);
+        if ((!settings.service.bus && !notifications.service.bus && !tray.service.bus) || !dbus_connection_get_is_connected(bus)) break;
+        DBusDispatchStatus dispatch = dbus_connection_get_dispatch_status(bus);
         struct pollfd fds[] = {
             {.fd = preferences, .events = POLLIN},
-            {.fd = busfd, .events = POLLIN | (dbus_connection_has_messages_to_send(settings.bus) ? POLLOUT : 0)}
+            {.fd = busfd, .events = POLLIN | (dbus_connection_has_messages_to_send(bus) ? POLLOUT : 0)}
         };
-        /* EVENT_WAIT: D-Bus traffic, changed preference or endpoint closure; no periodic wake-up. */
+        /* EVENT_WAIT: D-Bus traffic, a host frame or endpoint closure; no periodic wake-up. */
         int result = poll(fds, 2, dispatch == DBUS_DISPATCH_DATA_REMAINS ? 0 : -1);
         if (result < 0 && errno == EINTR) continue;
         if (result < 0 || (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
-        if (fds[0].revents & POLLIN) {
-            if (read(preferences, &scheme, 1) != 1 || scheme > 2) break;
-            md_settings_changed(&settings, scheme);
-        }
-        if (!dbus_connection_read_write(settings.bus, 0)) break;
-        for (unsigned i = 0; i < 64 && dbus_connection_get_dispatch_status(settings.bus) == DBUS_DISPATCH_DATA_REMAINS; i++)
-            if (dbus_connection_dispatch(settings.bus) == DBUS_DISPATCH_NEED_MEMORY) goto done;
+        /* EVENT_WAIT: the rest of a host frame; the endpoint's receive deadline ends the worker. */
+        if ((fds[0].revents & POLLIN) && (read_frame(preferences, &kind, payload, &length)
+                || host_frame(&settings, &notifications, &tray, kind, payload, length))) break;
+        if (!dbus_connection_read_write(bus, 0)) break;
+        for (unsigned i = 0; i < 64 && dbus_connection_get_dispatch_status(bus) == DBUS_DISPATCH_DATA_REMAINS; i++)
+            if (dbus_connection_dispatch(bus) == DBUS_DISPATCH_NEED_MEMORY) goto done;
     }
 done:
-    md_settings_close(&settings);
+    if (bus) {
+        md_tray_close(&tray);
+        md_service_drop(&notifications.service);
+        md_settings_close(&settings);
+        /* EVENT_WAIT: final OpenURI responses reach the bus; expiry abandons them with the connection. */
+        int64_t deadline = md_deadline_after(1000);
+        while (dbus_connection_get_is_connected(bus) && dbus_connection_has_messages_to_send(bus)) {
+            int left = md_deadline_remaining(deadline);
+            if (left <= 0 || !dbus_connection_read_write(bus, left)) break;
+        }
+        dbus_connection_close(bus);
+        dbus_connection_unref(bus);
+    }
     if (preferences >= 0) close(preferences);
     /* EOF declines admission only after the failed worker has released its resources. */
     if (ready >= 0) close(ready);
@@ -126,7 +279,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: magicdesk-linux-settings -- PROGRAM ARG...\n");
         return 2;
     }
-    if (!getenv("MAGICDESK_APPEARANCE_SOCKET")) launch(argv + 2);
+    const char *endpoint = getenv("MAGICDESK_APPEARANCE_SOCKET");
+    if (!endpoint || !*endpoint) launch(argv + 2);
     if (!getenv("DBUS_SESSION_BUS_ADDRESS")) {
         if (!getenv("MAGICDESK_APPEARANCE_BUS_STARTED")) {
             char **bus = calloc((size_t)argc + 3, sizeof(*bus));

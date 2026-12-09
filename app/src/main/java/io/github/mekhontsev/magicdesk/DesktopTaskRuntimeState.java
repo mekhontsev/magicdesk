@@ -78,6 +78,35 @@ final class DesktopTaskRuntimeState {
         }
     }
 
+    /**
+     * Bounds a window was last observed at and the work area they were laid out for. Unlike a
+     * {@link BoundsObservation} it survives minimizing and fullscreen, where the window keeps
+     * those bounds while the work area can change.
+     */
+    static final class WorkAreaPlacement {
+        private final int mDisplayId;
+        private final Rect mBounds;
+        private final Rect mWorkArea;
+
+        WorkAreaPlacement(final int displayId, final Rect bounds, final Rect workArea) {
+            mDisplayId = displayId;
+            mBounds = copy(bounds);
+            mWorkArea = copy(workArea);
+        }
+
+        int displayId() {
+            return mDisplayId;
+        }
+
+        Rect bounds() {
+            return copy(mBounds);
+        }
+
+        Rect workArea() {
+            return copy(mWorkArea);
+        }
+    }
+
     private final int mTaskId;
     private final WindowLayoutOwnership mLayoutOwnership = new WindowLayoutOwnership();
 
@@ -85,6 +114,7 @@ final class DesktopTaskRuntimeState {
     private BoundsTransition mBoundsTransition;
     private BoundsTransition mBoundsCommand;
     private BoundsObservation mBoundsObservation;
+    private WorkAreaPlacement mWorkAreaPlacement;
     private Rect mWindowRestoreBounds;
     private Rect mArrangedWindowBounds;
     private Rect mPendingSnapBounds;
@@ -180,6 +210,16 @@ final class DesktopTaskRuntimeState {
 
     synchronized void clearBoundsObservation() {
         mBoundsObservation = null;
+    }
+
+    /** Records the work area these bounds were observed with and returns the previous record. */
+    synchronized WorkAreaPlacement observeWorkAreaPlacement(final int displayId,
+            final Rect bounds, final Rect workArea) {
+        final WorkAreaPlacement previous = mWorkAreaPlacement;
+        if (previous != null && previous.mDisplayId == displayId && previous.mBounds.equals(bounds)
+                && previous.mWorkArea.equals(workArea)) return null;
+        mWorkAreaPlacement = new WorkAreaPlacement(displayId, bounds, workArea);
+        return previous;
     }
 
     synchronized Rect windowRestoreBounds() {

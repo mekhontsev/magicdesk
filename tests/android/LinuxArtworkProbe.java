@@ -31,6 +31,25 @@ public final class LinuxArtworkProbe extends android.app.Instrumentation {
                             +" pixels: "+(rendered==null ? "null" : Integer.toHexString(rendered.getPixel(48,48))));
             rendered.recycle();
         }
+        // A theme-style fixture adapted from springkill's stylesheet and xlink examples.
+        byte[] themed = """
+                <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 12 4">
+                  <style>path {fill:#222} .accent {fill:#444} #badge {fill:#555}</style>
+                  <path class="accent" fill="#666" d="M0 0h4v4H0z"/>
+                  <path id="badge" class="accent" d="M4 0h4v4H4z"/>
+                  <defs><rect id="tile" width="4" height="4" fill="currentColor"/></defs>
+                  <g color="#3daee9"><use x="8" xlink:href="#tile"/></g>
+                </svg>
+                """.getBytes(StandardCharsets.UTF_8);
+        Bitmap themedIcon = ApplicationIconBitmap.decode(themed, 96);
+        if (themedIcon == null) throw new AssertionError("Theme SVG was rejected");
+        try {
+            int[] colors={0xff444444,0xff555555,0xff3daee9};
+            for (int i=0;i<colors.length;i++) {
+                int pixel=themedIcon.getPixel(16+i*32,48);
+                if (pixel!=colors[i]) throw new AssertionError("Theme sample "+i+": "+Integer.toHexString(pixel));
+            }
+        } finally { themedIcon.recycle(); }
         for (String input:List.of("<!DOCTYPE svg><svg/>","<svg><image/></svg>","<svg>"))
             if (ApplicationIconBitmap.decode(input.getBytes(StandardCharsets.UTF_8))!=null)
                 throw new AssertionError("Invalid artwork accepted: "+input);

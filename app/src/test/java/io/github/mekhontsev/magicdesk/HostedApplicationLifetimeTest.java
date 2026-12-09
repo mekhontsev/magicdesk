@@ -43,6 +43,26 @@ public final class HostedApplicationLifetimeTest {
         assertFalse(lifetime.quiescent());
     }
 
+    @Test public void trayIconsKeepAnApplicationWithoutWindowsPresent() {
+        var lifetime = new HostedApplicationLifetime();
+        lifetime.windows(true, true);
+        lifetime.icons(true);
+        lifetime.completeLaunch();
+        lifetime.windows(false, false);
+        assertFalse(lifetime.quiescent());
+        lifetime.icons(false);
+        assertTrue(lifetime.quiescent());
+
+        // An application started in the tray never needs a window.
+        var tray = new HostedApplicationLifetime();
+        tray.icons(true);
+        tray.completeLaunch();
+        assertFalse(tray.quiescent());
+        assertFalse(tray.hadWindows());
+        tray.icons(false);
+        assertTrue(tray.quiescent());
+    }
+
     @Test public void unseenApplicationRemainsSubjectToLaunchDeadline() {
         var lifetime = new HostedApplicationLifetime();
         lifetime.windows(true, false);

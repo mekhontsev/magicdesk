@@ -20,7 +20,7 @@ final class X11LaunchSpec {
     final String fileEnvironment;
     final HostedGuestFiles guestFiles;
     final io.github.mekhontsev.magicdesk.hosted.HostedRenderer renderer;
-    private final LinuxAppearanceLaunch appearance;
+    final LinuxAppearanceLaunch appearance;
     private final String shell;
     final java.util.Map<String, String> environment;
     final java.util.List<String> arguments;

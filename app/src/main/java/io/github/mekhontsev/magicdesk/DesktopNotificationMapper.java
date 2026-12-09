@@ -64,13 +64,14 @@ final class DesktopNotificationMapper {
         }
 
         final int userId = FrameworkUserApi.userId(statusBarNotification.getUser());
+        final String linuxLabel = linuxApplication(context.getPackageName(), statusBarNotification.getPackageName(),
+                notification.getChannelId(), extras.getString(LinuxNotifications.EXTRA_APP));
         return new DesktopNotificationListenerService.Entry(
                 statusBarNotification.getKey(),
                 statusBarNotification.getPackageName(),
                 userId,
-                loadApplicationLabel(
-                        context, userId, statusBarNotification.getPackageName()),
-                preview(160, extras.getCharSequence(Notification.EXTRA_TITLE)),
+                linuxLabel.isEmpty() ? loadApplicationLabel(context, userId, statusBarNotification.getPackageName()) : linuxLabel,
+                linuxLabel, preview(160, extras.getCharSequence(Notification.EXTRA_TITLE)),
                 getNotificationText(extras),
                 statusBarNotification.getPostTime(),
                 importance,
@@ -78,6 +79,7 @@ final class DesktopNotificationMapper {
                 notification.contentIntent != null,
                 statusBarNotification.isClearable(),
                 statusBarNotification.isOngoing(),
+                statusBarNotification.isGroup() ? statusBarNotification.getGroupKey() : "",
                 (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0,
                 progress,
                 matchesInterruptionFilter,
@@ -90,7 +92,15 @@ final class DesktopNotificationMapper {
     static boolean includeNotification(String ownPackage, String sourcePackage, String channelId) {
         // Script and terminal messages are user content, unlike the runtime's status notification.
         return !ownPackage.equals(sourcePackage) || UserInteractions.CHANNEL.equals(channelId)
-                || TerminalNotifications.CHANNEL.equals(channelId);
+                || TerminalNotifications.CHANNEL.equals(channelId) || linuxChannel(channelId);
+    }
+
+    static String linuxApplication(String ownPackage, String packageName, String channel, String label) {
+        return ownPackage.equals(packageName) && linuxChannel(channel) && label != null ? preview(60, label) : "";
+    }
+
+    private static boolean linuxChannel(String channelId) {
+        return LinuxNotifications.CHANNEL.equals(channelId) || LinuxNotifications.QUIET_CHANNEL.equals(channelId);
     }
 
     static boolean canInvoke(final Notification.Action action) {

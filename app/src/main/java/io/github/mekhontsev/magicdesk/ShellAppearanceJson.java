@@ -146,7 +146,7 @@ final class ShellAppearanceJson {
         JSONArray requested = start.optJSONArray("sections");
         if (requested == null) sections.addAll(defaults.start().sections());
         else for (int i = 0; i < requested.length(); i++) sections.add(value(ShellComposition.Section.class, requested.getString(i)));
-        if (!sections.contains(ShellComposition.Section.APPS)) throw invalid("/composition/start/sections", "apps is required");
+        if (!ShellComposition.Start.validSections(sections)) throw invalid("/composition/start/sections", "choose apps or individual sources, without duplicates");
         return new ShellComposition(panels, new ShellComposition.Start(sections,
                 value(ShellComposition.Presentation.class, start.optString("presentation", "grid")),
                 start.optInt("tileWidthDp", defaults.start().tileWidthDp()), start.optInt("iconSizeDp", 44),

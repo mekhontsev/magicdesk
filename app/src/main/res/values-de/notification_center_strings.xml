@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_group_title">%1$s · %2$d</string>
+    <string name="notification_group_expand">Alle anzeigen</string>
+    <string name="notification_group_collapse">Weniger anzeigen</string>
+    <string name="notification_group_clear">Benachrichtigungen dieser App löschen</string>
+    <string name="notification_group_more">%1$d weitere</string>
+</resources>

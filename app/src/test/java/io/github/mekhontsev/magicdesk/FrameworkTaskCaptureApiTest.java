@@ -128,6 +128,56 @@ public final class FrameworkTaskCaptureApiTest {
                 + RuntimeSourceFixture.nestedClass("FrameworkTaskCaptureApi", "SnapshotImage"), "CaptureRequest");
     }
 
+    @Test public void previewScalingKeepsAspectAndReleasesEveryIntermediate() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static List<Bitmap> created = new ArrayList<>();
+                static class Bitmap {
+                    final int width, height;
+                    boolean recycled;
+                    Bitmap(int width, int height) { this.width = width; this.height = height; }
+                    int getWidth() { return width; }
+                    int getHeight() { return height; }
+                    void recycle() { recycled = true; }
+                    static Bitmap createScaledBitmap(Bitmap source, int width, int height, boolean filter) {
+                        check(filter && !source.recycled, "filtered scaling of a live bitmap");
+                        Bitmap scaled = new Bitmap(width, height);
+                        created.add(scaled);
+                        return scaled;
+                    }
+                }
+                static void size(int[] actual, int width, int height, String message) {
+                    check(actual[0] == width && actual[1] == height,
+                            message + ": " + actual[0] + "x" + actual[1]);
+                }
+                public static void verify() {
+                    size(fittedSize(3392, 2400, 400, 240), 339, 240, "height bound");
+                    size(fittedSize(1000, 100, 400, 240), 400, 40, "width bound");
+                    size(fittedSize(300, 200, 400, 240), 300, 200, "never enlarged");
+                    size(fittedSize(3392, 2400, 0, 0), 3392, 2400, "unbounded");
+                    size(fittedSize(3392, 2400, 0, 600), 848, 600, "one bound");
+                    size(fittedSize(8000, 1, 400, 240), 400, 1, "never empty");
+                    try { fittedSize(1, 1, -1, 0); throw new AssertionError("negative bound accepted"); }
+                    catch (IllegalArgumentException expected) { }
+
+                    Bitmap source = new Bitmap(3392, 2400);
+                    Bitmap result = fit(source, 400, 240);
+                    check(result.width == 339 && result.height == 240, "fitted result");
+                    check(source.recycled && !result.recycled, "source released, result kept");
+                    // 1696x1200, 848x600 and 424x300 before the final bilinear step.
+                    check(created.size() == 4 && created.get(2).width == 424, "halved first: " + created.size());
+                    for (Bitmap step : created) {
+                        if (step != result) check(step.recycled, "intermediate released");
+                    }
+                    created.clear();
+                    Bitmap small = new Bitmap(300, 200);
+                    check(fit(small, 400, 240) == small && !small.recycled && created.isEmpty(),
+                            "a fitting capture is returned unchanged");
+                    Bitmap full = new Bitmap(800, 600);
+                    check(fit(full, 0, 0) == full && !full.recycled, "unbounded capture kept");
+                }
+                """ + RuntimeSourceFixture.methods("FrameworkTaskCaptureApi", "fit", "replace", "fittedSize"));
+    }
+
     @Test public void missingTaskFailsWithoutCapturingAnotherSource() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static int calls;

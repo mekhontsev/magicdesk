@@ -459,6 +459,7 @@ public final class CompatibilityDiagnostics {
                 .append('\n');
         appendApplicationPresentationProfiles(report);
         report.append("Desktop system theme: ").append(DesktopSystemTheme.diagnostics()).append('\n');
+        report.append("Desktop built-in density: ").append(DesktopDisplayDensity.diagnostics()).append('\n');
         snapshot.appendIntegrations(report);
         report.append("Embedded Termux PTY: ")
                 .append(TermuxPtyTransport.diagnostics(context))

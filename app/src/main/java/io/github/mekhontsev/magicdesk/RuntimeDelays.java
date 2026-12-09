@@ -10,6 +10,8 @@ public final class RuntimeDelays {
     private static volatile String sLastReason = "none";
     public enum Reason {
         INPUT_GESTURE,
+        NOTIFICATION_EXPIRY,
+        NOTIFICATION_PACING,
         SUPERVISOR_BACKOFF,
         VENDOR_COMMAND_SETTLE,
         WATCHDOG_TICK,

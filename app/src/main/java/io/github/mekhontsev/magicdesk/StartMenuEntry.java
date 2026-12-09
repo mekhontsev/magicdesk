@@ -92,7 +92,11 @@ final class StartMenuEntry {
         if (recent != null) return "recent|" + recent.key();
         if (task != null) { return "task|" + task.userId + "|" + task.taskId; }
         if (app != null) { return "app|" + app.identity.persistentKey() + "|" + app.launchTarget.stableKey(); }
-        if (desktopApplication != null) { return "command|" + desktopApplication.desktopFilePath; }
+        if (desktopApplication != null) {
+            // File-less Intent entries, such as settings pages, have no path to distinguish them.
+            return desktopApplication.desktopFilePath.isEmpty() && desktopApplication.shortcut.hasIntentLaunch()
+                    ? "intent|" + desktopApplication.shortcut.intentUri : "command|" + desktopApplication.desktopFilePath;
+        }
         if (builtIn != null) { return "builtin|" + builtIn.launchTarget.stableKey(); }
         if (action != null) { return "action|" + action.name(); }
         if (file != null) { return "file|" + file.absolutePath; }

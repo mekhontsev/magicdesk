@@ -49,7 +49,9 @@ final class TaskbarController {
     private ShellComposition.Clock mClockPresentation;
     private java.util.Locale mClockLocale;
     private final DesktopMediaVolume mMediaVolume;
+    private final DesktopNetworkStatus mNetwork;
     private TaskbarStatusIndicators mStatusIndicators;
+    private DesktopTrayStrip mTray;
     private boolean mPhoneActionVisible;
     private Button mStartButton;
     private LinearLayout mPins;
@@ -71,10 +73,11 @@ final class TaskbarController {
 
     TaskbarController(
             final DesktopShellActivity activity,
-            final DesktopUiFactory ui, final DesktopMediaVolume volume) {
+            final DesktopUiFactory ui, final DesktopMediaVolume volume, final DesktopNetworkStatus network) {
         mActivity = activity;
         mUi = ui;
         mMediaVolume = volume;
+        mNetwork = network;
         mInputMethodMenu = new InputMethodMenuController(activity, ui);
         mOverflow = new TaskbarOverflowController(
                 activity, ui, this::activate);
@@ -299,11 +302,17 @@ final class TaskbarController {
         mActivity.registerAutomationUiElement(
                 mSystemButton, "taskbar.quick_controls", "button",
                 mActivity.getString(R.string.section_quick_controls));
-        addButton(taskbar, Kind.QUICK_CONTROLS, mSystemButton);
+        mTray = new DesktopTrayStrip(mActivity, mUi, mSystemButton, () -> {
+            if (!mCreated) return;
+            for (var panel : mPanels.values()) panel.allocate();
+            updateStatusSubscriptions();
+            mActivity.onTaskbarContentChanged();
+        });
+        addComponent(taskbar, Kind.QUICK_CONTROLS, mTray.strip, new LinearLayout.LayoutParams(-2, -1));
 
         var network = statusButton(taskbar, Kind.NETWORK, R.drawable.ic_network_off, R.string.appearance_network);
         var volume = statusButton(taskbar, Kind.VOLUME, R.drawable.ic_volume, R.string.appearance_volume);
-        mStatusIndicators = new TaskbarStatusIndicators(network, volume, mMediaVolume);
+        mStatusIndicators = new TaskbarStatusIndicators(network, volume, mMediaVolume, mNetwork);
 
         mBatteryStatus = new TextView(mActivity);
         UiAppearance.text(mBatteryStatus, UiColor.MUTED);
@@ -315,7 +324,7 @@ final class TaskbarController {
         mBatteryStatus.setFocusable(true);
         UiAppearance.component(mBatteryStatus, ShellControls.Role.PANEL_BUTTON);
         mBatteryStatus.setOnClickListener(view ->
-                mActivity.toggleSystemPanel());
+                mActivity.toggleSystemPanel(Kind.BATTERY));
         mActivity.registerAutomationUiElement(
                 mBatteryStatus, "taskbar.battery", "button",
                 mActivity.getString(R.string.battery_status_unknown));
@@ -345,6 +354,10 @@ final class TaskbarController {
         addComponent(taskbar, Kind.CLOCK, clock, new LinearLayout.LayoutParams(
                 desktopDp(72, 50),
                 LinearLayout.LayoutParams.MATCH_PARENT));
+        mTray.system(Kind.NETWORK, network);
+        mTray.system(Kind.VOLUME, volume);
+        mTray.system(Kind.BATTERY, mBatteryStatus);
+        mTray.refresh();
         taskbar.removeAllViews();
         mCreated = true;
         AppearanceStore.listen(mAppearanceChanged);
@@ -366,6 +379,7 @@ final class TaskbarController {
         mPhoneScreenButton = null;
         ResourceCleanup.run(() -> AppearanceStore.unlisten(mAppearanceChanged), mContentRequests::close,
                 mOverflow::release, mInputMethodMenu::release, () -> {
+                    if (mTray != null) mTray.close();
                     if (mStatusIndicators != null) mStatusIndicators.close();
                 });
     }
@@ -435,6 +449,10 @@ final class TaskbarController {
     private void applyAppearance() {
         if (!mCreated) return;
         var definitions = AppearanceStore.current(mActivity).composition().panels();
+        var shown = java.util.EnumSet.noneOf(Kind.class);
+        for (var panel : definitions) for (var item : panel.components())
+            if (themeShows(item)) shown.add(item.type());
+        mTray.configure(shown);
         var ids = definitions.stream().map(ShellPanel::id).toList();
         mPanels.keySet().removeIf(id -> !ids.contains(id));
         // Detach only moved/removed components, preserving live controls and their service bindings.
@@ -488,14 +506,24 @@ final class TaskbarController {
                 .filter(c -> c.type() == kind).findFirst().orElse(ShellComposition.Component.of(kind));
     }
 
-    private boolean componentVisible(ShellComposition.Component item) {
+    private boolean themeShows(ShellComposition.Component item) {
         final var metrics = mActivity.getResources().getDisplayMetrics();
         return item.visible(mActivity.isCompactDesktopPreview(), mActivity.getCurrentDisplayId() != Display.DEFAULT_DISPLAY,
-                Math.round(metrics.widthPixels / metrics.density))
+                Math.round(metrics.widthPixels / metrics.density));
+    }
+
+    private boolean componentVisible(ShellComposition.Component item) {
+        return themeShows(item) && (!mCreated || !mTray.hidden(item.type()))
                 && (item.type() != Kind.PHONE_SCREEN || mPhoneActionVisible);
     }
 
+    private int trayButtonExtent(ShellComposition.Component item, ShellPanel panel) {
+        return dp(item.widthDp() == 0 ? metrics(panel).itemExtent() : item.widthDp());
+    }
+
     private int componentLength(ShellComposition.Component item, ShellPanel panel) {
+        if (item.type() == Kind.QUICK_CONTROLS)
+            return trayButtonExtent(item, panel) * (mCreated ? mTray.buttonCount() : 1);
         if (item.widthDp() != 0) return dp(item.widthDp());
         var metrics = metrics(panel);
         if (item.type() == Kind.TASKS) return dp(metrics.itemExtent());
@@ -553,6 +581,7 @@ final class TaskbarController {
                     view = spacers.get(spacer++);
                 } else view = mComponents.get(item.type());
                 ordered.add(view);
+                if (item.type() == Kind.QUICK_CONTROLS) mTray.sizeButtons(axis, trayButtonExtent(item, value));
                 if (view instanceof ImageButton icon) {
                     int inset = dp(metrics(value).iconInset());
                     UiAppearance.componentPadding(icon, inset, inset, inset, inset);
@@ -1023,7 +1052,7 @@ final class TaskbarController {
 
     private ImageButton statusButton(LinearLayout bar, Kind kind, int icon, int label) {
         var button = taskbarButton(icon, label);
-        button.setOnClickListener(view -> mActivity.toggleSystemPanel());
+        button.setOnClickListener(view -> mActivity.toggleSystemPanel(kind));
         mActivity.registerAutomationUiElement(button, "taskbar." + kind.name().toLowerCase(java.util.Locale.ROOT),
                 "button", mActivity.getString(label));
         addButton(bar, kind, button);

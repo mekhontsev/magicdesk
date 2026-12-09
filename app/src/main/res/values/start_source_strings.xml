@@ -1,0 +1,28 @@
+<resources>
+    <string name="start_detail_settings">Android settings</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Network and internet</string>
+    <string name="settings_page_display">Display</string>
+    <string name="settings_page_sound">Sound and vibration</string>
+    <string name="settings_page_notifications">App notifications</string>
+    <string name="settings_page_battery">Battery</string>
+    <string name="settings_page_apps">Installed apps</string>
+    <string name="settings_page_default_apps">Default apps</string>
+    <string name="settings_page_storage">Storage</string>
+    <string name="settings_page_language">Languages</string>
+    <string name="settings_page_keyboard">On-screen keyboard</string>
+    <string name="settings_page_physical_keyboard">Physical keyboard</string>
+    <string name="settings_page_date">Date and time</string>
+    <string name="settings_page_accessibility">Accessibility</string>
+    <string name="settings_page_location">Location</string>
+    <string name="settings_page_security">Security</string>
+    <string name="settings_page_about">About device</string>
+    <string name="settings_page_developer">Developer options</string>
+    <string name="settings_page_vpn" translatable="false">VPN</string>
+    <string name="start_section_android">Android</string>
+    <string name="start_section_magicdesk" translatable="false">MagicDesk</string>
+    <string name="start_section_termux" translatable="false">Termux</string>
+    <string name="start_section_linux" translatable="false">Linux</string>
+    <string name="start_section_shortcuts">Desktop shortcuts</string>
+</resources>

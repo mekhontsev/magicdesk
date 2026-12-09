@@ -446,6 +446,14 @@
             android:taskAffinity=""
             android:theme="@style/TransparentActivityTheme" />
         <activity
+            android:name=".LinuxNotificationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/TransparentActivityTheme" />
+        <receiver android:name=".LinuxNotificationReceiver" android:exported="false" />
+        <activity
             android:name=".UserPromptActivity"
             android:exported="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
@@ -465,6 +473,16 @@
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.displayviewer"
             android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize" />
+        <activity
+            android:name=".LinuxInstallActivity"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:icon="@drawable/ic_linux_install"
+            android:label="@string/linux_install_title"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.linuxinstall"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".GraphicalSessionsActivity"
             android:exported="true"

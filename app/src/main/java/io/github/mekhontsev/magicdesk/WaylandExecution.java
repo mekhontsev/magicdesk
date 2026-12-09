@@ -24,7 +24,7 @@ final class WaylandExecution {
     private final String executorPackage;
     final HostedGuestFiles guestFiles;
     private final String fileEnvironment;
-    private final LinuxAppearanceLaunch appearance;
+    final LinuxAppearanceLaunch appearance;
     private final GraphicalConnectionMode connectionMode;
     private final int initialWidth, initialHeight;
     private final double initialScale;
@@ -86,6 +86,7 @@ final class WaylandExecution {
         guestFiles.configure(environment);
         if (commands.uid == 2000 && !fileEnvironment.isEmpty()) environment.put("MAGICDESK_GUEST_FILES_SOCKET", "");
         appearance.configure(environment);
+        if (commands.uid == 2000) LinuxAppearanceLaunch.useExecutorAdmission(environment);
         if (!fileEnvironment.isEmpty()) environment.put("MAGICDESK_WAYLAND_GUEST_CONTENT", "/tmp/magicdesk-wayland/content");
         environment.put("XKB_CONFIG_ROOT", commands.termux == null ? HostedKeyboardData.prepare(context, commands, keyboard)
                 : keyboard.isEmpty() ? new java.io.File(commands.home).getParent() + "/usr/share/X11/xkb" : keyboard);

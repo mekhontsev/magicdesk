@@ -401,6 +401,17 @@ final class DesktopSessionTransitionCoordinator {
                     "Could not restore secondary display default mode",
                     error.getMessage(), error);
         }
+        if (target.isDefaultWorkspace()) {
+            // The phone's HOME returns at the phone's own density, not the Desktop's.
+            try {
+                DesktopDisplayDensity.synchronize();
+            } catch (java.io.IOException | RuntimeException error) {
+                success = false;
+                CompatibilityDiagnostics.record("DISPLAY-DPI-003",
+                        "Could not update the Desktop density of the built-in display",
+                        error.getMessage(), error);
+            }
+        }
         try {
             final DesktopHomeRoleLease.RestoredHomePresentation presentation =
                     DesktopHomeRoleLease.finishSessionClose(target);

@@ -36,7 +36,7 @@
         { "type": "clock" }
       ]
     }],
-    "start": { "sections": ["apps", "running", "recent", "tools"], "presentation": "list", "tileWidthDp": 100, "iconSizeDp": 32 }
+    "start": { "sections": ["android", "magicdesk", "termux", "linux", "shortcuts", "running", "recent", "tools"], "presentation": "list", "tileWidthDp": 100, "iconSizeDp": 32 }
   },
   "feedback": { "normal": "transparent", "hover": "surface", "pressed": "hover", "selected": "surface", "focused": "hover", "disabled": "transparent", "outline": "accent" },
   "motion": { "panels": "fade", "taskbar": "none", "durationMs": 100, "feedbackMs": 0, "wallpaper": true }

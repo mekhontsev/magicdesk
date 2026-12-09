@@ -782,6 +782,7 @@ public final class MagicDeskRuntimeService extends Service
     private void handleDesktopOwnershipRefreshed(
             final boolean changed) {
         DesktopSystemTheme.refresh();
+        DesktopDisplayDensity.refresh();
         mDisplayInput.reconcileRuntime();
         updateAdaptiveBrightness();
         updateSessionWakeLock();

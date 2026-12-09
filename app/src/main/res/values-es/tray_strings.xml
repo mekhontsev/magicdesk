@@ -1,0 +1,5 @@
+<resources>
+    <string name="tray_show_hidden">Mostrar iconos ocultos</string>
+    <string name="tray_hide_icon">Mover a iconos ocultos</string>
+    <string name="tray_show_icon">Mostrar en la barra de tareas</string>
+</resources>

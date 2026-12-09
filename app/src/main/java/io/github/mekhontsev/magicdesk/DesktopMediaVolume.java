@@ -3,8 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import android.content.Context;
 import android.content.IntentFilter;
 import android.media.AudioManager;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.function.Consumer;
 
 /** Main-thread media stream shared by the tray and Quick Controls on this workspace. */
@@ -13,8 +11,7 @@ final class DesktopMediaVolume {
     private static final int STREAM = AudioManager.STREAM_MUSIC;
     private final Context context;
     private final AudioManager audio;
-    private final UiSubscriptions changes = new UiSubscriptions();
-    private final LinkedHashSet<Consumer<Level>> listeners = new LinkedHashSet<>();
+    private final SharedUiObservation<Level> changes = new SharedUiObservation<>(this::register);
 
     DesktopMediaVolume(Context context) {
         this.context = context;
@@ -27,22 +24,19 @@ final class DesktopMediaVolume {
     }
 
     void observe(UiSubscriptions.Scope scope, Consumer<Level> listener) {
-        scope.acquire(() -> {
-            if (audio != null) changes.start(s -> {
-                var actions = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
-                actions.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
-                s.receive(context, actions, intent -> {
-                    if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", STREAM) != STREAM) return;
-                    Level level = read();
-                    for (var next : List.copyOf(listeners)) next.accept(level);
-                });
+        changes.observe(scope, listener);
+    }
+
+    private void register(UiSubscriptions.Scope scope, Consumer<Level> publish) {
+        if (audio != null) {
+            var actions = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+            actions.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
+            scope.receive(context, actions, intent -> {
+                if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", STREAM) == STREAM)
+                    publish.accept(read());
             });
-            listeners.add(listener);
-        }, () -> {
-            listeners.remove(listener);
-            if (listeners.isEmpty()) changes.stop();
-        });
-        if (scope.isActive()) listener.accept(read());
+        }
+        publish.accept(read());
     }
 
     void set(int value) {

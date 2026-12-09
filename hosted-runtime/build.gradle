@@ -22,7 +22,10 @@ android {
     }
 }
 
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    implementation project(':connection-runtime')
+    testImplementation 'junit:junit:4.13.2'
+}
 
 if (termux) {
     def configure = tasks.register('configureGraphics', Exec) {

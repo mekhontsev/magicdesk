@@ -107,8 +107,16 @@ public final class DisplayProfileController {
                 : DisplayNames.name(display);
     }
 
+    /** The suggested density; on the built-in screen it is offered, never applied by default. */
     int getRecommendedDpi() {
-        return initialDpi(getProfileDisplay());
+        final Display display = getProfileDisplay();
+        if (display != null && display.getDisplayId() == Display.DEFAULT_DISPLAY) {
+            final Display.Mode mode = display.getMode();
+            return mode == null ? DesktopPreferences.SYSTEM_DESKTOP_DPI
+                    : DisplayDensityPolicy.recommendedBuiltInDpi(mode.getPhysicalWidth(),
+                            mode.getPhysicalHeight(), DisplayMetrics.DENSITY_DEVICE_STABLE);
+        }
+        return initialDpi(display);
     }
 
     public static DisplayProfileStore.Profile prepareExternalProfile(
@@ -254,6 +262,7 @@ public final class DisplayProfileController {
     }
 
     private static int initialDpi(final Display display) {
+        // The built-in screen keeps the phone's own density unless the user chooses another.
         if (display == null
                 || display.getDisplayId() == Display.DEFAULT_DISPLAY) {
             return DesktopPreferences.SYSTEM_DESKTOP_DPI;
@@ -267,6 +276,22 @@ public final class DisplayProfileController {
                 mode.getPhysicalWidth(),
                 mode.getPhysicalHeight(),
                 DisplayMetrics.DENSITY_DEVICE_STABLE);
+    }
+
+    /**
+     * The density of Desktop on the built-in screen: the choice saved for that screen, which
+     * also seeds displays created from it, or else the phone's own density. Android persists
+     * this override globally, so Desktop changes it only after an explicit choice.
+     */
+    static int builtInDesktopDpi(final Context context) {
+        final DisplayManager manager = context.getSystemService(DisplayManager.class);
+        final Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);
+        if (display == null) {
+            return DesktopPreferences.SYSTEM_DESKTOP_DPI;
+        }
+        final DisplayProfileStore.Profile profile = DisplayProfileStore.load(profileKey(display),
+                DesktopPreferences.SYSTEM_DESKTOP_DPI);
+        return profile.dpiExplicit ? profile.dpi : DesktopPreferences.SYSTEM_DESKTOP_DPI;
     }
 
     interface Host {

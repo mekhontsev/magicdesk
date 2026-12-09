@@ -1,0 +1,5 @@
+<resources>
+    <string name="tray_show_hidden">Afficher les icônes masquées</string>
+    <string name="tray_hide_icon">Déplacer vers les icônes masquées</string>
+    <string name="tray_show_icon">Afficher dans la barre des tâches</string>
+</resources>

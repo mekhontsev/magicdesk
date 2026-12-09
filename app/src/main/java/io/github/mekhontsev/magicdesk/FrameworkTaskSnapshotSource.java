@@ -145,6 +145,31 @@ final class FrameworkTaskSnapshotSource {
         Object token() throws ReflectiveOperationException { return HiddenTaskApi.getTaskToken(task); }
     }
 
+    record HomeRoot(int rootId, int leafId, int area, int user, String component, Object token) {}
+
+    /** Resolve a HOME root only when its entire contents are the indicated launcher. */
+    static HomeRoot findHomeRoot(Object service, int display, int id) throws ReflectiveOperationException {
+        for (Object root : HiddenTaskApi.getRootTaskInfos(service, display)) {
+            final int rootId = HiddenTaskApi.getTaskId(root);
+            final int[] children = HiddenTaskApi.getRootTaskChildTaskIds(root);
+            if (children.length > 1) continue;
+            final int leafId = children.length == 0 ? rootId : children[0];
+            if (id != rootId && id != leafId) continue;
+            if (HiddenTaskApi.getTaskActivityType(root) != FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME
+                    || HiddenTaskApi.getTaskDisplayId(root) != display) return null;
+            final int area = HiddenTaskApi.getTaskDisplayAreaFeatureId(root);
+            final Object leaf = rootId == leafId ? root : HiddenTaskApi.findTask(service, display, leafId);
+            if (leaf == null || area < 0 || HiddenTaskApi.getTaskDisplayAreaFeatureId(leaf) != area
+                    || HiddenTaskApi.getTaskDisplayId(leaf) != display) return null;
+            final String component = flatten(HiddenTaskApi.getTaskComponent(leaf));
+            if (component.isEmpty() || !component.equals(flatten(HiddenTaskApi.getTaskTopComponent(leaf))))
+                return null;
+            return new HomeRoot(rootId, leafId, area, HiddenTaskApi.getTaskUserId(leaf),
+                    component, HiddenTaskApi.getTaskToken(root));
+        }
+        return null;
+    }
+
     /** Complete top-first root order, independent of leaf-task limits or application state. */
     static List<RootEntry> readRoots(final Object service, final int displayId)
             throws ReflectiveOperationException {

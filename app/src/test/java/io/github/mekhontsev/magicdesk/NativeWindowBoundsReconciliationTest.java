@@ -234,6 +234,121 @@ public final class NativeWindowBoundsReconciliationTest {
     }
 
     @Test
+    public void aWorkAreaChangeKeepsMaximizedAndSnappedWindowsInTheirArrangement() throws Exception {
+        verify("""
+                f.sample(ordinary); f.sample(work);
+                check(ordinary.equals(f.state().windowRestoreBounds()), "fixture maximize");
+                // A theme moves the taskbar to the top under the maximized window.
+                f.workArea = new Rect(0, 64, 1920, 1080);
+                f.sample(work);
+                check(f.requests.size() == 1 && f.requests.get(0).equals(f.workArea),
+                        "a maximized window kept the previous work area");
+                f.complete(true); f.sample(f.workArea); f.sample(f.workArea);
+                check(f.requests.size() == 1, "the followed window was resized again");
+                check(ordinary.equals(f.state().windowRestoreBounds()), "following lost restore history");
+                Dispatch d = new Dispatch(f);
+                d.snap(f.task, true, -1);
+                Rect quarter = f.getSnappedBounds(true, -1);
+                f.sample(quarter); f.complete(true); f.sample(quarter);
+                f.workArea = new Rect(0, 0, 1920, 1016);
+                f.sample(quarter);
+                Rect followed = f.getSnappedBounds(true, -1);
+                check(f.requests.get(f.requests.size() - 1).equals(followed), "a snapped window lost its arrangement");
+                f.complete(true); f.sample(followed);
+                check(ordinary.equals(f.state().windowRestoreBounds()), "a followed snap lost restore history");
+                d.applyRestoreShortcut(f.task);
+                check(f.requests.get(f.requests.size() - 1).equals(ordinary), "restore did not return to the window");
+                """);
+    }
+
+    @Test
+    public void aWorkAreaChangeMovesOnlyWindowsThatNoLongerFit() throws Exception {
+        verify("""
+                Rect top = new Rect(300, 0, 1200, 700);
+                f.sample(top);
+                f.workArea = new Rect(0, 64, 1920, 1080);
+                f.sample(top);
+                Rect moved = new Rect(300, 64, 1200, 764);
+                check(f.requests.size() == 1 && f.requests.get(0).equals(moved), "a covered window stayed under the bar");
+                f.complete(true); f.sample(moved);
+                check(f.state().windowRestoreBounds() == null, "a moved window gained restore history");
+                check(moved.equals(f.state().lastWindowBounds()), "the moved window is not ordinary geometry");
+                Rect inside = new Rect(300, 200, 1200, 700);
+                f.sample(inside);
+                f.workArea = new Rect(0, 0, 1920, 1016);
+                f.sample(inside);
+                Rect outside = new Rect(-200, 700, 700, 1100);
+                f.sample(outside);
+                f.workArea = new Rect(0, 64, 1920, 1080);
+                f.sample(outside);
+                // Moved together with the change: the new bounds are the user's.
+                f.workArea = new Rect(0, 0, 1920, 1016);
+                f.sample(new Rect(300, 600, 1200, 1050));
+                check(f.requests.size() == 1, "a window that fits, was left outside or was just moved moved again");
+                """);
+    }
+
+    @Test
+    public void anEstimatedWorkAreaDoesNotMoveWindows() throws Exception {
+        verify("""
+                f.sample(ordinary); f.sample(work);
+                Rect top = new Rect(300, 0, 1200, 700);
+                // The shell is recreated: the estimate stands in for its work area.
+                f.shellReports = false;
+                f.workArea = new Rect(0, 64, 1920, 1080);
+                f.sample(work);
+                check(f.requests.isEmpty(), "an estimated work area resized a window");
+                f.shellReports = true;
+                f.workArea = work;
+                f.sample(work);
+                check(f.requests.isEmpty(), "the shell's unchanged work area resized a window");
+                f.workArea = new Rect(0, 64, 1920, 1080);
+                f.sample(work);
+                check(f.requests.size() == 1 && f.requests.get(0).equals(f.workArea),
+                        "the reported change was not followed");
+                """);
+    }
+
+    @Test
+    public void hiddenAndFullscreenWindowsFollowTheWorkAreaWhenTheyReturn() throws Exception {
+        verify("""
+                f.sample(ordinary); f.sample(work);
+                f.task.visible = false; f.sample(work);
+                f.workArea = new Rect(0, 64, 1920, 1080);
+                f.sample(work);
+                check(f.requests.isEmpty(), "a hidden window was resized");
+                f.task.visible = true; f.sample(work);
+                check(f.requests.size() == 1 && f.requests.get(0).equals(f.workArea),
+                        "a shown window kept the previous work area");
+                f.complete(true); f.sample(f.workArea);
+                Rect followed = f.workArea;
+                f.task.fullscreen = true; f.sample(display);
+                f.workArea = new Rect(0, 0, 1920, 1016);
+                f.sample(display);
+                f.task.fullscreen = false; f.sample(followed);
+                check(f.requests.size() == 2 && f.requests.get(1).equals(f.workArea),
+                        "a window leaving fullscreen kept the previous work area");
+                check(ordinary.equals(f.state().windowRestoreBounds()), "following lost restore history");
+                """);
+    }
+
+    @Test
+    public void aRestoreRectangleTheNewBarCoversMovesWithTheWindow() throws Exception {
+        verify("""
+                Rect top = new Rect(300, 0, 1200, 700);
+                f.sample(top); f.sample(work);
+                check(top.equals(f.state().windowRestoreBounds()), "fixture maximize");
+                f.workArea = new Rect(0, 64, 1920, 1080);
+                f.sample(work);
+                f.complete(true); f.sample(f.workArea);
+                Rect moved = new Rect(300, 64, 1200, 764);
+                check(moved.equals(f.state().windowRestoreBounds()), "restore stayed under the bar");
+                new Dispatch(f).applyRestoreShortcut(f.task);
+                check(f.requests.get(f.requests.size() - 1).equals(moved), "restore returned under the bar");
+                """);
+    }
+
+    @Test
     public void observationsDoNotCrossVisibilityModeOrDisplayBoundaries() throws Exception {
         verify("""
                 f.sample(ordinary); f.sample(work);
@@ -491,6 +606,9 @@ public final class NativeWindowBoundsReconciliationTest {
                 Rect workArea = new Rect(0,0,1920,1016);
                 Rect getNativeCaptionSnapArea() { return nativeArea; }
                 Rect getTaskbarMaximizedBounds() { return workArea; }
+                // Null while no Desktop shell reports a work area, as during Activity recreation.
+                boolean shellReports = true;
+                Rect getShellWorkArea() { return shellReports ? workArea : null; }
                 DesktopTaskRuntimeState state() { return mTaskStates.state(task.taskId); }
                 void sample(Rect bounds) { task.bounds=bounds; reconcile(List.of(task)); }
                 void complete(boolean success) { callbacks.remove().onComplete(new TaskRepository.ActionResult(success, "fixture")); }
@@ -524,7 +642,8 @@ public final class NativeWindowBoundsReconciliationTest {
                 "NativeWindowBoundsController", "reconcile", "observeBounds",
                 "getSnappedBounds", "snappedBounds",
                 "rememberRestoreBounds", "occupiesHeight", "getDefaultWindowBounds",
-                "correctNativeCaptionSnapBounds", "sameBounds", "rect", "requestBounds"),
+                "correctNativeCaptionSnapBounds", "sameBounds", "rect", "requestBounds",
+                "followWorkArea", "followWorkAreaBounds", "moveIntoWorkArea", "contains", "fitInside"),
                 java.nio.file.Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedMaximization.java").toAbsolutePath().toString(),
                 java.nio.file.Path.of("src/main/java/io/github/mekhontsev/magicdesk/WindowLayoutPolicy.java").toAbsolutePath().toString(),
                 java.nio.file.Path.of("src/main/java/io/github/mekhontsev/magicdesk/WindowLayoutSession.java").toAbsolutePath().toString(),

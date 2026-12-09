@@ -15,6 +15,7 @@ final class ShellCommandOutput {
 
     interface Sink {
         void write(byte[] bytes, int offset, int length) throws IOException;
+        default void stderr(byte[] bytes, int offset, int length) throws IOException { }
     }
 
     record Result(int exitCode, String workingDirectory, String output,
@@ -37,6 +38,7 @@ final class ShellCommandOutput {
         final Channel stderr = new Channel(marker, (bytes, offset, count) -> {
             diagnostic.write(bytes, offset, count);
             if (destination == null) combined.write(bytes, offset, count);
+            else destination.stderr(bytes, offset, count);
         });
         final DataInputStream input = new DataInputStream(source);
         try {

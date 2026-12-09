@@ -233,15 +233,47 @@ def test_bus_reuse(c, graphics, session):
     print(json.dumps({"busReuse": graphics, "commands": 20, "agents": 1}), flush=True)
 
 
+def test_open_uri(c, session, address):
+    scope = {"sessionId": session}
+    service = "org.freedesktop.portal.Desktop"
+    rule = ("type='signal',sender='" + service +
+            "',interface='org.freedesktop.portal.Request',member='Response'")
+    subscription = c.call("dbus.subscribe", dict(scope, rule=rule))
+    try:
+        request = c.call("dbus.call", dict(scope, destination=service,
+                         path="/org/freedesktop/portal/desktop", interface="org.freedesktop.portal.OpenURI",
+                         member="OpenURI", arguments=[{"type": "s", "value": ""},
+                         {"type": "s", "value": address}, {"type": "a{sv}", "value": []}]))
+        path = request["values"][0]["value"]
+        cursor = subscription["sequence"]
+        end = time.monotonic() + 10
+        while (remaining := end - time.monotonic()) > 0:
+            batch = c.call("dbus.events", dict(scope, after=cursor, wait=True,
+                           timeoutMillis=max(1, int(remaining * 1000))))
+            assert not batch["overflow"], batch
+            for event in batch["events"]:
+                cursor = max(cursor, event["sequence"])
+                if event["path"] == path and event["member"] == "Response":
+                    assert event["values"][0] == {"type": "u", "value": "0"}, event
+                    print(json.dumps({"session": session, "OpenURI": "dispatched", "path": path}))
+                    return
+        raise AssertionError("No dispatch result for " + path)
+    finally:
+        c.call("dbus.release", dict(scope, subscriptionId=subscription["subscriptionId"]))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--install-apk", type=Path)
     parser.add_argument("--call")
     parser.add_argument("--args", default="{}")
     parser.add_argument("--session", help="Run fixtures inside an explicitly selected existing Linux session")
+    parser.add_argument("--open-uri", metavar="URL", help="With --session: open this address on Android and verify the portal reply")
     parser.add_argument("--protocol", default="x11", choices=("x11", "wayland"))
     parser.add_argument("--toolkit", default="gtk", choices=("gtk", "gtk4", "qt"))
     options = parser.parse_args()
+    if options.open_uri and not options.session:
+        parser.error("--open-uri requires --session")
     c = client()
     if options.install_apk:
         state = c.call("get_state")
@@ -249,7 +281,9 @@ def main():
             raise RuntimeError("Close owned sessions before install")
         print(json.dumps(transport.update(c, options.install_apk)), flush=True)
         return
-    if options.session:
+    if options.open_uri:
+        test_open_uri(c, options.session, options.open_uri)
+    elif options.session:
         test_console(c, options.session)
         test_ui(c, options.session, options.toolkit)
     elif options.call:

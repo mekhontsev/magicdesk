@@ -78,10 +78,14 @@ that would cover the desktop or disable the taskbar.
 If firmware starts the previous system launcher explicitly in the phone's
 chrome area ([ColorOS reproduction](https://github.com/mekhontsev/magicdesk/issues/42)),
 MagicDesk uses the task's actual display, area, user and HOME
-component to route navigation to the phone workspace. Only that misplaced
-task is kept hidden and non-focusable. Its HOME slot stays occupied; no
-system-wide launch is cancelled. Independent desktops, other profiles and
-launchers in the standard workspace are not redirected.
+component to route navigation to the phone workspace. If that launcher is
+the sole leaf of a HOME root in the chrome area, one transaction hides the
+root, makes it non-focusable and moves it to the bottom of the area. Its HOME
+slot stays occupied without retaining keyboard focus. During the same phone
+HOME lease, a subsequent activation of the identified launcher can reveal the
+desktop even from the standard workspace. MagicDesk never hides or reorders a
+standard-workspace root for this purpose, intercepts the physical key, or
+cancels a system-wide launch.
 
 ## Fullscreen Transactions
 

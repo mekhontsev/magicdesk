@@ -1,0 +1,5 @@
+<resources>
+    <string name="tray_show_hidden">隠れているアイコンを表示</string>
+    <string name="tray_hide_icon">隠れているアイコンに移動</string>
+    <string name="tray_show_icon">タスクバーに表示</string>
+</resources>

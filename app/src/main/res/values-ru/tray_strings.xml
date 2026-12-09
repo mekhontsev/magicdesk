@@ -1,0 +1,5 @@
+<resources>
+    <string name="tray_show_hidden">Показать скрытые значки</string>
+    <string name="tray_hide_icon">Переместить в скрытые значки</string>
+    <string name="tray_show_icon">Показывать на панели задач</string>
+</resources>

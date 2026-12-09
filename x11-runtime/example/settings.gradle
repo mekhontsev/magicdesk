@@ -14,3 +14,5 @@ include ':app', ':x11-runtime'
 project(':x11-runtime').projectDir = file('..')
 include ':hosted-runtime'
 project(':hosted-runtime').projectDir = file('../../hosted-runtime')
+include ':connection-runtime'
+project(':connection-runtime').projectDir = file('../../connection-runtime')

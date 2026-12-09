@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_group_title">%1$s · %2$d</string>
+    <string name="notification_group_expand">全部显示</string>
+    <string name="notification_group_collapse">收起</string>
+    <string name="notification_group_clear">清除此应用的通知</string>
+    <string name="notification_group_more">另有 %1$d 条</string>
+</resources>

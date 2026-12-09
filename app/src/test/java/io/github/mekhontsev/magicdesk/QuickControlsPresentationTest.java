@@ -10,6 +10,15 @@ import org.junit.Test;
 
 public final class QuickControlsPresentationTest {
     @Test
+    public void trayComponentChoosesItsOwnPanelEvenWhenQuickControlsIsElsewhere() throws Exception {
+        verifyPlacement("""
+                f.mActivity.panels.expectedAnchor = ShellComposition.Kind.NETWORK;
+                f.toggle(ShellComposition.Kind.NETWORK);
+                check(f.renders == 1, "network control did not open the panel");
+                """);
+    }
+
+    @Test
     public void compactPanelUsesContentHeightAboveTaskbar() throws Exception {
         verifyPlacement("""
                 f.toggle();
@@ -168,9 +177,10 @@ public final class QuickControlsPresentationTest {
                     DesktopPanelWindowController(Activity activity) { this.activity = activity; }
                     int left, top, width, height;
                     boolean requested;
+                    ShellComposition.Kind expectedAnchor = ShellComposition.Kind.QUICK_CONTROLS;
                     boolean isRequested(Panel panel) { return requested; }
                     ShellPanelPlacement besideComponent(ShellComposition.Kind kind, int w, int h, boolean end, int inset, int gap) {
-                        check(kind == ShellComposition.Kind.QUICK_CONTROLS, "wrong native panel owner");
+                        check(kind == expectedAnchor, "wrong native panel owner");
                         return new ShellPanelPlacement.BesideSurface("taskbar", ShellPanel.Edge.BOTTOM, w, h, end, inset, gap);
                     }
                     boolean show(Panel panel, ShellPanelPlacement placement, boolean focus, String title) {
@@ -213,6 +223,7 @@ public final class QuickControlsPresentationTest {
                 final Panel mPanel = new Panel();
                 final Ui mUi = new Ui();
                 int renders;
+                void toggle() { toggle(ShellComposition.Kind.QUICK_CONTROLS); }
                 int dp(int value) { return value * mUi.density; }
                 void render() { renders++; }
                 public static void verify() {

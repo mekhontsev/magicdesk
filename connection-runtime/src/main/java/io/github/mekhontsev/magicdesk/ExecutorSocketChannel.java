@@ -5,15 +5,15 @@ import android.system.*;
 import java.io.*;
 
 /** IO on an executor-owned socket without changing its SELinux-owned socket options. */
-final class ExecutorSocketChannel implements Closeable {
+public final class ExecutorSocketChannel implements Closeable {
     private final ParcelFileDescriptor socket;
     private final ParcelFileDescriptor[] cancellation;
     private final FileInputStream source;
-    final OutputStream output;
+    public final OutputStream output;
     private volatile boolean closed;
     private boolean reading;
     private volatile long readDeadline;
-    final InputStream input = new InputStream() {
+    public final InputStream input = new InputStream() {
         @Override public int read() throws IOException {
             byte[] one = new byte[1]; return read(one, 0, 1) < 0 ? -1 : one[0] & 255;
         }
@@ -51,13 +51,13 @@ final class ExecutorSocketChannel implements Closeable {
         }
     };
 
-    ExecutorSocketChannel(ParcelFileDescriptor socket) throws IOException {
+    public ExecutorSocketChannel(ParcelFileDescriptor socket) throws IOException {
         this.socket = socket;
         cancellation = ParcelFileDescriptor.createPipe();
         source = new FileInputStream(socket.getFileDescriptor());
         output = new FileOutputStream(socket.getFileDescriptor());
     }
-    void readTimeout(int timeoutMillis) {
+    public void readTimeout(int timeoutMillis) {
         readDeadline = timeoutMillis == 0 ? 0 : android.os.SystemClock.uptimeMillis() + timeoutMillis;
     }
     @Override public synchronized void close() {

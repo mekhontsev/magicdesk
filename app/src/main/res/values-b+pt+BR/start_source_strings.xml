@@ -1,0 +1,24 @@
+<resources>
+    <string name="start_detail_settings">Configurações do Android</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Rede e internet</string>
+    <string name="settings_page_display">Tela</string>
+    <string name="settings_page_sound">Som e vibração</string>
+    <string name="settings_page_notifications">Notificações de apps</string>
+    <string name="settings_page_battery">Bateria</string>
+    <string name="settings_page_apps">Apps instalados</string>
+    <string name="settings_page_default_apps">Apps padrão</string>
+    <string name="settings_page_storage">Armazenamento</string>
+    <string name="settings_page_language">Idiomas</string>
+    <string name="settings_page_keyboard">Teclado na tela</string>
+    <string name="settings_page_physical_keyboard">Teclado físico</string>
+    <string name="settings_page_date">Data e hora</string>
+    <string name="settings_page_accessibility">Acessibilidade</string>
+    <string name="settings_page_location">Local</string>
+    <string name="settings_page_security">Segurança</string>
+    <string name="settings_page_about">Sobre o dispositivo</string>
+    <string name="settings_page_developer">Opções do desenvolvedor</string>
+    <string name="start_section_android">Android</string>
+    <string name="start_section_shortcuts">Atalhos da área de trabalho</string>
+</resources>

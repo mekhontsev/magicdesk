@@ -55,6 +55,7 @@ final class NotificationCenterController {
     private DesktopNotificationListenerService.Snapshot mSnapshot =
             DesktopNotificationListenerService.getSnapshot();
     private LinearLayout mPanel;
+    private final java.util.Set<String> mExpandedGroups = new java.util.HashSet<>();
     private TextView mBadge;
     private ImageButton mButton;
 
@@ -238,20 +239,96 @@ final class NotificationCenterController {
         scroll.setPadding(0, dp(10), 0, 0);
         final LinearLayout list = new LinearLayout(mActivity);
         list.setOrientation(LinearLayout.VERTICAL);
-        for (final DesktopNotificationListenerService.Entry entry
-                : mSnapshot.entries) {
-            final LinearLayout.LayoutParams params =
-                    new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.setMargins(0, 0, 0, dp(8));
-            list.addView(createItem(entry, false), params);
+        for (final NotificationGroups.Group group : NotificationGroups.of(mSnapshot.entries)) {
+            addGroup(list, group);
         }
         scroll.addView(list, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
         mPanel.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+    }
+
+    /**
+     * One application's notifications: a header with expand and clear, then the newest entry,
+     * or all of them while expanded.
+     */
+    private void addGroup(final LinearLayout list,
+            final NotificationGroups.Group group) {
+        final boolean expanded = mExpandedGroups.contains(group.id());
+        final int count = group.entries().size();
+        final LinearLayout header = new LinearLayout(mActivity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), dp(6), 0, dp(4));
+        final TextView app = new TextView(mActivity);
+        app.setText(count > 1 ? mActivity.getString(R.string.notification_group_title,
+                group.appName(), Integer.valueOf(count)) : group.appName());
+        UiAppearance.text(app, MUTED);
+        app.setTextSize(12);
+        app.setTypeface(Typeface.DEFAULT_BOLD);
+        app.setSingleLine(true);
+        app.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(app, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        if (count > 1) {
+            final ImageButton expand = mUi.menuIconButton(R.drawable.ic_chevron_right,
+                    expanded ? R.string.notification_group_collapse : R.string.notification_group_expand);
+            expand.setRotation(expanded ? -90 : 90);
+            expand.setPadding(dp(8), dp(8), dp(8), dp(8));
+            expand.setOnClickListener(view -> toggleGroup(group.id()));
+            header.addView(expand, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            mActivity.registerAutomationUiElement(expand, "notifications.group.expand." + group.id(), "button",
+                    mActivity.getString(expanded ? R.string.notification_group_collapse
+                            : R.string.notification_group_expand));
+        }
+        final java.util.List<String> clearable = group.clearableKeys();
+        // A single entry keeps only its own dismiss button.
+        if (count > 1 && !clearable.isEmpty()) {
+            final ImageButton clear = mUi.menuIconButton(R.drawable.ic_close, R.string.notification_group_clear);
+            clear.setPadding(dp(9), dp(9), dp(9), dp(9));
+            clear.setOnClickListener(view -> {
+                if (!DesktopNotificationListenerService.dismissNotifications(group.entries())) {
+                    mActivity.setErrorStatus("NOTIFICATIONS-002",
+                            mActivity.getString(R.string.status_notifications_unavailable));
+                }
+            });
+            header.addView(clear, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            mActivity.registerAutomationUiElement(clear, "notifications.group.clear." + group.id(), "button",
+                    mActivity.getString(R.string.notification_group_clear));
+        }
+        list.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        final int shown = expanded ? count : 1;
+        for (int index = 0; index < shown; index++) {
+            final var entry = group.entries().get(index);
+            final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, 0, dp(6));
+            final View item = createItem(entry, false);
+            list.addView(item, params);
+            mActivity.registerAutomationUiElement(item, "notifications.item." + entry.key, "button",
+                    TextUtils.isEmpty(entry.title) ? entry.appName : entry.title);
+        }
+        if (!expanded && count > 1) {
+            final TextView more = new TextView(mActivity);
+            more.setText(mActivity.getString(R.string.notification_group_more, Integer.valueOf(count - 1)));
+            UiAppearance.text(more, ACCENT);
+            more.setTextSize(12);
+            more.setPadding(dp(8), dp(4), dp(8), dp(6));
+            more.setBackground(mUi.flatButtonBackground(dp(8)));
+            more.setClickable(true);
+            more.setFocusable(true);
+            more.setOnClickListener(view -> toggleGroup(group.id()));
+            list.addView(more, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        final View gap = new View(mActivity);
+        list.addView(gap, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
+    }
+
+    private void toggleGroup(final String id) {
+        if (!mExpandedGroups.remove(id)) mExpandedGroups.add(id);
+        render();
     }
 
     private void addHeader() {

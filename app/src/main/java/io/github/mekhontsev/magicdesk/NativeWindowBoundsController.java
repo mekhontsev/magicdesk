@@ -97,9 +97,9 @@ final class NativeWindowBoundsController {
     }
 
     Rect getTaskbarMaximizedBounds() {
-        final Rect workArea = mRuntimeState.workAreaBounds();
-        if (workArea != null && !workArea.isEmpty()) {
-            return new Rect(workArea);
+        final Rect workArea = getShellWorkArea();
+        if (workArea != null) {
+            return workArea;
         }
         final Rect bounds = getFullscreenBounds();
         bounds.bottom = Math.max(
@@ -107,6 +107,15 @@ final class NativeWindowBoundsController {
                 bounds.bottom - dp(
                         mRuntimeState.windowContext(), TASKBAR_RESERVE_DP));
         return bounds;
+    }
+
+    /**
+     * The work area the Desktop shell reports, or null while none does, such as while its
+     * Activity is recreated; the estimate used meanwhile must not move windows.
+     */
+    private Rect getShellWorkArea() {
+        final Rect workArea = mRuntimeState.workAreaBounds();
+        return workArea == null || workArea.isEmpty() ? null : new Rect(workArea);
     }
 
     void requestBounds(
@@ -131,6 +140,7 @@ final class NativeWindowBoundsController {
         final int displayId = mRuntimeState.displayId();
         final Rect nativeCaptionSnapArea = getNativeCaptionSnapArea();
         final Rect maximizedBounds = getTaskbarMaximizedBounds();
+        final Rect shellWorkArea = getShellWorkArea();
         for (final TaskRepository.TaskEntry task : tasks) {
             if (task == null) {
                 continue;
@@ -174,6 +184,8 @@ final class NativeWindowBoundsController {
             final DesktopTaskRuntimeState.BoundsObservation previous =
                     state.observeBounds(displayId, task.bounds,
                             nativeCaptionSnapArea, maximizedBounds);
+            final DesktopTaskRuntimeState.WorkAreaPlacement placement = shellWorkArea == null
+                    ? null : state.observeWorkAreaPlacement(displayId, task.bounds, shellWorkArea);
             final Rect correctedSnapBounds =
                     correctNativeCaptionSnapBounds(
                             task.bounds,
@@ -205,9 +217,98 @@ final class NativeWindowBoundsController {
                 requestBounds(task, correctedSnapBounds, true);
                 continue;
             }
+            if (shellWorkArea != null
+                    && followWorkArea(task, state, placement, displayId, shellWorkArea)) {
+                continue;
+            }
             observeBounds(state, task.bounds,
                     nativeCaptionSnapArea, maximizedBounds);
         }
+    }
+
+    /**
+     * Keeps a window's arrangement when the work area changed since its bounds were last
+     * observed, as when a theme moves the taskbar to another edge. A minimized or fullscreen
+     * window follows when it is next observed with those bounds. Returns whether it requested
+     * a placement.
+     */
+    private boolean followWorkArea(
+            final TaskRepository.TaskEntry task,
+            final DesktopTaskRuntimeState state,
+            final DesktopTaskRuntimeState.WorkAreaPlacement placement,
+            final int displayId,
+            final Rect workArea) {
+        if (placement == null || placement.displayId() != displayId) return false;
+        final Rect previousWorkArea = placement.workArea();
+        if (sameBounds(previousWorkArea, workArea)) return false;
+        final Rect restore = state.windowRestoreBounds();
+        final Rect movedRestore = restore == null
+                ? null : moveIntoWorkArea(restore, previousWorkArea, workArea);
+        if (movedRestore != null) state.setWindowRestoreBounds(movedRestore);
+        // Moved or resized together with the change: the new bounds are the user's or the app's.
+        if (!sameBounds(placement.bounds(), task.bounds)) return false;
+        final Rect followed = followWorkAreaBounds(task.bounds, previousWorkArea, workArea);
+        if (followed == null) return false;
+        // A maximized or snapped window keeps its restore history; an ordinary one only moves.
+        requestBounds(task, followed, restore != null);
+        return true;
+    }
+
+    /**
+     * Where a window laid out for the {@code previous} work area goes in the {@code next} one,
+     * or null when it stays: a maximized or snapped window takes the same arrangement there, a
+     * window spanning the old area on one axis spans the new one, and a window that fit inside
+     * the old area moves into the new one, shrinking only if it must. A window left partly
+     * outside the old area stays where it is.
+     */
+    static Rect followWorkAreaBounds(final Rect bounds, final Rect previous, final Rect next) {
+        if (!TaskRepository.hasExplicitBounds(bounds)
+                || !TaskRepository.hasExplicitBounds(previous)
+                || !TaskRepository.hasExplicitBounds(next)
+                || sameBounds(previous, next)) {
+            return null;
+        }
+        Rect followed = null;
+        for (final boolean left : new boolean[] {true, false}) {
+            for (int row = -1; row <= 1 && followed == null; row++) {
+                if (sameBounds(bounds, snappedBounds(previous, left, row))) {
+                    followed = snappedBounds(next, left, row);
+                }
+            }
+        }
+        if (followed == null) {
+            final boolean wide = bounds.left == previous.left && bounds.right == previous.right;
+            final boolean tall = bounds.top == previous.top && bounds.bottom == previous.bottom;
+            followed = rect(wide ? next.left : bounds.left, tall ? next.top : bounds.top,
+                    wide ? next.right : bounds.right, tall ? next.bottom : bounds.bottom);
+            if (contains(previous, bounds)) followed = fitInside(followed, next);
+        }
+        return sameBounds(bounds, followed) ? null : followed;
+    }
+
+    /** A rectangle inside {@code previous} but not {@code next} moves into {@code next}; else null. */
+    static Rect moveIntoWorkArea(final Rect bounds, final Rect previous, final Rect next) {
+        if (!TaskRepository.hasExplicitBounds(bounds)
+                || !TaskRepository.hasExplicitBounds(previous)
+                || !TaskRepository.hasExplicitBounds(next)
+                || !contains(previous, bounds) || contains(next, bounds)) {
+            return null;
+        }
+        return fitInside(bounds, next);
+    }
+
+    private static boolean contains(final Rect outer, final Rect inner) {
+        return inner.left >= outer.left && inner.top >= outer.top
+                && inner.right <= outer.right && inner.bottom <= outer.bottom;
+    }
+
+    /** Moves {@code bounds} into {@code area}, shrinking it only where it is larger. */
+    private static Rect fitInside(final Rect bounds, final Rect area) {
+        final int width = Math.min(bounds.right - bounds.left, area.right - area.left);
+        final int height = Math.min(bounds.bottom - bounds.top, area.bottom - area.top);
+        final int left = Math.max(area.left, Math.min(bounds.left, area.right - width));
+        final int top = Math.max(area.top, Math.min(bounds.top, area.bottom - height));
+        return rect(left, top, left + width, top + height);
     }
 
     static void observeBounds(

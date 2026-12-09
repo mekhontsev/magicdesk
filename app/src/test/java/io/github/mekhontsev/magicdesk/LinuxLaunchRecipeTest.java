@@ -240,6 +240,9 @@ public final class LinuxLaunchRecipeTest {
                 assertEquals(GraphicalConnectionMode.ROUTED, app.graphics.connectionMode());
                 assertTrue(app.exec.contains(protocol == GraphicalProtocol.X11 ? "--socket-resource-path" : "--socket-path"));
                 assertEquals(protocol == GraphicalProtocol.X11, app.exec.contains("--socket-resource-abstract"));
+                // Only individual applications receive the appearance provider; desktops keep their own.
+                assertEquals(mode == LinuxLaunchRecipe.Presentation.APPLICATION, app.exec.contains(
+                        GuestGraphicalConnection.SETTINGS_HELPER + "' '--' '/bin/sh' '-lc'"));
             }
         }
         for (String user : List.of("root", "1000:100", "nobody:nogroup")) {
