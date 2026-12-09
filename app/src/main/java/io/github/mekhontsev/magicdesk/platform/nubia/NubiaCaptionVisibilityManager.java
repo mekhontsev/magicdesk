@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
+import io.github.mekhontsev.magicdesk.AppProcessCommand;
 import android.os.RemoteException;
 import android.util.Log;
 
@@ -236,6 +237,7 @@ public final class NubiaCaptionVisibilityManager {
         final ProcessBuilder builder = new ProcessBuilder(
                 APP_PROCESS,
                 "/",
+                AppProcessCommand.class.getName(),
                 COMMAND_CLASS,
                 "set",
                 Integer.toString(transport.surfaceFlingerOption),

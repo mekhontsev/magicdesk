@@ -50,6 +50,9 @@ After publishing, merge `main` back into `develop`, then run
 `scripts/start-next-version.sh VERSION VERSION_CODE` there and publish the
 version-bump commit. `main` keeps the released version; `develop` must have a
 newer version and versionCode. Ordinary pushes do not bump either value.
+Use `N.0` for a planned MagicDesk release and `N.1`, `N.2`, etc. for
+maintenance releases of that milestone. Android's versionCode always increases.
+Shroot and ShrootKit choose their own milestones independently.
 CI adds a unique suffix only to signed `develop` artifacts. Push the next
 development cycle after release publication, not as a prerequisite to it.
 
@@ -189,6 +192,10 @@ D-Bus development files (`libdbus-1-dev` on Debian/Ubuntu, `dbus` on Termux).
 They use their own PTYs, sockets and controlled input fixtures, not physical input devices.
 Linux CI runs the same script and cross-compiles the Android helpers through
 the NDK.
+
+After building the debug APK on Android/Termux, run
+`bash tests/android/verify-app-process.sh` to verify Binder inventory transport,
+one-shot command termination and window-dump parsing on ART.
 
 Debug and pull-request builds do not require release-signing credentials.
 

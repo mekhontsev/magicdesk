@@ -54,16 +54,22 @@ public final class AppProcessCommand {
      * would wait for it: a command that already printed its result would only
      * end when its caller's bound expired.
      */
-    public static void main(final String[] args) throws Throwable {
+    public static void main(final String[] args) {
         if (!isCommandClass(args)) {
             System.err.println("usage: AppProcessCommand <magicdesk-command-class> [arguments...]");
             System.exit(64);
             return;
         }
-        runCommand(args);
+        int status = 0;
+        try {
+            runCommand(args);
+        } catch (Throwable failure) {
+            failure.printStackTrace(System.err);
+            status = 1;
+        }
         System.out.flush();
         System.err.flush();
-        System.exit(0);
+        System.exit(status);
     }
 
     static boolean isCommandClass(final String[] args) {

@@ -11,6 +11,32 @@ import android.view.Surface;
 import org.junit.Test;
 
 public final class DesktopSelfTestGeometryTest {
+    @Test public void maximizedPairChecksTheBoundsRequestedForBothTasks() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class Rect {}
+                static class MaximizedTaskPair {}
+                static class MaximizedPresentation {
+                    static MaximizedPresentation of(int display) { return new MaximizedPresentation(); }
+                }
+                static Rect live = new Rect();
+                static List<Rect> requests = new ArrayList<>();
+                static void setWindowedBounds(int display, int task, Rect bounds) {
+                    requests.add(bounds);
+                    live = new Rect(); // Insets changed after the first request.
+                }
+                static void focusTaskThroughDesktop(int d, int t) {}
+                static void waitForFrontTask(int d, int t) {}
+                static void waitForTaskInputFocus(int d, int t) {}
+                static MaximizedTaskPair waitForMaximizedPair(int d, int first, int second, Rect expected,
+                        MaximizedPresentation presentation) {
+                    check(requests.equals(List.of(expected, expected)) && expected != live, "mixed snapshots");
+                    return new MaximizedTaskPair();
+                }
+                public static void verify() throws Exception {
+                    prepareMaximizedPair(4, 1, 2, live);
+                }
+                """ + RuntimeSourceFixture.methods("DesktopSelfTestInputSuite", "prepareMaximizedPair"));
+    }
     @Test
     public void derivesWindowsFromArbitraryWorkArea() {
         final DesktopSelfTestGeometry geometry = new DesktopSelfTestGeometry(

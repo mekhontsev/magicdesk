@@ -22,7 +22,8 @@ public final class DesktopSelfTestTasksTest {
         assertFalse(DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1,
                 "---- TIME 2026/12/9 06:33:56 ----\n" + other));
         for (String invalid : new String[] {"", "permission denied", "ACTIVITY MANAGER CONTAINERS",
-                root + "DUMP TIMEOUT", "---- TIME 2026/12/9 06:33:56 ----\npermission denied ROOT type="}) {
+                root + "DUMP TIMEOUT", "---- TIME 2026/12/9 06:33:56 ----\npermission denied ROOT type=",
+                "---- ERROR ----\n" + root, "---- TIME truncated\n" + root}) {
             org.junit.Assert.assertThrows(java.io.IOException.class,
                     () -> DesktopSelfTestDisplayRemovalSuite.hasFullscreenTaskArea(1, invalid));
         }

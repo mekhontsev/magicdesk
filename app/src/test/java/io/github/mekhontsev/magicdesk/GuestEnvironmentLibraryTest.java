@@ -50,9 +50,22 @@ public class GuestEnvironmentLibraryTest {
                 if (value.equals("unavailable")) throw new IOException("Unreadable environment");
                 return value;
             }
-            if (args[0].equals("icon")) {
-                if (args[2].equals("broken")) throw new IOException("Unreadable artwork");
-                return icons.getOrDefault(path + ":" + args[2], "");
+            if (args[0].equals("application-roots")) return "2f7573722f7368617265\n";
+            if (args[0].equals("files")) {
+                var output=new StringBuilder();
+                for (int i=4;i<args.length;) {
+                    String hit="-"; int index=0;
+                    for (;i<args.length && !args[i].equals("--next");i++,index++) {
+                        String candidate=args[i];
+                        if (candidate.endsWith("/broken.png")) throw new IOException("Unreadable artwork");
+                        if (!hit.equals("-") || !candidate.endsWith(".png")) continue;
+                        String name=Path.of(candidate).getFileName().toString().replace(".png","");
+                        String value=icons.get(path+":"+name);
+                        if (value!=null) hit=index+":89504e470d0a1a0a"+value;
+                    }
+                    output.append(hit).append('\n'); i++;
+                }
+                return output.toString();
             }
             if (args[0].equals("stop") || args[0].equals("launches")) return "";
             if (args[0].equals("inspect")) return "{\"kind\":\"instance\"}";
@@ -111,13 +124,13 @@ public class GuestEnvironmentLibraryTest {
         images.applications.put(b.store(), desktop("/usr/share/applications/editor.desktop", "editor", false));
         images.icons.put(a.store() + ":editor", "aa"); images.icons.put(b.store() + ":editor", "bb");
         assertEquals(2, applications(library).length());
-        assertFalse(images.commands.stream().anyMatch(c -> c.get(0).equals("icon")));
+        assertFalse(images.commands.stream().anyMatch(c -> c.get(0).equals("files")));
         images.commands.clear();
         String key = "guest:" + a.id() + ":editor.desktop";
-        assertEquals("aa", library.icons(List.of(key)).getJSONObject(0).getString("png"));
+        assertEquals("89504e470d0a1a0aaa", library.icons(List.of(key)).getJSONObject(0).getString("artwork"));
         assertFalse(images.commands.stream().anyMatch(c -> c.contains(b.store().toString())));
         images.records.remove("first"); images.add(root, "first");
-        assertFalse(library.icons(List.of(key)).getJSONObject(0).has("png"));
+        assertFalse(library.icons(List.of(key)).getJSONObject(0).has("artwork"));
         assertThrows(IllegalArgumentException.class, () -> library.icons(List.of("guest:../bad:file.desktop")));
         assertThrows(IllegalArgumentException.class, () -> library.icons(java.util.Collections.nCopies(5, key)));
     }
@@ -135,12 +148,12 @@ public class GuestEnvironmentLibraryTest {
         images.commands.clear();
         String prefix = "guest:" + a.id() + ":";
         var result = library.icons(List.of(prefix + "hidden.desktop", prefix + "bad.desktop", prefix + "good.desktop", prefix + "also.desktop"));
-        assertFalse(result.getJSONObject(0).has("png"));
+        assertFalse(result.getJSONObject(0).has("artwork"));
         assertTrue(result.getJSONObject(1).has("error"));
-        assertEquals("aabb", result.getJSONObject(2).getString("png"));
-        assertEquals("aabb", result.getJSONObject(3).getString("png"));
+        assertEquals("89504e470d0a1a0aaabb", result.getJSONObject(2).getString("artwork"));
+        assertEquals("89504e470d0a1a0aaabb", result.getJSONObject(3).getString("artwork"));
         assertEquals(1, images.commands.stream().filter(c -> c.get(0).equals("applications")).count());
-        assertEquals(1, images.commands.stream().filter(c -> c.contains("editor")).count());
+        assertEquals(1, images.commands.stream().filter(c -> c.get(0).equals("files") && c.stream().anyMatch(p->p.endsWith("/editor.png")) && c.stream().noneMatch(p->p.endsWith("/broken.png"))).count());
     }
 
     @Test public void unavailableEnvironmentDoesNotHideHealthyApplicationsOrArtwork() throws Exception {
@@ -165,7 +178,7 @@ public class GuestEnvironmentLibraryTest {
         assertTrue(healthy.getString("text").contains("Icon=editor"));
         var icons = library.icons(List.of("guest:" + bad.id() + ":editor.desktop", "guest:" + good.id() + ":editor.desktop"));
         assertTrue(icons.getJSONObject(0).has("error"));
-        assertEquals("abcd", icons.getJSONObject(1).getString("png"));
+        assertEquals("89504e470d0a1a0aabcd", icons.getJSONObject(1).getString("artwork"));
     }
 
     @Test public void interruptionStopsMetadataAndArtworkAtTheInterruptedCommand() throws Exception {
@@ -180,7 +193,7 @@ public class GuestEnvironmentLibraryTest {
             var calls = new ArrayList<String>();
             var source = new GuestEnvironmentLibrary(root, true, args -> {
                 calls.add(args[0]);
-                if (args[0].equals(stage.equals("icon-pixels") ? "icon" : "applications")) throw interruption;
+                if (args[0].equals(stage.equals("icon-pixels") ? "files" : "applications")) throw interruption;
                 return images.invoke(args);
             }, ignored -> { });
             var output = new ByteArrayOutputStream();
@@ -189,7 +202,7 @@ public class GuestEnvironmentLibraryTest {
                 else source.icons(keys);
             }));
             assertEquals(0, output.size());
-            assertEquals(stage.equals("icon-pixels") ? List.of("--library", "applications", "icon")
+            assertEquals(stage.equals("icon-pixels") ? List.of("--library", "applications", "application-roots", "files")
                     : List.of("--library", "applications"), calls);
         }
     }
