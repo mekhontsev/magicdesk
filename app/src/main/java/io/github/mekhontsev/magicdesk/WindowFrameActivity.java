@@ -124,6 +124,8 @@ public final class WindowFrameActivity extends Activity implements WindowFrameEd
         TaskPreviewSession<Bitmap> capture;
         Rect target;
         WindowFrameDrag.Snap snap = WindowFrameDrag.Snap.NONE;
+        /** The shared display edge under the pointer, where a release lets the window cross. */
+        DisplayArrangement.Edge crossing;
 
         Drag(final int taskId, final ShellBounds start, final int edges, final float x, final float y) {
             this.taskId = taskId;
@@ -365,6 +367,7 @@ public final class WindowFrameActivity extends Activity implements WindowFrameEd
 
     private void beginDrag(final MotionEvent event) {
         cancelDrag();
+        WindowEdgeDrag.clear();
         mPressEdges = edgesAt(event.getRawX(), event.getRawY());
         // A maximized window stays in place; a mouse drags with its primary button.
         if (mWindow == null || mMaximized || event.isFromSource(InputDevice.SOURCE_MOUSE)
@@ -426,6 +429,10 @@ public final class WindowFrameActivity extends Activity implements WindowFrameEd
                 content + 2 * border, mGeometry.title() + content + border, mUi.dp(REACH_DP)));
         drag.snap = WindowFrameDrag.snap(drag.edges, Math.round(event.getRawX()),
                 Math.round(event.getRawY()), area, mUi.dp(SNAP_DP));
+        // At an edge shared with another display the pointer crosses instead of snapping.
+        drag.crossing = drag.edges == WindowFrameDrag.MOVE ? WindowEdgeDrag.crossingEdge(mDisplayId,
+                Math.round(event.getRawX()), Math.round(event.getRawY())) : null;
+        if (drag.crossing != null) drag.snap = WindowFrameDrag.Snap.NONE;
         if (drag.outline != null) drag.outline.move(switch (drag.snap) {
             case LEFT -> NativeWindowBoundsController.snappedBounds(work, true, 0);
             case RIGHT -> NativeWindowBoundsController.snappedBounds(work, false, 0);
@@ -448,6 +455,13 @@ public final class WindowFrameActivity extends Activity implements WindowFrameEd
             case RIGHT -> MagicDeskRuntime.arrangeTask(mDisplayId, drag.taskId, DesktopWindowAction.SNAP_RIGHT);
             case MAXIMIZE -> request(ShellTaskCatalog.Action.MAXIMIZE);
             case NONE -> {
+                if (drag.crossing != null) {
+                    // The next hover on that edge crosses and carries this window along.
+                    final Rect window = drag.target;
+                    WindowEdgeDrag.released(new WindowEdgeDrag.Released(mDisplayId, drag.taskId, drag.crossing,
+                            new WindowEdgeHandoff.Window(drag.taskId, window.left, window.top,
+                                    window.right, window.bottom)));
+                }
                 MagicDeskRuntime.setWindowBounds(mDisplayId, drag.taskId, drag.target,
                         result -> runOnUiThread(drag::dismiss));
                 return;

@@ -424,16 +424,18 @@ A pressed button produces no hover, so drags do not cross. Android 14 routes
 every pointer to one global display and does not support crossing. The
 **Move the pointer across display edges** setting turns the feature off.
 
-Windows follow the pointer across the same edges. Android's window drag keeps the cursor
-on its display, so it stops at the edge while the window extends past it; on release the
-cursor crosses. If it then rests on the title band of the topmost window under it and
-that window extends past the same edge, `WindowPointerHandoff` moves the window to the
-neighbor through `TaskRepository.moveTaskToDisplay`: against the arrival edge, at the same
-position along it, with its size relative to the display (`WindowEdgeHandoff`). A window
-merely parked across an edge stays. Android clamps windows at the top edge, so dragging
-cannot carry a window upward; the window menu's **Send to phone** and **Send to external
-display** remain available. Linux whole-desktop viewers move like other windows; the
-Linux windows inside them stay in their display server.
+Windows cross the same edges only with an observed drag. When a MagicDesk window frame
+drag is released on the outermost pixel of a shared edge, the frame does not snap there; it
+records the task in `WindowEdgeDrag`. The next hover on an edge strip claims that record or
+drops it, so a later crossing never carries an earlier drag. Only after the input route has
+moved to the neighbor does `WindowPointerHandoff` move that task through
+`TaskRepository.moveTaskToDisplay`: against the arrival edge, at the same position along
+it, with its size relative to the display (`WindowEdgeHandoff`). A refused or abandoned
+crossing moves only the pointer, and a window merely aligned with an edge stays. Android's
+own caption drags are not observed, so they do not carry windows. Android clamps windows at
+the top edge, so no drag carries a window upward. The window menu's **Send to phone** and
+**Send to external display** remain available. Linux whole-desktop viewers move like other
+windows; the Linux windows inside them stay in their display server.
 
 Owned virtual displays receive a new identity each time they are created, so their
 arrangement position does not outlive them; physical and wireless outputs keep theirs.
