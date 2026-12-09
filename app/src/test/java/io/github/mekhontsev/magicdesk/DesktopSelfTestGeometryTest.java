@@ -11,6 +11,28 @@ import android.view.Surface;
 import org.junit.Test;
 
 public final class DesktopSelfTestGeometryTest {
+    @Test public void maximizedPairChecksTheBoundsRequestedForBothTasks() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class Rect {}
+                static class MaximizedTaskPair {}
+                static Rect live = new Rect();
+                static List<Rect> requests = new ArrayList<>();
+                static void setWindowedBounds(int display, int task, Rect bounds) {
+                    requests.add(bounds);
+                    live = new Rect(); // Insets changed after the first request.
+                }
+                static void focusTaskThroughDesktop(int d, int t) {}
+                static void waitForFrontTask(int d, int t) {}
+                static void waitForTaskInputFocus(int d, int t) {}
+                static MaximizedTaskPair waitForMaximizedPair(int d, int first, int second, Rect expected) {
+                    check(requests.equals(List.of(expected, expected)) && expected != live, "mixed snapshots");
+                    return new MaximizedTaskPair();
+                }
+                public static void verify() throws Exception {
+                    prepareMaximizedPair(4, 1, 2, live);
+                }
+                """ + RuntimeSourceFixture.methods("DesktopSelfTestInputSuite", "prepareMaximizedPair"));
+    }
     @Test
     public void derivesWindowsFromArbitraryWorkArea() {
         final DesktopSelfTestGeometry geometry = new DesktopSelfTestGeometry(
@@ -69,6 +91,24 @@ public final class DesktopSelfTestGeometryTest {
                 rect(250, 200, 950, 1800), true));
         assertFalse(geometry.isSnapped(
                 rect(0, 80, 600, 2400), true));
+    }
+
+    @Test
+    public void evaluatesSnapAgainstTheCurrentWorkAreaAfterInsetsSettle() {
+        // The navigation bar shrank after the viewport was verified, which lowers the work area.
+        final DesktopSelfTestGeometry verified = new DesktopSelfTestGeometry(
+                rect(0, 0, 3392, 2400), rect(0, 105, 3392, 2263), 316)
+                .withObservedWindow(rect(271, 321, 1696, 1616));
+        final DesktopSelfTestGeometry current = verified.withWorkArea(rect(0, 105, 3392, 2273));
+
+        assertFalse(verified.isSnapped(rect(0, 105, 1696, 2273), true));
+        assertTrue(current.isSnapped(rect(0, 105, 1696, 2273), true));
+        assertTrue(current.isNativeSideBySide(
+                rect(0, 105, 1696, 2273), rect(1696, 105, 3392, 2273)));
+        assertRect(current.workArea, 0, 105, 3392, 2273);
+        assertRect(current.displayBounds, 0, 0, 3392, 2400);
+        assertEquals(verified.densityDpi, current.densityDpi);
+        assertFalse(current.isSnapped(rect(0, 105, 1200, 2273), true));
     }
 
     @Test

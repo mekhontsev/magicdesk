@@ -551,8 +551,8 @@ final class DesktopSelfTestInputSuite {
             final DesktopSelfTestGeometry geometry) {
         final String preparationCode = "MAXIMIZED-ALT-TAB-001";
         final MaximizedTaskPair pair = check(result, preparationCode, "Prepare two maximized windows", () -> {
-            // Native caption maximize uses the live WMS work area, so refresh
-            // geometry after the preceding focus operations have settled.
+            // The test requests explicit freeform bounds. Both tasks and their
+            // assertions must refer to the same observed work area.
             final DesktopSelfTestGeometry currentGeometry =
                     DesktopSelfTestViewportProbe.await(
                             context, displayId, geometry);
@@ -560,7 +560,7 @@ final class DesktopSelfTestInputSuite {
                     displayId,
                     firstTaskId,
                     secondTaskId,
-                    currentGeometry);
+                    currentGeometry.workArea);
         }, MaximizedTaskPair::describe);
         if (pair == null) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
@@ -603,7 +603,7 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int firstTaskId,
             final int secondTaskId,
-            final DesktopSelfTestGeometry geometry) throws IOException {
+            final Rect requested) throws IOException {
         // This phase receives freshly launched freeform tasks. Do not reuse
         // native-snapped tasks here: resizeTask changes their visible bounds
         // without reliably removing Nubia's WMShell tiling membership. On an
@@ -613,11 +613,11 @@ final class DesktopSelfTestInputSuite {
         setWindowedBounds(
                 displayId,
                 firstTaskId,
-                geometry.workArea);
+                requested);
         setWindowedBounds(
                 displayId,
                 secondTaskId,
-                geometry.workArea);
+                requested);
         focusTaskThroughDesktop(displayId, secondTaskId);
         waitForFrontTask(displayId, secondTaskId);
         waitForTaskInputFocus(displayId, secondTaskId);
@@ -625,7 +625,7 @@ final class DesktopSelfTestInputSuite {
                 displayId,
                 firstTaskId,
                 secondTaskId,
-                geometry);
+                requested);
     }
 
     private static void waitForWmShellTransitionsIdle() throws IOException {
@@ -648,7 +648,7 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int firstTaskId,
             final int secondTaskId,
-            final DesktopSelfTestGeometry geometry) throws IOException {
+            final Rect requested) throws IOException {
         final long deadline = SystemClock.uptimeMillis()
                 + STEP_TIMEOUT_MILLIS;
         MaximizedTaskPair previous = null;
@@ -657,7 +657,7 @@ final class DesktopSelfTestInputSuite {
                     displayId,
                     firstTaskId,
                     secondTaskId,
-                    geometry);
+                    requested);
             if (current != null && current.sameBounds(previous)) {
                 return current;
             }
@@ -666,7 +666,7 @@ final class DesktopSelfTestInputSuite {
                     POLL_MILLIS);
         } while (SystemClock.uptimeMillis() < deadline);
         throw new IOException(
-                "native caption did not leave both tasks maximized");
+                "both tasks did not retain the requested bounds: " + requested);
     }
 
     private static String focusMaximizedPairThroughAltTab(
@@ -736,7 +736,7 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int firstTaskId,
             final int secondTaskId,
-            final DesktopSelfTestGeometry geometry) throws IOException {
+            final Rect requested) throws IOException {
         TaskStackParser.Entry first = null;
         TaskStackParser.Entry second = null;
         for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
@@ -752,27 +752,13 @@ final class DesktopSelfTestInputSuite {
         if (first == null || second == null
                 || !"freeform".equals(first.windowingMode)
                 || !"freeform".equals(second.windowingMode)
-                || !isMaximizedBounds(first.bounds, geometry)
-                || !isMaximizedBounds(second.bounds, geometry)) {
+                || !DesktopSelfTestGeometry.matches(first.bounds, requested)
+                || !DesktopSelfTestGeometry.matches(second.bounds, requested)) {
             return null;
         }
         return new MaximizedTaskPair(
                 DesktopSelfTestGeometry.toRect(first.bounds),
                 DesktopSelfTestGeometry.toRect(second.bounds));
-    }
-
-    private static boolean isMaximizedBounds(
-            final TaskStackParser.Bounds bounds,
-            final DesktopSelfTestGeometry geometry) {
-        if (bounds == null) {
-            return false;
-        }
-        final Rect workArea = geometry.workArea;
-        final int tolerance = geometry.placementAlignmentTolerance();
-        return bounds.left <= workArea.left + tolerance
-                && bounds.top <= workArea.top + tolerance
-                && bounds.right >= workArea.right - tolerance
-                && bounds.bottom >= workArea.bottom - tolerance;
     }
 
     private static void runFullscreenAltTabTests(
@@ -1923,7 +1909,7 @@ final class DesktopSelfTestInputSuite {
                 "NATIVE-SNAP-003",
                 "Verify native side-by-side placement",
                 () -> inspectSideBySidePlacement(
-                        leftBounds, rightBounds, geometry));
+                        displayId, leftBounds, rightBounds, geometry));
         check(result,
                 "FOCUS-006",
                 "Switch mouse focus after native caption placement",
@@ -2042,9 +2028,7 @@ final class DesktopSelfTestInputSuite {
                                 && task.visible
                                 && !DesktopSelfTestGeometry.matches(
                                         task.bounds, beforeBounds)
-                                && geometry.isSnapped(
-                                        DesktopSelfTestGeometry.toRect(
-                                        task.bounds), left));
+                                && matchesCurrentSnap(displayId, geometry, task.bounds, left));
                 waitForCaptionInputFrame(
                         displayId,
                         taskId,
@@ -2118,11 +2102,20 @@ final class DesktopSelfTestInputSuite {
                         + ", touchable=" + lastMenu.hasTouchableRegion()));
     }
 
+    private static boolean matchesCurrentSnap(int displayId, DesktopSelfTestGeometry geometry,
+            TaskStackParser.Bounds bounds, boolean left) {
+        var current = DesktopSelfTestViewportProbe.current(geometry, displayId);
+        return current != null && current.isSnapped(DesktopSelfTestGeometry.toRect(bounds), left);
+    }
+
     private static String inspectSideBySidePlacement(
+            final int displayId,
             final Rect left,
             final Rect right,
             final DesktopSelfTestGeometry geometry) throws IOException {
-        if (!geometry.isNativeSideBySide(left, right)) {
+        var current = DesktopSelfTestViewportProbe.current(geometry, displayId);
+        if (current == null) throw new IOException("desktop work area unavailable");
+        if (!current.isNativeSideBySide(left, right)) {
             throw new IOException("unexpected native placement: left="
                     + left + ", right=" + right);
         }
