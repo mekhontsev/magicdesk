@@ -1166,7 +1166,12 @@ icon from another installation. `ApplicationIconCache` coalesces demand, pins
 active entries and retains at most 256 idle hits/misses per provider. Source
 changes discard stale completions; explicit refresh and reconnection retry
 misses and failed reads. Termux uses bounded four-icon RUN_COMMAND batches;
-guest artwork reads only requested environments through their inode namespace.
+guest artwork reads only requested environments through their inode namespace,
+in batches of at most 16 icons. Shroot returns a PNG or, when the guest ships
+only scalable or themed artwork, an SVG or gzip-compressed SVG of at most
+96 KiB. The decoder identifies the format from the bytes. `SvgIcon` rasterizes
+the static SVG subset that icon themes use; elements that need filters, masks,
+text, images or patterns are omitted, and unreadable artwork yields no icon.
 Metadata discovery does not load image files. Decoding runs on an artwork worker,
 and renderers read immutable bitmap snapshots. Completion updates only the
 subscribed image or task presentation, without rebuilding lists. Binding adds

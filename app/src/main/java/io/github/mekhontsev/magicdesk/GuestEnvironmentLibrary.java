@@ -83,8 +83,14 @@ final class GuestEnvironmentLibrary {
         return result;
     }
 
+    /**
+     * Icons per request. Each request starts one reader process and scans the guest's desktop
+     * entries once; the largest replies of a full batch stay well inside the guest reply limit.
+     */
+    static final int ICON_BATCH_SIZE = 16;
+
     JSONArray icons(List<String> references) throws Exception {
-        if (references.isEmpty() || references.size() > TermuxIconCommand.BATCH_SIZE)
+        if (references.isEmpty() || references.size() > ICON_BATCH_SIZE)
             throw new IllegalArgumentException("Invalid icon batch size");
         var keys = new java.util.LinkedHashSet<ApplicationIconKey>();
         for (String reference : references) {
@@ -94,7 +100,7 @@ final class GuestEnvironmentLibrary {
         }
         var environments = list();
         var records = new java.util.HashMap<String, java.util.Map<String, String>>();
-        var pixels = new java.util.HashMap<String, String>();
+        var artwork = new java.util.HashMap<String, String>();
         JSONArray result = new JSONArray();
         for (var key : keys) {
             var item = new JSONObject().put("id", key.guestReference());
@@ -116,14 +122,15 @@ final class GuestEnvironmentLibrary {
                     String name = names.get(key.name());
                     if (name != null && TermuxIconCommand.valid(name)) {
                         String source = key.owner() + ":" + name;
-                        String png = pixels.get(source);
-                        if (png == null) {
-                            png = images.invoke("icon", environment.store().toString(), name).trim();
-                            if (png.length() > 32768 || (png.length() & 1) != 0 || !png.matches("[0-9a-f]*"))
+                        String image = artwork.get(source);
+                        if (image == null) {
+                            image = images.invoke("icon", environment.store().toString(), name).trim();
+                            if (image.length() > 2 * ApplicationIconBitmap.ARTWORK_LIMIT || (image.length() & 1) != 0
+                                    || !image.matches("[0-9a-f]*"))
                                 throw new IOException("Invalid guest icon reply");
-                            pixels.put(source, png);
+                            artwork.put(source, image);
                         }
-                        item.put("png", png);
+                        item.put("image", image);
                     }
                 }
             } catch (InterruptedException cancelled) {

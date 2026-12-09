@@ -114,12 +114,12 @@ public class GuestEnvironmentLibraryTest {
         assertFalse(images.commands.stream().anyMatch(c -> c.get(0).equals("icon")));
         images.commands.clear();
         String key = "guest:" + a.id() + ":editor.desktop";
-        assertEquals("aa", library.icons(List.of(key)).getJSONObject(0).getString("png"));
+        assertEquals("aa", library.icons(List.of(key)).getJSONObject(0).getString("image"));
         assertFalse(images.commands.stream().anyMatch(c -> c.contains(b.store().toString())));
         images.records.remove("first"); images.add(root, "first");
-        assertFalse(library.icons(List.of(key)).getJSONObject(0).has("png"));
+        assertFalse(library.icons(List.of(key)).getJSONObject(0).has("image"));
         assertThrows(IllegalArgumentException.class, () -> library.icons(List.of("guest:../bad:file.desktop")));
-        assertThrows(IllegalArgumentException.class, () -> library.icons(java.util.Collections.nCopies(5, key)));
+        assertThrows(IllegalArgumentException.class, () -> library.icons(java.util.Collections.nCopies(GuestEnvironmentLibrary.ICON_BATCH_SIZE + 1, key)));
     }
 
     @Test public void hiddenEntriesMaskLowerArtworkAndOneFailureDoesNotDiscardOtherIcons() throws Exception {
@@ -135,10 +135,10 @@ public class GuestEnvironmentLibraryTest {
         images.commands.clear();
         String prefix = "guest:" + a.id() + ":";
         var result = library.icons(List.of(prefix + "hidden.desktop", prefix + "bad.desktop", prefix + "good.desktop", prefix + "also.desktop"));
-        assertFalse(result.getJSONObject(0).has("png"));
+        assertFalse(result.getJSONObject(0).has("image"));
         assertTrue(result.getJSONObject(1).has("error"));
-        assertEquals("aabb", result.getJSONObject(2).getString("png"));
-        assertEquals("aabb", result.getJSONObject(3).getString("png"));
+        assertEquals("aabb", result.getJSONObject(2).getString("image"));
+        assertEquals("aabb", result.getJSONObject(3).getString("image"));
         assertEquals(1, images.commands.stream().filter(c -> c.get(0).equals("applications")).count());
         assertEquals(1, images.commands.stream().filter(c -> c.contains("editor")).count());
     }
@@ -165,7 +165,7 @@ public class GuestEnvironmentLibraryTest {
         assertTrue(healthy.getString("text").contains("Icon=editor"));
         var icons = library.icons(List.of("guest:" + bad.id() + ":editor.desktop", "guest:" + good.id() + ":editor.desktop"));
         assertTrue(icons.getJSONObject(0).has("error"));
-        assertEquals("abcd", icons.getJSONObject(1).getString("png"));
+        assertEquals("abcd", icons.getJSONObject(1).getString("image"));
     }
 
     @Test public void interruptionStopsMetadataAndArtworkAtTheInterruptedCommand() throws Exception {

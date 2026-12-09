@@ -3,8 +3,10 @@ package io.github.mekhontsev.magicdesk;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 
-/** Bounded optional artwork decoder shared by remote application catalogs. */
+/** Bounded optional artwork decoder shared by remote application catalogs: PNG, SVG and SVGZ. */
 final class ApplicationIconBitmap {
+    /** Shroot's bound for one application icon, before hex encoding. */
+    static final int ARTWORK_LIMIT = 96 * 1024;
     private static final int ICON_SIZE = 96;
 
     static Bitmap decode(byte[] bytes) {
@@ -13,6 +15,7 @@ final class ApplicationIconBitmap {
 
     static Bitmap decode(byte[] bytes,int target) {
         if (bytes.length == 0) return null;
+        if (!png(bytes)) return SvgIcon.accepts(bytes) ? SvgIcon.render(bytes, target) : null;
         final var options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
@@ -30,5 +33,9 @@ final class ApplicationIconBitmap {
         if (scaled != bitmap) bitmap.recycle();
         return scaled;
     }
+    private static boolean png(byte[] bytes) {
+        return bytes.length >= 8 && (bytes[0] & 0xff) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
+    }
+
     private ApplicationIconBitmap() { }
 }
