@@ -121,6 +121,26 @@ public final class DesktopRuntimeBridge {
         return UI.getDesktopWorkAreaBounds(displayId);
     }
 
+    /** Whether the display's title strip hosts maximized window controls; null while unknown. */
+    static Boolean hostsWindowControls(final int displayId) {
+        return UI.hostsWindowControls(displayId);
+    }
+
+    /** The window catalog of the display's Desktop, or null without one; UI thread only. */
+    static ShellTaskCatalog shellTasks(final int displayId) {
+        return UI.shellTasks(displayId);
+    }
+
+    /** The application of a window in the display's Desktop catalog, or null; UI thread only. */
+    static AppItem shellTaskApplication(final int displayId, final int taskId) {
+        return UI.shellTaskApplication(displayId, taskId);
+    }
+
+    /** Shows the menu of a window in the display's Desktop catalog at display coordinates; UI thread only. */
+    static boolean showWindowMenu(final int displayId, final int taskId, final float x, final float y) {
+        return UI.showWindowMenu(displayId, taskId, x, y);
+    }
+
     static Rect getDesktopTaskbarBounds(final int displayId) {
         return UI.getDesktopTaskbarBounds(displayId);
     }
@@ -348,6 +368,13 @@ public final class DesktopRuntimeBridge {
 
     static java.util.List<PanelPixelReference.Point> getPanelRenderReference(int displayId, boolean popup) {
         return UI.getPanelRenderReference(displayId, popup);
+    }
+
+    /** Publishes a control of another window on the display to its Desktop's automation view. */
+    static void registerAutomationUiElement(final int displayId, final android.view.View view,
+            final String id, final String role, final CharSequence label,
+            final String packageName, final int taskId) {
+        UI.registerAutomationUiElement(displayId, view, id, role, label, packageName, taskId);
     }
 
     static DesktopAutomationUiRegistry.Snapshot getAutomationUiElements(

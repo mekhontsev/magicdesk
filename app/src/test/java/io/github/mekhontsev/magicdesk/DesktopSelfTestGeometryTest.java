@@ -22,6 +22,9 @@ public final class DesktopSelfTestGeometryTest {
         assertRect(geometry.browserWindow(), 269, 160, 1651, 1007);
         assertRect(geometry.captionRenderSample(geometry.primaryWindow()),
                 557, 124, 959, 164);
+        // A frame's title bar 60 high with a 12 border, sampled across its middle rows.
+        assertRect(geometry.frameTitleRenderSample(geometry.primaryWindow(), 60, 12),
+                166, 124, 948, 164);
         assertRect(geometry.leftWindow(), 77, 103, 922, 961);
         assertRect(geometry.rightWindow(), 998, 103, 1843, 961);
         assertTrue(geometry.scaleFrom160Dpi(82) == 123);

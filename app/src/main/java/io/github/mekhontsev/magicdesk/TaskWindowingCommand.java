@@ -25,10 +25,29 @@ public final class TaskWindowingCommand {
         }
     }
 
+    /** Places freeform windows at {@code bounds}; see {@link #resizeBounds(Object, int, int[], Rect[], FramedWindows)}. */
     static void resizeBounds(Object service, int displayId, int[] taskIds, Rect[] bounds)
             throws ReflectiveOperationException {
+        resizeBounds(service, displayId, taskIds, bounds, null);
+    }
+
+    /**
+     * Places windows at window {@code bounds} in one transition: each window that {@code framed}
+     * frames through its frame, which moves its root, frame and application together, and each
+     * other window as freeform task geometry. The other windows are validated before the
+     * transaction is built, so a stale target moves no window. A single freeform window without
+     * firmware geometry keeps Android's own resize.
+     */
+    static void resizeBounds(Object service, int displayId, int[] taskIds, Rect[] bounds,
+            FramedWindows framed) throws ReflectiveOperationException {
         validateGeometry(displayId, taskIds, bounds);
-        boolean nativeResize = taskIds.length == 1 && !FrameworkWindowGeometry.adapted();
+        boolean[] frames = new boolean[taskIds.length];
+        boolean anyFramed = false;
+        for (int i = 0; i < taskIds.length; i++) {
+            frames[i] = framed != null && framed.frames(taskIds[i]);
+            anyFramed |= frames[i];
+        }
+        boolean nativeResize = !anyFramed && taskIds.length == 1 && !FrameworkWindowGeometry.adapted();
         if (nativeResize) {
             Object task = HiddenTaskApi.requireTask(service, displayId, taskIds[0]);
             requireFreeform(task);
@@ -40,6 +59,7 @@ public final class TaskWindowingCommand {
         Object[] tokens = new Object[taskIds.length];
         FrameworkWindowGeometry.Plan[] geometry = new FrameworkWindowGeometry.Plan[taskIds.length];
         for (int i = 0; i < taskIds.length; i++) {
+            if (frames[i]) continue;
             Object task = tasks.require(taskIds[i]);
             requireFreeform(task);
             tokens[i] = HiddenTaskApi.getTaskToken(task);
@@ -48,7 +68,11 @@ public final class TaskWindowingCommand {
         FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
         Object transaction = windowing.newTransaction();
         for (int i = 0; i < taskIds.length; i++) {
-            geometry[i].apply(windowing, transaction, tokens[i]);
+            if (!frames[i]) {
+                geometry[i].apply(windowing, transaction, tokens[i]);
+            } else if (!framed.addPlacement(taskIds[i], bounds[i], windowing, transaction)) {
+                throw new IllegalStateException("framed window lost its frame");
+            }
         }
         submitGeometry(displayId, windowing, transaction);
     }
@@ -139,17 +163,10 @@ public final class TaskWindowingCommand {
                 focus(TaskWindowArguments.id(args[1], "display id"), args);
                 return;
             }
-            if (args.length >= 7
-                    && (args.length - 2) % 5 == 0
-                    && "restore-layout".equals(args[0])) {
-                restoreLayout(TaskWindowArguments.id(args[1], "display id"), args);
-                return;
-            }
             System.err.println("usage: TaskWindowingCommand "
                     + "<freeform display task left top right bottom"
                     + "|minimize display task focus-task"
-                    + "|focus display task..."
-                    + "|restore-layout display task left top right bottom...>");
+                    + "|focus display task...>");
             System.exit(64);
         } catch (ReflectiveOperationException | RuntimeException e) {
             final Throwable cause = FailureDiagnostics.deepest(e);
@@ -176,9 +193,11 @@ public final class TaskWindowingCommand {
             throw new IllegalArgumentException("minimized and focused task match");
         }
         final Object service = HiddenTaskApi.getService();
-        final var tasks = new HiddenTaskApi.DisplayTasks(service, displayId);
-        final Object taskToken = tasks.token(taskId);
-        final Object focusTaskToken = tasks.token(focusTaskId);
+        // A window moves back as a whole, with the frame of a framed window.
+        final Object taskToken = HiddenTaskApi.requireWindowRootToken(
+                service, displayId, taskId);
+        final Object focusTaskToken = HiddenTaskApi.requireTaskToken(
+                service, displayId, focusTaskId);
         final FrameworkWindowingApi windowing =
                 FrameworkRuntime.current().windowing();
         final Class<?> transactionClass = windowing.transactionClass();
@@ -347,65 +366,54 @@ public final class TaskWindowingCommand {
         }
     }
 
-    private static void restoreLayout(
-            final int displayId,
-            final String[] args) throws ReflectiveOperationException {
-        final int taskCount = (args.length - 2) / 5;
-        final int[] taskIds = new int[taskCount];
-        final Rect[] bounds = new Rect[taskCount];
-        for (int index = 0; index < taskCount; index++) {
-            final int offset = 2 + index * 5;
-            taskIds[index] = TaskWindowArguments.id(args[offset], "task id");
-            bounds[index] = TaskWindowArguments.bounds(args, offset + 1);
-        }
-        applyFreeformLayout(displayId, taskIds, bounds, true);
-        System.out.println("task-layout-restored=" + taskCount);
+    /** The windows that MagicDesk frames, which their frames place in a caller's transaction. */
+    interface FramedWindows {
+        /** Whether MagicDesk frames {@code taskId}'s window, which its frame then places. */
+        boolean frames(int taskId);
+
+        /**
+         * Adds the move of {@code taskId}'s window to window {@code bounds} to {@code transaction}
+         * when MagicDesk frames it; its frame keeps its windowing mode and root. False otherwise.
+         */
+        boolean addPlacement(int taskId, Rect bounds, FrameworkWindowingApi windowing,
+                Object transaction) throws ReflectiveOperationException;
     }
 
-    private static void applyFreeformLayout(
-            final int displayId,
-            final int[] taskIds,
-            final Rect[] bounds,
-            final boolean reorder) throws ReflectiveOperationException {
-        applyFreeformLayout(
-                HiddenTaskApi.getService(),
-                displayId,
-                taskIds,
-                bounds,
-                reorder);
-    }
-
-    private static void applyFreeformLayout(
+    /**
+     * Restores Desktop windows, listed back to front, at window {@code bounds} in one transition:
+     * a window that MagicDesk frames through {@code framed}, any other as a freeform window. Each
+     * moves to the top in turn, a framed window with its root, so the last is the top window.
+     */
+    static void restoreLayout(
             final Object service,
             final int displayId,
             final int[] taskIds,
             final Rect[] bounds,
-            final boolean reorder) throws ReflectiveOperationException {
-        if (taskIds == null || taskIds.length == 0
-                || (bounds != null && bounds.length != taskIds.length)) {
-            throw new IllegalArgumentException("invalid task layout");
-        }
+            final FramedWindows framed) throws ReflectiveOperationException {
+        validateGeometry(displayId, taskIds, bounds);
         final FrameworkWindowingApi windowing =
                 FrameworkRuntime.current().windowing();
         final Class<?> transactionClass = windowing.transactionClass();
         final Object transaction = windowing.newTransaction();
+        final boolean[] freeform = new boolean[taskIds.length];
         final var tasks = new HiddenTaskApi.DisplayTasks(service, displayId);
         for (int index = 0; index < taskIds.length; index++) {
             final Object task = tasks.require(taskIds[index]);
             final Object taskToken = HiddenTaskApi.getTaskToken(task);
-            windowing.setWindowingMode(
-                    transaction, taskToken, WINDOWING_MODE_FREEFORM);
-            if (bounds != null) {
-                FrameworkWindowGeometry.plan(task, bounds[index]).apply(windowing, transaction, taskToken);
+            if (framed == null || !framed.addPlacement(
+                    taskIds[index], bounds[index], windowing, transaction)) {
+                freeform[index] = true;
+                windowing.setWindowingMode(
+                        transaction, taskToken, WINDOWING_MODE_FREEFORM);
+                FrameworkWindowGeometry.plan(task, bounds[index])
+                        .apply(windowing, transaction, taskToken);
+                windowing.setForceTranslucent(transaction, taskToken, false);
+                TaskCaptionInsetsCommand.addCaptionInsetOperation(
+                        transaction,
+                        taskToken,
+                        false);
             }
-            windowing.setForceTranslucent(transaction, taskToken, false);
-            TaskCaptionInsetsCommand.addCaptionInsetOperation(
-                    transaction,
-                    taskToken,
-                    false);
-            if (reorder) {
-                windowing.reorder(transaction, taskToken, true, true);
-            }
+            windowing.reorder(transaction, taskToken, true, true);
         }
         // Finalize all restored windows in one transition. Independent task
         // moves can otherwise settle out of order and overwrite each other's
@@ -416,12 +424,15 @@ public final class TaskWindowingCommand {
                 transactionClass,
                 transaction,
                 "restore-desktop-tasks");
-        if (bounds != null) {
-            for (int index = 0; index < taskIds.length; index++) {
-                FrameworkWindowGeometry.finishPlacement(service, displayId, taskIds[index], bounds[index]);
-                TaskDisplayAreaLaunchCommand.waitForTaskFreeformBounds(
-                        service, displayId, taskIds[index], bounds[index]);
+        // EVENT_WAIT: WM transition and input commit; a timeout throws and fails the restore.
+        FrameworkWindowCommitBarrier.awaitSystemTransitions();
+        for (int index = 0; index < taskIds.length; index++) {
+            if (!freeform[index]) {
+                continue;
             }
+            FrameworkWindowGeometry.finishPlacement(service, displayId, taskIds[index], bounds[index]);
+            TaskDisplayAreaLaunchCommand.waitForTaskFreeformBounds(
+                    service, displayId, taskIds[index], bounds[index]);
         }
     }
 

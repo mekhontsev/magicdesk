@@ -15,6 +15,7 @@ public final class DesktopTaskInputIntentTest {
                     int launchPendingActivity(Object... args){return ++calls;}
                 }
                 final Watcher mTaskWatcher=new Watcher();
+                int windowLaunchMode(int windowingMode, Rect bounds){return windowingMode;}
                 int launch(boolean shortcut,int display) throws IOException {
                     return shortcut ? launchAppShortcut(display,"fixture","id",null,1,null,0,-1)
                             : launchPendingActivity(display,null,null,1,null,0,-1);
@@ -55,6 +56,7 @@ public final class DesktopTaskInputIntentTest {
                     static class TaskEntry {
                         int displayId=4,taskId=11; boolean fullscreen;
                         boolean isFreeform(){return !fullscreen;} boolean isFullscreen(){return fullscreen;}
+                        boolean isDesktopWindow(){return !fullscreen;}
                     }
                     static int closed;
                     static ActionResult closeTaskNow(TaskEntry t){closed++;return new ActionResult(true,"");}

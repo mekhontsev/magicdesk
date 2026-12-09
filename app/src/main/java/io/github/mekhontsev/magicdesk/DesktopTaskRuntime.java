@@ -15,6 +15,19 @@ interface DesktopTaskRuntime {
 
     TaskRepository.Snapshot observedTaskSnapshot(int displayId);
 
+    /**
+     * Tasks the chrome shows as windows although Android does not report them freeform:
+     * captionless windows, and fullscreen windows from a legacy caption's maximize that Desktop
+     * is windowing.
+     */
+    java.util.Set<Integer> windowingTasks(int displayId);
+
+    /**
+     * Whether Desktop frames the windows of {@code displayId}, as last configured on the
+     * privileged observer, or null before it configures one.
+     */
+    WindowFraming windowFraming(int displayId);
+
     int pendingTaskFocus(int displayId);
 
     void setWindowLayoutPolicy(WindowLayoutPolicy policy, TaskRepository.ActionCallback callback);
@@ -32,6 +45,20 @@ interface DesktopTaskRuntime {
     boolean attachWindowedTask(
             int displayId, int taskId, Rect bounds, int densityDpi)
             throws IOException;
+
+    /**
+     * Moves a running task of {@code sourceDisplayId} into this Desktop as a window at window
+     * {@code bounds}, which it shows in MagicDesk's frame; only while Desktop frames windows.
+     * Returns the transfer's report, with the surface observation that {@code surfaceReference}
+     * asks for, or none.
+     */
+    String transferWindowedTask(
+            int displayId,
+            int taskId,
+            int sourceDisplayId,
+            Rect bounds,
+            DesktopTransitionSurfaceProbe.Reference surfaceReference,
+            int densityDpi) throws IOException;
 
     boolean attachFullscreenTask(
             int displayId, int taskId, int densityDpi) throws IOException;

@@ -320,8 +320,8 @@ public final class DisplayInputSessionLifecycleTest {
                 final ExecutorService mWorker = Executors.newSingleThreadExecutor();
                 volatile int mRequestedDisplay = -1, mReadyDisplay = -1;
                 volatile long mGeneration;
-                boolean mDestroyed, mDesktopShortcuts, mTransitioning;
-                volatile boolean mKeyboardOnAppDisplay;
+                boolean mDestroyed, mDesktopShortcuts, mTransitioning, mRetargeted;
+                volatile boolean mKeyboardOnAppDisplay, mPointerHelper;
                 String mError = "", mKeyboardError = "";
                 ShellInputRoutingHandle mRouting;
                 static class Mouse {
@@ -333,6 +333,10 @@ public final class DisplayInputSessionLifecycleTest {
                 static class DesktopShortcutService {
                     static void setTargetDisplay(int id) {}
                     static void setTargetDisplay(int id, boolean desktop) {}
+                }
+                static class MagicDeskSettings {
+                    static class Values { boolean retainShortcutFilter; }
+                    static Values load() { return new Values(); }
                 }
                 static class CompatibilityDiagnostics {
                     static void record(String code, String title, String detail, Throwable error) {}
@@ -363,7 +367,8 @@ public final class DisplayInputSessionLifecycleTest {
                     static ShellInputRoutingHandle route;
                     static int opens;
                     static boolean failOpen, failInitialKeyboard;
-                    static ShellInputRoutingHandle openInputRouting(int id, boolean shortcuts) throws IOException {
+                    static ShellInputRoutingHandle openInputRouting(int id, boolean shortcuts, boolean retain)
+                            throws IOException {
                         opens++;
                         entered.countDown();
                         try { check(proceed.await(2, TimeUnit.SECONDS), "fixture gate timed out"); }

@@ -397,6 +397,42 @@ public final class DesktopTaskControllerTest {
                 true);
     }
 
+    @Test
+    public void framesAVisibleFreeformWindowOfTheDefaultTaskAreaWhereItIs() {
+        assertTrue(DesktopTaskController.isUnframedWindow(window(41, "freeform", true, 1), 2));
+        // A task whose area Android does not report is judged by its presentation alone.
+        assertTrue(DesktopTaskController.isUnframedWindow(window(41, "freeform", true, -1), 2));
+    }
+
+    /** Android took the task out of fullscreen; its plane lets it go into its frame. */
+    @Test
+    public void leavesATaskStillInAFullscreenPlaneToItsPlane() {
+        assertFalse(DesktopTaskController.isUnframedWindow(
+                window(41, "freeform", true, 20221), 2));
+    }
+
+    @Test
+    public void framesNoHiddenFullscreenFramedOrOtherDisplayWindow() {
+        assertFalse(DesktopTaskController.isUnframedWindow(window(41, "freeform", false, 1), 2));
+        assertFalse(DesktopTaskController.isUnframedWindow(window(41, "fullscreen", true, 1), 2));
+        assertFalse(DesktopTaskController.isUnframedWindow(window(41, "freeform", true, 1), 3));
+        assertFalse(DesktopTaskController.isUnframedWindow(
+                window(41, "multi-window", true, 1).framedBy(
+                        window(42, "multi-window", false, 1)), 2));
+    }
+
+    private static TaskRepository.TaskEntry window(final int taskId, final String windowingMode,
+            final boolean visible, final int areaId) {
+        final TaskRepository.TaskEntry task = new TaskRepository.TaskEntry(taskId, taskId, 2,
+                "org.example", "org.example/.Main", "org.example/.Main", windowingMode,
+                new Rect(0, 0, 100, 100), FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD, 240,
+                false, visible, false, 0, areaId);
+        // Android's local JVM stub does not copy Rect constructor fields.
+        task.bounds.right = 100;
+        task.bounds.bottom = 100;
+        return task;
+    }
+
     private static TaskRepository.TaskEntry task(
             final int taskId,
             final String componentName,

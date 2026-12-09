@@ -447,9 +447,12 @@ public final class ShellAccess {
         }
     }
 
-    static TaskCapture openTaskCapture(final int taskId, final Rect crop) throws IOException {
+    /** Opens a fresh task frame; a positive maximum scales the PNG down to fit it. */
+    static TaskCapture openTaskCapture(final int taskId, final Rect crop,
+            final int maxWidth, final int maxHeight) throws IOException {
         try {
-            final TaskCapture capture = requireService().openTaskCapture(taskId, crop);
+            final TaskCapture capture = requireService().openTaskCapture(
+                    taskId, crop, maxWidth, maxHeight);
             if (capture == null) throw new IOException("shell service returned no task capture");
             return capture;
         } catch (IllegalArgumentException error) {
@@ -1045,6 +1048,22 @@ public final class ShellAccess {
         resizeTaskBounds(displayId, new int[] {taskId}, new android.graphics.Rect[] {bounds});
     }
 
+    /**
+     * Restores Desktop windows, listed back to front, at window bounds in one transition; the
+     * Desktop on the display frames its windows. See {@link TaskWindowingCommand#restoreLayout}.
+     */
+    static void restoreDesktopWindows(int displayId, int[] taskIds, android.graphics.Rect[] bounds)
+            throws IOException {
+        TaskWindowingCommand.validateGeometry(displayId, taskIds, bounds);
+        try { requireService().restoreDesktopWindows(displayId, taskIds, bounds); }
+        catch (RemoteException error) {
+            handleServiceFailure(error);
+            throw new IOException("Desktop window restore failed: " + usefulMessage(error), error);
+        } catch (RuntimeException error) {
+            throw new IOException("Desktop window restore failed: " + usefulMessage(error), error);
+        }
+    }
+
     static boolean normalizeTaskScale(FrameworkTaskSnapshot expected, float retainedScale) throws IOException {
         try { return requireService().normalizeTaskScale(expected, retainedScale); }
         catch (RemoteException error) {
@@ -1434,7 +1453,8 @@ public final class ShellAccess {
     }
 
     static ShellInputRoutingHandle openInputRouting(
-            final int displayId, final boolean desktopShortcuts) throws IOException {
+            final int displayId, final boolean desktopShortcuts,
+            final boolean retainShortcutFilter) throws IOException {
         if (displayId < 0) {
             throw new IOException(
                     "input routing requires an active display");
@@ -1445,6 +1465,7 @@ public final class ShellAccess {
             final int[] state = service.startInputRouting(
                     displayId,
                     desktopShortcuts,
+                    retainShortcutFilter,
                     ownerToken);
             if (state == null || state.length != 2 || state[0] != displayId) {
                 service.stopInputRouting(ownerToken);
@@ -1462,6 +1483,15 @@ public final class ShellAccess {
                     "Shell input routing failed: "
                             + usefulMessage(error),
                     error);
+        }
+    }
+
+    static void setShortcutFilterRetained(final boolean retained) throws IOException {
+        try {
+            requireService().setShortcutFilterRetained(retained);
+        } catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("Shell shortcut filter update failed: " + usefulMessage(error), error);
         }
     }
 

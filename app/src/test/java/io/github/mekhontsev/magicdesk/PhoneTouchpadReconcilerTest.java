@@ -102,6 +102,19 @@ public final class PhoneTouchpadReconcilerTest {
     }
 
     @Test
+    public void touchpadIsIdentifiedByItsClassInTheInstalledPackage() {
+        // A side-by-side build reports the full class under its own package.
+        // A hidden touchpad it does not recognize would be started again.
+        final String packageName = BuildConfig.APPLICATION_ID;
+        final PhoneTouchpadReconciler reconciler = new PhoneTouchpadReconciler();
+        assertEquals(PhoneTouchpadReconciler.RepairAction.BRING_EXISTING,
+                reconciler.nextRepair(true, Arrays.asList(
+                        task(10, packageName + "/" + PhoneHomeActivity.class.getName(), true),
+                        task(11, packageName + "/" + MagicDeskTouchpadActivity.class.getName(),
+                                false))));
+    }
+
+    @Test
     public void missingRequestedTouchpadStartsOnce() {
         final PhoneTouchpadReconciler reconciler =
                 new PhoneTouchpadReconciler();

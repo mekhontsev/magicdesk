@@ -47,7 +47,7 @@ final class GuestApplicationRecords {
                                         linux.graphics == null ? "" : linux.graphics.startupClass(), recipe.graphics.fileEnvironment(), recipe.graphics.connectionMode()));
                 };
                 entries.add(new DesktopApplicationRepository.Entry(launch.apply(GuestSessionOptions.DIRECT), "/magicdesk-guest/" + backend.wireName + "/" + environment.id() + "/applications/"
-                        + desktopId, null, false, linux.exec, launch));
+                        + desktopId, null, false, linux.exec, launch, environment.name()));
             } catch (org.json.JSONException | java.io.IOException | IllegalArgumentException failure) {
                 errors.add(context + ": " + failure.getMessage());
             }

@@ -24,12 +24,25 @@ final class InputRoutingLease {
         final String target;
         final String previousUniqueId;
         final Integer previousDisplayPort;
+        // Set only while a retarget is in flight: the route may still point here.
+        final String retargetFrom;
 
         Entry(final String target, final String previousUniqueId,
                 final Integer previousDisplayPort) {
+            this(target, previousUniqueId, previousDisplayPort, null);
+        }
+
+        Entry(final String target, final String previousUniqueId,
+                final Integer previousDisplayPort, final String retargetFrom) {
             this.target = target;
             this.previousUniqueId = previousUniqueId;
             this.previousDisplayPort = previousDisplayPort;
+            this.retargetFrom = retargetFrom;
+        }
+
+        boolean ownsRoute(final String uniqueId) {
+            return Objects.equals(uniqueId, target)
+                    || retargetFrom != null && Objects.equals(uniqueId, retargetFrom);
         }
     }
 
@@ -68,7 +81,7 @@ final class InputRoutingLease {
                 }
                 final String uniqueId = before.uniqueIds.get(port);
                 final Integer displayPort = before.runtimePorts.get(port);
-                if ((!Objects.equals(uniqueId, target)
+                if ((!owned.ownsRoute(uniqueId)
                         && !Objects.equals(uniqueId, owned.previousUniqueId))
                         || (displayPort != null
                         && !Objects.equals(displayPort, owned.previousDisplayPort))) {
@@ -107,6 +120,56 @@ final class InputRoutingLease {
         }
     }
 
+    /**
+     * Moves every owned route to another display in place, keeping each port's original
+     * pre-lease state. The journal records both targets until all routes have moved, so
+     * recovery after an interrupted retarget still restores every port.
+     */
+    void retarget(final String target, final Set<String> ports) throws IOException {
+        if (target == null || target.isEmpty()) {
+            throw new IllegalArgumentException("missing routing display identity");
+        }
+        final FrameworkInputRoutingSnapshot before = mApi.snapshot();
+        final Map<String, Entry> moving = new LinkedHashMap<>();
+        for (final Map.Entry<String, Entry> item : mOwned.entrySet()) {
+            final Entry owned = item.getValue();
+            final String uniqueId = before.uniqueIds.get(item.getKey());
+            if (owned.target.equals(target)) {
+                moving.put(item.getKey(), owned);
+                continue;
+            }
+            if (!owned.ownsRoute(uniqueId) && !Objects.equals(uniqueId, owned.previousUniqueId)) {
+                throw new IOException("input route changed by another owner: " + item.getKey());
+            }
+            moving.put(item.getKey(), new Entry(target, owned.previousUniqueId,
+                    owned.previousDisplayPort, owned.target));
+        }
+        final Map<String, Entry> previous = new LinkedHashMap<>(mOwned);
+        mOwned.clear();
+        mOwned.putAll(moving);
+        try {
+            mStorage.write(mOwned);
+        } catch (IOException error) {
+            mOwned.clear();
+            mOwned.putAll(previous);
+            throw error;
+        }
+        for (final Map.Entry<String, Entry> item : moving.entrySet()) {
+            if (!Objects.equals(before.uniqueIds.get(item.getKey()), target)) {
+                mApi.setUniqueId(item.getKey(), target);
+            }
+        }
+        final Map<String, Entry> settled = new LinkedHashMap<>();
+        for (final Map.Entry<String, Entry> item : moving.entrySet()) {
+            final Entry entry = item.getValue();
+            settled.put(item.getKey(), new Entry(target, entry.previousUniqueId, entry.previousDisplayPort));
+        }
+        mOwned.clear();
+        mOwned.putAll(settled);
+        mStorage.write(mOwned);
+        reconcile(target, ports);
+    }
+
     void release() throws IOException {
         if (mOwned.isEmpty()) {
             return;
@@ -138,7 +201,7 @@ final class InputRoutingLease {
             mApi.setDisplayPort(port, entry.previousDisplayPort);
         }
         if (!Objects.equals(entry.previousUniqueId, entry.target)
-                && Objects.equals(current.uniqueIds.get(port), entry.target)) {
+                && entry.ownsRoute(current.uniqueIds.get(port))) {
             mApi.setUniqueId(port, entry.previousUniqueId);
         }
         mOwned.remove(port);

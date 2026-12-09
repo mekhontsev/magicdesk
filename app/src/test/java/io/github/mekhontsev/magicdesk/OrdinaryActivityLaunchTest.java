@@ -23,12 +23,13 @@ public final class OrdinaryActivityLaunchTest {
                     String getPackageName() { return "magicdesk"; }
                     ActivityManager manager = new ActivityManager();
                     <T> T getSystemService(Class<T> type) { return type.cast(manager); }
-                    int starts;
+                    int starts, notedAtStart;
                     int destination; boolean denied;
                     PackageManager packages = new PackageManager();
                     PackageManager getPackageManager() { return packages; }
                     void startActivity(Intent intent, Object options) {
                         if (denied) throw new SecurityException("launch denied");
+                        notedAtStart = IndependentActivityLaunches.notes.size();
                         starts++; destination = ((ActivityOptions) options).display;
                     }
                 }
@@ -86,7 +87,12 @@ public final class OrdinaryActivityLaunchTest {
                     static DesktopLaunchPresentation automatic() { return new DesktopLaunchPresentation(); }
                 }
                 static int privilegedLaunches;
+                static class IndependentActivityLaunches {
+                    static List<String> notes = new ArrayList<>();
+                    static void note(int display, String pkg) { notes.add(display + ":" + pkg); }
+                }
                 static class OrdinaryActivityLaunch {
+                    static String targetPackage(Intent i) { return i.component == null ? null : i.component.pkg(); }
                     static void requirePresentation(DesktopLaunchPresentation p) {
                         if (p.mode == DesktopLaunchMode.WINDOWED && !ShellAccess.ready)
                             throw new IllegalStateException("Shell required");
@@ -108,6 +114,8 @@ public final class OrdinaryActivityLaunchTest {
                     for (var delivery : AndroidLaunchSpec.Delivery.values()) launch(activity, intent, delivery, 0);
                     check(activity.starts == 2 && privilegedLaunches == 0 && DesktopDisplayCatalog.queries == 0,
                             "phone tools touched privileged service");
+                    check(IndependentActivityLaunches.notes.equals(List.of("0:null", "0:null"))
+                            && activity.notedAtStart == 2, "local launch was not recorded before it started");
                     var automatic = DesktopLaunchPresentation.automatic();
                     check(showOwnTask(activity, 42, 0, automatic) == OwnTaskResult.MISSING, "missing window not distinguished");
                     var task = new ActivityManager.AppTask(); activity.manager.tasks.add(task);
@@ -133,6 +141,8 @@ public final class OrdinaryActivityLaunchTest {
                     launch(activity, intent, AndroidLaunchSpec.Delivery.SHELL_INTENT, 3);
                     check(activity.destination == 3 && activity.starts == 3 && privilegedLaunches == 0,
                             "external launch lost target or escalated");
+                    check(IndependentActivityLaunches.notes.get(2).equals("3:null"),
+                            "external launch recorded another display");
                     activity.packages.secondary = false;
                     try { launch(activity, intent, AndroidLaunchSpec.Delivery.SHELL_INTENT, 3);
                         throw new AssertionError("unsupported display launch ignored"); } catch (IOException expected) { }
@@ -156,6 +166,8 @@ public final class OrdinaryActivityLaunchTest {
                     launchLocally(activity, intent, 0, automatic);
                     check(activity.starts == 4 && privilegedLaunches == 1,
                             "fresh own phone window blocked by an unrelated Desktop");
+                    check(IndependentActivityLaunches.notes.get(IndependentActivityLaunches.notes.size() - 1)
+                            .equals("0:magicdesk"), "local launch did not name its application");
                     intent.flags = 1;
                     check(!canLaunchLocally(activity, intent, 0, automatic), "reusable task bypassed ownership");
                     intent.flags = 3; intent.component = new Component("other", "settings");
@@ -223,7 +235,16 @@ public final class OrdinaryActivityLaunchTest {
                                 DesktopLaunchPresentation p) { preparations++; }
                     }
                     static class Context {}
-                    static class Intent {}
+                    record Component(String pkg) { String getPackageName() { return pkg; } }
+                    static class Intent {
+                        Component component; String pkg = "example.app";
+                        Component getComponent() { return component; } String getPackage() { return pkg; }
+                    }
+                    static class IndependentActivityLaunches {
+                        static List<String> notes = new ArrayList<>();
+                        static void note(int display, String pkg) { notes.add(display + ":" + pkg); }
+                        static String last() { return notes.isEmpty() ? "" : notes.get(notes.size() - 1); }
+                    }
                     static class PendingIntent { int cancellations; void cancel() { cancellations++; } }
                     static class Rect { }
                     enum DesktopLaunchMode { AUTO, WINDOWED, FULLSCREEN }
@@ -244,25 +265,31 @@ public final class OrdinaryActivityLaunchTest {
                     }
                     static class ShellAccess {
                         static Intent source; static PendingIntent token; static int display;
-                        static boolean fullscreen; static boolean fail; static Rect bounds;
+                        static boolean fullscreen; static boolean fail; static Rect bounds; static String noted;
                         static void sendActivityOnDisplay(PendingIntent p, int d, Rect b) throws IOException {
-                            token=p; display=d; bounds=b;
+                            token=p; display=d; bounds=b; noted=IndependentActivityLaunches.last();
                             if(fail) throw new IOException("rejected");
                         }
                         static void launchActivityOnDisplay(Intent i, int d, boolean f, Rect b) {
-                            source=i; display=d; fullscreen=f; bounds=b;
+                            source=i; display=d; fullscreen=f; bounds=b; noted=IndependentActivityLaunches.last();
                         }
                     }
-                """ + RuntimeSourceFixture.methods("OrdinaryActivityLaunch", "launch", "send") + """
+                """ + RuntimeSourceFixture.methods("OrdinaryActivityLaunch", "launch", "send", "targetPackage") + """
                     public static void verify() throws Exception {
                         Context c=new Context(); Intent i=new Intent();
                         launch(c,i,AndroidLaunchSpec.Delivery.SHELL_INTENT,0);
                         if(ShellAccess.source!=i || !ShellAccess.fullscreen || ShellAccess.display!=0
                                 || AndroidPendingActivityLaunch.token!=null) throw new AssertionError("direct path");
+                        check(ShellAccess.noted.equals("0:example.app"), "direct launch was not recorded before dispatch");
                         launch(c,i,AndroidLaunchSpec.Delivery.APP_PENDING_INTENT,7);
                         if(AndroidPendingActivityLaunch.source!=i || ShellAccess.display!=7
                                 || ShellAccess.token!=AndroidPendingActivityLaunch.token
                                 || ShellAccess.token.cancellations!=1) throw new AssertionError("app identity");
+                        i.component = new Component("example.explicit");
+                        launch(c,i,AndroidLaunchSpec.Delivery.APP_PENDING_INTENT,7);
+                        check(ShellAccess.noted.equals("7:example.explicit"),
+                                "pending launch did not name its component's application");
+                        i.component = null;
                         ShellAccess.fail=true;
                         try { launch(c,i,AndroidLaunchSpec.Delivery.APP_PENDING_INTENT,0);
                             throw new AssertionError("failure was hidden");
@@ -279,6 +306,7 @@ public final class OrdinaryActivityLaunchTest {
                         send(published,7,windowed);
                         check(ShellAccess.token == published && published.cancellations == 0
                                 && ShellAccess.bounds == requestedBounds, "published token ownership changed");
+                        check(ShellAccess.noted.equals("7:null"), "an opaque token claimed a specific application");
                         ShellAccess.fail=true;
                         try { send(published,7,windowed); throw new AssertionError("denial ignored"); }
                         catch (IOException expected) { }

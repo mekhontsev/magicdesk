@@ -19,10 +19,7 @@ final class TouchpadHelpContent {
         final ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.setClickable(true);
-        scroll.setBackground(ui.rounded(
-                UiColor.PANEL,
-                ui.dp(8),
-                UiColor.SURFACE));
+        scroll.setBackground(ui.popupSurface());
 
         final LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);

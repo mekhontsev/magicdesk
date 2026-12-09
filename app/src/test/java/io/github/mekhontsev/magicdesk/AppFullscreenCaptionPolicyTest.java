@@ -50,6 +50,9 @@ public final class AppFullscreenCaptionPolicyTest {
                 int mConfiguredDisplayId = 4, calls;
                 boolean mClosed, policy;
                 boolean refreshFullscreenCaption() { return policy; }
+                void releaseFullscreenFrame(int task) {
+                    check(task == 42 && mFocusController.active == 1, "frame release escaped the entry");
+                }
                 void reportDesktopTaskOwnership() {
                     check(mFocusController.active == 1, "ownership published outside focus transfer");
                 }

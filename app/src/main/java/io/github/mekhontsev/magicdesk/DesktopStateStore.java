@@ -53,7 +53,8 @@ final class DesktopStateStore {
         void write(String encoded) throws IOException;
     }
 
-    private static <T> T read(final java.util.function.Function<State, T> projection, final T unavailableValue) {
+    /** Projects the loaded state under its lock; the projection copies what it returns. */
+    static <T> T read(final java.util.function.Function<State, T> projection, final T unavailableValue) {
         synchronized (LOCK) {
             try {
                 ensureLoadedLocked();
@@ -298,6 +299,9 @@ final class DesktopStateStore {
         if (profile.resetOutputModePending) {
             json.put("resetOutputModePending", true);
         }
+        if (profile.arranged) {
+            json.put("arrangement", new JSONObject().put("x", profile.arrangeX).put("y", profile.arrangeY));
+        }
         return json;
     }
 
@@ -321,6 +325,12 @@ final class DesktopStateStore {
         profile.outputTiming = outputTiming.isEmpty() ? null : outputTiming;
         profile.resetOutputModePending = json.optBoolean(
                 "resetOutputModePending", false);
+        final JSONObject arrangement = json.optJSONObject("arrangement");
+        if (arrangement != null && arrangement.has("x") && arrangement.has("y")) {
+            profile.arranged = true;
+            profile.arrangeX = arrangement.optInt("x", 0);
+            profile.arrangeY = arrangement.optInt("y", 0);
+        }
         return profile;
     }
 

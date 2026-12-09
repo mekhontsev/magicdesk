@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -9,6 +10,7 @@ import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -30,12 +32,20 @@ public final class DesktopChromeActivity extends Activity {
     private WindowManager mWindowManager;
     private final java.util.Map<String, NativePanel> mPanels = new java.util.LinkedHashMap<>();
     private long mPanelGeneration;
+    private NativePanel mStrip;
+    private boolean mStripShown;
     private int mDisplayId = Display.INVALID_DISPLAY;
     private boolean mPresented = true;
     private boolean mConcealPanels;
+    private boolean mBandsHidden;
     private boolean mRetired;
     private String mPointerPanel;
     private int mEdgeHeight = 1;
+    private boolean mStarted;
+    private boolean mShadeShown;
+    private WindowManager mOverlayWindows;
+    private boolean mOverlayFailed;
+    private final Runnable mOverlayAvailability = this::onOverlayAvailabilityChanged;
 
     static Intent createIntent(final int displayId) {
         return new Intent()
@@ -110,7 +120,24 @@ public final class DesktopChromeActivity extends Activity {
                         removePanelWindows();
                     }
                 });
+        mShadeShown = DesktopTaskbarHost.systemShadeShown(mDisplayId);
+        DesktopShortcutService.addAvailabilityListener(mOverlayAvailability);
         DesktopTaskbarHost.registerActivity(mDisplayId, this);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        mStarted = true;
+        applyPresentation();
+    }
+
+    @Override
+    protected void onStop() {
+        // Activity-owned panels hide with this activity; status-band overlays do not.
+        mStarted = false;
+        applyPresentation();
+        super.onStop();
     }
 
     @Override
@@ -122,10 +149,12 @@ public final class DesktopChromeActivity extends Activity {
         if (mRetired) return;
         mRetired = true;
         try {
-            ResourceCleanup.run(() -> DesktopPanelWindowController.unregisterActivity(mDisplayId, this),
+            ResourceCleanup.run(() -> DesktopShortcutService.removeAvailabilityListener(mOverlayAvailability),
+                    () -> DesktopPanelWindowController.unregisterActivity(mDisplayId, this),
                     () -> DesktopTaskbarHost.unregisterActivity(mDisplayId, this), this::detachPanels);
         } finally {
             mWindowManager = null;
+            mOverlayWindows = null;
             mRoot = null;
         }
     }
@@ -160,7 +189,7 @@ public final class DesktopChromeActivity extends Activity {
         if (generation != mPanelGeneration) return;
         for (var definition : definitions) {
             if (mPanels.containsKey(definition.id())) continue;
-            var panel = new NativePanel(definition);
+            var panel = new NativePanel(definition, "MagicDesk panel " + definition.id());
             if (generation != mPanelGeneration) { panel.release(); return; }
             mPanels.put(definition.id(), panel);
         }
@@ -168,15 +197,59 @@ public final class DesktopChromeActivity extends Activity {
 
     void detachPanels() {
         ++mPanelGeneration;
-        var owned = java.util.List.copyOf(mPanels.values());
+        var owned = new java.util.ArrayList<>(mPanels.values());
         mPanels.clear();
+        if (mStrip != null) owned.add(mStrip);
+        mStrip = null;
+        mStripShown = false;
         ResourceCleanup.all(owned, NativePanel::release, null);
     }
 
-    void setPresentation(boolean presented, boolean edgeHidden, int edgeHeight, String pointerPanel) {
-        mPresented = presented; mConcealPanels = edgeHidden; mEdgeHeight = Math.max(1, edgeHeight);
+    /** Hosts a status-band surface outside the theme's panels; null hides it and keeps its window decor. */
+    void attachStatusStrip(DesktopTaskbarHost.Panel definition) {
+        mStripShown = definition != null;
+        if (definition == null) {
+            if (mStrip != null) mStrip.removeWindow();
+            return;
+        }
+        if (mStrip != null && mStrip.definition.view() != definition.view()) {
+            var obsolete = mStrip;
+            mStrip = null;
+            obsolete.release();
+        }
+        if (mStrip == null) mStrip = new NativePanel(definition, "MagicDesk title band");
+        else mStrip.definition = definition;
+    }
+
+    void setPresentation(boolean presented, boolean edgeHidden, boolean bandsHidden, int edgeHeight,
+            String pointerPanel) {
+        mPresented = presented; mConcealPanels = edgeHidden; mBandsHidden = bandsHidden;
+        mEdgeHeight = Math.max(1, edgeHeight);
         mPointerPanel = pointerPanel;
         applyPresentation();
+    }
+
+    /** The keyguard and an opened notification shade lie below accessibility overlays. */
+    void setSystemShadeShown(boolean shown) {
+        if (mShadeShown == shown) return;
+        mShadeShown = shown;
+        applyPresentation();
+    }
+
+    private void onOverlayAvailabilityChanged() {
+        // Windows of a departed overlay owner are gone; a new owner needs a new context.
+        mOverlayWindows = null;
+        mOverlayFailed = false;
+        applyPresentation();
+    }
+
+    /** The accessibility-overlay host for status-band panels, or null while it is unavailable. */
+    private WindowManager overlayWindows() {
+        if (mOverlayWindows == null && !mOverlayFailed && DesktopShortcutService.isOverlayAvailable()) {
+            final Context overlay = DesktopShortcutService.switcherContext(mDisplayId);
+            mOverlayWindows = overlay == null ? null : overlay.getSystemService(WindowManager.class);
+        }
+        return mOverlayFailed ? null : mOverlayWindows;
     }
 
     boolean containsInput(float x, float y) {
@@ -186,14 +259,20 @@ public final class DesktopChromeActivity extends Activity {
         return false;
     }
 
-    private void applyPresentation() { for (var panel : mPanels.values()) panel.apply(); }
+    private void applyPresentation() {
+        for (var panel : mPanels.values()) panel.apply();
+        if (mStrip != null && mStripShown) mStrip.apply();
+    }
     private void removePanelWindows() {
-        ResourceCleanup.all(java.util.List.copyOf(mPanels.values()), NativePanel::removeWindow, null);
+        var windows = new java.util.ArrayList<>(mPanels.values());
+        if (mStrip != null) windows.add(mStrip);
+        ResourceCleanup.all(windows, NativePanel::removeWindow, null);
     }
     private static ShellBounds bounds(Rect r) { return new ShellBounds(r.left, r.top, r.right, r.bottom); }
 
     private final class NativePanel extends FrameLayout {
         DesktopTaskbarHost.Panel definition;
+        final String title;
         final UiPanelWindow decoration;
         final Rect applied = new Rect();
         final Rect panelInput = new Rect();
@@ -203,10 +282,12 @@ public final class DesktopChromeActivity extends Activity {
         boolean inputRegionApplied;
         boolean added, hiddenTouch, contentPresented, presentationApplied;
         boolean mEdgeHidden;
+        WindowManager host;
 
-        NativePanel(DesktopTaskbarHost.Panel value) {
+        NativePanel(DesktopTaskbarHost.Panel value, String windowTitle) {
             super(value.view().getContext());
             definition = value;
+            title = windowTitle;
             setBackground(UiAppearance.panelPaint(value.view().getContext(), value.id()));
             decoration = new UiPanelWindow(this);
             try {
@@ -219,11 +300,15 @@ public final class DesktopChromeActivity extends Activity {
             }
         }
 
+        /** Auto-hide leaves a status band shown: windows cannot use the strip it covers. */
+        boolean concealed() { return mConcealPanels && (mBandsHidden || !definition.statusBand()); }
+
         void apply() {
             var view = definition.view();
             var content = definition.content();
-            boolean pointerReveal = mConcealPanels && definition.id().equals(mPointerPanel);
-            mEdgeHidden = mConcealPanels && !pointerReveal;
+            boolean concealed = concealed();
+            boolean pointerReveal = concealed && definition.id().equals(mPointerPanel);
+            mEdgeHidden = concealed && !pointerReveal;
             var surface = mEdgeHidden ? definition.paint() : definition.frame();
             var paint = definition.paint();
             var input = bounds(paint);
@@ -261,27 +346,49 @@ public final class DesktopChromeActivity extends Activity {
             var target = PanelGeometry.presented(bounds(definition.output()), bounds(surface),
                     definition.edge(), mPresented, mEdgeHidden, mEdgeHeight);
             Rect rect = new Rect(target.left(), target.top(), target.right(), target.bottom());
-            if (rect.isEmpty()) { removeWindow(); return; }
+            WindowManager overlay = definition.statusBand() ? overlayWindows() : null;
+            // Overlays stay above the keyguard and shade, unlike panels owned by this activity.
+            if (rect.isEmpty() || (overlay != null && (!mStarted || mShadeShown))) { removeWindow(); return; }
             updateInputRegion();
-            if (mWindowManager == null || mRoot == null || mRoot.getWindowToken() == null
-                    || (added && applied.equals(rect))) return;
+            WindowManager windows = overlay != null ? overlay : mWindowManager;
+            if (windows == null || mRoot == null || mRoot.getWindowToken() == null) return;
+            if (added && host != windows) removeWindow();
+            if (added && applied.equals(rect)) return;
             WindowManager.LayoutParams window = new WindowManager.LayoutParams(rect.width(), rect.height(),
-                    WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                    overlay != null ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                            : WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                            | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT);
+                            | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                            | (overlay != null ? WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS : 0),
+                    PixelFormat.TRANSLUCENT);
             window.gravity = Gravity.LEFT | Gravity.TOP; window.x = rect.left; window.y = rect.top;
-            window.token = mRoot.getWindowToken();
+            if (overlay != null) {
+                window.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            } else {
+                window.token = mRoot.getWindowToken();
+            }
             // Shared shell layout already resolved stable system insets and panel reservations.
             window.setFitInsetsTypes(0); window.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
-            window.setTitle("MagicDesk panel " + definition.id());
+            window.setTitle(title);
             decoration.attributes(window);
-            if (added) mWindowManager.updateViewLayout(decoration.view(), window);
-            else { mWindowManager.addView(decoration.view(), window); added = true; }
+            try {
+                if (added) windows.updateViewLayout(decoration.view(), window);
+                else { windows.addView(decoration.view(), window); added = true; host = windows; }
+            } catch (RuntimeException error) {
+                if (overlay == null) throw error;
+                // A departing overlay owner rejects its token; keep the panel as ordinary chrome.
+                Log.w("MagicDeskPanels", "status band overlay unavailable", error);
+                removeWindow();
+                mOverlayFailed = true;
+                apply();
+                return;
+            }
             applied.set(rect);
         }
         void removeWindow() {
-            if (added && mWindowManager != null) mWindowManager.removeViewImmediate(decoration.view());
-            added = false; applied.setEmpty();
+            if (added && host != null) host.removeViewImmediate(decoration.view());
+            added = false; host = null; applied.setEmpty();
         }
         void updateInputRegion() {
             var surface = getRootSurfaceControl();

@@ -21,8 +21,23 @@ public final class ShellTaskCatalogTest {
         assertTrue(catalog.available());
     }
 
+    @Test public void captionChangeRepublishesTheSameWindow() {
+        var catalog = new ShellTaskCatalog((task, action) -> fail("No command expected"));
+        int[] changes = {0};
+        catalog.listen(() -> changes[0]++);
+        catalog.update(List.of(new ShellTaskCatalog.Task(7, "0:app:a", "title", "application",
+                true, false, true, false, false)), true);
+        long handle = catalog.snapshot().get(0).id();
+        // Dropping Android's caption moves the window controls into Desktop's strip.
+        catalog.update(List.of(new ShellTaskCatalog.Task(7, "0:app:a", "title", "application",
+                true, false, true, false, true)), true);
+        assertEquals(2, changes[0]);
+        assertEquals(handle, catalog.snapshot().get(0).id());
+        assertTrue(catalog.snapshot().get(0).task().captionless());
+    }
+
     private static ShellTaskCatalog.Task task(int id, String identity, boolean active) {
-        return new ShellTaskCatalog.Task(id, identity, "title", "application", active, false, false, false);
+        return new ShellTaskCatalog.Task(id, identity, "title", "application", active, false, false, false, false);
     }
 
     @Test public void invalidObservationCannotReadmitHandlesFromUnknownState() {

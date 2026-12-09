@@ -69,6 +69,9 @@ final class AppFunctionCapabilityProbe {
             } catch (PackageManager.NameNotFoundException error) {
                 append(report, "unavailable", "Android shell package missing");
                 return;
+            } catch (IllegalStateException error) {
+                append(report, "unavailable", "shell identity unavailable");
+                return;
             }
             final AppFunctionManager manager = shellContext.getSystemService(
                     AppFunctionManager.class);

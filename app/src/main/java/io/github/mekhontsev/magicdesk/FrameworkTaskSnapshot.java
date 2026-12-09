@@ -9,6 +9,7 @@ import android.os.Parcelable;
 public final class FrameworkTaskSnapshot implements Parcelable {
     public static final int WINDOWING_MODE_FULLSCREEN = 1;
     public static final int WINDOWING_MODE_FREEFORM = 5;
+    public static final int WINDOWING_MODE_MULTI_WINDOW = 6;
     public static final int ACTIVITY_TYPE_UNDEFINED = 0;
     public static final int ACTIVITY_TYPE_STANDARD = 1;
     public static final int ACTIVITY_TYPE_HOME = 2;
@@ -58,6 +59,11 @@ public final class FrameworkTaskSnapshot implements Parcelable {
     public final int screenWidthDp;
     public final int screenHeightDp;
     public final int smallestScreenWidthDp;
+    /**
+     * The application task that this task frames when it is a MagicDesk window frame, named by
+     * the data of its base intent, or -1; see {@link WindowFrameActivity#framedTaskId}.
+     */
+    public final int framedTaskId;
 
     FrameworkTaskSnapshot(
             final Object rawTask,
@@ -158,6 +164,25 @@ public final class FrameworkTaskSnapshot implements Parcelable {
             final boolean visible, final boolean focused,
             final Integer requestedVisibleTypes,
             final TaskConfiguration taskConfiguration, final int userId, final float scale) {
+        this(rawTask, rootTaskId, taskId, displayId, displayAreaFeatureId,
+                windowingMode, activityType, component, topActivity, componentName,
+                topActivityName, packageName, topPackage, topUid, topProcessName,
+                bounds, visible, focused, requestedVisibleTypes, taskConfiguration, userId, scale,
+                -1);
+    }
+
+    FrameworkTaskSnapshot(
+            final Object rawTask, final int rootTaskId, final int taskId,
+            final int displayId, final int displayAreaFeatureId,
+            final int windowingMode, final int activityType,
+            final ComponentName component, final ComponentName topActivity,
+            final String componentName, final String topActivityName,
+            final String packageName, final String topPackage,
+            final int topUid, final String topProcessName, final Rect bounds,
+            final boolean visible, final boolean focused,
+            final Integer requestedVisibleTypes,
+            final TaskConfiguration taskConfiguration, final int userId, final float scale,
+            final int framedTaskId) {
         task = rawTask;
         rootComponent = component;
         topComponent = topActivity;
@@ -194,6 +219,7 @@ public final class FrameworkTaskSnapshot implements Parcelable {
                 ? -1 : taskConfiguration.screenHeightDp;
         smallestScreenWidthDp = taskConfiguration == null
                 ? -1 : taskConfiguration.smallestScreenWidthDp;
+        this.framedTaskId = framedTaskId;
     }
 
     private FrameworkTaskSnapshot(final Parcel source) {
@@ -228,6 +254,7 @@ public final class FrameworkTaskSnapshot implements Parcelable {
         screenHeightDp = source.readInt();
         smallestScreenWidthDp = source.readInt();
         freeformMultiplicity = taskConfigurationKnown ? source.readString() : null;
+        framedTaskId = source.readInt();
     }
 
     Boolean requestingImmersive() {
@@ -248,6 +275,9 @@ public final class FrameworkTaskSnapshot implements Parcelable {
         }
         if (windowingMode == WINDOWING_MODE_FREEFORM) {
             return "freeform";
+        }
+        if (windowingMode == WINDOWING_MODE_MULTI_WINDOW) {
+            return TaskRepository.MULTI_WINDOW_MODE;
         }
         return Integer.toString(windowingMode);
     }
@@ -285,6 +315,7 @@ public final class FrameworkTaskSnapshot implements Parcelable {
         destination.writeInt(screenHeightDp);
         destination.writeInt(smallestScreenWidthDp);
         if (taskConfigurationKnown) destination.writeString(freeformMultiplicity);
+        destination.writeInt(framedTaskId);
     }
 
     static final class TaskConfiguration {

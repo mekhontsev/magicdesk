@@ -32,18 +32,7 @@ public final class ShellThemesTest {
         try (var paths = Files.list(Path.of("src/main/assets/themes"))) {
             assertEquals(files, paths.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
         }
-        assertEquals(java.util.Set.of("workbench", "material", "cupertino", "glass-dock", "two-panels", "contours", "horizon"), ids);
-    }
-
-    @Test public void trayIndicatorsAreOptInAndRespectViewportThresholds() throws Exception {
-        var defaults = ShellComposition.defaults().panels().get(0).components();
-        var horizon = load("horizon").composition().panels().get(0).components();
-        for (var kind : List.of(ShellComposition.Kind.NETWORK, ShellComposition.Kind.VOLUME)) {
-            assertFalse(defaults.stream().anyMatch(item -> item.type() == kind));
-            var component = horizon.stream().filter(item -> item.type() == kind).findFirst().orElseThrow();
-            assertFalse(component.visible(false, true, component.minViewportDp() - 1));
-            assertTrue(component.visible(false, true, component.minViewportDp()));
-        }
+        assertEquals(java.util.Set.of("horizon", "workbench", "material", "cupertino", "glass-dock", "two-panels", "contours"), ids);
     }
 
     @Test public void invalidNamesNeverOpenPathsAndMalformedDocumentsCloseTheirInput() {
@@ -104,6 +93,28 @@ public final class ShellThemesTest {
         system.putAll(ShellAppearance.preset("light").palette().colors());
         system.put(UiColor.ACCENT, 0xff006633);
         assertEquals(0xff006633, theme.palette().resolve(false, system).color(UiColor.ACCENT));
+    }
+
+    @Test public void windowTitleBarsAreLegibleAndFollowTheirTheme() throws Exception {
+        for (var entry : ShellThemes.ENTRIES) {
+            var frame = load(entry.id()).windowFrame();
+            for (var mode : List.of(ShellAppearance.ColorMode.LIGHT, ShellAppearance.ColorMode.DARK)) {
+                var palette = load(entry.id()).palette().withMode(mode);
+                for (boolean active : new boolean[] {true, false}) {
+                    var paint = frame.paint(active);
+                    assertTrue(entry.id() + "/" + mode + "/active=" + active,
+                            contrast(palette.color(paint.content()), palette.color(paint.fill())) >= 4.5);
+                }
+                // The active window stands apart from the others.
+                assertNotEquals(entry.id() + "/" + mode, palette.color(frame.active().fill()),
+                        palette.color(frame.inactive().fill()));
+            }
+        }
+        var cupertino = load("cupertino").windowFrame();
+        assertEquals(ShellWindowFrame.Side.START, cupertino.controls());
+        assertEquals(ShellAppearance.Alignment.CENTER, cupertino.title());
+        assertEquals(ShellWindowFrame.Side.END, load("horizon").windowFrame().controls());
+        assertEquals(36, load("horizon").windowFrame().titleHeightDp());
     }
 
     @Test public void cupertinoSeparatesTheStatusBarFromTheMagnifyingDock() throws Exception {

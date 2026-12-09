@@ -732,7 +732,7 @@
     <string name="force_stop_message">Alle Fenster und Hintergrunddienste von %1$s werden beendet.</string>
     <string name="shortcuts_title">Tastenkürzel</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">Im Vollbild öffnen</string>
+    <string name="shortcut_maximize_action">Maximieren, dann Vollbild</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">Wiederherstellen, dann minimieren</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -756,7 +756,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">Screenshot in Pictures speichern</string>
     <string name="action_screenshot">Screenshot</string>
-    <string name="action_capture">Aufnahme</string>
     <string name="action_reset">Zurücksetzen</string>
     <string name="action_record_screen">Bildschirm aufnehmen</string>
     <string name="action_recording_starting">Wird gestartet…</string>
@@ -1253,4 +1252,17 @@
     <string name="capsule_preparing">Linux-App wird vorbereitet…</string>
     <string name="capsule_uninstall">Linux-App deinstallieren</string>
     <string name="capsule_uninstall_data">%1$s deinstallieren und die privaten Linux-Dateien löschen? Die Quellumgebung in MagicDesk bleibt erhalten. Exportiere zuerst ein Backup aus der App, um ihre Änderungen zu behalten.</string>
+    <string name="action_minimize_window">Fenster minimieren</string>
+    <string name="action_maximize_window">Maximieren</string>
+    <string name="settings_compat_window_frames">MagicDesk-Fenstertitelleisten und -rahmen zeichnen</string>
+    <string name="appearance_windows">Fenster</string>
+    <string name="appearance_window_captions">Titelleisten von MagicDesk-Fenstern</string>
+    <string name="appearance_window_controls">Fensterschaltflächen</string>
+    <string name="appearance_window_title">Fenstertitel</string>
+    <string name="appearance_window_title_height">Höhe der Titelleiste (dp)</string>
+    <string name="appearance_window_border">Fensterrahmen (dp)</string>
+    <string name="appearance_window_radius">Eckenradius der Fenster (dp)</string>
+    <string name="appearance_window_captions_system">Android-Standard</string>
+    <string name="appearance_window_captions_integrated">Wie das Fenster</string>
+    <string name="action_capture">Aufnahme</string>
 </resources>

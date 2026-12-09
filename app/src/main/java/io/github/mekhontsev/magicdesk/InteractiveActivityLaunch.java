@@ -76,6 +76,7 @@ final class InteractiveActivityLaunch {
         requirePublicLaunch(context, intent, displayId);
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(displayId);
+        IndependentActivityLaunches.note(displayId, OrdinaryActivityLaunch.targetPackage(intent));
         try { context.startActivity(intent, options.toBundle()); }
         catch (SecurityException denied) { throw new DisplayActivityDeniedException(denied); }
     }

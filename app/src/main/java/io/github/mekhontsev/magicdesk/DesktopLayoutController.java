@@ -39,6 +39,7 @@ final class DesktopLayoutController {
     private final DesktopShellLayout mShellLayout = new DesktopShellLayout();
     private final Runnable mShellChanged = this::applyShellGeometry;
     private final Runnable mAppearanceChanged = this::refreshShellLayout;
+    private final Runnable mOverlayChanged = this::refreshShellLayout;
     private ShellLayout.Snapshot mAppliedLayout;
     private View mWindowRoot;
     private View mDesktopContent;
@@ -63,6 +64,7 @@ final class DesktopLayoutController {
         mAppliedLayout = mShellLayout.snapshot();
         mShellLayout.listen(mShellChanged);
         AppearanceStore.listen(mAppearanceChanged);
+        DesktopShortcutService.addAvailabilityListener(mOverlayChanged);
     }
 
     void attachDesktopViews(
@@ -111,6 +113,12 @@ final class DesktopLayoutController {
 
     DesktopShellLayout shellLayout() { return mShellLayout; }
 
+    /** The theme panel whose paint shell surfaces outside the panels reuse, or null without panels. */
+    String paintPanelId() {
+        final List<ShellPanel> panels = AppearanceStore.current(mActivity).composition().panels();
+        return panels.isEmpty() ? null : panels.get(0).id();
+    }
+
     Rect taskbarBounds() {
         final ShellLayout.Surface taskbar = mShellLayout.taskbar();
         return taskbar == null ? new Rect() : rect(taskbar.content());
@@ -134,10 +142,13 @@ final class DesktopLayoutController {
     private void updateShellLayout() {
         final List<PanelGeometry> panels = new ArrayList<>();
         final float density = mActivity.getResources().getDisplayMetrics().density;
+        // Android keeps the status bar shown with freeform windows and places them below it.
+        // A top panel reclaims that strip only from the overlay layer above the status bar.
+        final int statusInset = DesktopShortcutService.isOverlayAvailable() ? mViewport.insetTop() : 0;
         for (ShellPanel panel : AppearanceStore.current(mActivity).composition().panels()) {
             panels.add(PanelGeometry.resolve(panel, density, mViewport.contentWidth(), mViewport.contentHeight(),
                     mRuntimeState.panelThickness(panel), mRuntimeState.panelPreferredLength(panel),
-                    mRuntimeState.panelMinimumLength(panel)));
+                    mRuntimeState.panelMinimumLength(panel), statusInset));
         }
         mShellLayout.update(mViewport, panels, mRuntimeState.taskbarAutoHide());
     }
@@ -147,6 +158,7 @@ final class DesktopLayoutController {
     }
 
     void release() {
+        DesktopShortcutService.removeAvailabilityListener(mOverlayChanged);
         AppearanceStore.unlisten(mAppearanceChanged);
         mShellLayout.unlisten(mShellChanged);
         if (mWindowRoot != null) {
@@ -224,7 +236,8 @@ final class DesktopLayoutController {
             int overflow = animate ? panel.style().hover().overflow(
                     panel.edge().vertical() ? surface.content().width() : surface.content().height(), density) : 0;
             result.add(new DesktopTaskbarHost.Panel(panel.id(), view, panel.edge(),
-                    rect(surface.content()), rect(surface.paint()), rect(mViewport.outputGeometry()), overflow));
+                    rect(surface.content()), rect(surface.paint()), rect(mViewport.outputGeometry()), overflow,
+                    mShellLayout.statusBand(panel.id())));
         }
         return List.copyOf(result);
     }

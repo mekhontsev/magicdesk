@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "palette": {"source": "system", "mode": "system"},
   "motion": {"feedbackMs": 100},
   "controls": {

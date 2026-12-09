@@ -45,7 +45,7 @@ final class HostedWindowCommands implements AutoCloseable {
                 var task = snapshot.tasks.stream().filter(item -> item.taskId == activity.getTaskId()).findFirst().orElse(null);
                 Rect work = DesktopRuntimeBridge.getDesktopWorkAreaBounds(display());
                 if (snapshot.available && task != null)
-                    confirm(task.isFreeform() ? WindowMaximization.observe(task.bounds, work) : HostedMaximization.NONE);
+                    confirm(task.isDesktopWindow() ? WindowMaximization.observe(task.bounds, work) : HostedMaximization.NONE);
             }));
         }));
     }

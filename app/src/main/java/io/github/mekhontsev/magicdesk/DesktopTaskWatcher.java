@@ -42,7 +42,8 @@ final class DesktopTaskWatcher {
                 int previousMode,
                 int currentMode,
                 int previousCaptionSourceId,
-                boolean backgroundAppFullscreenReleased);
+                boolean backgroundAppFullscreenReleased,
+                boolean systemFullscreenEntry);
         void onFreeformBoundsChanged(
                 int generation,
                 FrameworkTaskSnapshot previous, FrameworkTaskSnapshot task);
@@ -53,6 +54,8 @@ final class DesktopTaskWatcher {
         void onDesktopTaskOwnershipChanged(
                 int generation, int displayId, int[] taskIds);
         void onSystemDialogVisibilityChanged(
+                int generation, int displayId, boolean visible);
+        void onSystemShadeVisibilityChanged(
                 int generation, int displayId, boolean visible);
         void onDisconnected(int generation);
     }
@@ -135,7 +138,8 @@ final class DesktopTaskWatcher {
             final Rect displayBounds,
             final Rect workAreaBounds,
             final int desktopHostTaskId,
-            final boolean protectExternalTasks) {
+            final boolean protectExternalTasks,
+            final WindowFraming windowFraming) {
         final ShellTaskObserverHandle handle;
         final LatestOperationSerializer.Ticket ticket;
         synchronized (this) {
@@ -156,7 +160,8 @@ final class DesktopTaskWatcher {
                 try {
                     mConfigurationOperations.executeIfCurrent(ticket, () -> {
                         handle.configure(displayId, requestedDisplayBounds,
-                                requestedWorkAreaBounds, desktopHostTaskId, homeRole, compatibility);
+                                requestedWorkAreaBounds, desktopHostTaskId, homeRole, compatibility,
+                                windowFraming);
                         handle.setExternalTaskMigrationProtection(protectExternalTasks);
                     });
                 } catch (IOException | RuntimeException error) {
@@ -285,7 +290,8 @@ final class DesktopTaskWatcher {
             final int displayId,
             final Intent intent,
             final Rect bounds,
-            final int densityDpi) throws IOException {
+            final int densityDpi,
+            final boolean captionless) throws IOException {
         final ShellTaskObserverHandle handle = currentHandle();
         if (handle == null || intent == null) {
             throw new IOException("desktop task observer is unavailable");
@@ -294,7 +300,8 @@ final class DesktopTaskWatcher {
                 displayId,
                 intent,
                 bounds,
-                densityDpi);
+                densityDpi,
+                captionless);
     }
 
     int launchFullscreenTask(
@@ -313,13 +320,30 @@ final class DesktopTaskWatcher {
             final int displayId,
             final int taskId,
             final Rect bounds,
-            final int densityDpi) throws IOException {
+            final int densityDpi,
+            final boolean captionless) throws IOException {
         final ShellTaskObserverHandle handle = currentHandle();
         if (handle == null) {
             throw new IOException("desktop task observer is unavailable");
         }
         return handle.beginWindowedTask(
-                displayId, taskId, bounds, densityDpi);
+                displayId, taskId, bounds, densityDpi, captionless);
+    }
+
+    String transferWindowedTask(
+            final int displayId,
+            final int taskId,
+            final int sourceDisplayId,
+            final Rect bounds,
+            final DesktopTransitionSurfaceProbe.Reference surfaceReference,
+            final int densityDpi,
+            final boolean captionless) throws IOException {
+        final ShellTaskObserverHandle handle = currentHandle();
+        if (handle == null) {
+            throw new IOException("desktop task observer is unavailable");
+        }
+        return handle.transferWindowedTask(displayId, taskId, sourceDisplayId, bounds,
+                densityDpi, captionless, surfaceReference);
     }
 
     boolean attachFullscreenTask(
@@ -483,6 +507,53 @@ final class DesktopTaskWatcher {
                 "restore fullscreen task",
                 taskId,
                 handle -> handle.restoreFullscreenTask(
+                        displayId,
+                        taskId,
+                        requestedBounds,
+                        densityDpi),
+                callback);
+    }
+
+    /**
+     * Frames a Desktop window with its configured title bar and border at window bounds, or
+     * moves and resizes a framed one there.
+     */
+    boolean frameDesktopWindow(
+            final int displayId,
+            final int taskId,
+            final Rect bounds,
+            final TaskRepository.ActionCallback callback) {
+        final Rect requestedBounds = bounds == null ? null : new Rect(bounds);
+        return submitTaskMutation(
+                "frame desktop window",
+                taskId,
+                handle -> handle.frameDesktopWindow(displayId, taskId, requestedBounds),
+                callback);
+    }
+
+    /** Returns a framed Desktop window to a freeform window at its window bounds. */
+    boolean unframeDesktopWindow(
+            final int displayId,
+            final int taskId,
+            final TaskRepository.ActionCallback callback) {
+        return submitTaskMutation(
+                "unframe desktop window",
+                taskId,
+                handle -> handle.unframeDesktopWindow(displayId, taskId),
+                callback);
+    }
+
+    boolean maximizeCaptionlessTask(
+            final int displayId,
+            final int taskId,
+            final Rect bounds,
+            final int densityDpi,
+            final TaskRepository.ActionCallback callback) {
+        final Rect requestedBounds = bounds == null ? null : new Rect(bounds);
+        return submitTaskMutation(
+                "maximize captionless task",
+                taskId,
+                handle -> handle.maximizeCaptionlessTask(
                         displayId,
                         taskId,
                         requestedBounds,
@@ -905,7 +976,8 @@ final class DesktopTaskWatcher {
             final int previousMode,
             final int currentMode,
             final int previousCaptionSourceId,
-            final boolean backgroundAppFullscreenReleased) {
+            final boolean backgroundAppFullscreenReleased,
+            final boolean systemFullscreenEntry) {
         postIfActive(generation, () ->
                 mListener.onWindowingModeChanged(
                         generation,
@@ -913,7 +985,8 @@ final class DesktopTaskWatcher {
                         previousMode,
                         currentMode,
                         previousCaptionSourceId,
-                        backgroundAppFullscreenReleased));
+                        backgroundAppFullscreenReleased,
+                        systemFullscreenEntry));
     }
 
     private void onFreeformBoundsChanged(
@@ -980,6 +1053,15 @@ final class DesktopTaskWatcher {
             final boolean visible) {
         postIfActive(generation, () ->
                 mListener.onSystemDialogVisibilityChanged(
+                        generation, displayId, visible));
+    }
+
+    private void onSystemShadeVisibilityChanged(
+            final int generation,
+            final int displayId,
+            final boolean visible) {
+        postIfActive(generation, () ->
+                mListener.onSystemShadeVisibilityChanged(
                         generation, displayId, visible));
     }
 
@@ -1158,7 +1240,8 @@ final class DesktopTaskWatcher {
                 final int previousMode,
                 final int currentMode,
                 final int previousCaptionSourceId,
-                final boolean backgroundAppFullscreenReleased)
+                final boolean backgroundAppFullscreenReleased,
+                final boolean systemFullscreenEntry)
                 throws RemoteException {
             mOwner.onWindowingModeChanged(
                     mGeneration,
@@ -1166,7 +1249,8 @@ final class DesktopTaskWatcher {
                     previousMode,
                     currentMode,
                     previousCaptionSourceId,
-                    backgroundAppFullscreenReleased);
+                    backgroundAppFullscreenReleased,
+                    systemFullscreenEntry);
         }
 
         @Override
@@ -1240,6 +1324,14 @@ final class DesktopTaskWatcher {
                 final int displayId,
                 final boolean visible) throws RemoteException {
             mOwner.onSystemDialogVisibilityChanged(
+                    mGeneration, displayId, visible);
+        }
+
+        @Override
+        public void onSystemShadeVisibilityChanged(
+                final int displayId,
+                final boolean visible) throws RemoteException {
+            mOwner.onSystemShadeVisibilityChanged(
                     mGeneration, displayId, visible);
         }
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_arrangement_title">Display arrangement</string>
+    <string name="display_arrangement_hint">Drag the displays to match where they physically stand. The pointer moves across edges that touch.</string>
+    <string name="display_arrangement_single">Connect or create another display to arrange displays.</string>
+    <string name="settings_pointer_crosses_displays">Move the pointer across display edges</string>
+    <string name="settings_retain_shortcut_filter">Keep the shortcut accessibility service on after the Desktop closes</string>
+</resources>

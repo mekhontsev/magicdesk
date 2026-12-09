@@ -33,6 +33,6 @@ public final class ShellSystemDialogPolicyTest {
             final String packageName,
             final int ownerUid) {
         return new FrameworkInputWindowState.Window(
-                7, packageName, packageName + "/.Activity", ownerUid, 0);
+                7, packageName, packageName + "/.Activity", ownerUid, 0, 2);
     }
 }

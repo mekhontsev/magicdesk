@@ -6,7 +6,10 @@ import android.os.Parcelable;
 import java.io.Closeable;
 import java.io.IOException;
 
-/** One fresh task frame and its PNG pipe; metadata belongs to that exact capture. */
+/**
+ * One fresh task frame and its PNG pipe; metadata belongs to that exact capture. Info describes
+ * the captured frame; a requested maximum size scales only the PNG.
+ */
 public final class TaskCapture implements Parcelable, Closeable {
     record Info(int taskId, int width, int height, int taskWidth, int taskHeight,
             int rotation, String topActivity) { }

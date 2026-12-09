@@ -45,7 +45,7 @@ final class EffectiveTaskStack {
             final Set<Integer> demotedTaskIds) {
         if (target == null || topFirstTasks == null
                 || !target.visible || !target.active
-                || (!target.isFreeform() && !target.isFullscreen())
+                || (!target.isDesktopWindow() && !target.isFullscreen())
                 || isDemoted(target.taskId, demotedTaskIds)
                 || !DesktopManagedTaskPolicy
                         .isControllableApplicationTask(target)) {

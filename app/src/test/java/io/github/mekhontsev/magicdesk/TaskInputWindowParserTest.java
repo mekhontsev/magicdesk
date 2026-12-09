@@ -9,7 +9,8 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class TaskInputWindowParserTest {
-    private static final String DUMP =
+    /** The input windows of display 155, as the dispatcher lists them in its state. */
+    private static final String DISPLAY_155 =
             "  Display: 155\n"
                     + "    Windows:\n"
                     + "      1: name=Embedded{DragResizeInputListener of Surface("
@@ -31,6 +32,7 @@ public final class TaskInputWindowParserTest {
                     + "touchableRegion=[824,280][1080,388], ownerPid=16659, "
                     + "ownerUid=1000, dispatchingTimeout=8000ms, "
                     + "token=0xb40000767847b120, touchOcclusionMode=BLOCK_UNTRUSTED\n";
+    private static final String DUMP = "Input Dispatcher State:\n" + DISPLAY_155;
 
     @Test
     public void parsesCaptionInputWindow() {
@@ -99,7 +101,8 @@ public final class TaskInputWindowParserTest {
         final String dump = "Input Dispatcher State:\n"
                 + "  Display: 155\n"
                 + "    Windows: <none>\n"
-                + "Input Dispatcher State at time of last ANR:\n" + DUMP;
+                + "\n"
+                + "Input Dispatcher State at time of last ANR:\n" + DISPLAY_155;
 
         assertNull(TaskInputWindowParser.findCaption(dump, 6362));
         assertNull(TaskInputWindowParser.findResize(dump, 6362));
@@ -110,7 +113,7 @@ public final class TaskInputWindowParserTest {
     public void ignoresInputWindowsClonedToMirrorDisplay() {
         final String mirrored = DUMP.replace(
                 "displayId=155, inputConfig=",
-                "displayId=265, inputConfig=CLONE | ") + DUMP;
+                "displayId=265, inputConfig=CLONE | ") + DISPLAY_155;
 
         assertEquals(155,
                 TaskInputWindowParser.findCaption(mirrored, 6362).displayId);
@@ -124,7 +127,8 @@ public final class TaskInputWindowParserTest {
     public void ignoresOtherTasksAndMalformedWindows() {
         assertNull(TaskInputWindowParser.findCaption(DUMP, 99));
         assertNull(TaskInputWindowParser.findResize(
-                "name=Embedded{DragResizeInputListener of Surface("
+                "Input Dispatcher State:\n"
+                        + "      1: name=Embedded{DragResizeInputListener of Surface("
                         + "name=Decor container of Task=6362)/@0x1}, "
                         + "displayId=bad, frame=[0,0][1,1]\n",
                 6362));
@@ -493,5 +497,82 @@ public final class TaskInputWindowParserTest {
                                 + "[MagicDesk: command output truncated]");
 
         assertFalse(snapshot.available);
+    }
+
+    private static final String FRAME_TITLE =
+            BuildConfig.APPLICATION_ID + "/" + WindowFrameActivity.class.getName();
+
+    /** A framed window's frame task 3493 and its application task 3457, as Android lists them. */
+    private static final String FRAMED_DUMP =
+            "Input Dispatcher State:\n"
+                    + "  Display: 0\n"
+                    + "    Windows:\n"
+                    + "      11: name=54ff6cb com.example/com.example.Main, id=65076, "
+                    + "displayId=0, inputConfig=0x0, alpha=1, frame=[847,1112][1520,2280], "
+                    + "globalScale=1, applicationInfo.name=ActivityRecord{12106957 u0 "
+                    + "com.example/com.example.Main t3457}, applicationInfo.token=0xb1, "
+                    + "touchableRegion=[847,1112][1520,2280], ownerPid=16759, ownerUid=10274, "
+                    + "dispatchingTimeout=5000ms, token=0xb2, touchOcclusionMode=BLOCK_UNTRUSTED\n"
+                    + "      14: name=dfb91d0 MagicDesk window border, id=65075, displayId=0, "
+                    + "inputConfig=NOT_FOCUSABLE, alpha=1, frame=[831,1096][847,2296], "
+                    + "globalScale=1, applicationInfo.name=ActivityRecord{114620760 u0 "
+                    + FRAME_TITLE + " t3493}, applicationInfo.token=0xb3, "
+                    + "touchableRegion=[831,1096][847,2296], ownerPid=24293, ownerUid=10226, "
+                    + "dispatchingTimeout=5000ms, token=0xb4, touchOcclusionMode=BLOCK_UNTRUSTED\n"
+                    + "      17: name=8e6c0a0 " + FRAME_TITLE + ", id=65069, displayId=0, "
+                    + "inputConfig=NOT_FOCUSABLE, alpha=1, frame=[1520,1096][1591,2296], "
+                    + "globalScale=1, applicationInfo.name=ActivityRecord{114620760 u0 "
+                    + FRAME_TITLE + " t3493}, applicationInfo.token=0xb3, "
+                    + "touchableRegion=[1520,1096][1591,2296], ownerPid=24293, ownerUid=10226, "
+                    + "dispatchingTimeout=5000ms, token=0xb5, touchOcclusionMode=BLOCK_UNTRUSTED\n"
+                    + "      18: name=eb72ab1 ActivityRecordInputSink " + FRAME_TITLE + ", "
+                    + "id=65080, displayId=0, inputConfig=NO_INPUT_CHANNEL | NOT_FOCUSABLE, "
+                    + "alpha=1, frame=[1591,1096][1591,1096], globalScale=0, "
+                    + "applicationInfo.name=, applicationInfo.token=<null>, "
+                    + "touchableRegion=[831,1096][1591,2296], ownerPid=3249, ownerUid=1000, "
+                    + "dispatchingTimeout=0ms, token=0x0, touchOcclusionMode=BLOCK_UNTRUSTED\n";
+
+    @Test
+    public void findsTheInputWindowsOfOneTaskWithTheirTitles() {
+        final java.util.List<TaskInputWindowParser.Entry> frame =
+                TaskInputWindowParser.findTaskWindows(FRAMED_DUMP, 3493);
+
+        assertEquals(2, frame.size());
+        assertEquals("MagicDesk window border", frame.get(0).title);
+        assertEquals(831, frame.get(0).frame.left);
+        assertEquals(2296, frame.get(0).frame.bottom);
+        assertTrue(frame.get(0).hasConfig("NOT_FOCUSABLE"));
+        assertTrue(frame.get(0).hasInputChannel());
+        assertEquals(FRAME_TITLE, frame.get(1).title);
+        assertEquals(1520, frame.get(1).frame.left);
+
+        final java.util.List<TaskInputWindowParser.Entry> application =
+                TaskInputWindowParser.findTaskWindows(FRAMED_DUMP, 3457);
+        assertEquals(1, application.size());
+        assertEquals("com.example/com.example.Main", application.get(0).title);
+        assertTrue(TaskInputWindowParser.findTaskWindows(FRAMED_DUMP, 349).isEmpty());
+    }
+
+    /** ColorOS prints the whole input dump twice; each window is one window, not two. */
+    @Test
+    public void readsTheWindowsOfADumpPrintedTwiceOnce() {
+        final String trailer = "  InputTracer: Disabled\n"
+                + "\n"
+                + "Current Java Log Level : 0\n"
+                + "INPUT MANAGER (dumpsys input)\n"
+                + "\n"
+                + "Input properties:\n";
+
+        final String framedTwice = FRAMED_DUMP + trailer + FRAMED_DUMP;
+        assertEquals(2, TaskInputWindowParser.findTaskWindows(framedTwice, 3493).size());
+        assertEquals(1, TaskInputWindowParser.findTaskWindows(framedTwice, 3457).size());
+
+        final String twice = DUMP + trailer + DUMP.replace("frame=[340,240][1140,280]",
+                "frame=[0,0][1,1]");
+        assertEquals("[340,240][1140,280]",
+                TaskInputWindowParser.findCaption(twice, 6362).frame.toString());
+        final String state = TaskInputWindowParser.currentDispatcherState(twice);
+        assertTrue(state.endsWith("  InputTracer: Disabled\n\n"));
+        assertFalse(state.contains("Current Java Log Level"));
     }
 }

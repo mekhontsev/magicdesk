@@ -50,8 +50,20 @@ final class MagicDeskSettings {
                 state -> state.settings.openTouchpadAutomatically = enabled);
     }
 
+    static boolean setStartDesktopOnExternalDisplay(final boolean enabled) {
+        return DesktopStateStore.update(state -> state.settings.startDesktopOnExternalDisplay = enabled);
+    }
+
     static boolean setKeyboardOnAppDisplay(final boolean enabled) {
         return DesktopStateStore.update(state -> state.settings.keyboardOnAppDisplay = enabled);
+    }
+
+    static boolean setPointerCrossesDisplays(final boolean enabled) {
+        return DesktopStateStore.update(state -> state.settings.pointerCrossesDisplays = enabled);
+    }
+
+    static boolean setRetainShortcutFilter(final boolean enabled) {
+        return DesktopStateStore.update(state -> state.settings.retainShortcutFilter = enabled);
     }
 
     static boolean setCompatibilityOption(
@@ -80,8 +92,12 @@ final class MagicDeskSettings {
                 "openTouchpadAutomatically";
         private static final String COMPATIBILITY = "compatibility";
         private static final String KEYBOARD_ON_APP_DISPLAY = "keyboardOnAppDisplay";
+        private static final String POINTER_CROSSES_DISPLAYS = "pointerCrossesDisplays";
+        private static final String RETAIN_SHORTCUT_FILTER = "retainShortcutFilter";
         private static final String OPEN_FILES_WITH_SINGLE_CLICK =
                 "openFilesWithSingleClick";
+        private static final String START_DESKTOP_ON_EXTERNAL_DISPLAY =
+                "startDesktopOnExternalDisplay";
 
         boolean taskbarAutoHide;
         boolean keepDesktopAwake;
@@ -92,10 +108,16 @@ final class MagicDeskSettings {
         boolean disableAdaptiveBrightness;
         boolean openTouchpadAutomatically;
         boolean keyboardOnAppDisplay;
+        // Move the pointer between arranged displays at their shared edges.
+        boolean pointerCrossesDisplays = true;
+        // Keep the shortcut Accessibility service enabled between Desktop sessions.
+        boolean retainShortcutFilter;
         // Unset follows the platform recommendation without persisting it.
         final java.util.EnumMap<DesktopCompatibilityPolicy.Option, Boolean> compatibility =
                 new java.util.EnumMap<>(DesktopCompatibilityPolicy.Option.class);
         boolean openFilesWithSingleClick;
+        // Start Desktop on a wired, wireless or simulated display as it connects.
+        boolean startDesktopOnExternalDisplay;
 
         static Values defaults() {
             final Values values = new Values();
@@ -119,6 +141,8 @@ final class MagicDeskSettings {
                 values.openTouchpadAutomatically = json.optBoolean(
                         OPEN_TOUCHPAD_AUTOMATICALLY, true);
                 values.keyboardOnAppDisplay = json.optBoolean(KEYBOARD_ON_APP_DISPLAY, false);
+                values.pointerCrossesDisplays = json.optBoolean(POINTER_CROSSES_DISPLAYS, true);
+                values.retainShortcutFilter = json.optBoolean(RETAIN_SHORTCUT_FILTER, false);
                 final JSONObject options = json.optJSONObject(COMPATIBILITY);
                 if (options != null) {
                     for (final DesktopCompatibilityPolicy.Option option
@@ -130,6 +154,8 @@ final class MagicDeskSettings {
                 }
                 values.openFilesWithSingleClick = json.optBoolean(
                         OPEN_FILES_WITH_SINGLE_CLICK, false);
+                values.startDesktopOnExternalDisplay = json.optBoolean(
+                        START_DESKTOP_ON_EXTERNAL_DISPLAY, false);
             }
             return values;
         }
@@ -146,8 +172,11 @@ final class MagicDeskSettings {
                     disableAdaptiveBrightness;
             copy.openTouchpadAutomatically = openTouchpadAutomatically;
             copy.keyboardOnAppDisplay = keyboardOnAppDisplay;
+            copy.pointerCrossesDisplays = pointerCrossesDisplays;
+            copy.retainShortcutFilter = retainShortcutFilter;
             copy.compatibility.putAll(compatibility);
             copy.openFilesWithSingleClick = openFilesWithSingleClick;
+            copy.startDesktopOnExternalDisplay = startDesktopOnExternalDisplay;
             return copy;
         }
 
@@ -155,6 +184,8 @@ final class MagicDeskSettings {
             final JSONObject json = new JSONObject();
             json.put(TASKBAR_AUTO_HIDE, taskbarAutoHide);
             json.put(KEYBOARD_ON_APP_DISPLAY, keyboardOnAppDisplay);
+            json.put(POINTER_CROSSES_DISPLAYS, pointerCrossesDisplays);
+            json.put(RETAIN_SHORTCUT_FILTER, retainShortcutFilter);
             json.put(KEEP_DESKTOP_AWAKE, keepDesktopAwake);
             json.put("systemTheme", systemTheme.name());
             json.put(KEEP_SCREEN_ON, keepScreenOn);
@@ -174,6 +205,7 @@ final class MagicDeskSettings {
             json.put(
                     OPEN_FILES_WITH_SINGLE_CLICK,
                     openFilesWithSingleClick);
+            json.put(START_DESKTOP_ON_EXTERNAL_DISPLAY, startDesktopOnExternalDisplay);
             return json;
         }
 

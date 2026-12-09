@@ -503,6 +503,17 @@ public final class MagicDeskRuntime {
         return tasks == null ? null : tasks.observedTaskSnapshot(displayId);
     }
 
+    static java.util.Set<Integer> windowingTasks(final int displayId) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        return tasks == null ? java.util.Set.of() : tasks.windowingTasks(displayId);
+    }
+
+    /** Whether Desktop frames the windows of {@code displayId}; null without a configured Desktop. */
+    static WindowFraming windowFraming(final int displayId) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        return tasks == null ? null : tasks.windowFraming(displayId);
+    }
+
     static int taskInputFocusTarget(final int displayId, final int observedTaskId) {
         final DesktopTaskRuntime tasks = desktopTasks(displayId);
         final int pending = tasks == null ? -1 : tasks.pendingTaskFocus(displayId);
@@ -567,6 +578,22 @@ public final class MagicDeskRuntime {
         }
         return tasks.attachWindowedTask(
                 displayId, taskId, bounds, densityDpi);
+    }
+
+    /** See {@link DesktopTaskRuntime#transferWindowedTask}. */
+    static String transferWindowedTask(
+            final int displayId,
+            final int taskId,
+            final int sourceDisplayId,
+            final Rect bounds,
+            final DesktopTransitionSurfaceProbe.Reference surfaceReference,
+            final int densityDpi) throws IOException {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        if (tasks == null) {
+            throw new IOException("desktop task runtime unavailable");
+        }
+        return tasks.transferWindowedTask(
+                displayId, taskId, sourceDisplayId, bounds, surfaceReference, densityDpi);
     }
 
     static boolean attachFullscreenTask(

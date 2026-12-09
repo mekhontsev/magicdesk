@@ -94,6 +94,59 @@ public final class PanelGeometryTest {
         assertEquals(2244, layout.taskbar().paint().bottom());
     }
 
+    private static ShellAppearance.PanelStyle bar(int thicknessDp) {
+        return new ShellAppearance.PanelStyle(ShellAppearance.Width.FILL, ShellAppearance.Alignment.CENTER,
+                4096, 0, 0, thicknessDp, 0, 0, null, true, ShellDockEffect.NONE);
+    }
+
+    @Test public void topPanelSpanningItsEdgeCoversTheStatusStripWithoutMovingWindows() {
+        // Freeform windows stay below a 105 px status bar and above an 87 px navigation strip.
+        final var viewport = new DesktopViewport(0, 0, 3392, 2400, 0, 105, 0, 87);
+        final var definition = panel("status", ShellPanel.Edge.TOP, bar(40), ShellComposition.Kind.TASKS);
+        final var layout = new DesktopShellLayout();
+        layout.update(viewport, List.of(PanelGeometry.resolve(definition, 2, 3392, 2208, 64, 900, 500, 105)), false);
+        assertTrue(layout.statusBand("status"));
+        assertEquals(new ShellBounds(0, 0, 3392, 105), layout.taskbar().content());
+        assertEquals(layout.taskbar().content(), layout.taskbar().paint());
+        assertEquals(layout.taskbar().content(), layout.taskbar().input());
+        assertEquals(viewport.contentGeometry(), layout.snapshot().workArea());
+        assertEquals(viewport.contentGeometry(), layout.snapshot().panelArea());
+        // Without the overlay layer the bar stacks below the strip and paints through it.
+        layout.update(viewport, List.of(PanelGeometry.resolve(definition, 2, 3392, 2208, 64, 900, 500, 0)), false);
+        assertFalse(layout.statusBand("status"));
+        assertEquals(new ShellBounds(0, 105, 3392, 185), layout.taskbar().content());
+        assertEquals(new ShellBounds(0, 0, 3392, 185), layout.taskbar().paint());
+        assertEquals(185, layout.snapshot().workArea().top());
+    }
+
+    @Test public void statusBandTallerThanTheStripReservesItsHeightEvenWhenPanelsAutoHide() {
+        final var viewport = new DesktopViewport(0, 0, 3392, 2400, 0, 105, 0, 87);
+        final var definition = panel("status", ShellPanel.Edge.TOP, bar(60), ShellComposition.Kind.TASKS);
+        final var layout = new DesktopShellLayout();
+        layout.update(viewport, List.of(PanelGeometry.resolve(definition, 2, 3392, 2208, 64, 900, 500, 105)), true);
+        assertEquals(new ShellBounds(0, 0, 3392, 120), layout.taskbar().content());
+        assertEquals(120, layout.snapshot().workArea().top());
+        // An ordinary top panel is concealed by auto-hide and leaves its space to windows.
+        layout.update(viewport, List.of(PanelGeometry.resolve(definition, 2, 3392, 2208, 64, 900, 500, 0)), true);
+        assertEquals(105, layout.snapshot().workArea().top());
+    }
+
+    @Test public void onlyFlushTopPanelsBecomeStatusBands() {
+        final var viewport = new DesktopViewport(0, 0, 3392, 2400, 0, 105, 0, 87);
+        final var floating = panel("float", ShellPanel.Edge.TOP, ShellAppearance.PanelStyle.floating(),
+                ShellComposition.Kind.TASKS);
+        final var bottom = panel("bottom", ShellPanel.Edge.BOTTOM, bar(48), ShellComposition.Kind.TASKS);
+        final var layout = new DesktopShellLayout();
+        layout.update(viewport, List.of(
+                PanelGeometry.resolve(floating, 2, 3392, 2208, 64, 900, 500, 105),
+                PanelGeometry.resolve(bottom, 2, 3392, 2208, 64, 900, 500, 105)), false);
+        assertFalse(layout.statusBand("float"));
+        assertFalse(layout.statusBand("bottom"));
+        assertEquals(105 + 24, layout.panel("float").content().top());
+        assertEquals(2313, layout.panel("bottom").content().bottom());
+        assertEquals(2400, layout.panel("bottom").paint().bottom());
+    }
+
     @Test public void revealUsesEachPhysicalEdgeAndOnlyThePanelsLongAxisSpan() {
         final var output = new ShellBounds(100, 200, 1100, 900);
         final var surface = new ShellBounds(300, 400, 700, 800);

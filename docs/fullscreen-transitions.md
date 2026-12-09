@@ -4,6 +4,8 @@
 - [System HOME Instances](#system-home-instances)
 - [Fullscreen Transactions](#fullscreen-transactions)
 - [Native Caption Maximize](#native-caption-maximize)
+  - [Legacy caption maximize](#legacy-caption-maximize)
+  - [Framed windows](#framed-windows)
 - [Submission Constraints](#submission-constraints)
 - [Window transition ownership](#window-transition-ownership)
 - [Activate and demote](#activate-and-demote)
@@ -176,6 +178,12 @@ through the existing WMShell `CHANGE` transaction. Both paths confirm the
 requested freeform bounds. A failed plane exit never falls through to the
 in-place path, and an unrelated phone task is not claimed by restoration.
 
+The mode event reports whether the entry was a system one: no plane owned the
+task before adoption. MagicDesk's own fullscreen commands, application immersive
+requests and restored fullscreen tasks already own their plane. Under a legacy
+caption, Desktop windows a system entry from freeform instead of keeping it
+fullscreen; see [Legacy caption maximize](#legacy-caption-maximize).
+
 ### Caption Insets And Restore
 
 RedMagic external desktop windowing can retain a native caption inset after a task
@@ -288,6 +296,19 @@ keyboard target; the foreground freeform task still owns input. Covered
 fullscreen peers, idle slots and planes concealed by desktop presentation remain
 non-focusable. Native caption minimize/close can therefore return to the exposed
 application without an additional MagicDesk activation command.
+
+Making a plane non-focusable does not by itself withdraw its focus. Its task
+area keeps the preferred focused root that Android recorded when the task was
+selected, and Android consults nested task areas before the workspace that holds
+them. A covered fullscreen task would stay the display's focused root without
+being able to resume. Showing the desktop would leave input focus outside the
+desktop, and a window that closes above the task would leave nothing to resume:
+Android would make that close ready only at its readiness timeout, with the
+window still in sight. The transaction that withdraws a plane's focus
+therefore also re-asserts its resident's existing top position inside the
+plane. Android applies the focusability change first, so the re-assertion
+clears the preference without changing application order or plane priority.
+The desktop chrome task releases panel focus the same way.
 
 The same topology is used on phone, simulated, wired, and wireless targets.
 When HOME is borrowed, `PhoneHomeActivity` remains primary HOME in Android's default task area.
@@ -551,6 +572,69 @@ not simply the presence of an inset provider. A native work-area provider would
 also need to account for ordinary resize, taskbar visibility and fullscreen.
 MagicDesk uses the geometry adaptation above without publishing synthetic
 navigation-bar insets or enabling system Desktop.
+
+### Legacy caption maximize
+
+When WMShell advertises no desktop provider, freeform tasks use the legacy
+`CaptionWindowDecorViewModel` caption. Its only maximize button makes the task
+fullscreen, which removes the caption that could restore it. On the Desktop,
+a system fullscreen entry from freeform is that button. The observer has already
+adopted the task; Desktop then fills the work area through the restore boundary,
+keeping the caption and taskbar visible. Restore history starts from the task's
+latest freeform bounds, which the shell observer publishes in order with the mode
+event, and a snapped window keeps its pre-snap bounds. The caption cannot tell a
+window filling the work area from any other, so the same button on such a window
+restores its history, or the default window bounds without one. Win+Down restores it too.
+Where the Desktop strip hosts window controls, the window filling the work area
+drops the caption instead (see
+[captionless maximized windows](architecture-windows.md#captionless-maximized-windows)),
+so the strip's restore button, a double-click on the strip and Win+Down restore
+it.
+
+The check runs once, on the mode event, after reloading the live task. It skips
+session transitions, layout-owned windows and any fullscreen residency MagicDesk
+started. Fullscreen from the window menu, shortcuts or immersive requests is
+unchanged. An application's `Activity.requestFullscreenMode` and other system
+fullscreen entries from freeform are indistinguishable from the button and are
+windowed too. WMShell's fullscreen animation plays before the window returns to
+the work area. Firmware with the native Desktop caption keeps its own maximize
+and fullscreen actions.
+
+The window stays fullscreen until Desktop returns it to the work area or its
+history. WM publishes the mode event only after its animation barrier, so this
+takes about half a second, during which the shell chrome treats the window as the
+window it remains and keeps the taskbar visible. `DesktopWindowTransitionController`
+records the entry on the first snapshot that shows an unowned window turned
+fullscreen from freeform, or when Desktop begins windowing it, whichever comes
+first: the snapshot that follows the mode event is read after that windowing has
+begun. `DesktopWorkspaceScene` resolves a recorded window as `FREEFORM`. The record
+ends when the window is freeform again, when Desktop declines or fails to window
+it, or after 5 s without the mode event; the chrome then follows the fullscreen
+application.
+
+On legacy firmware, the `NATIVE-FULLSCREEN` self-test presses the button twice,
+then maximizes through it and restores through Win+Down. The task-stack monitor
+accepts one pass through fullscreen on the same display in each `-CAPTION-`
+stage and in no other stage, and each press of the button requires that the
+taskbar stayed visible. `WINDOW-003` enters true fullscreen through the
+gateway there, because a raw system entry is windowed.
+
+### Framed windows
+
+Where Desktop [frames its windows](architecture-windows.md#magicdesk-window-frames),
+a window has MagicDesk's title bar instead of the legacy caption. Its maximize
+button fills the work area as a window, without a pass through fullscreen.
+Entering fullscreen moves the application from its content root into its plane;
+once it is there, the window root, left with its frame and an empty content
+root, goes. Leaving fullscreen first prepares a hidden window root with its
+frame and content root. One `CHANGE` then moves the application from its plane
+into the content root and raises the window, so the window never shows without
+its frame or under Android's caption. If the plane cannot restore the
+application, the prepared root goes and Android presents the window. A
+fullscreen exit that Android performs itself makes the task freeform in its
+fullscreen slot first; Desktop frames it as it publishes the workspace, and
+Android's caption can show until then. The `WINDOW-004` self-test accepts that
+state only within its own stage.
 
 ## Submission Constraints
 

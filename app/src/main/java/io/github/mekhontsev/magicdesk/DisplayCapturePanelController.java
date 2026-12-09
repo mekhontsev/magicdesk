@@ -328,23 +328,13 @@ final class DisplayCapturePanelController implements View.OnAttachStateChangeLis
                 : mAudioModeButtons.entrySet()) {
             final boolean selected = entry.getKey() == mSettings.audioMode;
             entry.getValue().setAlpha(selected ? 1f : 0.72f);
-            entry.getValue().setBackground(mUi.rounded(
-                    UiColor.SURFACE,
-                    dp(10),
-                    selected
-                            ? UiColor.ACCENT
-                            : UiColor.SURFACE));
+            // The control style paints the selected state, so a choice survives appearance refreshes.
+            entry.getValue().setSelected(selected);
         }
         for (final Map.Entry<Integer, Button> entry
                 : mScaleButtons.entrySet()) {
-            final boolean selected = entry.getKey().intValue()
-                    == mSettings.scalePercent;
-            entry.getValue().setBackground(mUi.rounded(
-                    UiColor.SURFACE,
-                    dp(10),
-                    selected
-                            ? UiColor.ACCENT
-                            : UiColor.SURFACE));
+            entry.getValue().setSelected(entry.getKey().intValue()
+                    == mSettings.scalePercent);
         }
         if (mBitrateSlider != null
                 && mBitrateSlider.getProgress() != mSettings.bitrateMbps) {

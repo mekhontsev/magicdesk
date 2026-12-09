@@ -45,6 +45,7 @@ final class OrdinaryActivityLaunch {
             final DesktopLaunchPresentation presentation) throws IOException {
         final Rect bounds = windowBounds(displayId, presentation);
         ApplicationTaskPlacement.prepareIndependentLaunch(context, intent, displayId, presentation);
+        IndependentActivityLaunches.note(displayId, targetPackage(intent));
         if (delivery == AndroidLaunchSpec.Delivery.APP_PENDING_INTENT) {
             final PendingIntent token = AndroidPendingActivityLaunch.create(context, intent);
             try {
@@ -60,8 +61,17 @@ final class OrdinaryActivityLaunch {
 
     static void send(final PendingIntent token, final int displayId,
             final DesktopLaunchPresentation presentation) throws IOException {
+        final Rect bounds = windowBounds(displayId, presentation);
+        // A token does not name the application it starts.
+        IndependentActivityLaunches.note(displayId, null);
         // Published shortcuts and notification tokens remain owned by their creator.
-        ShellAccess.sendActivityOnDisplay(token, displayId, windowBounds(displayId, presentation));
+        ShellAccess.sendActivityOnDisplay(token, displayId, bounds);
+    }
+
+    /** The application an intent starts, or null when Android resolves it. */
+    static String targetPackage(final Intent intent) {
+        if (intent.getComponent() != null) return intent.getComponent().getPackageName();
+        return intent.getPackage();
     }
 
     static DesktopAutomationResult accepted(final int displayId,

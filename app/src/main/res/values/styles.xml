@@ -40,6 +40,16 @@
         <item name="android:backgroundDimEnabled">false</item>
     </style>
 
+    <!-- Translucent, so WM keeps the windows behind a frame visible around its strip. -->
+    <style name="WindowFrameTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="DesktopChromeTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:alertDialogTheme">@style/AppDialogTheme</item>
         <item name="android:windowNoTitle">true</item>

@@ -95,6 +95,8 @@ final class DesktopApplicationRepository {
         final boolean userShortcut;
         final String summary;
         final java.util.function.Function<GuestSessionOptions, DesktopApplicationShortcut> guestLaunch;
+        /** Display name of the Linux environment that provides a guest application, otherwise empty. */
+        final String environmentName;
 
         Entry(
                 final DesktopApplicationShortcut shortcut,
@@ -112,17 +114,19 @@ final class DesktopApplicationRepository {
 
         Entry(DesktopApplicationShortcut shortcut, String desktopFilePath,
                 DesktopFile desktopFile, boolean userShortcut, String summary) {
-            this(shortcut, desktopFilePath, desktopFile, userShortcut, summary, null);
+            this(shortcut, desktopFilePath, desktopFile, userShortcut, summary, null, "");
         }
 
         Entry(DesktopApplicationShortcut shortcut, String desktopFilePath, DesktopFile desktopFile,
-                boolean userShortcut, String summary, java.util.function.Function<GuestSessionOptions, DesktopApplicationShortcut> guestLaunch) {
+                boolean userShortcut, String summary, java.util.function.Function<GuestSessionOptions, DesktopApplicationShortcut> guestLaunch,
+                String environmentName) {
             this.shortcut = shortcut;
             this.desktopFilePath = desktopFilePath;
             this.desktopFile = desktopFile;
             this.userShortcut = userShortcut;
             this.summary = summary;
             this.guestLaunch = guestLaunch;
+            this.environmentName = environmentName == null ? "" : environmentName;
         }
 
         DesktopApplicationShortcut configured(android.content.Context context) {

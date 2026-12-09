@@ -64,7 +64,8 @@ final class ShellWindowTransitionExecutor {
     static boolean selectionRequiresSystemTransition(final int windowingMode) {
         // Covered tasks need the same surface handoff as visible peers. Owned
         // fullscreen planes retain their explicit surface composition path.
-        return windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM;
+        // A selection targets a Desktop task, so this mode is one of its windows.
+        return ShellDesktopTaskOwnership.isWindowMode(windowingMode);
     }
 
     /**

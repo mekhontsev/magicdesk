@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * Removes orphaned phone Recents entries for freeform tasks observed during
- * a local desktop session.
+ * a local desktop session, including Desktop's captionless maximized windows.
  */
 final class ShellFreeformTaskCleanup implements Closeable {
     interface Listener {
@@ -23,15 +23,19 @@ final class ShellFreeformTaskCleanup implements Closeable {
 
     private final Object mService;
     private final Listener mListener;
+    /** Desktop membership: another MULTI_WINDOW root, such as a bubble, is not a window. */
+    private final java.util.function.IntPredicate mDesktopTask;
     private final Map<Integer, Record> mObserved = new HashMap<>();
 
     private int mDisplayId = -1;
     private boolean mClosed;
     private boolean mDisabled;
 
-    ShellFreeformTaskCleanup(final Object service, final Listener listener) {
+    ShellFreeformTaskCleanup(final Object service, final Listener listener,
+            final java.util.function.IntPredicate desktopTask) {
         mService = service;
         mListener = listener;
+        mDesktopTask = desktopTask;
     }
 
     synchronized void configure(final int displayId) {
@@ -109,7 +113,14 @@ final class ShellFreeformTaskCleanup implements Closeable {
         }
     }
 
-    private static Map<Integer, Record> collectFreeformTasks(
+    private boolean isWindow(final Object task) throws ReflectiveOperationException {
+        final int mode = HiddenTaskApi.getTaskWindowingMode(task);
+        return mode == WINDOWING_MODE_FREEFORM
+                || mode == FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW
+                        && mDesktopTask.test(HiddenTaskApi.getTaskId(task));
+    }
+
+    private Map<Integer, Record> collectFreeformTasks(
             final int displayId, final List<?> tasks)
             throws ReflectiveOperationException {
         final Map<Integer, Record> result = new HashMap<>();
@@ -120,8 +131,7 @@ final class ShellFreeformTaskCleanup implements Closeable {
             if (HiddenTaskApi.getTaskDisplayId(task) != displayId
                     || HiddenTaskApi.getTaskActivityType(task)
                             != FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD
-                    || HiddenTaskApi.getTaskWindowingMode(task)
-                            != WINDOWING_MODE_FREEFORM) {
+                    || !isWindow(task)) {
                 continue;
             }
             final String packageName = HiddenTaskApi.getTaskPackage(task);
@@ -136,7 +146,7 @@ final class ShellFreeformTaskCleanup implements Closeable {
         return result;
     }
 
-    private static FreeformTaskCleanupPolicy.Action decide(
+    private FreeformTaskCleanupPolicy.Action decide(
             final Record record,
             final Object liveTask,
             final Object recentTask) throws ReflectiveOperationException {
@@ -146,8 +156,7 @@ final class ShellFreeformTaskCleanup implements Closeable {
                 ? null : HiddenTaskApi.getTaskPackage(liveTask);
         final int liveDisplayId = liveTask == null
                 ? -1 : HiddenTaskApi.getTaskDisplayId(liveTask);
-        final boolean liveFreeform = liveTask != null
-                && HiddenTaskApi.getTaskWindowingMode(liveTask) == WINDOWING_MODE_FREEFORM;
+        final boolean liveFreeform = liveTask != null && isWindow(liveTask);
         final String recentPackage = recentTask == null
                 ? null : HiddenTaskApi.getTaskPackage(recentTask);
         final int recentDisplayId = recentTask == null

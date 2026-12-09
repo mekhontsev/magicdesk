@@ -742,7 +742,7 @@
     <string name="force_stop_message">Toutes les fenêtres et tous les services en arrière-plan de %1$s seront arrêtés.</string>
     <string name="shortcuts_title">Raccourcis clavier</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">Ouvrir en plein écran</string>
+    <string name="shortcut_maximize_action">Agrandir, puis plein écran</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">Restaurer, puis réduire</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -766,7 +766,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">Enregistrer la capture dans Pictures</string>
     <string name="action_screenshot">Capture d\'écran</string>
-    <string name="action_capture">Capture</string>
     <string name="action_reset">Réinitialiser</string>
     <string name="action_record_screen">Enregistrer l\'écran</string>
     <string name="action_recording_starting">Démarrage…</string>
@@ -1265,4 +1264,17 @@
     <string name="capsule_preparing">Préparation de l’application Linux…</string>
     <string name="capsule_uninstall">Désinstaller l’application Linux</string>
     <string name="capsule_uninstall_data">Désinstaller %1$s et supprimer ses fichiers Linux privés ? L’environnement source dans MagicDesk sera conservé. Pour garder les modifications, exportez d’abord une sauvegarde depuis l’application.</string>
+    <string name="action_minimize_window">Réduire la fenêtre</string>
+    <string name="action_maximize_window">Agrandir</string>
+    <string name="settings_compat_window_frames">Dessiner les barres de titre et bordures de fenêtre MagicDesk</string>
+    <string name="appearance_windows">Fenêtres</string>
+    <string name="appearance_window_captions">Barres de titre des fenêtres MagicDesk</string>
+    <string name="appearance_window_controls">Boutons de fenêtre</string>
+    <string name="appearance_window_title">Titre de la fenêtre</string>
+    <string name="appearance_window_title_height">Hauteur de la barre de titre (dp)</string>
+    <string name="appearance_window_border">Bordure de la fenêtre (dp)</string>
+    <string name="appearance_window_radius">Rayon des coins de la fenêtre (dp)</string>
+    <string name="appearance_window_captions_system">Par défaut d\'Android</string>
+    <string name="appearance_window_captions_integrated">Assortie à la fenêtre</string>
+    <string name="action_capture">Capture</string>
 </resources>

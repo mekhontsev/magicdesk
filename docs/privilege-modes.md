@@ -209,7 +209,16 @@ reading or forwarding the physical event streams.
 `DesktopShortcutService` is a key-only Accessibility filter. It consumes
 Desktop shortcuts from confirmed desktop keyboards, not ordinary editor text,
 and requests no window-content access. Its session-owned enablement preserves
-other Accessibility services. Layout cycling resolves Android physical-keyboard
+other Accessibility services. Some firmware warns whenever an Accessibility
+service is newly enabled. The setting **Keep the shortcut accessibility service
+on after the Desktop closes** (off by default) therefore leaves the filter
+enabled between sessions; it passes every key through while no display is
+routed. The journal keeps the settings from before MagicDesk. Turning the
+setting off restores them at once, or when the current Desktop closes. While
+connected, the service also owns MagicDesk's accessibility overlay windows:
+display-edge pointer strips, the display switcher and the status band over
+Android's status bar. Each owner falls back or stays inactive while the service
+is away. Layout cycling resolves Android physical-keyboard
 layouts against enabled IME subtypes and synchronizes the selected subtype.
 An IME must expose those languages through Android; MagicDesk does not choose
 a replacement IME.

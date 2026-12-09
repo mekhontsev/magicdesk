@@ -33,6 +33,46 @@ final class ShellTaskLauncher {
                 throws ReflectiveOperationException;
     }
 
+    /**
+     * How a Desktop window launched hidden is shown: the bounds its task starts at, the
+     * windowing mode it is launched for, and the transition that shows it, which returns the
+     * mode it shows in.
+     */
+    interface WindowReveal {
+        Rect launchBounds();
+
+        int windowingMode();
+
+        int reveal(int displayId, int taskId) throws ReflectiveOperationException;
+    }
+
+    /**
+     * Shows a window at {@code bounds} as Android presents it: freeform with its caption, or
+     * captionless when it is maximized.
+     */
+    static WindowReveal androidWindow(final Object service, final Rect bounds,
+            final int densityDpi, final boolean captionless) {
+        final Rect window = new Rect(bounds);
+        final int mode = captionless
+                ? FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW : WINDOWING_MODE_FREEFORM;
+        return new WindowReveal() {
+            @Override public Rect launchBounds() {
+                return new Rect(window);
+            }
+
+            @Override public int windowingMode() {
+                return mode;
+            }
+
+            @Override public int reveal(final int displayId, final int taskId)
+                    throws ReflectiveOperationException {
+                ShellPreparedTaskTransition.revealWindow(
+                        service, displayId, taskId, window, densityDpi, mode);
+                return mode;
+            }
+        };
+    }
+
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
     private static final int WINDOWING_MODE_FREEFORM = 5;
 
@@ -60,47 +100,30 @@ final class ShellTaskLauncher {
         mActivityLauncher = activityLauncher;
     }
 
-    synchronized int launchWindowed(
-            final int displayId,
-            final Intent intent,
-            final Rect bounds,
-            final Object taskAreaToken) throws ReflectiveOperationException {
-        return launchWindowed(
-                displayId,
-                intent,
-                bounds,
-                taskAreaToken,
-                taskAreaToken == null,
-                DesktopTaskDensity.UNCHANGED);
-    }
-
+    /**
+     * Launches a window hidden behind Desktop at its reveal's launch bounds, then shows it as
+     * {@code reveal} does, so it never appears as anything else first.
+     */
     synchronized int launchWindowed(
             final int displayId,
             final Intent sourceIntent,
-            final Rect bounds,
-            final Object taskAreaToken,
-            final boolean stagedReveal,
-            final int densityDpi) throws ReflectiveOperationException {
-        if (displayId < 0 || bounds == null || bounds.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "windowed launch requires a display and bounds");
-        }
+            final WindowReveal reveal) throws ReflectiveOperationException {
+        final Rect bounds = windowLaunchBounds(displayId, reveal);
         final Intent intent = requireExplicitIntent(sourceIntent);
         return launchPreparedTask(
                 intent.getComponent(),
                 displayId,
                 bounds,
-                WINDOWING_MODE_FREEFORM,
-                stagedReveal,
-                densityDpi,
+                reveal.windowingMode(),
+                reveal,
                 taskIdSource -> TaskDisplayAreaLaunchCommand.launchTask(
                         mService,
                         displayId,
                         intent,
                         intent.getComponent().getPackageName(),
                         bounds,
-                        taskAreaToken,
-                        stagedReveal,
+                        null,
+                        true,
                         taskIdSource));
     }
 
@@ -129,14 +152,8 @@ final class ShellTaskLauncher {
             final String packageName,
             final String shortcutId,
             final UserHandle user,
-            final Rect bounds,
-            final Object taskAreaToken,
-            final boolean stagedReveal,
-            final int densityDpi) throws ReflectiveOperationException {
-        if (displayId < 0 || bounds == null || bounds.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "windowed shortcut launch requires a display and bounds");
-        }
+            final WindowReveal reveal) throws ReflectiveOperationException {
+        windowLaunchBounds(displayId, reveal);
         final ShortcutInfo shortcut = ShellShortcutGateway.require(
                 mContext, packageName, shortcutId, user);
         final ComponentName component = ShellShortcutGateway.targetComponent(
@@ -150,10 +167,7 @@ final class ShellTaskLauncher {
                 displayId,
                 shortcut.getPackage(),
                 pendingIntent,
-                bounds,
-                taskAreaToken,
-                stagedReveal,
-                densityDpi,
+                reveal,
                 false);
     }
 
@@ -162,20 +176,14 @@ final class ShellTaskLauncher {
             final String expectedPackage,
             final ComponentName expectedComponent,
             final PendingIntent pendingIntent,
-            final Rect bounds,
-            final Object taskAreaToken,
-            final boolean stagedReveal,
-            final int densityDpi) throws ReflectiveOperationException {
+            final WindowReveal reveal) throws ReflectiveOperationException {
         return launchPendingActivityWindowed(
                 pendingActivityIdentity(
                         pendingIntent, expectedPackage, expectedComponent),
                 displayId,
                 expectedPackage,
                 pendingIntent,
-                bounds,
-                taskAreaToken,
-                stagedReveal,
-                densityDpi,
+                reveal,
                 true);
     }
 
@@ -184,15 +192,12 @@ final class ShellTaskLauncher {
             final int displayId,
             final String expectedPackage,
             final PendingIntent pendingIntent,
-            final Rect bounds,
-            final Object taskAreaToken,
-            final boolean stagedReveal,
-            final int densityDpi,
+            final WindowReveal reveal,
             final boolean creatorAuthorized)
             throws ReflectiveOperationException {
-        if (displayId < 0 || expectedPackage == null
-                || expectedPackage.isEmpty() || pendingIntent == null
-                || bounds == null || bounds.isEmpty()) {
+        final Rect bounds = windowLaunchBounds(displayId, reveal);
+        if (expectedPackage == null
+                || expectedPackage.isEmpty() || pendingIntent == null) {
             throw new IllegalArgumentException(
                     "windowed pending Activity requires target and bounds");
         }
@@ -200,9 +205,8 @@ final class ShellTaskLauncher {
                 identity,
                 displayId,
                 bounds,
-                WINDOWING_MODE_FREEFORM,
-                stagedReveal,
-                densityDpi,
+                reveal.windowingMode(),
+                reveal,
                 taskIdSource -> creatorAuthorized
                         ? TaskDisplayAreaLaunchCommand
                                 .launchCreatorAuthorizedPendingIntentTask(
@@ -211,8 +215,8 @@ final class ShellTaskLauncher {
                                         expectedPackage,
                                         pendingIntent,
                                         bounds,
-                                        taskAreaToken,
-                                        stagedReveal,
+                                        null,
+                                        true,
                                         taskIdSource)
                         : TaskDisplayAreaLaunchCommand.launchPendingIntentTask(
                                         mService,
@@ -220,10 +224,20 @@ final class ShellTaskLauncher {
                                         expectedPackage,
                                         pendingIntent,
                                         bounds,
-                                        taskAreaToken,
-                                        stagedReveal,
+                                        null,
+                                        true,
                                         taskIdSource,
                                         mActivityLauncher));
+    }
+
+    /** The bounds a window launch starts its hidden task at. */
+    private static Rect windowLaunchBounds(final int displayId, final WindowReveal reveal) {
+        final Rect bounds = reveal == null ? null : reveal.launchBounds();
+        if (displayId < 0 || bounds == null || bounds.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "windowed launch requires a display and bounds");
+        }
+        return bounds;
     }
 
     synchronized int launchShortcutFullscreen(
@@ -287,8 +301,7 @@ final class ShellTaskLauncher {
                 displayId,
                 new Rect(),
                 WINDOWING_MODE_FULLSCREEN,
-                false,
-                DesktopTaskDensity.UNCHANGED,
+                null,
                 taskIdSource -> creatorAuthorized
                         ? TaskDisplayAreaLaunchCommand
                                 .launchFullscreenCreatorAuthorizedPendingIntentTask(
@@ -384,8 +397,7 @@ final class ShellTaskLauncher {
                 displayId,
                 new Rect(),
                 WINDOWING_MODE_FULLSCREEN,
-                false,
-                DesktopTaskDensity.UNCHANGED,
+                null,
                 taskIdSource -> TaskDisplayAreaLaunchCommand
                         .launchFullscreenTask(
                             mService,
@@ -419,8 +431,7 @@ final class ShellTaskLauncher {
             final int displayId,
             final Rect bounds,
             final int windowingMode,
-            final boolean stagedReveal,
-            final int densityDpi,
+            final WindowReveal reveal,
             final TaskStarter starter) throws ReflectiveOperationException {
         return launchPreparedTask(
                 LaunchActivityIdentity.resolve(
@@ -429,18 +440,20 @@ final class ShellTaskLauncher {
                 displayId,
                 bounds,
                 windowingMode,
-                stagedReveal,
-                densityDpi,
+                reveal,
                 starter);
     }
 
+    /**
+     * Launches a task in {@code windowingMode}; a window launched hidden is shown by its
+     * {@code reveal}, and its launch contract is the mode it shows in.
+     */
     private int launchPreparedTask(
             final LaunchActivityIdentity identity,
             final int displayId,
             final Rect bounds,
             final int windowingMode,
-            final boolean stagedReveal,
-            final int densityDpi,
+            final WindowReveal reveal,
             final TaskStarter starter) throws ReflectiveOperationException {
         final PendingLaunch pending = beginLaunch(
                 identity, displayId, bounds, windowingMode);
@@ -452,20 +465,14 @@ final class ShellTaskLauncher {
                 taskId = starter.start(pending);
                 scope.requireAdmitted();
             }
-            if (stagedReveal) {
-                // A new task has no stable token until the start callback.
-                ShellPreparedTaskTransition.revealFreeform(
-                        mService,
-                        displayId,
-                        taskId,
-                        bounds,
-                        densityDpi);
-            }
+            // A new task has no stable token until the start callback.
+            final int shownMode = reveal == null
+                    ? windowingMode : reveal.reveal(displayId, taskId);
             // WindowManager may adjust bounds for minimum-size constraints,
             // but the requested mode is part of the launch contract.
             final FrameworkTaskSnapshot snapshot =
                     TaskDisplayAreaLaunchCommand.waitForTaskWindowingMode(
-                            mService, displayId, taskId, windowingMode);
+                            mService, displayId, taskId, shownMode);
             // A relay may already have replaced the top Activity. Launch
             // identity accepts its root transport while this check still owns
             // the complete task contract and any safe rollback.
@@ -473,7 +480,7 @@ final class ShellTaskLauncher {
                     snapshot,
                     pending.mActivityIdentity,
                     displayId,
-                    windowingMode);
+                    shownMode);
             if (!violation.isEmpty()) {
                 throw new IllegalStateException(violation);
             }

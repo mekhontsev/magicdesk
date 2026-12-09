@@ -76,7 +76,29 @@ final class ShellAppearanceJson {
                                 resourceRoot.optString("bundle", ""), iconAssets, resourceRoot.optString("font", ""), resourceRoot.optString("wallpaper", ""),
                                 ShaderWallpaperJson.parse(resourceRoot.optJSONObject("shader")),
                                 value(ShellResources.WallpaperFit.class, resourceRoot.optString("wallpaperFit", "cover"))),
-                ShellControlsJson.parse(root.optJSONObject("controls")));
+                ShellControlsJson.parse(root.optJSONObject("controls")),
+                windowFrame(object(root, "windowFrame")));
+    }
+
+    private static ShellWindowFrame windowFrame(JSONObject input) throws JSONException {
+        var defaults = ShellWindowFrame.defaults();
+        return new ShellWindowFrame(input.optInt("titleHeightDp", defaults.titleHeightDp()),
+                input.optInt("borderDp", defaults.borderDp()), input.optInt("radiusDp", defaults.radiusDp()),
+                value(ShellAppearance.Alignment.class, input.optString("title", name(defaults.title()))),
+                value(ShellWindowFrame.Side.class, input.optString("controls", name(defaults.controls()))),
+                framePaint(object(input, "active"), defaults.active()),
+                framePaint(object(input, "inactive"), defaults.inactive()));
+    }
+
+    private static ShellWindowFrame.Paint framePaint(JSONObject input, ShellWindowFrame.Paint fallback) {
+        return new ShellWindowFrame.Paint(role(input, "fill", fallback.fill()), role(input, "content", fallback.content()));
+    }
+
+    private static JSONObject encodeWindowFrame(ShellWindowFrame value) throws JSONException {
+        return new JSONObject().put("titleHeightDp", value.titleHeightDp()).put("borderDp", value.borderDp())
+                .put("radiusDp", value.radiusDp()).put("title", name(value.title())).put("controls", name(value.controls()))
+                .put("active", new JSONObject().put("fill", name(value.active().fill())).put("content", name(value.active().content())))
+                .put("inactive", new JSONObject().put("fill", name(value.inactive().fill())).put("content", name(value.inactive().content())));
     }
 
     private static java.util.Map<UiColor, Integer> colors(JSONObject input) throws JSONException {
@@ -183,11 +205,12 @@ final class ShellAppearanceJson {
         for (var icon : value.resources().icons().entrySet()) icons.put(name(icon.getKey()), name(icon.getValue()));
         JSONObject assets = new JSONObject();
         for (var icon : value.resources().iconAssets().entrySet()) assets.put(name(icon.getKey()), icon.getValue());
-        return new JSONObject().put("version", 6).put("colors", encodeColors(value.palette().overrides()))
+        return new JSONObject().put("version", 7).put("colors", encodeColors(value.palette().overrides()))
                 .put("palette", new JSONObject().put("source", name(value.palette().source()))
                         .put("mode", name(value.palette().mode())).put("highContrast", value.palette().highContrast())
                         .put("light", encodeColors(value.palette().overrides(false))).put("dark", encodeColors(value.palette().overrides(true))))
                 .put("controls", ShellControlsJson.encode(value.controls()))
+                .put("windowFrame", encodeWindowFrame(value.windowFrame()))
                 .put("typography", new JSONObject().put("font", name(value.typography().font())).put("scale", Float.valueOf(value.typography().scale())))
                 .put("shape", new JSONObject().put("radiusScale", Float.valueOf(value.shape().radiusScale())).put("borderDp", Float.valueOf(value.shape().borderDp())))
                 .put("backdrop", encodeBackdrop(value.backdrop()))

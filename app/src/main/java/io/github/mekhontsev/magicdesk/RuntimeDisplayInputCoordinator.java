@@ -20,6 +20,7 @@ final class RuntimeDisplayInputCoordinator {
     private final RuntimeInputCoordinator mInputDevices;
     private final DisplayInputSession mInputSession;
     private final DisplayInputRequests mRequests;
+    private final PointerEdgeCrossing mEdgeCrossing;
 
     private boolean mHasHardwareKeyboard;
     private boolean mHasExternalMouse;
@@ -46,10 +47,26 @@ final class RuntimeDisplayInputCoordinator {
                 error -> android.widget.Toast.makeText(mContext,
                         mContext.getString(R.string.keyboard_placement_failed, error),
                         android.widget.Toast.LENGTH_LONG).show());
+        mEdgeCrossing = new PointerEdgeCrossing(context, handler, new PointerEdgeCrossing.Input() {
+            @Override public int readyDisplay() {
+                return mInputDisplayId >= 0 && mInputSession.isRoutingReady(mInputDisplayId)
+                        ? mInputDisplayId : Display.INVALID_DISPLAY;
+            }
+            @Override public boolean crossTo(final int displayId, final Runnable ready) {
+                return RuntimeDisplayInputCoordinator.this.crossTo(displayId, ready);
+            }
+            @Override public boolean nudge(final float dx, final float dy) {
+                return nudgeCrossingPointer(dx, dy);
+            }
+            @Override public void setActive(final boolean active) {
+                setPointerCrossingActive(active);
+            }
+        });
     }
 
     void refreshSettings(final MagicDeskSettings.Values settings, final Runnable completion) {
         mInputSession.setKeyboardOnAppDisplay(settings.keyboardOnAppDisplay, completion);
+        mEdgeCrossing.refreshSettings(settings.pointerCrossesDisplays);
     }
 
     void start() {
@@ -58,6 +75,7 @@ final class RuntimeDisplayInputCoordinator {
         mHasHardwareKeyboard = inputState.hardwareKeyboard;
         mHasExternalMouse = inputState.externalMouse;
         logInputState();
+        mEdgeCrossing.start();
         Log.i(TAG, "started, hardwareKeyboard=" + mHasHardwareKeyboard
                 + " externalMouse=" + mHasExternalMouse);
     }
@@ -66,7 +84,7 @@ final class RuntimeDisplayInputCoordinator {
         if (mDestroyed) return;
         mDestroyed = true;
         ResourceCleanup.run(mRequests::invalidate, () -> completeSelection(false, "input runtime is closed"),
-                mInputDevices::stop, mInputSession::destroy, this::restoreShowImeOverride);
+                mEdgeCrossing::stop, mInputDevices::stop, mInputSession::destroy, this::restoreShowImeOverride);
     }
 
     boolean hasHardwareKeyboard() {
@@ -111,6 +129,43 @@ final class RuntimeDisplayInputCoordinator {
             notifySelection(previous, false, "input selection was superseded");
         }
         finishSelectionIfSettled();
+    }
+
+    /**
+     * Pointer edge crossing: an explicit selection of the neighboring display that moves the
+     * existing route in place instead of releasing and reacquiring it. {@code ready} runs on
+     * the handler once the devices follow the new display.
+     */
+    boolean crossTo(final int displayId, final Runnable ready) {
+        if (mDestroyed || mInputDisplayId < 0 || displayId < 0 || displayId == mInputDisplayId
+                || !ShellAccess.isReady() || mInputSession.transitioning()
+                || !mInputSession.isRoutingReady(mInputDisplayId)) {
+            return false;
+        }
+        try {
+            mTarget.select(displayId);
+        } catch (IllegalStateException notPrepared) {
+            return false;
+        }
+        completeSelection(false, "input selection was superseded");
+        mRequests.invalidate();
+        final int previous = mInputDisplayId;
+        mInputDisplayId = displayId;
+        mPointerReleaseExpected = true;
+        PhoneTouchpadController.release(previous);
+        mInputSession.retarget(displayId, mTarget.desktopShortcuts(), ready);
+        updateShowImeOverride();
+        DesktopAutomationEventJournal.record("input", "pointer_crossed", true,
+                "from=" + previous + " to=" + displayId);
+        return true;
+    }
+
+    void setPointerCrossingActive(final boolean active) {
+        if (!mDestroyed) mInputSession.setPointerHelper(active);
+    }
+
+    boolean nudgeCrossingPointer(final float dx, final float dy) {
+        return !mDestroyed && mInputSession.nudgePointer(dx, dy);
     }
 
     private void finishSelectionIfSettled() {
@@ -318,6 +373,7 @@ final class RuntimeDisplayInputCoordinator {
                 }
             }
             mHardwareKeyboardChanged.run();
+            mEdgeCrossing.reconcile();
         }
     }
 

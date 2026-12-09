@@ -21,8 +21,22 @@ final class ShellInputRoutingHandle implements Closeable {
         mInitialState = initialState.clone();
     }
 
-    int displayId() {
-        return mInitialState[0];
+    private int mDisplayId = -1;
+
+    synchronized int displayId() {
+        return mDisplayId >= 0 ? mDisplayId : mInitialState[0];
+    }
+
+    synchronized void retarget(final int displayId) throws IOException {
+        if (mClosed) {
+            throw new IOException("input routing is closed");
+        }
+        try {
+            mService.retargetInputRouting(mOwnerToken, displayId);
+            mDisplayId = displayId;
+        } catch (RemoteException | RuntimeException error) {
+            throw new IOException("input routing move failed: " + ShellAccess.usefulMessage(error), error);
+        }
     }
 
     int associationCount() {

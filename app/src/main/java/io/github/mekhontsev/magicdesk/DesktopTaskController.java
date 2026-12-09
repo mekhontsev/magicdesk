@@ -36,6 +36,15 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     private static final String MAGICDESK_PACKAGE = BuildConfig.APPLICATION_ID;
     private static final long EVENT_DEBOUNCE_MILLIS = 120;
     private static final long WATCHER_RESTART_MILLIS = 1000;
+    /** A window filling the work area, which Desktop presents without Android's caption. */
+    private static final DesktopLaunchPresentation MAXIMIZED_WINDOW =
+            new DesktopLaunchPresentation(DesktopLaunchMode.WINDOWED,
+                    new RelativeWindowBounds(0, 0,
+                            RelativeWindowBounds.SCALE, RelativeWindowBounds.SCALE),
+                    DesktopTaskInstancePolicy.REUSE_EXISTING, -1);
+    /** A floating window where Desktop places new windows. */
+    private static final DesktopLaunchPresentation FLOATING_WINDOW =
+            DesktopLaunchPresentation.forMode(DesktopLaunchMode.WINDOWED);
     private final Context mApplicationContext;
     private final int mObserverDisplayId;
     private final Handler mHandler;
@@ -70,11 +79,19 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     private volatile boolean mTaskWatcherRunning;
     private volatile boolean mTaskWatcherReady;
     private boolean mDesktopOwnershipReady;
+    /** The framing of windows last configured on the observer; see {@link #windowFraming()}. */
+    private volatile WindowFraming mConfiguredWindowFraming;
+    private final Runnable mWindowFramingChanged = this::postWindowFramingChanged;
     // Null means unconfirmed ownership, not a confirmed empty workspace.
     private volatile List<TaskRepository.TaskEntry> mLatestTasks;
     private long mObservationGeneration;
     private volatile TaskRepository.Snapshot mObservedTaskSnapshot;
     private Set<Integer> mDesktopOwnedTaskIds = Collections.emptySet();
+    private final CaptionlessLaunchAdoption mCaptionlessLaunches =
+            new CaptionlessLaunchAdoption();
+    /** Windows whose framing is in progress, and those that keep Android's caption after a failure. */
+    private final Set<Integer> mFramingTaskIds = new HashSet<>();
+    private final Set<Integer> mFrameFailures = new HashSet<>();
     private final Set<Integer> mTaskbarConcealedTaskIds =
             new LinkedHashSet<>();
     private List<Integer> mShowDesktopRestoreOrder = Collections.emptyList();
@@ -138,8 +155,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
                     @Override
                     public void placeWindow(int taskId, Rect bounds, boolean preserveRestore,
-                            TaskRepository.ActionCallback callback) {
-                        requestWindowPlacement(taskId, bounds, preserveRestore, callback);
+                            Runnable started, TaskRepository.ActionCallback callback) {
+                        requestWindowPlacement(taskId, bounds, preserveRestore, started, callback);
                     }
                 });
         mWindowTransitions = new DesktopWindowTransitionController(
@@ -187,6 +204,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                     @Override
                     public void scheduleRefresh() {
                         DesktopTaskController.this.scheduleRefresh(0);
+                    }
+
+                    @Override
+                    public Boolean hostsWindowControls() {
+                        return DesktopRuntimeBridge.hostsWindowControls(mDisplayId);
                     }
                 },
                 this::submitWindowTransition);
@@ -274,17 +296,20 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                             final int previousMode,
                             final int currentMode,
                             final int previousCaptionSourceId,
-                            final boolean backgroundAppFullscreenReleased) {
+                            final boolean backgroundAppFullscreenReleased,
+                            final boolean systemFullscreenEntry) {
                         if (!mRunning) {
                             return;
                         }
                         Log.d(TAG, "windowing mode task=" + taskId
-                                + " " + previousMode + " -> " + currentMode);
+                                + " " + previousMode + " -> " + currentMode
+                                + (systemFullscreenEntry ? " system" : ""));
                         mWindowTransitions.observeWindowingModeChange(
                                 taskId,
                                 previousMode,
                                 currentMode,
-                                backgroundAppFullscreenReleased);
+                                backgroundAppFullscreenReleased,
+                                systemFullscreenEntry);
                         // Managed fullscreen performs an immediate refresh.
                         // Repeat it once when the existing task monitor sees
                         // the mode change: a late client relayout can restore
@@ -424,9 +449,23 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                     }
 
                     @Override
+                    public void onSystemShadeVisibilityChanged(
+                            final int generation,
+                            final int displayId,
+                            final boolean visible) {
+                        if (mRunning && displayId == mDisplayId) {
+                            DesktopTaskbarHost.setSystemShadeShown(
+                                    displayId, visible);
+                        }
+                    }
+
+                    @Override
                     public void onDisconnected(final int generation) {
                         mTaskWatcherReady = false;
                         clearDesktopOwnership();
+                        // An unobserved shade is unknown; the chrome activity's
+                        // own visibility still hides status-band chrome.
+                        DesktopTaskbarHost.setSystemShadeShown(mDisplayId, false);
                         mAppPresentations.resetAttempts();
                         if (mRunning) {
                             DesktopRuntimeBridge.setSystemDialogVisible(
@@ -476,6 +515,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         mGeneration++;
         mRunning = true;
         mAppPresentations.start();
+        DesktopSetupStatus.addListener(mWindowFramingChanged);
+        AppearanceStore.listen(mWindowFramingChanged);
         if (mTaskWatcherReady) {
             configureTaskWatcher();
         }
@@ -483,7 +524,27 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         Log.i(TAG, "started on display=" + displayId);
     }
 
+    /** Setup audits report on their own threads; the controller acts on its handler. */
+    private void postWindowFramingChanged() {
+        mHandler.post(this::onWindowFramingChanged);
+    }
+
+    /**
+     * Configures the observer again once the framing of windows changes. The setup audit decides
+     * whether Desktop frames windows; it starts over when the privileged service restarts, so the
+     * observer is configured with an undecided framing until it returns. The theme decides the
+     * title bar and border.
+     */
+    private void onWindowFramingChanged() {
+        if (mRunning && mTaskWatcherReady
+                && !windowFraming().equals(mConfiguredWindowFraming)) {
+            configureTaskWatcher();
+        }
+    }
+
     void stop() {
+        DesktopSetupStatus.removeListener(mWindowFramingChanged);
+        AppearanceStore.unlisten(mWindowFramingChanged);
         mRunning = false;
         clearDesktopOwnership();
         mGeneration++;
@@ -530,6 +591,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             return;
         }
         mTaskWatcherRunning = enabled;
+        DesktopTaskbarHost.setSystemShadeShown(mDisplayId, false);
         mTaskWatcherReady = false;
         clearDesktopOwnership();
         mTaskWatcherGeneration++;
@@ -552,6 +614,17 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         final TaskRepository.Snapshot snapshot = mObservedTaskSnapshot;
         return mRunning && mTaskWatcherReady && displayId == mDisplayId
                 && snapshot != null && snapshot.available ? snapshot : null;
+    }
+
+    @Override
+    public Set<Integer> windowingTasks(final int displayId) {
+        return mRunning && displayId == mDisplayId
+                ? mWindowTransitions.windowingTasks() : Set.of();
+    }
+
+    @Override
+    public WindowFraming windowFraming(final int displayId) {
+        return mRunning && displayId == mDisplayId ? mConfiguredWindowFraming : null;
     }
 
     @Override
@@ -642,7 +715,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         final long generation = mGeneration;
         if (task == null || task.taskId < 0
                 || !isActiveOnDisplay(task.displayId)
-                || (!task.isFreeform() && !task.isFullscreen())) {
+                || (!task.isDesktopWindow() && !task.isFullscreen())) {
             return false;
         }
         mHandler.post(() -> {
@@ -650,8 +723,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 completeActionCallback(callback, false, "desktop session changed");
                 return;
             }
-            if (task.isFreeform() || !mTaskWatcherReady) {
-                if (task.isFreeform()) prepareCloseFocus(task.taskId);
+            if (task.isDesktopWindow() || !mTaskWatcherReady) {
+                if (task.isDesktopWindow()) prepareCloseFocus(task.taskId);
                 closeTaskThroughAndroid(generation, task, callback);
                 return;
             }
@@ -696,7 +769,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     public boolean makeTaskFullscreen(
             final TaskRepository.TaskEntry task,
             final TaskRepository.ActionCallback callback) {
-        if (task == null || task.taskId < 0 || !task.isFreeform()
+        if (task == null || task.taskId < 0 || !task.isDesktopWindow()
                 || !isActiveOnDisplay(task.displayId)) {
             return false;
         }
@@ -786,6 +859,13 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                         request.bounds(),
                         request.densityDpi,
                         scopedCallback);
+            case MAXIMIZE_CAPTIONLESS:
+                return mTaskWatcher.maximizeCaptionlessTask(
+                        request.displayId,
+                        request.taskId,
+                        request.bounds(),
+                        request.densityDpi,
+                        scopedCallback);
             default:
                 return false;
         }
@@ -816,7 +896,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             if (isDesktopHostTask(task)) {
                 break;
             }
-            if (task.visible && task.isFreeform()
+            if (task.visible && task.isDesktopWindow()
                     && DesktopManagedTaskPolicy
                             .isControllableApplicationTask(task)) {
                 visibleTasks.add(task);
@@ -1286,7 +1366,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     private void requestWindowPlacement(int taskId, Rect bounds, boolean preserveRestore,
-            TaskRepository.ActionCallback callback) {
+            Runnable started, TaskRepository.ActionCallback callback) {
         WindowLayoutPolicy.Request request = WindowLayoutPolicy.Request.place(
                 new WindowLayoutPolicy.Placement(taskId, DesktopWindowLayoutController.bounds(bounds),
                         preserveRestore ? WindowLayoutPolicy.Retention.ARRANGEMENT
@@ -1295,7 +1375,10 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             if (!result.success) Log.w(TAG, "window placement failed task=" + taskId
                     + " message=" + result.message);
             completeActionCallback(callback, result.success, result.message);
-        }, (workspace, completion) -> applyWindowLayout(workspace, request, completion, completion));
+        }, (workspace, completion) -> {
+            started.run();
+            applyWindowLayout(workspace, request, completion, completion);
+        });
     }
 
     private void applyWindowLayout(TaskRepository.Snapshot snapshot, WindowLayoutPolicy.Request request,
@@ -1603,7 +1686,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             }
             final TaskRepository.TaskEntry task = findTask(
                     workspace.tasks, taskId);
-            if (task == null || !task.isFreeform()
+            if (task == null || !task.isDesktopWindow()
                     || !DesktopManagedTaskPolicy
                             .isControllableApplicationTask(task)) {
                 completeActionCallback(callback, false, "task unavailable");
@@ -1906,12 +1989,16 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 DesktopRuntimeBridge.getSessionSnapshot(mObserverDisplayId);
         final int desktopHostTaskId = session.activeWorkspaceDisplayId() == mDisplayId
                 ? session.hostTaskId() : -1;
-        mTaskWatcher.configure(
+        final WindowFraming windowFraming = windowFraming();
+        if (mTaskWatcher.configure(
                 mDisplayId,
                 displayBounds,
                 workAreaBounds,
                 desktopHostTaskId,
-                shouldProtectExternalSession());
+                shouldProtectExternalSession(),
+                windowFraming)) {
+            mConfiguredWindowFraming = windowFraming;
+        }
     }
 
     private boolean shouldProtectExternalSession() {
@@ -1930,7 +2017,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final int densityDpi) throws IOException {
         requireTaskObserver(displayId);
         return mTaskWatcher.launchWindowedTask(
-                displayId, intent, bounds, densityDpi);
+                displayId, intent, bounds, densityDpi, presentsCaptionless(bounds));
     }
 
     @Override
@@ -1950,8 +2037,33 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             final Rect bounds,
             final int densityDpi) throws IOException {
         requireTaskObserver(displayId);
-        return mTaskWatcher.attachWindowedTask(
-                displayId, taskId, bounds, densityDpi);
+        return mTaskWatcher.attachWindowedTask(displayId, taskId, bounds, densityDpi,
+                presentsCaptionless(bounds));
+    }
+
+    @Override
+    public String transferWindowedTask(
+            final int displayId,
+            final int taskId,
+            final int sourceDisplayId,
+            final Rect bounds,
+            final DesktopTransitionSurfaceProbe.Reference surfaceReference,
+            final int densityDpi) throws IOException {
+        requireTaskObserver(displayId);
+        return mTaskWatcher.transferWindowedTask(displayId, taskId, sourceDisplayId, bounds,
+                surfaceReference, densityDpi, presentsCaptionless(bounds));
+    }
+
+    /** Whether a window placed at {@code bounds} fills the work area and drops Android's caption. */
+    private boolean presentsCaptionless(final Rect bounds) {
+        return bounds != null && mWindowTransitions.presentsCaptionless(false, bounds);
+    }
+
+    /** The mode a window launch requests: a maximized window opens without Android's caption. */
+    private int windowLaunchMode(final int windowingMode, final Rect bounds) {
+        return windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM
+                && presentsCaptionless(bounds)
+                ? FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW : windowingMode;
     }
 
     @Override
@@ -1980,7 +2092,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 packageName,
                 shortcutId,
                 user,
-                windowingMode,
+                windowLaunchMode(windowingMode, bounds),
                 bounds,
                 densityDpi,
                 existingTaskId);
@@ -2000,7 +2112,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 displayId,
                 target,
                 pendingIntent,
-                windowingMode,
+                windowLaunchMode(windowingMode, bounds),
                 bounds,
                 densityDpi,
                 existingTaskId);
@@ -2084,6 +2196,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                 desktopWorkspaceSnapshot(snapshot);
         if (!workspace.available) {
             publishWorkspaceTasks(null, workspace);
+            mCaptionlessLaunches.reset();
             return;
         }
         mAppPresentations.observe(
@@ -2093,6 +2206,10 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         reconcileTaskbarConcealment(workspace.tasks);
         mNativeWindowBounds.reconcile(workspace.tasks);
         reconcileWindowLayout(workspace);
+        // The chrome below reads which fullscreen windows Desktop is windowing.
+        mWindowTransitions.observeCaptionFullscreenEntries(workspace.tasks);
+        adoptCaptionlessLaunches(snapshot.tasks);
+        frameDesktopWindows(workspace.tasks);
         // Workspace operations remain ownership-scoped, but shell chrome must
         // follow the physical display foreground. A foreign fullscreen task
         // can be launched by SystemUI without joining the desktop workspace.
@@ -2146,6 +2263,155 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             mLatestTasks = workspace.tasks;
             DesktopRuntimeBridge.syncTaskbarWithSnapshot(mDisplayId, display, workspace);
         }
+    }
+
+    /**
+     * Opens the applications that a captionless or framed window starts as windows, as those that
+     * a freeform window starts open as windows: maximized from a maximized window, otherwise
+     * floating. See {@link CaptionlessLaunchAdoption}.
+     */
+    private void adoptCaptionlessLaunches(
+            final List<TaskRepository.TaskEntry> tasks) {
+        final boolean available =
+                (Boolean.TRUE.equals(mWindowTransitions.captionlessWindows())
+                        || windowFrameStyle() != null)
+                        && !DesktopOperations.isSessionTransitionInProgress();
+        final List<CaptionlessLaunchAdoption.Adoption> adopted =
+                mCaptionlessLaunches.observe(mDisplayId, tasks,
+                        mDesktopOwnedTaskIds, available,
+                        task -> TaskRepository.isTransferable(task)
+                                && !IndependentActivityLaunches.placed(task));
+        if (adopted.isEmpty()) {
+            return;
+        }
+        final ToolLaunchTarget target;
+        try {
+            target = ToolLaunchTarget.resolve("desktop", mDisplayId,
+                    DesktopRuntimeBridge.workspaceDisplayIds());
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Desktop is unavailable to adopt a captionless window's launch", error);
+            return;
+        }
+        final Rect workArea = mNativeWindowBounds.getTaskbarMaximizedBounds();
+        for (final CaptionlessLaunchAdoption.Adoption adoption : adopted) {
+            final TaskRepository.TaskEntry task = adoption.task();
+            final TaskRepository.TaskEntry source = adoption.source();
+            final boolean maximized = source.isCaptionlessWindow()
+                    || source.bounds.equals(workArea);
+            Log.i(TAG, "adopting task=" + task.taskId + " " + task.packageName
+                    + " started from window task=" + source.taskId
+                    + (maximized ? " maximized" : " floating"));
+            ApplicationTaskPlacement.place(task, target, null,
+                    maximized ? MAXIMIZED_WINDOW : FLOATING_WINDOW, result -> {
+                if (result != null && result.success) {
+                    return;
+                }
+                final String message = "task=" + task.taskId + " " + task.packageName + ": "
+                        + (result == null ? "missing result" : result.message);
+                Log.w(TAG, "could not adopt a captionless window's launch " + message);
+                CompatibilityDiagnostics.record("WINDOW-CAPTIONLESS-002",
+                        "Application started from a window stayed fullscreen",
+                        message);
+            });
+        }
+    }
+
+    /**
+     * Gives Desktop's visible freeform windows MagicDesk's own frame while it draws window frames,
+     * bottom first: framing raises a window, so this keeps their order. A minimized window keeps
+     * its place until it shows again, and a window whose framing failed keeps Android's caption.
+     * See {@link ShellWindowFrames}.
+     */
+    private void frameDesktopWindows(final List<TaskRepository.TaskEntry> tasks) {
+        final Set<Integer> live = new HashSet<>();
+        for (final TaskRepository.TaskEntry task : tasks) {
+            live.add(task.taskId);
+        }
+        mFrameFailures.retainAll(live);
+        if (windowFrameStyle() == null || DesktopOperations.isSessionTransitionInProgress()) {
+            return;
+        }
+        for (int i = tasks.size() - 1; i >= 0; i--) {
+            final TaskRepository.TaskEntry task = tasks.get(i);
+            final int taskId = task.taskId;
+            if (!isUnframedWindow(task, mDisplayId)
+                    || !mDesktopOwnedTaskIds.contains(taskId)
+                    || !DesktopManagedTaskPolicy.isControllableApplicationTask(task)
+                    || MagicDeskRuntime.isTaskConcealed(mDisplayId, taskId)
+                    || mFramingTaskIds.contains(taskId) || mFrameFailures.contains(taskId)) {
+                continue;
+            }
+            final DesktopTaskRuntimeState state = mTaskRuntimeStates.find(taskId);
+            if (state != null && (state.isFullscreenTransition() || state.isWindowedTransition()
+                    || state.hasQueuedPlacement() || state.layoutOwnership().isOwned())) {
+                continue;
+            }
+            mFramingTaskIds.add(taskId);
+            final boolean submitted = mTaskWatcher.frameDesktopWindow(mDisplayId, taskId,
+                    task.bounds, result -> {
+                        mFramingTaskIds.remove(taskId);
+                        if (result == null || !result.success) {
+                            mFrameFailures.add(taskId);
+                            CompatibilityDiagnostics.record("WINDOW-FRAME-001",
+                                    "A window kept Android's caption",
+                                    "task=" + taskId + " " + task.packageName + ": "
+                                            + (result == null ? "missing result" : result.message));
+                        }
+                        scheduleRefresh(0);
+                    });
+            if (!submitted) {
+                mFramingTaskIds.remove(taskId);
+            }
+        }
+    }
+
+    /**
+     * Whether a task is a visible freeform window of display {@code displayId} that Android
+     * presents, which MagicDesk frames where it is. Windows live in the default task area; a task
+     * that Android takes out of fullscreen is no such window while it is still in its plane,
+     * which lets it go into its frame.
+     */
+    static boolean isUnframedWindow(final TaskRepository.TaskEntry task, final int displayId) {
+        return task.displayId == displayId && !task.isFramedWindow()
+                && task.isBoundedFreeform() && task.visible
+                && task.displayAreaFeatureId
+                        <= TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId();
+    }
+
+    /**
+     * The title bar and border of a framed window on this display, or null while Desktop does
+     * not frame windows; see {@link #windowFraming()}.
+     */
+    private WindowFrameGeometry windowFrameStyle() {
+        return windowFraming().style();
+    }
+
+    /**
+     * Whether Desktop frames windows on this display. It frames none while the option is off,
+     * firmware scales windows, or Android's caption is not the legacy one whose MULTI_WINDOW
+     * windows have no caption; it cannot say which caption Android has while the setup audit
+     * runs, which starts over when the privileged service restarts.
+     */
+    private WindowFraming windowFraming() {
+        if (mWindowContext == null
+                || !DesktopCompatibilitySettings.current().enabled(
+                        DesktopCompatibilityPolicy.Option.WINDOW_FRAMES)
+                || FrameworkWindowGeometry.adapted()) {
+            return WindowFraming.UNFRAMED;
+        }
+        final DesktopSetupStatus.Snapshot setup = DesktopSetupStatus.current();
+        if (setup.state() == DesktopSetupStatus.State.CHECKING) {
+            return WindowFraming.UNDECIDED;
+        }
+        if (!DesktopWindowTransitionController.captionMaximizesToFullscreen(setup.audit())) {
+            return WindowFraming.UNFRAMED;
+        }
+        // The theme of the display sizes the title bar and the border, the window's shadow, which
+        // resizes it when pressed.
+        final ShellWindowFrame frame = AppearanceStore.current(mWindowContext).windowFrame();
+        final float density = mWindowContext.getResources().getDisplayMetrics().density;
+        return WindowFraming.framed(new WindowFrameGeometry(
+                Math.round(frame.titleHeightDp() * density), Math.round(frame.borderDp() * density)));
     }
 
     private TaskRepository.Snapshot desktopWorkspaceSnapshot(
@@ -2249,6 +2515,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         mObservationGeneration++;
         mDesktopOwnershipReady = false;
         mDesktopOwnedTaskIds = Collections.emptySet();
+        mCaptionlessLaunches.reset();
         publishTaskObservation(null);
     }
 
@@ -2269,7 +2536,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         return task != null
                 && task.displayId == mDisplayId
                 && task.visible
-                && task.isBoundedFreeform()
+                && task.isBoundedDesktopWindow()
                 && DesktopManagedTaskPolicy.isControllableApplicationTask(
                         task);
     }

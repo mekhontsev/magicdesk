@@ -7,7 +7,9 @@ final class DesktopWindowTransitionRequest {
     enum Operation {
         ENTER_FULLSCREEN("enter-fullscreen", false),
         ENTER_APP_FULLSCREEN("enter-app-fullscreen", true),
-        RESTORE_FREEFORM("restore-freeform", true);
+        RESTORE_FREEFORM("restore-freeform", true),
+        /** A maximized window without Android's caption; Desktop's title strip replaces it. */
+        MAXIMIZE_CAPTIONLESS("maximize-captionless", true);
 
         final String wireName;
         final boolean requiresBounds;
@@ -84,6 +86,17 @@ final class DesktopWindowTransitionRequest {
         return new DesktopWindowTransitionRequest(
                 Operation.RESTORE_FREEFORM,
                 displayId, taskId, targetBounds, densityDpi, origin);
+    }
+
+    static DesktopWindowTransitionRequest maximizeCaptionless(
+            final int displayId,
+            final int taskId,
+            final Rect workArea,
+            final int densityDpi,
+            final String origin) {
+        return new DesktopWindowTransitionRequest(
+                Operation.MAXIMIZE_CAPTIONLESS,
+                displayId, taskId, workArea, densityDpi, origin);
     }
 
     Rect bounds() {

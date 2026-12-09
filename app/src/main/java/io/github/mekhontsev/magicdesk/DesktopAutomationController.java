@@ -630,7 +630,7 @@ final class DesktopAutomationController {
                 .put("observedTopActivity", launchedTask.topActivityName)
                 .put("observedActivityType", launchedTask.activityType)
                 .put("observedMode", DesktopLaunchMode
-                        .semanticWindowingMode(launchedTask.windowingMode))
+                        .semanticWindowingMode(launchedTask))
                 .put("nativeWindowingMode", launchedTask.windowingMode)
                 .put("bounds", rectJson(launchedTask.bounds));
         if (args.has("bounds")) {
@@ -842,6 +842,15 @@ final class DesktopAutomationController {
         final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
+        }
+        if (task.isFramedWindow()) {
+            // Android's mode change would leave the application inside its frame, under
+            // Android's caption. Desktop's window commands move the frame with it.
+            return DesktopAutomationResult.failure(
+                    DesktopAutomationErrorCode.INVALID_ARGUMENT,
+                    "task " + taskId + " is a window that MagicDesk frames;"
+                            + " use arrange_task to maximize or restore it",
+                    false);
         }
         final String mode = requiredString(args, "mode")
                 .toLowerCase(Locale.ROOT);
@@ -1554,7 +1563,7 @@ final class DesktopAutomationController {
             matched = snapshot != null && snapshot.available && task == null;
         } else if ("task_windowing_mode".equals(condition)) {
             matched = task != null && DesktopLaunchMode.matchesWindowingMode(
-                    requiredString(args, "mode"), task.windowingMode);
+                    requiredString(args, "mode"), task);
         } else if ("task_focused".equals(condition)) {
             matched = task != null && task.active;
         } else if ("task_bounds".equals(condition)) {
@@ -1567,7 +1576,7 @@ final class DesktopAutomationController {
         if (task != null) {
             observation.put("displayId", task.displayId)
                     .put("windowingMode", task.windowingMode)
-                    .put("mode", DesktopLaunchMode.semanticWindowingMode(task.windowingMode))
+                    .put("mode", DesktopLaunchMode.semanticWindowingMode(task))
                     .put("bounds", rectJson(task.bounds))
                     .put("visible", task.visible);
         }

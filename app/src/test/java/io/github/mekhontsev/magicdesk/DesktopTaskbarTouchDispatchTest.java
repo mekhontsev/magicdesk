@@ -47,12 +47,17 @@ public final class DesktopTaskbarTouchDispatchTest {
                         }
                     }
                 }
+                record Definition(boolean statusBand) { }
+                static boolean mBandsHidden, mConcealPanels;
                 static class Panel extends FrameLayout {
                     boolean hiddenTouch, mEdgeHidden;
                     int mDisplayId;
+                    Definition definition = new Definition(false);
                     final Dock dock = new Dock();
                     void dispatchEdgeInput(MotionEvent event) { DesktopTaskbarHost.dispatchEdgeInput(mDisplayId,event); }
-                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "dispatchTouchEvent") + """
+                    /** Concealment as the panel applies it without a pointer reveal. */
+                    void conceal(boolean hidden) { mConcealPanels = hidden; mEdgeHidden = concealed(); }
+                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "concealed", "dispatchTouchEvent") + """
                 }
                 static void drain() { while (!queue.isEmpty()) queue.remove().run(); }
                 static void reset() { drain(); events.clear(); attached = true; }
@@ -88,6 +93,23 @@ public final class DesktopTaskbarTouchDispatchTest {
                         drain();
                         check(events.contains("click"), "next ordinary tap was consumed");
                     }
+                    // Auto-hide does not conceal a status band, so its taps are not reveals.
+                    reset();
+                    Panel band = new Panel(); band.definition = new Definition(true); band.conceal(true);
+                    band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN));
+                    band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+                    drain();
+                    check(events.contains("click"), "status band tap became a reveal gesture: " + events);
+                    check(!band.hiddenTouch, "status band tracked a reveal gesture");
+                    // Fullscreen policy conceals it with the other panels.
+                    reset();
+                    mBandsHidden = true; band.conceal(true);
+                    check(band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN)), "concealed band down escaped");
+                    band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+                    drain();
+                    mBandsHidden = false; band.conceal(false);
+                    check(events.stream().noneMatch(e -> e.startsWith("control:")) && !events.contains("click"),
+                            "concealed status band clicked its controls: " + events);
                     reset();
                     Panel panel = new Panel(); panel.handled = false;
                     check(!panel.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_OUTSIDE)),

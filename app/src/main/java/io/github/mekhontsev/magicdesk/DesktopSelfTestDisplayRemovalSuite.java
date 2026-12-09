@@ -115,12 +115,14 @@ final class DesktopSelfTestDisplayRemovalSuite {
                         bounds,
                         DesktopSelfTestComponents.FIXTURE_CLASS,
                         intent);
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         waitForTask(
                 displayId,
                 DesktopSelfTestComponents.FIXTURE_CLASS,
                 task -> task.taskId == observation.taskId
                         && task.visible
-                        && "freeform".equals(task.windowingMode)
+                        && presentation.floating(task)
                         && DesktopSelfTestGeometry.matches(
                                 task.bounds, bounds));
         DesktopSelfTestInputSuite.enterFullscreenThroughShortcut(

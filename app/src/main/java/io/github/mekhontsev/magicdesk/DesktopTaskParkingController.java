@@ -371,7 +371,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
                 }
             }
             if (isCurrentRestore(restore)) {
-                restoreFreeformLayout(target, saved, restoredTaskIds);
+                restoreWindowLayout(target, saved, restoredTaskIds);
             }
         } catch (IOException | RuntimeException error) {
             recordFailure("Could not restore parked desktop tasks",
@@ -563,7 +563,7 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
         }
     }
 
-    private static void restoreFreeformLayout(
+    private static void restoreWindowLayout(
             final DesktopDisplayTarget target,
             final List<ParkedTask> savedTopFirst,
             final List<Integer> restoredTaskIds) throws IOException {
@@ -571,27 +571,26 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
             return;
         }
         final Set<Integer> restored = new HashSet<>(restoredTaskIds);
-        final StringBuilder arguments = new StringBuilder("restore-layout ")
-                .append(target.workspaceDisplayId);
-        int count = 0;
+        final List<Integer> taskIds = new ArrayList<>();
+        final List<Rect> bounds = new ArrayList<>();
         for (int index = savedTopFirst.size() - 1; index >= 0; index--) {
             final ParkedTask task = savedTopFirst.get(index);
             if (task.fullscreen
                     || !restored.contains(Integer.valueOf(task.taskId))) {
                 continue;
             }
-            final Rect bounds = FloatingWindowController.getWindowBounds(
-                    target.workspaceDisplayId, task.bounds);
-            arguments.append(' ').append(task.taskId)
-                    .append(' ').append(TaskWindowArguments.bounds(bounds));
-            count++;
+            taskIds.add(Integer.valueOf(task.taskId));
+            bounds.add(FloatingWindowController.getWindowBounds(
+                    target.workspaceDisplayId, task.bounds));
         }
-        if (count == 0) {
+        if (taskIds.isEmpty()) {
             return;
         }
-        ShellAccess.run(AppProcessCommand.run(
-                TaskWindowingCommand.class.getName(),
-                arguments.toString()));
+        // The Desktop restores its windows: a framed window keeps MagicDesk's frame.
+        ShellAccess.restoreDesktopWindows(
+                target.workspaceDisplayId,
+                taskIds.stream().mapToInt(Integer::intValue).toArray(),
+                bounds.toArray(new Rect[0]));
     }
 
     static List<ParkedTask> captureTasks(
@@ -625,14 +624,14 @@ final class DesktopTaskParkingController implements DesktopTaskParkingRuntime {
                                     Integer.valueOf(task.taskId)))) {
                 continue;
             }
-            final Rect savedBounds = task.isFreeform()
+            final Rect savedBounds = task.isDesktopWindow()
                     ? floatingBounds.getOrDefault(task.taskId, task.bounds) : task.bounds;
             result.add(new ParkedTask(
                     task.taskId,
                     task.userId,
                     task.displayId,
                     task.packageName,
-                    !task.isFreeform(),
+                    !task.isDesktopWindow(),
                     task.visible,
                     hasArea(savedBounds)
                             ? RelativeWindowBounds.from(savedBounds, workArea)

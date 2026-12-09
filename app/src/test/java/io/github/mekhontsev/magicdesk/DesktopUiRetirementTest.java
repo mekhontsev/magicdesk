@@ -40,17 +40,20 @@ public final class DesktopUiRetirementTest {
                 }
                 Owner mShellTasks=new Owner(), mDesktopPanelWindowController=new Owner(), mTaskbarRevealController=new Owner(),
                     mShellPresentation=new Owner(), mHomeSurfaceHost=new Owner(), mDesktopLayout=new Owner(),
-                    mTaskbarHost=new Owner(), mDesktopWallpaperController=new Owner(), mTaskbarController=new Owner();
+                    mTaskbarHost=new Owner(), mDesktopWallpaperController=new Owner(), mTaskbarController=new Owner(),
+                    mTitleBand=new Owner();
                 Runnable mShellObservation=()->{};
                 boolean mDesktopUiWindowsReleased, mDesktopHostReady=true;
                 public static void verify(){
                     var f=new Fixture(); var early=f.mShellTasks; var late=f.mDesktopWallpaperController;
                     var panels=f.mDesktopPanelWindowController; var presentation=f.mShellPresentation;
+                    var titleBand=f.mTitleBand;
                     var failure=new IllegalStateException("one release failed");
                     early.hook=()->{throw failure;};
                     try {f.releaseDesktopUiWindows();throw new AssertionError("error hidden");}
                     catch(IllegalStateException e){check(e==failure,"wrong failure");}
-                    check(early.releases==1 && late.releases==1 && f.mTaskbarController.releases==1,
+                    check(early.releases==1 && late.releases==1 && f.mTaskbarController.releases==1
+                            && titleBand.releases==1 && f.mTitleBand==null,
                             "one exception stranded sibling windows");
                     check(GraphicalShells.releases==1 && !f.mDesktopHostReady, "revoked host was still live");
                     check(early.unlistens==1 && presentation.unlistens==1 && panels.unlistens==1,

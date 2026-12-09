@@ -15,6 +15,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import io.github.mekhontsev.magicdesk.hosted.HostedMaximization;
+
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -270,6 +272,14 @@ final class DesktopContextMenuController {
         // retain the removed child as its input target and report a no-focused-window ANR.
         // Keyboard entry points still request focus explicitly; IME targeting stays excluded.
         positionAndShow(x, y);
+    }
+
+    /** Shows a window's menu at (x, y), as the title bar of its frame asks. */
+    void showWindowMenu(final float x, final float y, final AppItem app,
+            final TaskRepository.TaskEntry task) {
+        mRequestKeyboardFocus = false;
+        mActivity.captureInteractionStackForPanel();
+        showTargetMenu(x, y, ContextTarget.app(app, task), false);
     }
 
     void showForRegisteredView(final View view) {
@@ -852,6 +862,11 @@ final class DesktopContextMenuController {
         if (state.task != null && windowControl) {
             addAction(R.string.action_restore_window, UiColor.SURFACE,
                     true, view -> mActivity.arrangeTask(state.task, DesktopWindowAction.RESTORE));
+            if (state.task.isDesktopWindow() && WindowMaximization.observe(state.task.bounds,
+                    mActivity.getDesktopWorkAreaBounds()) != HostedMaximization.BOTH) {
+                addAction(R.string.action_maximize_window, UiColor.SURFACE, true,
+                        view -> mActivity.arrangeTask(state.task, DesktopWindowAction.MAXIMIZE));
+            }
             addSubmenuAction(R.string.action_arrange_window, view -> showArrangeMenu(state));
         }
         if (state.app.canFloat && (windowControl || OrdinaryActivityLaunch.canLaunchWindowed())) {
@@ -992,7 +1007,7 @@ final class DesktopContextMenuController {
             taskInfo.setText(mActivity.getString(
                     R.string.context_task_status,
                     Integer.valueOf(task.taskId),
-                    mActivity.getString(task.isFreeform()
+                    mActivity.getString(task.isDesktopWindow()
                             ? R.string.badge_window
                             : R.string.badge_fullscreen)));
             UiAppearance.text(taskInfo, UiColor.MUTED);

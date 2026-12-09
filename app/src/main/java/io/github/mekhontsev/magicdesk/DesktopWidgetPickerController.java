@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import io.github.mekhontsev.magicdesk.UiAppearance.Corner;
+
 final class DesktopWidgetPickerController {
     interface Listener {
         void onWidgetSelected(AppWidgetProviderInfo info);
@@ -46,10 +48,7 @@ final class DesktopWidgetPickerController {
         final LinearLayout panel = new LinearLayout(mActivity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14), dp(12), dp(14), dp(12));
-        panel.setBackground(mUi.rounded(
-                UiColor.PANEL,
-                dp(12),
-                UiColor.ACCENT));
+        panel.setBackground(mUi.popupSurface());
         panel.setClickable(true);
         panel.addView(header(panels, panel), new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -157,7 +156,7 @@ final class DesktopWidgetPickerController {
         row.setPadding(dp(10), dp(6), dp(10), dp(6));
         row.setBackground(mUi.rounded(
                 UiColor.SURFACE,
-                dp(8),
+                mUi.corner(Corner.SMALL),
                 UiColor.SURFACE));
 
         final ImageView icon = new ImageView(mActivity);

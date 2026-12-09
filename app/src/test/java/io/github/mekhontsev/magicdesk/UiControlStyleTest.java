@@ -3,10 +3,11 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class UiControlStyleTest {
-    @Test public void liveStylesRetainStateDrawablesAndRestoreHostMetrics() throws Exception {
+    private static void verify(final String body) throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final UiColor TRANSPARENT=UiColor.TRANSPARENT, TEXT=UiColor.TEXT, MUTED=UiColor.MUTED,
-                    SURFACE=UiColor.SURFACE, SURFACE_HIGH=UiColor.SURFACE_HIGH, ACCENT_CONTAINER=UiColor.ACCENT_CONTAINER;
+                    SURFACE=UiColor.SURFACE, SURFACE_HIGH=UiColor.SURFACE_HIGH, ACCENT_CONTAINER=UiColor.ACCENT_CONTAINER,
+                    ACCENT=UiColor.ACCENT, DANGER=UiColor.DANGER, ATTENTION=UiColor.ATTENTION, SUCCESS=UiColor.SUCCESS;
                 static class android {
                     static class R { static class attr {
                         static final int state_enabled=1,state_pressed=2,state_focused=3,state_checked=4,state_selected=5,state_hovered=6;
@@ -55,8 +56,16 @@ public final class UiControlStyleTest {
                 }
                 static class ImageView extends View { ColorStateList colors; void setImageTintList(ColorStateList value) { colors=value; } }
                 static class UiAppearance {
-                """ + RuntimeSourceFixture.methods("UiAppearance", "states") + """
+                """ + RuntimeSourceFixture.methods("UiAppearance", "states")
+                        + RuntimeSourceFixture.nestedClass("UiAppearance", "Corner") + """
                 }
+                """ + body + RuntimeSourceFixture.nestedClass("UiControlStyle", "UiControlStyle")
+                        .replace("final class UiControlStyle", "static final class UiControlStyle"),
+                "ShellAppearance", "ShellControls", "ShellComposition", "ShellPanel", "ShellMotion", "ShellResources", "ShellDockEffect", "ShellWindowFrame", "UiColor");
+    }
+
+    @Test public void liveStylesRetainStateDrawablesAndRestoreHostMetrics() throws Exception {
+        verify("""
                 public static void verify() {
                     var base=ShellAppearance.defaults();
                     var paint=new ShellControls.Paint(UiColor.ACCENT,UiColor.ON_ACCENT,UiColor.TRANSPARENT,UiColor.TEXT,0,1);
@@ -73,7 +82,8 @@ public final class UiControlStyleTest {
                     check(background.paints.size()==7,"missing state/checked mapping");
                     check(background.paints.stream().allMatch(p->p.radius==10000),"state changes geometry");
                     check(view.colors.colors()[6]==base.palette().color(UiColor.ON_ACCENT),"paired content color missing");
-                    check(background.paints.get(2).width==4,"focus outline missing");
+                    check(background.paints.get(2).width==0,"search focus is ringed");
+                    check(background.paints.get(2).color!=background.paints.get(6).color,"search focus is invisible");
                     control.apply(view,base,UiColor.TEXT);
                     check(view.background==background,"replaced retained drawable");
                     check(view.left==7 && view.top==5 && view.right==9 && view.bottom==6,"cancel lost baseline padding");
@@ -113,8 +123,82 @@ public final class UiControlStyleTest {
                         check(toggle.colors.colors()[1]==theme.palette().color(UiColor.TEXT),"switch label lost enabled content color");
                     }
                 }
-                """ + RuntimeSourceFixture.nestedClass("UiControlStyle", "UiControlStyle")
-                        .replace("final class UiControlStyle", "static final class UiControlStyle"),
-                "ShellAppearance", "ShellControls", "ShellComposition", "ShellPanel", "ShellMotion", "ShellResources", "ShellDockEffect", "UiColor");
+                """);
+    }
+
+    @Test public void aHostSurfaceColorsEveryStateOfItsControls() throws Exception {
+        verify("""
+                public static void verify() {
+                    var base=ShellAppearance.defaults();
+                    // Panel buttons styled as Material styles them: text content, selected on the accent.
+                    var normal=new ShellControls.Paint(UiColor.TRANSPARENT,UiColor.TEXT,UiColor.TRANSPARENT,UiColor.TRANSPARENT,0,1);
+                    var selected=new ShellControls.Paint(UiColor.ACCENT_CONTAINER,UiColor.ON_ACCENT_CONTAINER,
+                            UiColor.TRANSPARENT,UiColor.TRANSPARENT,0,1);
+                    var style=new ShellControls.Style(null,8f,null,null,null,null,null,null,normal,
+                            Map.of(ShellControls.State.SELECTED,selected));
+                    var themed=base.withControls(new ShellControls(Map.of(ShellControls.Role.PANEL_BUTTON,style)));
+                    for (var theme : List.of(base,themed)) {
+                        var plain=new ImageView(); plain.attached=true;
+                        new UiControlStyle(ShellControls.Role.PANEL_BUTTON,UiColor.ACCENT,false).apply(plain,theme,UiColor.TEXT);
+                        var image=new ImageView(); image.attached=true;
+                        var control=new UiControlStyle(ShellControls.Role.PANEL_BUTTON,UiColor.ACCENT,false);
+                        control.setHostContent(UiColor.MUTED);
+                        control.apply(image,theme,UiColor.TEXT);
+                        int muted=theme.palette().color(UiColor.MUTED);
+                        for (int i=1;i<7;i++) check(image.colors.colors()[i]==muted,"state "+i+" kept the theme content");
+                        int disabled=image.colors.colors()[0];
+                        check((disabled&0xffffff)==(muted&0xffffff) && disabled>>>24<muted>>>24,
+                                "disabled content is not the dimmed host content");
+                        for (int i=0;i<7;i++) {
+                            check(image.background.paints.get(i).color==plain.background.paints.get(i).color,"host content changed fill "+i);
+                        }
+                        control.setHostContent(null);
+                        control.apply(image,theme,UiColor.TEXT);
+                        check(image.colors.colors()[6]==theme.palette().color(UiColor.TEXT),"theme content not restored");
+                    }
+                }
+                """);
+    }
+
+    @Test public void buttonsAreFilledBlocksAndEdgesMarkOnlyFocusAndSelection() throws Exception {
+        verify("""
+                static final int NORMAL=6,FOCUSED=2,SELECTED=3,HOVER=5;
+                static TextView button(ShellControls.Role role,UiColor accent,ShellAppearance theme) {
+                    var view=new TextView(); view.attached=true;
+                    new UiControlStyle(role,accent,false).apply(view,theme,UiColor.TEXT);
+                    return view;
+                }
+                public static void verify() {
+                    var base=ShellAppearance.defaults();
+                    for (UiColor accent : List.of(UiColor.ACCENT,UiColor.DANGER,UiColor.SURFACE,UiColor.TRANSPARENT)) {
+                        var view=button(ShellControls.Role.ACTION_BUTTON,accent,base);
+                        var paints=view.background.paints;
+                        check(paints.get(NORMAL).width==0 && paints.get(HOVER).width==0,"action button outlined by "+accent);
+                        check(paints.get(NORMAL).color==base.palette().color(UiColor.SURFACE),"action button is not a block");
+                        check(paints.get(FOCUSED).width==2 && paints.get(SELECTED).width==2,"focus or selection lost its edge");
+                        UiColor label=accent==UiColor.ACCENT || accent==UiColor.DANGER ? accent : UiColor.TEXT;
+                        check(view.colors.colors()[NORMAL]==base.palette().color(label),"emphasis did not move to the label: "+accent);
+                        check(paints.get(NORMAL).radius==16,"action button left the small corner");
+                    }
+                    var search=button(ShellControls.Role.SEARCH_FIELD,UiColor.ACCENT,base).background.paints;
+                    check(search.get(FOCUSED).width==0,"default search focus is ringed");
+                    check(search.get(FOCUSED).color!=search.get(NORMAL).color,"search focus is invisible");
+                    check(button(ShellControls.Role.APP_TILE,UiColor.ACCENT,base).background.paints.get(NORMAL).radius==24,
+                            "app tile left the medium corner");
+                    var scaled=base.withShape(new ShellAppearance.Shape(0.5f,1));
+                    check(button(ShellControls.Role.ACTION_BUTTON,UiColor.ACCENT,scaled).background.paints.get(NORMAL).radius==8,
+                            "theme radius scale ignored");
+                    var paint=new ShellControls.Paint(UiColor.SURFACE,UiColor.TEXT,UiColor.TRANSPARENT,UiColor.TEXT,0,1);
+                    var style=new ShellControls.Style(null,null,null,null,null,null,null,null,paint,Map.of());
+                    for (var role : List.of(ShellControls.Role.ACTION_BUTTON,ShellControls.Role.SEARCH_FIELD)) {
+                        var themed=base.withControls(new ShellControls(Map.of(role,style)));
+                        var paints=button(role,UiColor.DANGER,themed).background.paints;
+                        boolean field=role==ShellControls.Role.SEARCH_FIELD;
+                        check(paints.get(NORMAL).width==0,"themed "+role+" gained an outline");
+                        check((paints.get(FOCUSED).width==0)==field,"themed focus edge wrong for "+role);
+                        check(paints.get(FOCUSED).color!=paints.get(NORMAL).color,"themed focus invisible for "+role);
+                    }
+                }
+                """);
     }
 }

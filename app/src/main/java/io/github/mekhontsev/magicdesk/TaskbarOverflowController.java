@@ -13,6 +13,8 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.mekhontsev.magicdesk.UiAppearance.Corner;
+
 /** Owns the taskbar overflow button and its display-scoped popup. */
 final class TaskbarOverflowController {
     interface Listener {
@@ -178,10 +180,7 @@ final class TaskbarOverflowController {
         mList.setPadding(dp(6), dp(6), dp(6), dp(6));
         mPanel = new ScrollView(mActivity);
         mPanel.setFillViewport(true);
-        mPanel.setBackground(mUi.rounded(
-                UiColor.PANEL,
-                desktopDp(8, 6),
-                UiColor.ACCENT));
+        mPanel.setBackground(mUi.popupSurface());
         mPanel.setClickable(true);
         mPanel.addView(mList, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT,
@@ -213,7 +212,7 @@ final class TaskbarOverflowController {
         row.setPadding(dp(7), dp(4), dp(7), dp(4));
         row.setBackground(mUi.interactiveRounded(
                 UiColor.SURFACE,
-                desktopDp(7, 5),
+                mUi.corner(Corner.SMALL),
                 item.task != null && item.task.active
                         ? UiColor.ATTENTION
                         : UiColor.SURFACE));
@@ -241,7 +240,7 @@ final class TaskbarOverflowController {
             state.setText(mActivity.getString(
                     R.string.context_task_status,
                     Integer.valueOf(item.task.taskId),
-                    mActivity.getString(item.task.isFreeform()
+                    mActivity.getString(item.task.isDesktopWindow()
                             ? R.string.badge_window
                             : R.string.badge_fullscreen)));
             UiAppearance.text(state, UiColor.MUTED);

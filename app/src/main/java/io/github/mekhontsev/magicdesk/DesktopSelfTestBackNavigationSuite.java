@@ -123,9 +123,11 @@ final class DesktopSelfTestBackNavigationSuite {
             DesktopSelfTestActivity.requestChild(context, parent.token, childToken);
             DesktopSelfTestFixtureState.awaitFirstFrame(
                     context, childToken, displayId);
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    DesktopSelfTestTasks.WindowPresentation.of(displayId);
             waitForTask(displayId, FIXTURE_CLASS,
                     task -> task.taskId == parent.taskId && task.visible
-                            && "freeform".equals(task.windowingMode)
+                            && presentation.floating(task)
                             && DesktopSelfTestGeometry.matches(task.bounds, bounds));
             waitForFrontTask(displayId, parent.taskId);
             sendSystemBack(displayId);
@@ -133,7 +135,7 @@ final class DesktopSelfTestBackNavigationSuite {
                     context, parent.token, childToken, displayId);
             waitForTask(displayId, FIXTURE_CLASS,
                     task -> task.taskId == parent.taskId && task.visible
-                            && "freeform".equals(task.windowingMode)
+                            && presentation.floating(task)
                             && DesktopSelfTestGeometry.matches(task.bounds, bounds));
             verifySurvivorInput(context, displayId, parent);
             requireTaskbarStayedVisible(taskbarGeneration);
@@ -203,12 +205,14 @@ final class DesktopSelfTestBackNavigationSuite {
                     DesktopSelfTestHostObserver.taskbarHiddenGeneration();
             sendSystemBack(displayId);
             waitForTaskAbsent(second.taskId);
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    DesktopSelfTestTasks.WindowPresentation.of(displayId);
             waitForTask(
                     displayId,
                     FIXTURE_CLASS,
                     task -> task.taskId == first.taskId
                             && task.visible
-                            && "freeform".equals(task.windowingMode)
+                            && presentation.floating(task)
                             && DesktopSelfTestGeometry.matches(
                                     task.bounds, first.bounds));
             requireTaskbarStayedVisible(taskbarGeneration);
@@ -273,11 +277,13 @@ final class DesktopSelfTestBackNavigationSuite {
                         displayId, bounds, FIXTURE_CLASS, intent);
         DesktopSelfTestFixtureState.awaitFirstFrame(
                 context, token, displayId);
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 task -> task.taskId == observation.taskId
-                        && "freeform".equals(task.windowingMode)
+                        && presentation.floating(task)
                         && DesktopSelfTestGeometry.matches(
                                 task.bounds, bounds));
         DesktopSelfTestInputSuite.restoreTaskFocus(

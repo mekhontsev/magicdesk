@@ -738,7 +738,7 @@
     <string name="force_stop_message">All %1$s windows and background services will stop.</string>
     <string name="shortcuts_title">Keyboard shortcuts</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">Open fullscreen</string>
+    <string name="shortcut_maximize_action">Maximize, then fullscreen</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">Restore, then minimize</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -762,7 +762,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">Save screenshot to Pictures</string>
     <string name="action_screenshot">Screenshot</string>
-    <string name="action_capture">Capture</string>
     <string name="action_reset">Reset</string>
     <string name="action_record_screen">Record screen</string>
     <string name="action_recording_starting">Starting&#8230;</string>
@@ -1254,4 +1253,17 @@
     <string name="capsule_preparing">Preparing Linux app…</string>
     <string name="capsule_uninstall">Uninstall Linux app</string>
     <string name="capsule_uninstall_data">Uninstall %1$s and delete its private Linux files? The source environment in MagicDesk is not affected. To keep changes made in the app, export a backup from it first.</string>
+    <string name="action_minimize_window">Minimize window</string>
+    <string name="action_maximize_window">Maximize</string>
+    <string name="settings_compat_window_frames">Draw MagicDesk window title bars and borders</string>
+    <string name="appearance_windows">Windows</string>
+    <string name="appearance_window_captions">Title bars of MagicDesk windows</string>
+    <string name="appearance_window_controls">Window buttons</string>
+    <string name="appearance_window_title">Window title</string>
+    <string name="appearance_window_title_height">Title bar height (dp)</string>
+    <string name="appearance_window_border">Window border (dp)</string>
+    <string name="appearance_window_radius">Window corner radius (dp)</string>
+    <string name="appearance_window_captions_system">Android default</string>
+    <string name="appearance_window_captions_integrated">Match the window</string>
+    <string name="action_capture">Capture</string>
 </resources>

@@ -359,6 +359,45 @@ final class SelfTestTaskStackInvariantAnalyzer {
         return tasks;
     }
 
+    /** Stages that press a legacy caption's maximize, which Desktop keeps windowed. */
+    static boolean isCaptionMaximizeStage(final String stage) {
+        return stage.startsWith("NATIVE-FULLSCREEN-") && stage.contains("-CAPTION-");
+    }
+
+    /**
+     * Stages whose stimulus is Android's own change of a fullscreen fixture to freeform. Android
+     * changes the task's mode where it is, in its fullscreen slot; Desktop then takes it out as
+     * a window, framed or freeform. Desktop's own operations never leave such a state.
+     */
+    static boolean isAndroidWindowExitStage(final String stage) {
+        return "WINDOW-004".equals(stage);
+    }
+
+    /**
+     * Android's freeform change of a fullscreen fixture, observed before Desktop shows it as a
+     * window on the same display.
+     */
+    private static boolean isAndroidWindowExit(
+            final TaskState first, final TaskState last, final TaskState current) {
+        return first != null && last != null && current != null
+                && first.windowingMode == WINDOWING_MODE_FULLSCREEN
+                && current.windowingMode == WINDOWING_MODE_FREEFORM
+                && current.displayId == first.displayId
+                && last.displayId == first.displayId;
+    }
+
+    /**
+     * A caption's fullscreen on the same display, after a freeform state. Desktop ends it as a
+     * window: freeform, or a captionless maximized window while the title strip hosts its controls.
+     */
+    private static boolean isCaptionFullscreenExcursion(
+            final TaskState first, final TaskState current) {
+        return first != null && current != null
+                && first.windowingMode == WINDOWING_MODE_FREEFORM
+                && current.windowingMode == WINDOWING_MODE_FULLSCREEN
+                && current.displayId == first.displayId;
+    }
+
     private static boolean isFullscreenHierarchyStage(final String stage) {
         return stage.startsWith("FULLSCREEN-LIFECYCLE-")
                 || (stage.startsWith("NATIVE-FULLSCREEN-") && stage.endsWith("-ENTER"))
@@ -472,6 +511,13 @@ final class SelfTestTaskStackInvariantAnalyzer {
                     continue;
                 }
                 if (child.windowingMode != WINDOWING_MODE_FULLSCREEN) {
+                    // Android's own freeform change, until Desktop takes the window out. A
+                    // fixture still in its slot as the stage ends was never taken out.
+                    if (isAndroidWindowExitStage(mStage.name)
+                            && child.windowingMode == WINDOWING_MODE_FREEFORM
+                            && !"stage-end".equals(reason) && !"finish".equals(reason)) {
+                        continue;
+                    }
                     addAnomaly("fullscreen-slot-windowing:" + mStage.name
                                     + ':' + featureId + ':' + child.taskId,
                             formatSample(reason, snapshot)
@@ -547,6 +593,11 @@ final class SelfTestTaskStackInvariantAnalyzer {
         final String first = stateKey(firstState);
         final String last = stateKey(lastState);
         boolean reachedFinal = first.equals(last);
+        // A legacy caption's maximize is fullscreen until Desktop windows it again.
+        final boolean captionMaximize = isCaptionMaximizeStage(stage.name);
+        final boolean androidWindowExit = isAndroidWindowExitStage(stage.name);
+        boolean inExcursion = false;
+        boolean excursionFinished = false;
         for (final Sample sample : stage.samples) {
             final TaskState currentState = sample.snapshot.find(taskId);
             final String current = stateKey(currentState);
@@ -563,20 +614,42 @@ final class SelfTestTaskStackInvariantAnalyzer {
             }
             if (first.equals(last)) {
                 if (!first.equals(current)) {
+                    if (captionMaximize && !excursionFinished
+                            && isCaptionFullscreenExcursion(firstState, currentState)) {
+                        inExcursion = true;
+                        continue;
+                    }
                     addTaskTransitionAnomaly(
                             stage, sample, taskId, first, last, current);
                     return;
                 }
+                if (inExcursion) {
+                    inExcursion = false;
+                    excursionFinished = true;
+                }
                 continue;
             }
             if (first.equals(current) && !reachedFinal) {
+                if (inExcursion) {
+                    inExcursion = false;
+                    excursionFinished = true;
+                }
                 continue;
             }
             if (last.equals(current)) {
                 reachedFinal = true;
                 continue;
             }
+            if (captionMaximize && !reachedFinal && !excursionFinished
+                    && isCaptionFullscreenExcursion(firstState, currentState)) {
+                inExcursion = true;
+                continue;
+            }
             if (isHiddenPreparation(firstState, lastState, currentState)) {
+                continue;
+            }
+            if (androidWindowExit && !reachedFinal
+                    && isAndroidWindowExit(firstState, lastState, currentState)) {
                 continue;
             }
             addTaskTransitionAnomaly(

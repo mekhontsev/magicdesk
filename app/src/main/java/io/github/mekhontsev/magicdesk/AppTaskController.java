@@ -151,7 +151,7 @@ final class AppTaskController {
                 if (app.profile.owns(task.userId) && target.matchesTask(task)
                         && (policy.preferredTaskId < 0 || policy.preferredTaskId == task.taskId)
                         && DesktopManagedTaskPolicy.isManagedApplicationTask(task)) {
-                    existingMode = task.isFreeform() ? DesktopLaunchMode.WINDOWED
+                    existingMode = task.isDesktopWindow() ? DesktopLaunchMode.WINDOWED
                             : task.isFullscreen() ? DesktopLaunchMode.FULLSCREEN : null;
                     break;
                 }
@@ -581,7 +581,7 @@ final class AppTaskController {
                         ? mActivity.findFirstTask(app) : null;
         if (existingTask != null
                 && existingTask.displayId == mActivity.getCurrentDisplayId()
-                && existingTask.isFreeform()) {
+                && existingTask.isDesktopWindow()) {
             focusTaskWithResult(
                     app,
                     existingTask,
@@ -1353,7 +1353,7 @@ final class AppTaskController {
     private void rememberWindowBounds(
             final TaskRepository.TaskEntry task) {
         if (task == null
-                || !task.isBoundedFreeform()
+                || !task.isBoundedDesktopWindow()
                 || !BuiltInDesktopAppCatalog.remembersWindowState(task)) {
             return;
         }

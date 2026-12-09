@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_arrangement_title">Расположение дисплеев</string>
+    <string name="display_arrangement_hint">Перетащите дисплеи так, как они стоят на самом деле. Указатель переходит через соприкасающиеся края.</string>
+    <string name="display_arrangement_single">Подключите или создайте ещё один дисплей, чтобы расположить дисплеи.</string>
+    <string name="settings_pointer_crosses_displays">Перемещать указатель через края дисплеев</string>
+    <string name="settings_retain_shortcut_filter">Оставлять службу спецвозможностей для сочетаний клавиш после закрытия рабочего стола</string>
+</resources>

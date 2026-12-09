@@ -163,6 +163,25 @@ final class DesktopSelfTestGeometry {
     }
 
     /**
+     * Where the title bar of a window frame draws its icon, title and controls: the middle rows
+     * of the title bar {@code title} high across {@code windowBounds}, inside its border.
+     */
+    Rect frameTitleRenderSample(
+            final Rect windowBounds, final int title, final int border) {
+        if (!hasArea(windowBounds) || title <= 0 || border < 0
+                || width(windowBounds) <= 2 * border) {
+            throw new IllegalArgumentException("invalid frame title bar");
+        }
+        final int height = Math.min(height(windowBounds), title);
+        final int verticalInset = Math.max(1, height / 6);
+        return rect(
+                windowBounds.left + border,
+                windowBounds.top + verticalInset,
+                windowBounds.right - border,
+                windowBounds.top + height - verticalInset);
+    }
+
+    /**
      * This geometry with the Desktop's work area {@code current}. System bar insets can settle
      * after the viewport was first verified, and the Desktop places windows in its current work
      * area.

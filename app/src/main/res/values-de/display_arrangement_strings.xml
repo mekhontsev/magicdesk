@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_arrangement_title">Bildschirmanordnung</string>
+    <string name="display_arrangement_hint">Ziehe die Bildschirme so, wie sie tatsächlich stehen. Der Zeiger wechselt über aneinanderliegende Kanten.</string>
+    <string name="display_arrangement_single">Verbinde oder erstelle einen weiteren Bildschirm, um Bildschirme anzuordnen.</string>
+    <string name="settings_pointer_crosses_displays">Zeiger über Bildschirmkanten bewegen</string>
+    <string name="settings_retain_shortcut_filter">Tastenkürzel-Bedienungshilfe nach dem Schließen des Desktops aktiv lassen</string>
+</resources>

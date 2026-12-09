@@ -722,7 +722,7 @@
     <string name="force_stop_message">将停止 %1$s 的所有窗口和后台服务。</string>
     <string name="shortcuts_title">键盘快捷键</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">全屏打开</string>
+    <string name="shortcut_maximize_action">最大化，再全屏</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">还原，然后最小化</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -746,7 +746,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">将截屏保存到 Pictures</string>
     <string name="action_screenshot">截屏</string>
-    <string name="action_capture">截屏与录制</string>
     <string name="action_reset">重置</string>
     <string name="action_record_screen">录制屏幕</string>
     <string name="action_recording_starting">正在启动…</string>
@@ -1241,4 +1240,17 @@
     <string name="capsule_preparing">正在准备 Linux 应用…</string>
     <string name="capsule_uninstall">卸载 Linux 应用</string>
     <string name="capsule_uninstall_data">卸载 %1$s 并删除其私有 Linux 文件？MagicDesk 中的源环境不受影响。如需保留在应用中所做的更改，请先从该应用导出备份。</string>
+    <string name="action_minimize_window">最小化窗口</string>
+    <string name="action_maximize_window">最大化</string>
+    <string name="settings_compat_window_frames">使用 MagicDesk 窗口标题栏和边框</string>
+    <string name="appearance_windows">窗口</string>
+    <string name="appearance_window_captions">MagicDesk 窗口标题栏</string>
+    <string name="appearance_window_controls">窗口按钮位置</string>
+    <string name="appearance_window_title">窗口标题位置</string>
+    <string name="appearance_window_title_height">标题栏高度 (dp)</string>
+    <string name="appearance_window_border">窗口边框 (dp)</string>
+    <string name="appearance_window_radius">窗口圆角 (dp)</string>
+    <string name="appearance_window_captions_system">Android 默认</string>
+    <string name="appearance_window_captions_integrated">与窗口融为一体</string>
+    <string name="action_capture">截屏与录制</string>
 </resources>

@@ -50,6 +50,20 @@ public final class TaskMoveTransactionTest {
     }
 
     @Test
+    public void aMoveIntoAWindowRootKeepsTheContentBoundsInTheSameTransaction()
+            throws Exception {
+        final Rect contentBounds = bounds(108, 140, 892, 692);
+        final Bundle options = new Bundle();
+        final MoveTransaction transaction = create(
+                new FakeToken(), options, 6, contentBounds, 320);
+
+        assertEquals(6, transaction.mode);
+        assertSame(contentBounds, transaction.bounds);
+        assertEquals(320, transaction.density);
+        assertLaunch(transaction, options);
+    }
+
+    @Test
     public void unchangedDensityDoesNotWriteAnOverride() throws Exception {
         final MoveTransaction transaction = create(
                 new FakeToken(), new Bundle(), 1, null,
@@ -59,7 +73,10 @@ public final class TaskMoveTransactionTest {
     }
 
     @Test
-    public void rejectsUnsupportedModeAndInvalidFreeformGeometry() {
+    public void rejectsUnsupportedModeAndInvalidWindowGeometry() {
+        assertThrows(IllegalArgumentException.class,
+                () -> create(new FakeToken(), new Bundle(), 2,
+                        bounds(20, 30, 800, 900), 0));
         assertThrows(IllegalArgumentException.class,
                 () -> create(new FakeToken(), new Bundle(), 6, null, 0));
         assertThrows(IllegalArgumentException.class,

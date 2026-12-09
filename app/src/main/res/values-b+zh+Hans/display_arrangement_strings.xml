@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_arrangement_title">显示器排布</string>
+    <string name="display_arrangement_hint">拖动显示器，使其与实际摆放位置一致。指针可以在相接的边缘之间移动。</string>
+    <string name="display_arrangement_single">连接或创建另一块显示器后才能排布。</string>
+    <string name="settings_pointer_crosses_displays">指针可跨越显示器边缘移动</string>
+    <string name="settings_retain_shortcut_filter">关闭桌面后保留快捷键无障碍服务</string>
+</resources>

@@ -6,8 +6,19 @@ import java.util.Map;
 
 /** Workspace-scoped public handles; stale protocol requests never become raw task operations. */
 final class ShellTaskCatalog implements AutoCloseable {
-    enum Action { ACTIVATE, MAXIMIZE, FULLSCREEN, UNMAXIMIZE, UNFULLSCREEN, CLOSE, MINIMIZE, UNMINIMIZE }
-    record Task(int taskId, String identity, String title, String appId, boolean active, boolean fullscreen, boolean maximized, boolean minimized) { }
+    enum Action { ACTIVATE, MAXIMIZE, FULLSCREEN, UNMAXIMIZE, UNFULLSCREEN, CLOSE, MINIMIZE, UNMINIMIZE, BACK }
+    /**
+     * {@code captionless}: a maximized window without a title bar of its own, whose controls
+     * Desktop's title strip draws. {@code frameTaskId} and {@code frame}: the frame task and frame
+     * of a window that MagicDesk frames, or -1 and null.
+     */
+    record Task(int taskId, String identity, String title, String appId, boolean active, boolean fullscreen, boolean maximized, boolean minimized,
+            boolean captionless, int frameTaskId, WindowFrameGeometry frame) {
+        Task(int taskId, String identity, String title, String appId, boolean active, boolean fullscreen, boolean maximized,
+                boolean minimized, boolean captionless) {
+            this(taskId, identity, title, appId, active, fullscreen, maximized, minimized, captionless, -1, null);
+        }
+    }
     record Window(long id, Task task) { }
     interface Actions { void request(Task task, Action action); }
     private final Actions actions;
@@ -20,6 +31,7 @@ final class ShellTaskCatalog implements AutoCloseable {
     ShellTaskCatalog(Actions actions) { this.actions = java.util.Objects.requireNonNull(actions); }
     List<Window> snapshot() { return snapshot; }
     boolean available() { return available && !closed; }
+    boolean closed() { return closed; }
     void listen(Runnable listener) { if (closed) throw new IllegalStateException("Workspace closed"); listeners.add(listener); }
     void unlisten(Runnable listener) { listeners.remove(listener); }
 

@@ -146,6 +146,9 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   its last observation with the display, native stable area and shell work area;
   a new command invalidates confirmation without forgetting the consumed sample.
   Repeated samples do not replay a native correction or undo a restoration.
+  Separately, it keeps the work area the window's bounds were last observed
+  with, across minimizing and fullscreen, so a window can follow a change of
+  work area when it is next observed.
 - `PhoneTouchpadReconciler` keeps the requested phone touchpad visible after
   display changes without overriding visible phone tasks. It raises an existing
   touchpad task before starting a replacement and treats restoration as pending
@@ -224,9 +227,23 @@ not a caption-click callback; another external resize with identical geometry
 is indistinguishable. Own pending commands, half snaps, visibility/mode changes
 and changes of display or work area do not establish this restore sequence.
 Explicit MCP and Linux maximize requests remain idempotent. Ordinary move and
-resize observations do not submit a corrective transaction. Win+Down restores fullscreen first, then
+resize observations do not submit a corrective transaction. Win+Up maximizes a
+window to the work area and makes an already maximized window fullscreen; a
+fullscreen window is unchanged. Win+Down restores fullscreen first, then
 the saved freeform geometry for an arranged window, and demotes an ordinary
 window with no remaining restore history.
+
+When the work area changes, for example because a theme moves the taskbar to
+another edge, a window still at the bounds observed with the previous work area
+keeps its arrangement: a maximized, half or quarter window takes the same
+arrangement of the new area, a window spanning the old area on one axis spans
+the new one, and a window that fit inside the old area moves into the new one,
+shrinking only where it must. A restore rectangle that no longer fits moves the
+same way. A window the user left partly outside the work area, or moved or
+resized together with the change, stays where it is. A minimized or fullscreen
+window follows when it is next observed as a visible freeform window. Only a
+work area the Desktop shell reports counts; the estimate used while its Activity
+is unavailable moves nothing.
 
 Explicit half- and quarter-window arrangements retain both the pre-snap geometry
 and their requested rectangle in task runtime state. Observing that rectangle
@@ -344,16 +361,194 @@ frame after fullscreen mode is established. It neither changes density nor
 recreates the Activity. Details and rejected alternatives are in
 [Fullscreen transitions](fullscreen-transitions.md).
 
+## Captionless Maximized Windows
+
+Under the legacy caption, WMShell decorates every freeform task, and Android
+lays freeform windows out below the status bar. Where the Desktop strip can
+host window controls (`DesktopTitleBand.hostsWindowControls()`, see
+[shell layout](shell-layout.md)), a window that fills the work area is presented
+as a captionless window instead: a standalone `WINDOWING_MODE_MULTI_WINDOW` root
+of the default task area at the work-area bounds. The legacy caption decorates
+only freeform tasks, so the window loses Android's caption, and the strip
+carries its Back, minimize, restore and close controls. Firmware with WMShell's
+desktop caption keeps it, because that caption restores a maximized window
+itself; firmware that scales freeform windows keeps freeform windows, and a
+display without a strip has nowhere to host the controls.
+
+`DesktopWindowTransitionController` owns the presentation. Placing a window at
+the work area, by maximize, snap, restore history, launch or attachment,
+presents it captionless; any other placement presents it freeform. A
+presentation change is one prepared `CHANGE` transition in
+`ShellPreparedTaskTransition` and keeps the window's place in the stack, so a
+background or minimized window stays where it is; raising a window remains
+focus's job. While it runs, later placements of the window wait and only the
+latest is applied; API requests that carry a result fail instead. Snapshot
+reconciliation switches presentation when the capability or the work area
+changes. It skips windows whose geometry a transition, a layout or fullscreen
+residency owns, and remembers a rejected change for the same bounds and target,
+so a firmware refusal is reported once in Diagnostics (`WINDOW-CAPTIONLESS-001`)
+rather than retried for every snapshot. A staged windowed launch or an
+attachment at the work area reveals the window captionless directly; a launch
+without a staged reveal starts freeform and is reconciled.
+
+A captionless window is a Desktop window everywhere a freeform one is: in the
+taskbar, Alt+Tab, focus and stack order, concealment, `DesktopWorkspaceScene`
+and automation, which reports it as `windowed`. Its mode alone proves nothing:
+bubbles and split screens use `MULTI_WINDOW` too, so only an owned standalone
+root counts, and the chrome's physical-display snapshot consults ownership.
+`ShellDesktopTaskOwnership.isWindowMode` likewise applies only to Desktop tasks.
+Layout policies place freeform windows only, and dragging or resizing needs a
+caption, so neither applies to a captionless window. The strip titles the
+windows of `ShellTaskCatalog`, which `DesktopShellTasks` selects with the same
+`DesktopManagedTaskPolicy.isControllableApplicationTask` predicate that gates a
+presentation change. As a result, no window loses its caption without the strip
+being able to carry its controls.
+
+Android lets a new task inherit the mode of a fullscreen or freeform source
+only, so an application that a captionless window, or a window that MagicDesk
+frames, starts opens fullscreen outside Desktop. `CaptionlessLaunchAdoption`
+attributes a new unowned fullscreen application root of the default task area
+that appears while such a window has focus to that window, and attaches it
+through the shared task placement: as a maximized window when its source fills
+the work area, and at the default window bounds otherwise. Android does not report which
+activity started a task, so a notification or alarm that starts an
+application at that moment is adopted as well. A launch that MagicDesk itself
+placed outside the workspace is recorded in `IndependentActivityLaunches` for
+the normal activity-start window and never adopted. A failed adoption leaves the
+application fullscreen and is reported as `WINDOW-CAPTIONLESS-002`.
+
+When the Desktop session or its shell observer closes, the observer presents its
+captionless windows freeform again before releasing the session's tasks, and a
+failed move to another display restores such a window freeform on its source
+display. If the privileged service itself dies, the windows remain
+captionless roots: a later session cannot tell them from foreign multi-window
+roots, so it does not adopt them, and they stay ordinary Android tasks until
+they are moved or closed.
+
+## MagicDesk Window Frames
+
+The compatibility option **MagicDesk window frames** (`WINDOW_FRAMES`) replaces
+the legacy caption with MagicDesk's own title bar and border. It is on by default
+in the Android baseline, which every firmware extension inherits, and applies
+where captionless windows do; elsewhere Android keeps presenting windows. Turned
+off, a session keeps Android's presentation: floating windows carry Android's
+caption, and a maximized window drops it while the title strip hosts its
+controls (see [Captionless Maximized Windows](#captionless-maximized-windows)).
+`ShellWindowFrames` in the shell UserService owns the frames of the session's
+display; `configureTaskObserver` carries their title bar and border, or that
+Desktop frames none or cannot say yet (`WindowFraming`). Desktop decides from
+the option, firmware window scaling and its setup audit, which tells the
+caption Android has; the theme's `windowFrame` sizes the title bar and border
+(see [window frames](appearance.md#window-frames)). Desktop configures the
+observer again when the audit or the theme changes the framing, and the shell
+then reframes open windows. The audit starts over when the privileged service restarts; until
+it returns, Desktop cannot say. An audit that fails decides that Desktop frames
+none.
+
+A framed window is a window root: a `MULTI_WINDOW` root task of the default task
+area, created through a TaskOrganizer that never registers, so WMShell keeps
+presenting its surfaces and draws no caption. The root holds a non-focusable
+`WindowFrameActivity` task at the window's bounds and, above it, a content root
+at the content bounds, created the same way and nested in the window root. The
+application task, `MULTI_WINDOW` in its own right, sits in the content root.
+An activity start can reset the bounds of a task in a root, which then fills
+that root; ColorOS does so on every start. The application therefore fills its
+content area, never the whole window. WM raises, orders and hides the window
+root as one window.
+Android deletes only an empty root, so the content root goes before the window
+root. The application task remains the window's identity: `TaskRepository`
+folds the frame task into its `TaskEntry`, which reports the window's outer
+bounds and the application's content bounds, and lists no frame task as a
+window; the content root holds no activity and is no task to it. A window
+filling the work area has no border, and a maximized window whose controls the
+strip carries has neither title bar nor border.
+
+A window's root and frame start hidden at the bottom of the default task area,
+and its application enters the root in the WMShell-adopted transition that
+shows the window: `OPEN` for a launch, `CHANGE` for a window framed where it is,
+one leaving a fullscreen plane, or a running task that `DesktopTaskTransfer`
+moves from another display. Such a freeform transfer goes through the Desktop's
+shell observer, which owns the frames: it claims the task as a Desktop window
+and runs the prepared cross-display transfer with the content root as the
+existing-task launch's root task. A failed transfer returns the task to its
+source and removes the roots. A window therefore never shows without its
+frame or with Android's caption. Entering fullscreen moves the application into
+its plane; the root, left with only the frame, goes in the same command. Desktop
+frames other visible freeform windows it owns as it publishes the workspace,
+which also covers a fullscreen exit that Android performs itself; a window that
+cannot be framed keeps Android's caption and is reported as `WINDOW-FRAME-001`.
+Closing the Desktop or releasing its tasks returns framed windows to freeform
+first.
+
+The Desktop restores windows through the shell UserService in one `CHANGE`
+transition: parked windows when it reopens, and the last visible windows when it
+is shown again. A framed window moves with its root and frame and keeps its
+mode; restored where it is, it keeps its frame, so a maximized window without a
+title bar stays one. Other windows are restored as freeform windows. A bounds
+request, such as a window layout, that holds framed windows is one `CHANGE`
+transition as well: each framed window moves with its root and frame and takes
+its frame's title bar and border, and the other windows take their freeform
+geometry. A request without framed windows keeps Android's task geometry,
+including its own resize of a single window. Reusing an
+application's task reads tasks as `TaskRepository` folds them, so a framed
+window is the Desktop window that a launch reuses. The diagnostic
+`magicdesk.set_window_mode` rejects framed windows: Android's mode change would
+leave the application inside its frame under Android's caption.
+
+Minimizing moves the root behind HOME. Android trims tasks excluded from recents
+there, frames included, so each frame is exempted where the framework provides
+`setTaskTrimmableFromRecents` (Android 15 QPR1 and later), as the application of
+every Desktop window on display 0 is (see below). An application that
+moves itself to the back leaves its root for behind HOME; its window then
+minimizes as a whole. Android completes that application's `TO_BACK` transition
+only once another root of the display can take its focus, and the window root
+keeps the task area's focus preference with only its non-focusable frame left.
+The repair therefore moves the root behind HOME at once, outside a transition,
+which lets the application's transition finish instead of waiting out its
+readiness timeout; its own `CHANGE` transition then returns the application to
+the frame. Until then `TaskRepository` presents the application, still a
+`MULTI_WINDOW` root task of its own, as the window of the frame whose intent data
+names it, so Desktop never takes it for a maximized window without a title bar.
+Task samples prompt repair, which reads the live hierarchy: a frame that ends while its application stays gets a new one, started
+hidden in a staging root and moved into the window, at most three times in a row
+for frames that end as they start. Otherwise the root goes and the application
+becomes a freeform window at the window's bounds on its root's side of HOME. On
+Android without the exemption, a minimized window whose frame Android trims
+therefore returns as a freeform window.
+
+Android keeps a window root when the privileged service that framed it ends,
+because the root's organizer never registered; the frame, which runs in the
+MagicDesk process, stays as well. Once Desktop has decided whether the session
+on the display frames windows, `ShellWindowFrames` settles every
+`MULTI_WINDOW` root of the default task area that holds only a frame and a
+content root with the application the frame was started for. The frame's intent
+data names that application, and Android keeps the data in the frame task's base
+intent without its extras. While Desktop cannot say, as after a service restart until its
+setup audit returns, the windows wait rather than return to freeform. A session
+that frames windows takes them on: the window keeps its root, frame, mode,
+bounds and place in the stack, and the session lists it as a Desktop window; a
+window with a title bar takes the session's title bar and border. Where the
+session frames none, or the application does not sit in its frame, the window
+returns to freeform at its root's bounds. A root left with only its frame, and
+an empty content root, goes in either case. A root that holds anything else is
+not MagicDesk's and stays as it is, as does one whose frame ended while no
+service ran: without its frame it cannot be told from a foreign multi-window
+root.
+
 ## Shared Task Placement
 
 Task placement has one shared policy rather than separate launch, reuse,
 parking, or self-test routes. A running task is hidden and normalized as
 fullscreen on its source display. One WMShell `CHANGE` transaction then combines
 the existing-task launch on the destination with its fullscreen or freeform
-mode, final bounds, density, caption policy, and reveal. Fullscreen clears the
-source bounds and inherits phone density when returning to ordinary phone use.
-Both modes share this transaction builder and failure restoration path; neither
-uses a raw root-task display move followed by a separate reveal/focus operation.
+mode, final bounds, density, caption policy, and reveal. A Desktop that frames
+its windows receives a freeform transfer in its frame instead: the launch's root
+task is the window's prepared content root, and the same transaction raises the
+window root (see [MagicDesk Window Frames](#magicdesk-window-frames)). Fullscreen
+clears the source bounds and inherits phone density when returning to ordinary
+phone use. All modes share this transaction builder and failure restoration
+path; none uses a raw root-task display move followed by a separate
+reveal/focus operation.
 Failure recovery passes the framework transition/input barrier before resolving
 the task's current display; an expired acknowledgement does not cancel a move.
 WM owns the cross-display task leash as well as the task configuration, which
@@ -391,7 +586,9 @@ visibility follows fullscreen and auto-hide policy directly.
 
 A cold freeform launch is staged behind the desktop host until Android assigns
 the task ID, then one complete WMShell `OPEN` reveals its final mode, bounds,
-and front order. The launch options explicitly classify the application task
+and front order. The reveal raises the window with its display, framed or not,
+so the launched window takes input focus even while another display held it;
+framing a window where it already is keeps its display's place. The launch options explicitly classify the application task
 as STANDARD, and the returned task must retain that type on the requested
 display. A running cross-display task uses the same prepared transfer protocol.
 Reusing a fullscreen task on the desktop display claims its exact
@@ -405,6 +602,21 @@ depend on display names, package exceptions, or timing guesses. The shell still
 reports desktop task ownership so phone teardown can distinguish desktop tasks
 from unrelated display-0 fullscreen tasks; this classification does not own or
 reparent their hierarchy.
+
+The same ownership keeps the windows of a Desktop on display 0 out of Android's
+recents trimming. After a task starts, Android trims recents when an activity next
+reports idle, removing a display-0 task behind HOME that recents excludes or no
+longer shows, such as one inactive for the configured hours. Every window sits
+behind HOME while the desktop is shown, as a minimized one does, and a window
+waits there while it launches or Desktop takes it on. `ShellDesktopRecentsRetention`
+exempts each owned window other than the host with `setTaskTrimmableFromRecents`
+(Android 15 QPR1 and later) as soon as Desktop claims it, before its reveal or
+transfer, and returns a window that leaves the Desktop, or every window when the
+session or the privileged service ends, to Android's policy. Exemption follows
+membership changes only; it adds no task query while the windows stay the same.
+A window that a privileged service exempted before it ended stays exempt if it
+left the Desktop meanwhile. On Android without the exemption such windows remain
+trimmable.
 
 ## Workspace Activation And Adoption
 
@@ -437,8 +649,9 @@ and input selection remain independent.
 
 Desktop adopts ordinary freeform tasks on its display, including hidden windows
 present at startup. The same shell ownership registry also claims explicitly
-launched tasks and processes new freeform residency from the existing framework
-observer before publishing immersive, mode and bounds events. Adoption changes
+launched tasks and processes new window residency from the existing framework
+observer before publishing immersive, mode and bounds events: a freeform task,
+or the application of one of the Desktop's own framed windows. Adoption changes
 membership only, preserving geometry, focus and task hierarchy. SystemUI, HOME
 and shell infrastructure are not application candidates. Fullscreen and PiP
 tasks that have not been claimed remain independent. These rules are identical
@@ -446,9 +659,15 @@ on phone, simulated, wired and wireless workspaces. Only members participate in
 the taskbar, Alt+Tab, mode guard and cleanup; whole-display diagnostics and chrome
 policy also see independent tasks.
 
+A task that a transfer moves into a framing Desktop is claimed before the
+transition that shows it. Until the transfer finishes, reports of the task on
+another display, such as the front move that preparing it on its source causes,
+keep that claim; afterwards a report from another display is a departure again.
+A transfer that returns the task to its source withdraws the claim.
+
 Explicit release blocks adoption for the selected tasks during the fullscreen
 handoff. A monotonically sequenced observation must have begun after completion
-before it may establish new freeform residency; an older in-flight read cannot
+before it may establish new window residency; an older in-flight read cannot
 reclaim released tasks. Failed release restores membership through the same
 registry. No additional sampler or settling delay is involved.
 

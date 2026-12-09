@@ -53,6 +53,7 @@ public final class FullscreenSubmissionRegressionTest {
                     void reparent(Object transaction, Object token, Object parent, boolean top) {}
                     void setBounds(Object transaction, Object token, Rect bounds) {}
                     void reorder(Object transaction, Object token, boolean top, boolean parents) {}
+                    void reorder(Object transaction, Object token, boolean top) {}
                 }
                 static class FrameworkRuntime {
                     static FrameworkRuntime current() { return new FrameworkRuntime(); }
@@ -62,8 +63,13 @@ public final class FullscreenSubmissionRegressionTest {
                     record DisplayTasks(Object service, int display) {
                         Object token(int id) { return id; }
                         Object require(int id) { return id; }
+                        List<Object> all() { return getTasks(service, display); }
                     }
                     static int getTaskWindowingMode(Object task) { return 1; }
+                    static List<Object> getTasks(Object service, int display) { return List.of(); }
+                    static int getTaskId(Object task) { return (Integer) task; }
+                    static int getTaskDisplayAreaFeatureId(Object task) { return 1; }
+                    static Object getTaskToken(Object task) { return task; }
                 }
                 static class DesktopTaskDensity {
                     static final int UNCHANGED = -1;
@@ -112,6 +118,7 @@ public final class FullscreenSubmissionRegressionTest {
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods(
-                "ShellFullscreenTaskPlanes", "applyStableOrder", "addPlaneFocusabilityOperations"));
+                "ShellFullscreenTaskPlanes", "applyStableOrder", "addPlaneFocusabilityOperations",
+                "withdrawPlaneFocus", "residentTokens"));
     }
 }

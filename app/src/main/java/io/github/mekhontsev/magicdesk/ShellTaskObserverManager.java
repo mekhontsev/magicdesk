@@ -72,6 +72,42 @@ final class ShellTaskObserverManager implements Closeable {
         requireDisplay(displayId).observer.releaseDesktopTasks(taskIds);
     }
 
+    /**
+     * Places windows at window bounds: through the Desktop on the display, whose frames place its
+     * framed windows in the same transition, or as freeform windows on a display without one.
+     */
+    void resizeDesktopWindows(final Object service, final int displayId, final int[] taskIds,
+            final Rect[] bounds) throws ReflectiveOperationException {
+        final Session session;
+        synchronized (mLock) {
+            session = mSessions.values().stream().filter(value -> value.displayId == displayId)
+                    .findFirst().orElse(null);
+        }
+        if (session == null) {
+            TaskWindowingCommand.resizeBounds(service, displayId, taskIds, bounds);
+            return;
+        }
+        session.observer.resizeDesktopWindows(displayId, taskIds, bounds);
+    }
+
+    /**
+     * Restores Desktop windows, listed back to front, in one transition: through the Desktop on
+     * the display, which frames its windows, or as freeform windows on a display without one.
+     */
+    void restoreDesktopWindows(final Object service, final int displayId, final int[] taskIds,
+            final Rect[] bounds) throws ReflectiveOperationException {
+        final Session session;
+        synchronized (mLock) {
+            session = mSessions.values().stream().filter(value -> value.displayId == displayId)
+                    .findFirst().orElse(null);
+        }
+        if (session == null) {
+            TaskWindowingCommand.restoreLayout(service, displayId, taskIds, bounds, null);
+            return;
+        }
+        session.observer.restoreDesktopWindows(displayId, taskIds, bounds);
+    }
+
     void configure(
             final ITaskObserverCallback callback,
             final int displayId,
@@ -79,7 +115,8 @@ final class ShellTaskObserverManager implements Closeable {
             final Rect workAreaBounds,
             final int desktopHostTaskId,
             final boolean homeRole,
-            final DesktopCompatibilityPolicy compatibility) {
+            final DesktopCompatibilityPolicy compatibility,
+            final WindowFraming windowFraming) {
         final Session session = requireSession(callback);
         if (displayId != session.displayId && displayId >= 0) {
             throw new IllegalArgumentException("observer belongs to display " + session.displayId);
@@ -88,7 +125,7 @@ final class ShellTaskObserverManager implements Closeable {
                 displayId,
                 displayBounds,
                 workAreaBounds,
-                desktopHostTaskId, homeRole, compatibility);
+                desktopHostTaskId, homeRole, compatibility, windowFraming);
     }
 
     boolean configureDesktopHomeDelegate(final ITaskObserverCallback callback,
@@ -180,6 +217,44 @@ final class ShellTaskObserverManager implements Closeable {
                 displayId, taskId, bounds, densityDpi);
     }
 
+    boolean frameDesktopWindow(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId,
+            final Rect bounds) {
+        return requireSession(callback).observer.frameDesktopWindow(displayId, taskId, bounds);
+    }
+
+    boolean unframeDesktopWindow(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId) {
+        return requireSession(callback).observer.unframeDesktopWindow(displayId, taskId);
+    }
+
+    String transferWindowedTask(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId,
+            final int sourceDisplayId,
+            final Rect bounds,
+            final int densityDpi,
+            final boolean captionless,
+            final String surfaceReference) {
+        return requireSession(callback).observer.transferWindowedTask(displayId, taskId,
+                sourceDisplayId, bounds, densityDpi, captionless, surfaceReference);
+    }
+
+    boolean maximizeCaptionlessTask(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId,
+            final Rect bounds,
+            final int densityDpi) {
+        return requireSession(callback).observer.maximizeCaptionlessTask(
+                displayId, taskId, bounds, densityDpi);
+    }
+
     boolean beginAppFullscreenTask(
             final ITaskObserverCallback callback,
             final int displayId,
@@ -204,9 +279,10 @@ final class ShellTaskObserverManager implements Closeable {
             final int displayId,
             final int taskId,
             final Rect bounds,
-            final int densityDpi) {
+            final int densityDpi,
+            final boolean captionless) {
         return requireSession(callback).observer.beginWindowedTask(
-                displayId, taskId, bounds, densityDpi);
+                displayId, taskId, bounds, densityDpi, captionless);
     }
 
     boolean protectExplicitFullscreenTask(
@@ -231,9 +307,10 @@ final class ShellTaskObserverManager implements Closeable {
             final int displayId,
             final Intent intent,
             final Rect bounds,
-            final int densityDpi) {
+            final int densityDpi,
+            final boolean captionless) {
         return requireSession(callback).observer.launchWindowedTask(
-                displayId, intent, bounds, densityDpi);
+                displayId, intent, bounds, densityDpi, captionless);
     }
 
     int launchFullscreenTask(

@@ -11,27 +11,33 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
     private final InputRoutingLease mLease;
     private final DesktopShortcutFilterLease mShortcuts;
     private final DisplayImePolicyController mImePolicy;
-    private final int mDisplayId;
-    private final String mDisplayUniqueId;
+    private int mDisplayId;
+    private String mDisplayUniqueId;
     private boolean mClosed;
 
-    private DisplayInputRoutingSession(final int displayId, final boolean desktop) throws Exception {
+    private final boolean mRetainShortcuts;
+
+    private DisplayInputRoutingSession(final int displayId, final boolean desktop,
+            final boolean retainShortcuts) throws Exception {
         mApi = FrameworkRuntime.current().inputRouting();
         mDisplayId = displayId;
         mDisplayUniqueId = mApi.displayUniqueId(displayId);
         mLease = new InputRoutingLease(mApi, new DesktopInputRoutingOwnership());
         mShortcuts = desktop ? new DesktopShortcutFilterLease() : null;
+        mRetainShortcuts = retainShortcuts;
         // One owner for both ordinary and Desktop input, including promotion
         // on the same display: no overlapping saved IME policies.
         mImePolicy = new DisplayImePolicyController();
     }
 
-    static DisplayInputRoutingSession open(final int displayId, final boolean desktop) throws Exception {
-        final DisplayInputRoutingSession session = new DisplayInputRoutingSession(displayId, desktop);
+    static DisplayInputRoutingSession open(final int displayId, final boolean desktop,
+            final boolean retainShortcuts) throws Exception {
+        final DisplayInputRoutingSession session = new DisplayInputRoutingSession(displayId, desktop,
+                retainShortcuts);
         try {
             session.mLease.recover();
             session.refresh();
-            if (session.mShortcuts != null) { session.mShortcuts.acquire(); }
+            if (session.mShortcuts != null) { session.mShortcuts.acquire(session.mRetainShortcuts); }
             return session;
         } catch (Exception error) {
             try {
@@ -43,8 +49,40 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
         }
     }
 
-    int displayId() {
+    synchronized int displayId() {
         return mDisplayId;
+    }
+
+    /**
+     * Moves the routed devices to another display in place, for pointer edge crossing.
+     * Shortcut ownership and the routing owner stay; only associations and the IME policy
+     * target change. Android 14 has one global pointer display and cannot follow a route.
+     */
+    synchronized void retarget(final int displayId) throws IOException {
+        if (mClosed) {
+            throw new IOException("input routing is closed");
+        }
+        if (FrameworkInputRoutingApi.usesGlobalPointerRouting(android.os.Build.VERSION.SDK_INT)) {
+            throw new IOException("pointer edge crossing requires per-device display routing");
+        }
+        if (displayId == mDisplayId) {
+            refresh();
+            return;
+        }
+        final String uniqueId = mApi.displayUniqueId(displayId);
+        if (uniqueId == null || uniqueId.isEmpty()) {
+            throw new IOException("display has no input identity: " + displayId);
+        }
+        final String dump;
+        try {
+            dump = FrameworkInputSnapshotSource.readLocal();
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException("input inventory interrupted", error);
+        }
+        mLease.retarget(uniqueId, selectPorts(dump));
+        mDisplayId = displayId;
+        mDisplayUniqueId = uniqueId;
     }
 
     synchronized int associationCount() {
@@ -92,8 +130,9 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
             Thread.currentThread().interrupt();
             throw new IOException("input inventory interrupted", error);
         }
+        // The phone pointer follows every target, including display 0: edge crossing uses it
+        // to place the shared cursor on the arrival edge.
         final Set<String> ports = selectPorts(dump);
-        if (mDisplayId == 0) ports.remove(VIRTUAL_MOUSE_LOCATION);
         if (FrameworkInputRoutingApi.usesGlobalPointerRouting(android.os.Build.VERSION.SDK_INT)) {
             FrameworkInputRoutingApi.requirePointerTarget(android.os.Build.VERSION.SDK_INT, mDisplayId,
                     FrameworkInputRoutingSnapshot.parse(dump));

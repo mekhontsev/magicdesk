@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_arrangement_title">Organização das telas</string>
+    <string name="display_arrangement_hint">Arraste as telas conforme a posição real delas. O ponteiro passa pelas bordas que se tocam.</string>
+    <string name="display_arrangement_single">Conecte ou crie outra tela para organizar as telas.</string>
+    <string name="settings_pointer_crosses_displays">Mover o ponteiro entre as bordas das telas</string>
+    <string name="settings_retain_shortcut_filter">Manter o serviço de acessibilidade de atalhos ativo após fechar a área de trabalho</string>
+</resources>

@@ -195,6 +195,28 @@ final class AppearanceSettings implements AutoCloseable {
                 v -> change("composition.start", "iconSizeDp", v));
         slider(page, R.string.appearance_entry_gap, 0, 24, () -> current().composition().start().gapDp(),
                 v -> change("composition.start", "gapDp", v));
+        heading(page, R.string.appearance_windows);
+        // MagicDesk's frame of Desktop windows, where it draws their title bars.
+        choice(page, R.string.appearance_window_controls,
+                new int[] {R.string.appearance_align_start, R.string.appearance_align_end},
+                () -> current().windowFrame().controls().ordinal(),
+                v -> change("windowFrame", "controls", ShellWindowFrame.Side.values()[v].name().toLowerCase(Locale.ROOT)));
+        choice(page, R.string.appearance_window_title,
+                new int[] {R.string.appearance_align_start, R.string.appearance_center, R.string.appearance_align_end},
+                () -> current().windowFrame().title().ordinal(),
+                v -> change("windowFrame", "title", ShellAppearance.Alignment.values()[v].name().toLowerCase(Locale.ROOT)));
+        slider(page, R.string.appearance_window_title_height, 28, 56,
+                () -> current().windowFrame().titleHeightDp(), v -> change("windowFrame", "titleHeightDp", v));
+        slider(page, R.string.appearance_window_border, 4, 16,
+                () -> current().windowFrame().borderDp(), v -> change("windowFrame", "borderDp", v));
+        slider(page, R.string.appearance_window_radius, 0, 16,
+                () -> current().windowFrame().radiusDp(), v -> change("windowFrame", "radiusDp", v));
+        if (WindowCaptionStyle.supported()) {
+            choice(page, R.string.appearance_window_captions,
+                    new int[] {R.string.appearance_window_captions_system, R.string.appearance_window_captions_integrated},
+                    () -> WindowCaptionStyle.get(mActivity).ordinal(),
+                    value -> WindowCaptionStyle.set(mActivity, WindowCaptionStyle.values()[value]));
+        }
         heading(page, R.string.appearance_motion);
         CheckBox wallpaper = new CheckBox(mActivity);
         wallpaper.setText(R.string.appearance_animate_wallpaper); UiAppearance.text(wallpaper, UiColor.TEXT);

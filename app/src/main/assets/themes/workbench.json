@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "preset": "light",
   "palette": {
     "dark": {
@@ -38,6 +38,7 @@
     }],
     "start": { "sections": ["apps", "running", "recent", "tools"], "presentation": "list", "tileWidthDp": 100, "iconSizeDp": 32 }
   },
+  "windowFrame": { "titleHeightDp": 32, "borderDp": 6, "radiusDp": 0, "title": "start", "controls": "end", "active": { "fill": "surface", "content": "text" }, "inactive": { "fill": "panel", "content": "muted" } },
   "feedback": { "normal": "transparent", "hover": "surface", "pressed": "hover", "selected": "surface", "focused": "hover", "disabled": "transparent", "outline": "accent" },
   "motion": { "panels": "fade", "taskbar": "none", "durationMs": 100, "feedbackMs": 0, "wallpaper": true }
 }

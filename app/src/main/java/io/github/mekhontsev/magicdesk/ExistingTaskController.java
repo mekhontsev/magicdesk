@@ -10,7 +10,6 @@ import java.util.List;
 
 final class ExistingTaskController {
     private static final String TAG = "MagicDeskTaskReuse";
-    private static final String MODE_FULLSCREEN = "fullscreen";
     private static final String MODE_FREEFORM = "freeform";
     private static final long TASK_STATE_TIMEOUT_MILLIS = 6000;
     private static final long TASK_STATE_POLL_MILLIS = 100;
@@ -30,7 +29,7 @@ final class ExistingTaskController {
 
     private static ReuseResult reuseIfExists(int userId, AppLaunchTarget target, int targetDisplayId,
             boolean targetFreeform, Rect targetBounds, int preferredTaskId, int densityDpi) throws IOException {
-        TaskInfo task = preferredTaskId > 0
+        TaskRepository.TaskEntry task = preferredTaskId > 0
                 ? findMatchingTask(userId, target, preferredTaskId)
                 : findBestTask(userId, target, targetDisplayId, targetFreeform);
         if (task == null) {
@@ -63,8 +62,7 @@ final class ExistingTaskController {
             }
             boolean taskIsFreeform =
                     MODE_FREEFORM.equals(task.windowingMode);
-            boolean taskIsFullscreen =
-                    MODE_FULLSCREEN.equals(task.windowingMode);
+            boolean taskIsFullscreen = task.isFullscreen();
             boolean movedAsFreeform = false;
             boolean movedDisplay = false;
             if (task.displayId != targetDisplayId) {
@@ -85,8 +83,7 @@ final class ExistingTaskController {
                 movedDisplay = true;
                 taskIsFreeform =
                         MODE_FREEFORM.equals(task.windowingMode);
-                taskIsFullscreen =
-                        MODE_FULLSCREEN.equals(task.windowingMode);
+                taskIsFullscreen = task.isFullscreen();
             }
 
             if (nativeDesktop) {
@@ -109,7 +106,8 @@ final class ExistingTaskController {
                         targetDisplayId,
                         targetBounds,
                         densityDpi);
-                waitForTaskState(task.taskId, targetDisplayId, MODE_FREEFORM);
+                // Remembered maximized bounds return it as a captionless window.
+                waitForDesktopWindow(task.taskId, targetDisplayId);
             }
 
             if (targetFreeform) {
@@ -131,9 +129,9 @@ final class ExistingTaskController {
     }
 
 
-    private static TaskInfo waitForTaskDisplay(final int taskId, final int displayId)
+    private static TaskRepository.TaskEntry waitForTaskDisplay(final int taskId, final int displayId)
             throws IOException {
-        final TaskInfo task = BoundedStateAwaiter.awaitIo(
+        final TaskRepository.TaskEntry task = BoundedStateAwaiter.awaitIo(
                 BoundedStateAwaiter.Reason.TASK_DISPLAY,
                 TASK_STATE_TIMEOUT_MILLIS,
                 TASK_STATE_POLL_MILLIS,
@@ -149,7 +147,7 @@ final class ExistingTaskController {
 
     private static void waitForTaskState(final int taskId, final int displayId,
             final String windowingMode) throws IOException {
-        final TaskInfo task = BoundedStateAwaiter.awaitIo(
+        final TaskRepository.TaskEntry task = BoundedStateAwaiter.awaitIo(
                 BoundedStateAwaiter.Reason.TASK_WINDOWING_MODE,
                 TASK_STATE_TIMEOUT_MILLIS,
                 TASK_STATE_POLL_MILLIS,
@@ -165,6 +163,24 @@ final class ExistingTaskController {
         throw new IOException("task " + taskId
                 + " did not enter " + windowingMode
                 + " mode on display " + displayId);
+    }
+
+    private static void waitForDesktopWindow(final int taskId, final int displayId)
+            throws IOException {
+        final TaskRepository.TaskEntry task = BoundedStateAwaiter.awaitIo(
+                BoundedStateAwaiter.Reason.TASK_WINDOWING_MODE,
+                TASK_STATE_TIMEOUT_MILLIS,
+                TASK_STATE_POLL_MILLIS,
+                () -> findTask(displayId, taskId),
+                current -> current != null
+                        && current.displayId == displayId
+                        && matchesWindowingMode(current, true));
+        if (task != null && task.displayId == displayId
+                && matchesWindowingMode(task, true)) {
+            return;
+        }
+        throw new IOException("task " + taskId
+                + " did not become a desktop window on display " + displayId);
     }
 
     private static void setFreeform(
@@ -203,26 +219,26 @@ final class ExistingTaskController {
                 displayId, taskId, excluded));
     }
 
-    private static TaskInfo findBestTask(
+    private static TaskRepository.TaskEntry findBestTask(
             final int userId, final AppLaunchTarget target,
             final int targetDisplayId,
             final boolean targetFreeform) throws IOException {
-        final List<TaskInfo> tasks = findTasks(userId, target);
+        final List<TaskRepository.TaskEntry> tasks = findTasks(userId, target);
         if (tasks.isEmpty()) {
             return null;
         }
 
-        for (final TaskInfo task : tasks) {
+        for (final TaskRepository.TaskEntry task : tasks) {
             if (task.displayId == targetDisplayId && matchesWindowingMode(task, targetFreeform)) {
                 return task;
             }
         }
-        for (final TaskInfo task : tasks) {
+        for (final TaskRepository.TaskEntry task : tasks) {
             if (task.displayId == targetDisplayId) {
                 return task;
             }
         }
-        for (final TaskInfo task : tasks) {
+        for (final TaskRepository.TaskEntry task : tasks) {
             if (matchesWindowingMode(task, targetFreeform)) {
                 return task;
             }
@@ -230,40 +246,44 @@ final class ExistingTaskController {
         return tasks.get(0);
     }
 
-    private static TaskInfo findMatchingTask(
+    private static TaskRepository.TaskEntry findMatchingTask(
             final int userId, final AppLaunchTarget target,
             final int taskId) throws IOException {
-        ensureOffMainThread();
-        final FrameworkTaskSnapshot task = ShellAccess.findLiveTask(-1, taskId);
-        return matches(task, userId, target) ? new TaskInfo(task) : null;
+        final TaskRepository.TaskEntry task = findTask(-1, taskId);
+        return matches(task, userId, target) ? task : null;
     }
 
-    private static boolean matches(FrameworkTaskSnapshot task, int userId, AppLaunchTarget target) {
-        return task != null && userId >= 0 && task.userId == userId && target.matchesTask(
-                task.packageName, task.componentName, task.topActivityName);
+    private static boolean matches(TaskRepository.TaskEntry task, int userId, AppLaunchTarget target) {
+        return task != null && userId >= 0 && task.userId == userId && target.matchesTask(task);
     }
 
-    private static List<TaskInfo> findTasks(final int userId, final AppLaunchTarget target)
+    /**
+     * Applications as Desktop presents them: a window that MagicDesk frames is its application
+     * task, and its frame task is no application of its own.
+     */
+    private static List<TaskRepository.TaskEntry> findTasks(final int userId, final AppLaunchTarget target)
             throws IOException {
         ensureOffMainThread();
-        final List<TaskInfo> result = new ArrayList<>();
-        for (final FrameworkTaskSnapshot task : ShellAccess.readTaskInventory(-1)) {
-            if (matches(task, userId, target)) result.add(new TaskInfo(task));
+        final List<TaskRepository.TaskEntry> result = new ArrayList<>();
+        for (final TaskRepository.TaskEntry task
+                : TaskRepository.parseTasks(ShellAccess.readTaskInventory(-1), -1)) {
+            if (matches(task, userId, target)) result.add(task);
         }
         return result;
     }
 
-    private static TaskInfo findTask(final int displayId, final int taskId) throws IOException {
+    private static TaskRepository.TaskEntry findTask(final int displayId, final int taskId) throws IOException {
         ensureOffMainThread();
-        final FrameworkTaskSnapshot task = ShellAccess.findLiveTask(displayId, taskId);
-        return task == null ? null : new TaskInfo(task);
+        return TaskRepository.findLiveTask(displayId, taskId);
     }
 
-    private static boolean matchesWindowingMode(final TaskInfo task,
+    /**
+     * Whether a task has the requested presentation: a Desktop window, which floats, is framed
+     * by MagicDesk or is maximized without a caption, or a fullscreen application.
+     */
+    private static boolean matchesWindowingMode(final TaskRepository.TaskEntry task,
             final boolean targetFreeform) {
-        return targetFreeform
-                ? MODE_FREEFORM.equals(task.windowingMode)
-                : MODE_FULLSCREEN.equals(task.windowingMode);
+        return targetFreeform ? task.isDesktopWindow() : task.isFullscreen();
     }
 
     private static String runCommand(final String command) throws IOException {
@@ -305,24 +325,6 @@ final class ExistingTaskController {
 
         static ReuseResult notFound() {
             return new ReuseResult(false, -1, null, -1);
-        }
-    }
-
-    private static final class TaskInfo {
-        final int rootTaskId;
-        final int taskId;
-        final int displayId;
-        final String windowingMode;
-        final String packageName;
-        final boolean visible;
-
-        TaskInfo(FrameworkTaskSnapshot task) {
-            this.rootTaskId = task.rootTaskId;
-            this.taskId = task.taskId;
-            this.displayId = task.displayId;
-            this.windowingMode = task.windowingModeName();
-            this.packageName = task.packageName;
-            this.visible = task.visible;
         }
     }
 }

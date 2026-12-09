@@ -80,7 +80,8 @@ switching only; Android retains application shortcuts, including Alt+Tab and
 Meta. With Desktop it also consumes MagicDesk combinations through the same
 `DesktopOperations` and task-controller gateways as the UI. Ordinary key
 events continue through Android unchanged. Service enablement has its own
-shell-owned journal and preserves other Accessibility services.
+shell-owned journal and preserves other Accessibility services; an explicit
+setting can retain the idle filter between sessions (see `privilege-modes.md`).
 
 Host registration alone does not start input. Preparation is published after
 HOME draws, workspace ownership is configured and parked-task restoration

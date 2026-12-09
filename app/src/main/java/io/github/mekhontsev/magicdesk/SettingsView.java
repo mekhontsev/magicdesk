@@ -33,6 +33,9 @@ final class SettingsView {
 
         void setOpenTouchpadAutomatically(boolean enabled);
         void setKeyboardOnAppDisplay(boolean enabled);
+        void setPointerCrossesDisplays(boolean enabled);
+        void setRetainShortcutFilter(boolean enabled);
+        void configureDisplayArrangement();
 
         void setCompatibilityOption(DesktopCompatibilityPolicy.Option option, boolean enabled);
         void setProjectionDesktopOption(boolean enabled);
@@ -102,6 +105,8 @@ final class SettingsView {
     private Switch mDisableAdaptiveBrightness;
     private Switch mOpenTouchpadAutomatically;
     private Switch mKeyboardOnAppDisplay;
+    private Switch mPointerCrossesDisplays;
+    private Switch mRetainShortcutFilter;
     private Switch mWaylandTouch;
     private final java.util.EnumMap<DesktopCompatibilityPolicy.Option, Switch> mCompatibility =
             new java.util.EnumMap<>(DesktopCompatibilityPolicy.Option.class);
@@ -216,6 +221,16 @@ final class SettingsView {
         mKeyboardOnAppDisplay = addSwitch(content, R.string.settings_keyboard_on_app_display);
         mKeyboardOnAppDisplay.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setKeyboardOnAppDisplay(checked);
+        });
+        addAction(content, R.drawable.ic_display, R.string.display_arrangement_title,
+                mActions::configureDisplayArrangement);
+        mPointerCrossesDisplays = addSwitch(content, R.string.settings_pointer_crosses_displays);
+        mPointerCrossesDisplays.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setPointerCrossesDisplays(checked);
+        });
+        mRetainShortcutFilter = addSwitch(content, R.string.settings_retain_shortcut_filter);
+        mRetainShortcutFilter.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setRetainShortcutFilter(checked);
         });
 
         addSection(content, R.string.settings_section_session);
@@ -491,6 +506,8 @@ final class SettingsView {
             mTaskbarAutoHide.setChecked(settings.taskbarAutoHide);
             mOpenFilesWithSingleClick.setChecked(settings.openFilesWithSingleClick);
             mKeyboardOnAppDisplay.setChecked(settings.keyboardOnAppDisplay);
+            mPointerCrossesDisplays.setChecked(settings.pointerCrossesDisplays);
+            mRetainShortcutFilter.setChecked(settings.retainShortcutFilter);
             mOpenTouchpadAutomatically.setChecked(settings.openTouchpadAutomatically);
             final DesktopCompatibilityPolicy compatibility = settings.compatibilityPolicy(
                     PlatformDrivers.current().features());
@@ -623,6 +640,7 @@ final class SettingsView {
             case PHONE_TASK_RECOVERY -> R.string.settings_compat_phone_recovery;
             case STALE_RECENTS_CLEANUP -> R.string.settings_compat_stale_recents;
             case RECENTS_TO_HOME -> R.string.settings_compat_recents_home;
+            case WINDOW_FRAMES -> R.string.settings_compat_window_frames;
         };
     }
 

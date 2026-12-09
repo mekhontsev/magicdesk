@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Rect;
 import android.view.Display;
@@ -227,7 +228,17 @@ final class FrameworkTaskSnapshotSource {
                 includeTaskConfiguration
                         ? readTaskConfiguration(task) : null,
                 HiddenTaskApi.getTaskUserId(task),
-                FrameworkWindowGeometry.scale(task, windowingMode));
+                FrameworkWindowGeometry.scale(task, windowingMode),
+                WindowFrameActivity.isFrameComponentName(flatten(component))
+                        ? framedTaskId(task, displayId) : -1);
+    }
+
+    /** The application that a MagicDesk window frame frames, named by its base intent's data. */
+    private static int framedTaskId(final Object frame, final int displayId) {
+        final Object intent = readField(frame, "baseIntent");
+        return intent instanceof Intent
+                ? WindowFrameActivity.framedTaskId(((Intent) intent).getDataString(), displayId)
+                : -1;
     }
 
     private static FrameworkTaskSnapshot.TaskConfiguration

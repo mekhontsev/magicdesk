@@ -7,7 +7,9 @@ public final class ShellDesktopFreeformAdoptionTest {
         RuntimeSourceFixture.verify("""
                 static class Display { static final int INVALID_DISPLAY = -1; }
                 static class Log { static void w(String tag, String message, Throwable error) {} }
-                static class FrameworkTaskSnapshot { static final int ACTIVITY_TYPE_STANDARD = 1; }
+                static class FrameworkTaskSnapshot {
+                    static final int ACTIVITY_TYPE_STANDARD = 1, WINDOWING_MODE_MULTI_WINDOW = 6;
+                }
                 static class ComponentName {
                     final String pkg, name;
                     ComponentName(String p, String n) { pkg = p; name = n; }
@@ -38,7 +40,7 @@ public final class ShellDesktopFreeformAdoptionTest {
                     ownership.configure(4);
                     List<Task> tasks = new ArrayList<>();
                     for (int id = 1; id <= 30; id++) tasks.add(task(id, 4, 5, 1, "app", "Window"));
-                    ownership.observeTasks(4, tasks, 0);
+                    ownership.observeTasks(4, tasks, id -> false, 0);
                     check(Arrays.equals(java.util.stream.IntStream.rangeClosed(1, 30).toArray(),
                             ownership.desktopTaskIds()), "startup inventory omitted hidden windows");
                     for (Task task : tasks) check(ownership.isDesktopTask(task), "window not owned");
@@ -53,8 +55,12 @@ public final class ShellDesktopFreeformAdoptionTest {
                             task(6, 4, 5, 3, "launcher", "Recents"),
                             task(7, 4, 5, 1, "com.android.systemui", "Window"),
                             task(8, 4, 5, 1, "magicdesk", "Chrome"),
-                            task(9, 4, 5, 1, "magicdesk", "Backstop")), 1);
-                    check(Arrays.equals(new int[]{1}, ownership.desktopTaskIds()), "adopted a non-application/window");
+                            task(9, 4, 5, 1, "magicdesk", "Backstop"),
+                            task(10, 4, 6, 1, "app", "Framed"),
+                            task(11, 4, 6, 1, "app", "Split"),
+                            task(12, 0, 6, 1, "app", "FramedElsewhere")), id -> id == 10 || id == 12, 1);
+                    check(Arrays.equals(new int[]{1, 10}, ownership.desktopTaskIds()),
+                            "adopted a non-application/window: " + Arrays.toString(ownership.desktopTaskIds()));
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass(
                         "ShellDesktopTaskOwnership", "ShellDesktopTaskOwnership"));

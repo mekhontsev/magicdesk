@@ -36,7 +36,7 @@ final class DesktopItemViewFactory {
         if (selected) {
             item.setBackground(mUi.rounded(
                     UiColor.SURFACE,
-                    dp(8),
+                    mUi.corner(UiAppearance.Corner.SMALL),
                     UiColor.ACCENT));
         }
         final ImageView icon = new ImageView(mActivity);

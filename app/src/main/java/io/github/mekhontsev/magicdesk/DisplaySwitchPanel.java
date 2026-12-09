@@ -38,7 +38,7 @@ final class DisplaySwitchPanel implements AutoCloseable {
         final LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(padding, padding, padding, padding);
-        final GradientDrawable background = ui.rounded(UiColor.PANEL, Math.round(8 * density), UiColor.MUTED);
+        final GradientDrawable background = ui.popupSurface();
         list.setBackground(background);
         if (pointerHost != null) {
             final LinearLayout header = new LinearLayout(context);
@@ -121,7 +121,7 @@ final class DisplaySwitchPanel implements AutoCloseable {
             if (panels == null) UiAppearance.background(rows.get(i),
                     i == index ? UiColor.ACCENT : UiColor.TRANSPARENT);
             else rows.get(i).setBackground(ui.interactiveRounded(i == index
-                    ? UiColor.ACCENT : UiColor.PANEL, ui.dp(4), UiColor.ACCENT));
+                    ? UiColor.ACCENT : UiColor.PANEL, ui.corner(UiAppearance.Corner.SMALL), UiColor.TRANSPARENT));
             rows.get(i).setSelected(i == index);
             UiAppearance.text(rows.get(i), i == index ? UiColor.BACKGROUND : UiColor.TEXT);
         }

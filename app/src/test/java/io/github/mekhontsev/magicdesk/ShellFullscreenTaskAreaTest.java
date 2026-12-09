@@ -68,7 +68,8 @@ public final class ShellFullscreenTaskAreaTest {
         ownership.markDesktopHost(10);
         ownership.markDesktop(21);
         ownership.markDesktop(22);
-        return new ShellFullscreenTaskArea(ownership, new ShellDesktopSurfaceOrder());
+        return new ShellFullscreenTaskArea(ownership, new ShellDesktopSurfaceOrder(),
+                (displayId, taskId, window) -> false);
     }
 
     public static final class TaskService {

@@ -68,9 +68,16 @@ public final class InputKeyboardRequestTest {
                         displayId = display; inputConfig = config; layoutParamsType = type;
                     }
                     public IBinder getWindowToken() { return window; }
+                }
+                // The production adapter copies the handle's type into the typed window state.
+                static class Window {
+                    final int displayId, inputConfig, type;
+                    Window(InputWindowHandle handle) {
+                        displayId = handle.displayId; inputConfig = handle.inputConfig; type = handle.layoutParamsType;
+                    }
                     boolean isFocusCandidate() { return displayId >= 0 && (inputConfig & (1|2|4|65536)) == 0; }
                 }
-                static class Adapter { InputWindowHandle read(InputWindowHandle handle) { return handle; } }
+                static class Adapter { Window read(InputWindowHandle handle) { return new Window(handle); } }
                 static final Adapter HANDLE_ADAPTER = new Adapter();
                 static InputWindowHandle[] initial, publication;
                 static boolean publishDuringRegister, interrupt;

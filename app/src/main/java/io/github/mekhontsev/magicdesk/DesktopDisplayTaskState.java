@@ -107,22 +107,7 @@ final class DesktopDisplayTaskState {
             if (task == null) {
                 continue;
             }
-            copies.add(new TaskRepository.TaskEntry(
-                    task.rootTaskId,
-                    task.taskId,
-                    task.displayId,
-                    task.packageName,
-                    task.componentName,
-                    task.topActivityName,
-                    task.windowingMode,
-                    task.bounds,
-                    task.activityType,
-                    task.densityDpi,
-                    task.home,
-                    task.visible,
-                    task.active,
-                    task.userId,
-                    task.displayAreaFeatureId));
+            copies.add(task.copy());
         }
         return copies;
     }

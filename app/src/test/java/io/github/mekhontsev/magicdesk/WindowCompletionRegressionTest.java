@@ -26,6 +26,7 @@ public final class WindowCompletionRegressionTest {
                 TaskRepository.ActionCallback old = f.submitted;
                 f.cancelPendingTransitions("session stopped");
                 check(results.size() == 1 && !results.get(0).success, "cancellation was not immediate");
+                check(f.mCaptionlessWindows.isEmpty(), "a stopped session kept its captionless windows");
                 f.mTaskStates.states.clear();
                 f.makeFullscreen(task, false, results::add);
                 old.onComplete(new TaskRepository.ActionResult(true, "late"));
@@ -150,6 +151,10 @@ public final class WindowCompletionRegressionTest {
                     return 0;
                 }
                 boolean submit(DesktopWindowTransitionRequest request, TaskRepository.ActionCallback callback) { submitted = callback; return true; }
+                Map<Integer, String> mObservedWindowingModes = Map.of();
+                Set<Integer> mCaptionlessWindows = Set.of(42);
+                void endCaptionWindowing(int taskId) {}
+                void publishCaptionWindowing(Set<Integer> windowing) {}
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     TaskRepository.TaskEntry task = new TaskRepository.TaskEntry();

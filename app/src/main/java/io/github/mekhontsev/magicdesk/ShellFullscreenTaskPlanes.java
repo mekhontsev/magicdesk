@@ -498,12 +498,18 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
         }
     }
 
-    synchronized boolean restoreFreeform(
+    /**
+     * Leaves the task's plane for a freeform or captionless MULTI_WINDOW window: in the default
+     * task area, or in {@code targetParentToken}, which the same transition raises.
+     */
+    synchronized boolean restoreWindow(
             final Object service,
             final int displayId,
             final int taskId,
             final Rect bounds,
-            final int densityDpi) {
+            final int densityDpi,
+            final int windowingMode,
+            final Object targetParentToken) {
         if (displayId != mDisplayId || bounds == null || bounds.isEmpty()) {
             return false;
         }
@@ -517,17 +523,18 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             // Keep the organizer area non-empty until the application's
             // reparent transition commits. The same retained anchor also
             // makes the empty plane reusable without deleting its hierarchy.
-            ShellPreparedTaskTransition.detachAndShowFreeform(
+            ShellPreparedTaskTransition.detachAndShowWindow(
                     service,
                     displayId,
                     taskId,
                     bounds,
                     plane.token(),
-                    null,
+                    targetParentToken,
                     densityDpi,
-                    mRestoreScales.get(taskId));
-            TaskDisplayAreaLaunchCommand.waitForTaskFreeformBounds(
-                    service, displayId, taskId, bounds);
+                    mRestoreScales.get(taskId),
+                    windowingMode);
+            TaskDisplayAreaLaunchCommand.waitForTaskWindowBounds(
+                    service, displayId, taskId, windowingMode, bounds);
             waitForTaskOutsidePlane(
                     service, displayId, taskId, planeFeatureId);
             releasePlane(service, taskId);
@@ -584,7 +591,8 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
 
     private static FrameworkRootTaskApi.Root createSeparator(Object service, int displayId)
             throws ReflectiveOperationException {
-        final FrameworkRootTaskApi.Root separator = FrameworkRootTaskApi.create(service, displayId);
+        final FrameworkRootTaskApi.Root separator = FrameworkRootTaskApi.create(
+                service, displayId, WINDOWING_MODE_FULLSCREEN);
         try {
             final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
             final Object preparation = windowing.newTransaction();
@@ -902,30 +910,29 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
         return plane == null ? Integer.MIN_VALUE : plane.featureId();
     }
 
-    synchronized void onWindowingModeChanged(
+    /**
+     * The bounds of a task in a plane that Android took out of fullscreen, at which it leaves its
+     * plane, or null when the task is fullscreen, in no plane of this display, or has no bounds.
+     */
+    synchronized Rect leftFullscreenBounds(
+            final Object service,
             final int displayId,
             final int taskId,
             final int windowingMode) {
         if (displayId != mDisplayId
                 || windowingMode == WINDOWING_MODE_FULLSCREEN
                 || !ownsTask(taskId)) {
-            return;
+            return null;
         }
         try {
             final Object task = HiddenTaskApi.requireTask(
-                    mService, displayId, taskId);
+                    service, displayId, taskId);
             final Rect bounds = FrameworkWindowGeometry.capture(task).displayBounds();
-            if (!bounds.isEmpty()) {
-                restoreFreeform(
-                        mService,
-                        displayId,
-                        taskId,
-                        bounds,
-                        DesktopTaskDensity.UNCHANGED);
-            }
+            return bounds.isEmpty() ? null : bounds;
         } catch (ReflectiveOperationException | RuntimeException error) {
-            Log.w(TAG, "could not release freeform plane task="
-                    + taskId, error);
+            Log.w(TAG, "could not read bounds of plane task="
+                    + taskId + " that left fullscreen", error);
+            return null;
         }
     }
 
@@ -1001,8 +1008,8 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             }
             final int focusTargetTaskId = requestedTaskIds[
                     requestedTaskIds.length - 1];
-            addPlaneFocusabilityOperations(windowing, transaction, effectivePlanes,
-                    focusTargetTaskId, mixedOrder);
+            addPlaneFocusabilityOperations(service, displayId, windowing, transaction,
+                    effectivePlanes, focusTargetTaskId, mixedOrder);
             if (forceEnteringFullscreen && !launchEnteringTask) {
                 final Object taskToken = tasks.token(enteringTaskId);
                 windowing.setWindowingMode(
@@ -1420,9 +1427,9 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                 workspace, ownership.desktopHostTaskId());
         final Object targetTask = HiddenTaskApi.requireTask(
                 service, displayId, targetTaskId);
-        final boolean targetIsFreeform =
-                HiddenTaskApi.getTaskWindowingMode(targetTask)
-                        == WINDOWING_MODE_FREEFORM;
+        // The target is a Desktop task, so a window mode makes it one of its windows.
+        final boolean targetIsFreeform = ShellDesktopTaskOwnership.isWindowMode(
+                HiddenTaskApi.getTaskWindowingMode(targetTask));
         return buildMixedStackOrder(
                 targetTaskId,
                 ownership.desktopHostTaskId(),
@@ -1451,6 +1458,8 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
     }
 
     private static void addPlaneFocusabilityOperations(
+            final Object service,
+            final int displayId,
             final FrameworkWindowingApi windowing,
             final Object transaction,
             final Map<Integer, TaskDisplayAreaHandle> planes,
@@ -1466,11 +1475,60 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             // Enable the destination before suppressing covered peers.
             windowing.setFocusable(transaction, eligiblePlane.token(), true);
         }
-        for (final Map.Entry<Integer, TaskDisplayAreaHandle> entry : planes.entrySet()) {
-            if (entry.getKey().intValue() != eligibleTaskId) {
-                windowing.setFocusable(transaction, entry.getValue().token(), false);
+        final Map<Integer, TaskDisplayAreaHandle> covered = new LinkedHashMap<>(planes);
+        covered.remove(Integer.valueOf(eligibleTaskId));
+        final Map<Integer, Object> residents = residentTokens(
+                new HiddenTaskApi.DisplayTasks(service, displayId), covered);
+        for (final Map.Entry<Integer, TaskDisplayAreaHandle> entry : covered.entrySet()) {
+            withdrawPlaneFocus(windowing, transaction, entry.getValue(),
+                    residents.get(entry.getKey()));
+        }
+    }
+
+    /**
+     * Withdraws a plane from focus. Clearing the plane's focusability alone
+     * keeps the preferred focused root that its task area recorded, and
+     * Android consults nested task areas before the workspace that holds them:
+     * a covered fullscreen task would remain the display's focused root
+     * without being able to resume. A window that then closes above it leaves
+     * nothing to resume, and Android makes its transition ready only at the
+     * readiness timeout. Android applies container changes before hierarchy
+     * operations in one transaction, so re-asserting the resident's existing
+     * top position inside its own plane clears that preference without
+     * changing application order or the plane's priority.
+     */
+    private static void withdrawPlaneFocus(
+            final FrameworkWindowingApi windowing,
+            final Object transaction,
+            final TaskDisplayAreaHandle plane,
+            final Object residentToken) throws ReflectiveOperationException {
+        windowing.setFocusable(transaction, plane.token(), false);
+        if (residentToken != null) {
+            windowing.reorder(transaction, residentToken, true);
+        }
+    }
+
+    /**
+     * Tokens of the residents that are already inside their planes. A plane
+     * that receives its task later has recorded no preference for it.
+     */
+    private static Map<Integer, Object> residentTokens(
+            final HiddenTaskApi.DisplayTasks tasks,
+            final Map<Integer, TaskDisplayAreaHandle> planes)
+            throws ReflectiveOperationException {
+        final Map<Integer, Object> tokens = new LinkedHashMap<>();
+        if (planes.isEmpty()) {
+            return tokens;
+        }
+        for (final Object task : tasks.all()) {
+            final Integer taskId = Integer.valueOf(HiddenTaskApi.getTaskId(task));
+            final TaskDisplayAreaHandle plane = planes.get(taskId);
+            if (plane != null && HiddenTaskApi.getTaskDisplayAreaFeatureId(task)
+                    == plane.featureId()) {
+                tokens.put(taskId, HiddenTaskApi.getTaskToken(task));
             }
         }
+        return tokens;
     }
 
     private static void addOrderOperations(
@@ -1578,7 +1636,8 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             for (int index = order.freeformTaskIds.length - 1;
                     index >= 0;
                     index--) {
-                final Object taskToken = tasks.token(order.freeformTaskIds[index]);
+                // A window moves as a whole, with the frame of a framed window.
+                final Object taskToken = tasks.windowRootToken(order.freeformTaskIds[index]);
                 windowing.reorder(transaction, taskToken, false, false);
             }
             windowing.reorder(transaction, fullscreenPlane.token(), true);
@@ -1591,12 +1650,14 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             windowing.reorder(transaction, fullscreenPlane.token(), true);
         }
         for (final int taskId : order.freeformTaskIds) {
-            // Freeform roots follow the normal AOSP ordering path. The target
+            // Window roots follow the normal AOSP ordering path. The target
             // is last in this back-to-front list, so the same atomic reorder
-            // selects it without relaunching or changing its geometry.
+            // selects it without relaunching or changing its geometry. A
+            // framed window's root carries its frame; its application stays
+            // above the frame inside it.
             windowing.reorder(
                     transaction,
-                    tasks.token(taskId),
+                    tasks.windowRootToken(taskId),
                     true,
                     false);
         }
@@ -1773,7 +1834,9 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final FrameworkWindowingApi windowing,
             final Object transaction) throws ReflectiveOperationException {
         requirePlaneAnchor(tasks, plane);
-        windowing.setFocusable(transaction, plane.token(), false);
+        final Integer residentTaskId = Integer.valueOf(findPlaneTaskId(plane));
+        withdrawPlaneFocus(windowing, transaction, plane, residentTokens(tasks,
+                Collections.singletonMap(residentTaskId, plane)).get(residentTaskId));
         windowing.reorder(transaction, plane.token(), false);
         if (focusTaskId < 0) {
             return;
@@ -1828,11 +1891,13 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                 FrameworkRuntime.current().windowing();
         final Class<?> transactionClass = windowing.transactionClass();
         final Object transaction = windowing.newTransaction();
+        final Map<Integer, Object> residents = residentTokens(tasks, mPlanes);
         for (final int taskId : planeBottomReorderOrder(
                 toIntArray(mPlaneOrder), mPlanes.keySet())) {
             final TaskDisplayAreaHandle plane = mPlanes.get(
                     Integer.valueOf(taskId));
-            windowing.setFocusable(transaction, plane.token(), false);
+            withdrawPlaneFocus(windowing, transaction, plane,
+                    residents.get(Integer.valueOf(taskId)));
             windowing.reorder(transaction, plane.token(), false);
         }
         for (int index = requestedTaskIds.length - 1;
@@ -1897,7 +1962,7 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                 fullscreenTaskId = task.taskId;
                 break;
             }
-            if (task.windowingMode == WINDOWING_MODE_FREEFORM) {
+            if (ShellDesktopTaskOwnership.isWindowMode(task.windowingMode)) {
                 topFirst.add(Integer.valueOf(task.taskId));
             }
         }

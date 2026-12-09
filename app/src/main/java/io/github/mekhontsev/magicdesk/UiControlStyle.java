@@ -23,6 +23,12 @@ final class UiControlStyle {
     private boolean captured;
     private boolean paddingProvided;
     private int left, top, right, bottom, minHeight, textMinHeight;
+    /**
+     * The content of a control on a surface its host paints, such as a window title bar, or null
+     * while the theme's control style decides it. It colors every state, which keeps the style's
+     * fill, outline and opacity.
+     */
+    private UiColor hostContent;
 
     UiControlStyle(ShellControls.Role role, UiColor accent, boolean textOnly) {
         this.role = role; this.accent = accent; this.textOnly = textOnly;
@@ -35,6 +41,7 @@ final class UiControlStyle {
     void setBaselinePadding(int l, int t, int r, int b) {
         left = l; top = t; right = r; bottom = b; paddingProvided = true;
     }
+    void setHostContent(UiColor content) { hostContent = content; }
     void apply(View view, ShellAppearance theme, UiColor contentRole) {
         var style = theme.controls().style(role);
         float density = view.getResources().getDisplayMetrics().density;
@@ -45,6 +52,8 @@ final class UiControlStyle {
         for (int i = 0; i < STATES.length; i++) {
             var paint = ROLES[i] == null ? style.normal() : style.states().get(ROLES[i]);
             if (paint == null) paint = defaultPaint(theme, style.normal(), ROLES[i], contentRole);
+            if (hostContent != null && role != ShellControls.Role.SWITCH) paint = new ShellControls.Paint(paint.fill(),
+                    hostContent, paint.outline(), paint.layer(), paint.layerOpacity(), paint.opacity());
             content[i] = paint.contentColor(theme.palette()); fills[i] = paint.background(theme.palette());
             if (paints != null) {
                 paints[i].setColor(fills[i]); paints[i].setCornerRadius(radius);
@@ -84,7 +93,9 @@ final class UiControlStyle {
         }
     }
     private int defaultRadius() {
-        return switch (role) { case ACTION_BUTTON -> 10; case SETTINGS_ROW -> 4; case APP_TILE -> 12; default -> 8; };
+        return switch (role) {
+            case SETTINGS_ROW -> 4; case APP_TILE -> UiAppearance.Corner.MEDIUM.dp; default -> UiAppearance.Corner.SMALL.dp;
+        };
     }
     private ShellControls.Paint defaultPaint(ShellAppearance theme, ShellControls.Paint normal, ShellControls.State state, UiColor contentRole) {
         if (role == ShellControls.Role.SWITCH) {
@@ -97,20 +108,31 @@ final class UiControlStyle {
             float overlay = switch (state) {
                 case HOVER -> .08f; case PRESSED, FOCUSED -> .12f; case SELECTED -> .16f; default -> 0;
             };
-            return new ShellControls.Paint(normal.fill(), normal.content(), state == ShellControls.State.FOCUSED ? theme.feedback().outline() : normal.outline(),
+            return new ShellControls.Paint(normal.fill(), normal.content(), state == ShellControls.State.FOCUSED ? focusOutline(theme, normal.outline()) : normal.outline(),
                     normal.content(), overlay, state == ShellControls.State.DISABLED ? normal.opacity() * ShellControls.DISABLED_OPACITY : normal.opacity());
         }
         UiColor fill = role == ShellControls.Role.ACTION_BUTTON || role == ShellControls.Role.SEARCH_FIELD ? SURFACE : theme.feedback().normal();
-        UiColor outline = role == ShellControls.Role.ACTION_BUTTON ? accent : TRANSPARENT;
-        UiColor content = contentRole;
+        // A button is a filled block: its emphasis colors the label, leaving edges to focus and selection.
+        UiColor content = role == ShellControls.Role.ACTION_BUTTON && emphasis(accent) ? accent : contentRole;
+        UiColor outline = TRANSPARENT;
         if (state != null) switch (state) {
-            case DISABLED -> { content = MUTED; fill = theme.feedback().disabled(); outline = TRANSPARENT; }
+            case DISABLED -> { content = MUTED; fill = theme.feedback().disabled(); }
             case HOVER -> fill = theme.feedback().hover();
             case PRESSED -> fill = theme.feedback().pressed();
             case SELECTED -> { fill = theme.feedback().selected(); outline = theme.feedback().outline(); }
-            case FOCUSED -> { fill = theme.feedback().focused(); outline = theme.feedback().outline(); }
+            case FOCUSED -> { fill = theme.feedback().focused(); outline = focusOutline(theme, TRANSPARENT); }
         }
         return new ShellControls.Paint(fill, content, outline, TRANSPARENT, 0,
                 state == ShellControls.State.DISABLED ? ShellControls.DISABLED_OPACITY : 1);
+    }
+    /**
+     * A search field shows focus through its caret and fill. It holds focus for as long as its
+     * panel is open, where an outline would only ring the panel's first control.
+     */
+    private UiColor focusOutline(ShellAppearance theme, UiColor normal) {
+        return role == ShellControls.Role.SEARCH_FIELD ? normal : theme.feedback().outline();
+    }
+    private static boolean emphasis(UiColor color) {
+        return color == ACCENT || color == DANGER || color == ATTENTION || color == SUCCESS;
     }
 }

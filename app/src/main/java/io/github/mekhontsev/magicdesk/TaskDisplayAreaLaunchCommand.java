@@ -219,20 +219,9 @@ public final class TaskDisplayAreaLaunchCommand {
                         densityDpi);
                 taskId = taskIdArgument;
             }
-            if (transitionObservation != null) {
-                System.out.println("transition-surface-changed="
-                        + transitionObservation.surfaceChanged);
-                System.out.println("transition-pixels="
-                        + String.join(",", transitionObservation.samples));
-                if (!transitionObservation.error.isEmpty()) {
-                    System.out.println("transition-probe-error="
-                            + transitionObservation.error.replace(
-                                    '\n', ' '));
-                }
-            }
-            System.out.println(taskMove
-                    ? "task-freeform-move=" + taskId
-                    : "task-display-area-launch=" + taskId);
+            System.out.print(taskMove
+                    ? moveReport(taskId, transitionObservation)
+                    : "task-display-area-launch=" + taskId + "\n");
         } catch (ReflectiveOperationException | RuntimeException error) {
             System.err.println("freeform task transition failed: "
                     + usefulMessage(error));
@@ -242,6 +231,27 @@ public final class TaskDisplayAreaLaunchCommand {
                     + causeChain(error));
             System.exit(1);
         }
+    }
+
+    /**
+     * The report of a running task's transfer to a window of another display, which its callers
+     * read: the surface observation when one was requested, then the moved task.
+     */
+    static String moveReport(
+            final int taskId,
+            final DesktopTransitionSurfaceProbe.Result observation) {
+        final StringBuilder report = new StringBuilder();
+        if (observation != null) {
+            report.append("transition-surface-changed=")
+                    .append(observation.surfaceChanged).append('\n');
+            report.append("transition-pixels=")
+                    .append(String.join(",", observation.samples)).append('\n');
+            if (!observation.error.isEmpty()) {
+                report.append("transition-probe-error=")
+                        .append(observation.error.replace('\n', ' ')).append('\n');
+            }
+        }
+        return report.append("task-freeform-move=").append(taskId).append('\n').toString();
     }
 
     static int launchTask(
@@ -733,6 +743,16 @@ public final class TaskDisplayAreaLaunchCommand {
             final int displayId,
             final int taskId,
             final Rect expectedBounds) throws ReflectiveOperationException {
+        waitForTaskWindowBounds(service, displayId, taskId,
+                WINDOWING_MODE_FREEFORM, expectedBounds);
+    }
+
+    static void waitForTaskWindowBounds(
+            final Object service,
+            final int displayId,
+            final int taskId,
+            final int windowingMode,
+            final Rect expectedBounds) throws ReflectiveOperationException {
         final FrameworkTaskSnapshot task =
                 BoundedStateAwaiter.awaitFramework(
                         BoundedStateAwaiter.Reason.TASK_BOUNDS,
@@ -741,12 +761,11 @@ public final class TaskDisplayAreaLaunchCommand {
                         () -> FrameworkTaskSnapshotSource.findTask(
                                 service, displayId, taskId),
                         current -> current != null
-                                && current.windowingMode
-                                        == WINDOWING_MODE_FREEFORM
+                                && current.windowingMode == windowingMode
                                 && satisfiesRequestedBounds(
                                         current.bounds, expectedBounds));
         if (task != null
-                && task.windowingMode == WINDOWING_MODE_FREEFORM
+                && task.windowingMode == windowingMode
                 && satisfiesRequestedBounds(task.bounds, expectedBounds)) {
             return;
         }
@@ -755,8 +774,9 @@ public final class TaskDisplayAreaLaunchCommand {
                 : "mode=" + task.windowingMode
                         + ", bounds=" + task.bounds;
         throw new IllegalStateException(
-                "task did not reach the requested freeform bounds; observed "
-                        + observedState + ", requested=" + expectedBounds);
+                "task did not reach the requested window bounds; observed "
+                        + observedState + ", requested mode=" + windowingMode
+                        + ", bounds=" + expectedBounds);
     }
 
     static boolean satisfiesRequestedBounds(
@@ -882,6 +902,90 @@ public final class TaskDisplayAreaLaunchCommand {
             final DesktopTransitionSurfaceProbe.Reference reference,
             final int densityDpi)
             throws ReflectiveOperationException {
+        return transferExistingTask(service, taskId, sourceDisplayId, reference, densityDpi,
+                (originalWindowingMode, originalGeometry) -> {
+            moveExistingTaskToDisplay(service, taskId, sourceDisplayId,
+                    targetDisplayId, WINDOWING_MODE_FREEFORM, bounds, densityDpi,
+                    originalWindowingMode == WINDOWING_MODE_FREEFORM
+                            ? new FrameworkWindowGeometry.Plan(bounds, originalGeometry.scale)
+                            : null);
+            waitForTaskFreeformBounds(
+                    service, targetDisplayId, taskId, bounds);
+            waitForTaskVisibility(
+                    service, targetDisplayId, taskId, true);
+        });
+    }
+
+    /**
+     * Moves a running task of {@code sourceDisplayId} into a Desktop window that MagicDesk frames
+     * on {@code targetDisplayId}, through the same prepared transfer as a freeform window: the
+     * task enters {@code parentToken}, the window's prepared content root, at {@code bounds} in
+     * the CHANGE that shows it, and {@code windowToken}, the window's root, rises with it. The
+     * window never shows without its frame, nor the application with Android's caption.
+     */
+    static DesktopTransitionSurfaceProbe.Result moveExistingTaskIntoWindow(
+            final Object service,
+            final int taskId,
+            final int sourceDisplayId,
+            final int targetDisplayId,
+            final Rect bounds,
+            final Object parentToken,
+            final Object windowToken,
+            final DesktopTransitionSurfaceProbe.Reference reference,
+            final int densityDpi)
+            throws ReflectiveOperationException {
+        if (parentToken == null || windowToken == null || !hasExplicitBounds(bounds)) {
+            throw new IllegalArgumentException("invalid window transfer");
+        }
+        return transferExistingTask(service, taskId, sourceDisplayId, reference, densityDpi,
+                (originalWindowingMode, originalGeometry) -> {
+            final Object taskToken = HiddenTaskApi.requireTaskToken(
+                    service, sourceDisplayId, taskId);
+            final ActivityOptions options = existingTaskOptions(targetDisplayId,
+                    FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW, bounds, null);
+            FrameworkActivityLaunchApi.setRootTask(options, parentToken);
+            final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
+            final Object transaction = createTaskMoveTransaction(windowing, taskToken, taskId,
+                    options.toBundle(), FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW,
+                    bounds, densityDpi);
+            windowing.reorder(transaction, windowToken, true);
+            // Android draws no caption in a window root; the application reserves none.
+            TaskCaptionInsetsCommand.addCaptionInsetOperation(transaction, taskToken, true);
+            ShellWindowTransitionExecutor.startForShellAdoption(
+                    targetDisplayId,
+                    ShellWindowTransitionExecutor.SystemTransition.CHANGE,
+                    windowing.transactionClass(),
+                    transaction,
+                    "move-running-task-into-window");
+            waitForTaskWindowBounds(service, targetDisplayId, taskId,
+                    FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW, bounds);
+            waitForTaskVisibility(service, targetDisplayId, taskId, true);
+        });
+    }
+
+    /** The destination half of a running task's transfer, which shows it there. */
+    private interface TransferLanding {
+        /**
+         * Submits the destination CHANGE and waits for the task's final state there, given its
+         * windowing mode and geometry on the source display before the transfer prepared it.
+         */
+        void land(int originalWindowingMode, FrameworkWindowGeometry.Plan originalGeometry)
+                throws ReflectiveOperationException;
+    }
+
+    /**
+     * The prepared transfer of a running task to another display: hidden and fullscreen on its
+     * source, then {@code landing}'s single CHANGE on the destination. A failed transfer returns
+     * the task to its source as it was.
+     */
+    private static DesktopTransitionSurfaceProbe.Result transferExistingTask(
+            final Object service,
+            final int taskId,
+            final int sourceDisplayId,
+            final DesktopTransitionSurfaceProbe.Reference reference,
+            final int densityDpi,
+            final TransferLanding landing)
+            throws ReflectiveOperationException {
         final Object originalTask = HiddenTaskApi.requireTask(
                 service, sourceDisplayId, taskId);
         final int originalWindowingMode =
@@ -911,15 +1015,7 @@ public final class TaskDisplayAreaLaunchCommand {
             if (observation != null) {
                 observation.sample("prepared");
             }
-            moveExistingTaskToDisplay(service, taskId, sourceDisplayId,
-                    targetDisplayId, WINDOWING_MODE_FREEFORM, bounds, densityDpi,
-                    originalWindowingMode == WINDOWING_MODE_FREEFORM
-                            ? new FrameworkWindowGeometry.Plan(bounds, originalGeometry.scale)
-                            : null);
-            waitForTaskFreeformBounds(
-                    service, targetDisplayId, taskId, bounds);
-            waitForTaskVisibility(
-                    service, targetDisplayId, taskId, true);
+            landing.land(originalWindowingMode, originalGeometry);
             taskHidden = false;
             if (observation != null) {
                 observation.sample("settled");
@@ -996,6 +1092,10 @@ public final class TaskDisplayAreaLaunchCommand {
         }
     }
 
+    /**
+     * The CHANGE that moves a running task: fullscreen, or freeform or into a window root
+     * (MULTI_WINDOW) at explicit {@code bounds}.
+     */
     static Object createTaskMoveTransaction(
             final FrameworkWindowingApi windowing,
             final Object taskToken,
@@ -1004,11 +1104,11 @@ public final class TaskDisplayAreaLaunchCommand {
             final int windowingMode,
             final Rect bounds,
             final int densityDpi) throws ReflectiveOperationException {
+        final boolean windowed = windowingMode == WINDOWING_MODE_FREEFORM
+                || windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW;
         if (taskId < 0 || !DesktopTaskDensity.isValid(densityDpi)
-                || (windowingMode != WINDOWING_MODE_FULLSCREEN
-                        && windowingMode != WINDOWING_MODE_FREEFORM)
-                || (windowingMode == WINDOWING_MODE_FREEFORM
-                        && !hasExplicitBounds(bounds))) {
+                || (windowingMode != WINDOWING_MODE_FULLSCREEN && !windowed)
+                || (windowed && !hasExplicitBounds(bounds))) {
             throw new IllegalArgumentException("invalid task move configuration");
         }
         final Object transaction = windowing.newTransaction();
@@ -1051,7 +1151,11 @@ public final class TaskDisplayAreaLaunchCommand {
         // clear an existing override; a released task otherwise inherits at source.
         final int recoveryDensity = requestedMoveDensity > 0
                 ? DesktopTaskDensity.INHERIT : DesktopTaskDensity.UNCHANGED;
-        if (originalWindowingMode == WINDOWING_MODE_FREEFORM) {
+        if (originalWindowingMode == WINDOWING_MODE_FREEFORM
+                || originalWindowingMode
+                        == FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW) {
+            // A captionless window returns as a window with the same bounds;
+            // Desktop presents it without a caption again.
             moveExistingTaskToDisplay(
                     service,
                     taskId,

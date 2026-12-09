@@ -73,6 +73,11 @@ temporary layout bounds or release of layout ownership. Each task's
 reflows. Native maximize/restore history and fullscreen restore remain separate
 fields of the same task runtime state.
 
+A window that Desktop [frames](architecture-windows.md#magicdesk-window-frames)
+is placed by its outer bounds: its frame takes its title bar and border inside
+the rectangle, and its application the rest. A batch that holds framed windows
+is one transition with the batch's other windows.
+
 Temporary layout coordinates do not replace saved application positions or
 parked floating geometry. Parking consumes restore bounds from the existing
 task publication, including the display-loss snapshot. Ordinary fullscreen
@@ -81,7 +86,10 @@ before publishing the new policy; failure retains the previous policy.
 
 Fullscreen tasks and tasks crossing a fullscreen transition are ineligible for
 layout placement. Their planes, mode and focus remain owned by the fullscreen
-subsystem. Releasing a policy during fullscreen changes only its saved freeform
+subsystem. A maximized window presented without Android's caption is ineligible
+as well; its placement changes its presentation through
+`DesktopWindowTransitionController` (see
+[captionless maximized windows](architecture-windows.md#captionless-maximized-windows)). Releasing a policy during fullscreen changes only its saved freeform
 destination, not the live task. Android applications and individually hosted
 X11/Wayland toplevels share this task contract. Hosted dependent surfaces remain
 under [shell layout](shell-layout.md), not independent layout columns.
@@ -93,6 +101,7 @@ late callbacks, policy continuations, parking and reveal ordering. Native
 caption/maximize tests execute through the same geometry controller.
 Desktop self-test checks `LAYOUT-001` and `LAYOUT-002` install a temporary test
 policy, place two real tasks before activation and restore their original
-floating geometry through production policy replacement.
+floating geometry through production policy replacement. Where Desktop frames
+its windows, those tasks are framed windows.
 
 No alternative layout mode or tiling controls are exposed by this contract.

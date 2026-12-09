@@ -10,6 +10,7 @@ import android.graphics.Rect;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Set;
 
 public final class DesktopTaskSnapshotControllerTest {
     @Test
@@ -34,6 +35,14 @@ public final class DesktopTaskSnapshotControllerTest {
     @Test
     public void applicationAboveDesktopHostRemainsForeground() {
         assertEquals(FULLSCREEN, resolve(Arrays.asList(app(true), desktopHost(true))));
+    }
+
+    @Test
+    public void fullscreenWindowDesktopIsWindowingKeepsTheWindowScene() {
+        // A legacy caption's maximize passes through fullscreen until Desktop windows it.
+        assertEquals(FREEFORM, resolve(Arrays.asList(app(true), desktopHost(true)), Set.of(20)));
+        assertEquals(FULLSCREEN, resolve(Arrays.asList(app(true), desktopHost(true)), Set.of(21)));
+        assertEquals(HOME, resolve(Arrays.asList(desktopHost(true), app(true)), Set.of(20)));
     }
 
     @Test

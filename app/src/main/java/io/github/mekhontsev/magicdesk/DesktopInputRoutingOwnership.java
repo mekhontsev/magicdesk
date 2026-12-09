@@ -72,8 +72,12 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
                 final Integer previousPort = value.isNull("previousDisplayPort") ? null
                         : value.getInt("previousDisplayPort");
                 validatePort(previousPort);
+                final String retargetFrom = value.optString("retargetFrom", "");
+                if (!retargetFrom.isEmpty()) {
+                    validate(retargetFrom);
+                }
                 if (entries.put(port, new InputRoutingLease.Entry(target, previousId,
-                        previousPort)) != null) {
+                        previousPort, retargetFrom.isEmpty() ? null : retargetFrom)) != null) {
                     throw new IOException("duplicate owned input port");
                 }
             }
@@ -96,11 +100,16 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
                 validate(entry.target);
                 if (entry.previousUniqueId != null) validate(entry.previousUniqueId);
                 validatePort(entry.previousDisplayPort);
-                values.put(new JSONObject().put("port", item.getKey()).put("target", entry.target)
+                final JSONObject value = new JSONObject().put("port", item.getKey()).put("target", entry.target)
                         .put("previousUniqueId", entry.previousUniqueId == null
                                 ? JSONObject.NULL : entry.previousUniqueId)
                         .put("previousDisplayPort", entry.previousDisplayPort == null
-                                ? JSONObject.NULL : entry.previousDisplayPort));
+                                ? JSONObject.NULL : entry.previousDisplayPort);
+                if (entry.retargetFrom != null) {
+                    validate(entry.retargetFrom);
+                    value.put("retargetFrom", entry.retargetFrom);
+                }
+                values.put(value);
             }
             return new JSONObject().put("bootId", bootId).put("ports", values).toString();
         } catch (JSONException error) {

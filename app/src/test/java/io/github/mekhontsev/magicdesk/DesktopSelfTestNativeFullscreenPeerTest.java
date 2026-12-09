@@ -1,5 +1,9 @@
 package io.github.mekhontsev.magicdesk;
 
+import static org.junit.Assert.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.Test;
 
 public final class DesktopSelfTestNativeFullscreenPeerTest {
@@ -43,6 +47,19 @@ public final class DesktopSelfTestNativeFullscreenPeerTest {
                 peer.freeform = false;
                 check(!matches(List.of(front, peer, home)), "fullscreen peer accepted");
                 """);
+    }
+
+    @Test
+    public void rawFullscreenEntryEndsOnlyAfterNativeAdoption() throws Exception {
+        // WINDOW-003 bypasses the plane owner, as a native caption does. Its
+        // stage-end hierarchy contract holds only once the observer adopts it.
+        final String suite = Files.readString(Path.of(
+                "src/main/java/io/github/mekhontsev/magicdesk/DesktopSelfTestWindowSuite.java"));
+        final String entry = suite.substring(suite.indexOf("\"WINDOW-003\""),
+                suite.indexOf("\"TASKBAR-003\""));
+        assertTrue(entry.contains("createFullscreenTransitionCommand("));
+        assertTrue(entry.indexOf("createFullscreenTransitionCommand(")
+                < entry.indexOf("awaitNativeFullscreenAdoption("));
     }
 
     private static void verify(final String scenario) throws Exception {

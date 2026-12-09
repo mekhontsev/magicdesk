@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_arrangement_title">Disposición de pantallas</string>
+    <string name="display_arrangement_hint">Arrastra las pantallas según su posición real. El puntero pasa por los bordes que se tocan.</string>
+    <string name="display_arrangement_single">Conecta o crea otra pantalla para organizar las pantallas.</string>
+    <string name="settings_pointer_crosses_displays">Mover el puntero entre los bordes de las pantallas</string>
+    <string name="settings_retain_shortcut_filter">Mantener activo el servicio de accesibilidad de atajos al cerrar el escritorio</string>
+</resources>

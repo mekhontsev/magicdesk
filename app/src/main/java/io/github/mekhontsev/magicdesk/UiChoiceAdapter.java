@@ -23,8 +23,7 @@ class UiChoiceAdapter<T> extends ArrayAdapter<T> {
 
     static void bindAdapter(Spinner spinner, UiChoiceAdapter<?> adapter) {
         UiAppearance.backgroundTint(spinner, UiColor.MUTED);
-        spinner.setPopupBackgroundDrawable(UiAppearance.paint(spinner.getContext(), UiColor.PANEL,
-                UiToolLayout.dp(spinner.getContext(), 8), UiColor.HOVER));
+        spinner.setPopupBackgroundDrawable(UiAppearance.menu(spinner.getContext()));
         spinner.setAdapter(adapter);
     }
 

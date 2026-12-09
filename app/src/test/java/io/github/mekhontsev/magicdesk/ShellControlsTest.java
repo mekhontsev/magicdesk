@@ -8,7 +8,7 @@ import static org.junit.Assert.*;
 public final class ShellControlsTest {
     @Test public void semanticStylesRoundTripAndAreImmutable() throws Exception {
         var theme = ShellAppearanceJson.parse("""
-                {"version":6,"controls":{
+                {"version":7,"controls":{
                   "action_button":{"shape":"capsule","paddingHorizontalDp":18,"minHeightDp":48,
                     "textWeight":600,"normal":{"fill":"accent","content":"on_accent"},
                     "states":{"hover":{"fill":"accent","content":"on_accent","layer":"on_accent","layerOpacity":0.08}}},

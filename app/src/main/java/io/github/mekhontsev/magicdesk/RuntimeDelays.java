@@ -14,7 +14,11 @@ public final class RuntimeDelays {
         VENDOR_COMMAND_SETTLE,
         WATCHDOG_TICK,
         STREAM_HEARTBEAT,
-        WORKING_STATE_REFRESH
+        WORKING_STATE_REFRESH,
+        /** Android drops an application's notification updates above its enqueue rate. */
+        NOTIFICATION_PACING,
+        /** A Linux notification's own expiry timeout. */
+        NOTIFICATION_EXPIRY
     }
 
     private RuntimeDelays() {

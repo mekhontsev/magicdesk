@@ -17,51 +17,128 @@ public final class ShellFullscreenTaskPlanesTest {
     @Test
     public void visibleFullscreenBackgroundRemainsEligibleBelowFreeform() throws Exception {
         verifyPlaneFocusability("""
-                addPlaneFocusabilityOperations(api, transaction, planes, 30,
+                addPlaneFocusabilityOperations(service, 4, api, transaction, planes, 30,
                         new MixedStackOrder(30, 99, 20, new int[] {30}, false));
-                check(api.calls.equals(List.of("20:true", "10:false")),
-                        "freeform activation disabled its visible fullscreen background");
+                check(api.calls.equals(List.of("20:true", "10:false", "top:task10")),
+                        "freeform activation disabled its visible fullscreen background: "
+                                + api.calls);
                 """);
     }
 
     @Test
     public void homeBackedFreeformDoesNotEnableConcealedFullscreenPeers() throws Exception {
         verifyPlaneFocusability("""
-                addPlaneFocusabilityOperations(api, transaction, planes, 30,
+                addPlaneFocusabilityOperations(service, 4, api, transaction, planes, 30,
                         new MixedStackOrder(30, 99, -1, new int[] {30}, false));
-                check(api.calls.equals(List.of("10:false", "20:false")),
-                        "freeform above HOME enabled a concealed fullscreen task");
+                check(api.calls.equals(List.of("10:false", "top:task10", "20:false", "top:task20")),
+                        "freeform above HOME enabled a concealed fullscreen task: " + api.calls);
                 """);
     }
 
     @Test
     public void fullscreenSelectionEnablesDestinationBeforeDisablingPeers() throws Exception {
         verifyPlaneFocusability("""
-                addPlaneFocusabilityOperations(api, transaction, planes, 20, null);
-                check(api.calls.equals(List.of("20:true", "10:false")),
-                        "fullscreen selection lost destination-first eligibility");
+                addPlaneFocusabilityOperations(service, 4, api, transaction, planes, 20, null);
+                check(api.calls.equals(List.of("20:true", "10:false", "top:task10")),
+                        "fullscreen selection lost destination-first eligibility: " + api.calls);
                 api.calls.clear();
-                addPlaneFocusabilityOperations(api, transaction, planes, 10,
+                addPlaneFocusabilityOperations(service, 4, api, transaction, planes, 10,
                         new MixedStackOrder(10, 99, 10, new int[] {30}, true));
-                check(api.calls.equals(List.of("10:true", "20:false")),
-                        "mixed activation enabled a covered fullscreen peer");
+                check(api.calls.equals(List.of("10:true", "20:false", "top:task20")),
+                        "mixed activation enabled a covered fullscreen peer: " + api.calls);
                 """);
     }
 
-    private static void verifyPlaneFocusability(final String scenario) throws Exception {
-        RuntimeSourceFixture.verify("""
-                static class TaskDisplayAreaHandle {
-                    final int id;
-                    TaskDisplayAreaHandle(int id) { this.id = id; }
-                    Object token() { return id; }
+    @Test
+    public void onlyAResidentInsideItsPlaneIsReasserted() throws Exception {
+        verifyPlaneFocusability("""
+                // Task 20 enters its plane later in the same transaction; it is still in the
+                // workspace, where its plane has recorded no preference for it.
+                HiddenTaskApi.tasks.put(20, 1);
+                addPlaneFocusabilityOperations(service, 4, api, transaction, planes, 30,
+                        new MixedStackOrder(30, 99, -1, new int[] {30}, false));
+                check(api.calls.equals(List.of("10:false", "top:task10", "20:false")),
+                        "a task outside its plane was moved: " + api.calls);
+                api.calls.clear();
+                // A task that is gone leaves its plane without a preference as well.
+                HiddenTaskApi.tasks.remove(10);
+                HiddenTaskApi.tasks.remove(20);
+                addPlaneFocusabilityOperations(service, 4, api, transaction, planes, 30,
+                        new MixedStackOrder(30, 99, -1, new int[] {30}, false));
+                check(api.calls.equals(List.of("10:false", "20:false")),
+                        "a missing task was moved: " + api.calls);
+                """);
+    }
+
+    @Test
+    public void selectingTheOnlyPlaneReadsNoTasks() throws Exception {
+        verifyPlaneFocusability("""
+                planes.remove(10);
+                addPlaneFocusabilityOperations(service, 4, api, transaction, planes, 20, null);
+                check(api.calls.equals(List.of("20:true")) && HiddenTaskApi.reads == 0,
+                        "an eligible plane alone read tasks or changed order: " + api.calls);
+                """);
+    }
+
+    private static final String PLANE_FOCUS_STUBS = """
+            static class TaskDisplayAreaHandle {
+                final int id;
+                TaskDisplayAreaHandle(int id) { this.id = id; }
+                Object token() { return id; }
+                int featureId() { return id; }
+            }
+            static class FrameworkWindowingApi {
+                final List<String> calls = new ArrayList<>();
+                Class<?> transactionClass() { return Object.class; }
+                Object newTransaction() { return new Object(); }
+                void setFocusable(Object transaction, Object token, boolean value) {
+                    calls.add(token + ":" + value);
                 }
-                static class FrameworkWindowingApi {
-                    final List<String> calls = new ArrayList<>();
-                    void setFocusable(Object transaction, Object token, boolean value) {
-                        calls.add(token + ":" + value);
+                void reorder(Object transaction, Object token, boolean top) {
+                    calls.add((top ? "top:" : "bottom:") + token);
+                }
+                void reorder(Object transaction, Object token, boolean top, boolean parents) {
+                    calls.add((top ? "top:" : "bottom:") + token + (parents ? " with parents" : ""));
+                }
+            }
+            /** Plane residents inside their planes: a plane's feature id is its task's id. */
+            static class HiddenTaskApi {
+                static final Map<Integer, Integer> tasks = new LinkedHashMap<>(Map.of(10, 10, 20, 20, 30, 1));
+                static int reads;
+                static List<Integer> getTasks(Object service, int displayId) {
+                    check(displayId == 4, "tasks of another display");
+                    reads++;
+                    return new ArrayList<>(tasks.keySet());
+                }
+                static int getTaskId(Object task) { return (Integer) task; }
+                static int getTaskDisplayAreaFeatureId(Object task) { return tasks.get(task); }
+                static Object getTaskToken(Object task) { return "task" + task; }
+                static Object requireTaskToken(Object service, int displayId, int taskId) {
+                    check(tasks.containsKey(taskId), "task " + taskId + " is gone");
+                    return "task" + taskId;
+                }
+                /** One preparation phase's read of the display's tasks. */
+                static class DisplayTasks {
+                    final Object service;
+                    final int displayId;
+                    List<Integer> all;
+                    DisplayTasks(Object service, int displayId) {
+                        this.service = service;
+                        this.displayId = displayId;
                     }
+                    List<Integer> all() {
+                        if (all == null) all = getTasks(service, displayId);
+                        return all;
+                    }
+                    Object token(int id) { return requireTaskToken(service, displayId, id); }
                 }
+            }
+            """;
+
+    private static void verifyPlaneFocusability(final String scenario) throws Exception {
+        RuntimeSourceFixture.verify(PLANE_FOCUS_STUBS + """
                 public static void verify() throws Exception {
+                    final Object service = new Object();
                     final FrameworkWindowingApi api = new FrameworkWindowingApi();
                     final Object transaction = new Object();
                     final Map<Integer, TaskDisplayAreaHandle> planes = new LinkedHashMap<>();
@@ -69,7 +146,54 @@ public final class ShellFullscreenTaskPlanesTest {
                     planes.put(20, new TaskDisplayAreaHandle(20));
                 """ + scenario + "}\n"
                 + RuntimeSourceFixture.nestedClass("ShellFullscreenTaskPlanes", "MixedStackOrder")
-                + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "addPlaneFocusabilityOperations"));
+                + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes",
+                        "addPlaneFocusabilityOperations", "withdrawPlaneFocus", "residentTokens"));
+    }
+
+    @Test
+    public void showingTheDesktopWithdrawsEveryPlaneWithItsResident() throws Exception {
+        RuntimeSourceFixture.verify(PLANE_FOCUS_STUBS + """
+                static final String TAG = "test";
+                static final FrameworkWindowingApi API = new FrameworkWindowingApi();
+                static class FrameworkRuntime {
+                    static FrameworkRuntime current() { return new FrameworkRuntime(); }
+                    FrameworkWindowingApi windowing() { return API; }
+                }
+                static class ShellWindowTransitionExecutor {
+                    static int submissions;
+                    static void applyAtomic(Object service, Class<?> type, Object transaction) {
+                        submissions++;
+                    }
+                }
+                static class Log { static void i(String tag, String message) {} }
+                final Map<Integer, TaskDisplayAreaHandle> mPlanes = new LinkedHashMap<>();
+                final List<Integer> mPlaneOrder = new ArrayList<>();
+                int surfaces;
+                void applySurfaceOrderBelowWorkspace(List<Integer> order,
+                        Map<Integer, TaskDisplayAreaHandle> planes) {
+                    surfaces++;
+                }
+                public static void verify() throws Exception {
+                    final Fixture f = new Fixture();
+                    f.mPlanes.put(10, new TaskDisplayAreaHandle(10));
+                    f.mPlanes.put(20, new TaskDisplayAreaHandle(20));
+                    f.mPlaneOrder.addAll(List.of(10, 20));
+                    // HOME is task 99, and window 30 is the only window on the desktop.
+                    HiddenTaskApi.tasks.put(99, 1);
+                    final Object service = new Object();
+                    f.focusDesktopHost(service, 4, 99, new int[] {30, 20, 99},
+                            new HiddenTaskApi.DisplayTasks(service, 4));
+                    check(API.calls.equals(List.of(
+                                    "20:false", "top:task20", "bottom:20",
+                                    "10:false", "top:task10", "bottom:10",
+                                    "bottom:task30", "top:task99 with parents")),
+                            "show desktop left a plane's focus preference: " + API.calls);
+                    check(ShellWindowTransitionExecutor.submissions == 1 && f.surfaces == 1,
+                            "show desktop was not one transaction with its surface order");
+                }
+                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes",
+                        "focusDesktopHost", "withdrawPlaneFocus", "residentTokens",
+                        "planeBottomReorderOrder", "toIntArray"));
     }
 
     @Test
@@ -399,6 +523,22 @@ public final class ShellFullscreenTaskPlanesTest {
                         20, 99, new int[]{20}, planeIds(10),
                         foreground.freeformTaskIds, foreground.fullscreenTaskId, true);
         assertArrayEquals(new int[]{20}, order.freeformTaskIds);
+        assertEquals(10, order.fullscreenTaskId);
+    }
+
+    @Test
+    public void captionlessWindowKeepsItsPlaceAmongExposedWindows() {
+        // A maximized window without Android's caption is a multi-window root: still a window.
+        final ShellFullscreenTaskPlanes.ForegroundWorkspace foreground =
+                ShellFullscreenTaskPlanes.foregroundWorkspace(Arrays.asList(
+                        task(22, 6), task(21, 5), task(10, 1), task(99, 1)), 99);
+        assertEquals(10, foreground.fullscreenTaskId);
+        assertEquals(Arrays.asList(21, 22), foreground.freeformTaskIds);
+        final ShellFullscreenTaskPlanes.MixedStackOrder order =
+                ShellFullscreenTaskPlanes.buildMixedStackOrder(
+                        22, 99, new int[]{22}, planeIds(10),
+                        foreground.freeformTaskIds, foreground.fullscreenTaskId, true);
+        assertArrayEquals(new int[]{21, 22}, order.freeformTaskIds);
         assertEquals(10, order.fullscreenTaskId);
     }
 

@@ -15,7 +15,8 @@ oneway interface ITaskObserverCallback {
     void onWindowingModeChanged(
         int taskId, int previousMode, int currentMode,
         int previousCaptionSourceId,
-        boolean backgroundAppFullscreenReleased) = 4;
+        boolean backgroundAppFullscreenReleased,
+        boolean systemFullscreenEntry) = 4;
 
     void onObserverError(String error) = 6;
 
@@ -36,6 +37,9 @@ oneway interface ITaskObserverCallback {
 
     void onSystemDialogVisibilityChanged(
         int displayId, boolean visible) = 14;
+
+    void onSystemShadeVisibilityChanged(
+        int displayId, boolean visible) = 18;
 
     void onTaskRequestedOrientationChanged(
         int taskId, int requestedOrientation) = 15;

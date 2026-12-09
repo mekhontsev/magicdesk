@@ -85,7 +85,7 @@ public final class UiAppearance {
     static void dialog(android.app.AlertDialog dialog) {
         final View root = dialog.getWindow().getDecorView();
         final Paint background = paint(root.getContext(), UiColor.PANEL,
-                8 * root.getResources().getDisplayMetrics().density, UiColor.HOVER, null, true);
+                radius(root.getContext(), Corner.LARGE), UiColor.SURFACE, null, true);
         UiBackdrop.bind(dialog.getWindow(), background);
         contents(root);
     }
@@ -152,6 +152,16 @@ public final class UiAppearance {
         view.setDuplicateParentStateEnabled(true);
         binding.refresh();
     }
+    /**
+     * Colors a control on a surface its host paints, such as a window title bar, with that
+     * surface's content role in every state; the theme's control style keeps its fills and shape.
+     */
+    static void componentContent(View view, UiColor content) {
+        Binding binding = binding(view);
+        if (binding.control == null) throw new IllegalStateException("Control role required before setting host content");
+        binding.control.setHostContent(content);
+        binding.refresh();
+    }
     static void componentPadding(View view, int left, int top, int right, int bottom) {
         Binding binding = binding(view);
         if (binding.control == null) throw new IllegalStateException("Control role required before setting host metrics");
@@ -191,6 +201,34 @@ public final class UiAppearance {
         PAINTS.put(paint, true);
         paint.refresh();
         return paint;
+    }
+    /**
+     * A popup panel or dialog. Its edge is quiet so that accent marks only focus and selection;
+     * rows inside it use {@link Corner#SMALL}.
+     */
+    static GradientDrawable popup(Context context) {
+        return paint(context, UiColor.PANEL, radius(context, Corner.LARGE), UiColor.SURFACE);
+    }
+    /** A menu or drop-down list, with the same quiet edge as a popup panel. */
+    static GradientDrawable menu(Context context) {
+        return paint(context, UiColor.PANEL, radius(context, Corner.MEDIUM), UiColor.SURFACE);
+    }
+    /** The unscaled radius in pixels; paints apply the theme's radius scale when they refresh. */
+    static float radius(Context context, Corner corner) {
+        return corner.dp * context.getResources().getDisplayMetrics().density;
+    }
+    /** The corner scale every shell surface shares; a theme scales it through its radius scale. */
+    enum Corner {
+        /** Rows, tiles and buttons inside a panel or menu. */
+        SMALL(8),
+        /** Menus, drop-down lists and cards grouped inside a panel. */
+        MEDIUM(12),
+        /** Popup panels and dialogs. */
+        LARGE(16);
+
+        final int dp;
+
+        Corner(int dp) { this.dp = dp; }
     }
     static GradientDrawable panelPaint(Context context, String panelId) {
         if (AppearanceStore.current(context).composition().panel(panelId) == null) {

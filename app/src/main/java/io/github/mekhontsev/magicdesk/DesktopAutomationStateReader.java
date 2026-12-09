@@ -260,7 +260,7 @@ final class DesktopAutomationStateReader {
                 }
                 if (!modeFilter.isEmpty()
                         && !DesktopLaunchMode.matchesWindowingMode(
-                                modeFilter, task.windowingMode)) {
+                                modeFilter, task)) {
                     continue;
                 }
                 if (!query.isEmpty()
@@ -550,8 +550,7 @@ final class DesktopAutomationStateReader {
                 .put("component", task.componentName)
                 .put("topActivity", task.topActivityName)
                 .put("windowingMode", task.windowingMode)
-                .put("mode", DesktopLaunchMode.semanticWindowingMode(
-                        task.windowingMode))
+                .put("mode", DesktopLaunchMode.semanticWindowingMode(task))
                 .put("bounds", rectJson(task.bounds))
                 .put("home", task.home)
                 .put("visible", task.visible)

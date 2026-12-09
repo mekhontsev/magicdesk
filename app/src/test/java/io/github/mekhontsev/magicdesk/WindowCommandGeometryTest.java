@@ -14,15 +14,19 @@ public final class WindowCommandGeometryTest {
             """;
 
     @Test public void savedLayoutCanRestoreAPartlyOffscreenWindow() throws Exception {
+        // A saved layout reaches the restore as typed window bounds; a window partly off the
+        // display keeps its origin, and only an empty window is rejected.
         RuntimeSourceFixture.verify(STUBS + """
-                static void applyFreeformLayout(int displayId, int[] ids, Rect[] bounds, boolean reorder) {
-                    check(displayId == 2 && ids.length == 1 && ids[0] == 17 && reorder, "wrong restore target");
-                    checkBounds(bounds[0]);
+                public static void verify() {
+                    Rect window = new Rect(-75, -40, 400, 320);
+                    validateGeometry(2, new int[]{17}, new Rect[]{window});
+                    checkBounds(window);
+                    try {
+                        validateGeometry(2, new int[]{17}, new Rect[]{new Rect(400, -40, -75, 320)});
+                        throw new AssertionError("empty window");
+                    } catch (IllegalArgumentException expected) { }
                 }
-                public static void verify() throws Exception {
-                    restoreLayout(2, new String[]{"restore-layout", "2", "17", "-75", "-40", "400", "320"});
-                }
-                """ + arguments() + RuntimeSourceFixture.methods("TaskWindowingCommand", "restoreLayout"));
+                """ + RuntimeSourceFixture.methods("TaskWindowingCommand", "validateGeometry"));
     }
 
     @Test public void moveAcceptsTheSameGeometryAsTheWindowSnapshot() throws Exception {

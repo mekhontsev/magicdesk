@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "preset": "dark",
   "palette": {
     "mode": "system",
@@ -79,6 +79,7 @@
     "settings_row": { "radiusDp": 8, "minHeightDp": 48, "normal": { "fill": "transparent", "content": "text" } },
     "app_tile": { "radiusDp": 8, "normal": { "fill": "transparent", "content": "text" } }
   },
+  "windowFrame": { "titleHeightDp": 32, "borderDp": 8, "radiusDp": 10, "title": "center", "controls": "start", "active": { "fill": "surface_high", "content": "text" }, "inactive": { "fill": "surface_low", "content": "muted" } },
   "feedback": { "normal": "transparent", "hover": "surface", "pressed": "hover", "selected": "surface_high", "focused": "hover", "disabled": "transparent", "outline": "accent" },
   "motion": { "panels": "scale", "taskbar": "slide", "durationMs": 160, "feedbackMs": 80, "curve": "ease_out", "distanceDp": 12, "scaleFrom": 0.97, "wallpaper": true }
 }

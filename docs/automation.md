@@ -31,7 +31,7 @@ it does not consume MCP grants or expose the automation tool catalog.
 ## Appearance
 
 Native [appearance](appearance.md) has shared schema, validation, read/apply,
-preview/confirm/cancel, preset and reset operations. Version 6 describes light/dark
+preview/confirm/cancel, preset and reset operations. Version 7 describes light/dark
 mode and per-tone palettes, semantic control styles, 1-4 native panels on any edge,
 and shared background opacity and blur, with optional
 per-panel overrides, Start composition, media and AGSL wallpaper resources, motion
@@ -670,6 +670,12 @@ screen coordinates. `magicdesk.invoke_ui_action` accepts an id returned by
 same click or context-menu listener as user input; MCP does not contain a
 parallel menu policy.
 
+While the title strip carries a captionless maximized window's controls, they
+are `title_band.back`, `title_band.minimize`, `title_band.restore` and
+`title_band.close`, each reporting the `taskId` and `package` of the window it
+acts on. They are hidden while the strip only names a window that keeps
+Android's caption.
+
 `list_ui_elements` also exposes visible fullscreen Start, including HOME and the
 independent Apps screen. Its `start.*` IDs are local to that window;
 `start.display` chooses its launch destination (initially **Current**).
@@ -1069,10 +1075,13 @@ resolved density, and active display when one exists.
 
 `magicdesk.arrange_task` with `maximize` or `restore` is the normal managed
 fullscreen/windowed command. It shares the production transition path with
-taskbar and Alt+Tab. `magicdesk.set_window_mode` is intentionally raw and
+taskbar and Alt+Tab. A window filling the work area may be presented without
+Android's caption, as a `multi-window` task; task state still reports it as
+`windowed`. `magicdesk.set_window_mode` is intentionally raw and
 exists for compatibility investigation: it changes Android's task mode
 directly and can therefore reproduce firmware behavior that managed
-fullscreen planes are designed to isolate.
+fullscreen planes are designed to isolate. It rejects windows that MagicDesk
+frames, whose mode its frame owns.
 
 The same `arrange_task` command accepts `left`, `right`, `top_left`, `top_right`,
 `bottom_left`, and `bottom_right` for half- and quarter-window arrangements.
@@ -2069,11 +2078,14 @@ focus. Hardware configuration changes must not silently reset the fixture's
 toolbar while a previous instance's fullscreen marker remains on disk.
 
 The instrumented phone round-trip (`WINDOW-009`, `WINDOW-008`, `WINDOW-014`)
-tests native task placement and surface continuity without Desktop admission.
-`WINDOW-OWNERSHIP-001` and `002` require the task to remain independent on the
-phone and after the direct freeform return. `WINDOW-OWNERSHIP-003` explicitly
-admits it through the production Desktop gateway and verifies managed focus
-before continuing the window workflow. Moving a task is not implicit ownership.
+tests native task placement and surface continuity through the production
+transfer. `WINDOW-OWNERSHIP-001` requires the task to remain independent on the
+phone. `WINDOW-OWNERSHIP-002` requires the Desktop's observer to adopt the
+direct freeform return, and `WINDOW-OWNERSHIP-003` activates the adopted window
+through the production Desktop gateway and verifies managed focus before
+continuing the window workflow. While Desktop frames windows, the return moves
+the task into its frame: `WINDOW-008` and `WINDOW-014` then require its first
+front state to be the application inside its frame, at its content bounds.
 
 `INPUT-VIRTUAL-001` checks the production phone-pointer device and route readiness
 on external targets using existing input lifecycle events. Synthetic window-input
@@ -2114,6 +2126,39 @@ This does not declare native snap unsupported. Common placement, focus,
 Alt+Tab, maximized and fullscreen checks still run on every platform. Failures
 inside an enabled native-caption scenario retain normal FAIL/fail-fast behavior.
 
+Windows that Desktop [frames](architecture-windows.md#magicdesk-window-frames)
+have no native caption. There, `FRAME-SNAP-001` and `002` drag the two windows'
+title bars with the mouse to the left and right edges of the work area,
+`FRAME-SNAP-003` requires the side-by-side halves, and `FOCUS-006` and `007`
+follow that placement. The `FRAME` scenario then works one window through its
+frame. `FRAME-MOVE-001` drags its title bar and `FRAME-RESIZE-001` the corner of
+its right and bottom borders; each requires the exact bounds the drag implies,
+and the resize requires the application's input window at its new content
+bounds. `FRAME-MAXIMIZE-001` presses the frame's maximize button. The window must
+fill the work area, with its title bar or, while the title strip hosts its
+buttons, without one; its application's input window must span all of its
+content area, and the fixture's color must show at both inner corners of that
+area, so an application that keeps the size it had before fails.
+`FRAME-RESTORE-001` restores it through the frame's button, or the title strip's,
+to the resized bounds. `FRAME-MINIMIZE-001` minimizes it through the frame and
+requires input focus on the other window; `FRAME-MINIMIZE-002` shows it again
+through the Desktop focus gateway, at the same bounds. `FRAME-BACK-001` then has
+the fixture move its own task to the back, as a Linux client's host does when its
+client minimizes. Android takes the application out of its window; the whole
+window must leave sight instead, its application back in its frame at the same
+bounds, the frame task invisible, and input focus on the other window.
+`FRAME-BACK-002` shows it again through the Desktop focus gateway. The drags are a
+test-only mouse gesture, as no production action drags; the buttons are pressed
+through the production pointer route at the bounds the frame publishes. Where
+Desktop frames no windows, every `FRAME` check is NOT_TESTED.
+
+`WINDOW-004` asks Android itself to take a fullscreen fixture out of
+fullscreen. Android changes the task to freeform where it is, in its fullscreen
+slot, before Desktop shows it as a window. The task-stack guard accepts that
+freeform task in its slot only during this stage, as Android's own change of a
+fullscreen fixture on the same display, and only until Desktop shows it as a
+window; when the stage ends, the task must have left the slot.
+
 After moving Diagnostics behind the phone UI and releasing its input guard,
 the test waits for an already-requested touchpad's visibility event before
 recording `PHONEUI-001`. The guard's stop callback does not imply that Android
@@ -2129,9 +2174,11 @@ Fullscreen concealment checks sample every panel and its reveal edge in one
 capture, excluding system bars; visibility flags alone do not prove concealment.
 
 Window fixtures retain ordinary task lifetime and are not excluded from Android
-Recents. An excluded task staged behind HOME can be removed by Android's idle
-Recents trimming before its first reveal (`recent-task-trimmed`), independently
-of the window transaction. Fixture cleanup explicitly removes the test tasks;
+Recents, except the one that `WINDOW-RECENTS-001` starts. Android trims only
+display-0 tasks, and Desktop exempts its own windows there where Android
+provides the exemption. Otherwise an excluded display-0 task staged behind HOME
+can be removed by Android's idle Recents trimming before its first reveal
+(`recent-task-trimmed`), independently of the window transaction. Fixture cleanup explicitly removes the test tasks;
 it does not rely on that system trimming. Permission protection, production
 launch paths, and hierarchy/visibility assertions remain unchanged.
 
@@ -2158,3 +2205,38 @@ the stable parent task during the child/result exchange (`ACTIVITY-RESULT-001`),
 and parent removal (`ACTIVITY-RESULT-CLEANUP-001`). Launch and cleanup remain
 observed as separate one-way transitions; an unexpected task or mode change
 during the child/result exchange still fails `WINDOW-STACK-001`.
+
+`WINDOW-RECENTS-001` keeps a Desktop window on the home display through
+Android's recents trimming. Whenever a task starts, Android removes a task of
+the home display that sits behind HOME once the task is excluded from recents
+or falls outside the range that recents shows; every window sits behind HOME
+while the desktop is shown, as a minimized one does. The check starts a fixture
+whose task is excluded from recents, shows the desktop, starts a second fixture
+and requires the hidden window's task to remain. `WINDOW-RECENTS-002` shows it
+again through the Desktop focus gateway at its bounds. On other displays, which
+Android does not trim, both are NOT_TESTED. Android before 15 QPR1 cannot
+exempt a task, so there the first check is a WARN and the second NOT_TESTED.
+
+The `WINDOW-CLOSE` scenario shows the desktop over a fullscreen window and
+closes windows that Desktop has just activated while that window waits behind
+the desktop. `WINDOW-CLOSE-PREPARE` starts a fullscreen fixture and a window on
+the desktop, then has Desktop select the fullscreen fixture over that window as
+the taskbar does, which makes the fixture its plane's preferred focus.
+`WINDOW-CLOSE-001` shows the desktop, which withdraws focus from that plane: the
+desktop must take input focus, and the fixture must remain a fullscreen task
+that Android lists below the desktop host. Android keeps that task visible in
+its plane while the host covers it from another task area, so the check orders
+the two tasks rather than reading the fixture's visibility. `WINDOW-CLOSE-002` and `003` each start a fixture beside
+the window, give the window focus and have Desktop activate the fixture again
+through its focus gateway, in the guard stage `WINDOW-CLOSE-START-002` or
+`003`. `WINDOW-CLOSE-002` then closes the fixture through Desktop: the close
+button of its title bar through the production pointer route where Desktop
+frames windows, otherwise Desktop's close action, which the taskbar uses.
+`WINDOW-CLOSE-003` has the fixture finish its Activity, as an application that
+closes itself does. Timed from the request, the application's task must leave
+Android's task list and its windows the screen within 3 seconds, well before
+the 5 second readiness timeout after which Android plays a close that cannot
+pass on focus. Android removes the task before that close is ready, so the
+check also follows the application's input windows. A framed window's frame
+and root must go as well. The window then takes input focus, and the fullscreen
+fixture must remain a fullscreen task below the desktop host.

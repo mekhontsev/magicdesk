@@ -152,6 +152,8 @@ public final class DesktopTaskObservationProviderTest {
                 long mObservationGeneration;
                 boolean mDesktopOwnershipReady;
                 Set<Integer> mDesktopOwnedTaskIds = Set.of();
+                static class CaptionlessLaunchAdoption { int resets; void reset() { resets++; } }
+                final CaptionlessLaunchAdoption mCaptionlessLaunches = new CaptionlessLaunchAdoption();
                 static class Handler { void post(Runnable r) { r.run(); } }
                 final Handler mHandler = new Handler();
                 void applySnapshot(TaskRepository.Snapshot s) { publishTaskObservation(s); }
@@ -167,7 +169,7 @@ public final class DesktopTaskObservationProviderTest {
                     void syncTaskbarWithSnapshot(TaskRepository.Snapshot display, TaskRepository.Snapshot workspace) {
                         updates++; raw = display;
                         catalog.update(workspace.tasks.stream().map(id -> new ShellTaskCatalog.Task(id, "app" + id,
-                            "title", "app", true, false, false, false)).toList(), workspace.available);
+                            "title", "app", true, false, false, false, false)).toList(), workspace.available);
                     }
                 }
                 static class BuiltInWindowRegistry { static void refreshDesktopPresentations(int display) {} }
@@ -190,6 +192,6 @@ public final class DesktopTaskObservationProviderTest {
                     Fixture f = new Fixture(); current = f;
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods("DesktopTaskController",
                 "observedTaskSnapshot", "publishTaskObservation", "publishWorkspaceTasks",
-                "requestSnapshot", "clearDesktopOwnership"), "ShellTaskCatalog", "ShellChangeListeners", "ResourceCleanup");
+                "requestSnapshot", "clearDesktopOwnership"), "ShellTaskCatalog", "ShellChangeListeners", "ResourceCleanup", "WindowFrameGeometry", "ShellBounds");
     }
 }

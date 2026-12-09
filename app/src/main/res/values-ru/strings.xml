@@ -756,7 +756,7 @@
     <string name="force_stop_message">Все окна и фоновые службы %1$s будут остановлены.</string>
     <string name="shortcuts_title">Сочетания клавиш</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">Открыть на весь экран</string>
+    <string name="shortcut_maximize_action">Развернуть, затем на весь экран</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">Восстановить, затем свернуть</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -780,7 +780,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">Сохранить снимок в Pictures</string>
     <string name="action_screenshot">Снимок экрана</string>
-    <string name="action_capture">Снимки и запись</string>
     <string name="action_reset">Сбросить</string>
     <string name="action_record_screen">Записать экран</string>
     <string name="action_recording_starting">Запуск…</string>
@@ -1277,4 +1276,17 @@
     <string name="capsule_preparing">Подготовка приложения Linux…</string>
     <string name="capsule_uninstall">Удалить приложение Linux</string>
     <string name="capsule_uninstall_data">Удалить %1$s вместе с его личными файлами Linux? Исходное окружение в MagicDesk сохранится. Чтобы сохранить изменения, сделанные в приложении, сначала экспортируйте из него резервную копию.</string>
+    <string name="action_minimize_window">Свернуть окно</string>
+    <string name="action_maximize_window">Развернуть</string>
+    <string name="settings_compat_window_frames">Рисовать заголовки и рамки окон MagicDesk</string>
+    <string name="appearance_windows">Окна</string>
+    <string name="appearance_window_captions">Заголовки окон MagicDesk</string>
+    <string name="appearance_window_controls">Кнопки окна</string>
+    <string name="appearance_window_title">Заголовок окна</string>
+    <string name="appearance_window_title_height">Высота строки заголовка (dp)</string>
+    <string name="appearance_window_border">Рамка окна (dp)</string>
+    <string name="appearance_window_radius">Скругление углов окна (dp)</string>
+    <string name="appearance_window_captions_system">По умолчанию Android</string>
+    <string name="appearance_window_captions_integrated">Как у окна</string>
+    <string name="action_capture">Снимки и запись</string>
 </resources>

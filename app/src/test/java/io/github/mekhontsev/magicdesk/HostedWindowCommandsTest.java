@@ -76,7 +76,7 @@ public final class HostedWindowCommandsTest {
                 static void finish(boolean ok) { var p=pending; pending=null; p.accept(new Result(ok)); }
             }
             static class TaskRepository {
-                static class Task { int taskId=42; Rect bounds=DesktopRuntimeBridge.getDesktopWorkAreaBounds(3); boolean isFreeform() { return true; } }
+                static class Task { int taskId=42; Rect bounds=DesktopRuntimeBridge.getDesktopWorkAreaBounds(3); boolean isDesktopWindow() { return true; } }
                 static class Snapshot { boolean available=true; List<Task> tasks=List.of(new Task()); }
                 static void load(int display,java.util.function.Consumer<Snapshot> cb) { cb.accept(new Snapshot()); }
             }

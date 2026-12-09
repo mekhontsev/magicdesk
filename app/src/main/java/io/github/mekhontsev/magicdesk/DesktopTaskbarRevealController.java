@@ -224,7 +224,8 @@ final class DesktopTaskbarRevealController {
         }
         taskbarHost.setPresented(true);
         boolean hidden = sharedPresentation() == Presentation.EDGE;
-        taskbarHost.setReveal(hidden, edgeThickness(),
+        // Auto-hide keeps status bands; fullscreen policy conceals them with the panels.
+        taskbarHost.setReveal(hidden, !mPolicyVisible, edgeThickness(),
                 hidden && mPointerState.isRevealed() ? mPointerPanel : null);
     }
 

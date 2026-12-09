@@ -8,7 +8,7 @@ public final class NativePanelReconciliationTest {
                 static class DesktopTaskbarHost { record Panel(String id, Object view) {} }
                 class NativePanel {
                     DesktopTaskbarHost.Panel definition; int releases; Runnable releaseHook = () -> {};
-                    NativePanel(DesktopTaskbarHost.Panel p) { definition = p; }
+                    NativePanel(DesktopTaskbarHost.Panel p, String title) { definition = p; }
                     void release() { releases++; releaseHook.run(); }
                 }
                 final Map<String, NativePanel> mPanels = new LinkedHashMap<>();
@@ -88,7 +88,9 @@ public final class NativePanelReconciliationTest {
                     void attachPanels(List<DesktopTaskbarHost.Panel> panels) {
                         attached++; if(rejectLayout) throw new IllegalStateException("layout");
                     }
-                    void setPresentation(boolean show, boolean hide,int height,String pointer) {
+                    void attachStatusStrip(DesktopTaskbarHost.Panel strip) {}
+                    void setSystemShadeShown(boolean shown) {}
+                    void setPresentation(boolean show, boolean hide, boolean bands, int height, String pointer) {
                         drawn++; if(rejectDraw) throw new IllegalStateException("present");
                     }
                     void retireChromeHost() {} void detachPanels() {} boolean containsInput(float x,float y) { return false; }
@@ -96,7 +98,7 @@ public final class NativePanelReconciliationTest {
                 public static void verify() {
                     var a = new DesktopChromeActivity(); DesktopTaskbarHost.registerActivity(1,a);
                     var bounds = new int[1]; var h = new DesktopTaskbarHost(1, ignored -> bounds[0]++);
-                    var r = new Rect(); var p = new DesktopTaskbarHost.Panel("a",new View(),ShellPanel.Edge.TOP,r,r,r,0);
+                    var r = new Rect(); var p = new DesktopTaskbarHost.Panel("a",new View(),ShellPanel.Edge.TOP,r,r,r,0,false);
                     h.attachPanels(List.of(p)); int before = bounds[0];
                     a.rejectLayout = true;
                     try { h.updatePanels(List.of()); throw new AssertionError("ignored layout failure"); }
@@ -106,10 +108,10 @@ public final class NativePanelReconciliationTest {
                     h.updatePanels(List.of());
                     check(a.attached==3 && bounds[0]==before+1, "same layout suppressed its retry or duplicated bounds");
                     a.rejectDraw = true;
-                    try { h.setReveal(true,3,"a"); throw new AssertionError("ignored presentation failure"); }
+                    try { h.setReveal(true,false,3,"a"); throw new AssertionError("ignored presentation failure"); }
                     catch (IllegalStateException expected) {}
                     a.rejectDraw = false; int beforeDraw=a.drawn;
-                    h.setReveal(true,3,"a"); h.setReveal(true,3,"a"); h.updatePanels(List.of());
+                    h.setReveal(true,false,3,"a"); h.setReveal(true,false,3,"a"); h.updatePanels(List.of());
                     check(a.drawn==beforeDraw+1 && a.attached==3, "draw retry lost or resubmitted healthy layout");
                 }
                 """, "ResourceCleanup");

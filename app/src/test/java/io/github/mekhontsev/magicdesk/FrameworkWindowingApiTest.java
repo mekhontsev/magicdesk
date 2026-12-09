@@ -83,6 +83,26 @@ public final class FrameworkWindowingApiTest {
         assertEquals(200, transaction.densityDpi);
     }
 
+    @Test
+    public void recentsTrimExemptionIsCapabilityGated() throws Exception {
+        final FrameworkWindowingApi older = FrameworkWindowingApi.inspect(
+                FakeToken.class, FakeTransaction.class);
+        assertFalse(older.supportsRecentsTrimExemption());
+        assertThrows(NoSuchMethodException.class,
+                () -> older.setTaskTrimmableFromRecents(
+                        new FakeTransaction(), new FakeToken(), false));
+
+        final FrameworkWindowingApi newer = FrameworkWindowingApi.inspect(
+                FakeToken.class, TrimmableTransaction.class);
+        final TrimmableTransaction transaction = new TrimmableTransaction();
+        final FakeToken token = new FakeToken();
+        newer.setTaskTrimmableFromRecents(transaction, token, false);
+
+        assertTrue(newer.supportsRecentsTrimExemption());
+        assertEquals(token, transaction.token);
+        assertFalse(transaction.trimmable);
+    }
+
     public static final class FakeToken {
         android.os.IBinder binder = new android.os.Binder();
         public android.os.IBinder asBinder() { return binder; }
@@ -166,6 +186,17 @@ public final class FrameworkWindowingApiTest {
                 final int density) {
             token = value;
             densityDpi = density;
+        }
+    }
+
+    public static final class TrimmableTransaction extends FakeTransaction {
+        boolean trimmable = true;
+
+        public void setTaskTrimmableFromRecents(
+                final FakeToken value,
+                final boolean newTrimmable) {
+            token = value;
+            trimmable = newTrimmable;
         }
     }
 

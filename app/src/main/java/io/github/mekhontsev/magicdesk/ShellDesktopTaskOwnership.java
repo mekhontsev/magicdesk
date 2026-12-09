@@ -4,12 +4,16 @@ import android.util.Log;
 import android.view.Display;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Workspace membership from explicit launches and observed freeform residency. */
+/**
+ * Workspace membership from explicit launches and transfers, and from observed window residency:
+ * a freeform task, or the application of one of the Desktop's framed windows.
+ */
 final class ShellDesktopTaskOwnership {
     private static final String TAG = "MagicDeskTasks";
     private static final int WINDOWING_MODE_FREEFORM = 5;
@@ -17,6 +21,7 @@ final class ShellDesktopTaskOwnership {
 
     private final Set<Integer> mDesktopTaskIds = new LinkedHashSet<>();
     private final Map<Integer, Long> mReleaseBarriers = new HashMap<>();
+    private final Set<Integer> mArrivals = new HashSet<>();
 
     private int mDesktopDisplayId = Display.INVALID_DISPLAY;
     private int mDesktopHostTaskId = -1;
@@ -29,6 +34,7 @@ final class ShellDesktopTaskOwnership {
         mDesktopHostTaskId = -1;
         mDesktopTaskIds.clear();
         mReleaseBarriers.clear();
+        mArrivals.clear();
     }
 
     synchronized void markDesktopHost(final int taskId) {
@@ -47,9 +53,30 @@ final class ShellDesktopTaskOwnership {
         mReleaseBarriers.remove(Integer.valueOf(taskId));
     }
 
+    /**
+     * Claims a task that a transfer moves into this Desktop from another display, before the
+     * transition that shows it here. Until {@link #finishArrival}, reports of the task on another
+     * display, such as those that preparing it on its source causes, keep the claim.
+     */
+    synchronized void beginArrival(final int taskId) {
+        if (taskId < 0) {
+            return;
+        }
+        markDesktop(taskId);
+        mArrivals.add(Integer.valueOf(taskId));
+    }
+
+    /** Ends a transfer into this Desktop; a task that did not arrive is no Desktop task. */
+    synchronized void finishArrival(final int taskId, final boolean arrived) {
+        if (mArrivals.remove(Integer.valueOf(taskId)) && !arrived) {
+            forget(taskId);
+        }
+    }
+
     synchronized void forget(final int taskId) {
         mDesktopTaskIds.remove(Integer.valueOf(taskId));
         mReleaseBarriers.remove(Integer.valueOf(taskId));
+        mArrivals.remove(Integer.valueOf(taskId));
         if (mDesktopHostTaskId == taskId) {
             mDesktopHostTaskId = -1;
         }
@@ -95,19 +122,24 @@ final class ShellDesktopTaskOwnership {
 
     synchronized void onTaskDisplayChanged(final int taskId, final int displayId) {
         if (displayId != mDesktopDisplayId) {
-            forget(taskId);
+            forgetDeparted(taskId);
         }
     }
 
+    /**
+     * Observes the tasks of {@code displayId}, whose framed windows' applications
+     * {@code framedWindow} names.
+     */
     synchronized void observeTasks(
             final int displayId,
             final List<?> tasks,
+            final java.util.function.IntPredicate framedWindow,
             final long sampleSequence) {
         if (mDesktopDisplayId == Display.INVALID_DISPLAY || tasks == null) {
             return;
         }
         for (final Object task : tasks) {
-            observeTaskLocked(displayId, task, sampleSequence);
+            observeTaskLocked(displayId, task, framedWindow, sampleSequence);
         }
     }
 
@@ -134,30 +166,51 @@ final class ShellDesktopTaskOwnership {
         return onWorkspaceDisplay && rememberedDesktopTask;
     }
 
+    /**
+     * Whether a Desktop task in this mode is one of its windows, a root task of the default task
+     * area: a freeform window, or a maximized window without Android's caption, which is a
+     * standalone multi-window root. Bubbles and split screens use the multi-window mode too, so
+     * the mode makes a window only of a task that Desktop owns.
+     */
+    static boolean isWindowMode(final int windowingMode) {
+        return windowingMode == WINDOWING_MODE_FREEFORM
+                || windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW;
+    }
+
     private void observeTaskLocked(
             final int displayId,
             final Object task,
+            final java.util.function.IntPredicate framedWindow,
             final long sampleSequence) {
         if (!isStandardTask(task)
                 || HiddenTaskApi.getTaskDisplayId(task) != displayId) {
             return;
         }
         try {
+            final int taskId = HiddenTaskApi.getTaskId(task);
             observeStandardTaskState(
                     displayId,
                     HiddenTaskApi.getTaskDisplayId(task),
-                    HiddenTaskApi.getTaskId(task),
-                    HiddenTaskApi.getTaskWindowingMode(task), sampleSequence);
+                    taskId,
+                    HiddenTaskApi.getTaskWindowingMode(task),
+                    framedWindow.test(taskId), sampleSequence);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "could not classify desktop task", error);
         }
     }
 
+    /**
+     * Observes a standard task of {@code displayId} in {@code mode}, the application of one of the
+     * Desktop's framed windows with {@code framed}. A freeform task or a framed window of the
+     * Desktop's display is one of its windows, unless a release that began before
+     * {@code sampleSequence} read it.
+     */
     synchronized void observeStandardTaskState(
             final int displayId,
             final int taskDisplayId,
             final int taskId,
             final int mode,
+            final boolean framed,
             final long sampleSequence) {
         if (mDesktopDisplayId == Display.INVALID_DISPLAY
                 || taskId < 0 || taskDisplayId != displayId) {
@@ -165,7 +218,7 @@ final class ShellDesktopTaskOwnership {
         }
         final Integer taskKey = Integer.valueOf(taskId);
         if (taskDisplayId != mDesktopDisplayId) {
-            forget(taskId);
+            forgetDeparted(taskId);
             return;
         }
         final Long releaseBarrier = mReleaseBarriers.get(taskKey);
@@ -173,7 +226,14 @@ final class ShellDesktopTaskOwnership {
             if (sampleSequence < releaseBarrier) return;
             mReleaseBarriers.remove(taskKey);
         }
-        if (mode == WINDOWING_MODE_FREEFORM) markDesktop(taskId);
+        if (mode == WINDOWING_MODE_FREEFORM || framed) markDesktop(taskId);
+    }
+
+    /** A task reported on another display leaves the Desktop, unless it is arriving. */
+    private void forgetDeparted(final int taskId) {
+        if (!mArrivals.contains(Integer.valueOf(taskId))) {
+            forget(taskId);
+        }
     }
 
     private boolean isStandardTask(final Object task) {

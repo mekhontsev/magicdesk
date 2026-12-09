@@ -118,7 +118,7 @@ final class DesktopTaskLaunchObservation {
         if (requestedMode != DesktopLaunchMode.AUTO
                 && !DesktopLaunchMode.matchesWindowingMode(
                         requestedMode.wireName,
-                        candidate.windowingMode)) {
+                        candidate)) {
             return Evaluation.failure("observed mode="
                     + candidate.windowingMode + " instead of "
                     + requestedMode.wireName);

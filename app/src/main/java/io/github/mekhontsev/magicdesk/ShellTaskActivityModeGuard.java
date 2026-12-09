@@ -211,6 +211,14 @@ final class ShellTaskActivityModeGuard implements
                                 observation.rootComponent)) {
                     continue;
                 }
+                if (observation.windowingMode
+                        == FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW) {
+                    // A captionless maximized window keeps its mode across
+                    // handoffs. Its freeform bounds and pending handoffs do not
+                    // describe the window Desktop later restores.
+                    mTasks.remove(Integer.valueOf(observation.taskId));
+                    continue;
+                }
                 TaskRecord record = mTasks.get(
                         Integer.valueOf(observation.taskId));
                 if (record == null

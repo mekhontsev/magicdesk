@@ -742,7 +742,7 @@
     <string name="force_stop_message">Se detendrán todas las ventanas y servicios en segundo plano de %1$s.</string>
     <string name="shortcuts_title">Atajos de teclado</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">Abrir a pantalla completa</string>
+    <string name="shortcut_maximize_action">Maximizar y luego pantalla completa</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">Restaurar y luego minimizar</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -766,7 +766,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">Guardar captura en Pictures</string>
     <string name="action_screenshot">Captura de pantalla</string>
-    <string name="action_capture">Captura</string>
     <string name="action_reset">Restablecer</string>
     <string name="action_record_screen">Grabar pantalla</string>
     <string name="action_recording_starting">Iniciando…</string>
@@ -1265,4 +1264,17 @@
     <string name="capsule_preparing">Preparando la aplicación Linux…</string>
     <string name="capsule_uninstall">Desinstalar la aplicación Linux</string>
     <string name="capsule_uninstall_data">¿Desinstalar %1$s y eliminar sus archivos privados de Linux? El entorno original en MagicDesk no se verá afectado. Para conservar los cambios, exporta primero una copia de seguridad desde la aplicación.</string>
+    <string name="action_minimize_window">Minimizar ventana</string>
+    <string name="action_maximize_window">Maximizar</string>
+    <string name="settings_compat_window_frames">Dibujar barras de título y bordes de ventana de MagicDesk</string>
+    <string name="appearance_windows">Ventanas</string>
+    <string name="appearance_window_captions">Barras de título de las ventanas de MagicDesk</string>
+    <string name="appearance_window_controls">Botones de ventana</string>
+    <string name="appearance_window_title">Título de la ventana</string>
+    <string name="appearance_window_title_height">Altura de la barra de título (dp)</string>
+    <string name="appearance_window_border">Borde de la ventana (dp)</string>
+    <string name="appearance_window_radius">Radio de las esquinas de la ventana (dp)</string>
+    <string name="appearance_window_captions_system">Predeterminado de Android</string>
+    <string name="appearance_window_captions_integrated">Igual que la ventana</string>
+    <string name="action_capture">Captura</string>
 </resources>

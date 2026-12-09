@@ -44,7 +44,7 @@ final class CalendarPanelController {
         final LinearLayout panel = new LinearLayout(mContext);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14), dp(14), dp(14), dp(12));
-        panel.setBackground(mUi.rounded(PANEL, dp(8), ACCENT));
+        panel.setBackground(mUi.popupSurface());
         panel.setVisibility(View.GONE);
         panel.setClickable(true);
 
@@ -105,6 +105,7 @@ final class CalendarPanelController {
             return;
         }
         mCaptureInteractionStack.run();
+        // The panel is retained between openings; each opening starts from the current date.
         mCalendarView.today();
         final int areaWidth = contentBounds.width();
         final int areaHeight = contentBounds.height();

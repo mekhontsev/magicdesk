@@ -26,9 +26,12 @@ import java.util.function.Consumer;
 /** Standard Android baseline with optional vendor integrations disabled. */
 public final class GenericAndroidPlatformDriver implements PlatformDriver {
     private static final PlatformSelection SELECTION = PlatformSelection.baseline("android").build();
+    // MagicDesk frames windows by default; Desktop frames them only where Android's caption is
+    // the legacy one whose multi-window windows have none.
     private static final PlatformFeatures FEATURES = new PlatformFeatures(
-            true, true, DesktopCompatibilityPolicy.NONE.with(
-                    DesktopCompatibilityPolicy.Option.FOCUS_REPAIR, true), false);
+            true, true, DesktopCompatibilityPolicy.NONE
+                    .with(DesktopCompatibilityPolicy.Option.FOCUS_REPAIR, true)
+                    .with(DesktopCompatibilityPolicy.Option.WINDOW_FRAMES, true), false);
     private static final PlatformWindowingDriver WINDOWING =
             new GenericAndroidWindowingDriver();
     private static final PlatformPointerDriver POINTER =

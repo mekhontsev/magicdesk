@@ -7,7 +7,7 @@ import java.util.Objects;
 /** Immutable, density-independent appearance. It owns no window or workspace state. */
 public record ShellAppearance(Palette palette, Typography typography, Shape shape, Backdrop backdrop,
         ShellComposition composition, ShellMotion motion,
-        Feedback feedback, ShellResources resources, ShellControls controls) {
+        Feedback feedback, ShellResources resources, ShellControls controls, ShellWindowFrame windowFrame) {
     public record Feedback(UiColor normal, UiColor hover, UiColor pressed,
             UiColor selected, UiColor focused, UiColor disabled, UiColor outline) {
         public Feedback {
@@ -125,6 +125,7 @@ public record ShellAppearance(Palette palette, Typography typography, Shape shap
         Objects.requireNonNull(shape); Objects.requireNonNull(backdrop);
         Objects.requireNonNull(composition); Objects.requireNonNull(motion);
         Objects.requireNonNull(feedback); Objects.requireNonNull(resources); Objects.requireNonNull(controls);
+        Objects.requireNonNull(windowFrame);
     }
     public Backdrop panelBackdrop(String id) {
         return backdropFor(id == null ? null : composition.panel(id));
@@ -133,29 +134,41 @@ public record ShellAppearance(Palette palette, Typography typography, Shape shap
         return panel == null || panel.style().backdrop() == null ? backdrop : panel.style().backdrop();
     }
     public ShellAppearance withComposition(ShellComposition value) {
-        return new ShellAppearance(palette, typography, shape, backdrop, value, motion, feedback, resources, controls);
+        return new ShellAppearance(palette, typography, shape, backdrop, value, motion, feedback, resources, controls,
+                windowFrame);
     }
+    /** The colors, type and controls of {@code value}; layout, motion, resources and window frames stay. */
     public ShellAppearance withStyle(ShellAppearance value) {
         return new ShellAppearance(value.palette, value.typography, value.shape, backdrop,
-                composition, motion, value.feedback, resources, value.controls);
+                composition, motion, value.feedback, resources, value.controls, windowFrame);
     }
     public ShellAppearance withPalette(Palette value) {
-        return new ShellAppearance(value, typography, shape, backdrop, composition, motion, feedback, resources, controls);
+        return new ShellAppearance(value, typography, shape, backdrop, composition, motion, feedback, resources, controls,
+                windowFrame);
     }
     public ShellAppearance withTypography(Typography value) {
-        return new ShellAppearance(palette, value, shape, backdrop, composition, motion, feedback, resources, controls);
+        return new ShellAppearance(palette, value, shape, backdrop, composition, motion, feedback, resources, controls,
+                windowFrame);
     }
     public ShellAppearance withShape(Shape value) {
-        return new ShellAppearance(palette, typography, value, backdrop, composition, motion, feedback, resources, controls);
+        return new ShellAppearance(palette, typography, value, backdrop, composition, motion, feedback, resources, controls,
+                windowFrame);
     }
     public ShellAppearance withBackdrop(Backdrop value) {
-        return new ShellAppearance(palette, typography, shape, value, composition, motion, feedback, resources, controls);
+        return new ShellAppearance(palette, typography, shape, value, composition, motion, feedback, resources, controls,
+                windowFrame);
     }
     public ShellAppearance withResources(ShellResources value) {
-        return new ShellAppearance(palette, typography, shape, backdrop, composition, motion, feedback, value, controls);
+        return new ShellAppearance(palette, typography, shape, backdrop, composition, motion, feedback, value, controls,
+                windowFrame);
     }
     public ShellAppearance withControls(ShellControls value) {
-        return new ShellAppearance(palette, typography, shape, backdrop, composition, motion, feedback, resources, value);
+        return new ShellAppearance(palette, typography, shape, backdrop, composition, motion, feedback, resources, value,
+                windowFrame);
+    }
+    public ShellAppearance withWindowFrame(ShellWindowFrame value) {
+        return new ShellAppearance(palette, typography, shape, backdrop, composition, motion, feedback, resources, controls,
+                value);
     }
     public static ShellAppearance defaults() { return preset("dark"); }
     public static ShellAppearance preset(String name) {
@@ -166,7 +179,7 @@ public record ShellAppearance(Palette palette, Typography typography, Shape shap
         };
         return new ShellAppearance(new Palette(ColorSource.FIXED, mode, name.equals("contrast"), Map.of(), Map.of(), Map.of()), new Typography(Font.SANS, 1),
                 new Shape(1, 1), Backdrop.defaults(), ShellComposition.defaults(), ShellMotion.defaults(),
-                Feedback.defaults(), ShellResources.defaults(), ShellControls.defaults());
+                Feedback.defaults(), ShellResources.defaults(), ShellControls.defaults(), ShellWindowFrame.defaults());
     }
     private static Map<UiColor, Integer> fixedColors(boolean night, boolean highContrast) {
         if (!highContrast || night) return presetColors(highContrast ? "contrast" : night ? "dark" : "light");

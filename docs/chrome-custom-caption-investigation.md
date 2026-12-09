@@ -4,6 +4,12 @@ Status: unresolved firmware integration defect on the observed Nubia Android 16
 secondary-display path. MagicDesk has no custom-caption input workaround.
 Keyboard tab switching through `Ctrl+Tab` remains usable.
 
+[MagicDesk window frames](architecture-windows.md#magicdesk-window-frames) do
+not change this. They apply only where Android has the legacy caption, never in
+place of the native desktop caption that this defect concerns. A framed window
+has no WMShell caption above its content and no caption inset, so its
+application lays out its ordinary content there instead of a custom caption.
+
 ## Expected Behavior
 
 Applications draw interactive controls in the native desktop caption and

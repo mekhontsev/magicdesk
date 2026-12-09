@@ -32,6 +32,10 @@ final class DisplayInputSession {
     private volatile String mError = "";
     private volatile String mKeyboardError = "";
     private volatile boolean mKeyboardOnAppDisplay;
+    // Edge crossing places the shared cursor with the phone pointer on every target.
+    private volatile boolean mPointerHelper;
+    // True after an in-place retarget: the session keeps its original shortcut lease.
+    private boolean mRetargeted;
 
     DisplayInputSession(final Context context, final Handler handler, final Runnable changed,
             final java.util.function.Consumer<String> keyboardFailure) {
@@ -43,10 +47,14 @@ final class DisplayInputSession {
     }
 
     void reconcile(final int displayId, final boolean desktopShortcuts) {
-        if (mDestroyed || mRequestedDisplay == displayId
-                && mDesktopShortcuts == desktopShortcuts) {
+        if (mDestroyed) return;
+        if (mRequestedDisplay == displayId && (mDesktopShortcuts == desktopShortcuts
+                || mRetargeted && mDesktopShortcuts && displayId >= 0)) {
+            // A crossed session keeps its shortcut lease; only the target's mode changes.
+            if (mReadyDisplay == displayId) DesktopShortcutService.setTargetDisplay(displayId, desktopShortcuts);
             return;
         }
+        mRetargeted = false;
         mRequestedDisplay = displayId;
         mDesktopShortcuts = desktopShortcuts;
         final long generation = ++mGeneration;
@@ -61,14 +69,15 @@ final class DisplayInputSession {
                     return;
                 }
                 InputSessionDiagnostics.noteAttempt(displayId);
-                mRouting = ShellAccess.openInputRouting(displayId, true);
+                mRouting = ShellAccess.openInputRouting(displayId, true,
+                        MagicDeskSettings.load().retainShortcutFilter);
                 if (mGeneration != generation) {
                     release();
                     return;
                 }
                 mReadyDisplay = displayId;
                 InputSessionDiagnostics.noteReady();
-                if (displayId > Display.DEFAULT_DISPLAY) {
+                if (displayId > Display.DEFAULT_DISPLAY || mPointerHelper) {
                     mMouse.start();
                 }
                 applyKeyboardPlacement(generation);
@@ -88,6 +97,76 @@ final class DisplayInputSession {
                 }
             }
         });
+    }
+
+    /**
+     * Moves an established route to another display without releasing it, so shortcut
+     * ownership (and its overlays) survives the move. Falls back to a full acquisition
+     * when the in-place move fails.
+     */
+    void retarget(final int displayId, final boolean shortcutMode, final Runnable ready) {
+        if (mDestroyed || displayId < 0 || mRouting == null || mTransitioning
+                || mReadyDisplay != mRequestedDisplay) {
+            reconcile(displayId, shortcutMode);
+            return;
+        }
+        if (displayId == mRequestedDisplay) {
+            ready.run();
+            return;
+        }
+        final boolean shortcutLease = mDesktopShortcuts;
+        mRequestedDisplay = displayId;
+        mRetargeted = true;
+        final long generation = ++mGeneration;
+        mTransitioning = true;
+        mError = "";
+        mReadyDisplay = Display.INVALID_DISPLAY;
+        mWorker.execute(() -> {
+            boolean moved = false;
+            try {
+                if (mGeneration != generation || mRouting == null) return;
+                mRouting.retarget(displayId);
+                if (mGeneration != generation) return;
+                mReadyDisplay = displayId;
+                moved = true;
+                mMouse.start();
+                applyKeyboardPlacement(generation);
+            } catch (IOException error) {
+                report("INPUT-ROUTING-004", "Could not move display input", error);
+            } finally {
+                final boolean completed = moved;
+                if (mGeneration == generation) mTransitioning = false;
+                mHandler.post(() -> {
+                    if (mGeneration != generation) return;
+                    if (!completed) {
+                        // Keep the request, reacquire from scratch.
+                        mRequestedDisplay = Display.INVALID_DISPLAY;
+                        mRetargeted = false;
+                        reconcile(displayId, shortcutMode && shortcutLease);
+                        return;
+                    }
+                    DesktopShortcutService.setTargetDisplay(displayId, shortcutMode);
+                    mChanged.run();
+                    ready.run();
+                });
+            }
+        });
+    }
+
+    void setPointerHelper(final boolean enabled) {
+        if (mPointerHelper == enabled || mDestroyed) return;
+        mPointerHelper = enabled;
+        final long generation = mGeneration;
+        mWorker.execute(() -> {
+            if (mGeneration != generation || mRouting == null || mReadyDisplay < 0) return;
+            if (enabled) mMouse.start();
+            else if (mReadyDisplay == Display.DEFAULT_DISPLAY) mMouse.stop();
+        });
+    }
+
+    /** Relative motion of the shared cursor through the phone pointer, on any routed target. */
+    boolean nudgePointer(final float dx, final float dy) {
+        return mReadyDisplay >= 0 && mMouse.isReady() && mMouse.movePointer(dx, dy);
     }
 
     void retryFailedSelection() {

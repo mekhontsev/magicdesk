@@ -67,7 +67,7 @@ Before editing:
 
 1. Record the exact MagicDesk build, Android fingerprint, shell service UID,
    active platform composition, display target, and reproduction steps.
-2. Refresh **Tools > Diagnostics** after the failure. Use **Extended vendor
+2. Refresh **Settings > Diagnostics** after the failure. Use **Extended vendor
    probe** only after explicit user confirmation and only when the standard
    report lacks evidence for a firmware feature.
 3. For Desktop, run each relevant phone, simulated, wired and wireless self-test

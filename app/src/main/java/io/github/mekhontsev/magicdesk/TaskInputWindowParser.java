@@ -23,6 +23,8 @@ final class TaskInputWindowParser {
     private static final Pattern WINDOW_COMPONENT_PATTERN = Pattern.compile(
             "applicationInfo\\.name=ActivityRecord\\{[^\\n]*?\\su\\d+\\s+"
                     + "([^\\s/]+)/[^\\s]+\\st(\\d+)(?:\\s|\\})");
+    /** A line that starts a section of the dump: the dispatcher indents every line of its own. */
+    private static final Pattern SECTION_START = Pattern.compile("(?m)^\\S");
     private static final String CRASH_DIALOG_PREFIX = "Application Error: ";
     private static final String ANR_DIALOG_PREFIX =
             "Application Not Responding: ";
@@ -38,6 +40,28 @@ final class TaskInputWindowParser {
         return find(dump,
                 "name=Embedded{DragResizeInputListener of Surface(name="
                         + "Decor container of Task=" + taskId + ")/");
+    }
+
+    /**
+     * The input windows of task {@code taskId}'s activities, in the dispatcher's order, topmost
+     * first. Clones of mirrored displays are not among them.
+     */
+    static List<Entry> findTaskWindows(final String dump, final int taskId) {
+        final List<Entry> windows = new ArrayList<>();
+        if (dump == null || dump.isEmpty() || truncated(dump) || taskId < 0) {
+            return windows;
+        }
+        for (final String rawLine : currentDispatcherState(dump).split("\\r?\\n")) {
+            final Matcher task = WINDOW_TASK_PATTERN.matcher(rawLine);
+            if (!task.find() || parseInteger(task.group(1), -1) != taskId) {
+                continue;
+            }
+            final Entry entry = entry(rawLine);
+            if (entry != null && !entry.hasConfig("CLONE")) {
+                windows.add(entry);
+            }
+        }
+        return windows;
     }
 
     static Entry findMaximizeMenu(final String dump, final int taskId) {
@@ -67,6 +91,11 @@ final class TaskInputWindowParser {
 
     private static boolean truncated(final String dump) {
         return dump != null && dump.contains("[MagicDesk: command output truncated]");
+    }
+
+    /** Whether {@code dump} holds the input dispatcher's complete current state. */
+    static boolean hasDispatcherState(final String dump) {
+        return !truncated(dump) && !currentDispatcherState(dump).isEmpty();
     }
 
     static String describeFocus(final String dump, final int displayId) {
@@ -290,6 +319,11 @@ final class TaskInputWindowParser {
         return displayId + ":" + windowId;
     }
 
+    /**
+     * The input dispatcher's current state: its section of the dump, up to the next section, such
+     * as the state it retained from its last ANR. Firmware may print the whole dump twice; the
+     * first dispatcher state is the current one.
+     */
     static String currentDispatcherState(final String dump) {
         if (dump == null || dump.isEmpty()) {
             return "";
@@ -299,10 +333,9 @@ final class TaskInputWindowParser {
         if (start < 0) {
             return "";
         }
-        final int staleState = dump.indexOf(
-                "Input Dispatcher State at time of last ANR:", start);
-        return staleState < 0
-                ? dump.substring(start) : dump.substring(start, staleState);
+        final Matcher next = SECTION_START.matcher(dump);
+        return next.find(start + marker.length())
+                ? dump.substring(start, next.start()) : dump.substring(start);
     }
 
     private static String section(
@@ -322,31 +355,38 @@ final class TaskInputWindowParser {
         if (dump == null || dump.isEmpty() || truncated(dump)) {
             return null;
         }
-        final int staleState = dump.indexOf(
-                "Input Dispatcher State at time of last ANR:");
-        final String liveDump = staleState < 0
-                ? dump : dump.substring(0, staleState);
-        for (final String rawLine : liveDump.split("\\r?\\n")) {
+        for (final String rawLine : currentDispatcherState(dump).split("\\r?\\n")) {
             final int markerIndex = rawLine.indexOf(marker);
             if (markerIndex < 0) {
                 continue;
             }
-            final Integer displayId = integerField(rawLine, "displayId=", ",");
-            final Frame frame = frameField(rawLine);
-            if (displayId == null || displayId < 0 || frame == null) {
+            final Entry entry = entry(rawLine);
+            if (entry == null) {
                 continue;
             }
-            final Entry entry = new Entry(
-                    displayId.intValue(),
-                    frame,
-                    field(rawLine, "inputConfig=", ", alpha="),
-                    field(rawLine, "touchableRegion=", ", ownerPid="),
-                    field(rawLine, ", token=", ", touchOcclusionMode="));
             if (!entry.hasConfig("CLONE")) {
                 return entry;
             }
         }
         return null;
+    }
+
+    private static Entry entry(final String line) {
+        final Integer displayId = integerField(line, "displayId=", ",");
+        final Frame frame = frameField(line);
+        if (displayId == null || displayId < 0 || frame == null) {
+            return null;
+        }
+        final int nameStart = line.indexOf("name=");
+        final int nameEnd = nameStart < 0 ? -1 : line.indexOf(", id=", nameStart + 5);
+        return new Entry(
+                displayId.intValue(),
+                nameEnd < 0 ? "" : splitWindowName(
+                        line.substring(nameStart + 5, nameEnd)).title,
+                frame,
+                field(line, "inputConfig=", ", alpha="),
+                field(line, "touchableRegion=", ", ownerPid="),
+                field(line, ", token=", ", touchOcclusionMode="));
     }
 
     private static Frame frameField(final String line) {
@@ -395,6 +435,8 @@ final class TaskInputWindowParser {
 
     static final class Entry {
         final int displayId;
+        /** The window's title: its name without the leading window id. */
+        final String title;
         final Frame frame;
         final String inputConfig;
         final String touchableRegion;
@@ -402,11 +444,13 @@ final class TaskInputWindowParser {
 
         Entry(
                 final int displayId,
+                final String title,
                 final Frame frame,
                 final String inputConfig,
                 final String touchableRegion,
                 final String token) {
             this.displayId = displayId;
+            this.title = title == null ? "" : title;
             this.frame = frame;
             this.inputConfig = inputConfig;
             this.touchableRegion = touchableRegion;

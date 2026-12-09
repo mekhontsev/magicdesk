@@ -78,16 +78,52 @@ final class DesktopTaskRuntimeState {
         }
     }
 
+    /**
+     * Bounds a window was last observed at and the work area they were laid out for. Unlike a
+     * {@link BoundsObservation} it survives minimizing and fullscreen, where the window keeps
+     * those bounds while the work area can change.
+     */
+    static final class WorkAreaPlacement {
+        private final int mDisplayId;
+        private final Rect mBounds;
+        private final Rect mWorkArea;
+
+        WorkAreaPlacement(final int displayId, final Rect bounds, final Rect workArea) {
+            mDisplayId = displayId;
+            mBounds = copy(bounds);
+            mWorkArea = copy(workArea);
+        }
+
+        int displayId() {
+            return mDisplayId;
+        }
+
+        Rect bounds() {
+            return copy(mBounds);
+        }
+
+        Rect workArea() {
+            return copy(mWorkArea);
+        }
+    }
+
     private final int mTaskId;
     private final WindowLayoutOwnership mLayoutOwnership = new WindowLayoutOwnership();
 
     private Rect mLastWindowBounds;
+    private Rect mObservedFreeformBounds;
     private BoundsTransition mBoundsTransition;
     private BoundsTransition mBoundsCommand;
+    // Placements requested but not yet started. Until one starts, a snapshot
+    // read before the request still shows the geometry it was planned from.
+    private int mQueuedPlacements;
     private BoundsObservation mBoundsObservation;
+    private WorkAreaPlacement mWorkAreaPlacement;
     private Rect mWindowRestoreBounds;
     private Rect mArrangedWindowBounds;
     private Rect mPendingSnapBounds;
+    private Rect mPresentationFailureBounds;
+    private boolean mPresentationFailureCaptionless;
     private Rect mFullscreenRestoreBounds;
     private Boolean mImmersiveRequested;
     private boolean mImmersiveRequestForeground;
@@ -126,6 +162,15 @@ final class DesktopTaskRuntimeState {
         mLastWindowBounds = copy(bounds);
     }
 
+    /** The task's latest freeform bounds as observed, which a system fullscreen entry replaces. */
+    synchronized Rect observedFreeformBounds() {
+        return copy(mObservedFreeformBounds);
+    }
+
+    synchronized void observeFreeformBounds(final Rect bounds) {
+        mObservedFreeformBounds = copy(bounds);
+    }
+
     synchronized BoundsTransition beginBoundsTransition(
             final Rect targetBounds,
             final boolean preservesRestoreBounds) {
@@ -136,6 +181,23 @@ final class DesktopTaskRuntimeState {
             mBoundsObservation = mBoundsObservation.invalidated();
         }
         return mBoundsTransition;
+    }
+
+    /** Marks a placement as queued; running it, or its completion, ends that. */
+    synchronized Runnable queuePlacement() {
+        mQueuedPlacements++;
+        final boolean[] started = {false};
+        return () -> {
+            synchronized (this) {
+                if (started[0]) return;
+                started[0] = true;
+                mQueuedPlacements--;
+            }
+        };
+    }
+
+    synchronized boolean hasQueuedPlacement() {
+        return mQueuedPlacements > 0;
     }
 
     synchronized BoundsTransition boundsTransition() {
@@ -182,6 +244,14 @@ final class DesktopTaskRuntimeState {
         mBoundsObservation = null;
     }
 
+    /** Records the work area these bounds were observed with and returns the previous record. */
+    synchronized WorkAreaPlacement observeWorkAreaPlacement(final int displayId,
+            final Rect bounds, final Rect workArea) {
+        final WorkAreaPlacement previous = mWorkAreaPlacement;
+        mWorkAreaPlacement = new WorkAreaPlacement(displayId, bounds, workArea);
+        return previous;
+    }
+
     synchronized Rect windowRestoreBounds() {
         return copy(mWindowRestoreBounds);
     }
@@ -218,6 +288,22 @@ final class DesktopTaskRuntimeState {
 
     synchronized void setPendingSnapBounds(final Rect bounds) {
         mPendingSnapBounds = copy(bounds);
+    }
+
+    /** Records a failed change to captionless or freeform presentation from {@code bounds}. */
+    synchronized void notePresentationFailure(final Rect bounds, final boolean captionless) {
+        mPresentationFailureBounds = copy(bounds);
+        mPresentationFailureCaptionless = captionless;
+    }
+
+    synchronized boolean presentationFailed(final Rect bounds, final boolean captionless) {
+        return mPresentationFailureBounds != null
+                && mPresentationFailureBounds.equals(bounds)
+                && mPresentationFailureCaptionless == captionless;
+    }
+
+    synchronized void clearPresentationFailure() {
+        mPresentationFailureBounds = null;
     }
 
     synchronized Rect fullscreenRestoreBounds() {

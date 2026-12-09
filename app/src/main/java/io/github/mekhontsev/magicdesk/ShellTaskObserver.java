@@ -34,6 +34,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private final FrameworkInputWindowObservationSource
             mInputWindowObservations;
     private final ShellSystemDialogTracker mSystemDialogTracker;
+    private final ShellSystemDialogTracker mSystemShadeTracker;
     private final ShellDesktopWorkspaceCoordinator mWorkspaceCoordinator;
     private final ShellExternalTaskMigrationGuard mMigrationGuard;
     private final ShellProcessFailureTracker mProcessFailureTracker;
@@ -49,6 +50,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private final ShellTaskLauncher mTaskLauncher;
     private final ShellWorkspaceFreeformPolicy mFreeformPolicy;
     private final ShellFullscreenTaskArea mFullscreenTaskArea;
+    private final ShellWindowFrames mWindowFrames;
+    private final ShellDesktopRecentsRetention mRecentsRetention;
     private final ShellDesktopHostLauncher mDesktopHostLauncher;
     private final ShellDesktopChromeHost mDesktopChromeHost;
     private final ShellPhoneChromeHome mPhoneChromeHome;
@@ -61,6 +64,11 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private boolean mRestoringPhoneTouchpad;
     private int mPhoneTouchpadTaskId = -1;
     private volatile int mConfiguredDisplayId = Display.INVALID_DISPLAY;
+    /**
+     * Whether the session settled the framed windows that a privileged service which ended left
+     * on its display: it took them on, or returned them to freeform.
+     */
+    private boolean mOrphanFramesSettled;
     private int mReportedOwnershipDisplayId = Display.INVALID_DISPLAY;
     private int[] mReportedDesktopTaskIds = new int[0];
     private final Object mPostRemovalFocusLock = new Object();
@@ -80,6 +88,9 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mService = HiddenTaskApi.getService();
         mCallback = callback;
         mCallbackFailure = callbackFailure;
+        mWindowFrames = new ShellWindowFrames(mService,
+                error -> callCallback(() -> mCallback.onObserverError(error)));
+        mRecentsRetention = new ShellDesktopRecentsRetention(mService);
         final PlatformWindowingDriver.FreeformMultiplicity policy =
                 PlatformDrivers.current().windowing().freeformMultiplicity();
         mFreeformPolicy = new ShellWorkspaceFreeformPolicy(policy, (token, exempt) -> {
@@ -118,8 +129,11 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 activityLauncher);
         mDesktopHostLauncher = new ShellDesktopHostLauncher(
                 mService, mDesktopOwnership);
+        // A task that Android takes out of fullscreen becomes a window as Desktop shows windows.
         mFullscreenTaskArea = new ShellFullscreenTaskArea(
-                mDesktopOwnership, mSurfaceOrder);
+                mDesktopOwnership, mSurfaceOrder,
+                (displayId, taskId, window) -> showFramedWindow(
+                        displayId, taskId, window, null, DesktopTaskDensity.UNCHANGED));
         mDesktopChromeHost = new ShellDesktopChromeHost(mService, context);
         mPhoneChromeHome = new ShellPhoneChromeHome(mService, activityLauncher, mDesktopChromeHost::featureId);
         mSelfTestTaskStackGuard = new ShellSelfTestTaskStackGuard(mService);
@@ -128,9 +142,15 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 (displayId, visible) -> callCallback(() ->
                         mCallback.onSystemDialogVisibilityChanged(
                                 displayId, visible)));
+        mSystemShadeTracker = ShellSystemDialogTracker.systemShade(
+                (displayId, visible) -> callCallback(() ->
+                        mCallback.onSystemShadeVisibilityChanged(
+                                displayId, visible)));
         mInputWindowObservations =
-                new FrameworkInputWindowObservationSource(
-                        mSystemDialogTracker::onInputWindowsChanged);
+                new FrameworkInputWindowObservationSource(snapshot -> {
+                    mSystemDialogTracker.onInputWindowsChanged(snapshot);
+                    mSystemShadeTracker.onInputWindowsChanged(snapshot);
+                });
         mFocusController = new ShellDesktopFocusController(
                 mService,
                 () -> mCompatibility.enabled(DesktopCompatibilityPolicy.Option.FOCUS_REPAIR),
@@ -178,7 +198,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 mFullscreenTaskArea.launchGuard());
         mFreeformCleanup = new ShellFreeformTaskCleanup(
                 mService,
-                error -> callCallback(() -> mCallback.onObserverError(error)));
+                error -> callCallback(() -> mCallback.onObserverError(error)),
+                taskId -> mDesktopOwnership.isRememberedDesktopTask(taskId));
         mTaskObservations = new FrameworkTaskObservationSource(
                 context,
                 mService,
@@ -196,7 +217,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                         mPhoneChromeHome.observe(taskSnapshots);
                         mProcessFailureTracker.observeTasks(
                                 displayId, taskSnapshots);
-                        mDesktopOwnership.observeTasks(displayId, tasks, sampleSequence);
+                        mDesktopOwnership.observeTasks(displayId, tasks,
+                                mWindowFrames.framedTaskIds()::contains, sampleSequence);
                         reportDesktopTaskOwnership();
                         final java.util.List<FrameworkTaskSnapshot> managed = taskSnapshots.stream()
                                 .filter(task -> mDesktopOwnership.isRememberedDesktopTask(task.taskId))
@@ -208,6 +230,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                                 displayId, taskSnapshots);
                         mFreeformCleanup.observeTasks(displayId,
                                 managed.stream().map(task -> task.task).toList());
+                        mWindowFrames.observe(displayId, taskSnapshots);
                     }
 
                     @Override
@@ -246,7 +269,12 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                             final java.util.List<FrameworkTaskSnapshot> previousTasks) {
                         if (!observesDisplay(displayId)) return;
                         boolean released = false;
+                        boolean systemEntry = false;
                         try {
+                            // Read before adoption: only MagicDesk's own fullscreen
+                            // transitions already own a plane for the task.
+                            systemEntry = currentMode == FrameworkTaskSnapshot.WINDOWING_MODE_FULLSCREEN
+                                    && !mFullscreenTaskArea.ownsFullscreenTask(taskId);
                             released = mFullscreenTaskArea.onWindowingModeChanged(
                                     mService,
                                     displayId,
@@ -264,6 +292,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                                             + TaskDisplayAreaLaunchCommand.causeChain(error)));
                         }
                         final boolean backgroundAppFullscreenReleased = released;
+                        final boolean systemFullscreenEntry = systemEntry;
                         mSelfTestTaskStackGuard.sample("windowing-mode");
                         if (!mDesktopOwnership.isRememberedDesktopTask(
                                 taskId)) {
@@ -274,7 +303,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                                 previousMode,
                                 currentMode,
                                 previousCaptionSourceId,
-                                backgroundAppFullscreenReleased));
+                                backgroundAppFullscreenReleased,
+                                systemFullscreenEntry));
                     }
 
                     @Override
@@ -325,17 +355,23 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mTaskObservations.start();
     }
 
+    /**
+     * Configures the Desktop display; {@code windowFraming} says whether Desktop frames its
+     * windows, and with which title bar and border.
+     */
     void configure(
             final int displayId,
             final Rect displayBounds,
             final Rect workAreaBounds,
             final int desktopHostTaskId,
             final boolean homeRole,
-            final DesktopCompatibilityPolicy compatibility) {
+            final DesktopCompatibilityPolicy compatibility,
+            final WindowFraming windowFraming) {
         if (mClosed) {
             throw new IllegalStateException("task observer is closed");
         }
         if (displayId < 0) {
+            mWindowFrames.configure(null, null);
             // IActivityController can cancel starts system-wide. Keep task
             // observation alive between sessions, but never retain launch
             // interception after the desktop configuration is cleared.
@@ -348,6 +384,9 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             clearPendingPostRemovalFocus();
             mFocusController.configure(-1);
             mSystemDialogTracker.configure(
+                    Display.INVALID_DISPLAY,
+                    mInputWindowObservations.latestSnapshot());
+            mSystemShadeTracker.configure(
                     Display.INVALID_DISPLAY,
                     mInputWindowObservations.latestSnapshot());
             mMigrationGuard.configure(-1, false);
@@ -380,11 +419,14 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mPhoneOverviewRouter.start(homeRole && mCompatibility.enabled(
                 DesktopCompatibilityPolicy.Option.RECENTS_TO_HOME));
         mDesktopOwnership.configure(displayId);
-        if (mConfiguredDisplayId != displayId) {
+        final boolean newDisplay = mConfiguredDisplayId != displayId;
+        if (newDisplay) {
+            mOrphanFramesSettled = false;
             try {
                 // Startup inventories hidden windows too, before the bounded active sampler.
                 mDesktopOwnership.observeTasks(displayId,
-                        HiddenTaskApi.getTasks(mService, displayId), 0);
+                        HiddenTaskApi.getTasks(mService, displayId),
+                        mWindowFrames.framedTaskIds()::contains, 0);
             } catch (ReflectiveOperationException error) {
                 throw new IllegalStateException("cannot adopt desktop freeform tasks", error);
             }
@@ -403,6 +445,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mFocusController.configure(displayId);
         mSystemDialogTracker.configure(
                 displayId, mInputWindowObservations.latestSnapshot());
+        mSystemShadeTracker.configure(
+                displayId, mInputWindowObservations.latestSnapshot());
         mMigrationGuard.configure(displayId, false);
         // External tasks must remain outside phone-side Recents cleanup.
         mFreeformCleanup.configure(
@@ -415,7 +459,38 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 displayId,
                 displayBounds,
                 workAreaBounds);
+        mWindowFrames.configure(workAreaBounds, windowFraming.style());
+        if (settlesOrphanFrames(mOrphanFramesSettled, windowFraming)) {
+            mOrphanFramesSettled = true;
+            adoptWindowFrames(displayId);
+        }
         reportDesktopTaskOwnership();
+    }
+
+    /**
+     * Whether a configuration settles the framed windows left on the display: once Desktop has
+     * decided whether it frames windows. Until its setup audit tells, as after a privileged
+     * service restart, the windows wait rather than return to freeform.
+     */
+    static boolean settlesOrphanFrames(final boolean settled, final WindowFraming windowFraming) {
+        return !settled && windowFraming.decided();
+    }
+
+    /**
+     * Takes on the framed windows that a privileged service which ended left on the display as
+     * Desktop windows once the session frames windows; while it does not, they return to
+     * freeform.
+     */
+    private void adoptWindowFrames(final int displayId) {
+        try {
+            for (final int taskId : mWindowFrames.adopt(displayId)) {
+                mDesktopOwnership.markDesktop(taskId);
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "could not take on window frames display=" + displayId, error);
+            final String message = "could not take on window frames: " + usefulMessage(error);
+            callCallback(() -> mCallback.onObserverError(message));
+        }
     }
 
 
@@ -427,13 +502,46 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                     + " configuredDisplay=" + mConfiguredDisplayId);
             return false;
         }
+        // Framed windows return to freeform first; they are no captionless windows.
+        mWindowFrames.releaseDisplay(expectedDisplayId);
+        restoreCaptionlessWindows(expectedDisplayId);
         resetDesktopTaskDensities();
         configure(
                 Display.INVALID_DISPLAY,
                 new Rect(),
                 new Rect(),
-                -1, false, mCompatibility);
+                -1, false, mCompatibility, WindowFraming.UNFRAMED);
         return true;
+    }
+
+    /**
+     * Returns Desktop's captionless windows to freeform in place once Desktop stops drawing their
+     * controls, so no window is left without a caption. Its title strip is gone when the session
+     * ends or its process dies; a release returns windows to Android itself.
+     */
+    private void restoreCaptionlessWindows(final int displayId) {
+        if (displayId < 0) {
+            return;
+        }
+        for (final int taskId : mDesktopOwnership.desktopTaskIds()) {
+            try {
+                final Object task = HiddenTaskApi.findTask(mService, displayId, taskId);
+                if (task == null || mDesktopOwnership.isDesktopHostTask(taskId)
+                        || HiddenTaskApi.getTaskWindowingMode(task)
+                                != FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW) {
+                    continue;
+                }
+                final Rect bounds = HiddenTaskApi.readBounds(task);
+                if (bounds == null || bounds.isEmpty()) {
+                    continue;
+                }
+                ShellPreparedTaskTransition.applyWindow(mService, displayId, taskId, bounds,
+                        DesktopTaskDensity.UNCHANGED, FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM);
+                Log.i(TAG, "restored captionless window task=" + taskId + " display=" + displayId);
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                Log.w(TAG, "could not restore captionless window task=" + taskId, error);
+            }
+        }
     }
 
     void setExternalTaskMigrationProtection(final boolean enabled) {
@@ -644,10 +752,304 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         if (mClosed) {
             throw new IllegalStateException("task observer is closed");
         }
+        if (isFramedWindow(taskId)) {
+            // A framed window keeps its frame; restoring gives it back its title bar.
+            return placeFramedWindow(displayId, taskId, bounds, null);
+        }
         try (ShellDesktopFocusController.FocusTransfer ignored =
                 mFocusController.beginFocusTransfer()) {
-            return mFullscreenTaskArea.restoreTask(
-                    mService, displayId, taskId, bounds, densityDpi);
+            return showFramedWindow(displayId, taskId, bounds, null, densityDpi)
+                    || mFullscreenTaskArea.restoreTask(
+                            mService, displayId, taskId, bounds, densityDpi,
+                            FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM, null);
+        }
+    }
+
+    /** Whether a task is a window in its frame, not one that left it for a fullscreen plane. */
+    private boolean isFramedWindow(final int taskId) {
+        return mWindowFrames.isFramed(taskId) && !mFullscreenTaskArea.ownsFullscreenTask(taskId);
+    }
+
+    /**
+     * Shows a Desktop window at window {@code bounds} in MagicDesk's frame while Desktop frames
+     * windows, with {@code geometry} or, when null, its title bar and border. A window is framed
+     * where it is in one transition. A task in a fullscreen plane leaves it in one transition too,
+     * into the content root of a window whose frame started hidden, so Android's caption never
+     * shows and the window never shows without its frame. False when Desktop does not frame
+     * windows, or when the frame failed and the task is left to Android's presentation.
+     */
+    private boolean showFramedWindow(final int displayId, final int taskId, final Rect bounds,
+            final WindowFrameGeometry geometry, final int densityDpi) {
+        if (mWindowFrames.style() == null || displayId != mConfiguredDisplayId
+                || bounds == null || bounds.isEmpty()) {
+            return false;
+        }
+        try {
+            if (mFullscreenTaskArea.ownsFullscreenTask(taskId)) {
+                final ShellWindowFrames.Prepared prepared =
+                        mWindowFrames.prepare(displayId, taskId, new Rect(bounds), geometry);
+                if (!mFullscreenTaskArea.restoreTask(mService, displayId, taskId,
+                        prepared.content(), densityDpi,
+                        FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW,
+                        prepared.parentToken())) {
+                    // The plane keeps a task that did not leave it; Android presents one that
+                    // left it without completing its window.
+                    mWindowFrames.discard(prepared);
+                    return false;
+                }
+                mWindowFrames.attach(prepared);
+                return true;
+            }
+            mWindowFrames.frame(displayId, taskId, new Rect(bounds), geometry, densityDpi,
+                    ShellWindowTransitionExecutor.SystemTransition.CHANGE);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            reportFrameFailure(taskId, error);
+            return false;
+        }
+    }
+
+    /**
+     * Lets go of the frame of a window that entered a fullscreen plane: the window's root, which
+     * only its frame is left in, goes at once rather than at the next task sample.
+     */
+    private void releaseFullscreenFrame(final int taskId) {
+        try {
+            mWindowFrames.release(taskId);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "could not release window frame task=" + taskId, error);
+            final String message = "could not release window frame " + taskId + ": "
+                    + usefulMessage(error);
+            callCallback(() -> mCallback.onObserverError(message));
+        }
+    }
+
+    private void reportFrameFailure(final int taskId, final Throwable error) {
+        Log.w(TAG, "could not frame window task=" + taskId, error);
+        final String message = "could not frame window " + taskId + ": " + usefulMessage(error);
+        callCallback(() -> mCallback.onObserverError(message));
+    }
+
+    /**
+     * How a window launched hidden at window {@code bounds} is shown; see {@link #shownWindow}.
+     * The window waits behind the desktop until then, where Android trims a task excluded from
+     * recents once another task starts, as the window's frame does: the window, which its launch
+     * claimed as it identified the task, is exempt first.
+     */
+    private ShellTaskLauncher.WindowReveal windowReveal(final Rect bounds, final int densityDpi,
+            final boolean captionless) {
+        final ShellTaskLauncher.WindowReveal shown = shownWindow(bounds, densityDpi, captionless);
+        return new ShellTaskLauncher.WindowReveal() {
+            @Override public Rect launchBounds() {
+                return shown.launchBounds();
+            }
+
+            @Override public int windowingMode() {
+                return shown.windowingMode();
+            }
+
+            @Override public int reveal(final int displayId, final int taskId)
+                    throws ReflectiveOperationException {
+                retainDesktopWindows();
+                return shown.reveal(displayId, taskId);
+            }
+        };
+    }
+
+    /**
+     * How a window launched hidden at window {@code bounds} is shown: in MagicDesk's frame while
+     * Desktop frames windows, without a title bar or border when it is maximized captionless;
+     * otherwise as Android presents it, which a window whose frame failed falls back to.
+     */
+    private ShellTaskLauncher.WindowReveal shownWindow(final Rect bounds, final int densityDpi,
+            final boolean captionless) {
+        final ShellTaskLauncher.WindowReveal android =
+                ShellTaskLauncher.androidWindow(mService, bounds, densityDpi, captionless);
+        if (mWindowFrames.style() == null || bounds == null || bounds.isEmpty()) {
+            return android;
+        }
+        final Rect window = new Rect(bounds);
+        final WindowFrameGeometry geometry = captionless ? WindowFrameGeometry.NONE : null;
+        // The application starts at its content bounds, so showing its frame does not resize it.
+        final Rect content = ShellWindowFrames.content(
+                window, mWindowFrames.geometryAt(window, geometry));
+        return new ShellTaskLauncher.WindowReveal() {
+            @Override public Rect launchBounds() {
+                return new Rect(content);
+            }
+
+            @Override public int windowingMode() {
+                return FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW;
+            }
+
+            @Override public int reveal(final int displayId, final int taskId)
+                    throws ReflectiveOperationException {
+                try {
+                    mWindowFrames.frame(displayId, taskId, window, geometry, densityDpi,
+                            ShellWindowTransitionExecutor.SystemTransition.OPEN);
+                    return FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW;
+                } catch (ReflectiveOperationException | RuntimeException error) {
+                    reportFrameFailure(taskId, error);
+                    return android.reveal(displayId, taskId);
+                }
+            }
+        };
+    }
+
+    /**
+     * Places a framed window: at its frame's own title bar and border when {@code frame} is null.
+     * The window keeps its windowing mode, root and place in the stack.
+     */
+    private boolean placeFramedWindow(final int displayId, final int taskId, final Rect bounds,
+            final WindowFrameGeometry frame) {
+        try (ShellDesktopFocusController.FocusTransfer ignored =
+                mFocusController.beginFocusTransfer()) {
+            return mWindowFrames.place(displayId, taskId, new Rect(bounds), frame);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            throw new IllegalStateException(
+                    "cannot place framed window: " + usefulMessage(error), error);
+        }
+    }
+
+    /**
+     * Places Desktop windows at window {@code bounds}. A request that holds framed windows is one
+     * transition, in which each framed window moves with its root and frame and takes its frame's
+     * own title bar and border; any other request is ordinary task geometry.
+     */
+    void resizeDesktopWindows(final int displayId, final int[] taskIds, final Rect[] bounds)
+            throws ReflectiveOperationException {
+        boolean framed = false;
+        for (final int taskId : taskIds) {
+            framed |= displayId == mConfiguredDisplayId && isFramedWindow(taskId);
+        }
+        if (!framed) {
+            TaskWindowingCommand.resizeBounds(mService, displayId, taskIds, bounds);
+            return;
+        }
+        final java.util.List<ShellWindowFrames.Placement> placements = new java.util.ArrayList<>();
+        try (ShellDesktopFocusController.FocusTransfer ignored =
+                mFocusController.beginFocusTransfer()) {
+            TaskWindowingCommand.resizeBounds(mService, displayId, taskIds, bounds,
+                    framedWindows(displayId, false, placements));
+            mWindowFrames.placed(placements);
+        }
+    }
+
+    /**
+     * The framed windows of this Desktop, which their frames place in a caller's transaction,
+     * collecting each placement for {@link ShellWindowFrames#placed} once it commits. With
+     * {@code keepUnmoved}, a window that stays where it is keeps its frame.
+     */
+    private TaskWindowingCommand.FramedWindows framedWindows(final int displayId,
+            final boolean keepUnmoved, final java.util.List<ShellWindowFrames.Placement> placements) {
+        return new TaskWindowingCommand.FramedWindows() {
+            @Override public boolean frames(final int taskId) {
+                return isFramedWindow(taskId);
+            }
+
+            @Override public boolean addPlacement(final int taskId, final Rect window,
+                    final FrameworkWindowingApi windowing, final Object transaction)
+                    throws ReflectiveOperationException {
+                final ShellWindowFrames.Placement placement = isFramedWindow(taskId)
+                        ? mWindowFrames.addPlacement(
+                                displayId, taskId, window, keepUnmoved, windowing, transaction)
+                        : null;
+                if (placement == null) return false;
+                placements.add(placement);
+                return true;
+            }
+        };
+    }
+
+    /**
+     * Restores Desktop windows, listed back to front, at window {@code bounds} in one transition:
+     * a framed window through its frame and any other as a freeform window. Desktop's own windows
+     * keep MagicDesk's frame; Android's caption never replaces it.
+     */
+    void restoreDesktopWindows(final int displayId, final int[] taskIds, final Rect[] bounds) {
+        if (mClosed) {
+            throw new IllegalStateException("task observer is closed");
+        }
+        if (displayId != mConfiguredDisplayId) {
+            throw new IllegalArgumentException("display is not configured: " + displayId);
+        }
+        final java.util.List<ShellWindowFrames.Placement> placements = new java.util.ArrayList<>();
+        try (ShellDesktopFocusController.FocusTransfer ignored =
+                mFocusController.beginFocusTransfer()) {
+            TaskWindowingCommand.restoreLayout(mService, displayId, taskIds, bounds,
+                    framedWindows(displayId, true, placements));
+            mWindowFrames.placed(placements);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            throw new IllegalStateException(
+                    "cannot restore desktop windows: " + usefulMessage(error), error);
+        }
+    }
+
+    /**
+     * Frames a Desktop window with MagicDesk's title bar and border at window {@code bounds},
+     * or moves and resizes a framed window there; see {@link ShellWindowFrames}.
+     */
+    boolean frameDesktopWindow(
+            final int displayId,
+            final int taskId,
+            final Rect bounds) {
+        if (mClosed || displayId != mConfiguredDisplayId || taskId < 0
+                || bounds == null || bounds.isEmpty()) {
+            return false;
+        }
+        if (mDesktopOwnership.isDesktopHostTask(taskId)
+                || !mDesktopOwnership.isRememberedDesktopTask(taskId)) {
+            throw new IllegalArgumentException("task is not a window of this Desktop: " + taskId);
+        }
+        try (ShellDesktopFocusController.FocusTransfer ignored =
+                mFocusController.beginFocusTransfer()) {
+            mWindowFrames.frame(displayId, taskId, new Rect(bounds), null,
+                    DesktopTaskDensity.UNCHANGED,
+                    ShellWindowTransitionExecutor.SystemTransition.CHANGE);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            throw new IllegalStateException(
+                    "cannot frame desktop window: " + usefulMessage(error), error);
+        }
+    }
+
+    /** Returns a framed Desktop window to a freeform window at its window bounds. */
+    boolean unframeDesktopWindow(final int displayId, final int taskId) {
+        if (mClosed || displayId != mConfiguredDisplayId || taskId < 0) {
+            return false;
+        }
+        try (ShellDesktopFocusController.FocusTransfer ignored =
+                mFocusController.beginFocusTransfer()) {
+            return mWindowFrames.unframe(taskId);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            throw new IllegalStateException(
+                    "cannot unframe desktop window: " + usefulMessage(error), error);
+        }
+    }
+
+    /**
+     * Maximizes a desktop window without Android's caption: MULTI_WINDOW at the work area,
+     * from a window or a fullscreen plane. {@link #restoreFullscreenTask} returns it to freeform.
+     */
+    boolean maximizeCaptionlessTask(
+            final int displayId,
+            final int taskId,
+            final Rect bounds,
+            final int densityDpi) {
+        if (mClosed) {
+            throw new IllegalStateException("task observer is closed");
+        }
+        if (isFramedWindow(taskId)) {
+            // A framed window fills the work area without its title bar or border; the title
+            // strip carries its controls.
+            return placeFramedWindow(displayId, taskId, bounds, WindowFrameGeometry.NONE);
+        }
+        try (ShellDesktopFocusController.FocusTransfer ignored =
+                mFocusController.beginFocusTransfer()) {
+            return showFramedWindow(displayId, taskId, bounds, WindowFrameGeometry.NONE, densityDpi)
+                    || mFullscreenTaskArea.restoreTask(
+                            mService, displayId, taskId, bounds, densityDpi,
+                            FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW, null);
         }
     }
 
@@ -669,6 +1071,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                     restoreBounds,
                     refreshFullscreenCaption(),
                     densityDpi);
+            if (entered) releaseFullscreenFrame(taskId);
             reportDesktopTaskOwnership();
             return entered;
         }
@@ -690,16 +1093,19 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                     taskId,
                     refreshFullscreenCaption(),
                     densityDpi);
+            if (entered) releaseFullscreenFrame(taskId);
             reportDesktopTaskOwnership();
             return entered;
         }
     }
 
+    /** Claims a task as a Desktop window: freeform, or captionless when it is maximized. */
     boolean beginWindowedTask(
             final int displayId,
             final int taskId,
             final Rect bounds,
-            final int densityDpi) {
+            final int densityDpi,
+            final boolean captionless) {
         if (mClosed || displayId != mConfiguredDisplayId
                 || taskId < 0 || bounds == null || bounds.isEmpty()) {
             return false;
@@ -711,8 +1117,14 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             // observer otherwise treats a previously fullscreen phone task as
             // an accidental WMShell migration and immediately restores it.
             mDesktopOwnership.markDesktop(taskId);
-            if (!mFullscreenTaskArea.restoreTask(mService, displayId, taskId,
-                    new Rect(bounds), densityDpi)) {
+            // A background task waits behind HOME until it shows, as its new frame starts.
+            retainDesktopWindows();
+            if (!showFramedWindow(displayId, taskId, bounds,
+                    captionless ? WindowFrameGeometry.NONE : null, densityDpi)
+                    && !mFullscreenTaskArea.restoreTask(mService, displayId, taskId,
+                            new Rect(bounds), densityDpi, captionless
+                                    ? FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW
+                                    : FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM, null)) {
                 throw new IllegalStateException("could not enter the windowed workspace");
             }
             reportDesktopTaskOwnership();
@@ -722,6 +1134,69 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                     "cannot attach windowed task: "
                             + usefulMessage(error),
                     error);
+        }
+    }
+
+    /**
+     * Moves a running task of display {@code sourceDisplayId} into this Desktop as a window at
+     * window {@code bounds} in MagicDesk's frame, maximized captionless with {@code captionless}:
+     * the frame waits hidden on the display, and the transfer that moves the task shows it in
+     * its frame; see {@link ShellWindowFrames#transfer}. The task becomes a Desktop window, as an
+     * attached one does. Returns the transfer's report, {@code surfaceReference} naming the
+     * desktop pixel its surface observation samples, or null.
+     */
+    String transferWindowedTask(
+            final int displayId,
+            final int taskId,
+            final int sourceDisplayId,
+            final Rect bounds,
+            final int densityDpi,
+            final boolean captionless,
+            final String surfaceReference) {
+        if (mClosed) {
+            throw new IllegalStateException("task observer is closed");
+        }
+        if (displayId != mConfiguredDisplayId) {
+            throw new IllegalArgumentException("display is not configured: " + displayId);
+        }
+        if (mWindowFrames.style() == null) {
+            throw new IllegalStateException("Desktop does not frame windows");
+        }
+        if (taskId < 0 || sourceDisplayId < 0 || sourceDisplayId == displayId
+                || bounds == null || bounds.isEmpty()) {
+            throw new IllegalArgumentException("invalid window transfer");
+        }
+        final DesktopTransitionSurfaceProbe.Reference reference = surfaceReference == null
+                ? null : DesktopTransitionSurfaceProbe.Reference.parse(
+                        surfaceReference.trim().split("\\s+"), 0);
+        try (ShellDesktopFocusController.FocusTransfer ignored =
+                mFocusController.beginFocusTransfer()) {
+            // Claim before submitting the transition, as an attached window is. Preparing the
+            // task on its source reports it there, which must not withdraw the claim.
+            mDesktopOwnership.beginArrival(taskId);
+            // A window can wait behind HOME as it arrives, as its new frame starts.
+            retainDesktopWindows();
+            boolean returned = false;
+            try {
+                final DesktopTransitionSurfaceProbe.Result observation = mWindowFrames.transfer(
+                        displayId, taskId, sourceDisplayId, new Rect(bounds),
+                        captionless ? WindowFrameGeometry.NONE : null, densityDpi, reference);
+                return TaskDisplayAreaLaunchCommand.moveReport(taskId, observation);
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                // A task that a failed transfer returned to its source is no window here.
+                try {
+                    returned = HiddenTaskApi.findTask(mService, displayId, taskId) == null;
+                } catch (ReflectiveOperationException | RuntimeException lookup) {
+                    error.addSuppressed(lookup);
+                }
+                throw error;
+            } finally {
+                mDesktopOwnership.finishArrival(taskId, !returned);
+                reportDesktopTaskOwnership();
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            throw new IllegalStateException(
+                    "cannot transfer windowed task: " + usefulMessage(error), error);
         }
     }
 
@@ -761,11 +1236,13 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         }
     }
 
+    /** Launches a Desktop window: freeform, or captionless when it is maximized. */
     int launchWindowedTask(
             final int displayId,
             final Intent intent,
             final Rect bounds,
-            final int densityDpi) {
+            final int densityDpi,
+            final boolean captionless) {
         if (mClosed) {
             throw new IllegalStateException("task observer is closed");
         }
@@ -777,7 +1254,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 mFocusController.beginFocusTransfer()) {
             mFullscreenTaskArea.prepareLaunch(mService, displayId);
             final int taskId = mTaskLauncher.launchWindowed(
-                    displayId, intent, bounds, null, true, densityDpi);
+                    displayId, intent, windowReveal(bounds, densityDpi, captionless));
             return finishTaskLaunch(taskId);
         } catch (ReflectiveOperationException | RuntimeException error) {
             throw new IllegalStateException(
@@ -831,10 +1308,12 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             throw new IllegalArgumentException(
                     "display is not configured: " + displayId);
         }
+        // A window opens freeform, or captionless when it is maximized.
+        final boolean window = ShellDesktopTaskOwnership.isWindowMode(windowingMode);
         try (ShellDesktopFocusController.FocusTransfer transfer =
                 mFocusController.beginFocusTransfer()) {
             final int taskId;
-            if (existingTaskId >= 0 || windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM) {
+            if (existingTaskId >= 0 || window) {
                 mFullscreenTaskArea.prepareLaunch(mService, displayId);
             }
             if (existingTaskId >= 0) {
@@ -845,7 +1324,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                         shortcutId,
                         user);
                 taskId = existingTaskId;
-            } else if (windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM) {
+            } else if (window) {
                 if (bounds == null || bounds.isEmpty()) {
                     throw new IllegalArgumentException(
                             "windowed shortcut requires bounds");
@@ -855,10 +1334,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                         packageName,
                         shortcutId,
                         user,
-                        bounds,
-                        null,
-                        true,
-                        densityDpi);
+                        windowReveal(bounds, densityDpi, windowingMode
+                                == FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW));
             } else if (windowingMode
                     == FrameworkTaskSnapshot.WINDOWING_MODE_FULLSCREEN) {
                 taskId = mFullscreenTaskArea.launchFullscreen(
@@ -899,10 +1376,12 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             throw new IllegalArgumentException(
                     "display is not configured: " + displayId);
         }
+        // A window opens freeform, or captionless when it is maximized.
+        final boolean window = ShellDesktopTaskOwnership.isWindowMode(windowingMode);
         try (ShellDesktopFocusController.FocusTransfer transfer =
                 mFocusController.beginFocusTransfer()) {
             final int taskId;
-            if (existingTaskId >= 0 || windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM) {
+            if (existingTaskId >= 0 || window) {
                 mFullscreenTaskArea.prepareLaunch(mService, displayId);
             }
             if (existingTaskId >= 0) {
@@ -913,8 +1392,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                         expectedComponent,
                         pendingIntent);
                 taskId = existingTaskId;
-            } else if (windowingMode
-                    == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM) {
+            } else if (window) {
                 if (bounds == null || bounds.isEmpty()) {
                     throw new IllegalArgumentException(
                             "windowed pending Activity requires bounds");
@@ -924,10 +1402,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                         expectedPackage,
                         expectedComponent,
                         pendingIntent,
-                        bounds,
-                        null,
-                        true,
-                        densityDpi);
+                        windowReveal(bounds, densityDpi, windowingMode
+                                == FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW));
             } else if (windowingMode
                     == FrameworkTaskSnapshot.WINDOWING_MODE_FULLSCREEN) {
                 taskId = mFullscreenTaskArea.launchFullscreen(
@@ -976,6 +1452,10 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         }
         try (ShellDesktopFocusController.FocusTransfer ignored =
                 mFocusController.beginFocusTransfer()) {
+            // Android receives framed windows as the freeform windows they were.
+            for (final int taskId : taskIds) {
+                mWindowFrames.unframe(taskId);
+            }
             mFullscreenTaskArea.releaseToAndroid(mService, mConfiguredDisplayId, taskIds);
         } catch (ReflectiveOperationException | RuntimeException error) {
             final var tasks = new HiddenTaskApi.DisplayTasks(mService, mConfiguredDisplayId);
@@ -1464,6 +1944,15 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             return;
         }
         mClosed = true;
+        closeSafely("window frames", mWindowFrames::close);
+        closeSafely("captionless windows", () -> restoreCaptionlessWindows(mConfiguredDisplayId));
+        closeSafely("recents retention", () -> {
+            try {
+                mRecentsRetention.close();
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException(error);
+            }
+        });
         mFreeformPolicy.configure(Display.INVALID_DISPLAY);
         mSecondaryHomeStartPolicy.configure(Display.INVALID_DISPLAY);
         final boolean registered = mRegistered;
@@ -1506,17 +1995,37 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         }
     }
 
-    private synchronized void reportDesktopTaskOwnership() {
-        final int displayId = mConfiguredDisplayId;
-        final int[] taskIds = mDesktopOwnership.desktopTaskIds();
-        if (displayId == mReportedOwnershipDisplayId
-                && Arrays.equals(taskIds, mReportedDesktopTaskIds)) {
-            return;
+    private void reportDesktopTaskOwnership() {
+        synchronized (this) {
+            final int displayId = mConfiguredDisplayId;
+            final int[] taskIds = mDesktopOwnership.desktopTaskIds();
+            if (displayId != mReportedOwnershipDisplayId
+                    || !Arrays.equals(taskIds, mReportedDesktopTaskIds)) {
+                mReportedOwnershipDisplayId = displayId;
+                mReportedDesktopTaskIds = taskIds;
+                callCallback(() -> mCallback.onDesktopTaskOwnershipChanged(
+                        displayId, taskIds));
+            }
         }
-        mReportedOwnershipDisplayId = displayId;
-        mReportedDesktopTaskIds = taskIds;
-        callCallback(() -> mCallback.onDesktopTaskOwnershipChanged(
-                displayId, taskIds));
+        retainDesktopWindows();
+    }
+
+    /**
+     * Keeps the Desktop's windows on the home display out of recents trimming, as its ownership
+     * names them now: a window that Desktop claimed may wait behind HOME before it is reported.
+     * Costs nothing while the windows stay the same.
+     */
+    private void retainDesktopWindows() {
+        try {
+            synchronized (this) {
+                mRecentsRetention.target(mConfiguredDisplayId, mDesktopOwnership.desktopTaskIds(),
+                        mDesktopOwnership.desktopHostTaskId());
+            }
+            // A framework transaction, outside this observer's lock; the latest target wins.
+            mRecentsRetention.apply();
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "could not keep desktop windows from recents trimming", error);
+        }
     }
 
     private void preservePhoneTouchpad(int frontTaskId) {

@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "preset": "dark",
   "backdrop": { "opacity": 0.9, "blurRadiusDp": 20 },
   "resources": {
@@ -11,5 +11,6 @@
       "source": "half4 main(float2 p) {\n  float2 uv = (p - 0.5 * md_resolution) / min(md_resolution.x, md_resolution.y);\n  float t = md_time * speed;\n  float field = uv.y + 0.17 * sin(uv.x * 4.0 + t) + 0.08 * sin(uv.x * 7.0 - t * 0.7);\n  float edge = abs(fract(field * spacing) - 0.5);\n  float line = 1.0 - smoothstep(0.018, 0.045, edge);\n  return mix(base, ink, half(line * 0.55));\n}"
     }
   },
+  "windowFrame": { "radiusDp": 8 },
   "motion": { "wallpaper": true }
 }

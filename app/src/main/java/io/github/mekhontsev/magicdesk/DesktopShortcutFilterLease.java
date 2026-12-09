@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.provider.Settings;
 import android.util.AtomicFile;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.FileOutputStream;
@@ -12,38 +13,58 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/** Shell-owned enablement of our key filter, preserving other accessibility services. */
+/**
+ * Shell-owned enablement of our key filter, preserving other accessibility services.
+ *
+ * <p>The journal records what MagicDesk changed. A retained filter stays enabled after its
+ * session ends: some firmware warns on every newly enabled accessibility service, and the
+ * filter passes all keys through while no display is routed. The journal keeps the original
+ * settings until a later release without retention restores them.
+ */
 final class DesktopShortcutFilterLease {
     private static final ComponentName COMPONENT = new ComponentName(
             BuildConfig.APPLICATION_ID, DesktopShortcutService.class.getName());
-    void acquire() throws IOException {
-        release();
-        AtomicFile journal = new AtomicFile(RuntimeDataPaths.journal("shortcut-filter.json").toFile());
+
+    void acquire(final boolean retain) throws IOException {
+        final JSONObject existing = readJournal();
         final Set<String> services = readServices();
         final boolean added = services.add(COMPONENT.flattenToString());
-        final String previous = get(Settings.Secure.ACCESSIBILITY_ENABLED);
-        FileOutputStream stream = null;
         try {
-            final JSONObject record = new JSONObject().put("added", added)
-                    .put("previousEnabled", previous == null ? JSONObject.NULL : previous);
-            stream = journal.startWrite();
-            stream.write(record.toString().getBytes(StandardCharsets.UTF_8));
-            journal.finishWrite(stream);
-        } catch (Exception error) {
-            if (stream != null) journal.failWrite(stream);
+            // An earlier record keeps ownership and the settings from before MagicDesk.
+            final JSONObject record = existing != null ? existing : new JSONObject()
+                    .put("added", added).put("previousEnabled", nullable(get(Settings.Secure.ACCESSIBILITY_ENABLED)));
+            if (added) record.put("added", true);
+            writeJournal(record.put("retain", retain));
+        } catch (JSONException error) {
             throw new IOException("cannot journal shortcut filter ownership", error);
         }
         if (added) writeServices(services);
         put(Settings.Secure.ACCESSIBILITY_ENABLED, "1");
     }
 
+    /** Releases the filter unless it is retained. */
     void release() throws IOException {
-        AtomicFile journal = new AtomicFile(RuntimeDataPaths.journal("shortcut-filter.json").toFile());
-        if (!journal.getBaseFile().exists()) return;
+        final JSONObject record = readJournal();
+        if (record != null && !record.optBoolean("retain")) restore(record);
+    }
+
+    /** Changes retention of an acquired filter; without retention and a session it is restored. */
+    void setRetained(final boolean retain, final boolean active) throws IOException {
+        final JSONObject record = readJournal();
+        if (record == null) return;
+        if (retain || active) {
+            try {
+                writeJournal(record.put("retain", retain));
+            } catch (JSONException error) {
+                throw new IOException("cannot journal shortcut filter ownership", error);
+            }
+        } else {
+            restore(record);
+        }
+    }
+
+    private void restore(final JSONObject record) throws IOException {
         try {
-            final byte[] bytes = journal.readFully();
-            if (bytes.length > 4096) throw new IOException("oversized shortcut filter journal");
-            final JSONObject record = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             final Set<String> services = readServices();
             if (record.getBoolean("added") && services.remove(COMPONENT.flattenToString())) {
                 writeServices(services);
@@ -55,10 +76,43 @@ final class DesktopShortcutFilterLease {
                 put(Settings.Secure.ACCESSIBILITY_ENABLED, record.isNull("previousEnabled")
                         ? null : record.getString("previousEnabled"));
             }
-            journal.delete();
-        } catch (Exception error) {
+            journal().delete();
+        } catch (JSONException error) {
             throw new IOException("cannot restore shortcut filter settings", error);
         }
+    }
+
+    private static AtomicFile journal() throws IOException {
+        return new AtomicFile(RuntimeDataPaths.journal("shortcut-filter.json").toFile());
+    }
+
+    private static JSONObject readJournal() throws IOException {
+        final AtomicFile journal = journal();
+        if (!journal.getBaseFile().exists()) return null;
+        final byte[] bytes = journal.readFully();
+        if (bytes.length > 4096) throw new IOException("oversized shortcut filter journal");
+        try {
+            return new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        } catch (JSONException error) {
+            throw new IOException("cannot read shortcut filter journal", error);
+        }
+    }
+
+    private static void writeJournal(final JSONObject record) throws IOException {
+        final AtomicFile journal = journal();
+        FileOutputStream stream = null;
+        try {
+            stream = journal.startWrite();
+            stream.write(record.toString().getBytes(StandardCharsets.UTF_8));
+            journal.finishWrite(stream);
+        } catch (IOException error) {
+            if (stream != null) journal.failWrite(stream);
+            throw new IOException("cannot journal shortcut filter ownership", error);
+        }
+    }
+
+    private static Object nullable(final String value) {
+        return value == null ? JSONObject.NULL : value;
     }
 
     private Set<String> readServices() throws IOException {

@@ -35,6 +35,11 @@ final class FrameworkWindowGeometry {
         return new Plan(displayBounds, scale);
     }
 
+    /** Geometry for a window outside freeform, which firmware does not scale. */
+    static Plan unscaled(Rect displayBounds) {
+        return new Plan(displayBounds, 1f);
+    }
+
     static Plan capture(Object task) throws ReflectiveOperationException {
         return new Plan(scale(task, HiddenTaskApi.getTaskWindowingMode(task)),
                 HiddenTaskApi.readBounds(task));

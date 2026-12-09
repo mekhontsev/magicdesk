@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.app.Dialog;
+import android.graphics.Color;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,6 +25,12 @@ final class UiPanelWindow implements AutoCloseable {
         window.setCallback(null);
         window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_PANEL);
         window.setDecorFitsSystemWindows(false);
+        // A panel painted through a system-bar inset draws that background itself: legacy
+        // decor leaves the inset black, even below a transparent status bar.
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.setStatusBarContrastEnforced(false);
+        window.setNavigationBarContrastEnforced(false);
         try {
             window.setContentView(content);
             content.setBackground(null);
@@ -42,7 +49,10 @@ final class UiPanelWindow implements AutoCloseable {
 
     View view() { return window.getDecorView(); }
 
-    void attributes(WindowManager.LayoutParams params) { window.setAttributes(params); }
+    void attributes(WindowManager.LayoutParams params) {
+        params.flags |= WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
+        window.setAttributes(params);
+    }
 
     void backdropInsets(int left, int top, int right, int bottom) {
         if (insetsApplied && insets.left == left && insets.top == top && insets.right == right && insets.bottom == bottom) return;

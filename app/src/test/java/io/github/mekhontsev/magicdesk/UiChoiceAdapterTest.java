@@ -30,6 +30,7 @@ public final class UiChoiceAdapterTest {
                 static class UiAppearance {
                     static void backgroundTint(View v,UiColor role){}
                     static Object paint(Context c,UiColor fill,int radius,UiColor border){return fill;}
+                    static Object menu(Context c){return UiColor.PANEL;}
                     static void contents(View v){v.styled=true;}
                     static void background(View v,UiColor role){v.background=role;}
                 }

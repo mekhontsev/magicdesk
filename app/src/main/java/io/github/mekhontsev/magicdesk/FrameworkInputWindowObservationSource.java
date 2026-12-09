@@ -236,7 +236,7 @@ final class FrameworkInputWindowObservationSource implements Closeable,
             final var window = HANDLE_ADAPTER.read(handle);
             if (window.displayId != displayId || !window.isFocusCandidate()) continue;
             // Never fall through a focused system window or a tokenless target to an app behind it.
-            int type = InputWindowHandle.class.getField("layoutParamsType").getInt(handle);
+            final int type = window.type;
             if (type < 1 || type >= 2000) throw new IllegalStateException("focused window is not an application");
             IBinder token = (IBinder) InputWindowHandle.class.getMethod("getWindowToken").invoke(handle);
             if (token == null) throw new IllegalStateException("focused window has no input-method endpoint");
@@ -364,6 +364,7 @@ final class FrameworkInputWindowObservationSource implements Closeable,
         final Field name;
         final Field ownerUid;
         final Field inputConfig;
+        final Field layoutParamsType;
         final boolean available;
 
         private InputWindowHandleAdapter(
@@ -371,12 +372,14 @@ final class FrameworkInputWindowObservationSource implements Closeable,
                 final Field packageName,
                 final Field name,
                 final Field ownerUid,
-                final Field inputConfig) {
+                final Field inputConfig,
+                final Field layoutParamsType) {
             this.displayId = displayId;
             this.packageName = packageName;
             this.name = name;
             this.ownerUid = ownerUid;
             this.inputConfig = inputConfig;
+            this.layoutParamsType = layoutParamsType;
             available = true;
         }
 
@@ -386,6 +389,7 @@ final class FrameworkInputWindowObservationSource implements Closeable,
             name = null;
             ownerUid = null;
             inputConfig = null;
+            layoutParamsType = null;
             available = false;
         }
 
@@ -397,7 +401,8 @@ final class FrameworkInputWindowObservationSource implements Closeable,
                         type.getField("packageName"),
                         type.getField("name"),
                         type.getField("ownerUid"),
-                        type.getField("inputConfig"));
+                        type.getField("inputConfig"),
+                        type.getField("layoutParamsType"));
             } catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(TAG, "typed input-window fields unavailable", error);
                 return new InputWindowHandleAdapter();
@@ -411,7 +416,8 @@ final class FrameworkInputWindowObservationSource implements Closeable,
                     stringValue(packageName.get(handle)),
                     stringValue(name.get(handle)),
                     ownerUid.getInt(handle),
-                    inputConfig.getInt(handle));
+                    inputConfig.getInt(handle),
+                    layoutParamsType.getInt(handle));
         }
 
         private static String stringValue(final Object value) {

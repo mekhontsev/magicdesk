@@ -488,7 +488,7 @@ final class ShellDesktopFocusController implements AutoCloseable {
                 final int windowingMode =
                         HiddenTaskApi.getTaskWindowingMode(focusedTask);
                 if (requiresParentReorderForMissingWindow(windowingMode)) {
-                    // A freeform task is its own root. Reorder that root through
+                    // A Desktop window is its own root. Reorder that root through
                     // the normal activation path so WindowManager can rebuild
                     // the missing input target exposed after another root dies.
                     TaskWindowingCommand.focusTasks(
@@ -813,7 +813,8 @@ final class ShellDesktopFocusController implements AutoCloseable {
 
     static boolean requiresParentReorderForMissingWindow(
             final int windowingMode) {
-        return windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM;
+        // The focused task is a Desktop task, so this mode is one of its windows.
+        return ShellDesktopTaskOwnership.isWindowMode(windowingMode);
     }
 
     static boolean isDesktopHostTarget(

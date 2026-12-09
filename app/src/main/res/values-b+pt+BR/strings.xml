@@ -742,7 +742,7 @@
     <string name="force_stop_message">Todas as janelas e serviços em segundo plano de %1$s serão encerrados.</string>
     <string name="shortcuts_title">Atalhos de teclado</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">Abrir em tela cheia</string>
+    <string name="shortcut_maximize_action">Maximizar e depois tela cheia</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">Restaurar, depois minimizar</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -766,7 +766,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">Salvar captura em Pictures</string>
     <string name="action_screenshot">Captura de tela</string>
-    <string name="action_capture">Captura</string>
     <string name="action_reset">Redefinir</string>
     <string name="action_record_screen">Gravar tela</string>
     <string name="action_recording_starting">Iniciando…</string>
@@ -1265,4 +1264,17 @@
     <string name="capsule_preparing">Preparando o aplicativo Linux…</string>
     <string name="capsule_uninstall">Desinstalar o aplicativo Linux</string>
     <string name="capsule_uninstall_data">Desinstalar %1$s e excluir os arquivos privados do Linux? O ambiente original no MagicDesk será mantido. Para preservar as alterações, primeiro exporte um backup no aplicativo.</string>
+    <string name="action_minimize_window">Minimizar janela</string>
+    <string name="action_maximize_window">Maximizar</string>
+    <string name="settings_compat_window_frames">Desenhar barras de título e bordas de janela do MagicDesk</string>
+    <string name="appearance_windows">Janelas</string>
+    <string name="appearance_window_captions">Barras de título das janelas do MagicDesk</string>
+    <string name="appearance_window_controls">Botões da janela</string>
+    <string name="appearance_window_title">Título da janela</string>
+    <string name="appearance_window_title_height">Altura da barra de título (dp)</string>
+    <string name="appearance_window_border">Borda da janela (dp)</string>
+    <string name="appearance_window_radius">Raio dos cantos da janela (dp)</string>
+    <string name="appearance_window_captions_system">Padrão do Android</string>
+    <string name="appearance_window_captions_integrated">Igual à janela</string>
+    <string name="action_capture">Captura</string>
 </resources>

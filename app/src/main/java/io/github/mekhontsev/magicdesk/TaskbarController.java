@@ -223,7 +223,7 @@ final class TaskbarController {
         addButton(taskbar, Kind.SHOW_DESKTOP, showDesktop);
 
         final ImageButton taskOverview = taskbarButton(
-                R.drawable.ic_file_new_window,
+                R.drawable.ic_task_overview,
                 R.string.action_open_tasks);
         taskOverview.setOnClickListener(view ->
                 mActivity.toggleTaskOverview());
@@ -959,7 +959,7 @@ final class TaskbarController {
             final AndroidContentPayload content,
             final DragAndDropPermissions permissions) {
         final int displayId = mActivity.getCurrentDisplayId();
-        if (task != null && !task.isFreeform() && !task.isFullscreen()) {
+        if (task != null && !task.isDesktopWindow() && !task.isFullscreen()) {
             if (permissions != null) {
                 permissions.release();
             }
@@ -973,7 +973,7 @@ final class TaskbarController {
         final DesktopLaunchPresentation presentation = task == null
                 ? DesktopLaunchPresentation.automatic()
                 : DesktopLaunchPresentation.forMode(
-                        task.isFreeform()
+                        task.isDesktopWindow()
                                 ? DesktopLaunchMode.WINDOWED
                                 : DesktopLaunchMode.FULLSCREEN)
                         .withPreferredTask(task.taskId);

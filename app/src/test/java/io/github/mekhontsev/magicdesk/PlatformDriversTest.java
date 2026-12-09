@@ -37,6 +37,7 @@ public final class PlatformDriversTest {
         assertTrue(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.ACTIVITY_HANDOFF_REPAIR));
         assertTrue(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY));
         assertTrue(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.STALE_RECENTS_CLEANUP));
+        assertTrue(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.WINDOW_FRAMES));
         assertEquals(
                 "persist.wm.debug.desktop_mode_enforce_device_restrictions",
                 driver.windowing().restrictionsPropertyKey());
@@ -79,6 +80,7 @@ public final class PlatformDriversTest {
         assertFalse(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.ACTIVITY_HANDOFF_REPAIR));
         assertFalse(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY));
         assertFalse(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.STALE_RECENTS_CLEANUP));
+        assertTrue(driver.features().compatibilityDefaults.enabled(DesktopCompatibilityPolicy.Option.WINDOW_FRAMES));
         assertTrue(driver.additionalLaunchTargets().isEmpty());
         assertNull(driver.windowing().restrictionsPropertyKey());
         assertNull(driver.windowing().roundedCornersPropertyKey());
@@ -138,6 +140,8 @@ public final class PlatformDriversTest {
                 DesktopCompatibilityPolicy.Option.ACTIVITY_HANDOFF_REPAIR));
         assertTrue(driver.features().compatibilityDefaults.enabled(
                 DesktopCompatibilityPolicy.Option.FOCUS_REPAIR));
+        assertTrue(driver.features().compatibilityDefaults.enabled(
+                DesktopCompatibilityPolicy.Option.WINDOW_FRAMES));
         assertEquals("android", driver.selection()
                 .provider(PlatformComponent.PROJECTION).id);
         assertFalse(driver.projection().supportsOutputConfiguration());

@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -11,6 +12,16 @@ import java.util.Set;
 
 public final class ShellTaskLauncherTest {
     private static final int DISPLAY_ID = 9;
+
+    @Test
+    public void androidShowsAMaximizedWindowCaptionlessAndOthersFreeform() {
+        assertEquals(FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW,
+                ShellTaskLauncher.androidWindow(null, new Rect(),
+                        DesktopTaskDensity.UNCHANGED, true).windowingMode());
+        assertEquals(FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM,
+                ShellTaskLauncher.androidWindow(null, new Rect(),
+                        DesktopTaskDensity.UNCHANGED, false).windowingMode());
+    }
 
     @Test
     public void matchingStandardTaskSatisfiesLaunchContract() {

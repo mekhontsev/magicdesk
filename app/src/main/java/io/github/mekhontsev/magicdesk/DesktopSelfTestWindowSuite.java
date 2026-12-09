@@ -8,6 +8,7 @@ import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.STEP_TIMEOUT_M
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.findTaskById;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.waitForFrontTask;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.waitForTask;
+import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.waitForTaskAbsent;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -30,6 +31,8 @@ final class DesktopSelfTestWindowSuite {
             DesktopSelfTestComponents.PACKAGE_NAME;
     private static final String FIXTURE_CLASS =
             DesktopSelfTestComponents.FIXTURE_CLASS;
+    /** The title strip's restore button, which a maximized window without a title bar has. */
+    static final String TITLE_BAND_RESTORE = "title_band.restore";
     private static final String BROWSER_FIXTURE_CLASS =
             DesktopSelfTestComponents.BROWSER_FIXTURE_CLASS;
     private static final int SIMULATED_WIDTH = 1920;
@@ -37,6 +40,8 @@ final class DesktopSelfTestWindowSuite {
     private static final int SIMULATED_DENSITY = 160;
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
     private static final int WINDOWING_MODE_FREEFORM = 5;
+    private static final int WINDOWING_MODE_MULTI_WINDOW =
+            FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW;
 
     private DesktopSelfTestWindowSuite() {
     }
@@ -117,6 +122,7 @@ final class DesktopSelfTestWindowSuite {
         final DesktopSelfTestInputSuite.CaptionReference
                 requestedCaptionReference =
                 DesktopSelfTestInputSuite.captureCaptionReference(
+                        targetDisplayId,
                         captureSource,
                         requestedWindowBounds,
                         geometry);
@@ -151,14 +157,15 @@ final class DesktopSelfTestWindowSuite {
                 });
         final TaskStackParser.Entry settledWindow = require(result,
                 "WINDOW-010",
-                "Verify direct launch settles as freeform",
+                "Verify direct launch settles as a floating window",
                 () -> {
+                    final DesktopSelfTestTasks.WindowPresentation presentation =
+                            presentation(targetDisplayId);
                     final TaskStackParser.Entry task = waitForTask(
                             targetDisplayId,
                             FIXTURE_CLASS,
                             entry -> entry.taskId == targetFixtureTaskId
-                                    && "freeform".equals(
-                                            entry.windowingMode)
+                                    && presentation.floating(entry)
                                     && geometry.containsWindow(
                                             DesktopSelfTestGeometry.toRect(
                                                     entry.bounds)));
@@ -189,6 +196,7 @@ final class DesktopSelfTestWindowSuite {
                 surfaceReference);
         final DesktopSelfTestInputSuite.CaptionReference captionReference =
                 DesktopSelfTestInputSuite.alignCaptionReference(
+                        targetDisplayId,
                         requestedCaptionReference,
                         windowBounds,
                         settledGeometry);
@@ -242,24 +250,32 @@ final class DesktopSelfTestWindowSuite {
                         "Preserve desktop surface during task transfer",
                         taskTransfer.probeError);
             } else {
-                final boolean directFreeformFront =
-                        taskTransfer.firstFront.windowingMode
-                                == WINDOWING_MODE_FREEFORM
-                                && taskTransfer.firstFront.displayId
-                                        == targetDisplayId
-                                && equalsObservationBounds(
-                                        taskTransfer.firstFront,
-                                        windowBounds);
-                result.add(!taskTransfer.surfaceChanged
-                            && directFreeformFront
-                            ? DesktopSelfTestResult.State.PASS
-                            : DesktopSelfTestResult.State.FAIL,
-                    "WINDOW-014",
-                    "Preserve desktop surface during task transfer",
-                    "first-front=" + taskTransfer.firstFront
+                check(result,
+                        "WINDOW-014",
+                        "Preserve desktop surface during task transfer",
+                        () -> {
+                    // The transferred window's first front state is already its final
+                    // presentation: freeform at its bounds, or its application inside the frame
+                    // that Desktop gives it.
+                    final DesktopSelfTestTasks.WindowPresentation transferred =
+                            presentation(targetDisplayId);
+                    final boolean directWindowFront =
+                            taskTransfer.firstFront.windowingMode
+                                    == transferredWindowingMode(transferred)
+                                    && taskTransfer.firstFront.displayId
+                                            == targetDisplayId
+                                    && equalsObservationBounds(
+                                            taskTransfer.firstFront,
+                                            transferred.applicationBounds(windowBounds));
+                    final String observed = "first-front=" + taskTransfer.firstFront
                             + ", pixels=" + taskTransfer.pixelSamples
                             + ", requested="
-                            + DesktopSelfTestGeometry.format(windowBounds));
+                            + DesktopSelfTestGeometry.format(windowBounds);
+                    if (taskTransfer.surfaceChanged || !directWindowFront) {
+                        throw new IOException(observed);
+                    }
+                    return observed;
+                });
             }
             require(result,
                     "WINDOW-OWNERSHIP-002",
@@ -283,16 +299,27 @@ final class DesktopSelfTestWindowSuite {
                     }
                     return "rendered";
                 });
-        require(result, "WINDOW-002", "Apply freeform bounds", () -> {
-            ShellAccess.run(TaskRepository.createFreeformTransitionCommand(
-                    targetDisplayId, targetFixtureTaskId, windowBounds));
-            ShellAccess.run(TaskFocusCommands.createShellCommand(
-                    targetDisplayId,
-                    Collections.singletonList(
-                            Integer.valueOf(targetFixtureTaskId))));
+        require(result, "WINDOW-002", "Apply window bounds", () -> {
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    presentation(targetDisplayId);
+            if (presentation.framesWindows()) {
+                // Android's mode change would leave the application inside its frame,
+                // under Android's caption; Desktop's window commands move the frame with it.
+                DesktopSelfTestInputSuite.setWindowedBounds(
+                        targetDisplayId, targetFixtureTaskId, windowBounds);
+                DesktopSelfTestInputSuite.focusTaskThroughDesktop(
+                        targetDisplayId, targetFixtureTaskId);
+            } else {
+                ShellAccess.run(TaskRepository.createFreeformTransitionCommand(
+                        targetDisplayId, targetFixtureTaskId, windowBounds));
+                ShellAccess.run(TaskFocusCommands.createShellCommand(
+                        targetDisplayId,
+                        Collections.singletonList(
+                                Integer.valueOf(targetFixtureTaskId))));
+            }
             final TaskStackParser.Entry task = waitForTask(
                     targetDisplayId, targetFixtureTaskId,
-                    entry -> "freeform".equals(entry.windowingMode)
+                    entry -> presentation.floating(entry)
                             && entry.visible
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, windowBounds));
@@ -311,12 +338,30 @@ final class DesktopSelfTestWindowSuite {
                 settledGeometry,
                 captionReference);
         require(result, "WINDOW-003", "Enter true fullscreen", () -> {
+            final int initialArea = DesktopSelfTestTaskHierarchy.inspect(
+                    targetDisplayId, targetFixtureTaskId).featureId;
+            if (DesktopWindowTransitionController.captionMaximizesToFullscreen()) {
+                // Desktop windows a system entry under a legacy caption (NATIVE-FULLSCREEN);
+                // true fullscreen is its own command there.
+                final DesktopSelfTestTaskHierarchy.Snapshot owned = arrangeTaskAndWaitForHierarchy(
+                        targetDisplayId, targetFixtureTaskId, DesktopWindowAction.FULLSCREEN,
+                        WINDOWING_MODE_FULLSCREEN, null, null);
+                if (owned.featureId == initialArea) {
+                    throw new IOException("fullscreen stayed in the ordinary parent: " + owned);
+                }
+                return "task=" + targetFixtureTaskId + ", feature=" + owned.featureId;
+            }
             ShellAccess.run(TaskRepository.createFullscreenTransitionCommand(
                     targetDisplayId, targetFixtureTaskId));
             final TaskStackParser.Entry task = waitForTask(
                     targetDisplayId, targetFixtureTaskId,
                     entry -> "fullscreen".equals(entry.windowingMode));
-            return "task=" + task.taskId;
+            // The command bypasses the plane owner, as a native caption does.
+            // Its fullscreen hierarchy exists only after the observer adopts it.
+            final DesktopSelfTestTaskHierarchy.Snapshot adopted =
+                    awaitNativeFullscreenAdoption(
+                            targetDisplayId, task.taskId, initialArea);
+            return "task=" + task.taskId + ", feature=" + adopted.featureId;
         });
         require(result,
                 "TASKBAR-003",
@@ -326,12 +371,16 @@ final class DesktopSelfTestWindowSuite {
                                 targetDisplayId,
                                 captureSource,
                                 DesktopSelfTestFixtureAppearance.PRIMARY));
-        require(result, "WINDOW-004", "Restore freeform window", () -> {
+        require(result, "WINDOW-004", "Restore a floating window outside Desktop", () -> {
+            // Android's own mode change; a Desktop that frames windows adopts the
+            // restored window into a frame at the same window bounds.
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    presentation(targetDisplayId);
             ShellAccess.run(TaskRepository.createFreeformTransitionCommand(
                     targetDisplayId, targetFixtureTaskId, windowBounds));
             final TaskStackParser.Entry task = waitForTask(
                     targetDisplayId, targetFixtureTaskId,
-                    entry -> "freeform".equals(entry.windowingMode)
+                    entry -> presentation.floating(entry)
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, windowBounds));
             return DesktopSelfTestGeometry.format(task.bounds);
@@ -340,17 +389,21 @@ final class DesktopSelfTestWindowSuite {
                 result,
                 "CAPTION-002",
                 "Verify restored caption structure",
+                targetDisplayId,
                 targetFixtureTaskId,
                 windowBounds);
         DesktopSelfTestInputSuite.verifyCaptionSurface(
                 result,
                 "CAPTION-SURFACE-002",
                 "Verify restored caption surface",
-                targetFixtureTaskId);
+                targetDisplayId,
+                targetFixtureTaskId,
+                windowBounds);
         DesktopSelfTestInputSuite.verifyCaptionRendering(
                 result,
                 "CAPTION-004",
                 "Verify restored caption rendering",
+                targetDisplayId,
                 captureSource,
                 targetFixtureTaskId,
                 windowBounds,
@@ -367,6 +420,7 @@ final class DesktopSelfTestWindowSuite {
         final DesktopSelfTestInputSuite.CaptionReference
                 browserCaptionReference =
                 DesktopSelfTestInputSuite.alignCaptionReference(
+                        targetDisplayId,
                         captionReference,
                         browserBounds,
                         settledGeometry);
@@ -436,12 +490,13 @@ final class DesktopSelfTestWindowSuite {
                         throw new IOException(
                                 "Android reused the primary test task");
                     }
+                    final DesktopSelfTestTasks.WindowPresentation presentation =
+                            presentation(displayId);
                     final TaskStackParser.Entry settled = waitForTask(
                             displayId,
                             BROWSER_FIXTURE_CLASS,
                             entry -> entry.taskId == observation.taskId
-                                    && "freeform".equals(
-                                            entry.windowingMode)
+                                    && presentation.floating(entry)
                                     && DesktopSelfTestGeometry.matches(
                                             entry.bounds, expectedBounds));
                     return new SettledWindowLaunch(observation, settled);
@@ -467,12 +522,13 @@ final class DesktopSelfTestWindowSuite {
                         throw new IOException(
                                 "Android reused an existing test task");
                     }
+                    final DesktopSelfTestTasks.WindowPresentation presentation =
+                            presentation(displayId);
                     final TaskStackParser.Entry settled = waitForTask(
                             displayId,
                             FIXTURE_CLASS,
                             entry -> entry.taskId == observation.taskId
-                                    && "freeform".equals(
-                                            entry.windowingMode)
+                                    && presentation.floating(entry)
                                     && DesktopSelfTestGeometry.matches(
                                             entry.bounds,
                                             expectedBounds));
@@ -493,6 +549,8 @@ final class DesktopSelfTestWindowSuite {
                             geometry.displayBounds);
                     final int expectedRotation = displayRotation(
                             appContext, displayId);
+                    final DesktopSelfTestTasks.WindowPresentation presentation =
+                            presentation(displayId);
                     DesktopSelfTestInputSuite.focusTaskThroughDesktop(
                             displayId, immersiveTaskId);
                     waitForTask(
@@ -500,8 +558,7 @@ final class DesktopSelfTestWindowSuite {
                             BROWSER_FIXTURE_CLASS,
                             entry -> entry.taskId == immersiveTaskId
                                     && entry.visible
-                                    && "freeform".equals(
-                                            entry.windowingMode));
+                                    && presentation.floating(entry));
                     waitForFrontTask(displayId, immersiveTaskId);
                     DesktopSelfTestFixtureState.clearImmersive(appContext);
                     DesktopSelfTestActivity.requestImmersive(appContext, token, true);
@@ -604,18 +661,19 @@ final class DesktopSelfTestWindowSuite {
                     DesktopSelfTestActivity.requestImmersive(appContext, token, false);
                     DesktopSelfTestFixtureState.awaitImmersive(
                             appContext, token, displayId, false);
+                    final DesktopSelfTestTasks.WindowPresentation presentation =
+                            presentation(displayId);
                     final TaskStackParser.Entry task = waitForTask(
                             displayId,
                             BROWSER_FIXTURE_CLASS,
                             entry -> entry.taskId == immersiveTaskId
-                                    && "freeform".equals(
-                                            entry.windowingMode)
+                                    && presentation.floating(entry)
                                     && DesktopSelfTestGeometry.matches(
                                             entry.bounds,
                                             expectedBounds));
                     final String caption = DesktopSelfTestInputSuite
                             .awaitCaptionStructure(
-                                    immersiveTaskId, expectedBounds);
+                                    displayId, immersiveTaskId, expectedBounds);
                     return DesktopSelfTestGeometry.format(task.bounds)
                             + ", " + caption;
                 });
@@ -649,17 +707,21 @@ final class DesktopSelfTestWindowSuite {
                 result,
                 "CAPTION-005",
                 "Verify application fullscreen restored caption",
+                displayId,
                 immersiveTaskId,
                 expectedBounds);
         DesktopSelfTestInputSuite.verifyCaptionSurface(
                 result,
                 "CAPTION-SURFACE-003",
                 "Verify application fullscreen restored caption surface",
-                immersiveTaskId);
+                displayId,
+                immersiveTaskId,
+                expectedBounds);
         DesktopSelfTestInputSuite.verifyCaptionRendering(
                 result,
                 "CAPTION-006",
                 "Verify application fullscreen restored caption rendering",
+                displayId,
                 captureSource,
                 immersiveTaskId,
                 expectedBounds,
@@ -768,6 +830,7 @@ final class DesktopSelfTestWindowSuite {
             final int[] peerTaskIds,
             final Rect[] peerRestoreBounds) throws IOException {
         DesktopSelfTestHostObserver.stage("WINDOW-020-CLEANUP");
+        final DesktopSelfTestTasks.WindowPresentation presentation = presentation(displayId);
         for (int index = peerTaskIds.length - 1; index >= 0; index--) {
             final int peerTaskId = peerTaskIds[index];
             final Rect restoreBounds = peerRestoreBounds[index];
@@ -777,7 +840,7 @@ final class DesktopSelfTestWindowSuite {
                     displayId,
                     FIXTURE_CLASS,
                     entry -> entry.taskId == peerTaskId
-                            && "freeform".equals(entry.windowingMode)
+                            && presentation.floating(entry)
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, restoreBounds));
         }
@@ -792,15 +855,15 @@ final class DesktopSelfTestWindowSuite {
                 BROWSER_FIXTURE_CLASS,
                 entry -> entry.taskId == immersiveTaskId
                         && entry.visible
-                        && "freeform".equals(entry.windowingMode)
+                        && presentation.floating(entry)
                         && DesktopSelfTestGeometry.matches(
                                 entry.bounds, immersiveBounds));
         waitForFrontTask(displayId, immersiveTaskId);
         DesktopSelfTestInputSuite.waitForTaskInputFocus(
                 displayId, immersiveTaskId);
         return "peers=" + formatTaskIds(peerTaskIds)
-                + "/freeform, task=" + immersiveTaskId
-                + "/freeform/visible";
+                + "/floating, task=" + immersiveTaskId
+                + "/floating/visible";
     }
 
     private static String restorePrimaryFixture(
@@ -811,15 +874,16 @@ final class DesktopSelfTestWindowSuite {
                 Collections.singleton(Integer.valueOf(taskId)));
         DesktopSelfTestInputSuite.restoreFullscreenTaskThroughDesktop(
                 displayId, taskId);
+        final DesktopSelfTestTasks.WindowPresentation presentation = presentation(displayId);
         final TaskStackParser.Entry task = waitForTask(
                 displayId, taskId,
                 entry -> DesktopSelfTestComponents.isFixtureTask(entry)
-                        && "freeform".equals(entry.windowingMode)
+                        && presentation.floating(entry)
                         && DesktopSelfTestGeometry.matches(entry.bounds, bounds));
         DesktopSelfTestInputSuite.focusTaskThroughDesktop(displayId, taskId);
         waitForFrontTask(displayId, taskId);
         DesktopSelfTestInputSuite.waitForTaskInputFocus(displayId, taskId);
-        return "task=" + taskId + "/freeform, bounds="
+        return "task=" + taskId + "/floating, bounds="
                 + DesktopSelfTestGeometry.format(task.bounds)
                 + "; temporary fixtures closed";
     }
@@ -845,6 +909,7 @@ final class DesktopSelfTestWindowSuite {
             final DesktopSelfTestFixtureAppearance underlyingFixture,
             final int repetitions) throws IOException {
         final StringBuilder surfaceSamples = new StringBuilder();
+        final DesktopSelfTestTasks.WindowPresentation presentation = presentation(displayId);
         for (int index = 0; index < repetitions; index++) {
             DesktopSelfTestHostObserver.stage(
                     "WINDOW-019-ENTER-" + (index + 1));
@@ -874,7 +939,7 @@ final class DesktopSelfTestWindowSuite {
                     BROWSER_FIXTURE_CLASS,
                     entry -> entry.taskId == taskId
                             && entry.visible
-                            && "freeform".equals(entry.windowingMode)
+                            && presentation.floating(entry)
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, expectedBounds));
             waitForFrontTask(displayId, taskId);
@@ -1570,10 +1635,14 @@ final class DesktopSelfTestWindowSuite {
                     DesktopTaskDensity.UNCHANGED);
             final DesktopTaskLaunchProbe.Observation observation =
                     probe.awaitObservation();
+            // A Desktop that frames its windows shows the application inside its frame.
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    presentation(displayId);
             if (observation.taskId != taskId
                     || observation.displayId != displayId
-                    || observation.windowingMode != WINDOWING_MODE_FREEFORM
-                    || !equalsObservationBounds(observation, bounds)) {
+                    || observation.windowingMode != transferredWindowingMode(presentation)
+                    || !equalsObservationBounds(
+                            observation, presentation.applicationBounds(bounds))) {
                 throw new IOException(
                         "unexpected task front-state: " + observation);
             }
@@ -1730,6 +1799,7 @@ final class DesktopSelfTestWindowSuite {
             final Rect peerBounds,
             final DesktopSelfTestGeometry geometry) throws AbortSelfTest {
         final int[] temporaryTask = {-1};
+        final Rect[] windowedBounds = {null};
         DesktopSelfTestSteps.scenario(result, "NATIVE-FULLSCREEN",
                 "Native fullscreen peer order", () -> {
             final String token = "native-fullscreen-" + Long.toHexString(System.nanoTime());
@@ -1747,13 +1817,96 @@ final class DesktopSelfTestWindowSuite {
                 waitForFrontTask(displayId, launch.taskId);
                 awaitFreeformPeerOrder(displayId, hostTaskId, peerTaskId,
                         launch.taskId, peerBounds);
+                windowedBounds[0] = taskBounds(displayId, launch.taskId);
                 return launch.taskId;
             });
             final int initialArea = require(result, "NATIVE-FULLSCREEN-AREA",
                     "Capture native task's original parent", () ->
                     DesktopSelfTestTaskHierarchy.inspect(displayId, taskId).featureId);
+            // Legacy captions have only a fullscreen maximize; Desktop keeps it windowed.
+            final boolean captionMaximize = DesktopWindowTransitionController.captionMaximizesToFullscreen();
+            boolean framedWithoutCaptionMaximize;
+            try {
+                framedWithoutCaptionMaximize =
+                        !captionMaximize && presentation(displayId).framesWindows();
+            } catch (IOException undecided) {
+                // The steps below report an undecided framing themselves.
+                framedWithoutCaptionMaximize = false;
+            }
+            if (framedWithoutCaptionMaximize) {
+                // WMShell enters its native fullscreen from its own caption, which a framed
+                // window does not have; the frame's maximize is the caption-maximize branch.
+                for (final String prefix : new String[] {
+                        "NATIVE-FULLSCREEN-FRESH", "NATIVE-FULLSCREEN-REUSED"}) {
+                    final String reason = "Desktop frames its windows, which have no"
+                            + " native caption to enter native fullscreen";
+                    result.add(DesktopSelfTestResult.State.NOT_TESTED, prefix + "-ENTER",
+                            "Adopt a system fullscreen task", reason);
+                    result.add(DesktopSelfTestResult.State.NOT_TESTED, prefix + "-RESTORE",
+                            "Restore native fullscreen through Win+Down", reason);
+                    result.add(DesktopSelfTestResult.State.NOT_TESTED, prefix + "-PEER",
+                            "Keep the neighboring window above HOME after restore", reason);
+                }
+                return;
+            }
             for (int attempt = 1; attempt <= 2; attempt++) {
                 final String prefix = "NATIVE-FULLSCREEN-" + (attempt == 1 ? "FRESH" : "REUSED");
+                if (captionMaximize) {
+                    final boolean throughCaption = attempt == 1;
+                    // While the title strip hosts its controls, a maximized window drops
+                    // Android's caption and the strip restores it.
+                    final boolean[] captionless = {false};
+                    require(result, prefix + "-CAPTION-MAXIMIZE",
+                            "Maximize a window through its title bar into the work area", () -> {
+                        final Rect workArea = DesktopRuntimeBridge.getDesktopWorkAreaBounds(displayId);
+                        if (workArea == null || workArea.isEmpty()) {
+                            throw new IOException("desktop work area is unavailable");
+                        }
+                        captionless[0] = captionlessWindows(displayId);
+                        final int taskbarHidden = DesktopSelfTestHostObserver.taskbarHiddenGeneration();
+                        runCaptionMaximize(displayId, taskId, hostTaskId, false);
+                        final DesktopSelfTestTaskHierarchy.Snapshot maximized = awaitTaskHierarchy(
+                                displayId, taskId,
+                                captionless[0] ? WINDOWING_MODE_MULTI_WINDOW : WINDOWING_MODE_FREEFORM,
+                                workArea, initialArea);
+                        if (captionless[0]) {
+                            awaitWindowControl(displayId, taskId, TITLE_BAND_RESTORE);
+                        }
+                        requireTaskbarStayedVisible(taskbarHidden, "caption maximize");
+                        return maximized;
+                    });
+                    final boolean stripRestore = throughCaption && captionless[0];
+                    require(result, prefix + (stripRestore ? "-STRIP-RESTORE"
+                                    : throughCaption ? "-CAPTION-RESTORE" : "-RESTORE"),
+                            stripRestore
+                            ? "Restore the maximized window through the title strip"
+                            : throughCaption
+                            ? "Restore the maximized window through its title bar"
+                            : "Restore the maximized window through Win+Down", () -> {
+                        if (!throughCaption) {
+                            return arrangeTaskAndWaitForHierarchy(displayId, taskId,
+                                    DesktopWindowAction.RESTORE, WINDOWING_MODE_FREEFORM,
+                                    windowedBounds[0], initialArea);
+                        }
+                        final int taskbarHidden = DesktopSelfTestHostObserver.taskbarHiddenGeneration();
+                        if (stripRestore) {
+                            pressWindowControl(displayId, taskId, TITLE_BAND_RESTORE);
+                        } else {
+                            runCaptionMaximize(displayId, taskId, hostTaskId, true);
+                        }
+                        final DesktopSelfTestTaskHierarchy.Snapshot restored = awaitTaskHierarchy(
+                                displayId, taskId, WINDOWING_MODE_FREEFORM, windowedBounds[0],
+                                initialArea);
+                        requireTaskbarStayedVisible(taskbarHidden,
+                                stripRestore ? "strip restore" : "caption restore");
+                        return restored;
+                    });
+                    require(result, prefix + "-PEER",
+                            "Keep the neighboring window above HOME after restore", () ->
+                            awaitFreeformPeerOrder(displayId, hostTaskId, peerTaskId,
+                                    taskId, peerBounds));
+                    continue;
+                }
                 require(result, prefix + "-ENTER",
                         "Adopt a system fullscreen task", () -> {
                     // Enter outside MagicDesk's semantic gateway, as native
@@ -1762,16 +1915,7 @@ final class DesktopSelfTestWindowSuite {
                             DesktopSelfTestNativeFullscreenCommand.class.getName(),
                             displayId + " " + taskId + " " + hostTaskId));
                     final DesktopSelfTestTaskHierarchy.Snapshot observed =
-                            BoundedStateAwaiter.awaitIo(
-                                    BoundedStateAwaiter.Reason.TASK_HIERARCHY,
-                                    STEP_TIMEOUT_MILLIS, POLL_MILLIS,
-                                    () -> DesktopSelfTestTaskHierarchy.inspect(displayId, taskId),
-                                    task -> task.windowingMode == WINDOWING_MODE_FULLSCREEN
-                                            && task.featureId != initialArea && task.visible);
-                    if (observed.windowingMode != WINDOWING_MODE_FULLSCREEN
-                            || observed.featureId == initialArea || !observed.visible) {
-                        throw new IOException("native fullscreen was not adopted: " + observed);
-                    }
+                            awaitNativeFullscreenAdoption(displayId, taskId, initialArea);
                     DesktopSelfTestInputSuite.waitForTaskInputFocus(displayId, taskId);
                     return observed;
                 });
@@ -1793,6 +1937,150 @@ final class DesktopSelfTestWindowSuite {
             waitForFrontTask(displayId, peerTaskId);
             return "temporary window closed; original window retained";
         });
+    }
+
+    /** A caption's maximize passes through fullscreen only until Desktop windows it. */
+    private static void requireTaskbarStayedVisible(final int initialGeneration,
+            final String operation) throws IOException {
+        final int hidden = DesktopSelfTestHostObserver.taskbarHiddenGeneration() - initialGeneration;
+        if (hidden != 0) {
+            throw new IOException("taskbar became hidden " + hidden + " time(s) during " + operation);
+        }
+    }
+
+    /**
+     * Whether a maximized window drops Android's caption on this display. The title strip
+     * reports whether it hosts window controls once Desktop is prepared; unknown fails the stage.
+     */
+    static boolean captionlessWindows(final int displayId) throws IOException {
+        final Boolean captionless = DesktopWindowTransitionController.captionlessWindows(
+                DesktopRuntimeBridge.hostsWindowControls(displayId));
+        if (captionless == null) {
+            throw new IOException("the title strip did not report whether it hosts window controls");
+        }
+        return captionless.booleanValue();
+    }
+
+    /**
+     * Presses a window control that Desktop publishes, the title strip's or a frame's, with
+     * the production pointer route, as a user would.
+     */
+    static void pressWindowControl(final int displayId, final int taskId,
+            final String elementId) throws IOException {
+        final Rect control = awaitWindowControl(displayId, taskId, elementId);
+        DesktopSelfTestInputSuite.requireProductionPointerClick(
+                displayId, control.centerX(), control.centerY());
+    }
+
+    /** Waits until Desktop shows {@code elementId} for the task and returns its bounds. */
+    static Rect awaitWindowControl(final int displayId, final int taskId,
+            final String elementId) throws IOException {
+        final Rect control = BoundedStateAwaiter.awaitIo(
+                BoundedStateAwaiter.Reason.DISPLAY_STATE,
+                STEP_TIMEOUT_MILLIS, POLL_MILLIS,
+                () -> windowControl(displayId, taskId, elementId),
+                bounds -> bounds != null);
+        if (control == null) {
+            throw new IOException("Desktop did not show " + elementId
+                    + " for task " + taskId);
+        }
+        return control;
+    }
+
+    /** Where Desktop shows {@code elementId} for the task, or null while it does not. */
+    static Rect windowControl(final int displayId, final int taskId,
+            final String elementId) throws IOException {
+        final DesktopAutomationUiRegistry.Snapshot snapshot =
+                DesktopRuntimeBridge.getAutomationUiElements(displayId, elementId, false);
+        if (!snapshot.available) {
+            return null;
+        }
+        try {
+            for (int index = 0; index < snapshot.elements.length(); index++) {
+                final org.json.JSONObject element = snapshot.elements.getJSONObject(index);
+                if (!elementId.equals(element.optString("id"))
+                        || element.optInt("taskId", -1) != taskId
+                        || !element.optBoolean("visible")
+                        || !element.optBoolean("enabled")) {
+                    continue;
+                }
+                final org.json.JSONObject bounds = element.getJSONObject("bounds");
+                final Rect control = new Rect(bounds.getInt("left"), bounds.getInt("top"),
+                        bounds.getInt("right"), bounds.getInt("bottom"));
+                return control.isEmpty() ? null : control;
+            }
+        } catch (org.json.JSONException error) {
+            throw new IOException("unreadable Desktop UI elements", error);
+        }
+        return null;
+    }
+
+    /**
+     * Presses the maximize button of a window's title bar, or its restore button while the
+     * window is maximized, as a user would: MagicDesk's frame through the production pointer,
+     * or a legacy caption outside MagicDesk.
+     */
+    private static void runCaptionMaximize(final int displayId, final int taskId,
+            final int hostTaskId, final boolean maximized) throws IOException {
+        if (presentation(displayId).framesWindows()) {
+            pressWindowControl(displayId, taskId, frameControl(taskId,
+                    maximized ? "restore" : "maximize"));
+            return;
+        }
+        ShellAccess.run(AppProcessCommand.run(
+                DesktopSelfTestNativeFullscreenCommand.class.getName(),
+                displayId + " " + taskId + " " + hostTaskId + " caption"));
+    }
+
+    /** The automation id of a framed window's title bar control; see WindowFrameActivity. */
+    static String frameControl(final int taskId, final String action) {
+        return "window_frame.task." + taskId + "." + action;
+    }
+
+    /** How Desktop presents the windows of the display; see WindowPresentation. */
+    private static DesktopSelfTestTasks.WindowPresentation presentation(final int displayId)
+            throws IOException {
+        return DesktopSelfTestTasks.WindowPresentation.of(displayId);
+    }
+
+    /**
+     * The windowing mode of a task that a freeform transfer brings to a display: inside the
+     * window root of its frame while Desktop frames windows, freeform otherwise.
+     */
+    private static int transferredWindowingMode(
+            final DesktopSelfTestTasks.WindowPresentation presentation) {
+        return presentation.framesWindows()
+                ? WINDOWING_MODE_MULTI_WINDOW : WINDOWING_MODE_FREEFORM;
+    }
+
+    private static Rect taskBounds(final int displayId, final int taskId) throws IOException {
+        final TaskRepository.Snapshot snapshot = TaskRepository.loadNow(displayId);
+        for (final TaskRepository.TaskEntry task : snapshot.tasks) {
+            if (task.taskId == taskId && task.bounds != null && !task.bounds.isEmpty()) {
+                return new Rect(task.bounds);
+            }
+        }
+        throw new IOException("task bounds are unavailable: task=" + taskId
+                + " snapshot=" + snapshot.error);
+    }
+
+    /**
+     * Waits for the production observer to move a task that entered fullscreen
+     * outside the plane owner out of its original workspace area.
+     */
+    private static DesktopSelfTestTaskHierarchy.Snapshot awaitNativeFullscreenAdoption(
+            final int displayId, final int taskId, final int initialArea) throws IOException {
+        final DesktopSelfTestTaskHierarchy.Snapshot observed = BoundedStateAwaiter.awaitIo(
+                BoundedStateAwaiter.Reason.TASK_HIERARCHY,
+                STEP_TIMEOUT_MILLIS, POLL_MILLIS,
+                () -> DesktopSelfTestTaskHierarchy.inspect(displayId, taskId),
+                task -> task.windowingMode == WINDOWING_MODE_FULLSCREEN
+                        && task.featureId != initialArea && task.visible);
+        if (observed.windowingMode != WINDOWING_MODE_FULLSCREEN
+                || observed.featureId == initialArea || !observed.visible) {
+            throw new IOException("native fullscreen was not adopted: " + observed);
+        }
+        return observed;
     }
 
     private static String awaitFreeformPeerOrder(
@@ -1940,13 +2228,35 @@ final class DesktopSelfTestWindowSuite {
         if (!MagicDeskRuntime.arrangeTask(displayId, taskId, shortcut)) {
             throw new IOException("desktop task transition is unavailable");
         }
+        return awaitTaskHierarchy(displayId, taskId, expectedMode,
+                expectedBounds, expectedFeatureId);
+    }
+
+    /** Waits for a task's mode, bounds, focus and parent area after a transition. */
+    private static DesktopSelfTestTaskHierarchy.Snapshot awaitTaskHierarchy(
+            final int displayId,
+            final int taskId,
+            final int expectedMode,
+            final Rect expectedBounds,
+            final Integer expectedFeatureId) throws IOException {
+        // FREEFORM asks for a window with its title bar and MULTI_WINDOW for a captionless one,
+        // each as the display presents it at the expected bounds: a framed window filling the
+        // work area keeps its title bar alone. Without expected bounds FREEFORM asks for a
+        // floating window. A framed window's application is in its window root.
+        final DesktopSelfTestTasks.WindowPresentation presentation = presentation(displayId);
+        final int hierarchyMode = expectedMode == WINDOWING_MODE_FULLSCREEN
+                || !presentation.framesWindows() ? expectedMode : WINDOWING_MODE_MULTI_WINDOW;
         waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 entry -> entry.taskId == taskId
                         && (expectedMode == WINDOWING_MODE_FULLSCREEN
                                 ? "fullscreen".equals(entry.windowingMode)
-                                : "freeform".equals(entry.windowingMode))
+                                : expectedMode == WINDOWING_MODE_MULTI_WINDOW
+                                ? presentation.captionless(entry)
+                                : expectedBounds == null
+                                ? presentation.floating(entry)
+                                : presentation.presents(entry))
                         && (expectedBounds == null
                                 || DesktopSelfTestGeometry.matches(
                                         entry.bounds, expectedBounds)));
@@ -1963,7 +2273,7 @@ final class DesktopSelfTestWindowSuite {
             observed = DesktopSelfTestTaskHierarchy.inspect(
                     displayId, taskId);
             if (observed.displayId == displayId
-                    && observed.windowingMode == expectedMode
+                    && observed.windowingMode == hierarchyMode
                     && observed.visible
                     && (expectedFeatureId == null
                             || observed.featureId
@@ -1976,7 +2286,7 @@ final class DesktopSelfTestWindowSuite {
         } while (SystemClock.uptimeMillis() < deadline);
         throw new IOException("task hierarchy did not settle: observed="
                 + observed
-                + ", expected-mode=" + expectedMode
+                + ", expected-mode=" + hierarchyMode
                 + (expectedFeatureId == null
                         ? "" : ", expected-feature=" + expectedFeatureId));
     }
@@ -2005,7 +2315,7 @@ final class DesktopSelfTestWindowSuite {
         final DesktopTaskLaunchProbe.Observation secondLaunch = require(
                 result,
                 "WINDOW-011",
-                "Launch second freeform test window",
+                "Launch second floating test window",
                 () -> {
                     final DesktopTaskLaunchProbe.Observation observation =
                             preservePhoneTouchpad(() ->
@@ -2024,22 +2334,24 @@ final class DesktopSelfTestWindowSuite {
         sampleDesktopSurface(
                 surfaceObservation, surfaceReference, "front");
         final int secondTaskId = secondLaunch.taskId;
-        require(result, "WINDOW-012", "Place two freeform test windows", () -> {
+        require(result, "WINDOW-012", "Place two floating test windows", () -> {
             DesktopSelfTestFixtureState.awaitFirstFrame(
                     context, secondToken, displayId);
             sampleDesktopSurface(
                     surfaceObservation, surfaceReference, "first-frame");
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    presentation(displayId);
             ShellAccess.resizeTaskBounds(displayId, firstTaskId, leftBounds);
             ShellAccess.resizeTaskBounds(displayId, secondTaskId, rightBounds);
             waitForTask(displayId, FIXTURE_CLASS,
                     entry -> entry.taskId == firstTaskId
-                            && "freeform".equals(entry.windowingMode)
+                            && presentation.floating(entry)
                             && entry.visible
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, leftBounds));
             waitForTask(displayId, FIXTURE_CLASS,
                     entry -> entry.taskId == secondTaskId
-                            && "freeform".equals(entry.windowingMode)
+                            && presentation.floating(entry)
                             && entry.visible
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, rightBounds));
@@ -2068,10 +2380,21 @@ final class DesktopSelfTestWindowSuite {
                 secondToken,
                 rightBounds,
                 currentInputGeometry);
+        DesktopSelfTestFrameSuite.run(
+                context,
+                result,
+                displayId,
+                captureSource,
+                firstTaskId,
+                firstToken,
+                secondTaskId,
+                leftBounds,
+                DesktopSelfTestFixtureAppearance.PRIMARY,
+                currentInputGeometry);
         final FocusWindowPair freshPair = require(
                 result,
                 "WINDOW-021",
-                "Recreate freeform windows for maximized and fullscreen tests",
+                "Recreate floating windows for maximized and fullscreen tests",
                 () -> recreateFocusWindowPair(
                         context,
                         displayId,
@@ -2096,6 +2419,8 @@ final class DesktopSelfTestWindowSuite {
                 displayId,
                 captureSource,
                 currentInputGeometry);
+        DesktopSelfTestRecentsSuite.run(context, result, displayId, geometry);
+        DesktopSelfTestWindowCloseSuite.run(context, result, displayId, geometry);
     }
 
     private static FocusWindowPair recreateFocusWindowPair(
@@ -2136,12 +2461,13 @@ final class DesktopSelfTestWindowSuite {
         }
         DesktopSelfTestFixtureState.awaitFirstFrame(
                 context, secondToken, displayId);
+        final DesktopSelfTestTasks.WindowPresentation presentation = presentation(displayId);
         waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 task -> task.taskId == first.taskId
                         && task.visible
-                        && "freeform".equals(task.windowingMode)
+                        && presentation.floating(task)
                         && DesktopSelfTestGeometry.matches(
                                 task.bounds, firstBounds));
         waitForTask(
@@ -2149,7 +2475,7 @@ final class DesktopSelfTestWindowSuite {
                 FIXTURE_CLASS,
                 task -> task.taskId == second.taskId
                         && task.visible
-                        && "freeform".equals(task.windowingMode)
+                        && presentation.floating(task)
                         && DesktopSelfTestGeometry.matches(
                                 task.bounds, secondBounds));
         return new FocusWindowPair(
@@ -2160,6 +2486,17 @@ final class DesktopSelfTestWindowSuite {
     }
 
     private static void closeTaskThroughDesktop(
+            final int displayId,
+            final int taskId) throws IOException {
+        requestCloseThroughDesktop(displayId, taskId);
+        waitForTaskAbsent(taskId);
+    }
+
+    /**
+     * Has Desktop close the task as its taskbar does, and returns once Desktop accepted the
+     * close, before the window has gone.
+     */
+    static void requestCloseThroughDesktop(
             final int displayId,
             final int taskId) throws IOException {
         final TaskRepository.Snapshot snapshot =

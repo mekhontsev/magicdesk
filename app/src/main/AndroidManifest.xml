@@ -381,6 +381,18 @@
             android:taskAffinity="${applicationId}.task_area_backstop"
             android:theme="@style/TaskAreaBackstopTheme" />
 
+        <!-- The frame of a Desktop window that MagicDesk frames. Only the shell service
+             starts it, in the window root that holds the application task. -->
+        <activity
+            android:name=".WindowFrameActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.window_frame"
+            android:theme="@style/WindowFrameTheme" />
+
         <!-- Diagnostics also hosts the phone input guard for external tests. -->
         <activity
             android:name=".DiagnosticsActivity"

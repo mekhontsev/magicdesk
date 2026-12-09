@@ -45,7 +45,8 @@ final class ShellTaskObserverHandle implements Closeable {
             final Rect workAreaBounds,
             final int desktopHostTaskId,
             final boolean homeRole,
-            final DesktopCompatibilityPolicy compatibility) throws IOException {
+            final DesktopCompatibilityPolicy compatibility,
+            final WindowFraming windowFraming) throws IOException {
         if (displayBounds == null || workAreaBounds == null) {
             throw new IOException("missing task observer bounds");
         }
@@ -60,7 +61,9 @@ final class ShellTaskObserverHandle implements Closeable {
                 workAreaBounds.top,
                 workAreaBounds.right,
                 workAreaBounds.bottom,
-                desktopHostTaskId, homeRole, compatibility));
+                desktopHostTaskId, homeRole, compatibility,
+                windowFraming.encodedTitle(),
+                windowFraming.encodedBorder()));
     }
 
     boolean configureDesktopHomeDelegate(final int displayId, final int taskId,
@@ -136,6 +139,58 @@ final class ShellTaskObserverHandle implements Closeable {
                 densityDpi));
     }
 
+    boolean frameDesktopWindow(
+            final int displayId,
+            final int taskId,
+            final Rect bounds) throws IOException {
+        if (bounds == null || bounds.isEmpty()) {
+            return false;
+        }
+        return callServiceForResult(() -> mService.frameDesktopWindow(
+                mCallback, displayId, taskId, new Rect(bounds)));
+    }
+
+    boolean unframeDesktopWindow(final int displayId, final int taskId) throws IOException {
+        return callServiceForResult(() -> mService.unframeDesktopWindow(
+                mCallback, displayId, taskId));
+    }
+
+    String transferWindowedTask(
+            final int displayId,
+            final int taskId,
+            final int sourceDisplayId,
+            final Rect bounds,
+            final int densityDpi,
+            final boolean captionless,
+            final DesktopTransitionSurfaceProbe.Reference surfaceReference) throws IOException {
+        if (bounds == null || bounds.isEmpty()) {
+            throw new IOException("window transfer requires bounds");
+        }
+        return callServiceForResult(() -> mService.transferWindowedTask(
+                mCallback, displayId, taskId, sourceDisplayId, new Rect(bounds), densityDpi,
+                captionless,
+                surfaceReference == null ? null : surfaceReference.commandArguments()));
+    }
+
+    boolean maximizeCaptionlessTask(
+            final int displayId,
+            final int taskId,
+            final Rect bounds,
+            final int densityDpi) throws IOException {
+        if (bounds == null || bounds.isEmpty()) {
+            return false;
+        }
+        return callServiceForResult(() -> mService.maximizeCaptionlessTask(
+                mCallback,
+                displayId,
+                taskId,
+                bounds.left,
+                bounds.top,
+                bounds.right,
+                bounds.bottom,
+                densityDpi));
+    }
+
     boolean beginAppFullscreenTask(
             final int displayId,
             final int taskId,
@@ -167,7 +222,8 @@ final class ShellTaskObserverHandle implements Closeable {
             final int displayId,
             final int taskId,
             final Rect bounds,
-            final int densityDpi) throws IOException {
+            final int densityDpi,
+            final boolean captionless) throws IOException {
         if (bounds == null || bounds.isEmpty()) {
             return false;
         }
@@ -179,7 +235,8 @@ final class ShellTaskObserverHandle implements Closeable {
                 bounds.top,
                 bounds.right,
                 bounds.bottom,
-                densityDpi));
+                densityDpi,
+                captionless));
     }
 
     boolean protectExplicitFullscreenTask(
@@ -202,7 +259,8 @@ final class ShellTaskObserverHandle implements Closeable {
             final int displayId,
             final Intent intent,
             final Rect bounds,
-            final int densityDpi) throws IOException {
+            final int densityDpi,
+            final boolean captionless) throws IOException {
         if (bounds == null || bounds.isEmpty()) {
             throw new IOException("invalid desktop task bounds");
         }
@@ -214,7 +272,8 @@ final class ShellTaskObserverHandle implements Closeable {
                 bounds.top,
                 bounds.right,
                 bounds.bottom,
-                densityDpi));
+                densityDpi,
+                captionless));
     }
 
     int launchFullscreenTask(

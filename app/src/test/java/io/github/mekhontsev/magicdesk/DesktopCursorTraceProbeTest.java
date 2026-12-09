@@ -42,4 +42,20 @@ public final class DesktopCursorTraceProbeTest {
         assertNull(DesktopCursorTraceProbe.findPointerTransition(
                 log, "missing-marker"));
     }
+
+    @Test
+    public void findsAWindowFramesCursorTraceAfterMarker() {
+        final String log = "D/MagicDeskFrames( 42): "
+                + WindowFrameActivity.POINTER_TRACE + "1000 to 1014\n"
+                + "I/MagicDeskSelfTest: cursor-probe-current\n"
+                + "D/MagicDeskFrames( 42): "
+                + WindowFrameActivity.POINTER_TRACE + "1000 to 1000\n"
+                + "D/MagicDeskFrames( 42): "
+                + WindowFrameActivity.POINTER_TRACE + "1000 to 1014\n";
+
+        final String transition = DesktopCursorTraceProbe.findPointerTransition(
+                log, "cursor-probe-current");
+        assertEquals(WindowFrameActivity.POINTER_TRACE + "1000 to 1014", transition);
+        assertTrue(DesktopCursorTraceProbe.isPointerType(transition, 1014));
+    }
 }

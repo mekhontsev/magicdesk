@@ -16,7 +16,13 @@ public final class OwnedFocusFailureTest {
                     }
                     static int getTaskWindowingMode(Object task) { return 5; }
                 }
-                static class FrameworkTaskSnapshot { static final int WINDOWING_MODE_FREEFORM = 5; }
+                static class FrameworkTaskSnapshot {
+                    static final int WINDOWING_MODE_FREEFORM = 5, WINDOWING_MODE_MULTI_WINDOW = 6;
+                }
+                static class ShellDesktopTaskOwnership {
+                    static final int WINDOWING_MODE_FREEFORM = 5;
+                """ + RuntimeSourceFixture.methods("ShellDesktopTaskOwnership", "isWindowMode") + """
+                }
                 static int ownedSubmissions, rawSubmissions, samples, transfers, releases;
                 static boolean loseOwnership, owned = true, useRaw, inputReady, present;
                 static int commits, barriers;

@@ -26,7 +26,8 @@ public final class BoundedStateAwaiter {
         RUNTIME_READY,
         SYSTEM_UI_RESTART,
         RECORDING_STARTUP,
-        VENDOR_STATE
+        VENDOR_STATE,
+        BLUETOOTH_CONNECTION
     }
 
     interface Probe<T, E extends Exception> {

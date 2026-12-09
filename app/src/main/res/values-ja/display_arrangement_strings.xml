@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_arrangement_title">ディスプレイの配置</string>
+    <string name="display_arrangement_hint">実際の配置に合わせてディスプレイをドラッグします。接している辺の間でポインターを移動できます。</string>
+    <string name="display_arrangement_single">ディスプレイを配置するには、別のディスプレイを接続または作成してください。</string>
+    <string name="settings_pointer_crosses_displays">ディスプレイの端を越えてポインターを移動</string>
+    <string name="settings_retain_shortcut_filter">デスクトップを閉じた後もショートカット用ユーザー補助サービスを有効にしておく</string>
+</resources>

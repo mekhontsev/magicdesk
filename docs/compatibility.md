@@ -125,7 +125,9 @@ physical displays are reconciled by stable identity when they return.
 
 Control Panel highlights **Desktop: Limited** in the warning color when required setup is complete but
 WMShell advertises no desktop provider. The status opens an explanation of
-freeform fallback and firmware window-control limitations. **Unverified** means
+freeform fallback and firmware window-control limitations. On such firmware the
+caption's maximize button keeps a Desktop window in the work area instead of
+making it fullscreen; see [Legacy caption maximize](fullscreen-transitions.md#legacy-caption-maximize). **Unverified** means
 the provider probe could not be read, not that the provider is absent. These
 statuses do not change access grants or independent tool availability. Native
 provider detection is not a guarantee of correct captions on every firmware.
@@ -416,7 +418,7 @@ remain unavailable rather than being inferred.
 ## Creating a report
 
 1. Reproduce the problem once.
-2. Open **Tools > Diagnostics**. Device Setup also has a **Diagnostics** button
+2. Open **Settings > Diagnostics**. Device Setup also has a **Diagnostics** button
    when the desktop cannot start.
 3. Press **Refresh** after the failing operation has completed.
 4. Review the report, then use **Copy report** or **Share report**.
@@ -506,7 +508,7 @@ the handoff format without requiring the agent to inherit prior chat history.
 
 1. Install the current development APK. Validate independent tools first;
    complete normal Device Setup only for managed Desktop on Android 15+.
-2. Open **Tools > Diagnostics**, refresh the normal report, then explicitly run
+2. Open **Settings > Diagnostics**, refresh the normal report, then explicitly run
    **Extended vendor probe** if the standard driver lacks a firmware feature.
 3. On Android 15+, run the self-test for each available phone, simulated, wired,
    and wireless target while the device is awake and unlocked. On Android 14,

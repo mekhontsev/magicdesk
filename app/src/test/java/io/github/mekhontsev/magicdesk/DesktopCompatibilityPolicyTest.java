@@ -9,20 +9,27 @@ import io.github.mekhontsev.magicdesk.platform.android.GenericAndroidPlatformDri
 
 public final class DesktopCompatibilityPolicyTest {
     @Test
-    public void androidDefaultsEnableOnlyFocusRepairAndRespectExplicitDisable() throws Exception {
+    public void androidDefaultsEnableFocusRepairAndWindowFramesAndRespectExplicitDisable()
+            throws Exception {
         final PlatformFeatures defaults = new GenericAndroidPlatformDriver().features();
         final MagicDeskSettings.Values preferences = MagicDeskSettings.Values.defaults();
         final DesktopCompatibilityPolicy selected = preferences.compatibilityPolicy(defaults);
         for (final DesktopCompatibilityPolicy.Option option : DesktopCompatibilityPolicy.Option.values()) {
-            assertEquals(option == DesktopCompatibilityPolicy.Option.FOCUS_REPAIR,
+            assertEquals(option.toString(), option == DesktopCompatibilityPolicy.Option.FOCUS_REPAIR
+                            || option == DesktopCompatibilityPolicy.Option.WINDOW_FRAMES,
                     selected.enabled(option));
         }
 
+        // Android's own window presentation is an explicit choice that persists.
         preferences.compatibility.put(DesktopCompatibilityPolicy.Option.FOCUS_REPAIR, false);
+        preferences.compatibility.put(DesktopCompatibilityPolicy.Option.WINDOW_FRAMES, false);
         final MagicDeskSettings.Values restored = MagicDeskSettings.Values.fromJson(preferences.toJson());
         assertFalse(restored.compatibilityPolicy(defaults).enabled(
                 DesktopCompatibilityPolicy.Option.FOCUS_REPAIR));
+        assertFalse(restored.compatibilityPolicy(defaults).enabled(
+                DesktopCompatibilityPolicy.Option.WINDOW_FRAMES));
         assertTrue(selected.enabled(DesktopCompatibilityPolicy.Option.FOCUS_REPAIR));
+        assertTrue(selected.enabled(DesktopCompatibilityPolicy.Option.WINDOW_FRAMES));
     }
 
     @Test

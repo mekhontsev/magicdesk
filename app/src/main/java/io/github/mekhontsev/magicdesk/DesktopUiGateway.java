@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
+import android.view.View;
 import android.widget.Toast;
 
 import java.util.List;
@@ -271,6 +272,43 @@ final class DesktopUiGateway {
             return null;
         }
         return activity.getDesktopWorkAreaBounds();
+    }
+
+    Boolean hostsWindowControls(final int displayId) {
+        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        if (activity == null || activity.getCurrentDisplayId() != displayId) {
+            return null;
+        }
+        return activity.hostsWindowControls();
+    }
+
+    /**
+     * The window catalog of the display's Desktop, or null without one. UI thread only: a closed
+     * catalog belongs to a Desktop that is gone, and its successor publishes a new one.
+     */
+    ShellTaskCatalog shellTasks(final int displayId) {
+        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        if (activity == null || activity.getCurrentDisplayId() != displayId) {
+            return null;
+        }
+        try {
+            return activity.shellTasks();
+        } catch (IllegalStateException unavailable) {
+            return null;
+        }
+    }
+
+    /** The application of a window in the display's Desktop catalog, or null. UI thread only. */
+    AppItem shellTaskApplication(final int displayId, final int taskId) {
+        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        return activity == null || activity.getCurrentDisplayId() != displayId
+                ? null : activity.shellTaskApplication(taskId);
+    }
+
+    boolean showWindowMenu(final int displayId, final int taskId, final float x, final float y) {
+        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        return activity != null && activity.getCurrentDisplayId() == displayId
+                && activity.showWindowMenu(taskId, x, y);
     }
 
     Rect getDesktopTaskbarBounds(final int displayId) {
@@ -780,6 +818,19 @@ final class DesktopUiGateway {
         if (activity == null) return unavailable;
         return callUi(() -> isCurrentHost(activity) && !activity.isActivityUnavailable()
                 && activity.getCurrentDisplayId() == displayId ? read.apply(activity) : unavailable, unavailable);
+    }
+
+    /**
+     * Publishes {@code view}, a control in a window of the display other than Desktop's own,
+     * to the automation view of the display's Desktop. Main thread only.
+     */
+    void registerAutomationUiElement(final int displayId, final View view, final String id,
+            final String role, final CharSequence label, final String packageName,
+            final int taskId) {
+        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        if (activity != null) {
+            activity.registerAutomationUiElement(view, id, role, label, packageName, taskId);
+        }
     }
 
     DesktopAutomationUiRegistry.Snapshot getAutomationUiElements(

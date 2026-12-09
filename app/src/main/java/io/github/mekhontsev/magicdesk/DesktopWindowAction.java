@@ -12,7 +12,9 @@ enum DesktopWindowAction {
     SNAP_BOTTOM_LEFT(8, true),
     SNAP_BOTTOM_RIGHT(9, true),
     MAXIMIZE(10, true),
-    UNMAXIMIZE(11, false);
+    UNMAXIMIZE(11, false),
+    // One step up: a window fills the work area, a maximized window becomes fullscreen.
+    EXPAND(12, false);
 
     private final int mDiagnosticId;
     private final boolean mSupportsFullscreen;

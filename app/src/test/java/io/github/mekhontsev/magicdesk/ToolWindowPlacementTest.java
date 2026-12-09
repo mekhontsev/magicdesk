@@ -245,7 +245,11 @@ public final class ToolWindowPlacementTest {
             static class TaskRepository {
                 static int reads;
                 static final Task task = new Task();
-                static class Task { int taskId = 11, bounds = 45; boolean freeform = true; boolean isFreeform() { return freeform; } }
+                static class Task {
+                    int taskId = 11, bounds = 45; boolean freeform = true, captionless;
+                    boolean isFreeform() { return freeform; }
+                    boolean isCaptionlessWindow() { return captionless; }
+                }
                 static class Snapshot { boolean available = true; String error = "unknown"; List<Task> tasks = List.of(task); }
                 static Snapshot loadNow(int id) { reads++; return new Snapshot(); }
             }
@@ -276,8 +280,15 @@ public final class ToolWindowPlacementTest {
                         && managed.presentation.instancePolicy == DesktopTaskInstancePolicy.CREATE_NEW, "window geometry and new task");
                 TaskRepository.task.freeform = false;
                 check(windowPlacement(7, 11).presentation.mode == DesktopLaunchMode.FULLSCREEN, "fullscreen replacement");
+                TaskRepository.task.captionless = true;
+                var captionless = windowPlacement(7, 11);
+                check(captionless.presentation.mode == DesktopLaunchMode.WINDOWED && captionless.presentation.bounds.value == 45,
+                        "a captionless Desktop window was replaced by a fullscreen application");
                 ApplicationTaskPlacement.owner = "display";
                 check(windowPlacement(7, 11).target.placement.equals("display"), "workspace presence is not ownership");
+                check(windowPlacement(7, 11).presentation.mode == DesktopLaunchMode.FULLSCREEN,
+                        "a multi-window task outside Desktop became a window");
+                TaskRepository.task.captionless = false;
                 ApplicationTaskPlacement.owner = "unknown";
                 try { windowPlacement(7, 11); throw new AssertionError("unknown ownership accepted"); }
                 catch (IOException expected) { }

@@ -2,7 +2,10 @@ package io.github.mekhontsev.magicdesk;
 
 import android.graphics.Rect;
 
-/** Reproduces WMShell's native fullscreen workspace exit on a test fixture. */
+/**
+ * Reproduces WMShell's native fullscreen workspace exit on a test fixture, or with
+ * {@code caption} the maximize button of its legacy freeform caption.
+ */
 public final class DesktopSelfTestNativeFullscreenCommand {
     private DesktopSelfTestNativeFullscreenCommand() {}
 
@@ -20,8 +23,10 @@ public final class DesktopSelfTestNativeFullscreenCommand {
 
     public static void main(final String[] args) {
         try {
-            if (args.length != 3) {
-                throw new IllegalArgumentException("expected display, fixture and desktop host task IDs");
+            final boolean caption = args.length == 4 && "caption".equals(args[3]);
+            if (args.length != 3 && !caption) {
+                throw new IllegalArgumentException(
+                        "expected display, fixture and desktop host task IDs, and optionally caption");
             }
             final int displayId = Integer.parseInt(args[0]);
             final int taskId = Integer.parseInt(args[1]);
@@ -37,6 +42,18 @@ public final class DesktopSelfTestNativeFullscreenCommand {
             final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
             final Object transaction = windowing.newTransaction();
             final Object token = HiddenTaskApi.getTaskToken(task.task);
+            if (caption) {
+                // TaskOperations.maximizeTask on a display whose own mode is fullscreen:
+                // the task inherits it, loses its bounds and keeps its position.
+                windowing.setWindowingMode(transaction, token, 0);
+                windowing.setBounds(transaction, token, new Rect());
+                ShellWindowTransitionExecutor.startForShellAdoption(displayId,
+                        ShellWindowTransitionExecutor.SystemTransition.CHANGE,
+                        windowing.transactionClass(), transaction, "self-test-caption-maximize");
+                // Desktop policy replaces the fullscreen state; the caller observes its result.
+                System.out.println("caption-maximize task=" + taskId);
+                return;
+            }
             windowing.setWindowingMode(transaction, token, 1);
             windowing.setBounds(transaction, token, new Rect());
             // DesktopTasksController.moveToFullscreenWithAnimation puts HOME

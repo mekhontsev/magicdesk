@@ -96,6 +96,39 @@ public final class NativeWindowBoundsControllerTest {
                         WORK_AREA));
     }
 
+    @Test
+    public void windowsKeepTheirArrangementWhenTheWorkAreaChanges() {
+        final Rect bottomBar = rect(0, 0, 1920, 1016);
+        final Rect topBar = rect(0, 64, 1920, 1080);
+        assertBounds(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(0, 0, 1920, 1016), bottomBar, topBar), 0, 64, 1920, 1080);
+        assertBounds(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(960, 0, 1920, 1016), bottomBar, topBar), 960, 64, 1920, 1080);
+        assertBounds(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(0, 508, 960, 1016), bottomBar, topBar), 0, 572, 960, 1080);
+        // Spanning one axis, like a vertically maximized window, keeps the other.
+        assertBounds(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(300, 0, 1200, 1016), bottomBar, topBar), 300, 64, 1200, 1080);
+        // A window the bar would now cover moves; one larger than the new area shrinks to it.
+        assertBounds(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(300, 0, 1200, 700), bottomBar, topBar), 300, 64, 1200, 764);
+        assertBounds(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(0, 100, 1900, 900), bottomBar, rect(200, 64, 1920, 1080)), 200, 100, 1920, 900);
+        // A window that still fits, one left partly outside and an unchanged area stay.
+        assertNull(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(300, 200, 1200, 700), bottomBar, topBar));
+        assertNull(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(-100, 0, 800, 600), bottomBar, topBar));
+        assertNull(NativeWindowBoundsController.followWorkAreaBounds(
+                rect(0, 0, 1920, 1016), bottomBar, rect(0, 0, 1920, 1016)));
+        assertBounds(NativeWindowBoundsController.moveIntoWorkArea(
+                rect(300, 0, 1200, 700), bottomBar, topBar), 300, 64, 1200, 764);
+        assertNull(NativeWindowBoundsController.moveIntoWorkArea(
+                rect(300, 100, 1200, 700), bottomBar, topBar));
+        assertNull(NativeWindowBoundsController.moveIntoWorkArea(
+                rect(-100, 0, 800, 600), bottomBar, topBar));
+    }
+
     private static void assertBounds(
             final Rect actual,
             final int left,

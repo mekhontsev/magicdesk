@@ -85,6 +85,76 @@ public final class SelfTestTaskStackInvariantAnalyzerTest {
         assertContains(analyzer.finish(nativeFullscreen(4, true)), "parent changed");
     }
 
+    @Test
+    public void legacyCaptionMaximizePassesThroughFullscreenOnce() {
+        final var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-FRESH-CAPTION-MAXIMIZE", windowed(0, true));
+        analyzer.sample("system-fullscreen", fullscreen(1, true, false), true);
+        analyzer.sample("system-fullscreen-front", fullscreen(2, true, false), true);
+        analyzer.sample("work-area", windowed(3, true), true);
+        assertEquals(0, analyzer.finish(windowed(4, true)).anomalies.length);
+    }
+
+    @Test
+    public void legacyCaptionMaximizeRejectsASecondFullscreenPass() {
+        final var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-FRESH-CAPTION-RESTORE", windowed(0, true));
+        analyzer.sample("system-fullscreen", fullscreen(1, true, false), true);
+        analyzer.sample("restored", windowed(2, true), true);
+        analyzer.sample("fullscreen-again", fullscreen(3, true, false), true);
+        assertContains(analyzer.finish(windowed(4, true)), "observed=display2/mode1");
+    }
+
+    @Test
+    public void legacyCaptionMaximizeStaysOnItsDisplay() {
+        final var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-REUSED-CAPTION-MAXIMIZE", windowed(0, true));
+        analyzer.sample("other-display", snapshot(1,
+                task(HOST_TASK_ID, DISPLAY_ID, 1, true, false, false),
+                task(FIXTURE_TASK_ID, DISPLAY_ID + 1, 1, true, true, false)), true);
+        assertContains(analyzer.finish(windowed(2, true)), "observed=display3/mode1");
+    }
+
+    @Test
+    public void captionMaximizeEndsCaptionlessAfterOneFullscreenPass() {
+        final var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-FRESH-CAPTION-MAXIMIZE", windowed(0, true));
+        analyzer.sample("system-fullscreen", fullscreen(1, true, false), true);
+        analyzer.sample("system-fullscreen-front", fullscreen(2, true, false), true);
+        analyzer.sample("captionless", captionless(3, true), true);
+        assertEquals(0, analyzer.finish(captionless(4, true)).anomalies.length);
+    }
+
+    @Test
+    public void captionMaximizeEndingCaptionlessRejectsASecondFullscreenPass() {
+        final var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-REUSED-CAPTION-MAXIMIZE", windowed(0, true));
+        analyzer.sample("system-fullscreen", fullscreen(1, true, false), true);
+        analyzer.sample("windowed", windowed(2, true), true);
+        analyzer.sample("fullscreen-again", fullscreen(3, true, false), true);
+        assertContains(analyzer.finish(captionless(4, true)), "observed=display2/mode1");
+    }
+
+    @Test
+    public void stripRestoreReturnsACaptionlessWindowWithoutFullscreen() {
+        final var direct = analyzer();
+        direct.begin("NATIVE-FULLSCREEN-FRESH-STRIP-RESTORE", captionless(0, true));
+        direct.sample("restored", windowed(1, true), true);
+        assertEquals(0, direct.finish(windowed(2, true)).anomalies.length);
+        final var throughFullscreen = analyzer();
+        throughFullscreen.begin("NATIVE-FULLSCREEN-FRESH-STRIP-RESTORE", captionless(0, true));
+        throughFullscreen.sample("fullscreen", fullscreen(1, true, false), true);
+        assertContains(throughFullscreen.finish(windowed(2, true)), "observed=display2/mode1");
+    }
+
+    @Test
+    public void fullscreenPassOutsideACaptionMaximizeRemainsAnAnomaly() {
+        final var analyzer = analyzer();
+        analyzer.begin("NATIVE-FULLSCREEN-REUSED-RESTORE", windowed(0, true));
+        analyzer.sample("system-fullscreen", fullscreen(1, true, false), true);
+        assertContains(analyzer.finish(windowed(2, true)), "observed=display2/mode1");
+    }
+
     private static SelfTestTaskStackInvariantAnalyzer.Snapshot nativeFullscreen(
             final long time, final boolean adopted) {
         final var home = taskInArea(HOST_TASK_ID, DISPLAY_ID, 1,
@@ -720,6 +790,53 @@ public final class SelfTestTaskStackInvariantAnalyzerTest {
     }
 
     @Test
+    public void androidsOwnFreeformChangeMayShowInItsSlotUntilDesktopFramesTheWindow() {
+        // WINDOW-004: Android changes the fullscreen fixture to freeform where it is; a Desktop
+        // that frames windows then shows it in a window root, a MULTI_WINDOW window.
+        final SelfTestTaskStackInvariantAnalyzer analyzer = analyzer();
+        analyzer.begin("WINDOW-004", fixtureInSlot(0, 1, FULLSCREEN_FEATURE_ID));
+        analyzer.sample("task-changed", fixtureInSlot(1, 5, FULLSCREEN_FEATURE_ID), true);
+        analyzer.sample("task-created", fixtureInSlot(2, 5, FULLSCREEN_FEATURE_ID), true);
+
+        assertEquals(0, analyzer.finish(
+                fixtureInSlot(3, 6, HOST_FEATURE_ID)).anomalies.length);
+    }
+
+    @Test
+    public void onlyAndroidsOwnFreeformChangeMayShowInAFullscreenSlot() {
+        final SelfTestTaskStackInvariantAnalyzer analyzer = analyzer();
+        analyzer.begin("WINDOW-005", fixtureInSlot(0, 1, FULLSCREEN_FEATURE_ID));
+        analyzer.sample("task-changed", fixtureInSlot(1, 5, FULLSCREEN_FEATURE_ID), true);
+
+        final SelfTestTaskStackReport report =
+                analyzer.finish(fixtureInSlot(2, 6, HOST_FEATURE_ID));
+        assertContains(report, "contains non-fullscreen fixture=" + FIXTURE_TASK_ID);
+        assertContains(report, "observed=display" + DISPLAY_ID + "/mode5");
+    }
+
+    @Test
+    public void androidsFreeformChangeMustLeaveItsSlotWithinTheStage() {
+        final SelfTestTaskStackInvariantAnalyzer analyzer = analyzer();
+        analyzer.begin("WINDOW-004", fixtureInSlot(0, 1, FULLSCREEN_FEATURE_ID));
+        analyzer.sample("task-changed", fixtureInSlot(1, 5, FULLSCREEN_FEATURE_ID), true);
+
+        assertContains(analyzer.finish(fixtureInSlot(2, 5, FULLSCREEN_FEATURE_ID)),
+                "contains non-fullscreen fixture=" + FIXTURE_TASK_ID);
+    }
+
+    @Test
+    public void aFramedWindowMayNotReturnToAndroidsFreeformChange() {
+        final SelfTestTaskStackInvariantAnalyzer analyzer = analyzer();
+        analyzer.begin("WINDOW-004", fixtureInSlot(0, 1, FULLSCREEN_FEATURE_ID));
+        analyzer.sample("task-changed", fixtureInSlot(1, 5, FULLSCREEN_FEATURE_ID), true);
+        analyzer.sample("framed", fixtureInSlot(2, 6, HOST_FEATURE_ID), true);
+        analyzer.sample("unframed", fixtureInSlot(3, 5, HOST_FEATURE_ID), true);
+
+        assertContains(analyzer.finish(fixtureInSlot(4, 6, HOST_FEATURE_ID)),
+                "observed=display" + DISPLAY_ID + "/mode5");
+    }
+
+    @Test
     public void acceptsSeparateDesktopHostAndFullscreenSlots() {
         final SelfTestTaskStackInvariantAnalyzer analyzer = analyzer();
         analyzer.begin("FULLSCREEN-LIFECYCLE-002",
@@ -890,6 +1007,18 @@ public final class SelfTestTaskStackInvariantAnalyzerTest {
                         true, true, false));
     }
 
+    /** The fixture as a maximized window without Android's caption: a MULTI_WINDOW root. */
+    private static SelfTestTaskStackInvariantAnalyzer.Snapshot captionless(
+            final long time,
+            final boolean hostVisible) {
+        return snapshot(
+                time,
+                task(HOST_TASK_ID, DISPLAY_ID, 1,
+                        hostVisible, false, false),
+                task(FIXTURE_TASK_ID, DISPLAY_ID, 6,
+                        true, true, false));
+    }
+
     private static SelfTestTaskStackInvariantAnalyzer.Snapshot hostOnly(
             final long time,
             final boolean hostVisible) {
@@ -942,6 +1071,18 @@ public final class SelfTestTaskStackInvariantAnalyzerTest {
                 taskInArea(SECOND_FIXTURE_TASK_ID, DISPLAY_ID, 1,
                         false, true, false,
                         SECOND_FULLSCREEN_FEATURE_ID));
+    }
+
+    /** The host, one fullscreen slot, and the visible fixture in {@code mode} in {@code area}. */
+    private static SelfTestTaskStackInvariantAnalyzer.Snapshot fixtureInSlot(
+            final long time, final int mode, final int area) {
+        return snapshot(
+                time,
+                taskInArea(HOST_TASK_ID, DISPLAY_ID, 1,
+                        false, false, false, HOST_FEATURE_ID),
+                backstop(BACKSTOP_TASK_ID, FULLSCREEN_FEATURE_ID, false),
+                taskInArea(FIXTURE_TASK_ID, DISPLAY_ID, mode,
+                        true, true, false, area));
     }
 
     private static SelfTestTaskStackInvariantAnalyzer.TaskState backstop(

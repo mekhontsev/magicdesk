@@ -74,7 +74,7 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
         ShellInputRoutingHandle routing = null;
         try {
             if (actualIme) {
-                routing = ShellAccess.openInputRouting(displayId, false);
+                routing = ShellAccess.openInputRouting(displayId, false, false);
                 routing.setKeyboardPlacement(true);
             }
             try {

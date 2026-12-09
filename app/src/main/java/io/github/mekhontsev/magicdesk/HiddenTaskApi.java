@@ -79,6 +79,7 @@ final class HiddenTaskApi {
         private final Object service;
         private final int displayId;
         private List<?> tasks;
+        private List<?> roots;
         private final Map<Integer, Object> byId = new HashMap<>();
         private int indexed;
 
@@ -114,6 +115,12 @@ final class HiddenTaskApi {
 
         Object token(int id) throws ReflectiveOperationException {
             return getTaskToken(require(id));
+        }
+
+        /** Token of the root that orders task {@code id}; see {@link HiddenTaskApi#requireWindowRootToken}. */
+        Object windowRootToken(int id) throws ReflectiveOperationException {
+            if (roots == null) roots = getRootTaskInfos(service, displayId);
+            return findWindowRootToken(roots, displayId, id);
         }
     }
 
@@ -272,6 +279,32 @@ final class HiddenTaskApi {
         }
         throw new IllegalStateException("root task " + rootTaskId
                 + " not found on display " + displayId);
+    }
+
+    /**
+     * The root task that orders a task among the windows of its task area: the task itself when
+     * it is a root, or the root that holds it, such as the window root of a window that MagicDesk
+     * frames. A hierarchy reorder that excludes parents must move this container, not its child.
+     */
+    static Object requireWindowRootToken(final Object service, final int displayId,
+            final int taskId) throws ReflectiveOperationException {
+        return findWindowRootToken(getRootTaskInfos(service, displayId), displayId, taskId);
+    }
+
+    private static Object findWindowRootToken(final List<?> roots, final int displayId,
+            final int taskId) throws ReflectiveOperationException {
+        for (final Object root : roots) {
+            if (getTaskId(root) == taskId) {
+                return getTaskToken(root);
+            }
+            for (final int child : getRootTaskChildTaskIds(root)) {
+                if (child == taskId) {
+                    return getTaskToken(root);
+                }
+            }
+        }
+        throw new IllegalStateException("task " + taskId
+                + " has no root on display " + displayId);
     }
 
     static int getTaskId(final Object task)

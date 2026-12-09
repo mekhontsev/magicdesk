@@ -10,7 +10,8 @@ import java.util.Set;
 public final class DesktopWindowActionTest {
     @Test public void fullscreenTargetEligibilityIsIndependentOfTheInputSource() {
         Set<DesktopWindowAction> freeformOnly = EnumSet.of(
-                DesktopWindowAction.FULLSCREEN, DesktopWindowAction.UNMAXIMIZE);
+                DesktopWindowAction.FULLSCREEN, DesktopWindowAction.UNMAXIMIZE,
+                DesktopWindowAction.EXPAND);
         for (var action : DesktopWindowAction.values()) {
             assertEquals(action.name(), !freeformOnly.contains(action), action.supportsFullscreenTask());
         }
@@ -28,5 +29,6 @@ public final class DesktopWindowActionTest {
         assertEquals(9, DesktopWindowAction.SNAP_BOTTOM_RIGHT.diagnosticId());
         assertEquals(10, DesktopWindowAction.MAXIMIZE.diagnosticId());
         assertEquals(11, DesktopWindowAction.UNMAXIMIZE.diagnosticId());
+        assertEquals(12, DesktopWindowAction.EXPAND.diagnosticId());
     }
 }

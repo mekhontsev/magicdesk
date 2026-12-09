@@ -92,6 +92,7 @@ public final class DisplayTaskTransferTest {
                         boolean freeform;
                         Rect bounds = new Rect();
                         boolean isFreeform() { return freeform; }
+                        boolean isDesktopWindow() { return freeform; }
                         boolean hasBounds() { return true; }
                     }
                     static class Snapshot {

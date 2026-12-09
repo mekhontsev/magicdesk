@@ -1147,8 +1147,7 @@ final class AndroidIntegrationGateway {
         data.put("observedComponent", task.componentName)
                 .put("observedTopActivity", task.topActivityName)
                 .put("observedActivityType", task.activityType)
-                .put("observedMode", DesktopLaunchMode.semanticWindowingMode(
-                        task.windowingMode))
+                .put("observedMode", DesktopLaunchMode.semanticWindowingMode(task))
                 .put("nativeWindowingMode", task.windowingMode)
                 .put("bounds", new JSONObject()
                         .put("left", task.bounds.left)

@@ -2,11 +2,25 @@ package io.github.mekhontsev.magicdesk;
 
 import java.util.Objects;
 
-/** Resolves a native panel's long and cross axes before the shared placement pass. */
+/**
+ * Resolves a native panel's long and cross axes before the shared placement pass.
+ *
+ * <p>A {@code statusBand} panel is a top panel spanning its whole edge that covers the system
+ * status bar strip instead of stacking below it. Android keeps that strip and places freeform
+ * windows below it, so the band starts at the output edge and is at least as tall as the strip.
+ */
 record PanelGeometry(ShellPanel panel, int width, int height, int anchors,
-        ShellSurface.Margins margins, boolean extendInset) {
+        ShellSurface.Margins margins, boolean extendInset, boolean statusBand) {
     static PanelGeometry resolve(ShellPanel panel, float density, int availableWidth,
             int availableHeight, int automaticThickness, int preferredLength, int minimumLength) {
+        return resolve(panel, density, availableWidth, availableHeight, automaticThickness,
+                preferredLength, minimumLength, 0);
+    }
+
+    /** {@code statusInset} is the status bar strip a top panel may cover, or 0. */
+    static PanelGeometry resolve(ShellPanel panel, float density, int availableWidth,
+            int availableHeight, int automaticThickness, int preferredLength, int minimumLength,
+            int statusInset) {
         Objects.requireNonNull(panel);
         if (!Float.isFinite(density) || density <= 0) throw new IllegalArgumentException("Invalid panel density");
         final var style = panel.style();
@@ -41,11 +55,20 @@ record PanelGeometry(ShellPanel panel, int width, int height, int anchors,
             case LEFT -> new ShellSurface.Margins(edge, side, 0, side);
             case RIGHT -> new ShellSurface.Margins(0, side, edge, side);
         };
+        final boolean spans = side == 0 && edge == 0 && length == availableLength;
+        if (spans && statusInset > 0 && panel.edge() == ShellPanel.Edge.TOP) {
+            return new PanelGeometry(panel, length, Math.max(thickness, statusInset),
+                    ShellSurface.TOP | ShellSurface.LEFT | ShellSurface.RIGHT, ShellSurface.Margins.NONE,
+                    true, true);
+        }
         return new PanelGeometry(panel, vertical ? thickness : length, vertical ? length : thickness,
-                anchor | alignment, margins, side == 0 && edge == 0 && length == availableLength);
+                anchor | alignment, margins, spans, false);
     }
 
     ShellSurface.Placement placement() {
+        if (statusBand) {
+            return new ShellSurface.Placement(ShellSurface.Reference.OUTPUT, anchors, 0, height, margins);
+        }
         final boolean fill = panel.style().length() == ShellAppearance.Width.FILL;
         return new ShellSurface.Placement(ShellSurface.Reference.PANEL, anchors,
                 fill && !panel.edge().vertical() ? 0 : width,
@@ -64,7 +87,7 @@ record PanelGeometry(ShellPanel panel, int width, int height, int anchors,
     }
 
     ShellSurface.Margins paintExtension(DesktopViewport viewport) {
-        if (!extendInset) return ShellSurface.Margins.NONE;
+        if (!extendInset || statusBand) return ShellSurface.Margins.NONE;
         return switch (panel.edge()) {
             case TOP -> new ShellSurface.Margins(0, viewport.insetTop(), 0, 0);
             case BOTTOM -> new ShellSurface.Margins(0, 0, 0, viewport.insetBottom());

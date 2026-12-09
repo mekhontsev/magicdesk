@@ -91,7 +91,8 @@ public final class FrameworkWindowingIsolationTest {
         assertNoSourceTokensOutside("Launch option reflection outside launch adapter",
                 List.of("io/github/mekhontsev/magicdesk/FrameworkActivityLaunchApi.java"),
                 "\"setLaunchWindowingMode\"", "\"setLaunchActivityType\"",
-                "\"setLaunchTaskDisplayArea\"", "\"setLaunchTaskId\"", "\"setAvoidMoveToFront\"");
+                "\"setLaunchTaskDisplayArea\"", "\"setLaunchTaskId\"", "\"setAvoidMoveToFront\"",
+                "\"setLaunchRootTask\"");
         assertNoSourceTokensOutside("Raw task activation outside task API", List.of(TASK_API_SOURCE),
                 "\"moveTaskToFront\"");
     }

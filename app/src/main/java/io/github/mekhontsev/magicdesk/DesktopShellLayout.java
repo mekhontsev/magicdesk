@@ -27,8 +27,9 @@ final class DesktopShellLayout {
                     ShellSurface.PaintPolicy.CONTENT_EDGE, ShellSurface.Input.PAINT,
                     // Native panels always avoid one another and shell popups. Only the window
                     // reservation follows reserveSpace and auto-hide; concealment never moves them.
+                    // A status band is never concealed, so windows avoid it whenever it reserves space.
                     List.of(ShellReservation.exclusive(geometry.reservationEdge(), geometry.thickness(),
-                            panel.style().reserveSpace() && !autoHide))));
+                            panel.style().reserveSpace() && (geometry.statusBand() || !autoHide)))));
         }
         // Scope listeners read the current component-to-panel mapping during this atomic commit.
         mPanels = next;
@@ -43,6 +44,10 @@ final class DesktopShellLayout {
     }
     ShellLayoutScope scope() { return mScope; }
     ShellLayout.Surface panel(final String id) { return mNative.surface(id); }
+    boolean hasStatusBand() { return mPanels.stream().anyMatch(PanelGeometry::statusBand); }
+    boolean statusBand(final String id) {
+        return mPanels.stream().anyMatch(geometry -> geometry.statusBand() && geometry.panel().id().equals(id));
+    }
     ShellLayout.Surface panelFor(final ShellComposition.Kind component) {
         for (PanelGeometry geometry : mPanels) {
             if (geometry.panel().components().stream().anyMatch(value -> value.type() == component)) {

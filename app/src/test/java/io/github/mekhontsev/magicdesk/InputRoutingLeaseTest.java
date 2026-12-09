@@ -157,6 +157,62 @@ public final class InputRoutingLeaseTest {
         assertTrue(fixture.calls.isEmpty());
     }
 
+    @Test
+    public void retargetMovesRoutesInPlaceAndKeepsOriginalState() throws Exception {
+        final Fixture fixture = new Fixture();
+        fixture.state.uniqueIds.put("usb", "local:phone");
+        fixture.lease.reconcile("overlay:1", Set.of("usb", "magicdesk-mouse"));
+        fixture.lease.retarget("overlay:2", Set.of("usb", "magicdesk-mouse", "bluetooth"));
+        assertEquals("overlay:2", fixture.state.uniqueIds.get("usb"));
+        assertEquals("overlay:2", fixture.state.uniqueIds.get("magicdesk-mouse"));
+        assertEquals("overlay:2", fixture.state.uniqueIds.get("bluetooth"));
+        for (final InputRoutingLease.Entry entry : fixture.journal.values()) {
+            assertEquals("overlay:2", entry.target);
+            assertNull("settled journal drops the in-flight source", entry.retargetFrom);
+        }
+        fixture.lease.release();
+        assertEquals(Map.of("usb", "local:phone"), fixture.state.uniqueIds);
+        assertTrue(fixture.journal.isEmpty());
+    }
+
+    @Test
+    public void interruptedRetargetRecoversRoutesLeftOnEitherDisplay() throws Exception {
+        final Fixture fixture = new Fixture();
+        fixture.state.uniqueIds.put("usb", "local:phone");
+        fixture.lease.reconcile("overlay:1", Set.of("usb", "second"));
+        fixture.failPort = "second";
+        assertThrows(IOException.class, () -> fixture.lease.retarget("overlay:2", Set.of("usb", "second")));
+        assertEquals("the failed port stays on its old display", "overlay:1", fixture.state.uniqueIds.get("second"));
+        assertEquals("overlay:1", fixture.journal.get("second").retargetFrom);
+        fixture.failPort = null;
+        new InputRoutingLease(fixture, fixture).recover();
+        assertEquals(Map.of("usb", "local:phone"), fixture.state.uniqueIds);
+        assertTrue(fixture.journal.isEmpty());
+    }
+
+    @Test
+    public void retargetRefusesARouteChangedByAnotherOwner() throws Exception {
+        final Fixture fixture = new Fixture();
+        fixture.lease.reconcile("overlay:1", Set.of("usb"));
+        fixture.state.uniqueIds.put("usb", "local:other");
+        final int calls = fixture.calls.size();
+        assertThrows(IOException.class, () -> fixture.lease.retarget("overlay:2", Set.of("usb")));
+        assertEquals(calls, fixture.calls.size());
+        assertEquals("overlay:1", fixture.journal.get("usb").target);
+    }
+
+    @Test
+    public void journalRoundTripsAnInFlightRetarget() throws Exception {
+        final Map<String, InputRoutingLease.Entry> entries = new LinkedHashMap<>();
+        entries.put("usb", new InputRoutingLease.Entry("overlay:2", "local:phone", 21, "overlay:1"));
+        final InputRoutingLease.Entry decoded = DesktopInputRoutingOwnership.decode(
+                DesktopInputRoutingOwnership.encode(entries, "boot"), "boot").get("usb");
+        assertEquals("overlay:2", decoded.target);
+        assertEquals("overlay:1", decoded.retargetFrom);
+        assertEquals("local:phone", decoded.previousUniqueId);
+        assertEquals(Integer.valueOf(21), decoded.previousDisplayPort);
+    }
+
     private static final class Fixture implements InputRoutingLease.Api, InputRoutingLease.Storage {
         final FrameworkInputRoutingSnapshot state = new FrameworkInputRoutingSnapshot();
         final Map<String, InputRoutingLease.Entry> journal = new LinkedHashMap<>();

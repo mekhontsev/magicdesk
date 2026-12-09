@@ -76,9 +76,9 @@ final class ApplicationTaskPlacement {
         if (application == null) { throw new IOException("task belongs to another profile"); }
         final int density = DesktopTaskPresentationPolicy.resolveDensityDpi(application, target.displayId);
         final boolean fullscreen = presentation.mode == DesktopLaunchMode.FULLSCREEN
-                || presentation.mode == DesktopLaunchMode.AUTO && managed && !task.isFreeform();
+                || presentation.mode == DesktopLaunchMode.AUTO && managed && !task.isDesktopWindow();
         final Rect bounds = !fullscreen && task.displayId == target.displayId
-                && task.isFreeform() && task.hasBounds() && presentation.bounds == null
+                && task.isDesktopWindow() && task.hasBounds() && presentation.bounds == null
                 ? new Rect(task.bounds)
                 : fullscreen ? null : FloatingWindowController.getWindowBounds(target.displayId, presentation.bounds);
         if (task.displayId != target.displayId) {
@@ -88,7 +88,7 @@ final class ApplicationTaskPlacement {
             } else {
                 DesktopTaskTransfer.moveFreeform(task.taskId, task.displayId, target.displayId, bounds, density);
             }
-        } else if (managed && (fullscreen ? !task.isFreeform() : task.isFreeform())
+        } else if (managed && (fullscreen ? !task.isDesktopWindow() : task.isDesktopWindow())
                 && presentation.bounds == null) {
             return;
         }

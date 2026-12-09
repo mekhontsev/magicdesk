@@ -222,7 +222,7 @@ final class TaskbarTaskOrder {
             final TaskRepository.TaskEntry task,
             final int displayId) {
         if (task == null || task.displayId != displayId
-                || !task.isFreeform()
+                || !task.isDesktopWindow()
                 || !DesktopManagedTaskPolicy
                         .isControllableApplicationTask(task)
                 || !includedTaskIds.add(Integer.valueOf(task.taskId))) {

@@ -68,6 +68,9 @@ final class FrameworkWindowingApi {
                     tokenClass, Integer.TYPE);
             addOptional(methods, "setIgnoreOrientationRequest",
                     transactionClass, tokenClass, Boolean.TYPE);
+            // Android 15 QPR1 and later.
+            addOptional(methods, "setTaskTrimmableFromRecents",
+                    transactionClass, tokenClass, Boolean.TYPE);
             return new FrameworkWindowingApi(
                     tokenClass, transactionClass, methods, "");
         } catch (ReflectiveOperationException | RuntimeException error) {
@@ -81,6 +84,11 @@ final class FrameworkWindowingApi {
 
     boolean supportsDensityOverride() {
         return available() && mMethods.containsKey("setDensityDpi");
+    }
+
+    /** Whether a task can be kept from recents trimming, which removes excluded tasks behind HOME. */
+    boolean supportsRecentsTrimExemption() {
+        return available() && mMethods.containsKey("setTaskTrimmableFromRecents");
     }
 
     String error() {
@@ -198,6 +206,14 @@ final class FrameworkWindowingApi {
             final boolean ignore) throws ReflectiveOperationException {
         invoke("setIgnoreOrientationRequest", transaction,
                 token, Boolean.valueOf(ignore));
+    }
+
+    void setTaskTrimmableFromRecents(
+            final Object transaction,
+            final Object token,
+            final boolean trimmable) throws ReflectiveOperationException {
+        invoke("setTaskTrimmableFromRecents", transaction,
+                token, Boolean.valueOf(trimmable));
     }
 
     void removeTask(

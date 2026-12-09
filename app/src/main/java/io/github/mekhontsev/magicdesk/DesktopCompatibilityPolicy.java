@@ -12,7 +12,9 @@ public final class DesktopCompatibilityPolicy implements Parcelable {
         PHONE_TASK_ISOLATION("phoneTaskIsolation"),
         PHONE_TASK_RECOVERY("phoneTaskRecovery"),
         STALE_RECENTS_CLEANUP("staleRecentsCleanup"),
-        RECENTS_TO_HOME("recentsToHome");
+        RECENTS_TO_HOME("recentsToHome"),
+        /** MagicDesk draws window title bars and borders; see {@link ShellWindowFrames}. */
+        WINDOW_FRAMES("windowFrames");
 
         final String key;
 

@@ -127,7 +127,8 @@ final class ToolApplications {
             final String ownership = ApplicationTaskPlacement.ownership(task, snapshot);
             if ("unknown".equals(ownership)) throw new java.io.IOException("Source window ownership is unavailable");
             managed = "desktop".equals(ownership);
-            if (task.isFreeform()) {
+            // Only Desktop presents a MULTI_WINDOW task as a captionless window.
+            if (task.isFreeform() || managed && task.isCaptionlessWindow()) {
                 mode = DesktopLaunchMode.WINDOWED;
                 bounds = RelativeWindowBounds.from(task.bounds, FloatingWindowController.getWorkAreaBounds(display));
             }

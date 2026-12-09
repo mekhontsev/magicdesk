@@ -46,6 +46,13 @@ public final class ShellWindowTransitionExecutorTest {
     }
 
     @Test
+    public void captionlessWindowSelectionUsesNativeLayerAssignment() {
+        // A maximized window without Android's caption is a root of the same task area.
+        assertTrue(ShellWindowTransitionExecutor.selectionRequiresSystemTransition(
+                FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW));
+    }
+
+    @Test
     public void fullscreenPlanesKeepTheirAtomicSelection() {
         assertFalse(ShellWindowTransitionExecutor.selectionRequiresSystemTransition(
                 FrameworkTaskSnapshot.WINDOWING_MODE_FULLSCREEN));

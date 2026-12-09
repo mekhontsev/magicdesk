@@ -76,6 +76,7 @@ public abstract class DesktopShellActivity extends Activity
     private DesktopTaskbarRevealController mTaskbarRevealController;
     private ShellPresentationScope mShellPresentation;
     private DesktopShellTasks mShellTasks;
+    private DesktopTitleBand mTitleBand;
     private Runnable mShellObservation;
     private AltTabController mAltTabController;
     private DesktopWorkspaceController mDesktopWorkspaceController;
@@ -388,6 +389,7 @@ public abstract class DesktopShellActivity extends Activity
                     () -> { if (observation != null && mShellPresentation != null) mShellPresentation.unlisten(observation); },
                     () -> { if (observation != null && mShellTasks != null) mShellTasks.catalog.unlisten(observation); },
                     () -> GraphicalShells.releaseHost(this),
+                    () -> { if (mTitleBand != null) mTitleBand.close(); },
                     () -> { if (mShellTasks != null) mShellTasks.close(); },
                     () -> { if (mTaskbarRevealController != null) mTaskbarRevealController.release(); },
                     () -> { if (mShellPresentation != null) mShellPresentation.close(); },
@@ -398,6 +400,7 @@ public abstract class DesktopShellActivity extends Activity
                     () -> { if (mDesktopWallpaperController != null) mDesktopWallpaperController.stop(); },
                     () -> { if (mTaskbarController != null) mTaskbarController.release(); });
         } finally {
+            mTitleBand = null;
             mShellTasks = null;
             mTaskbarRevealController = null;
             mShellPresentation = null;
@@ -492,6 +495,7 @@ public abstract class DesktopShellActivity extends Activity
         // otherwise a later Tab or Alt release would switch to a task the user can no longer see.
         if (!visible && mTaskOverviewController != null && mTaskOverviewController.ownsPanel(panel)) {
             resetAltTabState();
+            mTaskOverviewController.onHidden();
         }
         if (mStartMenuController == null
                 || !mStartMenuController.ownsPanel(panel)) {
@@ -918,7 +922,23 @@ public abstract class DesktopShellActivity extends Activity
     }
 
     void publishShellTasks(TaskRepository.Snapshot snapshot) {
-        if (mShellTasks != null) mShellTasks.update(snapshot);
+        if (mShellTasks == null) return;
+        mShellTasks.update(snapshot);
+        WindowFrameActivity.publish(getCurrentDisplayId(), mShellTasks.catalog);
+    }
+
+    AppItem shellTaskApplication(int taskId) {
+        return mShellTasks == null ? null : mShellTasks.application(taskId);
+    }
+
+    /** Shows the menu of a published window at display coordinates, as its frame asks. */
+    boolean showWindowMenu(final int taskId, final float x, final float y) {
+        if (mShellTasks == null || mContextMenuController == null) return false;
+        final TaskRepository.TaskEntry task = mShellTasks.task(taskId);
+        final AppItem app = mShellTasks.application(taskId);
+        if (task == null || app == null) return false;
+        mContextMenuController.showWindowMenu(x, y, app, task);
+        return true;
     }
 
     HostedShellWindows.Host shellSurfaceHost(
@@ -1076,6 +1096,8 @@ public abstract class DesktopShellActivity extends Activity
             setErrorStatus("TASKBAR-001",
                     getString(R.string.status_taskbar_unavailable));
         }
+        if (mTitleBand != null) mTitleBand.close();
+        mTitleBand = new DesktopTitleBand(this, mUi, mTaskbarHost, mDesktopLayout);
 
         mContextMenuController.create();
         mTaskOverviewController.create();
@@ -1911,6 +1933,11 @@ public abstract class DesktopShellActivity extends Activity
 
     Rect getDesktopWorkAreaBounds() {
         return mDesktopLayout.workAreaBounds();
+    }
+
+    /** Whether the title strip hosts maximized window controls; null until it can say. */
+    Boolean hostsWindowControls() {
+        return mTitleBand == null ? null : mTitleBand.hostsWindowControls();
     }
 
     int getPanelThickness(ShellPanel panel) {

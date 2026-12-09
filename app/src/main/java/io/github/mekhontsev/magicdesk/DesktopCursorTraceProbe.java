@@ -2,7 +2,11 @@ package io.github.mekhontsev.magicdesk;
 
 import java.io.IOException;
 
-/** Observes WMShell's native resize-cursor decision when text ProtoLog is available. */
+/**
+ * Observes the resize cursor that a window's caption decides: WMShell's for Android's caption,
+ * through its DESKTOP_MODE text ProtoLog when available, or a MagicDesk window frame's, through
+ * the frame's debug trace.
+ */
 final class DesktopCursorTraceProbe implements AutoCloseable {
     static final int HORIZONTAL_RESIZE_POINTER_TYPE = 1014;
 
@@ -10,21 +14,38 @@ final class DesktopCursorTraceProbe implements AutoCloseable {
     private static final String MARKER_TAG = "MagicDeskSelfTest";
     private static final String CURSOR_LOG_PREFIX =
             "DragResizeInputListener: update pointer icon from ";
+    private static final String FRAME_TRACE_PROPERTY =
+            "log.tag." + WindowFrameActivity.TAG;
 
     private final String mMarker;
+    private final boolean mFrames;
     private boolean mEnabled;
+    /** The frame trace level before this probe raised it; empty while unset. */
+    private String mFrameTraceLevel = "";
 
-    private DesktopCursorTraceProbe(final String marker) {
+    private DesktopCursorTraceProbe(final String marker, final boolean frames) {
         mMarker = marker;
+        mFrames = frames;
     }
 
-    static DesktopCursorTraceProbe open() throws IOException {
+    /**
+     * Starts tracing the cursor of window frames when {@code frames} is set, otherwise that of
+     * Android's caption.
+     */
+    static DesktopCursorTraceProbe open(final boolean frames) throws IOException {
         final DesktopCursorTraceProbe probe = new DesktopCursorTraceProbe(
-                "cursor-probe-" + Long.toHexString(System.nanoTime()));
-        ShellAccess.run(
-                "/system/bin/cmd window shell protolog enable-text "
-                        + PROTOLOG_GROUP);
-        probe.mEnabled = true;
+                "cursor-probe-" + Long.toHexString(System.nanoTime()), frames);
+        if (frames) {
+            probe.mFrameTraceLevel = ShellAccess.run(
+                    "/system/bin/getprop " + FRAME_TRACE_PROPERTY).trim();
+            probe.mEnabled = true;
+            setFrameTraceLevel("DEBUG");
+        } else {
+            ShellAccess.run(
+                    "/system/bin/cmd window shell protolog enable-text "
+                            + PROTOLOG_GROUP);
+            probe.mEnabled = true;
+        }
         try {
             ShellAccess.run(
                     "/system/bin/log -t " + MARKER_TAG + " " + probe.mMarker);
@@ -48,14 +69,27 @@ final class DesktopCursorTraceProbe implements AutoCloseable {
         }
         mEnabled = false;
         try {
-            ShellAccess.run(
-                    "/system/bin/cmd window shell protolog disable-text "
-                            + PROTOLOG_GROUP);
+            if (mFrames) {
+                setFrameTraceLevel(mFrameTraceLevel);
+            } else {
+                ShellAccess.run(
+                        "/system/bin/cmd window shell protolog disable-text "
+                                + PROTOLOG_GROUP);
+            }
         } catch (IOException ignored) {
             // The diagnostic must still clean up its desktop session.
         }
     }
 
+    private static void setFrameTraceLevel(final String level) throws IOException {
+        if (!level.isEmpty() && !level.matches("[A-Z]+")) {
+            throw new IOException("invalid log level " + level);
+        }
+        ShellAccess.run("/system/bin/setprop " + FRAME_TRACE_PROPERTY + " "
+                + (level.isEmpty() ? "''" : level));
+    }
+
+    /** The last cursor change that either trace reports after {@code marker}, or null. */
     static String findPointerTransition(
             final String log,
             final String marker) {
@@ -69,9 +103,12 @@ final class DesktopCursorTraceProbe implements AutoCloseable {
         final String[] lines = log.substring(markerIndex).split("\\R");
         String lastTransition = null;
         for (final String line : lines) {
-            final int transitionIndex = line.indexOf(CURSOR_LOG_PREFIX);
-            if (transitionIndex >= 0) {
-                lastTransition = line.substring(transitionIndex).trim();
+            for (final String prefix : new String[] {
+                    CURSOR_LOG_PREFIX, WindowFrameActivity.POINTER_TRACE}) {
+                final int transitionIndex = line.indexOf(prefix);
+                if (transitionIndex >= 0) {
+                    lastTransition = line.substring(transitionIndex).trim();
+                }
             }
         }
         return lastTransition;

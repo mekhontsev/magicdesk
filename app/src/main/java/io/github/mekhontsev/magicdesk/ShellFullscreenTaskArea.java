@@ -14,6 +14,16 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
         int start(Object taskAreaToken) throws ReflectiveOperationException;
     }
 
+    /** How a task that Android takes out of fullscreen leaves its plane as a window. */
+    interface WindowExit {
+        /**
+         * Shows the task, still in its plane, as a window at window {@code bounds}, leaving the
+         * plane in the same transition, as a window that Desktop frames does. False leaves the
+         * task to its plane, which shows it as a freeform window at {@code bounds}.
+         */
+        boolean show(int displayId, int taskId, Rect bounds);
+    }
+
     enum FocusResult {
         NOT_HANDLED,
         DESKTOP_FOREGROUND,
@@ -29,22 +39,26 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
 
     private static final String TAG = "MagicDeskFullscreenTopology";
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
+    private static final int WINDOWING_MODE_FREEFORM = 5;
 
     private final ShellDesktopTaskOwnership mOwnership;
     private final ShellFullscreenTaskPlanes mPlanes;
+    private final WindowExit mWindowExit;
     private final Map<Integer, Rect> mAppRestoreBounds = new HashMap<>();
 
     private int mDisplayId = -1;
 
     ShellFullscreenTaskArea(
             final ShellDesktopTaskOwnership ownership,
-            final ShellDesktopSurfaceOrder surfaceOrder) {
-        if (ownership == null) {
+            final ShellDesktopSurfaceOrder surfaceOrder,
+            final WindowExit windowExit) {
+        if (ownership == null || windowExit == null) {
             throw new IllegalArgumentException(
-                    "desktop task ownership is required");
+                    "desktop task ownership and window exit are required");
         }
         mOwnership = ownership;
         mPlanes = new ShellFullscreenTaskPlanes(surfaceOrder);
+        mWindowExit = windowExit;
     }
 
     synchronized ShellFullscreenTaskArea.FocusResult focusStack(
@@ -64,10 +78,11 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
         final FocusResult result = mPlanes.focusStack(
                 service, displayId, desktopTaskIds, mOwnership, tasks);
         if (result != FocusResult.NOT_HANDLED) return result;
-        // No plane to order. Raw focus must use the same admitted workspace members.
-        final boolean freeform = HiddenTaskApi.getTaskWindowingMode(tasks.require(targetTaskId))
-                == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM;
-        TaskWindowingCommand.focusTasks(service, displayId, freeform ? desktopTaskIds : new int[]{targetTaskId});
+        // No plane to order. Raw focus must use the same admitted workspace members;
+        // a window, captionless or not, takes its place in the window order.
+        final boolean window = ShellDesktopTaskOwnership.isWindowMode(
+                HiddenTaskApi.getTaskWindowingMode(tasks.require(targetTaskId)));
+        TaskWindowingCommand.focusTasks(service, displayId, window ? desktopTaskIds : new int[]{targetTaskId});
         return FocusResult.WORKSPACE_FOREGROUND;
     }
 
@@ -157,12 +172,20 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
 
     synchronized boolean ownsFullscreenTask(final int taskId) { return mPlanes.ownsTask(taskId); }
 
+    /**
+     * Returns a desktop task to a window: freeform, or MULTI_WINDOW for a captionless maximized
+     * window. The same owner serves fullscreen exits and windows changing presentation in place.
+     * A task leaving its plane enters {@code targetParentToken}, such as the content root of its
+     * hidden window root, in the same transition; a task in no plane makes no such move and fails.
+     */
     synchronized boolean restoreTask(
             final Object service,
             final int displayId,
             final int taskId,
             final Rect bounds,
-            final int densityDpi) {
+            final int densityDpi,
+            final int windowingMode,
+            final Object targetParentToken) {
         if (displayId != mDisplayId) {
             return false;
         }
@@ -179,18 +202,21 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
                 return false;
             }
             if (mPlanes.ownsTask(taskId)) {
-                if (!mPlanes.restoreFreeform(
-                        service, displayId, taskId, restoreBounds, densityDpi)) {
+                if (!mPlanes.restoreWindow(service, displayId, taskId,
+                        restoreBounds, densityDpi, windowingMode, targetParentToken)) {
                     return false;
                 }
+            } else if (targetParentToken != null) {
+                return false;
             } else {
                 // Native caption controls can enter fullscreen without a
-                // MagicDesk plane. Restore in place; there is no owned parent
-                // to detach or release, and no reason to create one first.
-                ShellPreparedTaskTransition.applyFreeform(
-                        service, displayId, taskId, restoreBounds, densityDpi);
-                TaskDisplayAreaLaunchCommand.waitForTaskFreeformBounds(
-                        service, displayId, taskId, restoreBounds);
+                // MagicDesk plane, and a window changes presentation without
+                // one. Apply in place; there is no owned parent to detach or
+                // release, and no reason to create one first.
+                ShellPreparedTaskTransition.applyWindow(service, displayId,
+                        taskId, restoreBounds, densityDpi, windowingMode);
+                TaskDisplayAreaLaunchCommand.waitForTaskWindowBounds(
+                        service, displayId, taskId, windowingMode, restoreBounds);
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "could not restore desktop task=" + taskId, error);
@@ -231,12 +257,20 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
         if (windowingMode == WINDOWING_MODE_FULLSCREEN) {
             mPlanes.adoptFullscreenTask(service, displayId, taskId, mOwnership, previousTasks);
         }
-        mPlanes.onWindowingModeChanged(displayId, taskId, windowingMode);
         final Integer taskKey = Integer.valueOf(taskId);
         final boolean released =
                 !focused
                         && windowingMode != WINDOWING_MODE_FULLSCREEN
                         && mAppRestoreBounds.containsKey(taskKey);
+        // Android took a task in a plane out of fullscreen: the window it asked for is where the
+        // task now is. A freeform task becomes the window Desktop shows; any other leaves its
+        // plane as a freeform window.
+        final Rect window = mPlanes.leftFullscreenBounds(service, displayId, taskId, windowingMode);
+        if (window != null && !(windowingMode == WINDOWING_MODE_FREEFORM
+                && mWindowExit.show(displayId, taskId, window))) {
+            mPlanes.restoreWindow(service, displayId, taskId, window,
+                    DesktopTaskDensity.UNCHANGED, WINDOWING_MODE_FREEFORM, null);
+        }
         if (released) {
             mAppRestoreBounds.remove(taskKey);
             Log.i(TAG, "released background app fullscreen task=" + taskId

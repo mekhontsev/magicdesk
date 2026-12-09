@@ -26,6 +26,12 @@ final class FrameworkActivityLaunchApi {
                 FrameworkRuntime.current().windowing().tokenClass()).invoke(options, areaToken);
     }
 
+    /** Starts the Activity's new task as a child of {@code rootToken}, such as a window root. */
+    static void setRootTask(ActivityOptions options, Object rootToken) throws ReflectiveOperationException {
+        ActivityOptions.class.getMethod("setLaunchRootTask",
+                FrameworkRuntime.current().windowing().tokenClass()).invoke(options, rootToken);
+    }
+
     static IBinder markLaunch(ActivityOptions options) throws ReflectiveOperationException {
         IBinder cookie = new android.os.Binder();
         ActivityOptions.class.getMethod("setLaunchCookie", IBinder.class).invoke(options, cookie);

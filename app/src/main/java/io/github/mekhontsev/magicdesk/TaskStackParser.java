@@ -1,7 +1,9 @@
 package io.github.mekhontsev.magicdesk;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -94,7 +96,32 @@ final class TaskStackParser {
                     taskBounds == null ? rootBounds : taskBounds,
                     trimmed.contains(" visible=true")));
         }
-        return tasks;
+        return foldWindowFrames(tasks);
+    }
+
+    /**
+     * Presents each window that MagicDesk frames as one entry, as {@link TaskRepository} does:
+     * its application task with the bounds of the frame task in the same window root. Every
+     * child line reports its root's top activity, so a frame task would otherwise pass for the
+     * application it frames; it is no task of its own.
+     */
+    private static List<Entry> foldWindowFrames(final List<Entry> tasks) {
+        final Map<Integer, Entry> frames = new HashMap<>();
+        for (final Entry task : tasks) {
+            if (task.isWindowFrame() && task.rootTaskId != task.taskId) {
+                frames.put(Integer.valueOf(task.rootTaskId), task);
+            }
+        }
+        final List<Entry> result = new ArrayList<>(tasks.size());
+        for (final Entry task : tasks) {
+            if (task.isWindowFrame()) {
+                continue;
+            }
+            final Entry frame = task.rootTaskId != task.taskId
+                    ? frames.get(Integer.valueOf(task.rootTaskId)) : null;
+            result.add(frame == null ? task : task.framedBy(frame));
+        }
+        return result;
     }
 
     private static String readComponent(
@@ -145,7 +172,12 @@ final class TaskStackParser {
         final String topActivityName;
         final String windowingMode;
         final String activityType;
+        /** The window's bounds: the outer edges of a window that MagicDesk frames. */
         final Bounds bounds;
+        /** The application task's own bounds, inside the frame of a framed window. */
+        final Bounds contentBounds;
+        /** The frame task of a window that MagicDesk frames, or -1. */
+        final int frameTaskId;
         final boolean visible;
 
         Entry(
@@ -159,6 +191,24 @@ final class TaskStackParser {
                 final String activityType,
                 final Bounds bounds,
                 final boolean visible) {
+            this(rootTaskId, taskId, displayId, packageName, componentName,
+                    topActivityName, windowingMode, activityType, bounds, bounds,
+                    -1, visible);
+        }
+
+        private Entry(
+                final int rootTaskId,
+                final int taskId,
+                final int displayId,
+                final String packageName,
+                final String componentName,
+                final String topActivityName,
+                final String windowingMode,
+                final String activityType,
+                final Bounds bounds,
+                final Bounds contentBounds,
+                final int frameTaskId,
+                final boolean visible) {
             this.rootTaskId = rootTaskId;
             this.taskId = taskId;
             this.displayId = displayId;
@@ -168,11 +218,40 @@ final class TaskStackParser {
             this.windowingMode = windowingMode;
             this.activityType = activityType;
             this.bounds = bounds == null ? Bounds.EMPTY : bounds;
+            this.contentBounds = contentBounds == null ? Bounds.EMPTY : contentBounds;
+            this.frameTaskId = frameTaskId;
             this.visible = visible;
         }
 
         boolean isHome() {
             return "home".equals(activityType);
+        }
+
+        /** A window that MagicDesk frames: the application task of a window root. */
+        boolean isFramedWindow() {
+            return frameTaskId >= 0;
+        }
+
+        /** The title bar and border of a framed window, or null; see {@link WindowFrameGeometry}. */
+        WindowFrameGeometry frameGeometry() {
+            if (!isFramedWindow() || bounds.isEmpty() || contentBounds.isEmpty()) {
+                return null;
+            }
+            return WindowFrameGeometry.between(
+                    new ShellBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                    new ShellBounds(contentBounds.left, contentBounds.top,
+                            contentBounds.right, contentBounds.bottom));
+        }
+
+        private boolean isWindowFrame() {
+            return WindowFrameActivity.isFrameComponentName(componentName);
+        }
+
+        /** This application task as the window that {@code frame} frames. */
+        private Entry framedBy(final Entry frame) {
+            return new Entry(rootTaskId, taskId, displayId, packageName, componentName,
+                    topActivityName, windowingMode, activityType, frame.bounds, bounds,
+                    frame.taskId, visible);
         }
     }
 

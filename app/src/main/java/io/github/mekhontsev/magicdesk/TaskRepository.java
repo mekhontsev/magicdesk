@@ -7,7 +7,11 @@ import android.view.Display;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public final class TaskRepository {
     private static final String TAG = "MagicDeskTasks";
@@ -135,7 +139,7 @@ public final class TaskRepository {
                 final List<RestoredTask> restoredTopFirst = new ArrayList<>();
                 for (final TaskEntry savedTask : savedTasks) {
                     final TaskEntry currentTask = findMatchingTask(currentTasks, savedTask);
-                    if (currentTask == null || !currentTask.isFreeform()
+                    if (currentTask == null || !currentTask.isDesktopWindow()
                             || !savedTask.hasBounds()) {
                         continue;
                     }
@@ -148,19 +152,23 @@ public final class TaskRepository {
                     return;
                 }
 
-                final StringBuilder arguments = new StringBuilder("restore-layout ")
-                        .append(displayId);
-                for (int index = restoredTopFirst.size() - 1; index >= 0; index--) {
-                    final RestoredTask restoredTask = restoredTopFirst.get(index);
-                    final Rect bounds = restoredTask.bounds;
-                    arguments.append(' ').append(restoredTask.taskId)
-                            .append(' ').append(TaskWindowArguments.bounds(bounds));
+                final int count = restoredTopFirst.size();
+                final int[] taskIds = new int[count];
+                final Rect[] bounds = new Rect[count];
+                for (int index = 0; index < count; index++) {
+                    // Back to front: the saved top window is restored last.
+                    final RestoredTask restoredTask = restoredTopFirst.get(count - 1 - index);
+                    taskIds[index] = restoredTask.taskId;
+                    bounds[index] = restoredTask.bounds;
                 }
-                final CommandResult restoreResult = runCommand(
-                        createTaskWindowingCommand(arguments.toString()));
-                complete(callback, restoreResult.success, restoreResult.success
-                        ? "restored " + restoredTopFirst.size() + " windows"
-                        : restoreResult.output.trim());
+                try {
+                    // The Desktop restores its windows: a framed window keeps MagicDesk's frame.
+                    ShellAccess.restoreDesktopWindows(displayId, taskIds, bounds);
+                } catch (IOException | RuntimeException error) {
+                    complete(callback, false, usefulMessage(error));
+                    return;
+                }
+                complete(callback, true, "restored " + count + " windows");
             }
         });
     }
@@ -360,11 +368,6 @@ public final class TaskRepository {
         return AppProcessCommand.run(TASK_CONTROL_COMMAND, arguments);
     }
 
-    private static String createTaskWindowingCommand(final String arguments) {
-        return AppProcessCommand.run(
-                TASK_WINDOWING_COMMAND, arguments);
-    }
-
     static String createFullscreenTransitionCommand(final int displayId,
             final int taskId) {
         return AppProcessCommand.run(
@@ -447,16 +450,92 @@ public final class TaskRepository {
         if (snapshots == null) {
             return tasks;
         }
+        readTasks(snapshots, targetDisplayId, tasks);
+        return foldWindowFrames(tasks, framedApplications(snapshots));
+    }
+
+    /** The application that each window frame among {@code snapshots} names, by frame task. */
+    private static Map<Integer, Integer> framedApplications(
+            final FrameworkTaskSnapshot[] snapshots) {
+        final Map<Integer, Integer> result = new HashMap<>();
+        for (final FrameworkTaskSnapshot snapshot : snapshots) {
+            if (snapshot != null && snapshot.framedTaskId >= 0) {
+                result.put(snapshot.taskId, snapshot.framedTaskId);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Presents each window that MagicDesk frames as one task: its application task, with the
+     * window bounds of the frame task in the same window root. A frame task is no task of its
+     * own.
+     *
+     * <p>An application that Android moved out of its window root, as it does to put one that
+     * moves itself to the back behind HOME, remains the window of the frame that names it
+     * ({@code framedApplications}, application by frame task) while it is still a window of its
+     * own: a MULTI_WINDOW root task. The frame's owner returns it or ends the frame; until then
+     * Desktop does not take it for a maximized window without a title bar. An application in
+     * another root, such as a fullscreen plane, is not that window.
+     */
+    static List<TaskEntry> foldWindowFrames(final List<TaskEntry> tasks,
+            final Map<Integer, Integer> framedApplications) {
+        final Map<Integer, TaskEntry> frames = new HashMap<>();
+        final Set<Integer> heldRoots = new HashSet<>();
+        for (final TaskEntry task : tasks) {
+            if (task.rootTaskId == task.taskId) continue;
+            if (WindowFrameActivity.isFrameComponentName(task.componentName)) {
+                frames.put(task.rootTaskId, task);
+            } else {
+                heldRoots.add(task.rootTaskId);
+            }
+        }
+        final Map<Integer, TaskEntry> departed = new HashMap<>();
+        for (final TaskEntry frame : frames.values()) {
+            final Integer application = framedApplications.get(frame.taskId);
+            if (application != null && !heldRoots.contains(frame.rootTaskId)) {
+                departed.put(application, frame);
+            }
+        }
+        final List<TaskEntry> result = new ArrayList<>(tasks.size());
+        for (final TaskEntry task : tasks) {
+            if (WindowFrameActivity.isFrameComponentName(task.componentName)) continue;
+            TaskEntry frame = task.rootTaskId != task.taskId
+                    ? frames.get(task.rootTaskId) : null;
+            if (frame == null && task.rootTaskId == task.taskId
+                    && MULTI_WINDOW_MODE.equals(task.windowingMode)) {
+                frame = departed.get(task.taskId);
+            }
+            result.add(frame == null ? task : task.framedBy(frame));
+        }
+        return result;
+    }
+
+    private static void readTasks(
+            final FrameworkTaskSnapshot[] snapshots,
+            final int targetDisplayId,
+            final List<TaskEntry> tasks) {
         for (final FrameworkTaskSnapshot snapshot : snapshots) {
             if (snapshot == null || (targetDisplayId >= 0 && snapshot.displayId != targetDisplayId)) continue;
             final TaskEntry task = entry(snapshot);
             if (task != null) tasks.add(task);
         }
-        return tasks;
     }
 
+    /**
+     * Live task {@code taskId} as Desktop presents it; see {@link #foldWindowFrames}. A
+     * MULTI_WINDOW task, which a window frame may hold or name, is read with its display's
+     * tasks, so a window that MagicDesk frames keeps its window bounds, and a frame task is no
+     * task of its own.
+     */
     static TaskEntry findLiveTask(int displayId, int taskId) throws IOException {
-        return entry(ShellAccess.findLiveTask(displayId, taskId));
+        final TaskEntry task = entry(ShellAccess.findLiveTask(displayId, taskId));
+        if (task == null || !MULTI_WINDOW_MODE.equals(task.windowingMode)) return task;
+        for (final TaskEntry window : parseTasks(
+                ShellAccess.readTaskInventory(task.displayId), task.displayId)) {
+            if (window.taskId == taskId) return window;
+        }
+        return null;
     }
 
     private static TaskEntry entry(FrameworkTaskSnapshot snapshot) {
@@ -529,6 +608,9 @@ public final class TaskRepository {
         }
     }
 
+    /** Native name of Android's MULTI_WINDOW windowing mode in task publications. */
+    static final String MULTI_WINDOW_MODE = "multi-window";
+
     public static final class TaskEntry {
         public static final int ACTIVITY_TYPE_UNKNOWN = -1;
 
@@ -547,6 +629,13 @@ public final class TaskRepository {
         public final boolean home;
         public final boolean visible;
         public final boolean active;
+        /**
+         * The application's own bounds. They equal {@link #bounds} except in a window that
+         * MagicDesk frames, whose bounds are its outer edges and whose content sits inside them.
+         */
+        public final Rect contentBounds;
+        /** The frame task of a window that MagicDesk frames, or -1; see {@link WindowFrameActivity}. */
+        public final int frameTaskId;
 
         public TaskEntry(final int rootTaskId, final int taskId, final int displayId,
                 final String packageName, final String componentName,
@@ -620,6 +709,18 @@ public final class TaskRepository {
                 final Rect bounds, final int activityType, final int densityDpi,
                 final boolean home, final boolean visible, final boolean active,
                 final int userId, final int displayAreaFeatureId) {
+            this(rootTaskId, taskId, displayId, packageName, componentName,
+                    topActivityName, windowingMode, bounds, activityType,
+                    densityDpi, home, visible, active, userId, displayAreaFeatureId, bounds, -1);
+        }
+
+        private TaskEntry(final int rootTaskId, final int taskId, final int displayId,
+                final String packageName, final String componentName,
+                final String topActivityName, final String windowingMode,
+                final Rect bounds, final int activityType, final int densityDpi,
+                final boolean home, final boolean visible, final boolean active,
+                final int userId, final int displayAreaFeatureId, final Rect contentBounds,
+                final int frameTaskId) {
             this.rootTaskId = rootTaskId;
             this.taskId = taskId;
             this.userId = userId;
@@ -635,14 +736,79 @@ public final class TaskRepository {
             this.home = home;
             this.visible = visible;
             this.active = active;
+            this.contentBounds = contentBounds == null ? new Rect() : new Rect(contentBounds);
+            this.frameTaskId = frameTaskId;
         }
 
+        /** An independent copy of this entry. */
+        TaskEntry copy() {
+            return new TaskEntry(rootTaskId, taskId, displayId, packageName, componentName,
+                    topActivityName, windowingMode, bounds, activityType, densityDpi, home,
+                    visible, active, userId, displayAreaFeatureId, contentBounds, frameTaskId);
+        }
+
+        /**
+         * This application task as the window that {@code frame} frames, with its window bounds,
+         * in the frame's window root.
+         */
+        TaskEntry framedBy(final TaskEntry frame) {
+            return new TaskEntry(frame.rootTaskId, taskId, displayId, packageName, componentName,
+                    topActivityName, windowingMode, frame.bounds, activityType, densityDpi, home,
+                    visible, active, userId, displayAreaFeatureId, bounds, frame.taskId);
+        }
+
+        /**
+         * A floating window: Android's freeform window, or a window that MagicDesk frames with
+         * its title bar. A frame replaces Android's caption and is otherwise the same window; a
+         * framed window without a title bar is a captionless one.
+         */
         boolean isFreeform() {
-            return "freeform".equals(windowingMode);
+            return "freeform".equals(windowingMode)
+                    || isFramedWindow() && !isCaptionlessWindow();
         }
 
         boolean isFullscreen() {
             return "fullscreen".equals(windowingMode);
+        }
+
+        /**
+         * A maximized Desktop window without a title bar, whose controls Desktop's title strip
+         * carries: its own MULTI_WINDOW root task, or a framed window without a title bar.
+         * Split-screen stages are MULTI_WINDOW children of an organizer root.
+         */
+        boolean isCaptionlessWindow() {
+            if (isFramedWindow()) {
+                final WindowFrameGeometry frame = frameGeometry();
+                return frame != null && frame.title() == 0;
+            }
+            return MULTI_WINDOW_MODE.equals(windowingMode)
+                    && rootTaskId == taskId && !home;
+        }
+
+        /**
+         * A window that MagicDesk frames: the application task of a window root, whose frame
+         * task draws its title bar and border; see {@link ShellWindowFrames}.
+         */
+        boolean isFramedWindow() {
+            return frameTaskId >= 0;
+        }
+
+        /** The frame of a framed window, or null. */
+        WindowFrameGeometry frameGeometry() {
+            if (!isFramedWindow() || !hasBounds()) return null;
+            return WindowFrameGeometry.between(
+                    new ShellBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                    new ShellBounds(contentBounds.left, contentBounds.top,
+                            contentBounds.right, contentBounds.bottom));
+        }
+
+        /**
+         * A floating, framed or captionless maximized window, as opposed to a fullscreen
+         * application. Window semantics use this; only geometry commands, which keep a window's
+         * presentation, require {@link #isBoundedFreeform}.
+         */
+        boolean isDesktopWindow() {
+            return isFreeform() || isCaptionlessWindow() || isFramedWindow();
         }
 
         boolean hasBounds() {
@@ -652,6 +818,10 @@ public final class TaskRepository {
 
         boolean isBoundedFreeform() {
             return isFreeform() && hasBounds();
+        }
+
+        boolean isBoundedDesktopWindow() {
+            return isDesktopWindow() && hasBounds();
         }
 
         boolean hasCrossPackageTopActivity() {

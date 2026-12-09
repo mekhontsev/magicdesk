@@ -722,7 +722,7 @@
     <string name="force_stop_message">%1$s のすべてのウィンドウとバックグラウンドサービスが停止します。</string>
     <string name="shortcuts_title">キーボードショートカット</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">全画面で開く</string>
+    <string name="shortcut_maximize_action">最大化してから全画面</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">復元してから最小化</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -746,7 +746,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">スクリーンショットを Pictures に保存</string>
     <string name="action_screenshot">スクリーンショット</string>
-    <string name="action_capture">キャプチャ</string>
     <string name="action_reset">リセット</string>
     <string name="action_record_screen">画面を録画</string>
     <string name="action_recording_starting">開始中…</string>
@@ -1241,4 +1240,17 @@
     <string name="capsule_preparing">Linux アプリを準備中…</string>
     <string name="capsule_uninstall">Linux アプリをアンインストール</string>
     <string name="capsule_uninstall_data">%1$s をアンインストールして専用の Linux ファイルを削除しますか？ MagicDesk の元の環境には影響しません。変更を残すには、先にアプリからバックアップを書き出してください。</string>
+    <string name="action_minimize_window">ウィンドウを最小化</string>
+    <string name="action_maximize_window">最大化</string>
+    <string name="settings_compat_window_frames">MagicDesk のウィンドウタイトルバーと枠を使う</string>
+    <string name="appearance_windows">ウィンドウ</string>
+    <string name="appearance_window_captions">MagicDesk ウィンドウのタイトルバー</string>
+    <string name="appearance_window_controls">ウィンドウボタンの位置</string>
+    <string name="appearance_window_title">ウィンドウタイトルの位置</string>
+    <string name="appearance_window_title_height">タイトルバーの高さ (dp)</string>
+    <string name="appearance_window_border">ウィンドウの枠 (dp)</string>
+    <string name="appearance_window_radius">ウィンドウの角の丸み (dp)</string>
+    <string name="appearance_window_captions_system">Android の既定</string>
+    <string name="appearance_window_captions_integrated">ウィンドウに合わせる</string>
+    <string name="action_capture">キャプチャ</string>
 </resources>

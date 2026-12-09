@@ -46,6 +46,40 @@ public final class FrameworkInputWindowStateTest {
     }
 
     @Test
+    public void shownNotificationShadeCoversOnlyItsDisplay() {
+        final FrameworkInputWindowState.Window shade = new FrameworkInputWindowState.Window(
+                0, "com.android.systemui", "NotificationShade", 10206, 0,
+                FrameworkInputWindowState.TYPE_NOTIFICATION_SHADE);
+        final FrameworkInputWindowState.Snapshot snapshot =
+                FrameworkInputWindowState.fromWindows(Arrays.asList(
+                        shade, window(0, "example.app", 10600, 0)));
+
+        assertTrue(snapshot.systemShadeShown(0));
+        assertFalse(snapshot.systemShadeShown(2));
+        // The shade also owns focus when it accepts input.
+        assertEquals("com.android.systemui", snapshot.focusedWindow(0).packageName);
+    }
+
+    @Test
+    public void hiddenOrClonedShadeAndOtherSystemUiWindowsAreNotTheShade() {
+        final FrameworkInputWindowState.Snapshot snapshot =
+                FrameworkInputWindowState.fromWindows(Arrays.asList(
+                        new FrameworkInputWindowState.Window(0, "com.android.systemui",
+                                "NotificationShade", 10206, 2,
+                                FrameworkInputWindowState.TYPE_NOTIFICATION_SHADE),
+                        new FrameworkInputWindowState.Window(1, "com.android.systemui",
+                                "NotificationShade", 10206, 65_536,
+                                FrameworkInputWindowState.TYPE_NOTIFICATION_SHADE),
+                        // The status bar itself stays shown; it is not the shade.
+                        new FrameworkInputWindowState.Window(0, "com.android.systemui",
+                                "StatusBar", 10206, 4, 2000)));
+
+        assertFalse(snapshot.systemShadeShown(0));
+        assertFalse(snapshot.systemShadeShown(1));
+        assertFalse(FrameworkInputWindowState.Snapshot.unavailable().systemShadeShown(0));
+    }
+
+    @Test
     public void unavailableSnapshotDoesNotReportSystemLayer() {
         final FrameworkInputWindowState.Snapshot snapshot =
                 FrameworkInputWindowState.fromWindows(null);
@@ -60,6 +94,6 @@ public final class FrameworkInputWindowStateTest {
             final int ownerUid,
             final int inputConfig) {
         return new FrameworkInputWindowState.Window(
-                displayId, packageName, packageName, ownerUid, inputConfig);
+                displayId, packageName, packageName, ownerUid, inputConfig, 2);
     }
 }

@@ -26,9 +26,9 @@ public final class WallpaperFitTest {
 
     @Test public void schemaRejectsUnknownFitValuesAndNonStrings() {
         assertThrows(IllegalArgumentException.class, () -> ShellAppearanceSchema.validate(new JSONObject()
-                .put("version", 6).put("resources", new JSONObject().put("wallpaperFit", "stretch"))));
+                .put("version", 7).put("resources", new JSONObject().put("wallpaperFit", "stretch"))));
         assertThrows(IllegalArgumentException.class, () -> ShellAppearanceSchema.validate(new JSONObject()
-                .put("version", 6).put("resources", new JSONObject().put("wallpaperFit", 3))));
+                .put("version", 7).put("resources", new JSONObject().put("wallpaperFit", 3))));
     }
 
     @Test public void defaultsAndBundlePreserveFit() {

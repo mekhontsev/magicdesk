@@ -27,8 +27,8 @@ final class DesktopManagedTaskPolicy {
     static boolean acceptsWindowAction(TaskRepository.TaskEntry task, DesktopWindowAction action) {
         return task != null && task.taskId >= 0
                 && (action.supportsFullscreenTask()
-                        ? task.isFreeform() || task.isFullscreen()
-                        : task.isBoundedFreeform())
+                        ? task.isDesktopWindow() || task.isFullscreen()
+                        : task.isBoundedDesktopWindow())
                 && isControllableApplicationTask(task);
     }
 }

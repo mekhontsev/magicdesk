@@ -52,7 +52,42 @@ public final class DisplayProfileStore {
         copy.originProfileKey = source.originProfileKey;
         copy.width = source.width;
         copy.height = source.height;
+        copy.arranged = source.arranged;
+        copy.arrangeX = source.arrangeX;
+        copy.arrangeY = source.arrangeY;
         return copy;
+    }
+
+    /** Saved arrangement origins for the given profile keys; displays never arranged are absent. */
+    static java.util.Map<String, DisplayArrangement.Position> arrangement(final java.util.Collection<String> keys) {
+        return DesktopStateStore.read(state -> {
+            final java.util.Map<String, DisplayArrangement.Position> result = new java.util.LinkedHashMap<>();
+            for (final String key : keys) {
+                final Profile profile = state.displayProfiles.get(key);
+                if (profile != null && profile.arranged) {
+                    result.put(key, new DisplayArrangement.Position(profile.arrangeX, profile.arrangeY));
+                }
+            }
+            return result;
+        }, java.util.Map.of());
+    }
+
+    /** Saves every live display's origin together, so a later partial reconnect keeps their relation. */
+    static boolean saveArrangement(final DisplayArrangement arrangement, final java.util.Map<String, Integer> defaultDpi) {
+        return DesktopStateStore.update(state -> {
+            for (final DisplayArrangement.Screen screen : arrangement.screens()) {
+                Profile profile = state.displayProfiles.get(screen.key());
+                if (profile == null) {
+                    profile = new Profile(screen.key());
+                    profile.dpi = defaultDpi.getOrDefault(screen.key(), 0);
+                    profile.dpiExplicit = false;
+                    state.displayProfiles.put(screen.key(), profile);
+                }
+                profile.arranged = true;
+                profile.arrangeX = screen.x();
+                profile.arrangeY = screen.y();
+            }
+        });
     }
 
     public static final class Profile {
@@ -65,6 +100,10 @@ public final class DisplayProfileStore {
         // Virtual creation size, not a physical output timing or a live display override.
         public int width;
         public int height;
+        // Origin in the shared display arrangement plane; absent until the user arranges.
+        public boolean arranged;
+        public int arrangeX;
+        public int arrangeY;
         Profile(final String key) {
             this.key = key;
         }

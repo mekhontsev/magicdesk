@@ -14,7 +14,7 @@ final class ShellIconResources {
         return switch (icon) {
             case START -> R.drawable.ic_apps;
             case DESKTOP -> R.drawable.ic_show_desktop;
-            case WINDOWS -> R.drawable.ic_file_new_window;
+            case WINDOWS -> R.drawable.ic_task_overview;
             case NOTIFICATIONS -> R.drawable.ic_notifications;
             case KEYBOARD -> R.drawable.ic_keyboard;
             case CONTROLS -> R.drawable.ic_quick_controls;

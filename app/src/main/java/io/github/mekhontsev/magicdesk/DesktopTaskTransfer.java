@@ -5,7 +5,10 @@ import android.view.Display;
 
 import java.io.IOException;
 
-/** Executes cross-display task transfers through their mode-specific protocol. */
+/**
+ * Executes cross-display task transfers through their mode-specific protocol. A freeform transfer
+ * to a Desktop that frames its windows arrives in its frame, through the Desktop's observer.
+ */
 final class DesktopTaskTransfer {
     private DesktopTaskTransfer() {
     }
@@ -36,6 +39,18 @@ final class DesktopTaskTransfer {
         requireTransfer(taskId, sourceDisplayId, targetDisplayId);
         requireDesktopTarget(targetDisplayId);
         requireFreeformBounds(freeformBounds);
+        if (framesWindows(targetDisplayId)) {
+            // The Desktop's privileged observer owns its window frames. Its transfer moves the
+            // task into a frame prepared on the destination, which the same CHANGE shows: the
+            // task never appears there as a freeform window with Android's caption.
+            return confirmMove(true, taskId, MagicDeskRuntime.transferWindowedTask(
+                    targetDisplayId,
+                    taskId,
+                    sourceDisplayId,
+                    freeformBounds,
+                    surfaceReference,
+                    densityDpi));
+        }
         return confirmMove(true, taskId, ShellAccess.run(createFreeformCommand(
                 taskId,
                 sourceDisplayId,
@@ -43,6 +58,12 @@ final class DesktopTaskTransfer {
                 freeformBounds,
                 surfaceReference,
                 densityDpi)));
+    }
+
+    /** Whether the Desktop of {@code displayId} frames its windows with MagicDesk's frame. */
+    private static boolean framesWindows(final int displayId) {
+        final WindowFraming framing = MagicDeskRuntime.windowFraming(displayId);
+        return framing != null && framing.style() != null;
     }
 
     static void moveFullscreen(

@@ -11,12 +11,35 @@ final class DesktopShellTasks implements AutoCloseable {
 
     void update(TaskRepository.Snapshot snapshot) {
         if (snapshot == null || !snapshot.available) { catalog.update(List.of(), false); return; }
-        catalog.update(snapshot.tasks.stream().filter(host::isTaskbarTask).map(task -> {
+        // Every window Desktop controls, as its window commands do: the title strip must be able
+        // to carry the controls of any window that drops Android's caption.
+        catalog.update(snapshot.tasks.stream().filter(DesktopManagedTaskPolicy::isControllableApplicationTask).map(task -> {
             var app = LauncherAppRepository.findApplication(host.getLauncherApps(), host.appProfile().application(task));
+            // A captionless window, framed or not, has its controls in the strip.
             return new ShellTaskCatalog.Task(task.taskId, identity(task),
                     bounded(TaskTitle.resolve(host, app, task), 512), task.packageName, task.active, task.isFullscreen(), maximized(task),
-                    MagicDeskRuntime.isTaskConcealed(host.getCurrentDisplayId(), task.taskId));
+                    MagicDeskRuntime.isTaskConcealed(host.getCurrentDisplayId(), task.taskId), task.isCaptionlessWindow(),
+                    task.frameTaskId, task.frameGeometry());
         }).toList(), true);
+    }
+
+    /** A published task, or null when it is unknown. */
+    TaskRepository.TaskEntry task(int taskId) {
+        var tasks = host.getTaskSnapshot();
+        if (tasks == null || !tasks.available) return null;
+        for (var task : tasks.tasks) {
+            if (task.taskId == taskId) return task;
+        }
+        return null;
+    }
+
+    /**
+     * The application of a published task as the taskbar presents it, including MagicDesk's own
+     * tools, or null when it is unknown.
+     */
+    AppItem application(int taskId) {
+        var task = task(taskId);
+        return task == null ? null : host.findOrLoadApp(host.getLauncherApps(), task);
     }
 
     private static String identity(TaskRepository.TaskEntry task) {
@@ -29,7 +52,7 @@ final class DesktopShellTasks implements AutoCloseable {
 
     private boolean maximized(TaskRepository.TaskEntry task) {
         var layout = host.panels().shellScope().snapshot();
-        if (!task.isFreeform() || layout == null) return false;
+        if (!task.isDesktopWindow() || layout == null) return false;
         var work = layout.workArea();
         return task.bounds.equals(new android.graphics.Rect(work.left(), work.top(), work.right(), work.bottom()));
     }
@@ -60,6 +83,7 @@ final class DesktopShellTasks implements AutoCloseable {
             case UNMAXIMIZE -> MagicDeskRuntime.setMaximized(display, task.taskId,
                     io.github.mekhontsev.magicdesk.hosted.HostedMaximization.NONE, completed);
             case UNFULLSCREEN -> { if (task.isFullscreen()) MagicDeskRuntime.arrangeTask(display, task.taskId, DesktopWindowAction.RESTORE); }
+            case BACK -> host.backToTask(task);
         }
     }
 

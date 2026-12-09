@@ -503,6 +503,68 @@ public final class SettingsActivity extends Activity
     }
 
     @Override
+    public void setPointerCrossesDisplays(final boolean enabled) {
+        saveSetting(MagicDeskSettings.setPointerCrossesDisplays(enabled));
+    }
+
+    @Override
+    public void setRetainShortcutFilter(final boolean enabled) {
+        saveSetting(MagicDeskSettings.setRetainShortcutFilter(enabled));
+        if (!ShellAccess.isReady()) return;
+        // The privileged service changes Accessibility settings; keep Binder off the UI thread.
+        new Thread(() -> {
+            try {
+                ShellAccess.setShortcutFilterRetained(enabled);
+            } catch (java.io.IOException error) {
+                runOnUiThread(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }, "shortcut-filter-retention").start();
+    }
+
+    @Override
+    public void configureDisplayArrangement() {
+        // The inventory can reach the privileged service; read it off the UI thread.
+        new Thread(() -> {
+            DesktopDisplayInfo[] displays;
+            try {
+                displays = DesktopDisplayCatalog.read();
+            } catch (java.io.IOException error) {
+                displays = null;
+            }
+            final DesktopDisplayInfo[] live = displays;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) showDisplayArrangement(live);
+            });
+        }, "MagicDeskDisplayArrangement").start();
+    }
+
+    private void showDisplayArrangement(final DesktopDisplayInfo[] displays) {
+        if (displays == null || displays.length < 2) {
+            UiDialogs.builder(this).setTitle(R.string.display_arrangement_title)
+                    .setMessage(R.string.display_arrangement_single)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        final DisplayArrangementSet set = DisplayArrangementSet.of(displays);
+        final DisplayArrangementView view = new DisplayArrangementView(this, set.resolve(), set.labels());
+        final DesktopUiFactory ui = new DesktopUiFactory(this);
+        final android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0);
+        final android.widget.TextView hint = new android.widget.TextView(this);
+        hint.setText(R.string.display_arrangement_hint);
+        UiAppearance.text(hint, UiColor.MUTED);
+        content.addView(hint);
+        content.addView(view, new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(260)));
+        UiDialogs.builder(this).setTitle(R.string.display_arrangement_title).setView(content)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) ->
+                        saveSetting(DisplayProfileStore.saveArrangement(view.arrangement(), set.densities())))
+                .show();
+    }
+
+    @Override
     public void configureShellBackend() {
         final ShellBackend[] backends = ShellBackend.values();
         final String[] labels = java.util.Arrays.stream(backends).map(value -> value.label).toArray(String[]::new);

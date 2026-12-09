@@ -22,6 +22,21 @@ public final class ShellTaskActivityModeGuardTest {
     }
 
     @Test
+    public void captionlessWindowIsNotCorrectedWithItsFreeformGeometry() throws Exception {
+        verify("""
+                identify(1);
+                observe(1, MAIN, ORIGINAL, 5, false);
+                start(CHILD, 0);
+                // Desktop maximizes the window without Android's caption during the handoff.
+                observe(1, CHILD, SHIFTED, 6, false);
+                check(resizes == 0 && modeChanges == 0, "a captionless window was corrected to freeform");
+                // Restored, it is a window Desktop placed, not the handoff that started earlier.
+                observe(1, CHILD, SHIFTED, 5, false);
+                check(resizes == 0 && modeChanges == 0, "a restored window received stale handoff geometry");
+                """);
+    }
+
+    @Test
     public void repeatedStartCanChangeBoundsWithoutChangingTopActivity() throws Exception {
         verify("""
                 identify(1);
@@ -288,6 +303,7 @@ public final class ShellTaskActivityModeGuardTest {
                     static void w(String tag, String message) {}
                 }
                 static final class FrameworkTaskSnapshot {
+                    static final int WINDOWING_MODE_MULTI_WINDOW = 6;
                     final int taskId, windowingMode;
                     final ComponentName rootComponent = MAIN;
                     final ComponentName topComponent;

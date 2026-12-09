@@ -132,6 +132,10 @@ public final class UiBackdropTest {
                 var params = new WindowManager.LayoutParams();
                 host.attributes(params);
                 check(frame.attributes == params, "placement copied or substituted");
+                // A panel painted through a system-bar inset must draw that background itself.
+                check((params.flags & WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) != 0
+                        && frame.statusBarColor == Color.TRANSPARENT && frame.navigationBarColor == Color.TRANSPARENT
+                        && !frame.statusContrast && !frame.navigationContrast, "system-bar inset left to legacy decor");
                 frame.decor.attach(); host.presented(false);
                 check(paint.alpha == 0 && frame.radius == 0, "hidden decoration");
                 host.presented(true);
@@ -278,16 +282,25 @@ public final class UiBackdropTest {
                 void removeView(View child) { children.remove(child); child.parent = null; }
             }
             static class WindowManager {
-                static class LayoutParams { static final int TYPE_APPLICATION_PANEL = 1000; }
+                static class LayoutParams {
+                    static final int TYPE_APPLICATION_PANEL = 1000, FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS = 0x80000000;
+                    int flags;
+                }
             }
+            static class Color { static final int TRANSPARENT = 0; }
             static class Window {
                 static boolean rejectNextBackground;
                 final ViewGroup decor = new ViewGroup();
                 Object background;
                 int radius, writes, type;
                 Object callback = new Object();
-                boolean reject, fits = true;
+                boolean reject, fits = true, statusContrast = true, navigationContrast = true;
+                int statusBarColor = -1, navigationBarColor = -1;
                 WindowManager.LayoutParams attributes;
+                void setStatusBarColor(int value) { statusBarColor = value; }
+                void setNavigationBarColor(int value) { navigationBarColor = value; }
+                void setStatusBarContrastEnforced(boolean value) { statusContrast = value; }
+                void setNavigationBarContrastEnforced(boolean value) { navigationContrast = value; }
                 View getDecorView() { return decor; }
                 void setCallback(Object value) { callback = value; }
                 void setType(int value) { type = value; }

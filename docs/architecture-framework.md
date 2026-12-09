@@ -20,7 +20,9 @@ focused adapters rather than one broad compatibility utility.
 - `FrameworkWindowingApi` is the only owner of hidden
   `WindowContainerTransaction` and token primitives. It resolves and caches
   construction, bounds, mode, ordering, parenting, visibility, focusability,
-  density, orientation, task-start, and task-removal operations once.
+  density, orientation, task-start, and task-removal operations once. Density,
+  orientation and the recents-trim exemption (Android 15 QPR1 and later) are
+  optional; callers check their capability before relying on them.
 - `FrameworkWindowingCompat` owns release-dependent meaning and polyfills,
   including requested-visible-types and caption-inset strategies. Transition
   code does not reflect optional signatures itself.
@@ -179,6 +181,10 @@ releases HardwareBuffers and intermediate Bitmaps on success and failure.
 `CapturePngPipe` owns PNG encoding and bitmap release for both capture paths.
 Task-image dimensions may differ from logical task dimensions due to Android's
 snapshot scale; both are exposed, and optional regions use source-image pixels.
+A caller may bound the output size: the service scales the selected region down
+before encoding, halving first so a small preview still averages every source
+pixel, while the frame metadata keeps describing the captured image. The Desktop
+task overview uses this for window previews; MCP requests the unscaled frame.
 The blocking framework request is classified as `TASK_CAPTURE`.
 
 `MAGICDESK_FRAMEWORK_OVERRIDE=android15` is a debug-only semantic profile. It
@@ -392,6 +398,46 @@ inventory and the report's touchscreen count; no per-event forwarding or new
 polling is involved. Hardware/firmware detection and usable input viewports
 remain prerequisites, and firmware-static routes are not overwritten.
 
+### Display Arrangement And Pointer Crossing
+
+Settings > **Display input** > **Display arrangement** places every live display in
+one plane, like desktop operating systems. `DisplayArrangement` is the pure
+model: displays never overlap, every display shares at least one edge pixel,
+and unsaved or conflicting displays append to the right, top aligned. Positions
+persist in each display profile, keyed by display identity rather than the
+runtime display ID, so a reconnected monitor regains its place.
+
+This device family reports no framework display topology, so MagicDesk crosses
+the pointer itself, and only while input is routed and the Desktop shortcut
+service (the overlay owner) runs. `PointerEdgeCrossing` adds one-pixel
+accessibility overlay strips along each shared edge. A hover on the outermost
+pixel moves the existing route in place through `InputRoutingLease.retarget`;
+the journal records the previous target so recovery restores the original
+association. Keyboard placement follows the route. Android then recenters the
+cursor on the new display, and `PointerLanding` corrects it with the virtual
+phone pointer: it pushes against the arrival edge, then closes the loop along
+that edge from hover reports, estimating Android's acceleration from each step.
+The arrival strip widens to a third of the display while a landing runs, because
+users keep moving inward after crossing; hover over that band is consumed for
+that time. Every wait has a timeout that stops the landing where the cursor is.
+A pressed button produces no hover, so drags do not cross. Android 14 routes
+every pointer to one global display and does not support crossing. The
+**Move the pointer across display edges** setting turns the feature off.
+
+Windows follow the pointer across the same edges. Android's window drag keeps the cursor
+on its display, so it stops at the edge while the window extends past it; on release the
+cursor crosses. If it then rests on the title band of the topmost window under it and
+that window extends past the same edge, `WindowPointerHandoff` moves the window to the
+neighbor through `TaskRepository.moveTaskToDisplay`: against the arrival edge, at the same
+position along it, with its size relative to the display (`WindowEdgeHandoff`). A window
+merely parked across an edge stays. Android clamps windows at the top edge, so dragging
+cannot carry a window upward; the window menu's **Send to phone** and **Send to external
+display** remain available. Linux whole-desktop viewers move like other windows; the
+Linux windows inside them stay in their display server.
+
+Owned virtual displays receive a new identity each time they are created, so their
+arrangement position does not outlive them; physical and wireless outputs keep theirs.
+
 `DesktopShortcutService` consumes only MagicDesk shortcuts; each physical
 keyboard has its own `KeyboardShortcutStateMachine`. Consumed key-down/up
 pairs remain balanced across modifier release and repeated keys. Unplugging a
@@ -400,8 +446,9 @@ keyboard cancels its pending Alt+Tab selection.
 Holding Win after Left/Right selects a snap sequence: Up/Down steps between
 the top quarter, side half, and bottom quarter, stopping at either end.
 Releasing Win, another shortcut, conflicting modifiers, or resetting the input
-target ends the sequence. Standalone Win+Up/Down retain fullscreen/restore
-semantics. The sequence is local to each keyboard; all resulting arrangements
+target ends the sequence. Standalone Win+Up expands one step: a window first
+fills the work area, and only a window already filling it becomes fullscreen.
+Win+Down walks back through restore. The sequence is local to each keyboard; all resulting arrangements
 use `DesktopTaskController`, also shared by MCP and CLI `arrange_task`.
 
 `Ctrl+Space` uses `HardwareKeyboardLayoutController` to select the next

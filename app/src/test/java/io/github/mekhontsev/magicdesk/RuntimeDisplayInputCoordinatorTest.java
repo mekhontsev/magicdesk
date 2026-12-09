@@ -16,6 +16,8 @@ public final class RuntimeDisplayInputCoordinatorTest {
                     void destroy(){calls.add("session");}
                 }
                 final Owner mRequests=new Owner(), mInputDevices=new Owner(), mInputSession=new Owner();
+                class EdgeCrossing {void stop(){calls.add("edge");}}
+                final EdgeCrossing mEdgeCrossing=new EdgeCrossing();
                 void completeSelection(boolean success,String reason){
                     check(mDestroyed,"callback before revocation");calls.add("observer");throw observerFailure;
                 }
@@ -24,9 +26,9 @@ public final class RuntimeDisplayInputCoordinatorTest {
                     var f=new Fixture();
                     try{f.destroy();throw new AssertionError("ignored failure");}
                     catch(IllegalStateException e){check(e==f.observerFailure,"lost observer failure");}
-                    check(f.calls.equals(List.of("requests","observer","inventory","session","ime")),"teardown stopped: "+f.calls);
+                    check(f.calls.equals(List.of("requests","observer","edge","inventory","session","ime")),"teardown stopped: "+f.calls);
                     check(f.observerFailure.getSuppressed().length==1,"lost independent cleanup failure");
-                    f.destroy(); check(f.calls.size()==5,"duplicate release");
+                    f.destroy(); check(f.calls.size()==6,"duplicate release");
                 }
                 """ + RuntimeSourceFixture.methods("RuntimeDisplayInputCoordinator", "destroy"), "ResourceCleanup");
     }

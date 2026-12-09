@@ -62,7 +62,15 @@ explicitly before editing it.
 MagicDesk windows publish their scoped palette's background and panel colors in
 Android's task description, retaining each window's title and icon. Native
 captions remain rendered by Android; the system may use these colors to select
-light or dark decorations. Live theme edits and workspace changes update the
+light or dark decorations.
+
+On Android 15 and newer, **Appearance > Windows > Title bars of MagicDesk windows**
+can select **Match the window**: MagicDesk's own windows (built-in tools and Linux
+window hosts) request a transparent caption background so their content color
+continues under it. Android still draws the caption, its controls and its
+drag/resize handling; third-party application captions are unchanged.
+
+Live theme edits and workspace changes update the
 metadata without recreating the window. Linux client contents and their themes
 are independent of the host's task description.
 
@@ -76,8 +84,9 @@ resolved light/dark mode. Explicit ANSI/RGB and OSC palette choices remain under
 the terminal application's control; [terminal integration](terminal-integration.md)
 describes color queries and mode-change notifications.
 
-Appearance does not restyle third-party applications, their captions or arbitrary
-Android dialogs. Widget bindings, Android
+Appearance does not restyle third-party applications, Android's captions or arbitrary
+Android dialogs; where MagicDesk frames Desktop windows, the theme styles that
+frame, not the application inside it. Widget bindings, Android
 application identities and permissions are independent. The **Android** section's
 **System theme during Desktop** is a separate, temporary system-wide preference.
 It is shared by all Desktop workspaces, independently of the appearance scope,
@@ -90,6 +99,7 @@ independently of shell themes; its help panel uses the normal dialog palette.
 - [Backdrops](#backdrops)
 - [Palette Sources](#palette-sources)
 - [Control Styles](#control-styles)
+- [Window Frames](#window-frames)
 - [Panels And Components](#panels-and-components)
 - [Resources](#resources)
 - [Feedback And Motion](#feedback-and-motion)
@@ -145,7 +155,7 @@ JSON-pointer paths; typed model checks also enforce cross-panel uniqueness.
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "preset": "dark",
   "colors": { "accent": "#22D3EE" },
   "backdrop": { "opacity": 0.9, "blurRadiusDp": 16 },
@@ -290,6 +300,29 @@ filled action buttons, capsule search/tabs and state layers;
 [Compact controls](themes/compact-controls.json) uses square, compact native controls.
 Both use the same framework and default shell composition.
 
+## Window Frames
+
+Where MagicDesk frames Desktop windows (see
+[window frames](architecture-windows.md#magicdesk-window-frames)), `windowFrame`
+styles their title bars. `titleHeightDp` (28-56, default 36) and `borderDp`
+(4-16, default 8) size the title bar and the border, which shows the window's
+shadow and resizes it. `radiusDp` (0-16, default 0) rounds a floating window's
+top corners. `controls` (`start` or `end`, default `end`) puts the minimize,
+maximize and close controls on that side, close outermost. `title` (`start`,
+`center` or `end`) aligns the title; the application's icon precedes it only at
+the start, and a centered title stays centered on the bar. `active` and
+`inactive` paint the active window's title bar and the others' with palette
+roles: `fill` (defaults `surface_high` and `surface_low`) and `content` for the
+title and controls (defaults `text` and `muted`).
+
+The title strip that carries a maximized window's controls places them and the
+title the same way. Desktop sends the title bar and border to the shell, which
+reframes open windows when a theme changes them; placement and paint change in
+place. **Settings > Appearance > Windows** edits these fields for the selected
+scope. Color presets keep the window frame. Bundled themes differ: Cupertino
+centers the title with the controls at the start, Material paints the active
+title bar with `accent_container`, and Workbench uses a compact square frame.
+
 ## Panels And Components
 
 `composition.panels` contains 1-4 panels with unique stable `id` values of 1-32
@@ -356,7 +389,7 @@ assets therefore references an already-installed bundle.
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "resources": {
     "iconAssets": { "files": "icons/files.png" },
     "font": "fonts/interface.ttf",
@@ -439,7 +472,7 @@ workspace that inherits a global shader. Omitting it preserves inheritance.
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "resources": {
     "shader": {
       "fps": 30,
