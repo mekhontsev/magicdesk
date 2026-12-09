@@ -70,6 +70,7 @@ final class DesktopNotificationMapper {
                 userId,
                 loadApplicationLabel(
                         context, userId, statusBarNotification.getPackageName()),
+                "",
                 preview(160, extras.getCharSequence(Notification.EXTRA_TITLE)),
                 getNotificationText(extras),
                 statusBarNotification.getPostTime(),

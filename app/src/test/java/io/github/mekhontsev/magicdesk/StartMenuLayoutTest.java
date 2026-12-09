@@ -49,4 +49,24 @@ public final class StartMenuLayoutTest {
         }
     }
 
+    @Test
+    public void pagesFillTheViewportByHeightAndKeepHeadersWithTheirRows() {
+        // header 20, tiles 100; viewport 250, gap 10.
+        final int[] heights = {20, 100, 100, 20, 100, 100, 100};
+        final boolean[] headers = {true, false, false, true, false, false, false};
+        // Page 1: header+two rows = 240; the next header would end the page, so it moves on.
+        assertEquals(java.util.List.of(0, 3, 6), StartMenuLayout.pageStarts(heights, headers, 250, 10));
+        // A row taller than the viewport still gets a page of its own.
+        assertEquals(java.util.List.of(0, 1), StartMenuLayout.pageStarts(new int[] {400, 400},
+                new boolean[] {false, false}, 250, 10));
+    }
+
+    @Test public void aPageNeverHoldsOnlyHeaders() {
+        // Before the first measurement a viewport can be smaller than one header and one row.
+        assertEquals(java.util.List.of(0, 3, 4), StartMenuLayout.pageStarts(new int[] {30, 30, 100, 100, 100},
+                new boolean[] {true, true, false, false, false}, 50, 10));
+        // A trailing header without rows still ends the list.
+        assertEquals(java.util.List.of(0, 1), StartMenuLayout.pageStarts(new int[] {100, 30},
+                new boolean[] {false, true}, 100, 10));
+    }
 }

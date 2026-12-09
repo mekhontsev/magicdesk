@@ -215,6 +215,17 @@ final class BuiltInDesktopAppCatalog {
         return Collections.unmodifiableList(result);
     }
 
+    /** Tools for the Start MagicDesk section that are not already launcher activities; Settings has the footer. */
+    static List<Entry> startTools() {
+        final List<Entry> result = new ArrayList<>();
+        for (final Entry entry : searchEntries()) {
+            if (!entry.listedInLauncher && entry != SETTINGS && entry != APP_PRESENTATION_SETTINGS) {
+                result.add(entry);
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
     static List<Entry> searchEntries() {
         final List<Entry> result = new ArrayList<>();
         for (final Entry entry : ENTRIES) {

@@ -35,6 +35,7 @@ public final class MagicDeskRuntimeService extends Service
     private RuntimeDisplayInputCoordinator mDisplayInput;
     private RuntimeDesktopTaskCoordinator mDesktopTaskRuntime;
     private RuntimeDisplayCoordinator mDisplayCoordinator;
+    private ExternalDisplayDesktopAutoStart mDisplayAutoStart;
     private boolean mToolsRequested;
     private DesktopSessionWakeLock mSessionWakeLock;
     private DesktopAdaptiveBrightnessController mAdaptiveBrightness;
@@ -87,6 +88,8 @@ public final class MagicDeskRuntimeService extends Service
     @Override
     public void refreshDesktopTasks() {
         postIfAlive(() -> {
+            // A host registered, closed or vanished; the phone's may have.
+            PhoneDesktopMode.refreshTile(this);
             if (mDesktopSession == null) return;
             mDesktopSession.refreshOwnership();
             updateDesktopTasks();
@@ -96,6 +99,7 @@ public final class MagicDeskRuntimeService extends Service
     @Override
     public void desktopTransitionFinished() {
         postIfAlive(() -> {
+            PhoneDesktopMode.refreshTile(this);
             // Removing an independent display also finishes a transition, but
             // must neither require nor initialize the optional Desktop runtime.
             if (mDesktopSession == null) return;
@@ -370,6 +374,11 @@ public final class MagicDeskRuntimeService extends Service
     }
 
     @Override
+    public boolean toggleStart(final int displayId) {
+        return !mDestroyed && DesktopRuntimeBridge.toggleStart(displayId);
+    }
+
+    @Override
     public boolean toggleNotificationCenter(final int displayId) {
         return !mDestroyed
                 && DesktopRuntimeBridge.toggleNotificationCenter(displayId);
@@ -455,19 +464,25 @@ public final class MagicDeskRuntimeService extends Service
             createNotificationChannel();
             startForeground(NOTIFICATION_ID, buildNotification());
             mMcpRuntime = new MagicDeskMcpRuntime(this);
+            mDisplayAutoStart = new ExternalDisplayDesktopAutoStart(this, mHandler);
             mDisplayCoordinator = new RuntimeDisplayCoordinator(
                     this, mHandler, this::handleDisplayStateChanged);
             mDisplayCoordinator.start();
             ShellAccess.addStateListener(mShellStateListener);
             MagicDeskRuntime.attach(this);
+            // A runtime that died with the phone Desktop left the tile showing it.
+            PhoneDesktopMode.refreshTile(this);
         } catch (RuntimeException | Error failure) {
             mDestroyed = true;
             final var displays = mDisplayCoordinator;
+            final var autoStart = mDisplayAutoStart;
             mDisplayCoordinator = null;
+            mDisplayAutoStart = null;
             mMcpRuntime = null; // No start command has reconciled the server.
             ResourceCleanup.rollback(failure,
                     () -> ShellAccess.removeStateListener(mShellStateListener),
                     () -> { if (displays != null) displays.stop(); },
+                    () -> { if (autoStart != null) autoStart.destroy(); },
                     () -> mHandler.removeCallbacksAndMessages(null));
             throw failure;
         }
@@ -652,13 +667,16 @@ public final class MagicDeskRuntimeService extends Service
         if (mDestroyed) { return; }
         mDestroyed = true;
         final var displays = mDisplayCoordinator;
+        final var autoStart = mDisplayAutoStart;
         final var mcp = mMcpRuntime;
         mDisplayCoordinator = null;
+        mDisplayAutoStart = null;
         mMcpRuntime = null;
         ResourceCleanup.run(() -> MagicDeskRuntime.detach(this),
                 () -> ShellAccess.removeStateListener(mShellStateListener),
                 PhoneDisplayGuard::requestRestore,
                 () -> { if (displays != null) displays.stop(); },
+                () -> { if (autoStart != null) autoStart.destroy(); },
                 this::destroyDesktopRuntime, this::releaseInputRuntime, ConsoleTerminalRegistry::closeAll,
                 () -> stopService(new Intent(this, RunCommandService.class)),
                 GuestEnvironmentOperations::closeCurrent, GraphicalSessions::closeAll,
@@ -721,7 +739,14 @@ public final class MagicDeskRuntimeService extends Service
     }
 
     private void handleDisplayStateChanged(
-            final int displayId, final boolean displayRemoved) {
+            final int displayId, final RuntimeDisplayCoordinator.Change change) {
+        final boolean displayRemoved = change == RuntimeDisplayCoordinator.Change.REMOVED;
+        final var autoStart = mDisplayAutoStart;
+        if (autoStart != null && change == RuntimeDisplayCoordinator.Change.ADDED) {
+            autoStart.onDisplayAdded(displayId);
+        } else if (autoStart != null && displayRemoved) {
+            autoStart.onDisplayRemoved(displayId);
+        }
         if (mDesktopSession != null) {
             mDesktopSession.handleDisplayStateChanged(
                     displayId, displayRemoved);
@@ -782,6 +807,7 @@ public final class MagicDeskRuntimeService extends Service
     private void handleDesktopOwnershipRefreshed(
             final boolean changed) {
         DesktopSystemTheme.refresh();
+        DesktopDisplayDensity.refresh();
         mDisplayInput.reconcileRuntime();
         updateAdaptiveBrightness();
         updateSessionWakeLock();

@@ -38,7 +38,7 @@ final class ShortcutHelpController {
         final LinearLayout panel = new LinearLayout(mContext);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(18), dp(16), dp(18), dp(16));
-        panel.setBackground(mUi.rounded(PANEL, dp(8), ACCENT));
+        panel.setBackground(mUi.popupSurface());
         panel.setVisibility(View.GONE);
         panel.setClickable(true);
 
@@ -61,11 +61,7 @@ final class ShortcutHelpController {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        final LinearLayout shortcuts = new LinearLayout(mContext);
-        shortcuts.setOrientation(LinearLayout.VERTICAL);
-        for (final ShortcutCatalog.Entry entry : ShortcutCatalog.ENTRIES) {
-            addRow(shortcuts, entry.keysResId, entry.actionResId);
-        }
+        final LinearLayout shortcuts = createList(mContext, mUi);
 
         final ScrollView scroll = new ScrollView(mContext);
         scroll.addView(shortcuts, new ScrollView.LayoutParams(
@@ -99,22 +95,34 @@ final class ShortcutHelpController {
         }
     }
 
-    private void addRow(
+    /** The shortcut list, shared by the Desktop overlay and the Settings application. */
+    static LinearLayout createList(final Context context, final DesktopUiFactory ui) {
+        final LinearLayout shortcuts = new LinearLayout(context);
+        shortcuts.setOrientation(LinearLayout.VERTICAL);
+        for (final ShortcutCatalog.Entry entry : ShortcutCatalog.ENTRIES) {
+            addRow(context, ui, shortcuts, entry.keysResId, entry.actionResId);
+        }
+        return shortcuts;
+    }
+
+    private static void addRow(
+            final Context context,
+            final DesktopUiFactory ui,
             final LinearLayout panel,
             final int keysResId,
             final int actionResId) {
-        final LinearLayout row = new LinearLayout(mContext);
+        final LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(7), 0, dp(7));
-        final TextView keys = new TextView(mContext);
+        row.setPadding(0, ui.dp(7), 0, ui.dp(7));
+        final TextView keys = new TextView(context);
         keys.setText(keysResId);
         UiAppearance.text(keys, ACCENT);
         keys.setTextSize(14);
         keys.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         row.addView(keys, new LinearLayout.LayoutParams(
-                dp(150), LinearLayout.LayoutParams.WRAP_CONTENT));
-        final TextView action = new TextView(mContext);
+                ui.dp(150), LinearLayout.LayoutParams.WRAP_CONTENT));
+        final TextView action = new TextView(context);
         action.setText(actionResId);
         UiAppearance.text(action, TEXT);
         action.setTextSize(14);

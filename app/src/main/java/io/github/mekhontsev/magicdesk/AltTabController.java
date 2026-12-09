@@ -90,7 +90,7 @@ final class AltTabController {
                     mLoadInProgress = false;
                     if (!snapshot.available) {
                         reset();
-                        mActivity.setStatus(mActivity.getString(
+                        mActivity.setFailureStatus(mActivity.getString(
                                 R.string.status_switch_failed,
                                 snapshot.error.length() == 0
                                         ? "task snapshot"
@@ -102,7 +102,7 @@ final class AltTabController {
                             mActivity.setTaskSnapshot(snapshot);
                     if (!desktopSnapshot.available) {
                         reset();
-                        mActivity.setStatus(mActivity.getString(
+                        mActivity.setFailureStatus(mActivity.getString(
                                 R.string.status_switch_failed,
                                 desktopSnapshot.error));
                         return;
@@ -190,7 +190,7 @@ final class AltTabController {
         mActivity.hideAllPanels();
         if (app == null) {
             mActivity.clearInteractionVisibleTasks();
-            mActivity.setStatus(mActivity.getString(
+            mActivity.setFailureStatus(mActivity.getString(
                     R.string.status_switch_failed,
                     target.packageName));
             return;

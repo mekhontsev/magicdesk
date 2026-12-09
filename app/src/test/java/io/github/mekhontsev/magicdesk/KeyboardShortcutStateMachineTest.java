@@ -64,7 +64,7 @@ public final class KeyboardShortcutStateMachineTest {
         assertEquals("SNAP_TOP_LEFT", metaArrow(s, KeyEvent.KEYCODE_DPAD_UP));
         s.accept(KeyEvent.KEYCODE_META_RIGHT, false, 0, false, false, false, false);
         assertEquals("RESTORE", metaArrow(s, KeyEvent.KEYCODE_DPAD_DOWN));
-        assertEquals("FULLSCREEN", metaArrow(s, KeyEvent.KEYCODE_DPAD_UP));
+        assertEquals("EXPAND", metaArrow(s, KeyEvent.KEYCODE_DPAD_UP));
     }
 
     @Test public void repeatsDoNotSkipHalfAndKeyReleaseRemainsBalanced() {
@@ -93,12 +93,12 @@ public final class KeyboardShortcutStateMachineTest {
         final KeyboardShortcutStateMachine s = new KeyboardShortcutStateMachine();
         final KeyboardShortcutStateMachine other = new KeyboardShortcutStateMachine();
         metaArrow(s, KeyEvent.KEYCODE_DPAD_LEFT);
-        assertEquals("FULLSCREEN", metaArrow(other, KeyEvent.KEYCODE_DPAD_UP));
+        assertEquals("EXPAND", metaArrow(other, KeyEvent.KEYCODE_DPAD_UP));
         s.reset();
         assertEquals("RESTORE", metaArrow(s, KeyEvent.KEYCODE_DPAD_DOWN));
         metaArrow(s, KeyEvent.KEYCODE_DPAD_LEFT);
         assertEquals("SHOW_DESKTOP", metaArrow(s, KeyEvent.KEYCODE_D));
-        assertEquals("FULLSCREEN", metaArrow(s, KeyEvent.KEYCODE_DPAD_UP));
+        assertEquals("EXPAND", metaArrow(s, KeyEvent.KEYCODE_DPAD_UP));
         metaArrow(s, KeyEvent.KEYCODE_DPAD_LEFT);
         assertFalse(s.accept(KeyEvent.KEYCODE_DPAD_UP, true, 0,
                 false, false, false, true, false).consumed);
@@ -195,6 +195,41 @@ public final class KeyboardShortcutStateMachineTest {
         assertEquals(NONE, s.accept(KeyEvent.KEYCODE_DPAD_UP, true, 0, false, false, true, true).action);
     }
 
+    @Test public void aMetaTapOpensStartButAChordOrModifierDoesNot() {
+        final KeyboardShortcutStateMachine s = new KeyboardShortcutStateMachine();
+        assertTrue(s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, false, false, false, true).consumed);
+        final var tap = s.accept(KeyEvent.KEYCODE_META_LEFT, false, 0, false, false, false, false);
+        assertTrue(tap.consumed);
+        assertEquals(KeyboardShortcutStateMachine.Action.START, tap.action);
+        // A long press still opens Start, as on other desktops.
+        s.accept(KeyEvent.KEYCODE_META_RIGHT, true, 0, false, false, false, true);
+        s.accept(KeyEvent.KEYCODE_META_RIGHT, true, 3, false, false, false, true);
+        assertEquals(KeyboardShortcutStateMachine.Action.START,
+                s.accept(KeyEvent.KEYCODE_META_RIGHT, false, 0, false, false, false, false).action);
+        // Any key pressed while Meta is held makes it a chord.
+        s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, false, false, false, true);
+        assertEquals("SHOW_DESKTOP", s.accept(KeyEvent.KEYCODE_D, true, 0,
+                false, false, false, true).action.name());
+        s.accept(KeyEvent.KEYCODE_D, false, 0, false, false, false, true);
+        assertEquals(NONE, s.accept(KeyEvent.KEYCODE_META_LEFT, false, 0, false, false, false, false).action);
+        // Unknown keys still end the tap, so Meta+letter never also opens Start.
+        s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, false, false, false, true);
+        s.accept(KeyEvent.KEYCODE_Z, true, 0, false, false, false, true);
+        s.accept(KeyEvent.KEYCODE_Z, false, 0, false, false, false, true);
+        assertEquals(NONE, s.accept(KeyEvent.KEYCODE_META_LEFT, false, 0, false, false, false, false).action);
+        // Ctrl+Meta, Shift+Meta and outside Desktop are not taps.
+        s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, true, false, false, true);
+        assertEquals(NONE, s.accept(KeyEvent.KEYCODE_META_LEFT, false, 0, true, false, false, false).action);
+        s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, false, false, true, true);
+        assertEquals(NONE, s.accept(KeyEvent.KEYCODE_META_LEFT, false, 0, false, false, true, false).action);
+        s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, false, false, false, true, false);
+        assertEquals(NONE, s.accept(KeyEvent.KEYCODE_META_LEFT, false, 0, false, false, false, false, false).action);
+        // Reset forgets a pending tap.
+        s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, false, false, false, true);
+        s.reset();
+        assertEquals(NONE, s.accept(KeyEvent.KEYCODE_META_LEFT, false, 0, false, false, false, false).action);
+    }
+
     @Test public void metaIsBalancedAndCannotTriggerTheSystemAssistant() {
         final KeyboardShortcutStateMachine s = new KeyboardShortcutStateMachine();
         assertTrue(s.accept(KeyEvent.KEYCODE_META_LEFT, true, 0, false, false, false, true).consumed);
@@ -207,7 +242,7 @@ public final class KeyboardShortcutStateMachineTest {
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_SYSRQ, KeyEvent.KEYCODE_SLASH};
         final KeyboardShortcutStateMachine.Action[] actions = {BACK, LOCK, NOTIFICATIONS,
-                SYSTEM, SETTINGS, FULLSCREEN, RESTORE, SNAP_LEFT, SNAP_RIGHT, SHOW_DESKTOP,
+                SYSTEM, SETTINGS, EXPAND, RESTORE, SNAP_LEFT, SNAP_RIGHT, SHOW_DESKTOP,
                 SCREENSHOT, SHORTCUT_HELP};
         for (int i = 0; i < keys.length; i++) {
             final KeyboardShortcutStateMachine s = new KeyboardShortcutStateMachine();

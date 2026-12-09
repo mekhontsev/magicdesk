@@ -59,6 +59,9 @@ public final class MagicDeskApplicationStartupTest {
                 static class DesktopSystemTheme {
                     static void initialize(Context c) { calls.add("theme-recovery"); }
                 }
+                static class DesktopDisplayDensity {
+                    static void initialize(Context c) { calls.add("density-recovery"); }
+                }
                 static class DesktopAutomationEventJournal {
                     static void record(String type, String operation, boolean ok, String detail) {
                         check(type.equals("process") && operation.equals("started")
@@ -82,7 +85,8 @@ public final class MagicDeskApplicationStartupTest {
                 public static void verify() {
                     List<String> primary = List.of("application", "geometry", "appearance", "uri-recovery", "home-recovery",
                             "integrations", "backend", "identity-policy", "termux-ui-observer",
-                            "service", "folder-publication", "setup-status", "diagnostics", "theme-recovery", "platform-recovery", "event");
+                            "service", "folder-publication", "setup-status", "diagnostics", "theme-recovery", "density-recovery",
+                            "platform-recovery", "event");
                     start("magicdesk", primary);
                     for (String name : new String[] {"magicdesk:selftest",
                             "magicdesk:task_area_backstop", "magicdesk:another", "", null}) {

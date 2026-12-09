@@ -1507,6 +1507,54 @@ public final class ShellAccess {
         }
     }
 
+    static SystemControlsContract.PrivilegedState readSystemControls(int displayId) throws IOException {
+        try { return SystemControlsContract.PrivilegedState.fromBundle(requireService().readSystemControls(displayId)); }
+        catch (RemoteException error) { throw serviceFailure("Cannot read system controls", error); }
+        catch (RuntimeException error) { throw new IOException(usefulMessage(error), error); }
+    }
+
+    static void setSystemControl(SystemControlsContract.Toggle toggle, boolean enabled) throws IOException {
+        try { requireService().setSystemControl(toggle.name(), enabled); }
+        catch (RemoteException error) { throw serviceFailure("Cannot change " + toggle, error); }
+        catch (RuntimeException error) { throw new IOException(usefulMessage(error), error); }
+    }
+
+    static void setDisplayBrightness(int displayId, float brightness) throws IOException {
+        try { requireService().setDisplayBrightness(displayId, brightness); }
+        catch (RemoteException error) { throw serviceFailure("Cannot change brightness", error); }
+        catch (RuntimeException error) { throw new IOException(usefulMessage(error), error); }
+    }
+
+    static java.util.List<SystemControlsContract.WifiNetwork> readWifiNetworks(boolean scan) throws IOException {
+        try { return SystemControlsContract.wifiNetworks(requireService().readWifiNetworks(scan)); }
+        catch (RemoteException error) { throw serviceFailure("Cannot list Wi-Fi networks", error); }
+        catch (RuntimeException error) { throw new IOException(usefulMessage(error), error); }
+    }
+
+    static void connectWifiNetwork(int networkId) throws IOException {
+        try { requireService().connectWifiNetwork(networkId); }
+        catch (RemoteException error) { throw serviceFailure("Cannot connect Wi-Fi network", error); }
+        catch (RuntimeException error) { throw new IOException(usefulMessage(error), error); }
+    }
+
+    static java.util.List<SystemControlsContract.BluetoothDeviceEntry> readBluetoothDevices() throws IOException {
+        try { return SystemControlsContract.bluetoothDevices(requireService().readBluetoothDevices()); }
+        catch (RemoteException error) { throw serviceFailure("Cannot list Bluetooth devices", error); }
+        catch (RuntimeException error) { throw new IOException(usefulMessage(error), error); }
+    }
+
+    /** Returns false when the device did not reach the requested state within the service's bound. */
+    static boolean setBluetoothDeviceConnected(String address, boolean connected) throws IOException {
+        try { return requireService().setBluetoothDeviceConnected(address, connected); }
+        catch (RemoteException error) { throw serviceFailure("Cannot change the Bluetooth connection", error); }
+        catch (RuntimeException error) { throw new IOException(usefulMessage(error), error); }
+    }
+
+    private static IOException serviceFailure(String operation, RemoteException error) {
+        handleServiceFailure(error);
+        return new IOException(operation + ": " + usefulMessage(error), error);
+    }
+
     static void sendDisplayKeys(int displayId, int[] keys) throws IOException {
         try {
             requireService().sendDisplayKeys(displayId, keys);

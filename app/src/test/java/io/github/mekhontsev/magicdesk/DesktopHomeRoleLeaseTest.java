@@ -545,6 +545,37 @@ public final class DesktopHomeRoleLeaseTest {
     }
 
     @Test
+    public void startAfterRestartFinishesTheEarlierProcessLease() throws Exception {
+        acquire(DesktopDisplayTarget.simulated(7));
+        DesktopHomeRoleLease.markStartupRelinquished();
+        // Disabling our components returned primary HOME at startup; no reconciliation ran yet.
+        mBackend.homePackage = LAUNCHER;
+        final DesktopHomeRoleLease.AcquireResult prepared = DesktopHomeRoleLease.prepare(
+                DesktopDisplayTarget.simulated(7), DesktopSessionPolicy.USER,
+                DesktopCompatibilityPolicy.NONE);
+        assertTrue(prepared.created);
+        assertFalse(mBackend.primaryHomePresented);
+        DesktopHomeRoleLease.activate(prepared);
+        assertTrue(DesktopHomeRoleLease.isActiveForDisplay(7));
+        // The new lease records the restored holders, not the earlier process's claim.
+        assertEquals(LAUNCHER, DesktopHomeRoleLease.snapshot().previousHome.packageName);
+        assertEquals(SECONDARY, DesktopHomeRoleLease.snapshot().previousSecondaryHome);
+    }
+
+    @Test
+    public void startAfterRestartKeepsTheEarlierLeaseWhenItCannotBeRestored() throws Exception {
+        acquire(DesktopDisplayTarget.simulated(7));
+        DesktopHomeRoleLease.markStartupRelinquished();
+        mBackend.homePackage = LAUNCHER;
+        mBackend.failSecondaryRestore = true;
+        assertThrows(IOException.class, () -> DesktopHomeRoleLease.prepare(
+                DesktopDisplayTarget.phone(), DesktopSessionPolicy.USER,
+                DesktopCompatibilityPolicy.NONE));
+        assertEquals(DesktopHomeRoleLease.Phase.STARTUP_RELINQUISHED, mStorage.state.phase);
+        assertNull(DesktopHomeRoleLease.snapshot().targetForDisplay(0));
+    }
+
+    @Test
     public void unavailableHomeMetadataDoesNotBlockLeaseAcquisition()
             throws Exception {
         mBackend.failHomeResolution = true;

@@ -120,14 +120,17 @@ or focus manager. Translucent panel backgrounds do not reduce control opacity.
 Start, overview, notifications and quick controls submit measured sizes and
 `ShellPanelPlacement` intents. Popup placement resolves anchors, edge flipping and
 clamping centrally. Native component popups select their owning panel and open on
-its inward side on any edge. A retained popup follows its owner's geometry and
-edge changes; removing or unmapping the owner dismisses it. Child popups close
+its inward side on any edge. A popup of one control in a panel, such as a tray icon,
+the hidden-task button or the keyboard layout, is also centered on that control
+along the panel and stops its gap inside either end of the panel area. A retained
+popup follows its owner's geometry and edge changes; removing or unmapping the owner dismisses it. Child popups close
 before their parent. The first native panel is only the fallback for callers
 without a matching component.
 
 `DesktopPanelWindowController` materializes the resolved geometry in application
 panel windows. Geometry changes update existing windows rather than detaching
-them or reacquiring focus. Its host-token lifecycle, focus-acknowledgement gate,
+them or reacquiring focus; showing the visible panel again with the same input flags,
+for a new page, title or content size, also updates its window in place. Its host-token lifecycle, focus-acknowledgement gate,
 IME targeting and modal-child input behavior remain platform responsibilities.
 Neither keyboard intent nor a geometry binding grants focus by itself.
 

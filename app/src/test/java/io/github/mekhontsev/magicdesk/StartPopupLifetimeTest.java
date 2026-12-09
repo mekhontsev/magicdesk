@@ -74,9 +74,10 @@ public final class StartPopupLifetimeTest {
                     void drain(){while(!pending.isEmpty())pending.remove().run();}
                 }
                 static class Content {
-                    boolean utility; int pauses;
+                    boolean utility; int pauses, clears;
                     boolean isUtilityVisible(){return utility;}
                     void pause(){pauses++;}
+                    void clearSearch(){clears++;}
                 }
                 final Panel mPanel=new Panel(); final Content mContent=new Content();
                 long mFocusRequest; boolean shown=true; int promotions;
@@ -87,6 +88,7 @@ public final class StartPopupLifetimeTest {
                     check(f.promotions==0,"tab reentered the window manager during click dispatch");
                     f.onHidden(); f.mPanel.drain();
                     check(f.promotions==0 && f.mContent.pauses==1,"old request promoted a reopened popup");
+                    check(f.mContent.clears==1,"a dismissal kept the search");
                     f.requestSearchFocus(); f.mContent.utility=true; f.mPanel.drain();
                     check(f.promotions==0,"utility tab gained search focus");
                     f.mContent.utility=false; f.requestSearchFocus(); f.requestSearchFocus(); f.mPanel.drain();

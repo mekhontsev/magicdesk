@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start">Win</string>
+    <string name="shortcut_start_action">Открыть или закрыть «Пуск»</string>
+    <string name="start_launch_options">Где и как открывать</string>
+    <string name="action_restart_device">Перезагрузить</string>
+    <string name="action_shut_down_device">Выключить</string>
+    <string name="action_system_power_menu">Системное меню питания</string>
+    <string name="confirm_restart_title">Перезагрузить устройство?</string>
+    <string name="confirm_power_message">Сначала закроется рабочий стол. Несохранённые данные в открытых приложениях могут быть потеряны.</string>
+    <string name="confirm_shut_down_title">Выключить устройство?</string>
+    <string name="start_detail_settings">Настройки Android</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Сеть и интернет</string>
+    <string name="settings_page_display">Экран</string>
+    <string name="settings_page_sound">Звук и вибрация</string>
+    <string name="settings_page_notifications">Уведомления приложений</string>
+    <string name="settings_page_battery">Батарея</string>
+    <string name="settings_page_apps">Установленные приложения</string>
+    <string name="settings_page_default_apps">Приложения по умолчанию</string>
+    <string name="settings_page_storage">Хранилище</string>
+    <string name="settings_page_language">Языки</string>
+    <string name="settings_page_keyboard">Экранная клавиатура</string>
+    <string name="settings_page_physical_keyboard">Физическая клавиатура</string>
+    <string name="settings_page_date">Дата и время</string>
+    <string name="settings_page_accessibility">Специальные возможности</string>
+    <string name="settings_page_location">Местоположение</string>
+    <string name="settings_page_security">Безопасность</string>
+    <string name="settings_page_about">Об устройстве</string>
+    <string name="settings_page_developer">Для разработчиков</string>
+    <string name="phone_desktop_label">Рабочий стол MagicDesk</string>
+    <string name="phone_desktop_short_label">Рабочий стол</string>
+    <string name="phone_desktop_shortcut_long_label">Запустить рабочий стол MagicDesk</string>
+    <string name="phone_desktop_entering">Открывается рабочий стол MagicDesk…</string>
+    <string name="phone_desktop_failed">Не удалось открыть рабочий стол MagicDesk: %1$s</string>
+    <string name="action_return_to_android">Вернуться в Android</string>
+    <string name="settings_add_phone_desktop_shortcut">Добавить рабочий стол на главный экран</string>
+    <string name="settings_add_phone_desktop_tile">Добавить рабочий стол в быстрые настройки</string>
+    <string name="phone_desktop_shortcut_unsupported">Приложение главного экрана не может добавлять ярлыки. Нажмите и удерживайте значок MagicDesk, чтобы найти «Рабочий стол».</string>
+    <string name="phone_desktop_tile_added">Рабочий стол MagicDesk добавлен в быстрые настройки</string>
+    <string name="phone_desktop_tile_already_added">Рабочий стол MagicDesk уже есть в быстрых настройках</string>
+    <string name="phone_desktop_tile_unsupported">Быстрые настройки не приняли плитку. Измените быстрые настройки, чтобы добавить «Рабочий стол MagicDesk».</string>
+</resources>

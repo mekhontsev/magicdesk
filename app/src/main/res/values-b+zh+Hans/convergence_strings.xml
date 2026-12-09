@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start">Win</string>
+    <string name="shortcut_start_action">打开或关闭开始菜单</string>
+    <string name="start_launch_options">打开位置与方式</string>
+    <string name="action_restart_device">重启</string>
+    <string name="action_shut_down_device">关机</string>
+    <string name="action_system_power_menu">系统电源菜单</string>
+    <string name="confirm_restart_title">重启设备？</string>
+    <string name="confirm_power_message">桌面会先关闭。已打开应用中未保存的内容可能会丢失。</string>
+    <string name="confirm_shut_down_title">关闭设备？</string>
+    <string name="start_detail_settings">系统设置</string>
+    <string name="settings_page_wifi">WLAN</string>
+    <string name="settings_page_bluetooth">蓝牙</string>
+    <string name="settings_page_network">网络和互联网</string>
+    <string name="settings_page_display">显示</string>
+    <string name="settings_page_sound">声音和振动</string>
+    <string name="settings_page_notifications">应用通知</string>
+    <string name="settings_page_battery">电池</string>
+    <string name="settings_page_apps">已安装的应用</string>
+    <string name="settings_page_default_apps">默认应用</string>
+    <string name="settings_page_storage">存储</string>
+    <string name="settings_page_language">语言</string>
+    <string name="settings_page_keyboard">屏幕键盘</string>
+    <string name="settings_page_physical_keyboard">实体键盘</string>
+    <string name="settings_page_date">日期和时间</string>
+    <string name="settings_page_accessibility">无障碍</string>
+    <string name="settings_page_location">位置信息</string>
+    <string name="settings_page_security">安全</string>
+    <string name="settings_page_about">关于设备</string>
+    <string name="settings_page_developer">开发者选项</string>
+    <string name="phone_desktop_label">MagicDesk 桌面</string>
+    <string name="phone_desktop_short_label">MagicDesk 桌面</string>
+    <string name="phone_desktop_shortcut_long_label">进入 MagicDesk 桌面</string>
+    <string name="phone_desktop_entering">正在进入 MagicDesk 桌面…</string>
+    <string name="phone_desktop_failed">无法进入 MagicDesk 桌面：%1$s</string>
+    <string name="action_return_to_android">返回安卓</string>
+    <string name="settings_add_phone_desktop_shortcut">将“MagicDesk 桌面”添加到主屏幕</string>
+    <string name="settings_add_phone_desktop_tile">将“MagicDesk 桌面”开关添加到系统控制中心</string>
+    <string name="phone_desktop_shortcut_unsupported">当前主屏幕应用不支持添加快捷方式。长按 MagicDesk 图标即可找到“MagicDesk 桌面”。</string>
+    <string name="phone_desktop_tile_added">已将“MagicDesk 桌面”添加到系统控制中心</string>
+    <string name="phone_desktop_tile_already_added">系统控制中心里已有“MagicDesk 桌面”</string>
+    <string name="phone_desktop_tile_unsupported">系统未接受这个开关。请编辑系统控制中心，手动添加“MagicDesk 桌面”。</string>
+</resources>

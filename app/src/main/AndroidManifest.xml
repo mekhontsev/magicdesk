@@ -9,6 +9,13 @@
         android:label="@string/run_command_permission_label"
         android:description="@string/run_command_permission_description" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Control Center reads whether Wi-Fi is on; it needs no location access. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Optional "modify system settings" access lets Control Center adjust brightness
+         and auto-rotate without the privileged service. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
@@ -71,11 +78,11 @@
         android:resizeableActivity="true"
         android:theme="@style/AppTheme">
         <activity android:name=".LauncherExportActivity" android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/TransparentActivityTheme" />
         <activity android:name=".LauncherEntryActivity" android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/TransparentActivityTheme" />
         <activity android:name=".LinuxConnectionActivity" android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@style/TransparentActivityTheme">
             <intent-filter>
                 <action android:name="io.github.mekhontsev.magicdesk.CONNECT_LINUX" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -271,6 +278,31 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Launcher shortcuts and the tile start it with MagicDesk's identity; no other app can. -->
+        <activity
+            android:name=".PhoneDesktopEntryActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/TransparentActivityTheme" />
+        <service
+            android:name=".PhoneDesktopTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_display"
+            android:label="@string/phone_desktop_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
 
         <activity
             android:name=".StartActivity"

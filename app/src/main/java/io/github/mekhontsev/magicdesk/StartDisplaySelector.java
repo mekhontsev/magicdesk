@@ -51,6 +51,14 @@ final class StartDisplaySelector {
 
     Button view() { return mButton; }
 
+    boolean selectsCurrentDisplay() {
+        return mSelected == null;
+    }
+
+    String label() {
+        return mSelected == null ? mActivity.getString(R.string.start_current_display) : mSelectedLabel;
+    }
+
     Target target() {
         return mSelected == null
                 ? new Target(mActivity.getDisplay().getDisplayId(), null)
@@ -63,17 +71,30 @@ final class StartDisplaySelector {
     }
 
     private void show() {
+        showMenu(mButton, null);
+    }
+
+    /**
+     * Shows the destination choices anchored at {@code anchor}; {@code extra} adds further
+     * groups after the displays (the compact Desktop control adds launch modes).
+     */
+    void showMenu(final android.view.View anchor, final java.util.function.Consumer<android.view.Menu> extra) {
         dismiss();
         final int generation = mGeneration;
         TaskCommandQueue.execute(() -> {
             try {
                 final DesktopDisplayInfo[] displays = DesktopDisplayCatalog.read();
                 mActivity.runOnUiThread(() -> {
-                    if (generation != mGeneration || !mButton.isAttachedToWindow()
-                            || !mButton.isShown() || mActivity.isFinishing()
+                    if (generation != mGeneration || !anchor.isAttachedToWindow()
+                            || !anchor.isShown() || mActivity.isFinishing()
                             || mActivity.isDestroyed()) { return; }
-                    final PopupMenu menu = new PopupMenu(mActivity, mButton, Gravity.END);
+                    final PopupMenu menu = new PopupMenu(mActivity, anchor, Gravity.END);
                     mMenu = menu;
+                    if (extra != null) {
+                        // A platform menu rejects orders outside 0..0xffff. Equal orders keep their
+                        // insertion order, so the heading stays above the current-display choice.
+                        menu.getMenu().add(1, -1, 0, R.string.display_selector).setEnabled(false);
+                    }
                     menu.getMenu().add(0, 0, 0, R.string.start_current_display)
                             .setCheckable(true).setChecked(mSelected == null)
                             .setOnMenuItemClickListener(item -> { select(null); return true; });
@@ -86,11 +107,12 @@ final class StartDisplaySelector {
                                 .setOnMenuItemClickListener(item -> { select(display); return true; });
                     }
                     menu.getMenu().setGroupCheckable(0, true, true);
+                    if (extra != null) extra.accept(menu.getMenu());
                     menu.show();
                 });
             } catch (java.io.IOException | RuntimeException error) {
                 mActivity.runOnUiThread(() -> {
-                    if (generation == mGeneration && mButton.isShown()) {
+                    if (generation == mGeneration && anchor.isShown()) {
                         Toast.makeText(mActivity, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
                     }
                 });

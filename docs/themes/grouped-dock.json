@@ -9,7 +9,7 @@
       "components": [
         {"type": "start", "group": "start"},
         {"type": "tasks", "group": "center", "indicator": "dot"},
-        {"type": "battery", "group": "end", "battery": "both"},
+        {"type": "status", "group": "end", "battery": "both"},
         {"type": "clock", "group": "end"}
       ]
     }],

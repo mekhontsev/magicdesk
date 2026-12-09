@@ -185,6 +185,137 @@ public final class DesktopPanelArchitectureTest {
         assertFalse(surfaces.contains("Integer.MAX_VALUE"));
     }
 
+    /**
+     * A panel that is shown again while on screen, such as a list that finished loading or a
+     * Control Center page change, keeps its window. Re-adding it flashed the panel, and owners
+     * that start work on attachment re-showed it again in an endless loop.
+     */
+    @Test public void showingTheVisiblePanelAgainUpdatesItsWindowInPlace() throws Exception {
+        RuntimeSourceFixture.verify("""
+                @interface SuppressLint { String value(); }
+                record ShellBounds(int left, int top, int right, int bottom) {
+                    int width() { return right - left; }
+                    int height() { return bottom - top; }
+                }
+                interface ShellPanelPlacement { }
+                static final ShellPanelPlacement PLACEMENT = new ShellPanelPlacement() { };
+                static class Binding { }
+                static class Layout { Binding bind() { return new Binding(); } }
+                static class Rect {
+                    int left, top, right, bottom;
+                    void set(int l, int t, int r, int b) { left = l; top = t; right = r; bottom = b; }
+                    boolean contains(int x, int y) { return x >= left && x < right && y >= top && y < bottom; }
+                }
+                static class MotionEvent {
+                    static final int ACTION_OUTSIDE = 4;
+                    int getActionMasked() { return ACTION_OUTSIDE; }
+                    float getRawX() { return 0; }
+                    float getRawY() { return 0; }
+                }
+                static class OutsideTouch {
+                    static boolean hasLocation(MotionEvent event) {
+                        return event.getRawX() != 0 || event.getRawY() != 0;
+                    }
+                }
+                static class View {
+                    static final int VISIBLE = 0;
+                    interface OnTouchListener { boolean onTouch(View view, MotionEvent event); }
+                    int visibility = 8;
+                    void setVisibility(int value) { visibility = value; }
+                    void setOnTouchListener(OnTouchListener listener) { }
+                }
+                static class WindowManager { static class LayoutParams {
+                    static final int FLAG_NOT_TOUCH_MODAL = 1, FLAG_WATCH_OUTSIDE_TOUCH = 2,
+                            FLAG_LAYOUT_IN_SCREEN = 4, FLAG_LAYOUT_NO_LIMITS = 8, FLAG_NOT_FOCUSABLE = 16,
+                            FLAG_ALT_FOCUSABLE_IM = 32, SOFT_INPUT_STATE_ALWAYS_HIDDEN = 3;
+                    int x, y, width, height, flags, softInputMode;
+                    CharSequence title;
+                    void setTitle(CharSequence value) { title = value; }
+                } }
+                static class CompatibilityDiagnostics {
+                    static void record(String code, String message, String detail, Throwable error) {
+                        throw new AssertionError(message, error);
+                    }
+                }
+                final Layout mLayout = new Layout();
+                final Object mWindowManager = new Object();
+                final Rect mBounds = new Rect(), mChildBounds = new Rect();
+                boolean mReleased, mVisibleRequested, mVisibleAdded, mVisibleFocusable;
+                View mVisiblePanel;
+                WindowManager.LayoutParams mVisibleParams;
+                Binding mPanelLayout;
+                ShellPanelPlacement mPanelPlacement;
+                String mVisibleTitle = "";
+                int mDisplayId;
+                ShellBounds next;
+                int added, removed, updates, shown, closedChildren, closedTransients, closedDialogs;
+                ShellBounds place(Binding binding, ShellPanelPlacement placement, boolean focusable) {
+                    check(binding == mPanelLayout && placement == PLACEMENT, "the panel was placed in another scope");
+                    return next;
+                }
+                WindowManager.LayoutParams createParams(int width, int height, int flags, int left, int top,
+                        String title) {
+                    WindowManager.LayoutParams params = new WindowManager.LayoutParams();
+                    params.width = width; params.height = height; params.flags = flags;
+                    params.x = left; params.y = top; params.setTitle(title);
+                    return params;
+                }
+                void hideAll(boolean preservePanelVisibility) {
+                    if (mVisibleAdded) removed++;
+                    mVisibleAdded = false; mVisibleRequested = false; mVisiblePanel = null;
+                    mVisibleParams = null; mPanelLayout = null;
+                }
+                void hideAll() { hideAll(false); }
+                void hideChild(boolean restoreOwnerFocus) { closedChildren++; }
+                void hideTransient() { closedTransients++; }
+                void dismissDialog() { closedDialogs++; }
+                boolean ensureHostAndAttach() { added++; mVisibleAdded = true; return true; }
+                void clearVisibleRequest(boolean notifyHidden) { throw new AssertionError("attach failed"); }
+                void notifyPanelVisibilityChanged(View panel, boolean visible) { }
+                boolean isRequested(View panel) { return panel != null && panel == mVisiblePanel && mVisibleRequested; }
+                boolean interactionOwnerContains(int x, int y) { return false; }
+                void updateWindow(View view, WindowManager.LayoutParams params) {
+                    check(view == mVisiblePanel && params == mVisibleParams, "another window was updated");
+                    updates++;
+                }
+                void recordPanelState(boolean visible, String title, Rect bounds) {
+                    check(visible && title.equals(mVisibleTitle) && bounds == mBounds, "wrong panel state");
+                    shown++;
+                }
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    View panel = new View(), other = new View();
+                    f.next = new ShellBounds(10, 120, 110, 220);
+                    check(f.show(panel, PLACEMENT, false, "Wi-Fi") && f.added == 1, "the first show added no window");
+                    Binding scope = f.mPanelLayout;
+                    // The content grew: the same window moves and resizes.
+                    f.next = new ShellBounds(10, 20, 110, 220);
+                    check(f.show(panel, PLACEMENT, false, "Wi-Fi"), "a relayout failed");
+                    check(f.added == 1 && f.removed == 0 && f.updates == 1 && f.shown == 1,
+                            "a relayout re-added the panel window");
+                    check(f.mPanelLayout == scope && f.mVisibleParams.y == 20 && f.mVisibleParams.height == 200
+                            && f.mBounds.top == 20, "the window kept its old geometry");
+                    check(f.closedChildren == 1 && f.closedTransients == 1 && f.closedDialogs == 2,
+                            "a new presentation kept the previous one's child, transient or dialog");
+                    // Nothing changed: nothing to apply.
+                    f.show(panel, PLACEMENT, false, "Wi-Fi");
+                    check(f.updates == 1 && f.shown == 1, "an unchanged panel updated its window");
+                    // A new title alone still reaches the window.
+                    f.show(panel, PLACEMENT, false, "Bluetooth");
+                    check(f.updates == 2 && "Bluetooth".equals(f.mVisibleParams.title)
+                            && "Bluetooth".equals(f.mVisibleTitle), "a new title did not reach the window");
+                    // Other input flags, or another panel, replace the window.
+                    f.show(panel, PLACEMENT, true, "Bluetooth");
+                    check(f.removed == 1 && f.added == 2 && f.mVisibleFocusable, "a focus change kept the window");
+                    f.show(panel, PLACEMENT, true, false, "Bluetooth");
+                    check(f.removed == 2 && f.added == 3, "an input-method change kept the window");
+                    f.show(other, PLACEMENT, true, false, "Menu");
+                    check(f.removed == 3 && f.added == 4 && f.mVisiblePanel == other, "another panel reused the window");
+                }
+                """ + RuntimeSourceFixture.methods("DesktopPanelWindowController",
+                        "show", "showsInPlace", "updateVisiblePanel", "updateGeometry", "safeTitle"));
+    }
+
     private static String read(final String path) throws IOException {
         return Files.readString(Path.of(path), StandardCharsets.UTF_8);
     }

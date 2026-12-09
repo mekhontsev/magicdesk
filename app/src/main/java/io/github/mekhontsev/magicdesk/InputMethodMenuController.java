@@ -88,10 +88,7 @@ final class InputMethodMenuController {
         mContent.setOrientation(LinearLayout.VERTICAL);
         mContent.setPadding(dp(8, 6), dp(8, 6), dp(8, 6), dp(8, 6));
         mPanel.addView(mContent, new ScrollView.LayoutParams(-1, -2));
-        mPanel.setBackground(mUi.rounded(
-                UiColor.PANEL,
-                dp(8, 6),
-                UiColor.ACCENT));
+        mPanel.setBackground(mUi.menuSurface());
         mPanel.setClickable(true);
     }
 
@@ -115,6 +112,7 @@ final class InputMethodMenuController {
                     selected ? UiColor.ACCENT
                             : UiColor.SURFACE);
             button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            button.setSelected(selected);
             button.setOnClickListener(view -> select(id));
             final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(44, 36));
@@ -171,12 +169,8 @@ final class InputMethodMenuController {
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(
                         maxHeight, View.MeasureSpec.AT_MOST));
-        final int[] location = new int[2];
-        anchor.getLocationOnScreen(location);
         final int height = Math.min(maxHeight, mPanel.getMeasuredHeight());
-        panels.show(mPanel, ShellPanelPlacement.aboveRight(new ShellBounds(
-                location[0], location[1], location[0] + anchor.getWidth(),
-                location[1] + anchor.getHeight()), width, height),
+        panels.show(mPanel, panels.besideControl(ShellComposition.Kind.KEYBOARD_LAYOUT, anchor, width, height, 0),
                 false, false, "MagicDesk input methods");
     }
 

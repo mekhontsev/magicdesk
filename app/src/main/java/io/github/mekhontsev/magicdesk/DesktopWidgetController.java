@@ -354,7 +354,7 @@ final class DesktopWidgetController {
     boolean remove(final int appWidgetId) {
         if (!ensureHost()) return false;
         if (!deleteWidgetId(appWidgetId)) {
-            mActivity.setStatus(R.string.status_widgets_unavailable);
+            mActivity.setFailureStatus(R.string.status_widgets_unavailable);
             return false;
         }
         mChanged.run();

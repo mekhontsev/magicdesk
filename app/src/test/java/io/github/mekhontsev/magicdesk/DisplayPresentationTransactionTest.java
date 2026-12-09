@@ -105,7 +105,11 @@ public final class DisplayPresentationTransactionTest {
                 attached(a);
                 check(change.finished && a.ready && a.change == null, "hidden peer blocked the switch");
                 check(!b.ready && b.source.id == 1 && b.change == null, "hidden peer falsely attached");
+                int refreshes = DesktopRuntimeBridge.refreshes;
                 visibilityChanged(b, true);
+                check(DesktopRuntimeBridge.refreshes == refreshes + 1, "shown viewer left Desktop controls stale");
+                visibilityChanged(b, true);
+                check(DesktopRuntimeBridge.refreshes == refreshes + 1, "unchanged visibility refreshed Desktop controls");
                 attached(b);
                 check(b.ready && b.source.id == 1, "hidden binding did not resume");
                 """);
@@ -214,6 +218,7 @@ public final class DisplayPresentationTransactionTest {
                 static class BuiltInWindowLauncher { interface Callback { void onComplete(Throwable error); } }
                 static class ShellAccess { static String usefulMessage(Throwable e) { return e.toString(); } }
                 static class CompatibilityDiagnostics { static void record(String a, String b, String c) {} }
+                static class DesktopRuntimeBridge { static int refreshes; static void refreshDesktopControls() { refreshes++; } }
                 static class TaskRepository {
                     interface ActionCallback { void onComplete(ActionResult result); }
                     static class ActionResult {

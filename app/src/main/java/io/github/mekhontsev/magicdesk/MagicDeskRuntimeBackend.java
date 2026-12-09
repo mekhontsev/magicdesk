@@ -80,6 +80,8 @@ interface MagicDeskRuntimeBackend {
 
     boolean toggleShortcutHelp(final int displayId);
 
+    boolean toggleStart(final int displayId);
+
     boolean toggleNotificationCenter(final int displayId);
 
     boolean toggleSystemPanel(final int displayId);

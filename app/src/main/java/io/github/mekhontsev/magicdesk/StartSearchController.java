@@ -9,7 +9,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,7 +35,9 @@ final class StartSearchController implements AutoCloseable {
     private final Set<String> mDesktopApplicationPaths =
             new LinkedHashSet<>();
     private final Runnable mStartFileSearch = this::startFileSearch;
+    private final AndroidSettingsPages mSettings;
 
+    private StartSearchRanking mRanking = new StartSearchRanking("", List.of());
     private String mQuery = "";
     private boolean mClosed;
 
@@ -52,8 +53,10 @@ final class StartSearchController implements AutoCloseable {
         if (scope == StartMenuScope.APPLICATIONS) {
             mWorker = null;
             mFileSearch = null;
+            mSettings = null;
             return;
         }
+        mSettings = new AndroidSettingsPages(context);
         mWorker =
             Executors.newSingleThreadExecutor(runnable -> {
                 final Thread thread = new Thread(
@@ -101,12 +104,16 @@ final class StartSearchController implements AutoCloseable {
                 });
     }
 
-    // The caller renders local results on return; only asynchronous file changes notify it.
-    void update(final String query) {
+    /**
+     * {@code recents} is the launch history of the current Start destination, newest first. The
+     * caller renders local results on return; only asynchronous file changes notify it.
+     */
+    void update(final String query, final List<RecentApplicationStore.Entry> recents) {
         if (mClosed) {
             return;
         }
-        mQuery = normalize(query);
+        mRanking = new StartSearchRanking(query, recents);
+        mQuery = mRanking.query();
         mLocalResults.clear();
         mFileResults.clear();
         mDesktopApplicationPaths.clear();
@@ -117,11 +124,14 @@ final class StartSearchController implements AutoCloseable {
         if (mQuery.isEmpty()) {
             return;
         }
-        collectEntries(mEntries.get());
+        final List<StartSearchRanking.Result> candidates = new ArrayList<>();
+        collectEntries(mEntries.get(), candidates);
         if (mScope == StartMenuScope.DESKTOP) {
-            collectActions();
+            collectSettings(candidates);
+            collectActions(candidates);
         }
-        sortLocalResults();
+        candidates.sort(StartSearchRanking.ORDER);
+        for (final StartSearchRanking.Result candidate : candidates) mLocalResults.add(candidate.entry());
         if (mFileSearch != null && mQuery.length() >= 2 && ShellAccess.isReady()) {
             mHandler.postDelayed(
                     mStartFileSearch,
@@ -170,14 +180,15 @@ final class StartSearchController implements AutoCloseable {
         }
     }
 
-    private void collectEntries(final List<StartMenuEntry> entries) {
+    private void collectEntries(final List<StartMenuEntry> entries, final List<StartSearchRanking.Result> candidates) {
         final Set<AppLaunchTarget> targets = new LinkedHashSet<>();
         for (final StartMenuEntry entry : entries) {
-            final String keywords = entry.desktopApplication == null ? entry.detail
-                    : entry.detail + " " + entry.desktopApplication.shortcut.exec;
-            if (matches(entry.label, keywords)) {
-                mLocalResults.add(entry);
+            // Desktop search lists each settings page once, ranked by its own launch history.
+            if (mSettings != null && entry.recent != null
+                    && AndroidSettingsPages.isPage(entry.recent.shortcut(), entry.recent.sourcePath())) {
+                continue;
             }
+            add(candidates, entry, keywords(entry), packageName(entry));
             if (entry.app != null) { targets.add(entry.app.launchTarget); }
             if (entry.desktopApplication != null) {
                 mDesktopApplicationPaths.add(entry.desktopApplication.desktopFilePath);
@@ -194,41 +205,59 @@ final class StartSearchController implements AutoCloseable {
                 continue;
             }
             final String label = mContext.getString(entry.fallbackLabelResId);
-            if (matches(label, "magicdesk")) {
-                mLocalResults.add(StartMenuEntry.builtIn(label, entry));
-            }
+            add(candidates, StartMenuEntry.builtIn(label, entry), "magicdesk", "");
         }
     }
 
-    private void collectActions() {
-        addAction(R.string.action_show_desktop, StartMenuEntry.Action.SHOW_DESKTOP, "windows home");
-        addAction(R.string.action_screenshot, StartMenuEntry.Action.SCREENSHOT, "capture print screen");
-        addAction(
+    /**
+     * Shown details and hidden keywords. A Desktop Entry's own Exec line is searchable, but not
+     * a generated launch recipe: its wrapper words, such as "set" or "DISPLAY", describe no item.
+     */
+    static String keywords(final StartMenuEntry entry) {
+        final String described = entry.app != null ? entry.keywords : entry.detail + " " + entry.keywords;
+        final var application = entry.desktopApplication;
+        return application == null || application.shortcut.literalExec ? described
+                : described + " " + application.shortcut.exec;
+    }
+
+    /** An Android application's package name, which identifies it but does not describe it. */
+    static String packageName(final StartMenuEntry entry) {
+        return entry.app != null ? entry.app.packageName : "";
+    }
+
+    private void collectSettings(final List<StartSearchRanking.Result> candidates) {
+        final String detail = mContext.getString(R.string.start_detail_settings);
+        for (final AndroidSettingsPages.Page page : AndroidSettingsPages.PAGES) {
+            final String label = mContext.getString(page.label());
+            final int rank = mRanking.match(label, detail + " settings " + page.keywords());
+            // Only matching pages are resolved, so typing does not query every page.
+            if (rank == StartSearchRanking.NO_MATCH || mSettings.provider(page).isEmpty()) continue;
+            final StartMenuEntry entry = StartMenuEntry.setting(page, label, detail, mSettings.iconPackage(page));
+            candidates.add(new StartSearchRanking.Result(entry, rank, mRanking.lastUsed(entry)));
+        }
+    }
+
+    private void collectActions(final List<StartSearchRanking.Result> candidates) {
+        addAction(candidates, R.string.action_show_desktop, StartMenuEntry.Action.SHOW_DESKTOP, "windows home");
+        addAction(candidates, R.string.action_screenshot, StartMenuEntry.Action.SCREENSHOT, "capture print screen");
+        addAction(candidates,
                 R.string.action_record_screen,
                 StartMenuEntry.Action.SCREEN_RECORDING,
                 "capture video stop recording");
     }
 
     private void addAction(
+            final List<StartSearchRanking.Result> candidates,
             final int labelResId,
             final StartMenuEntry.Action action,
             final String keywords) {
-        final String label = mContext.getString(labelResId);
-        if (matches(label, keywords)) {
-            mLocalResults.add(StartMenuEntry.action(label, action));
-        }
+        add(candidates, StartMenuEntry.action(mContext.getString(labelResId), action), keywords, "");
     }
 
-    private boolean matches(final String label, final String keywords) {
-        return normalize(label).contains(mQuery)
-                || normalize(keywords).contains(mQuery);
-    }
-
-    private void sortLocalResults() {
-        mLocalResults.sort(Comparator
-                .comparingInt((StartMenuEntry result) -> rank(result.label))
-                .thenComparingInt(result -> result.kind.ordinal())
-                .thenComparing(result -> result.label, String.CASE_INSENSITIVE_ORDER));
+    private void add(final List<StartSearchRanking.Result> candidates, final StartMenuEntry entry,
+            final String keywords, final String packageName) {
+        final StartSearchRanking.Result result = mRanking.result(entry, keywords, packageName);
+        if (result != null) candidates.add(result);
     }
 
     private void sortFileResults() {
@@ -238,15 +267,9 @@ final class StartSearchController implements AutoCloseable {
                 .thenComparing(result -> result.detail));
     }
 
+    /** Files rank by name with the same rules as item labels. */
     private int rank(final String label) {
-        final String normalized = normalize(label);
-        if (normalized.equals(mQuery)) {
-            return 0;
-        }
-        if (normalized.startsWith(mQuery)) {
-            return 1;
-        }
-        return 2;
+        return mRanking.match(label, "");
     }
 
     private void startFileSearch() {
@@ -258,11 +281,5 @@ final class StartSearchController implements AutoCloseable {
                     false,
                     MAX_FILE_RESULTS);
         }
-    }
-
-    private static String normalize(final String value) {
-        return value == null
-                ? ""
-                : value.trim().toLowerCase(Locale.ROOT);
     }
 }

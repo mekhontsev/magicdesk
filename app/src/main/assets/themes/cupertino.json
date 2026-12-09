@@ -35,8 +35,7 @@
           { "type": "show_desktop", "group": "start", "minViewportDp": 640 },
           { "type": "keyboard_layout", "group": "end", "minViewportDp": 800 },
           { "type": "notifications", "group": "end", "minViewportDp": 480 },
-          { "type": "quick_controls", "group": "end" },
-          { "type": "battery", "group": "end", "minViewportDp": 640, "battery": "both" },
+          { "type": "status", "group": "end", "battery": "both" },
           { "type": "clock", "group": "end", "clock": "time" }
         ]
       },
@@ -51,13 +50,14 @@
         "components": [ { "type": "tasks", "indicator": "dot" }, { "type": "open_tasks", "widthDp": 48 } ]
       }
     ],
-    "start": { "sections": ["apps", "recent", "running", "tools"], "presentation": "grid", "navigation": "pages", "tileWidthDp": 96, "iconSizeDp": 48, "gapDp": 8 }
+    "start": { "sections": ["recent", "android", "magicdesk", "termux", "linux"], "presentation": "grid", "navigation": "pages", "tileWidthDp": 96, "iconSizeDp": 48, "gapDp": 8 }
   },
   "controls": {
     "action_button": {
-      "radiusDp": 8, "borderDp": 1, "paddingHorizontalDp": 14, "paddingVerticalDp": 6,
+      "radiusDp": 8, "paddingHorizontalDp": 14, "paddingVerticalDp": 6,
       "minHeightDp": 40, "textWeight": 500,
-      "normal": { "fill": "surface_low", "content": "text", "outline": "outline" }
+      "normal": { "fill": "surface", "content": "text" },
+      "states": { "selected": { "fill": "accent_container", "content": "on_accent_container" } }
     },
     "panel_button": {
       "radiusDp": 8, "normal": { "fill": "transparent", "content": "text" },

@@ -184,6 +184,29 @@ final class DesktopSystemActionsController {
         }
     }
 
+    /** Android's own Internet panel owns network selection; it opens on this Desktop's display. */
+    void openNetworkSettings() {
+        mActivity.hideAllPanels();
+        try {
+            mActivity.startActivity(new Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), optionsForCurrentDisplay().toBundle());
+        } catch (RuntimeException error) {
+            mActivity.setErrorStatus("NETWORK-001", "Cannot open network settings",
+                    "display=" + mActivity.getCurrentDisplayId(), error);
+        }
+    }
+
+    void openBluetoothSettings() {
+        mActivity.hideAllPanels();
+        try {
+            mActivity.startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), optionsForCurrentDisplay().toBundle());
+        } catch (RuntimeException error) {
+            mActivity.setErrorStatus("BLUETOOTH-001", "Cannot open Bluetooth settings",
+                    "display=" + mActivity.getCurrentDisplayId(), error);
+        }
+    }
+
     private ActivityOptions optionsForCurrentDisplay() {
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(mActivity.getCurrentDisplayId());

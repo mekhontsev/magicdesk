@@ -43,6 +43,11 @@ public final class RuntimeLayerSdkTest {
                 Session mDesktopSession;
                 List<Runnable> posted = new ArrayList<>();
                 int taskUpdates;
+                // The Quick Settings tile only asks SystemUI to rebind; it needs no Desktop runtime.
+                static class PhoneDesktopMode {
+                    static int refreshes;
+                    static void refreshTile(Object context) { refreshes++; }
+                }
                 void postIfAlive(Runnable action) { posted.add(action); }
                 void updateDesktopTasks() { taskUpdates++; }
                 void drain() { for (Runnable action : posted) action.run(); posted.clear(); }
@@ -55,6 +60,7 @@ public final class RuntimeLayerSdkTest {
                     runtime.drain();
                     check(runtime.mDesktopSession == null && runtime.taskUpdates == 0,
                             "independent display completion promoted Desktop");
+                    check(PhoneDesktopMode.refreshes == 2, "the phone Desktop tile missed a transition");
                     Session session = new Session();
                     runtime.mDesktopSession = session;
                     runtime.desktopTransitionFinished();

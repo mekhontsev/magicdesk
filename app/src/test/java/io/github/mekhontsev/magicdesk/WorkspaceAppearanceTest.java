@@ -28,9 +28,9 @@ public final class WorkspaceAppearanceTest {
 
     @Test public void recursiveObjectsMergeButArraysReplace() throws Exception {
         var store = WorkspaceAppearance.defaults().apply(WORK,
-                "{\"composition\":{\"start\":{\"sections\":[\"apps\"]}},\"typography\":{\"scale\":1.2}}");
+                "{\"composition\":{\"start\":{\"sections\":[\"android\"]}},\"typography\":{\"scale\":1.2}}");
         var actual = store.current(WORK);
-        assertEquals(List.of(ShellComposition.Section.APPS), actual.composition().start().sections());
+        assertEquals(List.of(ShellComposition.Section.ANDROID), actual.composition().start().sections());
         assertEquals(store.current().composition().start().presentation(), actual.composition().start().presentation());
         assertEquals(store.current().composition().panels(), actual.composition().panels());
         assertEquals(1.2f, actual.typography().scale(), 0);
@@ -189,7 +189,8 @@ public final class WorkspaceAppearanceTest {
                 "{\"motion\":{\"reduced\":\"true\"}}", "{\"typography\":{\"scale\":\"1.2\"}}",
                 "{\"composition\":{\"panels\":[{\"id\":\"main\"}]}}",
                 "{\"composition\":{\"start\":{\"sections\":[\"tools\"]}}}",
-                "{\"composition\":{\"start\":{\"sections\":[\"apps\",\"apps\"]}}}",
+                "{\"composition\":{\"start\":{\"sections\":[\"recent\"]}}}",
+                "{\"composition\":{\"start\":{\"sections\":[\"android\",\"android\"]}}}",
                 "{\"composition\":{\"panels\":[{\"id\":\"main\",\"components\":[{\"type\":\"tasks\",\"label\":\"x\"}]}]}}",
                 "{\"colors\":" + "[".repeat(40) + "0" + "]".repeat(40) + "}",
                 " ".repeat(ShellAppearanceJson.MAX_BYTES + 1)}) {

@@ -508,7 +508,6 @@ final class DesktopUiGateway {
             return;
         }
         postToHost(activity, () -> {
-            activity.setStatus(message);
             Toast.makeText(
                     activity,
                     message,
@@ -662,6 +661,15 @@ final class DesktopUiGateway {
             return false;
         }
         postToHost(activity, activity::toggleShortcutHelp);
+        return true;
+    }
+
+    boolean toggleStart(final int displayId) {
+        final DesktopShellActivity activity = usableDesktop(displayId, true);
+        if (activity == null) {
+            return false;
+        }
+        postToHost(activity, activity::toggleStartFromShortcut);
         return true;
     }
 

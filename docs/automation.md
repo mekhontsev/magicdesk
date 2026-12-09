@@ -664,7 +664,7 @@ service and does not create another observer.
 
 Semantic UI elements are registered by the controllers that own their real
 Android `View` objects. For example, `taskbar.start`, `panel.start`,
-`start.tab.apps`, and `open_tasks.task.<taskId>` identify controls without
+`start.section.android`, `start.power`, and `open_tasks.task.<taskId>` identify controls without
 screen coordinates. `magicdesk.invoke_ui_action` accepts an id returned by
 `list_ui_elements` and one of that element's advertised actions. It calls the
 same click or context-menu listener as user input; MCP does not contain a
@@ -679,6 +679,8 @@ Android's caption.
 `list_ui_elements` also exposes visible fullscreen Start, including HOME and the
 independent Apps screen. Its `start.*` IDs are local to that window;
 `start.display` chooses its launch destination (initially **Current**).
+The Desktop Start panel offers the same destination and launch-mode choices
+in one menu, `start.launch_options`, beside its search field.
 The action's `displayId` addresses the window containing the control, not the
 selected launch destination. Phone HOME
 actions are `phone.controls`, `phone.touchpad` and `phone.close_desktop`.
@@ -1893,7 +1895,8 @@ journal. Events come from the existing production observers and include:
 
 - task add/remove, display move, focus, top activity, visibility, window mode,
   and bounds;
-- display add/remove/change;
+- display add/remove/change, and the optional external-display Desktop
+  auto-start's deferral, skip, start or failure (`display/autoStart`);
 - taskbar, popup, wallpaper, touchpad, and control-panel state;
 - pointer bridge loss and restoration;
 - observed desktop application crash or ANR;

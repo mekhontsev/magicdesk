@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start">Win</string>
+    <string name="shortcut_start_action">Start öffnen oder schließen</string>
+    <string name="start_launch_options">Ort und Art des Öffnens</string>
+    <string name="action_restart_device">Neu starten</string>
+    <string name="action_shut_down_device">Herunterfahren</string>
+    <string name="action_system_power_menu">System-Ein/Aus-Menü</string>
+    <string name="confirm_restart_title">Gerät neu starten?</string>
+    <string name="confirm_power_message">Der Desktop wird zuerst geschlossen. Nicht gespeicherte Arbeit in geöffneten Apps kann verloren gehen.</string>
+    <string name="confirm_shut_down_title">Gerät herunterfahren?</string>
+    <string name="start_detail_settings">Android-Einstellungen</string>
+    <string name="settings_page_wifi">WLAN</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Netzwerk und Internet</string>
+    <string name="settings_page_display">Display</string>
+    <string name="settings_page_sound">Ton und Vibration</string>
+    <string name="settings_page_notifications">App-Benachrichtigungen</string>
+    <string name="settings_page_battery">Akku</string>
+    <string name="settings_page_apps">Installierte Apps</string>
+    <string name="settings_page_default_apps">Standard-Apps</string>
+    <string name="settings_page_storage">Speicher</string>
+    <string name="settings_page_language">Sprachen</string>
+    <string name="settings_page_keyboard">Bildschirmtastatur</string>
+    <string name="settings_page_physical_keyboard">Physische Tastatur</string>
+    <string name="settings_page_date">Datum und Uhrzeit</string>
+    <string name="settings_page_accessibility">Bedienungshilfen</string>
+    <string name="settings_page_location">Standort</string>
+    <string name="settings_page_security">Sicherheit</string>
+    <string name="settings_page_about">Über das Gerät</string>
+    <string name="settings_page_developer">Entwickleroptionen</string>
+    <string name="phone_desktop_label">MagicDesk-Desktop</string>
+    <string name="phone_desktop_short_label">Desktop</string>
+    <string name="phone_desktop_shortcut_long_label">MagicDesk-Desktop starten</string>
+    <string name="phone_desktop_entering">MagicDesk-Desktop wird gestartet …</string>
+    <string name="phone_desktop_failed">MagicDesk-Desktop konnte nicht gestartet werden: %1$s</string>
+    <string name="action_return_to_android">Zurück zu Android</string>
+    <string name="settings_add_phone_desktop_shortcut">Desktop zum Startbildschirm hinzufügen</string>
+    <string name="settings_add_phone_desktop_tile">Desktop zu den Schnelleinstellungen hinzufügen</string>
+    <string name="phone_desktop_shortcut_unsupported">Die Startbildschirm-App kann keine Verknüpfungen hinzufügen. Halte das MagicDesk-Symbol gedrückt, um Desktop zu finden.</string>
+    <string name="phone_desktop_tile_added">MagicDesk-Desktop wurde zu den Schnelleinstellungen hinzugefügt</string>
+    <string name="phone_desktop_tile_already_added">MagicDesk-Desktop ist bereits in den Schnelleinstellungen</string>
+    <string name="phone_desktop_tile_unsupported">Die Schnelleinstellungen haben die Kachel nicht angenommen. Bearbeite die Schnelleinstellungen, um MagicDesk-Desktop hinzuzufügen.</string>
+</resources>

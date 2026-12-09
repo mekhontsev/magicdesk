@@ -143,11 +143,20 @@ final class MagicDeskSessionController {
     }
 
     void closeDesktop(final DesktopDisplayTarget target) {
+        closeDesktop(target, DesktopCloseMode.CONTROL_PANEL);
+    }
+
+    /** Closes the phone Desktop to Android's restored HOME instead of the Control Panel. */
+    void returnToAndroid() {
+        closeDesktop(PhoneDesktopMode.target(), DesktopCloseMode.HOME);
+    }
+
+    private void closeDesktop(final DesktopDisplayTarget target, final DesktopCloseMode mode) {
         if (mOperationInProgress) {
             return;
         }
         mOperationInProgress = true;
-        Log.i(TAG, "desktop close requested");
+        Log.i(TAG, "desktop close requested destination=" + mode);
         mHost.showSessionStatus(
                 mActivity.getString(R.string.status_desktop_closing));
         if (target == null) {
@@ -160,7 +169,7 @@ final class MagicDeskSessionController {
         }
         DesktopOperations.closeDesktop(
                 target,
-                DesktopCloseMode.CONTROL_PANEL,
+                mode,
                 success -> {
                     mOperationInProgress = false;
                     finishCloseDesktop(

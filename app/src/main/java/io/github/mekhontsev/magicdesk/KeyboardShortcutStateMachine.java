@@ -9,6 +9,7 @@ import java.util.Set;
 final class KeyboardShortcutStateMachine {
     enum Action {
         NONE,
+        START,
         ALT_TAB_FORWARD,
         ALT_TAB_REVERSE,
         ALT_TAB_COMMIT,
@@ -20,7 +21,7 @@ final class KeyboardShortcutStateMachine {
         NOTIFICATIONS,
         SYSTEM,
         SETTINGS,
-        FULLSCREEN,
+        EXPAND,
         RESTORE,
         SNAP_LEFT,
         SNAP_RIGHT,
@@ -53,6 +54,8 @@ final class KeyboardShortcutStateMachine {
     private boolean mDisplayActive;
     private Action mSnapSide = Action.NONE;
     private int mSnapRow;
+    // Meta pressed alone and released without another key opens Start.
+    private boolean mMetaTap;
 
     Result accept(final int key, final boolean down, final int repeats,
             final boolean ctrl, final boolean alt, final boolean shift, final boolean meta,
@@ -71,6 +74,10 @@ final class KeyboardShortcutStateMachine {
         if (!meta || !desktop || ctrl || alt || shift) clearSnapSequence();
         if (!down) {
             final boolean consumed = drain(key, false);
+            if ((key == KeyEvent.KEYCODE_META_LEFT || key == KeyEvent.KEYCODE_META_RIGHT) && mMetaTap) {
+                mMetaTap = false;
+                if (desktop && !ctrl && !alt && !shift) return new Result(consumed, Action.START);
+            }
             if ((key == KeyEvent.KEYCODE_ALT_LEFT || key == KeyEvent.KEYCODE_ALT_RIGHT)
                     && !alt && mDisplayActive) {
                 mDisplayActive = false;
@@ -83,6 +90,8 @@ final class KeyboardShortcutStateMachine {
             }
             return new Result(consumed, Action.NONE);
         }
+        final boolean metaKey = key == KeyEvent.KEYCODE_META_LEFT || key == KeyEvent.KEYCODE_META_RIGHT;
+        if (!metaKey) mMetaTap = false;
         if (drain(key, true)) {
             return new Result(true, Action.NONE);
         }
@@ -100,8 +109,9 @@ final class KeyboardShortcutStateMachine {
         }
         if (!desktop || mDisplayActive) return new Result(false, Action.NONE);
         // Suppress the system's standalone Meta action along with our Meta chords.
-        if (key == KeyEvent.KEYCODE_META_LEFT || key == KeyEvent.KEYCODE_META_RIGHT) {
+        if (metaKey) {
             mConsumed.add(key);
+            mMetaTap = repeats == 0 && !ctrl && !alt && !shift && !mAltTabActive;
             return new Result(true, Action.NONE);
         }
         final Action action = snapSequence(action(key, ctrl, alt, shift, meta));
@@ -123,9 +133,9 @@ final class KeyboardShortcutStateMachine {
             return action;
         }
         if (mSnapSide != Action.NONE
-                && (action == Action.FULLSCREEN || action == Action.RESTORE)) {
+                && (action == Action.EXPAND || action == Action.RESTORE)) {
             mSnapRow = Math.max(-1, Math.min(1,
-                    mSnapRow + (action == Action.FULLSCREEN ? -1 : 1)));
+                    mSnapRow + (action == Action.EXPAND ? -1 : 1)));
             if (mSnapRow == 0) return mSnapSide;
             if (mSnapRow < 0) return mSnapSide == Action.SNAP_LEFT
                     ? Action.SNAP_TOP_LEFT : Action.SNAP_TOP_RIGHT;
@@ -155,6 +165,7 @@ final class KeyboardShortcutStateMachine {
         final boolean cancel = mAltTabActive || mDisplayActive;
         mAltTabActive = false;
         mDisplayActive = false;
+        mMetaTap = false;
         clearSnapSequence();
         return cancel;
     }
@@ -190,7 +201,7 @@ final class KeyboardShortcutStateMachine {
             case KeyEvent.KEYCODE_N -> Action.NOTIFICATIONS;
             case KeyEvent.KEYCODE_Q -> Action.SYSTEM;
             case KeyEvent.KEYCODE_I -> Action.SETTINGS;
-            case KeyEvent.KEYCODE_DPAD_UP -> Action.FULLSCREEN;
+            case KeyEvent.KEYCODE_DPAD_UP -> Action.EXPAND;
             case KeyEvent.KEYCODE_DPAD_DOWN -> Action.RESTORE;
             case KeyEvent.KEYCODE_DPAD_LEFT -> Action.SNAP_LEFT;
             case KeyEvent.KEYCODE_DPAD_RIGHT -> Action.SNAP_RIGHT;

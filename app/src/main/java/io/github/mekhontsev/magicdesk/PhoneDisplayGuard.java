@@ -77,6 +77,10 @@ public final class PhoneDisplayGuard {
     }
 
     private static boolean enableLocked(final int desktopDisplayId) {
+        if (DisplayPresentations.presentsOn(android.view.Display.DEFAULT_DISPLAY)) {
+            Log.w(TAG, "The phone screen shows a display viewer; it stays on");
+            return false;
+        }
         final String restoreOperation = resolveRestoreOperation();
         if (restoreOperation == null) {
             Log.w(TAG, "DisplayManager has no supported display restore command");

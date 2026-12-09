@@ -29,10 +29,10 @@
       "components": [
         { "type": "start", "widthDp": 64 }, { "type": "tasks" },
         { "type": "open_tasks" }, { "type": "notifications", "minViewportDp": 640 },
-        { "type": "quick_controls" }, { "type": "clock", "minViewportDp": 480 }
+        { "type": "status" }, { "type": "clock", "minViewportDp": 480 }
       ]
     }],
-    "start": { "sections": ["apps", "recent", "running", "tools"], "presentation": "grid", "tileWidthDp": 104, "iconSizeDp": 44 }
+    "start": { "sections": ["recent", "android", "magicdesk", "termux", "linux"], "presentation": "grid", "tileWidthDp": 104, "iconSizeDp": 44 }
   },
   "windowFrame": { "titleHeightDp": 36, "borderDp": 8, "radiusDp": 12, "title": "center", "controls": "end", "active": { "fill": "surface_high", "content": "text" }, "inactive": { "fill": "panel", "content": "muted" } },
   "feedback": { "normal": "transparent", "hover": "surface", "pressed": "hover", "selected": "surface", "focused": "hover", "disabled": "transparent", "outline": "accent" },

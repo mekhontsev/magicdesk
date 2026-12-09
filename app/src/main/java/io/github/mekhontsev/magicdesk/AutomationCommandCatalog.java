@@ -385,7 +385,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "set_window_mode",
                         "Set raw window mode",
-                        "Directly change a task's native windowing mode without MagicDesk fullscreen-plane ownership. This diagnostic path can expose firmware behavior; use arrange_task maximize or restore for normal desktop behavior.",
+                        "Directly change a task's native windowing mode without MagicDesk fullscreen-plane ownership. This diagnostic path can expose firmware behavior; use arrange_task maximize or restore for normal desktop behavior. Windows that MagicDesk frames are rejected.",
                         objectSchema(new JSONObject()
                                         .put("taskId", integerProperty(
                                                 "Android task id."))

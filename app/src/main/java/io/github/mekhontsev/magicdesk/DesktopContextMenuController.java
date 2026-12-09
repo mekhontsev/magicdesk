@@ -274,6 +274,13 @@ final class DesktopContextMenuController {
         positionAndShow(x, y);
     }
 
+    /** Shows a component menu at its control, such as a tray icon whose click opens its menu. */
+    void showActionsFor(final View anchor, final ContextTarget.Actions menu) {
+        if (anchor == null || menu == null || !anchor.isAttachedToWindow() || !anchor.isShown()) return;
+        mActivity.captureInteractionStackForPanel();
+        showForView(anchor, ContextTarget.actions(() -> menu), false);
+    }
+
     /** Shows a window's menu at (x, y), as the title bar of its frame asks. */
     void showWindowMenu(final float x, final float y, final AppItem app,
             final TaskRepository.TaskEntry task) {
@@ -388,11 +395,10 @@ final class DesktopContextMenuController {
                 true,
                 view -> mActivity.openDesktopFolder());
         addAction(
-                R.string.section_tools,
+                R.string.settings_title,
                 UiColor.SURFACE,
                 true,
-                view -> mActivity.showStartSection(
-                        StartMenuController.MENU_TOOLS, false));
+                view -> mActivity.openSettings());
         positionAndShow(x, y);
     }
 
@@ -456,6 +462,12 @@ final class DesktopContextMenuController {
                 panels != null && panels.containsVisiblePanelView(view));
     }
 
+    /** Registers a menu that its component builds when the menu opens, such as a tray item's. */
+    void registerActionsTarget(final View view, final java.util.function.Supplier<ContextTarget.Actions> actions) {
+        if (view == null || actions == null) return;
+        registerTarget(view, ContextTarget.actions(actions));
+    }
+
     void registerStartTarget(View view, AppItem app,
             java.util.function.Supplier<StartDisplaySelector.Target> destination,
             java.util.function.Supplier<DesktopLaunchPresentation> presentation, Runnable removeRecent) {
@@ -484,7 +496,64 @@ final class DesktopContextMenuController {
             showFileMenu(x, y, target.file);
         } else if (target.appWidgetId >= 0) {
             showWidgetMenu(x, y, target);
+        } else if (target.actions != null) {
+            showActionsMenu(x, y, target.actions.get());
         }
+    }
+
+    private void showActionsMenu(final float x, final float y, final ContextTarget.Actions menu) {
+        if (menu == null || ContextTarget.Entry.shown(menu.entries()).isEmpty() || mPanel == null
+                || mActivity.panels() == null) return;
+        showActions(x, y, menu, List.of());
+    }
+
+    /** One level of a component menu; {@code trail} is the path of submenus opened to reach it. */
+    private void showActions(final float x, final float y, final ContextTarget.Actions menu,
+            final List<ContextTarget.Entry> trail) {
+        final List<ContextTarget.Entry> entries;
+        if (trail.isEmpty()) {
+            prepareMenuTitle(menu.title());
+            entries = ContextTarget.Entry.shown(menu.entries());
+        } else {
+            final ContextTarget.Entry parent = trail.get(trail.size() - 1);
+            prepareSubmenuTitle(parent.label(), view -> showActions(x, y, menu, trail.subList(0, trail.size() - 1)));
+            entries = ContextTarget.Entry.shown(parent.children());
+        }
+        // Like other desktops, a menu with check or radio entries aligns every label after the mark.
+        boolean marks = false;
+        for (final ContextTarget.Entry entry : entries) marks |= entry.mark() != ContextTarget.Entry.Mark.NONE;
+        for (final ContextTarget.Entry entry : entries) {
+            if (entry.separator()) {
+                addSeparator();
+                continue;
+            }
+            final Drawable mark = !marks ? null : entry.mark() == ContextTarget.Entry.Mark.CHECKED
+                    ? mActivity.getDrawable(R.drawable.ic_check)
+                    : new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT);
+            final Button button;
+            if (entry.children().isEmpty()) {
+                button = addAction(entry.label(), mark, UiColor.SURFACE, entry.enabled(), view -> entry.action().run());
+            } else {
+                final List<ContextTarget.Entry> next = new java.util.ArrayList<>(trail);
+                next.add(entry);
+                button = addMenuItem(entry.label(), mark, UiColor.SURFACE, entry.enabled(), false, true,
+                        view -> showActions(x, y, menu, List.copyOf(next)));
+                final Drawable arrow = mActivity.getDrawable(R.drawable.ic_file_forward).mutate();
+                arrow.setBounds(0, 0, dp(20), dp(20));
+                button.setCompoundDrawables(button.getCompoundDrawables()[0], null, arrow, null);
+            }
+            if (mark != null || !entry.children().isEmpty()) UiAppearance.compound(button, UiColor.TEXT);
+        }
+        positionAndShow(x, y);
+    }
+
+    private void addSeparator() {
+        final View line = new View(mActivity);
+        UiAppearance.background(line, UiColor.OUTLINE);
+        final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                Math.max(1, dp(1) / 2));
+        params.setMargins(dp(10), dp(4), dp(10), dp(4));
+        mPanel.addView(line, params);
     }
 
     private void showFileMenu(

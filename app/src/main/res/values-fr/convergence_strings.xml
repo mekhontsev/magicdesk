@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start">Win</string>
+    <string name="shortcut_start_action">Ouvrir ou fermer Démarrer</string>
+    <string name="start_launch_options">Où et comment ouvrir</string>
+    <string name="action_restart_device">Redémarrer</string>
+    <string name="action_shut_down_device">Éteindre</string>
+    <string name="action_system_power_menu">Menu d\'alimentation du système</string>
+    <string name="confirm_restart_title">Redémarrer l\'appareil ?</string>
+    <string name="confirm_power_message">Le bureau se ferme d\'abord. Le travail non enregistré dans les applications ouvertes peut être perdu.</string>
+    <string name="confirm_shut_down_title">Éteindre l\'appareil ?</string>
+    <string name="start_detail_settings">Paramètres Android</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Réseau et Internet</string>
+    <string name="settings_page_display">Affichage</string>
+    <string name="settings_page_sound">Son et vibreur</string>
+    <string name="settings_page_notifications">Notifications des applications</string>
+    <string name="settings_page_battery">Batterie</string>
+    <string name="settings_page_apps">Applications installées</string>
+    <string name="settings_page_default_apps">Applications par défaut</string>
+    <string name="settings_page_storage">Stockage</string>
+    <string name="settings_page_language">Langues</string>
+    <string name="settings_page_keyboard">Clavier à l\'écran</string>
+    <string name="settings_page_physical_keyboard">Clavier physique</string>
+    <string name="settings_page_date">Date et heure</string>
+    <string name="settings_page_accessibility">Accessibilité</string>
+    <string name="settings_page_location">Localisation</string>
+    <string name="settings_page_security">Sécurité</string>
+    <string name="settings_page_about">À propos de l\'appareil</string>
+    <string name="settings_page_developer">Options pour les développeurs</string>
+    <string name="phone_desktop_label">Bureau MagicDesk</string>
+    <string name="phone_desktop_short_label">Bureau</string>
+    <string name="phone_desktop_shortcut_long_label">Démarrer le bureau MagicDesk</string>
+    <string name="phone_desktop_entering">Ouverture du bureau MagicDesk…</string>
+    <string name="phone_desktop_failed">Impossible d’ouvrir le bureau MagicDesk : %1$s</string>
+    <string name="action_return_to_android">Revenir à Android</string>
+    <string name="settings_add_phone_desktop_shortcut">Ajouter le bureau à l’écran d’accueil</string>
+    <string name="settings_add_phone_desktop_tile">Ajouter le bureau aux réglages rapides</string>
+    <string name="phone_desktop_shortcut_unsupported">L’application d’écran d’accueil ne peut pas ajouter de raccourcis. Appuyez de manière prolongée sur l’icône MagicDesk pour trouver Bureau.</string>
+    <string name="phone_desktop_tile_added">Bureau MagicDesk a été ajouté aux réglages rapides</string>
+    <string name="phone_desktop_tile_already_added">Bureau MagicDesk figure déjà dans les réglages rapides</string>
+    <string name="phone_desktop_tile_unsupported">Les réglages rapides n’ont pas accepté le bloc. Modifiez les réglages rapides pour ajouter Bureau MagicDesk.</string>
+</resources>

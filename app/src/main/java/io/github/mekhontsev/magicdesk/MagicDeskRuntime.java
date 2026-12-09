@@ -438,6 +438,11 @@ public final class MagicDeskRuntime {
         return backend != null && backend.toggleShortcutHelp(displayId);
     }
 
+    static boolean toggleStart(final int displayId) {
+        final MagicDeskRuntimeBackend backend = backend();
+        return backend != null && backend.toggleStart(displayId);
+    }
+
     static boolean toggleNotificationCenter(final int displayId) {
         final MagicDeskRuntimeBackend backend = backend();
         return backend != null && backend.toggleNotificationCenter(displayId);

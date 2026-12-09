@@ -70,6 +70,8 @@ public final class DesktopNotificationListenerService extends NotificationListen
         final String packageName;
         final int userId;
         final String appName;
+        /** The application within the package that posted it: a Linux application, else empty. */
+        final String source;
         final String title;
         final String text;
         final long postTime;
@@ -85,7 +87,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
         final List<ActionEntry> actions;
 
         Entry(final String key, final String packageName, final int userId, final String appName,
-                final String title, final String text, final long postTime,
+                final String source, final String title, final String text, final long postTime,
                 final int importance, final int notificationFlags,
                 final boolean hasContentIntent, final boolean clearable, final boolean ongoing,
                 final boolean groupSummary, final boolean progress,
@@ -95,6 +97,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
             this.packageName = packageName;
             this.userId = userId;
             this.appName = appName;
+            this.source = source;
             this.title = title;
             this.text = text;
             this.postTime = postTime;
@@ -128,7 +131,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
             int nextImportance = ranking.getImportance();
             boolean nextMatches = ranking.matchesInterruptionFilter();
             if (importance == nextImportance && matchesInterruptionFilter == nextMatches) return this;
-            return new Entry(key, packageName, userId, appName, title, text, postTime, nextImportance,
+            return new Entry(key, packageName, userId, appName, source, title, text, postTime, nextImportance,
                     notificationFlags, hasContentIntent, clearable, ongoing, groupSummary, progress,
                     nextMatches, icon, actions);
         }
@@ -404,6 +407,56 @@ public final class DesktopNotificationListenerService extends NotificationListen
         }
         synchronized (LOCK) {
             if (sInstance.get() == service && ENTRIES.remove(entry.key, entry)) UNREAD_KEYS.remove(entry.key);
+        }
+        dispatchSnapshot();
+        return true;
+    }
+
+    /**
+     * Do Not Disturb through the connected listener: notification-listener access already
+     * authorizes this public API, so no privileged service is needed. Returns false when the
+     * listener is not connected.
+     */
+    static boolean requestDoNotDisturb(final int filter) {
+        final DesktopNotificationListenerService service;
+        synchronized (LOCK) {
+            service = sInstance.get();
+        }
+        if (service == null) return false;
+        try {
+            service.requestInterruptionFilter(filter);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "failed to change Do Not Disturb", e);
+            return false;
+        }
+    }
+
+    /** Dismisses several clearable notifications, such as one application's group. */
+    static boolean dismissNotifications(final List<String> keys) {
+        final DesktopNotificationListenerService service;
+        final List<Entry> clearable = new ArrayList<>();
+        synchronized (LOCK) {
+            service = sInstance.get();
+            if (service == null) return false;
+            for (final String key : keys) {
+                final Entry entry = ENTRIES.get(key);
+                if (entry != null && entry.clearable) clearable.add(entry);
+            }
+        }
+        if (clearable.isEmpty()) return false;
+        try {
+            service.cancelNotifications(clearable.stream().map(entry -> entry.key).toArray(String[]::new));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "failed to dismiss notifications", e);
+            return false;
+        }
+        synchronized (LOCK) {
+            if (sInstance.get() == service) {
+                for (final Entry entry : clearable) {
+                    if (ENTRIES.remove(entry.key, entry)) UNREAD_KEYS.remove(entry.key);
+                }
+            }
         }
         dispatchSnapshot();
         return true;

@@ -8,6 +8,7 @@ public final class UiSymbolDrawableTest {
                 enum UiColor { TEXT }
                 record ColorStateList(int disabled,int enabled) { int color(int[] state) { return state.length==0?disabled:enabled; } }
                 static class Canvas {} static class ColorFilter {} static class Rect {} static class Bitmap {}
+                static class Attrs { static int state_enabled=1; }
                 static class Drawable {
                     interface Callback { void invalidateDrawable(Drawable d); void scheduleDrawable(Drawable d,Runnable r,long when); void unscheduleDrawable(Drawable d,Runnable r); }
                     int[] state={}; Rect bounds=new Rect(); int alpha=255; ColorFilter filter; ColorStateList tint; Callback callback;
@@ -39,6 +40,8 @@ public final class UiSymbolDrawableTest {
                     Context context=new Context();
                     UiSymbolDrawable icon=new UiSymbolDrawable(context,1,UiColor.TEXT);
                     check(icon.isStateful(),"wrapper hid stateful tint from Android");
+                    check(context.resources.last.tint.color(context.resources.last.state)==20,
+                            "a symbol outside any view state (an ImageSpan) drew its disabled color");
                     icon.setState(new int[]{1});
                     check(context.resources.last.tint.color(context.resources.last.state)==20,"enabled state lost");
                     icon.setState(new int[]{});
@@ -61,6 +64,7 @@ public final class UiSymbolDrawableTest {
                 }
                 """ + RuntimeSourceFixture.nestedClass("UiSymbolDrawable", "UiSymbolDrawable")
                         .replace("final class UiSymbolDrawable", "static final class UiSymbolDrawable")
-                        .replace("android.graphics.PixelFormat.TRANSLUCENT", "0"));
+                        .replace("android.graphics.PixelFormat.TRANSLUCENT", "0")
+                        .replace("android.R.attr.", "Attrs."));
     }
 }

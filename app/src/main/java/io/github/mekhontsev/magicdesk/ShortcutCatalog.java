@@ -2,6 +2,8 @@ package io.github.mekhontsev.magicdesk;
 
 final class ShortcutCatalog {
     static final Entry[] ENTRIES = {
+        new Entry(R.string.shortcut_start,
+                R.string.shortcut_start_action),
         new Entry(R.string.shortcut_maximize,
                 R.string.shortcut_maximize_action),
         new Entry(R.string.shortcut_restore,

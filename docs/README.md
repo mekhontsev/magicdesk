@@ -17,6 +17,7 @@ coverage, not a chronological development log.
 | Compare Shroot, PRoot and native execution | [Shroot benchmarks and measurement scope](https://github.com/mekhontsev/shroot/blob/develop/tests/performance.md) |
 | Launch recipes and shortcuts | [Desktop entries](desktop-entries.md) |
 | Themes, panels, wallpapers and customization | [Native appearance](appearance.md) |
+| Desktop tray and Control Center | [Control Center](control-center.md) |
 | Diagnose firmware behavior and report a problem | [Compatibility](compatibility.md) |
 | Community support and test builds | [Telegram support](telegram-support.md) |
 

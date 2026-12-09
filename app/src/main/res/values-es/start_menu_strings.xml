@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_section_android">Android</string>
+    <string name="start_section_shortcuts">Accesos directos del escritorio</string>
+    <string name="action_power">Energía</string>
+</resources>

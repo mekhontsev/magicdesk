@@ -39,12 +39,16 @@ final class StartLaunchControls {
     }
 
     private final LinearLayout mView;
+    private final Activity mActivity;
+    private final Runnable mChanged;
     private final StartDisplaySelector mDisplay;
     private final Button mModeButton;
     private Mode mMode = Mode.DEFAULT;
     private PopupMenu mMenu;
 
     StartLaunchControls(Activity activity, DesktopUiFactory ui, DesktopAutomationUiRegistry automation, Runnable changed) {
+        mActivity = activity;
+        mChanged = changed;
         mDisplay = new StartDisplaySelector(activity, ui, () -> { refresh(); changed.run(); });
         mView = new LinearLayout(activity);
         mView.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
@@ -85,6 +89,36 @@ final class StartLaunchControls {
     }
 
     LinearLayout view() { return mView; }
+
+    /** True when launches no longer go to the current display in the default mode. */
+    boolean customized() {
+        return !mDisplay.selectsCurrentDisplay() || mMode != Mode.DEFAULT;
+    }
+
+    /** The current choice, for the compact control's description. */
+    String summary() {
+        return mDisplay.label() + " · " + mActivity.getString(mMode.label);
+    }
+
+    /** The same destination and mode choices in one menu, for the compact Desktop control. */
+    void showMenu(final android.view.View anchor) {
+        if (mMenu != null) { mMenu.dismiss(); mMenu = null; }
+        mDisplay.showMenu(anchor, menu -> {
+            final boolean desktop = DesktopRuntimeBridge.hasWorkspace(mDisplay.target().displayId());
+            menu.add(2, -2, 999, R.string.start_launch_mode).setEnabled(false);
+            int order = 1000;
+            for (final Mode candidate : Mode.values()) {
+                menu.add(3, order, order++, candidate.label).setCheckable(true).setChecked(mMode == candidate)
+                        .setEnabled(candidate.available(desktop)).setOnMenuItemClickListener(item -> {
+                            mMode = candidate;
+                            mModeButton.setText(candidate.label);
+                            mChanged.run();
+                            return true;
+                        });
+            }
+            menu.setGroupCheckable(3, true, true);
+        });
+    }
     void refresh() {
         if (!mMode.available(DesktopRuntimeBridge.hasWorkspace(mDisplay.target().displayId()))) {
             mMode = Mode.DEFAULT;

@@ -17,4 +17,27 @@ final class StartMenuLayout {
     static int rows(final int viewportHeight, final int measuredCellHeight, final int gap) {
         return Math.max(1, (viewportHeight + gap) / Math.max(1, measuredCellHeight + gap));
     }
+
+    /**
+     * Splits rows of the given heights into pages that fit the viewport. A page holds at least one
+     * row, and a section header never ends a page while the rows it introduces follow on the next:
+     * a page that would hold only headers also takes the first row they introduce.
+     */
+    static java.util.List<Integer> pageStarts(int[] heights, boolean[] headers, int viewport, int gap) {
+        final java.util.List<Integer> starts = new java.util.ArrayList<>();
+        int start = 0;
+        while (start < heights.length) {
+            starts.add(start);
+            int used = 0;
+            int end = start;
+            while (end < heights.length && (end == start || used + gap + heights[end] <= viewport)) {
+                used += (end == start ? 0 : gap) + heights[end];
+                end++;
+            }
+            while (end - 1 > start && end < heights.length && headers[end - 1]) end--;
+            while (end < heights.length && headers[end - 1]) end++;
+            start = end;
+        }
+        return starts;
+    }
 }

@@ -25,9 +25,65 @@ public final class ShellPanelPlacementTest {
                         Integer.MAX_VALUE, Integer.MAX_VALUE, 8)));
     }
 
-    @Test public void anchorMenuUsesAnchorRightAndTopRatherThanTaskbarHeight() {
-        assertEquals(new ShellBounds(600, 800, 900, 1000), place(desktop(),
-                ShellPanelPlacement.aboveRight(new ShellBounds(850, 1000, 900, 1050), 300, 200)));
+    @Test public void controlPopupsOpenInwardCenteredOnTheirControlOnEveryEdge() {
+        final var viewport = new DesktopViewport(0, 0, 1000, 800, 0, 0, 0, 0);
+        for (ShellPanel.Edge edge : ShellPanel.Edge.values()) {
+            final var layout = new DesktopShellLayout();
+            final var panel = ShellLayoutTestSupport.panel("main", edge, ShellAppearance.PanelStyle.defaults(),
+                    ShellComposition.Kind.STATUS);
+            layout.update(viewport, List.of(ShellLayoutTestSupport.geometry(panel, viewport, 40)), true);
+            final var owner = layout.taskbar();
+            final ShellBounds bar = owner.content();
+            // The popup opens gap away from the inward side of the panel.
+            final int inward = switch (edge) {
+                case TOP, LEFT -> 48;
+                case BOTTOM -> 652;
+                case RIGHT -> 752;
+            };
+            // {control start, control end, popup start} along the panel: a control with room on both
+            // sides centers the popup; near either end of the panel area it stops gap inside that end.
+            final int[][] controls = edge.vertical()
+                    ? new int[][] {{380, 420, 350}, {0, 40, 8}, {760, 800, 692}}
+                    : new int[][] {{480, 520, 400}, {0, 40, 8}, {950, 990, 792}};
+            for (int[] control : controls) {
+                final ShellBounds bounds = edge.vertical()
+                        ? new ShellBounds(bar.left(), control[0], bar.right(), control[1])
+                        : new ShellBounds(control[0], bar.top(), control[1], bar.bottom());
+                final ShellBounds expected = edge.vertical()
+                        ? new ShellBounds(inward, control[2], inward + 200, control[2] + 100)
+                        : new ShellBounds(control[2], inward, control[2] + 200, inward + 100);
+                assertEquals(edge + " " + bounds, expected, place(layout, new ShellPanelPlacement.BesideControl(
+                        owner.request().id(), edge, bar, bounds, 200, 100, 8)));
+            }
+            // A popup longer than the panel area fills it between the gaps.
+            final ShellBounds middle = edge.vertical()
+                    ? new ShellBounds(bar.left(), 380, bar.right(), 420)
+                    : new ShellBounds(480, bar.top(), 520, bar.bottom());
+            final ShellBounds filled = place(layout, new ShellPanelPlacement.BesideControl(
+                    owner.request().id(), edge, bar, middle, edge.vertical() ? 200 : 5000,
+                    edge.vertical() ? 5000 : 100, 8));
+            assertEquals(edge + " filled", edge.vertical() ? new ShellBounds(inward, 8, inward + 200, 792)
+                    : new ShellBounds(8, inward, 992, inward + 100), filled);
+        }
+    }
+
+    @Test public void controlPopupFollowsItsPanelAndCannotOutliveIt() {
+        final var layout = new DesktopShellLayout();
+        final var panel = ShellLayoutTestSupport.panel("main", ShellPanel.Edge.BOTTOM,
+                ShellAppearance.PanelStyle.defaults(), ShellComposition.Kind.STATUS);
+        final var small = new DesktopViewport(0, 0, 1000, 800, 0, 0, 0, 0);
+        layout.update(small, List.of(ShellLayoutTestSupport.geometry(panel, small, 40)), false);
+        final ShellBounds bar = layout.taskbar().content();
+        final var popup = new ShellPanelPlacement.BesideControl(layout.taskbar().request().id(),
+                ShellPanel.Edge.BOTTOM, bar, new ShellBounds(950, bar.top(), 990, bar.bottom()), 200, 100, 8);
+        assertEquals(new ShellBounds(792, 652, 992, 752), place(layout, popup));
+        final var tall = new DesktopViewport(0, 0, 1000, 1000, 0, 0, 0, 0);
+        layout.update(tall, List.of(ShellLayoutTestSupport.geometry(panel, tall, 40)), false);
+        assertEquals(new ShellBounds(792, 852, 992, 952), place(layout, popup));
+        assertTrue(popup.hasMappedOwner(layout.snapshot()));
+        layout.update(tall, List.of(), false);
+        assertFalse(popup.hasMappedOwner(layout.snapshot()));
+        assertThrows(IllegalStateException.class, () -> popup.resolve(layout.snapshot()));
     }
 
     @Test public void popupPreservesNonzeroScopeOrigin() {

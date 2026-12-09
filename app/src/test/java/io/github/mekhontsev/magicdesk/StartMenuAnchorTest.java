@@ -10,7 +10,7 @@ public final class StartMenuAnchorTest {
                         void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob);
                     }
                 }
-                static class GridView extends View {
+                static class ListView extends View {
                     OnLayoutChangeListener listener;
                     boolean measured;
                     int position=-1, offset, restores, scrolls, count=100;
@@ -23,25 +23,25 @@ public final class StartMenuAnchorTest {
                     void setSelectionFromTop(int p,int o) { check(measured,"selection before column measurement"); position=p;offset=o;restores++; }
                     void layout() { measured=true; if(listener!=null) listener.onLayoutChange(this,0,0,100,100,0,0,0,0); }
                 }
-                GridView mEntriesView;
+                ListView mEntriesView;
                 boolean mReleased;
                 public static void verify() {
-                    var host=new Fixture(); var grid=new GridView(); host.mEntriesView=grid;
+                    var host=new Fixture(); var grid=new ListView(); host.mEntriesView=grid;
                     host.restoreEntryAnchor(grid,19,-12);
                     check(grid.restores==0,"restored before layout"); grid.layout(); grid.layout();
                     check(grid.restores==1 && grid.position==19 && grid.offset==-12,"anchor lost or repeated");
-                    var detached=new GridView(); host.mEntriesView=detached;
-                    host.restoreEntryAnchor(detached,7,0); host.mEntriesView=new GridView(); detached.layout();
+                    var detached=new ListView(); host.mEntriesView=detached;
+                    host.restoreEntryAnchor(detached,7,0); host.mEntriesView=new ListView(); detached.layout();
                     check(detached.restores==0 && detached.listener==null,"stale layout changed selection");
                     var released=host.mEntriesView; host.restoreEntryAnchor(released,1,0); host.mReleased=true; released.layout();
                     check(released.restores==0 && released.listener==null,"released host changed selection");
                     host.mReleased=false;
                     // Touch mode keeps no selected item: restore the scroll position without selecting.
-                    var touched=new GridView(); touched.touch=true; host.mEntriesView=touched;
+                    var touched=new ListView(); touched.touch=true; host.mEntriesView=touched;
                     host.restoreEntryAnchor(touched,5,-3); touched.layout();
                     check(touched.restores==0 && touched.scrolls==1 && touched.position==5 && touched.offset==-3,"touch-mode anchor");
                     // An anchor beyond the refreshed adapter is discarded instead of selecting a missing item.
-                    var shrunk=new GridView(); shrunk.count=4; host.mEntriesView=shrunk;
+                    var shrunk=new ListView(); shrunk.count=4; host.mEntriesView=shrunk;
                     host.restoreEntryAnchor(shrunk,4,0); shrunk.layout();
                     check(shrunk.restores==0 && shrunk.scrolls==0,"stale position restored");
                 }

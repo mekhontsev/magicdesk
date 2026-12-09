@@ -6,9 +6,9 @@
       "id": "dock",
       "edge": "bottom",
       "style": { "length": "content", "maxLengthDp": 900, "edgeGapDp": 12, "sideGapDp": 12, "radiusDp": 8, "backdrop": { "opacity": 0.9, "blurRadiusDp": 0 } },
-      "components": [ { "type": "start" }, { "type": "tasks" }, { "type": "quick_controls" }, { "type": "clock" } ]
+      "components": [ { "type": "start" }, { "type": "tasks" }, { "type": "status" }, { "type": "clock" } ]
     }],
-    "start": { "sections": ["apps", "recent", "tools"] }
+    "start": { "sections": ["recent", "android", "magicdesk"] }
   },
   "motion": { "panels": "slide_scale", "taskbar": "slide", "durationMs": 160, "feedbackMs": 60,
     "distanceDp": 12, "scaleFrom": 0.96 }

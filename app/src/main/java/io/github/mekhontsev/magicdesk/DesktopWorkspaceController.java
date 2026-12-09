@@ -302,10 +302,7 @@ final class DesktopWorkspaceController {
 
     private void storeApplicationShortcut(
             final DesktopApplicationShortcut shortcut) {
-        mFolder.createApplicationShortcut(shortcut, created ->
-                mActivity.setStatus(mActivity.getString(
-                        R.string.status_desktop_shortcut_added,
-                        shortcut.name)));
+        mFolder.createApplicationShortcut(shortcut, created -> { });
     }
 
     private void deleteApplicationShortcut(
@@ -313,7 +310,7 @@ final class DesktopWorkspaceController {
             final String label) {
         final String itemId = fileItemId(file.relativePath);
         mFolder.delete(file, () -> {
-            fileOperationCompleted(R.string.status_desktop_shortcut_removed, label, DesktopLayoutStore.remove(itemId));
+            layoutSaved(DesktopLayoutStore.remove(itemId));
         });
     }
 
@@ -346,7 +343,7 @@ final class DesktopWorkspaceController {
     void removeWidget(final int appWidgetId) {
         if (!mWidgets.remove(appWidgetId)) return;
         final String itemId = widgetItemId(appWidgetId);
-        if (!DesktopLayoutStore.remove(itemId)) mActivity.setStatus(R.string.settings_save_failed);
+        layoutSaved(DesktopLayoutStore.remove(itemId));
     }
 
     void resizeWidget(
@@ -575,10 +572,6 @@ final class DesktopWorkspaceController {
                 move
                         ? FileOperationClipboard.Mode.MOVE
                         : FileOperationClipboard.Mode.COPY);
-        mActivity.setStatus(mActivity.getString(
-                move
-                        ? R.string.status_desktop_item_cut
-                        : R.string.status_desktop_item_copied));
     }
 
     void pasteFiles() {
@@ -685,12 +678,7 @@ final class DesktopWorkspaceController {
                 : webShortcut != null
                         ? webShortcut.url
                         : desktopAbsolutePath(file);
-        final AndroidClipboardGateway.OperationResult copied =
-                AndroidClipboardGateway.get(mActivity).writeText(
-                        file.displayName(), target, false);
-        if (copied.successful) {
-            mActivity.setStatus(R.string.file_manager_path_copied);
-        }
+        AndroidClipboardGateway.get(mActivity).writeText(file.displayName(), target, false);
     }
 
     void showFileProperties(final DesktopFile file) {
@@ -705,7 +693,6 @@ final class DesktopWorkspaceController {
     }
 
     void installApk(final DesktopFile file) {
-        mActivity.setStatus(R.string.file_manager_installing);
         mFolder.installApk(file);
     }
 
@@ -721,7 +708,6 @@ final class DesktopWorkspaceController {
     }
 
     void setWallpaper(final DesktopFile file) {
-        mActivity.setStatus(R.string.file_manager_setting_wallpaper);
         mFolder.setWallpaper(file);
     }
 
@@ -739,7 +725,7 @@ final class DesktopWorkspaceController {
     private void openFolderShortcut(
             final DesktopFolderShortcut shortcut) {
         if (!shortcut.available) {
-            mActivity.setStatus(R.string.desktop_shortcut_unavailable);
+            mActivity.setFailureStatus(R.string.desktop_shortcut_unavailable);
             return;
         }
         openBuiltInWindow(
@@ -756,13 +742,13 @@ final class DesktopWorkspaceController {
             final DesktopLaunchArguments arguments) {
         if (!mActivity.launchDesktopShortcut(
                 shortcut, arguments, desktopFilePath)) {
-            mActivity.setStatus(R.string.desktop_shortcut_unavailable);
+            mActivity.setFailureStatus(mActivity.getString(R.string.desktop_shortcut_unavailable));
         }
     }
 
     private void openWebShortcut(final DesktopWebShortcut shortcut) {
         if (!mActivity.launchDesktopWebShortcut(shortcut)) {
-            mActivity.setStatus(R.string.desktop_shortcut_unavailable);
+            mActivity.setFailureStatus(mActivity.getString(R.string.desktop_shortcut_unavailable));
         }
     }
 
@@ -789,10 +775,7 @@ final class DesktopWorkspaceController {
     }
 
     void createFile(final String name, final boolean directory) {
-        mFolder.create(name, directory, created -> mActivity.setStatus(
-                mActivity.getString(
-                        R.string.status_desktop_entry_created,
-                        created.name)));
+        mFolder.create(name, directory, created -> { });
     }
 
     void renameFile(final DesktopFile file, final String newName) {
@@ -803,8 +786,7 @@ final class DesktopWorkspaceController {
         }
         mFolder.rename(file, newName, renamed -> {
             final String newItemId = fileItemId(renamed.relativePath);
-            fileOperationCompleted(R.string.status_desktop_entry_renamed, renamed.name,
-                    DesktopLayoutStore.rename(previousItemId, newItemId));
+            layoutSaved(DesktopLayoutStore.rename(previousItemId, newItemId));
         });
     }
 
@@ -815,18 +797,18 @@ final class DesktopWorkspaceController {
             mItemActivation.reset();
         }
         mFolder.delete(file, () -> {
-            fileOperationCompleted(R.string.status_desktop_entry_deleted, file.name, DesktopLayoutStore.remove(itemId));
+            layoutSaved(DesktopLayoutStore.remove(itemId));
         });
     }
 
-    private void fileOperationCompleted(int message, String name, boolean layoutSaved) {
-        String result = mActivity.getString(message, name);
-        mActivity.setStatus(layoutSaved ? result : result + "\n" + mActivity.getString(R.string.settings_save_failed));
+    /** A completed file operation reports only a layout that could not be saved. */
+    private void layoutSaved(boolean saved) {
+        if (!saved) mActivity.setFailureStatus(R.string.settings_save_failed);
     }
 
     private boolean savePlacement(String id, GlobalDesktopPlacement placement) {
         if (DesktopLayoutStore.put(id, placement)) return true;
-        mActivity.setStatus(R.string.settings_save_failed);
+        mActivity.setFailureStatus(R.string.settings_save_failed);
         return false;
     }
 

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start">Win</string>
+    <string name="shortcut_start_action">Open or close Start</string>
+    <string name="start_launch_options">Where and how apps open</string>
+    <string name="action_restart_device">Restart</string>
+    <string name="action_shut_down_device">Shut down</string>
+    <string name="action_system_power_menu">System power menu</string>
+    <string name="confirm_restart_title">Restart the device?</string>
+    <string name="confirm_power_message">The Desktop closes first. Unsaved work in open apps may be lost.</string>
+    <string name="confirm_shut_down_title">Shut down the device?</string>
+    <string name="start_detail_settings">Android settings</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Network and internet</string>
+    <string name="settings_page_display">Display</string>
+    <string name="settings_page_sound">Sound and vibration</string>
+    <string name="settings_page_notifications">App notifications</string>
+    <string name="settings_page_battery">Battery</string>
+    <string name="settings_page_apps">Installed apps</string>
+    <string name="settings_page_default_apps">Default apps</string>
+    <string name="settings_page_storage">Storage</string>
+    <string name="settings_page_language">Languages</string>
+    <string name="settings_page_keyboard">On-screen keyboard</string>
+    <string name="settings_page_physical_keyboard">Physical keyboard</string>
+    <string name="settings_page_date">Date and time</string>
+    <string name="settings_page_accessibility">Accessibility</string>
+    <string name="settings_page_location">Location</string>
+    <string name="settings_page_security">Security</string>
+    <string name="settings_page_about">About device</string>
+    <string name="settings_page_developer">Developer options</string>
+    <string name="settings_page_vpn" translatable="false">VPN</string>
+    <string name="phone_desktop_label">MagicDesk Desktop</string>
+    <string name="phone_desktop_short_label">Desktop</string>
+    <string name="phone_desktop_shortcut_long_label">Start MagicDesk Desktop</string>
+    <string name="phone_desktop_entering">Entering MagicDesk Desktop…</string>
+    <string name="phone_desktop_failed">Could not enter MagicDesk Desktop: %1$s</string>
+    <string name="action_return_to_android">Return to Android</string>
+    <string name="settings_add_phone_desktop_shortcut">Add Desktop to the home screen</string>
+    <string name="settings_add_phone_desktop_tile">Add Desktop to Quick Settings</string>
+    <string name="phone_desktop_shortcut_unsupported">The home screen app cannot add shortcuts. Long-press the MagicDesk icon to find Desktop.</string>
+    <string name="phone_desktop_tile_added">MagicDesk Desktop was added to Quick Settings</string>
+    <string name="phone_desktop_tile_already_added">MagicDesk Desktop is already in Quick Settings</string>
+    <string name="phone_desktop_tile_unsupported">Quick Settings did not accept the tile. Edit Quick Settings to add MagicDesk Desktop.</string>
+</resources>

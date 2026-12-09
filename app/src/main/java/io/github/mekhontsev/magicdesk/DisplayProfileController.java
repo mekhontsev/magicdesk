@@ -254,11 +254,15 @@ public final class DisplayProfileController {
     }
 
     private static int initialDpi(final Display display) {
-        if (display == null
-                || display.getDisplayId() == Display.DEFAULT_DISPLAY) {
+        if (display == null) {
             return DesktopPreferences.SYSTEM_DESKTOP_DPI;
         }
         final Display.Mode mode = display.getMode();
+        if (display.getDisplayId() == Display.DEFAULT_DISPLAY) {
+            return mode == null ? DesktopPreferences.SYSTEM_DESKTOP_DPI
+                    : DisplayDensityPolicy.recommendedBuiltInDpi(mode.getPhysicalWidth(),
+                            mode.getPhysicalHeight(), DisplayMetrics.DENSITY_DEVICE_STABLE);
+        }
         if (mode == null) {
             return DisplayDensityPolicy.recommendedExternalDpi(
                     0, 0, DisplayMetrics.DENSITY_DEVICE_STABLE);
@@ -267,6 +271,21 @@ public final class DisplayProfileController {
                 mode.getPhysicalWidth(),
                 mode.getPhysicalHeight(),
                 DisplayMetrics.DENSITY_DEVICE_STABLE);
+    }
+
+    /**
+     * The density of Desktop on the built-in screen: the choice saved for that screen, which
+     * also seeds displays created from it, or else the recommendation.
+     */
+    static int builtInDesktopDpi(final Context context) {
+        final DisplayManager manager = context.getSystemService(DisplayManager.class);
+        final Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);
+        if (display == null) {
+            return DesktopPreferences.SYSTEM_DESKTOP_DPI;
+        }
+        final int recommended = initialDpi(display);
+        final DisplayProfileStore.Profile profile = DisplayProfileStore.load(profileKey(display), recommended);
+        return profile.dpiExplicit ? profile.dpi : recommended;
     }
 
     interface Host {

@@ -10,8 +10,13 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.BitmapDrawable;
 
-/** Retains drawable identity while symbolic resources change. No resolution occurs in draw(). */
+/**
+ * Retains drawable identity while symbolic resources change. No resolution occurs in draw().
+ * A symbol starts enabled: a host that never applies view state (an ImageSpan, a canvas
+ * rasterization) draws its role color, while a view host still applies its own, disabled included.
+ */
 final class UiSymbolDrawable extends Drawable implements Drawable.Callback {
+    private static final int[] ENABLED = {android.R.attr.state_enabled};
     private final Resources mResources;
     private final AppearanceScopeSource mSource;
     private final int mOriginal;
@@ -27,6 +32,7 @@ final class UiSymbolDrawable extends Drawable implements Drawable.Callback {
         mOriginal = original; mRole = role;
         Drawable originalDrawable = mResources.getDrawable(original, null);
         mWidth = originalDrawable.getIntrinsicWidth(); mHeight = originalDrawable.getIntrinsicHeight();
+        setState(ENABLED);
         refresh();
     }
     void refresh() {

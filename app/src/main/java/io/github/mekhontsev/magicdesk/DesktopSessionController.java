@@ -68,6 +68,7 @@ final class DesktopSessionController {
                     preparedTarget, resolvedPolicy);
             SecondaryDisplayWindowing.prepare(preparedTarget.workspaceDisplayId);
             DesktopSystemTheme.prepare();
+            DesktopDisplayDensity.synchronize();
             if (preparedTarget.isDefaultWorkspace()) {
                 LocalDesktopSessionState.markCleanupPending(MagicDeskApplication.applicationContext(),
                         homeAcquisition.state.compatibility.enabled(DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY));

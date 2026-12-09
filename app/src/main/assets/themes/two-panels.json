@@ -31,8 +31,7 @@
           { "type": "start", "widthDp": 64 }, { "type": "spacer" },
           { "type": "keyboard_layout", "minViewportDp": 700 },
           { "type": "phone_screen", "minViewportDp": 800 },
-          { "type": "notifications" }, { "type": "quick_controls" },
-          { "type": "battery", "minViewportDp": 600 }, { "type": "clock" }
+          { "type": "notifications" }, { "type": "status" }, { "type": "clock" }
         ]
       },
       {
@@ -41,7 +40,7 @@
         "components": [ { "type": "tasks" }, { "type": "open_tasks" }, { "type": "show_desktop", "minViewportDp": 560 } ]
       }
     ],
-    "start": { "sections": ["apps", "running", "recent", "tools"], "presentation": "grid", "tileWidthDp": 100, "iconSizeDp": 40 }
+    "start": { "sections": ["recent", "android", "magicdesk", "termux", "linux"], "presentation": "grid", "tileWidthDp": 100, "iconSizeDp": 40 }
   },
   "windowFrame": { "titleHeightDp": 34, "borderDp": 8, "radiusDp": 6, "title": "start", "controls": "end", "active": { "fill": "surface", "content": "text" }, "inactive": { "fill": "surface_low", "content": "muted" } },
   "feedback": { "normal": "transparent", "hover": "surface", "pressed": "hover", "selected": "surface", "focused": "hover", "disabled": "transparent", "outline": "accent" },

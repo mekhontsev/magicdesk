@@ -153,6 +153,8 @@ public final class StartDestinationTest {
 
     @Test public void destinationAndWindowModeAreExclusiveChoices() throws Exception {
         assertTrue(RuntimeSourceFixture.methods("StartDisplaySelector", "show")
+                .contains("showMenu(mButton, null)"));
+        assertTrue(RuntimeSourceFixture.methods("StartDisplaySelector", "showMenu")
                 .contains("setGroupCheckable(0, true, true)"));
         final String controls = java.nio.file.Files.readString(
                 java.nio.file.Path.of("src/main/java/io/github/mekhontsev/magicdesk/StartLaunchControls.java"));
@@ -175,7 +177,7 @@ public final class StartDestinationTest {
                             "same-named display is ambiguous");
                 }
                 """ + RuntimeSourceFixture.methods("StartDisplaySelector", "displayLabel"));
-        final String show = RuntimeSourceFixture.methods("StartDisplaySelector", "show");
+        final String show = RuntimeSourceFixture.methods("StartDisplaySelector", "showMenu");
         final String selected = RuntimeSourceFixture.methods("StartDisplaySelector", "updateLabel");
         assertTrue(show.contains("displayLabel(display)"));
         assertTrue(selected.contains("mSelectedLabel"));
@@ -311,5 +313,105 @@ public final class StartDestinationTest {
         assertFalse(selection.contains("showSection"));
         assertFalse(selection.contains("setText"));
         assertFalse(selection.contains("DesktopOperations"));
+    }
+
+    @Test public void compactLaunchMenuUsesOrdersThePlatformMenuAccepts() throws Exception {
+        RuntimeSourceFixture.verify("""
+                enum DesktopLaunchMode { AUTO, WINDOWED, FULLSCREEN }
+                static class OrdinaryActivityLaunch { static boolean canLaunchWindowed() { return true; } }
+                static class DesktopRuntimeBridge { static boolean hasWorkspace(int id) { return true; } }
+                static class R { static class string {
+                    static final int start_mode_default = 4, start_mode_windowed = 5, start_mode_fullscreen = 6,
+                            start_mode_independent = 7, display_selector = 10, start_current_display = 11,
+                            start_launch_mode = 12;
+                } }
+                static class Gravity { static final int END = 5; }
+                static class View { boolean isAttachedToWindow() { return true; } boolean isShown() { return true; } }
+                static class MenuItem {
+                    interface Click { boolean onMenuItemClick(MenuItem item); }
+                    MenuItem setEnabled(boolean value) { return this; }
+                    MenuItem setCheckable(boolean value) { return this; }
+                    MenuItem setChecked(boolean value) { return this; }
+                    MenuItem setOnMenuItemClickListener(Click click) { return this; }
+                }
+                static class Menu {
+                    record Entry(int order, Object title) { }
+                    final List<Entry> entries = new ArrayList<>();
+                    MenuItem add(int group, int id, int order, Object title) {
+                        // MenuBuilder.getOrdering and findInsertIndex.
+                        int category = (order & 0xffff0000) >> 16;
+                        if (category < 0 || category >= 6) {
+                            throw new IllegalArgumentException("order does not contain a valid category.");
+                        }
+                        int index = 0;
+                        for (int i = entries.size() - 1; i >= 0; i--) {
+                            if (entries.get(i).order() <= order) { index = i + 1; break; }
+                        }
+                        entries.add(index, new Entry(order, title));
+                        return new MenuItem();
+                    }
+                    void setGroupCheckable(int group, boolean checkable, boolean exclusive) { }
+                }
+                static class Display { int getDisplayId() { return 2; } }
+                static final List<Runnable> UI = new ArrayList<>();
+                static class Activity {
+                    boolean isFinishing() { return false; }
+                    boolean isDestroyed() { return false; }
+                    Display getDisplay() { return new Display(); }
+                    void runOnUiThread(Runnable action) { UI.add(action); }
+                }
+                static class PopupMenu {
+                    final Menu menu = new Menu();
+                    boolean shown;
+                    PopupMenu(Activity activity, View anchor, int gravity) { }
+                    Menu getMenu() { return menu; }
+                    void show() { shown = true; }
+                    void dismiss() { }
+                }
+                static class DesktopDisplayInfo {
+                    final int id; final String name, uniqueId;
+                    DesktopDisplayInfo(int id, String name) { this.id = id; this.name = name; uniqueId = name; }
+                }
+                static class DesktopDisplayCatalog {
+                    static DesktopDisplayInfo[] read() throws java.io.IOException {
+                        return new DesktopDisplayInfo[] {new DesktopDisplayInfo(0, "Phone"), new DesktopDisplayInfo(3, "MagicDesk")};
+                    }
+                }
+                static class TaskCommandQueue { static void execute(Runnable action) { action.run(); } }
+                static class ShellAccess { static String usefulMessage(Throwable error) { return error.toString(); } }
+                static class Toast {
+                    static final int LENGTH_LONG = 1;
+                    static Toast makeText(Activity activity, String text, int length) {
+                        throw new AssertionError("menu failed: " + text);
+                    }
+                    void show() { }
+                }
+                static class Button { void setText(int label) { } }
+                final Activity mActivity = new Activity();
+                final Fixture mDisplay = this;
+                final Button mModeButton = new Button();
+                final Runnable mChanged = () -> { };
+                Mode mMode = Mode.DEFAULT;
+                Target mSelected;
+                PopupMenu mMenu;
+                int mGeneration;
+                void select(DesktopDisplayInfo display) { }
+                """ + RuntimeSourceFixture.nestedClass("StartLaunchControls", "Mode")
+                        + RuntimeSourceFixture.nestedClass("StartDisplaySelector", "Target") + """
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    f.showMenu(new View());
+                    // The UI step runs after the catalog read, outside its error handling, as on a Looper.
+                    for (Runnable action : new ArrayList<>(UI)) action.run();
+                    check(f.mMenu != null && f.mMenu.shown, "compact launch menu was not shown");
+                    List<Object> titles = f.mMenu.menu.entries.stream().map(Menu.Entry::title).map(t -> (Object) t).toList();
+                    check(titles.equals(List.of(R.string.display_selector, R.string.start_current_display, "Phone [0]",
+                            "MagicDesk [3]", R.string.start_launch_mode, R.string.start_mode_default,
+                            R.string.start_mode_windowed, R.string.start_mode_fullscreen, R.string.start_mode_independent)),
+                            "launch menu order: " + titles);
+                }
+                """ + (RuntimeSourceFixture.methods("StartDisplaySelector", "showMenu", "dismiss", "target", "displayLabel")
+                        + RuntimeSourceFixture.methods("StartLaunchControls", "showMenu"))
+                        .replace("android.view.View", "View").replace("android.view.Menu", "Menu"));
     }
 }

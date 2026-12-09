@@ -16,13 +16,12 @@
           { "type": "open_tasks", "group": "end" },
           { "type": "keyboard_layout", "group": "end", "minViewportDp": 1000 },
           { "type": "notifications", "group": "end", "minViewportDp": 720 },
-          { "type": "quick_controls", "group": "end" },
-          { "type": "battery", "group": "end", "minViewportDp": 900, "battery": "icon" },
+          { "type": "status", "group": "end", "battery": "icon" },
           { "type": "clock", "group": "end", "minViewportDp": 600, "clock": "time" }
         ]
       }
     ],
-    "start": { "sections": ["apps", "recent", "running", "tools"], "presentation": "grid", "navigation": "scroll", "tileWidthDp": 80, "iconSizeDp": 40, "gapDp": 4 }
+    "start": { "sections": ["recent", "android", "magicdesk", "termux", "linux"], "presentation": "grid", "navigation": "scroll", "tileWidthDp": 80, "iconSizeDp": 40, "gapDp": 4 }
   },
   "controls": {
     "action_button": {

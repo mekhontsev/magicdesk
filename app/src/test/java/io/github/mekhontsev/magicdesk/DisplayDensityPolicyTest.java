@@ -20,6 +20,17 @@ public final class DisplayDensityPolicyTest {
     }
 
     @Test
+    public void builtInDesktopGetsLaptopSpaceWithoutShrinkingSmallScreensFurther() {
+        // 13-inch 3392x2400 tablet: about 1520x1080 dp, close to a laptop's text size.
+        assertEquals(356, DisplayDensityPolicy.recommendedBuiltInDpi(2400, 3392, 420));
+        // Phones stop at Android's smallest display-size step.
+        assertEquals(356, DisplayDensityPolicy.recommendedBuiltInDpi(1080, 2400, 420));
+        assertEquals(272, DisplayDensityPolicy.recommendedBuiltInDpi(1600, 2560, 320));
+        // Never larger than the screen's own density.
+        assertEquals(240, DisplayDensityPolicy.recommendedBuiltInDpi(2160, 3840, 240));
+    }
+
+    @Test
     public void invalidResolutionFallsBackToDefaultExternalDensity() {
         assertEquals(192,
                 DisplayDensityPolicy.recommendedExternalDpi(0, 0, 520));

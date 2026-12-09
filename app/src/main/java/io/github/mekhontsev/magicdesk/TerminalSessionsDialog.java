@@ -53,7 +53,7 @@ final class TerminalSessionsDialog {
             dropdown.setOnDismissListener(queries::close);
             dropdown.setAnchorView(anchor);
             dropdown.setModal(true);
-            dropdown.setBackgroundDrawable(UiAppearance.paint(activity, UiColor.PANEL, dp(8), UiColor.HOVER));
+            dropdown.setBackgroundDrawable(UiAppearance.menu(activity));
             dropdown.setInputMethodMode(android.widget.ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
             dropdown.setWidth(Math.min(dp(360), activity.getResources().getDisplayMetrics().widthPixels - dp(24)));
             dropdown.setAdapter(adapter);

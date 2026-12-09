@@ -11,11 +11,11 @@
       {
         "id": "status", "edge": "top",
         "style": { "thicknessDp": 48 },
-        "components": [ { "type": "notifications" }, { "type": "quick_controls" }, { "type": "spacer" },
-          { "type": "battery", "minViewportDp": 700 }, { "type": "clock", "clock": "date_time" } ]
+        "components": [ { "type": "notifications" }, { "type": "spacer" },
+          { "type": "status", "minViewportDp": 700 }, { "type": "clock", "clock": "date_time" } ]
       }
     ],
-    "start": { "sections": ["apps", "running", "recent", "tools"], "presentation": "list", "iconSizeDp": 32 }
+    "start": { "sections": ["recent", "android", "magicdesk", "termux", "linux"], "presentation": "list", "iconSizeDp": 32 }
   },
   "motion": { "panels": "fade", "durationMs": 120 }
 }

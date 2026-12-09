@@ -151,8 +151,6 @@ final class DesktopWallpaperController {
             try {
                 ShellAccess.deleteDesktopWallpaper();
                 postToActivity(() -> {
-                    mActivity.setStatus(mActivity.getString(
-                            R.string.status_default_wallpaper_restored));
                     reload();
                 });
             } catch (IOException | RuntimeException error) {

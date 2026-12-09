@@ -170,11 +170,7 @@ final class NubiaSystemControls implements PlatformSystemControls {
                         return;
                     }
                     updateChargeSeparation(mChargeSeparation.state());
-                    if (success) {
-                        mActivity.setStatus(enabled
-                                ? R.string.status_charge_separation_enabled
-                                : R.string.status_charge_separation_disabled);
-                    } else {
+                    if (!success) {
                         mActivity.setErrorStatus(
                                 "REDMAGIC-CHARGE-001",
                                 TextUtils.isEmpty(message)

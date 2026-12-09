@@ -183,6 +183,26 @@ public final class DesktopOperations {
         }
     }
 
+    /**
+     * Ends the Desktop through its production close path, then restarts or powers off the
+     * device through the privileged service. A close that fails leaves its ownership records to
+     * startup recovery, as after a power loss.
+     */
+    static void powerOff(final DesktopDisplayTarget target, final boolean restart) {
+        if (!ShellAccess.isReady()) {
+            Log.w(TAG, "device power control unavailable; shell=" + ShellAccess.statusLabel());
+            return;
+        }
+        final Runnable power = () -> OPERATIONS.execute(() -> {
+            // Android's svc command returns only when the request fails.
+            final String output = runShellCommand(
+                    "/system/bin/svc power " + (restart ? "reboot" : "shutdown")).trim();
+            Log.w(TAG, "device power request returned output=" + output.replace('\n', ' '));
+        });
+        if (target == null) power.run();
+        else closeDesktop(target, DesktopCloseMode.EXIT, success -> power.run());
+    }
+
     static void lockDevice() {
         if (!ShellAccess.isReady()) {
             Log.w(TAG, "device lock unavailable; shell="
@@ -212,6 +232,12 @@ public final class DesktopOperations {
     static void showShortcutHelp() {
         if (!MagicDeskRuntime.toggleShortcutHelp(MagicDeskRuntime.inputDisplayId())) {
             Log.w(TAG, "MagicDesk desktop is unavailable for shortcut help");
+        }
+    }
+
+    static void toggleStartMenu() {
+        if (!MagicDeskRuntime.toggleStart(MagicDeskRuntime.inputDisplayId())) {
+            Log.w(TAG, "MagicDesk desktop is unavailable for Start");
         }
     }
 

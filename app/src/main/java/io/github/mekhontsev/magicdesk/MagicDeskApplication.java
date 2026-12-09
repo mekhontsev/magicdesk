@@ -29,6 +29,7 @@ public final class MagicDeskApplication extends Application {
         DesktopSetupStatus.initialize(this);
         CompatibilityDiagnostics.initialize(this);
         DesktopSystemTheme.initialize(this);
+        DesktopDisplayDensity.initialize(this);
         PlatformDesktopRecovery.initialize();
         DesktopAutomationEventJournal.record(
                 "process",

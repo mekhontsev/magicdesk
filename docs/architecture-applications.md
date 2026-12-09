@@ -44,7 +44,7 @@ manual retry through the same status owner. Closing the dialog only unsubscribes
 the shared check retains its bounded lifetime. No probe result gates tools.
 **Create display** belongs to the lower general-action grid and uses the table's
 current selection for creation defaults. **Exit MagicDesk** asks for confirmation
-before invoking the existing exit controller. Desktop Start's Tools page exposes
+before invoking the existing exit controller. The Desktop Start power menu exposes
 only **Close desktop** for its own workspace; global exit belongs to the control
 panel. Radio selection
 is local to this view and survives catalog refresh by display unique ID. Newly
@@ -394,19 +394,24 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   not protocol mappings or reservations; scope loss revokes hidden contributions
   as well. Native taskbar auto-hide remains a taskbar preference. See
   [Shell layout](shell-layout.md#android-adapter).
-- `SystemPanelController` presents Quick controls using those same panel
-  windows. It measures content within the available work area and opens on the
-  inward side of the panel containing Quick controls, with scrolling when needed.
-  Audio, density, pointer speed and optional hardware retain their existing
-  controller and observation owners; the UI adds no monitoring loop.
+- `ControlCenterController` presents the Control Center using those same panel
+  windows, beside the panel containing the `status` component, sized to its
+  content with scrolling when needed. `SystemControls` is the process-wide owner of
+  its state: it observes connectivity, radios, audio, battery and settings through
+  callbacks and broadcasts only while a listener is attached, and performs changes
+  directly or through `PrivilegedSystemControls` in the privileged service. The
+  tray icons (`TaskbarStatusIndicators`) render the same snapshot. Audio, density,
+  pointer speed and optional hardware retain their existing controller and
+  observation owners; the UI adds no monitoring loop.
 - `DesktopInputController` handles shell UI input and delegates global physical
   shortcuts to the key-only Accessibility service.
 - Pointer menus invoke the same semantic operations as shortcuts. Window
   arrangements retain the menu's exact task and call `MagicDeskRuntime.arrangeTask`;
   they never synthesize arrow keys or choose a newly active task. Taskbar Back
   captures the application before opening the panel and waits for the normal
-  task focus gateway before sending Android Back to that display. Quick controls
-  exposes device lock, and Start Tools exposes shortcut help. Pointer-opened
+  task focus gateway before sending Android Back to that display. The Control Center
+  and the Start power menu expose device lock; Settings and the keyboard shortcut
+  show shortcut help. Pointer-opened
   context menus remain non-focusable and excluded from IME targeting.
 - `DesktopRuntimeBridge` is the weak-reference, main-thread boundary through
   which services reach the active desktop. Host registration and display
@@ -1105,7 +1110,15 @@ desktop `StartMenuController` popup. `StartActivity` opens the fullscreen versio
 from Control Panel without acquiring HOME or requiring Desktop.
 `PhoneHomeActivity` and an unassigned secondary HOME use that ordinary
 launcher controller without creating Desktop. Each Start owns its view, query,
-page, selection and focus; multiple Starts can be visible at once. Recent is
+page, selection and focus; multiple Starts can be visible at once.
+`StartSections` groups the catalog by source (Android, MagicDesk, Termux, one section
+per Linux environment, then Desktop-folder commands) in the theme's order, and the
+body recycles whole rows: section headers and rows of tiles. The MagicDesk section
+adds the Desktop host's tools that are not launcher activities; the capture page
+replaces the Start contents until Back. Desktop Start ends with Settings and a power
+menu built from `DesktopControlsController.powerActions()`. Desktop progress
+messages are not shown; failed actions are reported in a toast and errors are also
+recorded in diagnostics. Recent is
 owned by `StartMenuContent`, not its host: `RecentLaunchScope` selects global
 Desktop or Independent history from the resolved launch destination and mode.
 `RecentApplications` serializes IO and caches both scopes; `RecentApplicationStore`
@@ -1155,7 +1168,23 @@ keyboard resizing.
 Guest discovery isolates unreadable environments: healthy entries remain
 available, while the source snapshot and compatibility diagnostics retain the
 per-environment errors. A partial result is distinct from a failed query, which
-retains the last successful snapshot.
+retains the last successful snapshot. Packages installed inside a Linux environment
+produce no Android event, so opening Start re-reads a guest list whose latest read
+started at least 30 seconds earlier. The read runs in the background while the
+cached list stays visible; identical records keep the current list, so open Start
+views are not rebuilt. There is no timer, and Refresh still forces a read.
+
+Desktop Start search ranks a whole label or label prefix first, then labels and
+keywords whose words start with every query word ("dis set" finds "Display
+settings"), then substrings inside words. Equal matches are ordered by the
+destination's launch history, newest first. Android package names do not describe
+an application: only the last segment counts as a keyword word, and the rest
+matches only as a substring. Generated launch recipes are not keywords; a
+Desktop Entry's own Exec line is. `AndroidSettingsPages` adds common Android
+settings pages as file-less Intent entries, launched through the shared Desktop
+Entry path and recorded in launch history; a page that no single Activity resolves
+is omitted, and the general page is the Settings application itself. Closing
+Desktop Start, including by launching a result, clears its query.
 
 `ApplicationIcons` owns optional Linux artwork independently of discovery.
 `ApplicationIconBinding` subscribes attached views, including recent launches,

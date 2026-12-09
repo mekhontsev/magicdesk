@@ -37,15 +37,12 @@ final class DisplayDensityController implements AutoCloseable {
         }
         final int displayId = mActivity.getCurrentDisplayId();
         mActivity.setPreferredDesktopDpi(dpi);
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_dpi_applying,
-                Integer.valueOf(dpi),
-                Integer.valueOf(displayId)));
-        runDisplayAction(displayId, dpi,
-                mActivity.getString(
-                        R.string.status_dpi_applied,
-                        Integer.valueOf(dpi),
-                        Integer.valueOf(displayId)));
+        if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            // The phone's own density returns when Desktop leaves the built-in screen.
+            DesktopDisplayDensity.requestChange();
+            return;
+        }
+        runDisplayAction(displayId, dpi);
     }
 
     void applyRecommended() {
@@ -64,13 +61,11 @@ final class DisplayDensityController implements AutoCloseable {
         final int displayId = mActivity.getCurrentDisplayId();
         mActivity.setPreferredDesktopDpi(
                 DesktopPreferences.SYSTEM_DESKTOP_DPI);
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_dpi_resetting,
-                Integer.valueOf(displayId)));
-        runDisplayAction(displayId, DesktopPreferences.SYSTEM_DESKTOP_DPI,
-                mActivity.getString(
-                        R.string.status_dpi_reset,
-                        Integer.valueOf(displayId)));
+        if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            DesktopDisplayDensity.requestChange();
+            return;
+        }
+        runDisplayAction(displayId, DesktopPreferences.SYSTEM_DESKTOP_DPI);
     }
 
     void ensurePreferred() {
@@ -78,6 +73,7 @@ final class DisplayDensityController implements AutoCloseable {
             return;
         }
         final int displayId = mActivity.getCurrentDisplayId();
+        // DesktopDisplayDensity owns the built-in display for the session's lifetime.
         if (mApplyStarted || displayId <= 0) {
             return;
         }
@@ -105,18 +101,7 @@ final class DisplayDensityController implements AutoCloseable {
                                     + displayId + " dpi=" + targetDpi);
                     return;
                 }
-                postToActivity(() -> mActivity.setStatus(
-                        mActivity.getString(
-                                R.string.status_dpi_desktop_applying,
-                                Integer.valueOf(targetDpi),
-                                Integer.valueOf(displayId),
-                                Integer.valueOf(configuredDpi))));
                 ShellAccess.applyDisplayDensity(displayId, targetDpi);
-                postToActivity(() -> mActivity.setStatus(
-                        mActivity.getString(
-                                R.string.status_dpi_desktop_applied,
-                                Integer.valueOf(targetDpi),
-                                Integer.valueOf(displayId))));
             } catch (IOException e) {
                 Log.w(TAG, "desktop DPI failed", e);
                 postToActivity(() -> mActivity.setErrorStatus(
@@ -136,9 +121,7 @@ final class DisplayDensityController implements AutoCloseable {
         });
     }
 
-    private void runDisplayAction(
-            final int displayId, final int dpi,
-            final String successStatus) {
+    private void runDisplayAction(final int displayId, final int dpi) {
         if (mClosed) {
             return;
         }
@@ -147,7 +130,6 @@ final class DisplayDensityController implements AutoCloseable {
                 ShellAccess.applyDisplayDensity(displayId, dpi);
                 postToActivity(() -> {
                     mActivity.renderApps();
-                    mActivity.setStatus(successStatus);
                 });
             } catch (IOException e) {
                 postToActivity(() -> mActivity.setErrorStatus(

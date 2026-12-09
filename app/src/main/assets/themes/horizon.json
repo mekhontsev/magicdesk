@@ -30,7 +30,7 @@
       {
         "id": "panel", "edge": "bottom",
         "style": {
-          "length": "fill", "sideGapDp": 8, "edgeGapDp": 8, "thicknessDp": 48, "paddingDp": 4, "radiusDp": 14,
+          "length": "fill", "thicknessDp": 48, "paddingDp": 4, "radiusDp": 0,
           "backdrop": { "opacity": 0.84, "blurRadiusDp": 28 }, "reserveSpace": true
         },
         "components": [
@@ -40,31 +40,31 @@
           { "type": "keyboard_layout", "group": "end", "minViewportDp": 800 },
           { "type": "phone_screen", "group": "end", "minViewportDp": 800 },
           { "type": "notifications", "group": "end", "minViewportDp": 480 },
-          { "type": "network", "group": "end", "minViewportDp": 640 },
-          { "type": "volume", "group": "end", "minViewportDp": 560 },
-          { "type": "battery", "group": "end", "minViewportDp": 640, "battery": "icon" },
-          { "type": "quick_controls", "group": "end" },
-          { "type": "clock", "group": "end", "clock": "time", "widthDp": 88 },
+          { "type": "status", "group": "end", "battery": "icon" },
+          { "type": "clock", "group": "end", "clock": "stacked", "widthDp": 88 },
           { "type": "show_desktop", "group": "end", "widthDp": 32, "minViewportDp": 640 }
         ]
       }
     ],
-    "start": { "sections": ["apps", "recent", "running", "tools"], "presentation": "list", "navigation": "scroll", "tileWidthDp": 120, "iconSizeDp": 32, "gapDp": 2 }
+    "start": { "sections": ["recent", "android", "magicdesk", "termux", "linux"], "presentation": "grid", "navigation": "scroll", "tileWidthDp": 96, "iconSizeDp": 40, "gapDp": 4 }
   },
   "controls": {
     "action_button": {
-      "radiusDp": 10, "borderDp": 1, "paddingHorizontalDp": 16, "paddingVerticalDp": 8,
+      "radiusDp": 10, "paddingHorizontalDp": 16, "paddingVerticalDp": 8,
       "minHeightDp": 40, "textWeight": 500,
-      "normal": { "fill": "surface_low", "content": "text", "outline": "outline" },
-      "states": { "hover": { "fill": "hover", "content": "text", "outline": "outline" }, "pressed": { "fill": "surface_high", "content": "text", "outline": "accent" } }
+      "normal": { "fill": "surface", "content": "text" },
+      "states": {
+        "hover": { "fill": "hover", "content": "text" }, "pressed": { "fill": "surface_high", "content": "text" },
+        "selected": { "fill": "accent_container", "content": "on_accent_container" }
+      }
     },
     "panel_button": {
       "radiusDp": 10, "normal": { "fill": "transparent", "content": "text" },
       "states": { "hover": { "fill": "hover", "content": "text" }, "selected": { "fill": "accent_container", "content": "on_accent_container" } }
     },
     "search_field": {
-      "radiusDp": 10, "paddingHorizontalDp": 14, "textSizeSp": 14,
-      "normal": { "fill": "surface_low", "content": "text", "outline": "outline" }
+      "radiusDp": 24, "paddingHorizontalDp": 14, "textSizeSp": 14,
+      "normal": { "fill": "surface", "content": "text" }
     },
     "tab": {
       "radiusDp": 10, "textWeight": 500,

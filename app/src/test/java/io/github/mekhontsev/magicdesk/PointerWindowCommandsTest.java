@@ -70,7 +70,7 @@ public final class PointerWindowCommandsTest {
                     boolean isActivityUnavailable() { return false; }
                     void runOnUiThread(Runnable action) { action.run(); }
                     String getString(int id, String detail) { return detail; }
-                    void setStatus(String value) { status = value; }
+                    void setFailureStatus(String value) { status = value; }
                 }
                 static class MagicDeskRuntime {
                     static int target = -1;

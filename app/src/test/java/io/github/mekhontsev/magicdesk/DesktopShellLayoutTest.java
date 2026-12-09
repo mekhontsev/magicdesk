@@ -93,7 +93,7 @@ public final class DesktopShellLayoutTest {
         assertSame(layout.panel("top"), layout.taskbar());
         assertSame(layout.panel("left"), layout.panelFor(ShellComposition.Kind.TASKS));
         assertSame(layout.panel("bottom"), layout.panelFor(ShellComposition.Kind.START));
-        assertSame(layout.taskbar(), layout.panelFor(ShellComposition.Kind.QUICK_CONTROLS));
+        assertSame(layout.taskbar(), layout.panelFor(ShellComposition.Kind.STATUS));
         final var before = layout.snapshot();
         layout.update(viewport, panels, true);
         assertEquals(viewport.contentGeometry(), layout.snapshot().workArea());

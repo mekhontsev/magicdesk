@@ -300,6 +300,10 @@ public final class DesktopRuntimeBridge {
         return UI.toggleShortcutHelp(displayId);
     }
 
+    static boolean toggleStart(final int displayId) {
+        return UI.toggleStart(displayId);
+    }
+
     static boolean toggleNotificationCenter(final int displayId) {
         return UI.toggleNotificationCenter(displayId);
     }

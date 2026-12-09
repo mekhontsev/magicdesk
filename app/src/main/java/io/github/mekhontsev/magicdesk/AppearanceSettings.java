@@ -804,7 +804,19 @@ final class AppearanceSettings implements AutoCloseable {
                     .setOnMenuItemClickListener(item -> { items.set(index, value.withPresentation(group, value.battery(), value.indicator())); update.run(); return true; });
         }
         groups.setGroupCheckable(0, true, true);
-        if (value.type() == ShellComposition.Kind.BATTERY) {
+        if (value.type() == ShellComposition.Kind.STATUS) {
+            var indicators = menu.getMenu().addSubMenu(R.string.appearance_status_indicators);
+            for (var item : ShellComposition.StatusItem.values()) {
+                boolean shown = value.status().contains(item);
+                indicators.add(1, item.ordinal(), item.ordinal(), statusLabel(item)).setCheckable(true).setChecked(shown)
+                        .setEnabled(!shown || value.status().size() > 1).setOnMenuItemClickListener(entry -> {
+                            var next = new java.util.ArrayList<>(value.status());
+                            if (shown) next.remove(item);
+                            else next.add(item);
+                            next.sort(java.util.Comparator.naturalOrder());
+                            items.set(index, value.withStatus(next)); update.run(); return true;
+                        });
+            }
             var battery = menu.getMenu().addSubMenu(R.string.appearance_battery);
             int[] modes = {R.string.appearance_percent, R.string.appearance_icon, R.string.appearance_icon_percent};
             for (var mode : ShellComposition.Battery.values()) battery.add(0, mode.ordinal(), mode.ordinal(), modes[mode.ordinal()])
@@ -825,6 +837,16 @@ final class AppearanceSettings implements AutoCloseable {
         menu.show();
     }
 
+    private String statusLabel(ShellComposition.StatusItem item) {
+        return mActivity.getString(switch (item) {
+            case NETWORK -> R.string.appearance_network;
+            case SIGNAL -> R.string.appearance_signal;
+            case BLUETOOTH -> R.string.appearance_bluetooth;
+            case VOLUME -> R.string.appearance_volume;
+            case BATTERY -> R.string.appearance_battery;
+        });
+    }
+
     private String componentLabel(ShellComposition.Kind kind) {
         return mActivity.getString(switch (kind) {
             case START -> R.string.action_start;
@@ -834,10 +856,7 @@ final class AppearanceSettings implements AutoCloseable {
             case NOTIFICATIONS -> R.string.action_notifications;
             case KEYBOARD_LAYOUT -> R.string.appearance_keyboard_layout;
             case PHONE_SCREEN -> R.string.tooltip_phone_screen;
-            case QUICK_CONTROLS -> R.string.section_quick_controls;
-            case NETWORK -> R.string.appearance_network;
-            case VOLUME -> R.string.appearance_volume;
-            case BATTERY -> R.string.appearance_battery;
+            case STATUS -> R.string.appearance_status;
             case CLOCK -> R.string.appearance_clock;
             case SPACER -> R.string.appearance_spacer;
         });

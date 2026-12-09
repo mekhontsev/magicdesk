@@ -32,8 +32,8 @@ public final class ShellCompositionTest {
                   {"type":"clock","clock":"date_time","widthDp":180},
                   {"type":"spacer"},{"type":"start","label":"Launch"},
                   {"type":"tasks"},{"type":"spacer"},
-                  {"type":"quick_controls","minViewportDp":600}]}],
-                  "start":{"sections":["apps","recent"],"presentation":"list","tileWidthDp":120,"iconSizeDp":32}},
+                  {"type":"status","minViewportDp":600,"indicators":["volume","network"]}]}],
+                  "start":{"sections":["android","recent"],"presentation":"list","tileWidthDp":120,"iconSizeDp":32}},
                   "motion":{"panels":"fade","taskbar":"fade","feedbackMs":80,"curve":"smooth"},
                   "feedback":{"hover":"accent"},"resources":{"icons":{"desktop":"windows"}}}
                 """);
@@ -51,7 +51,7 @@ public final class ShellCompositionTest {
         invalid("{\"composition\":{\"panels\":[{\"id\":\"main\",\"components\":[{\"type\":\"clock\"},{\"type\":\"clock\"}]} ]}}", "/composition/panels/0/components/1/type");
         invalid("{\"composition\":{\"panels\":[{\"id\":\"main\",\"components\":[{\"type\":\"clock\",\"widthDp\":1}]} ]}}", "/composition/panels/0/components/0/widthDp");
         invalid("{\"composition\":{\"start\":{\"sections\":[\"recent\"]}}}", "/composition/start/sections");
-        invalid("{\"composition\":{\"start\":{\"sections\":[\"apps\",\"apps\"]}}}", "/composition/start/sections/1");
+        invalid("{\"composition\":{\"start\":{\"sections\":[\"android\",\"android\"]}}}", "/composition/start/sections/1");
         invalid("{\"motion\":{\"durationMs\":500}}", "/motion/durationMs");
         invalid("{\"motion\":{\"panels\":\"script\"}}", "/motion/panels");
         invalid("{\"resources\":{\"icons\":{\"desktop\":\"/sdcard/icon.svg\"}}}", "/resources/icons/desktop");
@@ -74,13 +74,34 @@ public final class ShellCompositionTest {
         var theme = ShellAppearanceJson.parse("""
             {"composition":{"panels":[{"id":"dock","components":[
                 {"type":"start","group":"start"},{"type":"tasks","group":"center","indicator":"dot"},
-                {"type":"battery","group":"end","battery":"both"}]}],
+                {"type":"status","group":"end","battery":"both"}]}],
                 "start":{"navigation":"scroll","gapDp":6}}}
             """);
         assertEquals(theme, ShellAppearanceJson.parse(ShellAppearanceJson.encode(theme).toString()));
         assertEquals(ShellComposition.Group.CENTER, theme.composition().panels().get(0).components().get(1).group());
         invalid("{\"composition\":{\"panels\":[{\"id\":\"main\",\"components\":[{\"type\":\"start\",\"battery\":\"icon\"}]}]}}", "/composition/panels/0/components/0/battery");
         invalid("{\"composition\":{\"start\":{\"gapDp\":25}}}", "/composition/start/gapDp");
+        invalid("{\"composition\":{\"panels\":[{\"id\":\"main\",\"components\":[{\"type\":\"clock\",\"indicators\":[\"volume\"]}]}]}}",
+                "/composition/panels/0/components/0/indicators");
+        invalid("{\"composition\":{\"panels\":[{\"id\":\"main\",\"components\":[{\"type\":\"status\",\"indicators\":[\"volume\",\"volume\"]}]}]}}",
+                "/composition/panels/0/components/0/indicators/1");
+        invalid("{\"composition\":{\"panels\":[{\"id\":\"main\",\"components\":[{\"type\":\"status\",\"indicators\":[]}]}]}}",
+                "/composition/panels/0/components/0/indicators");
+    }
+    @Test public void statusIndicatorsDefaultToAllAndKeepTheirOrder() throws Exception {
+        var theme = ShellAppearanceJson.parse("""
+            {"composition":{"panels":[{"id":"dock","components":[
+                {"type":"status"},{"type":"tasks"}]},{"id":"top","edge":"top","components":[{"type":"clock"}]}]}}
+            """);
+        assertEquals(List.of(ShellComposition.StatusItem.values()), theme.composition().panels().get(0).components().get(0).status());
+        var ordered = ShellAppearanceJson.parse("""
+            {"composition":{"panels":[{"id":"dock","components":[{"type":"status","indicators":["battery","network"]}]}]}}
+            """);
+        assertEquals(List.of(ShellComposition.StatusItem.BATTERY, ShellComposition.StatusItem.NETWORK),
+                ordered.composition().panels().get(0).components().get(0).status());
+        assertEquals(ordered, ShellAppearanceJson.parse(ShellAppearanceJson.encode(ordered).toString()));
+        assertThrows(IllegalArgumentException.class, () -> ShellComposition.Component.of(ShellComposition.Kind.CLOCK)
+                .withStatus(List.of(ShellComposition.StatusItem.VOLUME)));
     }
     @Test public void groupsAreCenteredAndNeverOverlapOnNarrowPanels() {
         var start = ShellComposition.Group.START; var center = ShellComposition.Group.CENTER; var end = ShellComposition.Group.END;

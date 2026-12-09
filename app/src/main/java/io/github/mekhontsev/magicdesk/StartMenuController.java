@@ -5,13 +5,12 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** Owns the desktop popup, not the shared Start contents or phone HOME. */
 final class StartMenuController implements StartMenuContent.Host {
-    static final int MENU_RECENT = StartMenuContent.MENU_RECENT;
     static final int MENU_APPS = StartMenuContent.MENU_APPS;
-    static final int MENU_TOOLS = StartMenuContent.MENU_TOOLS;
     static final int MENU_CAPTURE = StartMenuContent.MENU_CAPTURE;
 
     private final DesktopShellActivity mActivity;
@@ -38,9 +37,11 @@ final class StartMenuController implements StartMenuContent.Host {
         mPanel = null;
         mContent.release();
     }
+    /** Every dismissal, including outside clicks and launches, ends the search. */
     void onHidden() {
         ++mFocusRequest;
         mContent.pause();
+        mContent.clearSearch();
     }
     boolean ownsPanel(final View panel) { return panel != null && panel == mPanel; }
 
@@ -48,24 +49,11 @@ final class StartMenuController implements StartMenuContent.Host {
         return mActivity.panels() != null && mActivity.panels().isVisible(mPanel);
     }
 
-    boolean isToolsVisible() {
-        return requested() && mContent.isUtilityVisible();
-    }
-
     private boolean requested() {
         return mActivity.panels() != null && mActivity.panels().isRequested(mPanel);
     }
 
     void toggle() { setVisible(!requested()); }
-    void toggleTools() {
-        if (isToolsVisible()) {
-            setVisible(false);
-        } else {
-            showSection(MENU_TOOLS, false);
-        }
-    }
-
-    void showCapture() { mContent.showSection(MENU_CAPTURE); }
     void showSection(final int mode) { showSection(mode, true); }
     void showSection(final int mode, final boolean focusable) {
         mContent.showSection(mode);
@@ -101,13 +89,13 @@ final class StartMenuController implements StartMenuContent.Host {
 
     private int getWidth(final Rect area) {
         final int margin = mUi.desktopDp(16, 6, mActivity.isCompactDesktopPreview());
-        return Math.min(mUi.dp(560), Math.max(
+        return Math.min(mUi.dp(640), Math.max(
                 1, area.width() - margin * 2));
     }
 
     private int getHeight(final Rect area) {
         final int margin = mUi.desktopDp(12, 4, mActivity.isCompactDesktopPreview());
-        return Math.min(mUi.dp(620), Math.max(
+        return Math.min(mUi.dp(680), Math.max(
                 1, area.height() - margin));
     }
 
@@ -141,17 +129,42 @@ final class StartMenuController implements StartMenuContent.Host {
         menu.add(R.string.action_delete_shortcut, () -> mActivity.confirmDeleteDesktopFile(file));
         menu.add(R.string.file_manager_properties, () -> mActivity.showDesktopFileProperties(file));
     }
-    @Override public void populateTools(
-            final LinearLayout parent, final int spacing, final boolean capture) {
-        if (capture) {
-            new DisplayCapturePanelController(mActivity, mUi).populate(parent, spacing);
-        } else {
-            mActivity.populateToolsControls(parent, spacing);
+    @Override public void populateCapture(final LinearLayout parent, final int spacing) {
+        new DisplayCapturePanelController(mActivity, mUi).populate(parent, spacing);
+    }
+
+    @Override public List<StartMenuEntry> tools() {
+        final List<StartMenuEntry> tools = new ArrayList<>();
+        for (final var entry : BuiltInDesktopAppCatalog.startTools()) {
+            tools.add(StartMenuEntry.builtIn(mActivity.getString(entry.fallbackLabelResId), entry));
         }
+        if (RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(mActivity)) {
+            tools.add(StartMenuEntry.action(mActivity.getString(R.string.console_termux_title),
+                    StartMenuEntry.Action.TERMUX_CONSOLE));
+        }
+        tools.add(StartMenuEntry.action(mActivity.getString(R.string.section_capture),
+                StartMenuEntry.Action.CAPTURE_SETTINGS));
+        return tools;
+    }
+
+    @Override public boolean hasFooter() { return true; }
+    @Override public void openSettings() { mActivity.openSettings(); }
+
+    @Override public void showPowerMenu(final View anchor) {
+        final var menu = new ApplicationContextMenu(mActivity, anchor,
+                mActivity.getString(R.string.action_power), false, mActivity.automationUi());
+        for (final DesktopControlsController.PowerAction action : mActivity.powerActions()) {
+            menu.add(action.label(), action.enabled(), action.run());
+        }
+        menu.show();
     }
 
     @Override public void open(final StartMenuEntry result, final StartDisplaySelector.Target destination,
             final DesktopLaunchPresentation presentation) {
+        if (result.action == StartMenuEntry.Action.CAPTURE_SETTINGS) {
+            mContent.showSection(MENU_CAPTURE);
+            return;
+        }
         // Release the panel's input lease before queuing the operation that needs focus.
         mActivity.hideAllPanels();
         if (result.action == null) {
@@ -161,7 +174,9 @@ final class StartMenuController implements StartMenuContent.Host {
                             ShellAccess.usefulMessage(error), android.widget.Toast.LENGTH_LONG).show());
             return;
         }
-        if (result.action == StartMenuEntry.Action.SHOW_DESKTOP) {
+        if (result.action == StartMenuEntry.Action.TERMUX_CONSOLE) {
+            mActivity.openTermuxConsole();
+        } else if (result.action == StartMenuEntry.Action.SHOW_DESKTOP) {
             mActivity.toggleDesktopWorkspace();
         } else if (result.action == StartMenuEntry.Action.SCREENSHOT) {
             mActivity.captureDesktopScreenshot();

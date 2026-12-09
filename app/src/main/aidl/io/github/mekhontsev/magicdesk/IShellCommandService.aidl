@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.graphics.Rect;
 import android.graphics.Region;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
@@ -558,5 +559,12 @@ interface IShellCommandService {
     void applyDisplayDensity(int displayId, int dpi) = 162;
     FrameworkTaskInventory readTaskInventory(int displayId) = 163;
     @nullable FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) = 164;
+    Bundle readSystemControls(int displayId) = 165;
+    void setSystemControl(String toggle, boolean enabled) = 166;
+    void setDisplayBrightness(int displayId, float brightness) = 167;
     void restoreDesktopWindows(int displayId, in int[] taskIds, in Rect[] bounds) = 173;
+    List<Bundle> readWifiNetworks(boolean scan) = 175;
+    void connectWifiNetwork(int networkId) = 176;
+    List<Bundle> readBluetoothDevices() = 177;
+    boolean setBluetoothDeviceConnected(String address, boolean connected) = 178;
 }

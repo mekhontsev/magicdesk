@@ -5,14 +5,20 @@ import org.junit.Test;
 public final class RuntimeServiceAcquisitionTest {
     @Test public void sharedStartupPublishesOnlyAfterForegroundAndBothListeners() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
-            static String reject; static Service attached; static boolean display,shell;
+            static String reject; static Service attached; static boolean display,shell,autoStart; static int tiles;
             static void step(String name){if(name.equals(reject))throw new IllegalStateException(name);}
             static class Base {void onCreate(){}}
             static class Looper {static Object getMainLooper(){return null;}}
             static class Handler {Handler(Object l){} void removeCallbacksAndMessages(Object t){}}
             static class MagicDeskMcpRuntime {MagicDeskMcpRuntime(Service s){}}
+            static class ExternalDisplayDesktopAutoStart {
+                ExternalDisplayDesktopAutoStart(Service s, Handler h){autoStart=true;} void destroy(){autoStart=false;}
+            }
+            static class PhoneDesktopMode {static void refreshTile(Service s){tiles++;}}
             static class RuntimeDisplayCoordinator {
-                RuntimeDisplayCoordinator(Service s, Handler h, java.util.function.BiConsumer<Integer,Boolean> l){}
+                interface Listener {void onDisplayStateChanged(int id, Change change);}
+                enum Change {ADDED, CHANGED, REMOVED}
+                RuntimeDisplayCoordinator(Service s, Handler h, Listener l){}
                 void start(){step("display");display=true;} void stop(){display=false;}
             }
             static class ShellAccess {
@@ -23,8 +29,9 @@ public final class RuntimeServiceAcquisitionTest {
             static class Service extends Base {
                 boolean mDestroyed; Handler mHandler; MagicDeskMcpRuntime mMcpRuntime;
                 RuntimeDisplayCoordinator mDisplayCoordinator; final Object mShellStateListener=new Object();
+                ExternalDisplayDesktopAutoStart mDisplayAutoStart;
                 final int NOTIFICATION_ID=1;
-                void handleDisplayStateChanged(int id,boolean removed){}
+                void handleDisplayStateChanged(int id,RuntimeDisplayCoordinator.Change change){}
                 void createNotificationChannel(){step("channel");} Object buildNotification(){return this;}
                 void startForeground(int id,Object notification){step("foreground");}
             """ + RuntimeSourceFixture.methods("MagicDeskRuntimeService","onCreate") + """
@@ -34,11 +41,13 @@ public final class RuntimeServiceAcquisitionTest {
                     reject=stage;var service=new Service();
                     try{service.onCreate();throw new AssertionError("accepted "+stage);}
                     catch(IllegalStateException e){check(stage.equals(e.getMessage()),"lost primary");}
-                    check(attached==null && !display && !shell,"exposed partial service at "+stage);
+                    check(attached==null && !display && !shell && !autoStart && tiles==0,
+                            "exposed partial service at "+stage);
                     check(service.mDestroyed,"failed creation left service live at "+stage);
                 }
                 reject=null;var live=new Service();live.onCreate();
-                check(attached==live && !live.mDestroyed && shell && display,"missing shared service");
+                check(attached==live && !live.mDestroyed && shell && display && autoStart
+                        && live.mDisplayAutoStart!=null && tiles==1,"missing shared service");
             }
             """, "ResourceCleanup");
     }
@@ -113,8 +122,9 @@ public final class RuntimeServiceAcquisitionTest {
                 void unregisterDisplayListener(Object o){removed++;if(failStop)throw new IllegalStateException();}
             }
             Manager mDisplayManager=new Manager();static final List<String> events=new ArrayList<>();
-            java.util.function.BiConsumer<Integer,Boolean> publish=(id,removed)->events.add("notice:"+removed);
-            class Listener {void onDisplayStateChanged(int id,boolean removed){publish.accept(id,removed);}}
+            enum Change {ADDED, CHANGED, REMOVED}
+            java.util.function.BiConsumer<Integer,Change> publish=(id,change)->events.add("notice:"+change);
+            class Listener {void onDisplayStateChanged(int id,Change change){publish.accept(id,change);}}
             final Listener mListener=new Listener();
             static void record(String event,int id){events.add(event);}
             static class SecondaryDisplayWindowing {
@@ -128,7 +138,7 @@ public final class RuntimeServiceAcquisitionTest {
                 try{f.start();throw new AssertionError();}catch(IllegalStateException expected){}
                 f.stop();f.dispatch();check(events.isEmpty() && manager.removed==0,"used rejected registration");
                 manager.reject=false;f.start();f.start();f.dispatch();
-                check(events.equals(List.of("added","recover","notice:false","changed","notice:false","removed","remove","notice:true")),
+                check(events.equals(List.of("added","recover","notice:ADDED","changed","notice:CHANGED","removed","remove","notice:REMOVED")),
                         "missing live events: "+events);
                 events.clear();manager.failStop=true;try{f.stop();throw new AssertionError();}catch(IllegalStateException expected){}
                 f.stop();f.dispatch();check(manager.added==1 && manager.removed==1 && events.isEmpty(),"late display callback");

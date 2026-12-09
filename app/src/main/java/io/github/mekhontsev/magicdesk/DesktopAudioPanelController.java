@@ -94,10 +94,10 @@ final class DesktopAudioPanelController {
         });
         parent.addView(soundSettings, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
-        mActivity.registerAutomationUiElement(mMute, "quick_controls.mute", "button",
+        mActivity.registerAutomationUiElement(mMute, "control_center.volume_page.mute", "button",
                 mActivity.getString(R.string.audio_mute));
         mActivity.registerAutomationUiElement(soundSettings,
-                "quick_controls.android_sound", "button", mActivity.getString(R.string.audio_sound_settings));
+                "control_center.volume_page.sound_settings", "button", mActivity.getString(R.string.audio_sound_settings));
         update(mMedia.read());
     }
 
@@ -121,7 +121,7 @@ final class DesktopAudioPanelController {
                     ? R.string.audio_unmute : R.string.audio_mute);
             mMute.setContentDescription(action);
             mMute.setTooltipText(action);
-            mActivity.registerAutomationUiElement(mMute, "quick_controls.mute", "button", action);
+            mActivity.registerAutomationUiElement(mMute, "control_center.volume_page.mute", "button", action);
         }
         if (mVolumeValue != null) {
             mVolumeValue.setText(mActivity.getString(R.string.audio_volume_value,

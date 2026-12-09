@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_section_android">安卓</string>
+    <string name="start_section_shortcuts">桌面快捷方式</string>
+    <string name="action_power">电源</string>
+</resources>

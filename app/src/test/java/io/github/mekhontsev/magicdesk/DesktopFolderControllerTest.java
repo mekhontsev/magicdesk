@@ -197,7 +197,7 @@ public final class DesktopFolderControllerTest {
                 static class R {static class string {static int desktop_shortcut_unavailable=1,file_manager_title=2;}}
                 final Fixture mActivity=this;
                 List<String> events=new ArrayList<>();
-                void setStatus(int res){events.add("unavailable");}
+                void setFailureStatus(int res){events.add("unavailable");}
                 void openBuiltInWindow(String intent,int target,int title,String detail){events.add(intent);}
                 public static void verify(){
                     var f=new Fixture();

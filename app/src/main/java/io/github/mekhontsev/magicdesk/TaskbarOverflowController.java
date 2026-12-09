@@ -152,13 +152,9 @@ final class TaskbarOverflowController {
         final int height = Math.min(
                 maxHeight,
                 mItems.size() * rowHeight + dp(12));
-        final int[] location = new int[2];
-        anchor.getLocationOnScreen(location);
         if (!panels.show(
                 mPanel,
-                ShellPanelPlacement.aboveRight(new ShellBounds(
-                        location[0], location[1], location[0] + anchor.getWidth(),
-                        location[1] + anchor.getHeight()), width, height),
+                panels.besideControl(ShellComposition.Kind.TASKS, anchor, width, height, 0),
                 true,
                 false,
                 "MagicDesk taskbar overflow")) {

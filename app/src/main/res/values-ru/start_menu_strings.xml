@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_section_android">Android</string>
+    <string name="start_section_shortcuts">Ярлыки рабочего стола</string>
+    <string name="action_power">Питание</string>
+</resources>

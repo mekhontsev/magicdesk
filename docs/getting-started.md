@@ -427,8 +427,28 @@ Only managed Desktop needs this preparation:
 5. Select a display and press **Start desktop**.
 
 Each display can run its own Desktop. Select another display and start there
-without closing an existing workspace. **Show desktop** returns to the selected workspace, keeping its managed
-freeform tasks and demoting managed fullscreen tasks on that display.
+without closing an existing workspace. **Show desktop** returns to the selected
+workspace, keeping its managed freeform tasks and demoting managed fullscreen
+tasks on that display.
+
+**Settings > Session > Start Desktop when an external display connects** (off by
+default) starts Desktop on a wired, wireless or simulated secondary display as it
+connects. It needs MagicDesk to be running, so open it once after each reboot, and
+it waits for the phone to be unlocked. Displays that were already connected, a
+Desktop you closed, and virtual displays created by applications are left alone.
+
+To switch the phone's own screen between Android and Desktop in one tap, use
+**Settings > Session > Add Desktop to Quick Settings** or **Add Desktop to the
+home screen**; long-pressing the MagicDesk icon offers the same entry. Android
+adds the tile after the existing ones; move it with the Quick Settings editor.
+Some launchers ask for their own shortcut permission first; on ColorOS, allow
+**Create desktop shortcuts** for MagicDesk when prompted. The
+**MagicDesk Desktop** tile and icon start Desktop on the phone. To return, tap
+the tile again or **Return to Android** at the bottom of Control Center.
+Applications keep running in Android, and their windows come back the next time
+the phone Desktop starts. **Close desktop** in the Start power menu still returns
+to the Control Panel. If the privileged service is not ready within 10 seconds,
+the Control Panel opens instead; incomplete setup opens Device setup.
 
 **Settings > Desktop > Try to become the Home app** controls whether Desktop
 requests a temporary HOME role. If MagicDesk acquires it, it retains it until

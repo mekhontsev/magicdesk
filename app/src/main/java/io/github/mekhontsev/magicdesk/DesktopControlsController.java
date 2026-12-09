@@ -2,18 +2,18 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Intent;
 import android.provider.Settings;
-import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.ImageButton;
-import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class DesktopControlsController {
-    private static final int ACTION_BUTTON_HEIGHT_DP = 48;
     private static final int DPI_MIN = DisplayDensityPolicy.MIN_DPI;
     private static final int DPI_STEP = DisplayDensityPolicy.DPI_STEP;
     private static final int DPI_BUTTON_STEP = 8;
@@ -26,15 +26,10 @@ final class DesktopControlsController {
     private final DesktopAudioPanelController mAudio;
     private final PlatformSystemControls mPlatformControls;
     private final PointerSpeedPanelController mPointerSpeed;
-    private Button mPhoneScreenAction;
-    private Button mTouchpadAction;
     private SeekBar mDpiSlider;
     private TextView mDpiValue;
-    private TextView mToolsStatus;
-    private TextView mToolsActivityStatus;
     private final UiSubscriptions mDesktopSubscriptions = new UiSubscriptions();
     private final UiSubscriptions mPanelSubscriptions = new UiSubscriptions();
-    private String mLastStatusText;
     DesktopControlsController(
             final DesktopShellActivity activity,
             final DesktopUiFactory ui, final DesktopMediaVolume volume) {
@@ -65,13 +60,6 @@ final class DesktopControlsController {
         ResourceCleanup.run(mPanelSubscriptions::stop, mDesktopSubscriptions::stop);
     }
 
-    void setActivityStatus(final String text) {
-        mLastStatusText = text;
-        if (mToolsActivityStatus != null) {
-            mToolsActivityStatus.setText(text);
-        }
-    }
-
     void setQuickControlsVisible(final boolean visible) {
         if (!visible) { mPanelSubscriptions.stop(); return; }
         if (mDesktopSubscriptions.isActive()) mPanelSubscriptions.start(scope -> {
@@ -81,261 +69,85 @@ final class DesktopControlsController {
         });
     }
 
-    void populateTools(final LinearLayout parent, final int spacing) {
-        mToolsStatus = new TextView(mActivity);
-        UiAppearance.text(mToolsStatus, UiColor.MUTED);
-        mToolsStatus.setTextSize(13);
-        final LinearLayout.LayoutParams statusParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
-        statusParams.setMargins(0, spacing, 0, 0);
-        parent.addView(mToolsStatus, statusParams);
+    /** One entry of the Start power menu. */
+    record PowerAction(int label, boolean enabled, Runnable run) { }
 
-        mToolsActivityStatus = new TextView(mActivity);
-        UiAppearance.text(mToolsActivityStatus, UiColor.TEXT);
-        mToolsActivityStatus.setTextSize(13);
-        if (!TextUtils.isEmpty(mLastStatusText)) {
-            mToolsActivityStatus.setText(mLastStatusText);
-        }
-        final LinearLayout.LayoutParams activityStatusParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
-        activityStatusParams.setMargins(0, spacing, 0, 0);
-        parent.addView(mToolsActivityStatus, activityStatusParams);
-
-        final GridLayout actionGrid = new GridLayout(mActivity);
-        actionGrid.setColumnCount(2);
-
-        final boolean externalDesktop =
-                DesktopScreenPolicy.isExternalDesktop(
-                        mActivity.getCurrentDisplayId());
-        if (externalDesktop) {
-            mPhoneScreenAction = mUi.actionButton(
-                    R.string.action_phone_screen_off,
-                    UiColor.ACCENT);
-            mPhoneScreenAction.setOnClickListener(view ->
-                    togglePhoneScreen());
-            addActionButton(actionGrid, mPhoneScreenAction);
-        }
-
-        final Button closeDesktop = mUi.actionButton(
-                R.string.action_close_desktop,
-                UiColor.ACCENT);
-        closeDesktop.setOnClickListener(view ->
-                mActivity.closeDesktop());
-        addActionButton(actionGrid, closeDesktop);
-
-        if (externalDesktop) {
-            mTouchpadAction = mUi.actionButton(
-                    R.string.action_open_touchpad,
-                    UiColor.ACCENT);
-            mTouchpadAction.setOnClickListener(view -> {
+    /** Lock, the phone screen and touchpad of an external Desktop, and exit; unavailable entries are disabled. */
+    List<PowerAction> powerActions() {
+        final List<PowerAction> actions = new ArrayList<>();
+        actions.add(new PowerAction(R.string.action_lock_device, ShellAccess.isReady(), () -> {
+            mActivity.hideAllPanels();
+            DesktopOperations.lockDevice();
+        }));
+        final int displayId = mActivity.getCurrentDisplayId();
+        if (DesktopScreenPolicy.isExternalDesktop(displayId)) {
+            final boolean externalSession = DesktopScreenPolicy.isExternalDesktopSession(displayId, displayId);
+            final DesktopDisplayTarget target = DesktopRuntimeBridge.getDesktopTarget(displayId);
+            actions.add(new PowerAction(isPhoneScreenOff() ? R.string.action_phone_screen_on
+                    : R.string.action_phone_screen_off, canTogglePhoneScreen(displayId), this::togglePhoneScreen));
+            final boolean touchpad = externalSession && target != null && ShellAccess.isReady()
+                    && DesktopDisplayDrivers.forTarget(target).features().phoneTouchpad;
+            actions.add(new PowerAction(R.string.action_open_touchpad, touchpad, () -> {
                 mActivity.hideAllPanels();
                 DesktopOperations.openTouchpad();
-            });
-            addActionButton(actionGrid, mTouchpadAction);
+            }));
         }
-
-        final Button deviceSetup = mUi.actionButton(
-                R.string.action_device_setup,
-                UiColor.ACCENT);
-        deviceSetup.setOnClickListener(view ->
-                mActivity.openDeviceSetup());
-        addActionButton(actionGrid, deviceSetup);
-
-        final Button controlPanel = mUi.actionButton(
-                R.string.action_open_control_panel,
-                UiColor.ACCENT);
-        controlPanel.setOnClickListener(view ->
-                mActivity.openControlPanel());
-        addActionButton(actionGrid, controlPanel);
-
-        final Button diagnostics = mUi.actionButton(
-                R.string.action_diagnostics,
-                UiColor.ACCENT);
-        diagnostics.setOnClickListener(view ->
-                mActivity.openDiagnostics());
-        addActionButton(actionGrid, diagnostics);
-
-        final Button console = mUi.actionButton(
-                R.string.console_title,
-                UiColor.ACCENT);
-        console.setOnClickListener(view ->
-                mActivity.openConsole());
-        addActionButton(actionGrid, console);
-
-        if (RuntimeLimits.active().termux() && TermuxIntegration.isInstalled(mActivity)) {
-            final Button termuxConsole = mUi.actionButton(
-                    R.string.console_termux_title,
-                    UiColor.ACCENT);
-            termuxConsole.setOnClickListener(view ->
-                    mActivity.openTermuxConsole());
-            addActionButton(actionGrid, termuxConsole);
+        actions.add(new PowerAction(R.string.action_close_desktop, true, mActivity::closeDesktop));
+        if (ShellAccess.isReady()) {
+            actions.add(new PowerAction(R.string.action_restart_device, true, () -> confirmPowerOff(true)));
+            actions.add(new PowerAction(R.string.action_shut_down_device, true, () -> confirmPowerOff(false)));
+        } else {
+            // Without the privileged service, Android's own power menu offers these choices.
+            actions.add(new PowerAction(R.string.action_system_power_menu,
+                    DesktopShortcutService.isOverlayAvailable(), () -> {
+                        mActivity.hideAllPanels();
+                        DesktopShortcutService.showPowerDialog();
+                    }));
         }
-
-        final Button taskManager = mUi.actionButton(
-                R.string.task_manager_title,
-                UiColor.ACCENT);
-        taskManager.setOnClickListener(view ->
-                mActivity.openTaskManager());
-        addActionButton(actionGrid, taskManager);
-
-        final Button activityExplorer = mUi.actionButton(
-                R.string.activity_explorer_title,
-                UiColor.ACCENT);
-        activityExplorer.setOnClickListener(view ->
-                mActivity.openActivityExplorer());
-        addActionButton(actionGrid, activityExplorer);
-
-        final Button wirelessSettings = mUi.actionButton(
-                R.string.action_wireless_settings,
-                UiColor.ACCENT);
-        wirelessSettings.setOnClickListener(view -> {
-            mActivity.hideAllPanels();
-            mActivity.invokeDesktopAction("wireless-settings");
-        });
-        addActionButton(actionGrid, wirelessSettings);
-
-        final Button settings = mUi.actionButton(
-                R.string.action_settings,
-                UiColor.ACCENT);
-        settings.setOnClickListener(view ->
-                mActivity.openSettings());
-        addActionButton(actionGrid, settings);
-
-        final Button capture = mUi.actionButton(
-                R.string.action_capture,
-                UiColor.ACCENT);
-        capture.setOnClickListener(view ->
-                mActivity.showCaptureControls());
-        addActionButton(actionGrid, capture);
-        mActivity.registerAutomationUiElement(capture, "tools.capture", "button", capture.getText());
-
-        final Button shortcuts = mUi.actionButton(R.string.shortcuts_title, UiColor.ACCENT);
-        shortcuts.setOnClickListener(view -> {
-            mActivity.hideAllPanels();
-            mActivity.toggleShortcutHelp();
-        });
-        addActionButton(actionGrid, shortcuts);
-        mActivity.registerAutomationUiElement(shortcuts, "tools.shortcuts", "button",
-                mActivity.getString(R.string.shortcuts_title));
-
-        final LinearLayout.LayoutParams actionGridParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
-        actionGridParams.setMargins(0, spacing, 0, 0);
-        parent.addView(actionGrid, actionGridParams);
-        update();
+        return actions;
     }
 
-    void populateSystem(
-            final LinearLayout parent,
-            final int spacing) {
+    private void confirmPowerOff(final boolean restart) {
+        final int displayId = mActivity.getCurrentDisplayId();
+        final DesktopDisplayTarget target = displayId == android.view.Display.DEFAULT_DISPLAY
+                ? DesktopDisplayTarget.phone() : DesktopRuntimeBridge.getDesktopTarget(displayId);
+        final int action = restart ? R.string.action_restart_device : R.string.action_shut_down_device;
+        mActivity.showDesktopDialog(host -> UiDialogs.builder(host)
+                .setTitle(restart ? R.string.confirm_restart_title : R.string.confirm_shut_down_title)
+                .setMessage(R.string.confirm_power_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(action, (dialog, which) -> DesktopOperations.powerOff(target, restart))
+                .create());
+    }
+
+    void populateAudio(final LinearLayout parent, final int spacing) {
         mAudio.populate(parent, spacing);
+    }
+
+    void populateDisplay(final LinearLayout parent, final int spacing) {
         mUi.addControlSection(parent, R.string.system_display_section, spacing);
         addDpiControls(parent);
         mPointerSpeed.populate(parent, spacing);
         mPlatformControls.populate(parent, spacing);
-        final Button lock = mUi.controlAction(R.string.action_lock_device,
-                R.drawable.ic_lock, UiColor.SURFACE);
-        lock.setEnabled(ShellAccess.isReady());
-        lock.setOnClickListener(view -> {
-            mActivity.hideAllPanels();
-            DesktopOperations.lockDevice();
-        });
-        parent.addView(lock, new LinearLayout.LayoutParams(-1, mUi.menuItemHeight()));
-        mActivity.registerAutomationUiElement(lock, "quick_controls.lock", "button",
-                mActivity.getString(R.string.action_lock_device));
     }
 
     void update() {
         mActivity.taskbar().updateKeyboardLayout();
         if (mPanelSubscriptions.isActive()) mPointerSpeed.refresh();
-
-        final boolean externalDesktop =
-                DesktopScreenPolicy.isExternalDesktop(
-                        mActivity.getCurrentDisplayId());
-        final int activeDesktopDisplayId =
-                mActivity.getCurrentDisplayId();
-        final boolean externalDesktopSession =
-                DesktopScreenPolicy.isExternalDesktopSession(
-                        mActivity.getCurrentDisplayId(),
-                        activeDesktopDisplayId);
-        final DesktopDisplayTarget target =
-                DesktopRuntimeBridge.getDesktopTarget(
-                        mActivity.getCurrentDisplayId());
-        final boolean phoneScreenOff = isPhoneScreenOff();
-        final boolean phoneScreenControl =
-                DesktopScreenPolicy.canControlPhoneScreen(
-                        externalDesktopSession,
-                        target,
-                        ShellAccess.isReady(),
-                        PlatformDrivers.current().phoneUi().isAvailable());
-        final int actionResId = phoneScreenOff
-                ? R.string.action_phone_screen_on
-                : R.string.action_phone_screen_off;
+        final int displayId = mActivity.getCurrentDisplayId();
         mActivity.taskbar().updatePhoneScreen(
-                phoneScreenOff, externalDesktop, phoneScreenControl);
-        if (mPhoneScreenAction != null) {
-            mPhoneScreenAction.setText(actionResId);
-            mPhoneScreenAction.setEnabled(phoneScreenControl);
-        }
-        if (mToolsStatus != null) {
-            final String shortcutsState = mActivity.getString(
-                    MagicDeskRuntime.isFullKeyboardShortcutMode()
-                            ? R.string.state_ready
-                            : R.string.state_unavailable);
-            mToolsStatus.setText(externalDesktopSession
-                    ? mActivity.getString(
-                            R.string.tools_status_full,
-                            Integer.valueOf(mActivity.getCurrentDisplayId()),
-                            mActivity.getString(phoneScreenOff
-                                    ? R.string.state_off
-                                    : R.string.state_on),
-                            ShellAccess.statusLabel(),
-                            shortcutsState,
-                            mActivity.getDisplayProfileLabel())
-                    : mActivity.getString(
-                            R.string.tools_status_local,
-                            Integer.valueOf(mActivity.getCurrentDisplayId()),
-                            ShellAccess.statusLabel(),
-                            shortcutsState));
-        }
-        if (mTouchpadAction != null) {
-            final boolean touchpadSupported = target != null
-                    && DesktopDisplayDrivers.forTarget(target)
-                            .features().phoneTouchpad;
-            mTouchpadAction.setEnabled(
-                    externalDesktopSession
-                            && touchpadSupported
-                            && ShellAccess.isReady());
-        }
+                isPhoneScreenOff(), DesktopScreenPolicy.isExternalDesktop(displayId), canTogglePhoneScreen(displayId));
         mActivity.taskbar().updateSystemStatus(
                 MagicDeskRuntime.isFullKeyboardShortcutMode());
     }
 
     void togglePhoneScreen() {
         final int displayId = mActivity.getCurrentDisplayId();
-        final boolean externalDesktopSession =
-                DesktopScreenPolicy.isExternalDesktopSession(
-                        displayId,
-                        mActivity.getCurrentDisplayId());
-        if (!DesktopScreenPolicy.canControlPhoneScreen(
-                externalDesktopSession,
-                DesktopRuntimeBridge.getDesktopTarget(displayId),
-                ShellAccess.isReady(),
-                PlatformDrivers.current().phoneUi().isAvailable())) {
+        if (!canTogglePhoneScreen(displayId)) {
             return;
         }
         final boolean screenOff = !isPhoneScreenOff();
         mActivity.taskbar().setPhoneScreenActionEnabled(false);
-        if (mPhoneScreenAction != null) {
-            mPhoneScreenAction.setEnabled(false);
-        }
-        mActivity.setStatus(R.string.status_phone_screen_applying);
         PhoneDisplayGuard.setScreenOff(
                 screenOff, displayId,
                 success -> mActivity.runOnUiThread(() -> {
@@ -343,25 +155,23 @@ final class DesktopControlsController {
                         return;
                     }
                     update();
-                    final int resultResId;
                     if (!success) {
-                        resultResId =
-                                R.string.status_phone_screen_failed;
-                    } else if (screenOff) {
-                        resultResId =
-                                R.string.status_phone_screen_off;
-                    } else {
-                        resultResId =
-                                R.string.status_phone_screen_on;
-                    }
-                    if (success) {
-                        mActivity.setStatus(resultResId);
-                    } else {
                         mActivity.setErrorStatus(
                                 "PHONE-SCREEN-001",
-                                mActivity.getString(resultResId));
+                                mActivity.getString(R.string.status_phone_screen_failed));
                     }
                 }));
+    }
+
+    private boolean canTogglePhoneScreen(final int displayId) {
+        return DesktopScreenPolicy.canTogglePhoneScreen(
+                DesktopScreenPolicy.canControlPhoneScreen(
+                        DesktopScreenPolicy.isExternalDesktopSession(displayId, displayId),
+                        DesktopRuntimeBridge.getDesktopTarget(displayId),
+                        ShellAccess.isReady(),
+                        PlatformDrivers.current().phoneUi().isAvailable()),
+                isPhoneScreenOff(),
+                DisplayPresentations.presentsOn(android.view.Display.DEFAULT_DISPLAY));
     }
 
     private boolean isPhoneScreenOff() {
@@ -538,27 +348,6 @@ final class DesktopControlsController {
 
     private static int clampDpi(final int dpi, final int maximum) {
         return Math.max(DPI_MIN, Math.min(maximum, dpi));
-    }
-
-    private void addActionButton(
-            final GridLayout grid,
-            final Button button) {
-        button.setSingleLine(false);
-        button.setMaxLines(2);
-        button.setMinHeight(0);
-        button.setMinimumHeight(0);
-        button.setPadding(dp(8), dp(3), dp(8), dp(3));
-        button.setGravity(Gravity.CENTER);
-        final GridLayout.LayoutParams params =
-                new GridLayout.LayoutParams();
-        params.width = 0;
-        params.height = dp(ACTION_BUTTON_HEIGHT_DP);
-        params.rowSpec =
-                GridLayout.spec(GridLayout.UNDEFINED, GridLayout.FILL);
-        params.columnSpec =
-                GridLayout.spec(GridLayout.UNDEFINED, 1f);
-        params.setMargins(dp(3), dp(3), dp(3), dp(3));
-        grid.addView(button, params);
     }
 
     private int dp(final int value) {

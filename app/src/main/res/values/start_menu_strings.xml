@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_section_android">Android</string>
+    <string name="start_section_magicdesk" translatable="false">MagicDesk</string>
+    <string name="start_section_termux" translatable="false">Termux</string>
+    <string name="start_section_linux" translatable="false">Linux</string>
+    <string name="start_section_shortcuts">Desktop shortcuts</string>
+    <string name="action_power">Power</string>
+</resources>

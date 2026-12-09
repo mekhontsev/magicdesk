@@ -3,7 +3,7 @@ package io.github.mekhontsev.magicdesk;
 /** A selectable Start item, independent of its host, search query and destination. */
 final class StartMenuEntry {
     enum Kind { APP, DESKTOP_APPLICATION, BUILT_IN, TASK, TERMINALS, ACTION, FILE }
-    enum Action { SHOW_DESKTOP, SCREENSHOT, SCREEN_RECORDING }
+    enum Action { SHOW_DESKTOP, SCREENSHOT, SCREEN_RECORDING, CAPTURE_SETTINGS, TERMUX_CONSOLE }
 
     final Kind kind;
     final String label;
@@ -15,18 +15,20 @@ final class StartMenuEntry {
     final Action action;
     final ShellFileInfo file;
     final RecentApplicationStore.Entry recent;
+    /** Additional search terms that are not shown. */
+    final String keywords;
 
     private StartMenuEntry(Kind kind, String label, String detail, AppItem app,
             DesktopApplicationRepository.Entry desktopApplication,
             BuiltInDesktopAppCatalog.Entry builtIn, TaskRepository.TaskEntry task,
             Action action, ShellFileInfo file) {
-        this(kind, label, detail, app, desktopApplication, builtIn, task, action, file, null);
+        this(kind, label, detail, app, desktopApplication, builtIn, task, action, file, null, "");
     }
 
     private StartMenuEntry(Kind kind, String label, String detail, AppItem app,
             DesktopApplicationRepository.Entry desktopApplication,
             BuiltInDesktopAppCatalog.Entry builtIn, TaskRepository.TaskEntry task,
-            Action action, ShellFileInfo file, RecentApplicationStore.Entry recent) {
+            Action action, ShellFileInfo file, RecentApplicationStore.Entry recent, String keywords) {
         this.kind = kind;
         this.label = label;
         this.detail = detail;
@@ -37,6 +39,7 @@ final class StartMenuEntry {
         this.action = action;
         this.file = file;
         this.recent = recent;
+        this.keywords = keywords;
     }
 
     static StartMenuEntry recent(RecentApplicationStore.Entry recent, java.util.List<AppItem> apps) {
@@ -49,7 +52,7 @@ final class StartMenuEntry {
                 ? BuiltInDesktopAppCatalog.findComponent(shortcut.launchTarget.activityClassName) : null;
         return new StartMenuEntry(Kind.DESKTOP_APPLICATION, shortcut.name, detail, app,
                 new DesktopApplicationRepository.Entry(shortcut, recent.sourcePath(), null),
-                builtIn, null, null, null, recent);
+                builtIn, null, null, null, recent, "");
     }
 
     static StartMenuEntry app(AppItem app) {
@@ -61,6 +64,14 @@ final class StartMenuEntry {
         return new StartMenuEntry(Kind.DESKTOP_APPLICATION, entry.shortcut.name,
                 entry.summary,
                 null, entry, null, null, null, null);
+    }
+
+    /** An Android settings page: an ordinary file-less Intent entry, identified by its Intent. */
+    static StartMenuEntry setting(AndroidSettingsPages.Page page, String label, String detail, String iconPackage) {
+        return new StartMenuEntry(Kind.DESKTOP_APPLICATION, label, detail, null,
+                new DesktopApplicationRepository.Entry(AndroidSettingsPages.shortcut(page, label, iconPackage), "", null,
+                        false, detail),
+                null, null, null, null, null, page.keywords());
     }
 
     static StartMenuEntry builtIn(String label, BuiltInDesktopAppCatalog.Entry entry) {
@@ -88,11 +99,20 @@ final class StartMenuEntry {
                 null, null, null, null, null, file);
     }
 
+    /** The same item under another label; identity, launch and automation keys are unchanged. */
+    StartMenuEntry withLabel(String value) {
+        return new StartMenuEntry(kind, value, detail, app, desktopApplication, builtIn, task, action, file, recent, keywords);
+    }
+
     String stableKey() {
         if (recent != null) return "recent|" + recent.key();
         if (task != null) { return "task|" + task.userId + "|" + task.taskId; }
         if (app != null) { return "app|" + app.identity.persistentKey() + "|" + app.launchTarget.stableKey(); }
-        if (desktopApplication != null) { return "command|" + desktopApplication.desktopFilePath; }
+        if (desktopApplication != null) {
+            // File-less Intent entries, such as settings pages, have no path to distinguish them.
+            return desktopApplication.desktopFilePath.isEmpty() && desktopApplication.shortcut.hasIntentLaunch()
+                    ? "intent|" + desktopApplication.shortcut.intentUri : "command|" + desktopApplication.desktopFilePath;
+        }
         if (builtIn != null) { return "builtin|" + builtIn.launchTarget.stableKey(); }
         if (action != null) { return "action|" + action.name(); }
         if (file != null) { return "file|" + file.absolutePath; }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start">Win</string>
+    <string name="shortcut_start_action">Abrir ou fechar Iniciar</string>
+    <string name="start_launch_options">Onde e como abrir</string>
+    <string name="action_restart_device">Reiniciar</string>
+    <string name="action_shut_down_device">Desligar</string>
+    <string name="action_system_power_menu">Menu de energia do sistema</string>
+    <string name="confirm_restart_title">Reiniciar o dispositivo?</string>
+    <string name="confirm_power_message">A área de trabalho fecha primeiro. Trabalhos não salvos em apps abertos podem ser perdidos.</string>
+    <string name="confirm_shut_down_title">Desligar o dispositivo?</string>
+    <string name="start_detail_settings">Configurações do Android</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">Rede e internet</string>
+    <string name="settings_page_display">Tela</string>
+    <string name="settings_page_sound">Som e vibração</string>
+    <string name="settings_page_notifications">Notificações de apps</string>
+    <string name="settings_page_battery">Bateria</string>
+    <string name="settings_page_apps">Apps instalados</string>
+    <string name="settings_page_default_apps">Apps padrão</string>
+    <string name="settings_page_storage">Armazenamento</string>
+    <string name="settings_page_language">Idiomas</string>
+    <string name="settings_page_keyboard">Teclado na tela</string>
+    <string name="settings_page_physical_keyboard">Teclado físico</string>
+    <string name="settings_page_date">Data e hora</string>
+    <string name="settings_page_accessibility">Acessibilidade</string>
+    <string name="settings_page_location">Local</string>
+    <string name="settings_page_security">Segurança</string>
+    <string name="settings_page_about">Sobre o dispositivo</string>
+    <string name="settings_page_developer">Opções do desenvolvedor</string>
+    <string name="phone_desktop_label">Área de trabalho MagicDesk</string>
+    <string name="phone_desktop_short_label">Área de trabalho</string>
+    <string name="phone_desktop_shortcut_long_label">Iniciar a área de trabalho MagicDesk</string>
+    <string name="phone_desktop_entering">Entrando na área de trabalho MagicDesk…</string>
+    <string name="phone_desktop_failed">Não foi possível entrar na área de trabalho MagicDesk: %1$s</string>
+    <string name="action_return_to_android">Voltar ao Android</string>
+    <string name="settings_add_phone_desktop_shortcut">Adicionar a área de trabalho à tela inicial</string>
+    <string name="settings_add_phone_desktop_tile">Adicionar a área de trabalho às configurações rápidas</string>
+    <string name="phone_desktop_shortcut_unsupported">O app da tela inicial não pode adicionar atalhos. Toque e segure o ícone do MagicDesk para encontrar Área de trabalho.</string>
+    <string name="phone_desktop_tile_added">Área de trabalho MagicDesk foi adicionada às configurações rápidas</string>
+    <string name="phone_desktop_tile_already_added">Área de trabalho MagicDesk já está nas configurações rápidas</string>
+    <string name="phone_desktop_tile_unsupported">As configurações rápidas não aceitaram o bloco. Edite as configurações rápidas para adicionar Área de trabalho MagicDesk.</string>
+</resources>

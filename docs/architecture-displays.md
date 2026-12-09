@@ -385,8 +385,9 @@ an output requires selecting its current catalog identity and attaching a viewer
 for the retained source; no numeric output ID is persisted or automatically
 reused. Mirroring an existing screen does not substitute its physical panel's
 contents: a window placed over the source also appears in its mirror. Arbitrary
-phone/HDMI logical-display exchange and seamless native pointer
-crossing between outputs are not implemented by this presentation path.
+phone/HDMI logical-display exchange is not implemented by this presentation path.
+Pointer movement between arranged displays is owned by input routing; see
+[Display Arrangement And Pointer Crossing](architecture-framework.md#display-arrangement-and-pointer-crossing).
 
 ## HOME Lease
 
@@ -593,6 +594,21 @@ The callback exposes no destination options, so admission does not infer a
 display from focus or launch a replacement. Closing one workspace removes only
 its policy; closing the last external workspace restores ordinary selection.
 
+The phone status bar's strip itself cannot be returned to windows: with a
+freeform window shown, Android forces the status bar visible and places freeform
+bounds below it. Shell chrome covers the strip instead as an accessibility overlay, the only
+application-available window layer above the status bar; see
+[status bands](shell-layout.md). Such an overlay also lies above the keyguard and
+the notification shade. The task observer therefore reports each display's shade
+from the same input-window commits as system dialogs:
+`ShellSystemDialogTracker.systemShade` follows a shown
+`TYPE_NOTIFICATION_SHADE` window, which SystemUI hides while the shade is
+collapsed and the device unlocked. The callback reaches `DesktopTaskbarHost`,
+whose chrome activity removes status-band windows until the shade closes;
+an unobserved shade counts as closed, while the chrome activity's stopped state
+still removes them on the lock screen. Swiping down from the top edge still
+opens the shade, because SystemUI detects that gesture from display-wide input.
+
 The optional `ShellPhoneOverviewRouter` starts independently of the main
 activity-start observer. With HOME acquired and `RECENTS_TO_HOME` enabled, routing becomes
 active only after resolving the system Recents component and preparing its
@@ -662,6 +678,7 @@ default and can be overridden by the user for the next session.
 Each desktop target has a profile keyed by its Android display identity, never
 by the transient logical display ID. Profiles store DPI and wired output timing;
 created virtual displays also retain their creation size and flattened origin.
+The optional arrangement position places the display relative to the others.
 The stored size describes creation, not a live resolution override. Files and `.desktop` shortcuts under
 `/storage/emulated/<userId>/Desktop`, taskbar pins, file placement, application window state,
 and recent-app history are global across displays. Widget instances belong to
@@ -690,6 +707,84 @@ transport to another mode when the desktop closes.
 Requests are serialized and duplicate requests during transition are ignored.
 With no external display, the shortcut cannot accidentally create a second
 desktop on display 0.
+
+`ExternalDisplayDesktopAutoStart` implements the optional
+`startDesktopOnExternalDisplay` setting. `RuntimeDisplayCoordinator` reports
+added, changed and removed displays separately, and only an addition is a
+request. The runtime service must already be running: Android has no manifest
+broadcast for display connection. Displays present before the runtime or the
+setting started, and a Desktop the user closed, are left alone. The policy reads
+the catalog on the task command queue. It accepts wired, wireless and overlay
+displays that MagicDesk does not own and that can host Desktop directly. The
+catalog marks MagicDesk's own simulated overlay as owned, so the simulated
+Desktop and self-tests never start a second session there. An untrusted output
+that would need the portable path is left to the Control Panel; Android marks
+physical, wireless and overlay displays trusted.
+
+The start goes through the Control Panel's `DesktopOperations.showDesktop`
+transition. `DesktopStartAdmission` makes it yield when a self-test is active or
+another transition is in progress. A process that has not passed the Control
+Panel's startup audit runs `DeviceSetupManager.audit` first; incomplete device
+setup skips the start instead of opening setup without the user. For a qualifying display, each
+deferral, skip, start and failure is recorded in the automation event journal as
+`display/autoStart`. A failed start also
+records `DISPLAY-AUTOSTART-001`. Desktop takes HOME on the new display, so a
+locked phone defers the start to `ACTION_USER_PRESENT`. At unlock the display is
+evaluated again as a new arrival; its removal or the runtime's shutdown cancels
+the deferral.
+
+### Phone Desktop Entry And Return
+
+`PhoneDesktopMode` owns one-tap switching between Android and the phone
+Desktop outside Desktop's chrome. Two entry points enter:
+`PhoneDesktopTileService`, a Quick Settings tile, and a launcher shortcut that
+the Control Panel publishes while it is in front and Settings can pin. Both
+launch the non-exported `PhoneDesktopEntryActivity`; SystemUI launches the
+tile's request itself, which collapses the shade and asks for the unlock first.
+The entry starts the runtime while it is in front, as the Control Panel does,
+and waits up to 10 seconds for the privileged service. Then it applies
+`DesktopStartAdmission` and starts display 0 through the Control Panel's
+transition. A service that is not ready in time opens the Control Panel;
+incomplete setup opens Device setup. The entry finishes as soon as the start is
+requested, so no task of its own is on display 0 while the Desktop starts. A
+failed start records `PHONE-DESKTOP-001` and shows its reason. On API 34 the
+entry is rejected before the runtime starts, the tile is unavailable and the
+shortcut is not published.
+
+Return is Close to the restored HOME (`DesktopCloseMode.HOME`), not Close to the
+Control Panel: applications keep running and the next phone Desktop restores
+their windows. Control Center offers it on the phone workspace only. The tile
+sends it to the running phone host through an explicit display-0 Intent, which
+reuses the host's task, so no other task appears on the closing Desktop; a host
+on another display ignores the request.
+
+The tile is an active tile: SystemUI binds it for a click or after
+`TileService.requestListeningState`, never because the shade opened, so it does
+not start MagicDesk's process. The runtime requests a refresh when it starts,
+when a Desktop host registers, closes or disappears, and when a transition
+finishes. A click while a transition is in progress is ignored.
+
+### Phone Desktop Density
+
+The phone Desktop has its own density on the built-in screen, and Android's
+returns when the Desktop leaves it. `DesktopDisplayDensity` owns it in the app
+process. Start applies it before HOME is activated, so the Desktop's first frame
+uses it; Close restores Android's density before presenting the restored HOME.
+Without an explicit choice in the built-in display profile, the density is
+`DisplayDensityPolicy.recommendedBuiltInDpi`: 85% of Android's density on the
+DPI grid, but not below the external-display recommendation. A 3392x2400 tablet
+at 420 dpi gets 356. The Desktop's scale controls change the profile and apply
+it at once; reset returns the Desktop to Android's density.
+
+Android keeps a density override across restarts, so the owner journals the
+override it replaces and the one it applies before each `wm density -d 0`. It
+restores only while the applied density is still current, leaving a density the
+user chose elsewhere in place, and background reconciliation never reasserts the
+Desktop's density over such a change. After process death, the next privileged
+service connection or workspace refresh restores a journaled density without
+starting Desktop. Failures are recorded as `DISPLAY-DPI-003`; Diagnostics shows
+the owner's state. External and simulated displays keep their profile density
+through `DisplayDensityController`; they never change the built-in screen's.
 
 Display discovery and display hosting are separate contracts. The shared
 desktop-session path accepts only a ready `DesktopDisplayTarget`. That target

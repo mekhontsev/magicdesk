@@ -6,6 +6,9 @@ final class DesktopShortcutActions {
     static void dispatch(
             final KeyboardShortcutStateMachine.Action action) {
         switch (action) {
+            case START:
+                DesktopOperations.toggleStartMenu();
+                break;
             case ALT_TAB_FORWARD:
                 DesktopOperations.advanceAltTab(false);
                 break;
@@ -40,9 +43,9 @@ final class DesktopShortcutActions {
             case SETTINGS:
                 DesktopOperations.openSettings();
                 break;
-            case FULLSCREEN:
+            case EXPAND:
                 DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.FULLSCREEN);
+                        DesktopWindowAction.EXPAND);
                 break;
             case RESTORE:
                 DesktopOperations.manageActiveWindow(

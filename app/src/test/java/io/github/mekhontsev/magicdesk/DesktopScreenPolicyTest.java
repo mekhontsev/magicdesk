@@ -31,4 +31,15 @@ public final class DesktopScreenPolicyTest {
         assertFalse(DesktopScreenPolicy.canControlPhoneScreen(
                 true, null, true, true));
     }
+
+    @Test
+    public void phoneScreenStaysOnUnderAViewerButCanAlwaysReturn() {
+        assertTrue(DesktopScreenPolicy.canTogglePhoneScreen(true, false, false));
+        // A portable Desktop is seen only through the viewer on the phone screen.
+        assertFalse(DesktopScreenPolicy.canTogglePhoneScreen(true, false, true));
+        assertTrue(DesktopScreenPolicy.canTogglePhoneScreen(true, true, true));
+        assertTrue(DesktopScreenPolicy.canTogglePhoneScreen(true, true, false));
+        assertFalse(DesktopScreenPolicy.canTogglePhoneScreen(false, true, false));
+        assertFalse(DesktopScreenPolicy.canTogglePhoneScreen(false, false, false));
+    }
 }

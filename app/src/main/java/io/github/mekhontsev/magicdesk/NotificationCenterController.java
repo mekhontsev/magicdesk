@@ -10,7 +10,6 @@ import static io.github.mekhontsev.magicdesk.UiColor.DANGER;
 import static io.github.mekhontsev.magicdesk.UiColor.TEXT;
 
 import android.app.KeyguardManager;
-import android.app.NotificationManager;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -31,6 +30,8 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 import java.util.Date;
+
+import io.github.mekhontsev.magicdesk.UiAppearance.Corner;
 
 final class NotificationCenterController {
     private static final String TAG = "MagicDeskNotificationsUi";
@@ -55,6 +56,7 @@ final class NotificationCenterController {
     private DesktopNotificationListenerService.Snapshot mSnapshot =
             DesktopNotificationListenerService.getSnapshot();
     private LinearLayout mPanel;
+    private final java.util.Set<String> mExpandedGroups = new java.util.HashSet<>();
     private TextView mBadge;
     private ImageButton mButton;
 
@@ -87,7 +89,7 @@ final class NotificationCenterController {
         mPanel = new LinearLayout(mActivity);
         mPanel.setOrientation(LinearLayout.VERTICAL);
         mPanel.setPadding(dp(14), dp(14), dp(14), dp(12));
-        mPanel.setBackground(mUi.rounded(PANEL, dp(8), ACCENT));
+        mPanel.setBackground(mUi.popupSurface());
         mPanel.setVisibility(View.GONE);
         mPanel.setClickable(true);
         mPanel.setFocusable(true);
@@ -147,14 +149,12 @@ final class NotificationCenterController {
         mActivity.captureInteractionStackForPanel();
         render();
         final Rect area = mActivity.getDesktopPanelAreaBounds();
-        final int areaWidth = area.width();
-        final int areaHeight = area.height();
-        final int width =
-                Math.min(dp(420), Math.max(dp(280), areaWidth - dp(16)));
-        final int height = Math.max(
-                dp(180), areaHeight - dp(16));
-        if (!panels.show(mPanel, panels.besideComponent(ShellComposition.Kind.NOTIFICATIONS,
-                width, height, true, dp(8), dp(8)),
+        final int margin = dp(8);
+        final int width = Math.min(dp(400), Math.max(dp(280), area.width() - 2 * margin));
+        final int height = Math.max(dp(180), area.height() - 2 * margin);
+        // A full-height sidebar on the workspace's right edge, independent of where the bell is.
+        if (!panels.show(mPanel, ShellPanelPlacement.anchored(width, height,
+                ShellSurface.TOP | ShellSurface.RIGHT, 0, margin, margin, 0),
                 false, "MagicDesk notifications")) {
             mActivity.setErrorStatus("PANEL-001", mActivity.getString(
                     R.string.status_desktop_panel_unavailable));
@@ -238,20 +238,96 @@ final class NotificationCenterController {
         scroll.setPadding(0, dp(10), 0, 0);
         final LinearLayout list = new LinearLayout(mActivity);
         list.setOrientation(LinearLayout.VERTICAL);
-        for (final DesktopNotificationListenerService.Entry entry
-                : mSnapshot.entries) {
-            final LinearLayout.LayoutParams params =
-                    new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.setMargins(0, 0, 0, dp(8));
-            list.addView(createItem(entry, false), params);
+        for (final NotificationGroups.Group group : NotificationGroups.of(mSnapshot.entries)) {
+            addGroup(list, group);
         }
         scroll.addView(list, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
         mPanel.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+    }
+
+    /**
+     * One application's notifications: a header with expand and clear, then the newest entry,
+     * or all of them while expanded.
+     */
+    private void addGroup(final LinearLayout list,
+            final NotificationGroups.Group group) {
+        final boolean expanded = mExpandedGroups.contains(group.id());
+        final int count = group.entries().size();
+        final LinearLayout header = new LinearLayout(mActivity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), dp(6), 0, dp(4));
+        final TextView app = new TextView(mActivity);
+        app.setText(count > 1 ? mActivity.getString(R.string.notification_group_title,
+                group.appName(), Integer.valueOf(count)) : group.appName());
+        UiAppearance.text(app, MUTED);
+        app.setTextSize(12);
+        app.setTypeface(Typeface.DEFAULT_BOLD);
+        app.setSingleLine(true);
+        app.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(app, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        if (count > 1) {
+            final ImageButton expand = mUi.menuIconButton(R.drawable.ic_chevron_right,
+                    expanded ? R.string.notification_group_collapse : R.string.notification_group_expand);
+            expand.setRotation(expanded ? -90 : 90);
+            expand.setPadding(dp(8), dp(8), dp(8), dp(8));
+            expand.setOnClickListener(view -> toggleGroup(group.id()));
+            header.addView(expand, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            mActivity.registerAutomationUiElement(expand, "notifications.group.expand." + group.id(), "button",
+                    mActivity.getString(expanded ? R.string.notification_group_collapse
+                            : R.string.notification_group_expand));
+        }
+        final java.util.List<String> clearable = group.clearableKeys();
+        // A single entry keeps only its own dismiss button.
+        if (count > 1 && !clearable.isEmpty()) {
+            final ImageButton clear = mUi.menuIconButton(R.drawable.ic_close, R.string.notification_group_clear);
+            clear.setPadding(dp(9), dp(9), dp(9), dp(9));
+            clear.setOnClickListener(view -> {
+                if (!DesktopNotificationListenerService.dismissNotifications(clearable)) {
+                    mActivity.setErrorStatus("NOTIFICATIONS-002",
+                            mActivity.getString(R.string.status_notifications_unavailable));
+                }
+            });
+            header.addView(clear, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            mActivity.registerAutomationUiElement(clear, "notifications.group.clear." + group.id(), "button",
+                    mActivity.getString(R.string.notification_group_clear));
+        }
+        list.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        final int shown = expanded ? count : 1;
+        for (int index = 0; index < shown; index++) {
+            final var entry = group.entries().get(index);
+            final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, 0, dp(6));
+            final View item = createItem(entry, false);
+            list.addView(item, params);
+            mActivity.registerAutomationUiElement(item, "notifications.item." + entry.key, "button",
+                    TextUtils.isEmpty(entry.title) ? entry.appName : entry.title);
+        }
+        if (!expanded && count > 1) {
+            final TextView more = new TextView(mActivity);
+            more.setText(mActivity.getString(R.string.notification_group_more, Integer.valueOf(count - 1)));
+            UiAppearance.text(more, ACCENT);
+            more.setTextSize(12);
+            more.setPadding(dp(8), dp(4), dp(8), dp(6));
+            more.setBackground(mUi.flatButtonBackground(dp(8)));
+            more.setClickable(true);
+            more.setFocusable(true);
+            more.setOnClickListener(view -> toggleGroup(group.id()));
+            list.addView(more, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        final View gap = new View(mActivity);
+        list.addView(gap, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
+    }
+
+    private void toggleGroup(final String id) {
+        if (!mExpandedGroups.remove(id)) mExpandedGroups.add(id);
+        render();
     }
 
     private void addHeader() {
@@ -268,9 +344,16 @@ final class NotificationCenterController {
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
-        final Button clear = mUi.smallButton(
-                R.string.action_clear_notifications, SURFACE);
+        final TextView clear = new TextView(mActivity);
+        clear.setText(R.string.action_clear_notifications);
+        UiAppearance.text(clear, hasClearableNotifications() ? ACCENT : MUTED);
+        clear.setTextSize(13);
+        clear.setGravity(Gravity.CENTER);
+        clear.setPadding(dp(10), dp(6), dp(10), dp(6));
+        clear.setBackground(mUi.flatButtonBackground(dp(8)));
         clear.setEnabled(hasClearableNotifications());
+        clear.setClickable(true);
+        clear.setFocusable(true);
         clear.setOnClickListener(view -> {
             if (!DesktopNotificationListenerService.clearAllNotifications()) {
                 mActivity.setErrorStatus(
@@ -280,15 +363,9 @@ final class NotificationCenterController {
             }
         });
         header.addView(clear, new LinearLayout.LayoutParams(
-                dp(82), LinearLayout.LayoutParams.WRAP_CONTENT));
-        final Button close =
-                mUi.smallButton(R.string.action_close, SURFACE);
-        close.setOnClickListener(view -> mActivity.hideAllPanels());
-        final LinearLayout.LayoutParams closeParams =
-                new LinearLayout.LayoutParams(
-                        dp(72), LinearLayout.LayoutParams.WRAP_CONTENT);
-        closeParams.setMargins(dp(8), 0, 0, 0);
-        header.addView(close, closeParams);
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        mActivity.registerAutomationUiElement(clear, "notifications.clear_all", "button",
+                mActivity.getString(R.string.action_clear_notifications));
         mPanel.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -348,11 +425,8 @@ final class NotificationCenterController {
         final LinearLayout item = new LinearLayout(mActivity);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setPadding(dp(12), dp(10), dp(10), dp(10));
-        final UiColor borderColor =
-                entry.importance >= NotificationManager.IMPORTANCE_HIGH
-                        ? ACCENT : SURFACE;
-        item.setBackground(
-                mUi.rounded(SURFACE, dp(8), borderColor));
+        item.setBackground(popup ? mUi.rounded(SURFACE, mUi.corner(Corner.MEDIUM), SURFACE)
+                : mUi.interactiveRounded(SURFACE, mUi.corner(Corner.MEDIUM), SURFACE));
         item.setClickable(true);
         item.setFocusable(true);
         addItemHeader(item, entry, popup);
@@ -378,7 +452,8 @@ final class NotificationCenterController {
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         header.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
         final TextView app = new TextView(mActivity);
-        app.setText(entry.appName);
+        // In the sidebar the group header already names the application.
+        app.setText(popup ? entry.appName : "");
         UiAppearance.text(app, MUTED);
         app.setTextSize(12);
         app.setSingleLine(true);

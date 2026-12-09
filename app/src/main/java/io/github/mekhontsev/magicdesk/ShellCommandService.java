@@ -51,6 +51,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     private DisplayInputRoutingSession mInputRoutingSession;
     private IBinder mInputRoutingOwner;
     private IBinder.DeathRecipient mInputRoutingOwnerDeath;
+    private PrivilegedSystemControls mSystemControls;
 
     public ShellCommandService() {
         this(null);
@@ -104,6 +105,73 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         try { return FrameworkRuntime.current().childProcesses().readDefault(); }
         catch (ReflectiveOperationException | IOException error) {
             throw FailureDiagnostics.binderFailure("Cannot read child process monitoring", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    private synchronized PrivilegedSystemControls systemControls() {
+        if (mSystemControls == null) {
+            try {
+                FrameworkPrivilegedProcessApi.initializeMainlineModules();
+                mSystemControls = new PrivilegedSystemControls(ShellIdentityContext.create(mContext));
+            } catch (android.content.pm.PackageManager.NameNotFoundException | ReflectiveOperationException
+                    | RuntimeException error) {
+                throw FailureDiagnostics.binderFailure("Control Center is unavailable", error);
+            }
+        }
+        return mSystemControls;
+    }
+
+    @Override public android.os.Bundle readSystemControls(final int displayId) {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().read(displayId); }
+        catch (RuntimeException error) { throw FailureDiagnostics.binderFailure("Cannot read system controls", error); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void setSystemControl(final String toggle, final boolean enabled) {
+        final long identity = Binder.clearCallingIdentity();
+        try { systemControls().set(SystemControlsContract.toggle(toggle), enabled); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot change " + toggle, error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void setDisplayBrightness(final int displayId, final float brightness) {
+        final long identity = Binder.clearCallingIdentity();
+        try { systemControls().setBrightness(displayId, brightness); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot change display brightness", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public java.util.List<android.os.Bundle> readWifiNetworks(final boolean scan) {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().wifiNetworks(scan); }
+        catch (RuntimeException error) { throw FailureDiagnostics.binderFailure("Cannot list Wi-Fi networks", error); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void connectWifiNetwork(final int networkId) {
+        final long identity = Binder.clearCallingIdentity();
+        try { systemControls().connectWifi(networkId); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot connect Wi-Fi network", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public java.util.List<android.os.Bundle> readBluetoothDevices() {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().bluetoothDevices(); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot list Bluetooth devices", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public boolean setBluetoothDeviceConnected(final String address, final boolean connected) {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().setBluetoothDeviceConnected(address, connected); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot change the Bluetooth connection", error);
         } finally { Binder.restoreCallingIdentity(identity); }
     }
 

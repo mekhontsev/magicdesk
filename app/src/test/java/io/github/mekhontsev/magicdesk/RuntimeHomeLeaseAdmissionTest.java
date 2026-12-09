@@ -178,6 +178,7 @@ public final class RuntimeHomeLeaseAdmissionTest {
                 static void restorePreparedLease(State s, IOException e) { throw new AssertionError("unexpected branch"); }
                 static void beginRelease(State s) throws IOException { throw new AssertionError("unexpected release"); }
                 static void finishRelease(State s) throws IOException { throw new AssertionError("unexpected release"); }
+                static void restoreOrAbandon(State s) throws IOException { throw new AssertionError("unexpected release"); }
                 static AndroidHomeSelection resolvePreviousHome(int user, String p) { throw new AssertionError("unexpected branch"); }
                 static void assertRejected(DesktopDisplayTarget target,DesktopSessionPolicy policy,
                         String diagnostic,State original) throws Exception {

@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import static io.github.mekhontsev.magicdesk.ShellAppearanceSchema.name;
 import static io.github.mekhontsev.magicdesk.ShellAppearanceSchema.invalid;
@@ -120,6 +121,21 @@ final class ShellAppearanceJson {
         return colors;
     }
 
+    private static List<ShellComposition.StatusItem> statusItems(JSONObject item, ShellComposition.Kind kind, String path)
+            throws JSONException {
+        if (kind != ShellComposition.Kind.STATUS) return List.of();
+        JSONArray requested = item.optJSONArray("indicators");
+        if (requested == null) return List.of(ShellComposition.StatusItem.values());
+        var items = new ArrayList<ShellComposition.StatusItem>();
+        for (int i = 0; i < requested.length(); i++) {
+            var value = value(ShellComposition.StatusItem.class, requested.getString(i));
+            if (items.contains(value)) throw invalid(path + "/indicators/" + i, "indicator already present");
+            items.add(value);
+        }
+        if (items.isEmpty()) throw invalid(path + "/indicators", "at least one indicator is required");
+        return items;
+    }
+
     private static ShellComposition composition(JSONObject input) throws JSONException {
         var defaults = ShellComposition.defaults();
         var panels = new ArrayList<ShellPanel>();
@@ -141,14 +157,16 @@ final class ShellAppearanceJson {
             if (kind != ShellComposition.Kind.SPACER && !seen.add(kind)) throw invalid(path + "/type", "component already present");
             if (item.has("label") && kind != ShellComposition.Kind.START) throw invalid(path + "/label", "only valid for start");
             if (item.has("clock") && kind != ShellComposition.Kind.CLOCK) throw invalid(path + "/clock", "only valid for clock");
-            if (item.has("battery") && kind != ShellComposition.Kind.BATTERY) throw invalid(path + "/battery", "only valid for battery");
+            if (item.has("battery") && kind != ShellComposition.Kind.STATUS) throw invalid(path + "/battery", "only valid for status");
+            if (item.has("indicators") && kind != ShellComposition.Kind.STATUS) throw invalid(path + "/indicators", "only valid for status");
             if (item.has("indicator") && kind != ShellComposition.Kind.TASKS) throw invalid(path + "/indicator", "only valid for tasks");
             components.add(new ShellComposition.Component(kind, item.optInt("widthDp", 0), item.optInt("minViewportDp", 0),
                     value(ShellComposition.Visibility.class, item.optString("visibility", name(ShellComposition.Component.of(kind).visibility()))),
                     item.optString("label", ""), value(ShellComposition.Clock.class, item.optString("clock", "time")),
                     value(ShellComposition.Group.class, item.optString("group", "start")),
                     value(ShellComposition.Battery.class, item.optString("battery", "percent")),
-                    value(ShellComposition.Indicator.class, item.optString("indicator", "line"))));
+                    value(ShellComposition.Indicator.class, item.optString("indicator", "line")),
+                    statusItems(item, kind, path)));
             }
             JSONObject barStyle = object(panel, "style");
             JSONObject hover = object(barStyle, "hover");
@@ -168,7 +186,7 @@ final class ShellAppearanceJson {
         JSONArray requested = start.optJSONArray("sections");
         if (requested == null) sections.addAll(defaults.start().sections());
         else for (int i = 0; i < requested.length(); i++) sections.add(value(ShellComposition.Section.class, requested.getString(i)));
-        if (!sections.contains(ShellComposition.Section.APPS)) throw invalid("/composition/start/sections", "apps is required");
+        if (!sections.contains(ShellComposition.Section.ANDROID)) throw invalid("/composition/start/sections", "android is required");
         return new ShellComposition(panels, new ShellComposition.Start(sections,
                 value(ShellComposition.Presentation.class, start.optString("presentation", "grid")),
                 start.optInt("tileWidthDp", defaults.start().tileWidthDp()), start.optInt("iconSizeDp", 44),
@@ -185,7 +203,12 @@ final class ShellAppearanceJson {
                     .put("minViewportDp", c.minViewportDp()).put("visibility", name(c.visibility())).put("group", name(c.group()));
             if (c.type() == ShellComposition.Kind.START) item.put("label", c.label());
             if (c.type() == ShellComposition.Kind.CLOCK) item.put("clock", name(c.clock()));
-            if (c.type() == ShellComposition.Kind.BATTERY) item.put("battery", name(c.battery()));
+            if (c.type() == ShellComposition.Kind.STATUS) {
+                item.put("battery", name(c.battery()));
+                JSONArray indicators = new JSONArray();
+                for (var indicator : c.status()) indicators.put(name(indicator));
+                item.put("indicators", indicators);
+            }
             if (c.type() == ShellComposition.Kind.TASKS) item.put("indicator", name(c.indicator()));
             components.put(item);
         }

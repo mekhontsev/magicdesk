@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A monitor showing two windows above a taskbar, inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M33,32H75C77.76,32 80,34.24 80,37V65C80,67.76 77.76,70 75,70H33C30.24,70 28,67.76 28,65V37C28,34.24 30.24,32 33,32Z" />
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M34,36H74C75.1,36 76,36.9 76,38V64C76,65.1 75.1,66 74,66H34C32.9,66 32,65.1 32,64V38C32,36.9 32.9,36 34,36Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M37,40H51C51.55,40 52,40.45 52,41V51C52,51.55 51.55,52 51,52H37C36.45,52 36,51.55 36,51V41C36,40.45 36.45,40 37,40Z" />
+    <path
+        android:fillColor="#A3E635"
+        android:pathData="M57,40H71C71.55,40 72,40.45 72,41V51C72,51.55 71.55,52 71,52H57C56.45,52 56,51.55 56,51V41C56,40.45 56.45,40 57,40Z" />
+    <path
+        android:fillColor="#334155"
+        android:pathData="M32,58H76V64C76,65.1 75.1,66 74,66H34C32.9,66 32,65.1 32,64Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M36,60.5H40V63.5H36Z" />
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M43,60.5H47V63.5H43Z" />
+    <path
+        android:fillColor="#F43F5E"
+        android:pathData="M50,60.5H54V63.5H50Z" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M48,70H60L62,76H46Z" />
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M42,76H66C67.1,76 68,76.9 68,78C68,79.1 67.1,80 66,80H42C40.9,80 40,79.1 40,78C40,76.9 40.9,76 42,76Z" />
+</vector>

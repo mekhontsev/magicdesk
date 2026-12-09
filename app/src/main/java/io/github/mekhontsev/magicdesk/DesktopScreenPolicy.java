@@ -18,6 +18,17 @@ final class DesktopScreenPolicy {
         return desktopDisplayId > Display.DEFAULT_DISPLAY;
     }
 
+    /**
+     * Turning the phone screen off would also hide a display viewer shown on it, often the only
+     * view of this Desktop; turning it back on stays available whenever control is.
+     */
+    static boolean canTogglePhoneScreen(
+            final boolean control,
+            final boolean screenOff,
+            final boolean phonePresentsViewer) {
+        return control && (screenOff || !phonePresentsViewer);
+    }
+
     static boolean canControlPhoneScreen(
             final boolean externalDesktopSession,
             final DesktopDisplayTarget target,

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start">Win</string>
+    <string name="shortcut_start_action">スタートを開く／閉じる</string>
+    <string name="start_launch_options">開く場所と方法</string>
+    <string name="action_restart_device">再起動</string>
+    <string name="action_shut_down_device">シャットダウン</string>
+    <string name="action_system_power_menu">システムの電源メニュー</string>
+    <string name="confirm_restart_title">デバイスを再起動しますか？</string>
+    <string name="confirm_power_message">デスクトップを先に閉じます。開いているアプリの未保存の作業は失われる場合があります。</string>
+    <string name="confirm_shut_down_title">デバイスの電源を切りますか？</string>
+    <string name="start_detail_settings">Android の設定</string>
+    <string name="settings_page_wifi">Wi-Fi</string>
+    <string name="settings_page_bluetooth">Bluetooth</string>
+    <string name="settings_page_network">ネットワークとインターネット</string>
+    <string name="settings_page_display">ディスプレイ</string>
+    <string name="settings_page_sound">音とバイブレーション</string>
+    <string name="settings_page_notifications">アプリの通知</string>
+    <string name="settings_page_battery">電池</string>
+    <string name="settings_page_apps">インストール済みアプリ</string>
+    <string name="settings_page_default_apps">デフォルトのアプリ</string>
+    <string name="settings_page_storage">ストレージ</string>
+    <string name="settings_page_language">言語</string>
+    <string name="settings_page_keyboard">画面キーボード</string>
+    <string name="settings_page_physical_keyboard">物理キーボード</string>
+    <string name="settings_page_date">日付と時刻</string>
+    <string name="settings_page_accessibility">ユーザー補助</string>
+    <string name="settings_page_location">位置情報</string>
+    <string name="settings_page_security">セキュリティ</string>
+    <string name="settings_page_about">デバイス情報</string>
+    <string name="settings_page_developer">開発者向けオプション</string>
+    <string name="phone_desktop_label">MagicDesk デスクトップ</string>
+    <string name="phone_desktop_short_label">デスクトップ</string>
+    <string name="phone_desktop_shortcut_long_label">MagicDesk デスクトップを開始</string>
+    <string name="phone_desktop_entering">MagicDesk デスクトップを開いています…</string>
+    <string name="phone_desktop_failed">MagicDesk デスクトップを開けませんでした: %1$s</string>
+    <string name="action_return_to_android">Android に戻る</string>
+    <string name="settings_add_phone_desktop_shortcut">デスクトップをホーム画面に追加</string>
+    <string name="settings_add_phone_desktop_tile">デスクトップをクイック設定に追加</string>
+    <string name="phone_desktop_shortcut_unsupported">ホーム画面アプリはショートカットを追加できません。MagicDesk アイコンを長押しすると「デスクトップ」があります。</string>
+    <string name="phone_desktop_tile_added">MagicDesk デスクトップをクイック設定に追加しました</string>
+    <string name="phone_desktop_tile_already_added">MagicDesk デスクトップはすでにクイック設定にあります</string>
+    <string name="phone_desktop_tile_unsupported">クイック設定がタイルを受け付けませんでした。クイック設定を編集して MagicDesk デスクトップを追加してください。</string>
+</resources>

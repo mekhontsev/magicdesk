@@ -202,7 +202,14 @@ final class DesktopHomeRoleLease {
             final DesktopCompatibilityPolicy compatibility, final boolean requestHome) throws IOException {
         synchronized (LOCK) {
             // One strategy is retained until the last workspace closes, including recovery.
-            final State existing = sStorage.read();
+            State existing = sStorage.read();
+            if (existing != null && existing.phase == Phase.STARTUP_RELINQUISHED) {
+                // An earlier process's lease, which startup already relinquished. A start has the
+                // authority to finish that restoration itself; it must not fail until the
+                // runtime's reconciliation happens to run.
+                restoreOrAbandon(existing);
+                existing = null;
+            }
             if (existing == null && (!requestHome || sBackend.launcherRegistered())) {
                 return prepareIndependent(target, policy, compatibility);
             }

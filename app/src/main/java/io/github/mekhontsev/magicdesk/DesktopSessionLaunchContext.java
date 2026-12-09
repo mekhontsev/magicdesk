@@ -157,20 +157,10 @@ final class DesktopSessionLaunchContext implements DesktopLaunchContext {
 
     @Override
     public void onStarted(final DesktopLaunchRequest request) {
-        if (!isUnavailable()) {
-            mActivity.setStatus(mActivity.getString(
-                    R.string.status_desktop_exec_started,
-                    request.name));
-        }
     }
 
     @Override
     public void onCompleted(final DesktopLaunchRequest request) {
-        if (!isUnavailable()) {
-            mActivity.setStatus(mActivity.getString(
-                    R.string.status_desktop_exec_complete,
-                    request.name));
-        }
     }
 
     @Override

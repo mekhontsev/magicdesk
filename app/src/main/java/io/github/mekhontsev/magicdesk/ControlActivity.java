@@ -85,6 +85,8 @@ public final class ControlActivity extends Activity
             sActive = new WeakReference<>(this);
         }
         mSessionProfile = SessionProfile.fromLaunchIntent(this, getIntent());
+        // In front, the launcher's shortcut list accepts updates such as a new language.
+        PhoneDesktopMode.publishShortcut(this);
         initializeControlPanel();
         mBlackScreenReturn = savedInstanceState == null;
         if (savedInstanceState != null) {
@@ -419,7 +421,15 @@ public final class ControlActivity extends Activity
         if (mSessionController.presentDesktopWorkspace(display.target())) { return; }
         mStatus = getString(R.string.status_desktop_starting);
         refresh();
-        DesktopOperations.showDesktop(display);
+        // A failed start leaves this panel in front; its status must not keep saying "starting".
+        DesktopOperations.showDesktop(display, result -> runOnUiThread(() -> {
+            if (isActivityUnavailable()) { return; }
+            mStatus = result.success ? getString(DesktopRuntimeBridge.hasWorkspaces()
+                    ? R.string.control_status_desktop_active : R.string.control_status_ready)
+                    : result.message;
+            refreshCatalog();
+            refresh();
+        }));
     }
 
     @Override
@@ -605,7 +615,9 @@ public final class ControlActivity extends Activity
         }
         PhoneDisplayGuard.checkAvailable(available -> runOnUiThread(() -> {
             if (isActivityUnavailable() || !hasWindowFocus()) return;
-            if (!available && !PhoneDisplayGuard.isScreenOff()) {
+            // A display viewer on this screen would disappear with it.
+            if (!PhoneDisplayGuard.isScreenOff() && (!available
+                    || DisplayPresentations.presentsOn(android.view.Display.DEFAULT_DISPLAY))) {
                 mStatus = getString(R.string.phone_panel_unavailable);
                 refresh();
                 return;

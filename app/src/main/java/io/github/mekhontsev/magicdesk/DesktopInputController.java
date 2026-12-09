@@ -109,8 +109,7 @@ final class DesktopInputController {
                         || keyCode == KeyEvent.KEYCODE_META_RIGHT)) {
             if (event.getAction() == KeyEvent.ACTION_UP
                     && !MagicDeskRuntime.isFullKeyboardShortcutMode()) {
-                mActivity.captureInteractionStackForPanel();
-                mActivity.toggleStartMenu();
+                mActivity.toggleStartFromShortcut();
             }
             return true;
         }

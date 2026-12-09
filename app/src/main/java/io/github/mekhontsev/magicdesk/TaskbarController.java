@@ -48,8 +48,7 @@ final class TaskbarController {
     private TextClock mClock;
     private ShellComposition.Clock mClockPresentation;
     private java.util.Locale mClockLocale;
-    private final DesktopMediaVolume mMediaVolume;
-    private TaskbarStatusIndicators mStatusIndicators;
+    private final TaskbarStatusIndicators mStatusIndicators;
     private boolean mPhoneActionVisible;
     private Button mStartButton;
     private LinearLayout mPins;
@@ -61,7 +60,13 @@ final class TaskbarController {
     private final TaskbarOverflowController mOverflow;
     private TextView mBatteryStatus;
     private final UiBatteryDrawable mBatteryIcon = new UiBatteryDrawable();
-    private ImageButton mSystemButton;
+    private LinearLayout mStatusCluster;
+    private final EnumMap<ShellComposition.StatusItem, View> mStatusViews =
+            new EnumMap<>(ShellComposition.StatusItem.class);
+    private final TaskbarTrayController mTray;
+    private final List<TaskbarTrayController.Item> mTrayItems = new ArrayList<>();
+    private ImageButton mTrayOverflow;
+    private ImageButton mControlCenterButton;
     private ImageButton mPhoneScreenButton;
     private Intent mLastBatteryIntent;
     private boolean mChargeSeparationEnabled;
@@ -71,13 +76,17 @@ final class TaskbarController {
 
     TaskbarController(
             final DesktopShellActivity activity,
-            final DesktopUiFactory ui, final DesktopMediaVolume volume) {
+            final DesktopUiFactory ui) {
         mActivity = activity;
         mUi = ui;
-        mMediaVolume = volume;
         mInputMethodMenu = new InputMethodMenuController(activity, ui);
+        mStatusIndicators = new TaskbarStatusIndicators(activity);
         mOverflow = new TaskbarOverflowController(
                 activity, ui, this::activate);
+        mTray = new TaskbarTrayController(activity, ui, this::trayItems, () -> {
+            applyAppearance();
+            mActivity.onTaskbarContentChanged();
+        });
     }
 
     private LinearLayout createPanelContainer() {
@@ -291,19 +300,20 @@ final class TaskbarController {
                 mPhoneScreenButton, "taskbar.phone_screen", "button",
                 mActivity.getString(R.string.tooltip_phone_screen));
 
-        mSystemButton = taskbarButton(
-                R.drawable.ic_quick_controls,
-                R.string.section_quick_controls);
-        mSystemButton.setOnClickListener(view ->
-                mActivity.toggleSystemPanel());
-        mActivity.registerAutomationUiElement(
-                mSystemButton, "taskbar.quick_controls", "button",
-                mActivity.getString(R.string.section_quick_controls));
-        addButton(taskbar, Kind.QUICK_CONTROLS, mSystemButton);
-
-        var network = statusButton(taskbar, Kind.NETWORK, R.drawable.ic_network_off, R.string.appearance_network);
-        var volume = statusButton(taskbar, Kind.VOLUME, R.drawable.ic_volume, R.string.appearance_volume);
-        mStatusIndicators = new TaskbarStatusIndicators(network, volume, mMediaVolume);
+        final ImageButton network = statusButton(R.drawable.ic_network_off, R.string.appearance_network,
+                "taskbar.network", ControlCenterController.Page.WIFI);
+        final ImageButton volume = statusButton(R.drawable.ic_volume, R.string.appearance_volume,
+                "taskbar.volume", ControlCenterController.Page.VOLUME);
+        volume.setOnGenericMotionListener((view, event) -> {
+            if (event.getActionMasked() != android.view.MotionEvent.ACTION_SCROLL) return false;
+            final float delta = event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL);
+            mStatusIndicators.adjustVolume(delta > 0 ? 1 : delta < 0 ? -1 : 0);
+            return delta != 0;
+        });
+        final ImageButton signal = statusButton(R.drawable.ic_signal_cellular_0, R.string.appearance_signal,
+                "taskbar.signal", ControlCenterController.Page.CELLULAR);
+        final ImageButton bluetooth = statusButton(R.drawable.ic_bluetooth, R.string.appearance_bluetooth,
+                "taskbar.bluetooth", ControlCenterController.Page.BLUETOOTH);
 
         mBatteryStatus = new TextView(mActivity);
         UiAppearance.text(mBatteryStatus, UiColor.MUTED);
@@ -314,17 +324,41 @@ final class TaskbarController {
         mBatteryStatus.setClickable(true);
         mBatteryStatus.setFocusable(true);
         UiAppearance.component(mBatteryStatus, ShellControls.Role.PANEL_BUTTON);
-        mBatteryStatus.setOnClickListener(view ->
-                mActivity.toggleSystemPanel());
+        mBatteryStatus.setOnClickListener(view -> mActivity.toggleTrayPanel(ControlCenterController.Page.BATTERY, view));
         mActivity.registerAutomationUiElement(
                 mBatteryStatus, "taskbar.battery", "button",
                 mActivity.getString(R.string.battery_status_unknown));
-        addComponent(taskbar, Kind.BATTERY, mBatteryStatus, new LinearLayout.LayoutParams(
-                desktopDp(58, 44),
-                LinearLayout.LayoutParams.MATCH_PARENT));
+
+        mStatusCluster = new LinearLayout(mActivity);
+        mStatusCluster.setGravity(Gravity.CENTER);
+        mStatusViews.put(ShellComposition.StatusItem.NETWORK, network);
+        mStatusViews.put(ShellComposition.StatusItem.SIGNAL, signal);
+        mStatusViews.put(ShellComposition.StatusItem.BLUETOOTH, bluetooth);
+        mStatusViews.put(ShellComposition.StatusItem.VOLUME, volume);
+        mStatusViews.put(ShellComposition.StatusItem.BATTERY, mBatteryStatus);
+        mTrayItems.clear();
+        mTrayItems.add(systemTrayItem(ShellComposition.StatusItem.NETWORK, network, ControlCenterController.Page.WIFI));
+        mTrayItems.add(systemTrayItem(ShellComposition.StatusItem.SIGNAL, signal, ControlCenterController.Page.CELLULAR));
+        mTrayItems.add(systemTrayItem(ShellComposition.StatusItem.BLUETOOTH, bluetooth, ControlCenterController.Page.BLUETOOTH));
+        mTrayItems.add(systemTrayItem(ShellComposition.StatusItem.VOLUME, volume, ControlCenterController.Page.VOLUME));
+        mTrayItems.add(systemTrayItem(ShellComposition.StatusItem.BATTERY, mBatteryStatus, ControlCenterController.Page.BATTERY));
+        for (var item : mTrayItems) mActivity.registerActionsContextTarget(item.view(), () -> mTray.menu(item));
+        mTrayOverflow = mTray.createOverflowButton(mActivity.isCompactDesktopPreview());
+        mControlCenterButton = mTray.createControlCenterButton(mActivity.isCompactDesktopPreview());
+        mActivity.registerAutomationUiElement(mStatusCluster, "taskbar.status", "group",
+                mActivity.getString(R.string.control_center_title));
+        addComponent(taskbar, Kind.STATUS, mStatusCluster, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        mStatusIndicators.attach(network, volume, bluetooth, signal, () -> {
+            applyAppearance();
+            mActivity.onTaskbarContentChanged();
+            mTray.refresh();
+        }, () -> { });
 
         final TextClock clock = new TextClock(mActivity);
         mClock = clock;
+        mClockPresentation = null;
+        applyClockFormat(ShellComposition.Clock.TIME);
         UiAppearance.text(clock, UiColor.TEXT);
         clock.setTextSize(mActivity.isCompactDesktopPreview() ? 12 : 16);
         clock.setSingleLine(true);
@@ -351,23 +385,53 @@ final class TaskbarController {
         applyAppearance();
     }
 
+    /** TextClock picks the 12- or 24-hour pattern from Android's setting; both follow the locale. */
+    private void applyClockFormat(ShellComposition.Clock format) {
+        final java.util.Locale locale = mActivity.getResources().getConfiguration().getLocales().get(0);
+        if (format == mClockPresentation && locale.equals(mClockLocale)) return;
+        mClockPresentation = format;
+        mClockLocale = locale;
+        final boolean stacked = format == ShellComposition.Clock.STACKED;
+        mClock.setSingleLine(!stacked);
+        mClock.setMaxLines(stacked ? 2 : 1);
+        mClock.setLineSpacing(0, stacked ? 0.9f : 1f);
+        mClock.setFormat12Hour(clockPattern(format, locale, false));
+        mClock.setFormat24Hour(clockPattern(format, locale, true));
+    }
+
+    private static String clockPattern(ShellComposition.Clock format, java.util.Locale locale, boolean hours24) {
+        final String time = hours24 ? "Hm" : "hm";
+        if (format == ShellComposition.Clock.STACKED) {
+            return android.text.format.DateFormat.getBestDateTimePattern(locale, time) + "\n"
+                    + android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd");
+        }
+        return android.text.format.DateFormat.getBestDateTimePattern(locale, switch (format) {
+            case TIME -> time;
+            case DATE -> "EEEMMMd";
+            default -> "MMMd" + time;
+        });
+    }
+
     void release() {
         mCreated = false;
         mPanels.clear();
         mOrderedTasks.clear();
         mComponents.clear(); mNaturalWidths.clear(); mClock = null;
+        mClockPresentation = null;
         mStartButton = null;
         mPins = null;
         mTaskViewport = null;
         mKeyboardLayout = null;
         mKeyboardSymbol = null;
         mBatteryStatus = null;
-        mSystemButton = null;
+        mStatusCluster = null;
+        mStatusViews.clear();
+        mTrayItems.clear();
+        mTrayOverflow = null;
+        mControlCenterButton = null;
         mPhoneScreenButton = null;
         ResourceCleanup.run(() -> AppearanceStore.unlisten(mAppearanceChanged), mContentRequests::close,
-                mOverflow::release, mInputMethodMenu::release, () -> {
-                    if (mStatusIndicators != null) mStatusIndicators.close();
-                });
+                mOverflow::release, mInputMethodMenu::release, mStatusIndicators::release, mTray::release);
     }
 
     void setVisible(final boolean visible) {
@@ -420,6 +484,9 @@ final class TaskbarController {
     int minimumLength(ShellPanel panel) { return contentLength(panel, false); }
     int preferredLength(ShellPanel panel) { return contentLength(panel, true); }
 
+    /** The Control Center button in the status component; null before the taskbar is created. */
+    View controlCenterButton() { return mControlCenterButton; }
+
     private int contentLength(ShellPanel panel, boolean preferred) {
         int width = 2 * panelPadding(panel);
         for (var item : panel.components()) {
@@ -459,24 +526,14 @@ final class TaskbarController {
         mActivity.onTaskbarContentChanged();
     }
 
+    /** Only a status component on a panel observes Android's state. */
     private void updateStatusSubscriptions() {
-        if (mCreated) mStatusIndicators.show(componentOnPanel(Kind.NETWORK), componentOnPanel(Kind.VOLUME));
+        if (mCreated) mStatusIndicators.show(componentOnPanel(Kind.STATUS));
     }
 
     private boolean componentOnPanel(Kind kind) {
         var view = mComponents.get(kind);
         return view.getParent() != null && view.getVisibility() == View.VISIBLE;
-    }
-
-    private void applyClockFormat(ShellComposition.Clock format) {
-        var locale = mActivity.getResources().getConfiguration().getLocales().get(0);
-        if (format == mClockPresentation && locale.equals(mClockLocale)) return;
-        mClockPresentation = format;
-        mClockLocale = locale;
-        String date = format == ShellComposition.Clock.TIME ? "" : format == ShellComposition.Clock.DATE ? "EEEMMMd" : "MMMd";
-        boolean time = format != ShellComposition.Clock.DATE;
-        mClock.setFormat12Hour(android.text.format.DateFormat.getBestDateTimePattern(locale, date + (time ? "hm" : "")));
-        mClock.setFormat24Hour(android.text.format.DateFormat.getBestDateTimePattern(locale, date + (time ? "Hm" : "")));
     }
 
     private ShellPanelMetrics metrics(ShellPanel panel) { return ShellPanelMetrics.resolve(panel.style(), mActivity.isCompactDesktopPreview()); }
@@ -495,21 +552,129 @@ final class TaskbarController {
                 && (item.type() != Kind.PHONE_SCREEN || mPhoneActionVisible);
     }
 
+    /** Present and not moved to hidden icons. */
+    private boolean statusItemVisible(ShellComposition.StatusItem item) {
+        if (!statusItemPresent(item)) return false;
+        for (var entry : mTrayItems) if (entry.view() == mStatusViews.get(item)) return !mTray.hidden(entry);
+        return true;
+    }
+
+    private boolean statusItemPresent(ShellComposition.StatusItem item) {
+        return switch (item) {
+            case BLUETOOTH -> mStatusIndicators.bluetoothVisible();
+            case SIGNAL -> mStatusIndicators.signalVisible();
+            default -> true;
+        };
+    }
+
+    private TaskbarTrayController.Item systemTrayItem(ShellComposition.StatusItem status, View view,
+            ControlCenterController.Page page) {
+        return new TaskbarTrayController.Item(status.name().toLowerCase(java.util.Locale.ROOT), view, false,
+                () -> statusItemPresent(status),
+                () -> {
+                    final CharSequence description = view.getContentDescription();
+                    return description == null || description.length() == 0
+                            ? mActivity.getString(statusTitle(status)) : description;
+                },
+                () -> UiAppearance.symbol(mActivity, trayIcon(status), UiColor.TEXT),
+                anchor -> mActivity.toggleTrayPanel(page, anchor),
+                () -> systemTrayMenu(status));
+    }
+
+    private static int statusTitle(ShellComposition.StatusItem status) {
+        return switch (status) {
+            case NETWORK -> R.string.appearance_network;
+            case SIGNAL -> R.string.appearance_signal;
+            case BLUETOOTH -> R.string.appearance_bluetooth;
+            case VOLUME -> R.string.appearance_volume;
+            case BATTERY -> R.string.appearance_battery;
+        };
+    }
+
+    private int trayIcon(ShellComposition.StatusItem status) {
+        final SystemControls.Snapshot state = mStatusIndicators.snapshot();
+        return switch (status) {
+            case NETWORK -> state == null ? R.drawable.ic_network_off : TaskbarStatusIndicators.networkIcon(state.network());
+            case SIGNAL -> state == null ? R.drawable.ic_signal_cellular_0 : TaskbarStatusIndicators.signalIcon(state.signalLevel());
+            case BLUETOOTH -> R.drawable.ic_bluetooth;
+            case VOLUME -> state != null && state.muted() ? R.drawable.ic_volume_off : R.drawable.ic_volume;
+            case BATTERY -> R.drawable.ic_battery;
+        };
+    }
+
+    /** Each indicator's own commands; the tray adds moving it to or from hidden icons. */
+    private List<ContextTarget.Entry> systemTrayMenu(ShellComposition.StatusItem status) {
+        final ControlCenterController center = mActivity.controlCenter();
+        final SystemControls.Snapshot state = mStatusIndicators.snapshot();
+        final List<ContextTarget.Entry> entries = new ArrayList<>();
+        switch (status) {
+            case NETWORK -> {
+                switchEntry(entries, SystemControls.Control.WIFI, R.string.control_wifi, state);
+                settingsEntry(entries, R.string.control_wifi_settings, () -> center.openSystemSettings(SystemControls.Control.WIFI));
+                settingsEntry(entries, R.string.control_network_settings,
+                        () -> center.openSystemSettings(SystemControls.Control.MOBILE_DATA));
+            }
+            case SIGNAL -> {
+                switchEntry(entries, SystemControls.Control.MOBILE_DATA, R.string.control_mobile_data, state);
+                settingsEntry(entries, R.string.control_network_settings,
+                        () -> center.openSystemSettings(SystemControls.Control.MOBILE_DATA));
+            }
+            case BLUETOOTH -> {
+                switchEntry(entries, SystemControls.Control.BLUETOOTH, R.string.control_bluetooth, state);
+                settingsEntry(entries, R.string.control_bluetooth_settings,
+                        () -> center.openSystemSettings(SystemControls.Control.BLUETOOTH));
+            }
+            case VOLUME -> {
+                settingsEntry(entries, state != null && state.muted() ? R.string.audio_unmute : R.string.audio_mute,
+                        () -> SystemControls.get(mActivity).toggleMute());
+                settingsEntry(entries, R.string.audio_sound_settings, () -> mActivity.invokeDesktopAction("sound-settings"));
+            }
+            case BATTERY -> {
+                switchEntry(entries, SystemControls.Control.BATTERY_SAVER, R.string.control_battery_saver, state);
+                settingsEntry(entries, R.string.control_battery_usage, center::openBatteryUsage);
+            }
+        }
+        return entries;
+    }
+
+    private void switchEntry(List<ContextTarget.Entry> entries, SystemControls.Control control, int name,
+            SystemControls.Snapshot state) {
+        if (SystemControls.get(mActivity).access(control) == SystemControls.Access.UNAVAILABLE) return;
+        final boolean on = state != null && state.isOn(control);
+        entries.add(new ContextTarget.Entry(mActivity.getString(on ? R.string.control_turn_off : R.string.control_turn_on,
+                mActivity.getString(name)), true, () -> mActivity.controlCenter().toggleControl(control)));
+    }
+
+    private void settingsEntry(List<ContextTarget.Entry> entries, int label, Runnable action) {
+        entries.add(new ContextTarget.Entry(mActivity.getString(label), true, action));
+    }
+
+    private int statusItemLength(ShellComposition.StatusItem item, ShellComposition.Component component, ShellPanel panel) {
+        var metrics = metrics(panel);
+        if (item != ShellComposition.StatusItem.BATTERY || panel.edge().vertical()) return dp(metrics.itemExtent());
+        return switch (component.battery()) {
+            case ICON -> dp(metrics.itemExtent());
+            case BOTH -> dp(metrics.scaled(mActivity.isCompactDesktopPreview() ? 76 : 92));
+            case PERCENT -> Math.round(dp(mActivity.isCompactDesktopPreview() ? 44 : 58) * metrics.contentScale());
+        };
+    }
+
     private int componentLength(ShellComposition.Component item, ShellPanel panel) {
         if (item.widthDp() != 0) return dp(item.widthDp());
         var metrics = metrics(panel);
         if (item.type() == Kind.TASKS) return dp(metrics.itemExtent());
         if (item.type() == Kind.START && item.label().isEmpty()) return dp(metrics.itemExtent());
         if (item.type() == Kind.SPACER) return 0;
-        if (panel.edge().vertical()) return dp(metrics.itemExtent());
+        if (panel.edge().vertical() && item.type() != Kind.STATUS) return dp(metrics.itemExtent());
         if (item.type() == Kind.CLOCK && item.clock() != ShellComposition.Clock.TIME) {
             return dp(metrics.scaled(item.clock() == ShellComposition.Clock.DATE ? 110 : 170));
         }
-        if (item.type() == Kind.BATTERY) return switch (item.battery()) {
-            case ICON -> dp(metrics.itemExtent());
-            case BOTH -> dp(metrics.scaled(mActivity.isCompactDesktopPreview() ? 76 : 92));
-            case PERCENT -> Math.round(mNaturalWidths.getOrDefault(item.type(), 0) * metrics.contentScale());
-        };
+        if (item.type() == Kind.STATUS) {
+            // The Control Center button, and the hidden-icons button while it has icons.
+            int length = dp(metrics.itemExtent()) * (mTray.overflowVisible() ? 2 : 1);
+            for (var entry : item.status()) if (statusItemVisible(entry)) length += statusItemLength(entry, item, panel);
+            return length;
+        }
         if (mComponents.get(item.type()) instanceof ImageButton || item.type() == Kind.NOTIFICATIONS) return dp(metrics.itemExtent());
         return Math.round(mNaturalWidths.getOrDefault(item.type(), 0) * metrics.contentScale());
     }
@@ -567,9 +732,8 @@ final class TaskbarController {
                     mStartButton.setCompoundDrawablesRelative(above ? null : icon, above ? icon : null, null, null);
                     mStartButton.setCompoundDrawablePadding(item.label().isEmpty() ? 0 : dp(4));
                 }
-                if (item.type() == Kind.CLOCK) {
-                    applyClockFormat(item.clock());
-                }
+                if (item.type() == Kind.CLOCK) applyClockFormat(item.clock());
+                if (item.type() == Kind.STATUS) layoutStatus(item, value);
                 if (item.type() == Kind.TASKS && mTasksVertical != axis) {
                     mTasksVertical = axis;
                     mPins.setOrientation(axis ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -665,15 +829,10 @@ final class TaskbarController {
 
     void setPinned(final AppItem app, final boolean pinned) {
         if (!DesktopPreferences.setPinned(app.reference, pinned)) {
-            mActivity.setStatus(R.string.settings_save_failed);
+            mActivity.setFailureStatus(R.string.settings_save_failed);
             return;
         }
         renderPins(mActivity.getLauncherApps());
-        mActivity.setStatus(mActivity.getString(
-                pinned
-                        ? R.string.status_app_pinned
-                        : R.string.status_app_unpinned,
-                app.label));
     }
 
     private List<TaskRepository.TaskEntry> getOrderedTaskbarTasks() {
@@ -749,27 +908,9 @@ final class TaskbarController {
         }
     }
 
+    /** Privileged-service and shortcut readiness is presented by Control Center's header. */
     void updateSystemStatus(final boolean shortcutsReady) {
-        if (mSystemButton == null) {
-            return;
-        }
-        final boolean taskControl =
-                ShellAccess.isReady();
-        final UiColor color = taskControl && shortcutsReady
-                ? UiColor.ACCENT
-                : (taskControl
-                        ? UiColor.ATTENTION
-                        : UiColor.MUTED);
-        final String description = mActivity.getString(
-                R.string.system_status_description,
-                ShellAccess.statusLabel(),
-                mActivity.getString(R.string.state_ready),
-                mActivity.getString(shortcutsReady
-                        ? R.string.state_ready
-                        : R.string.state_unavailable));
-        UiAppearance.image(mSystemButton, color);
-        mSystemButton.setContentDescription(description);
-        mSystemButton.setTooltipText(description);
+        mActivity.controlCenter().setShortcutsReady(shortcutsReady);
     }
 
     void updateBattery(final Intent battery) {
@@ -795,20 +936,31 @@ final class TaskbarController {
                 status == BatteryManager.BATTERY_STATUS_CHARGING;
         final boolean full =
                 status == BatteryManager.BATTERY_STATUS_FULL;
-        var batteryStyle = component(Kind.BATTERY).battery();
-        var panel = AppearanceStore.current(mActivity).composition().panelFor(Kind.BATTERY);
+        var batteryStyle = component(Kind.STATUS).battery();
+        var panel = AppearanceStore.current(mActivity).composition().panelFor(Kind.STATUS);
         var size = metrics(panel);
         mBatteryIcon.setPercent(percent);
-        mBatteryIcon.setBounds(0, 0, dp(size.scaled(28)), dp(size.scaled(16)));
+        final int iconWidth = dp(size.scaled(28)), iconHeight = dp(size.scaled(16));
+        mBatteryIcon.setBounds(0, 0, iconWidth, iconHeight);
         boolean aboveText = panel.edge().vertical() && batteryStyle == ShellComposition.Battery.BOTH;
-        mBatteryStatus.setCompoundDrawablesRelative(batteryStyle != ShellComposition.Battery.PERCENT && !aboveText ? mBatteryIcon : null,
-                aboveText ? mBatteryIcon : null, null, null);
-        mBatteryStatus.setCompoundDrawablePadding(dp(4));
-        mBatteryStatus.setText(batteryStyle == ShellComposition.Battery.ICON ? "" : percent < 0
+        final String percentText = batteryStyle == ShellComposition.Battery.ICON ? "" : percent < 0
                 ? mActivity.getString(R.string.battery_compact_unknown)
                 : mActivity.getString(
                         R.string.battery_compact,
-                        Integer.valueOf(percent)));
+                        Integer.valueOf(percent));
+        mBatteryStatus.setCompoundDrawablesRelative(null, aboveText ? mBatteryIcon : null, null, null);
+        mBatteryStatus.setCompoundDrawablePadding(dp(4));
+        if (batteryStyle == ShellComposition.Battery.PERCENT || aboveText) {
+            mBatteryStatus.setText(percentText);
+        } else {
+            // A start drawable stays at the start edge of the item; inline artwork is centered
+            // with the text, so the hover highlight surrounds it.
+            final android.text.SpannableString content =
+                    new android.text.SpannableString("\uFFFC" + percentText);
+            content.setSpan(mBatteryIcon.inline(iconWidth, iconHeight, percentText.isEmpty() ? 0 : dp(4)),
+                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            mBatteryStatus.setText(content);
+        }
         UiAppearance.text(mBatteryStatus,
                 charging || mChargeSeparationEnabled
                         ? UiColor.ACCENT
@@ -1021,15 +1173,6 @@ final class TaskbarController {
         }
     }
 
-    private ImageButton statusButton(LinearLayout bar, Kind kind, int icon, int label) {
-        var button = taskbarButton(icon, label);
-        button.setOnClickListener(view -> mActivity.toggleSystemPanel());
-        mActivity.registerAutomationUiElement(button, "taskbar." + kind.name().toLowerCase(java.util.Locale.ROOT),
-                "button", mActivity.getString(label));
-        addButton(bar, kind, button);
-        return button;
-    }
-
     private void addButton(
             final LinearLayout taskbar,
             final Kind kind,
@@ -1042,6 +1185,61 @@ final class TaskbarController {
     private void addComponent(LinearLayout parent, Kind kind, View view, LinearLayout.LayoutParams params) {
         mComponents.put(kind, view); mNaturalWidths.put(kind, Math.max(0, params.width));
         parent.addView(view, params);
+    }
+
+    private ImageButton statusButton(int icon, int description, String automationId, ControlCenterController.Page page) {
+        final ImageButton button = taskbarButton(icon, description);
+        button.setOnClickListener(view -> mActivity.toggleTrayPanel(page, view));
+        mActivity.registerAutomationUiElement(button, automationId, "button", mActivity.getString(description));
+        return button;
+    }
+
+    /** Orders the indicators of the status component and sizes them like taskbar items. */
+    private void layoutStatus(ShellComposition.Component component, ShellPanel panel) {
+        if (mStatusCluster == null) return;
+        final boolean vertical = panel.edge().vertical();
+        mStatusCluster.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        final int inset = dp(metrics(panel).iconInset());
+        mTray.setEdge(panel.edge());
+        // Hidden icons lead the tray and Control Center closes it, as other desktops place them.
+        final int extent = dp(metrics(panel).itemExtent());
+        final List<View> ordered = new ArrayList<>();
+        final List<Integer> lengths = new ArrayList<>();
+        final List<Boolean> shown = new ArrayList<>();
+        ordered.add(mTrayOverflow);
+        lengths.add(extent);
+        shown.add(mTray.overflowVisible());
+        for (var item : component.status()) {
+            ordered.add(mStatusViews.get(item));
+            lengths.add(statusItemLength(item, component, panel));
+            shown.add(statusItemVisible(item));
+        }
+        ordered.add(mControlCenterButton);
+        lengths.add(extent);
+        shown.add(true);
+        for (int i = mStatusCluster.getChildCount() - 1; i >= 0; i--) {
+            if (!ordered.contains(mStatusCluster.getChildAt(i))) mStatusCluster.removeViewAt(i);
+        }
+        for (int i = 0; i < ordered.size(); i++) {
+            final View view = ordered.get(i);
+            final int length = lengths.get(i);
+            var params = new LinearLayout.LayoutParams(vertical ? -1 : length, vertical ? length : -1);
+            if (view.getParent() != mStatusCluster) {
+                if (view.getParent() instanceof ViewGroup parent) parent.removeView(view);
+                mStatusCluster.addView(view, i, params);
+            } else {
+                if (mStatusCluster.indexOfChild(view) != i) {
+                    mStatusCluster.removeView(view);
+                    mStatusCluster.addView(view, i, params);
+                } else view.setLayoutParams(params);
+            }
+            if (view instanceof ImageButton icon) UiAppearance.componentPadding(icon, inset, inset, inset, inset);
+            view.setVisibility(shown.get(i) ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private List<TaskbarTrayController.Item> trayItems() {
+        return new ArrayList<>(mTrayItems);
     }
 
     private ImageButton taskbarButton(
