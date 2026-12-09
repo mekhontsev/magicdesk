@@ -121,13 +121,31 @@ public final class DesktopDensitySessionTest {
         assertEquals(SYSTEM, f.current);
     }
 
-    @Test public void refusedWriteIsNotReportedAsApplied() throws Exception {
+    @Test public void refusedWriteIsRetriedByTheNextRefresh() throws Exception {
         final Fixture f = new Fixture(SYSTEM);
         f.ignoreWrite = true;
         assertThrows(IOException.class, () -> f.session.update(316, true, false));
-        assertFalse("A refresh must not retry without a new request", f.session.update(316, true, false));
+        f.ignoreWrite = false;
+        assertTrue("A refresh must retry a request that failed", f.session.update(316, true, false));
+        assertEquals(316, f.current);
+        assertFalse("An applied request is not reasserted", f.session.update(316, true, false));
         assertTrue(f.session.update(SYSTEM, false, false));
+        assertEquals(SYSTEM, f.current);
         assertNull(f.pending);
+    }
+
+    @Test public void failedRestoreKeepsItsJournalUntilARetrySucceeds() throws Exception {
+        final Fixture f = new Fixture(SYSTEM);
+        f.session.update(316, true, false);
+        f.ignoreWrite = true;
+        assertThrows(IOException.class, () -> f.session.update(SYSTEM, false, false));
+        assertEquals(316, f.current);
+        assertEquals(new DesktopDensitySession.Override(SYSTEM, 316), f.pending);
+        f.ignoreWrite = false;
+        assertTrue(f.session.update(SYSTEM, false, false));
+        assertEquals(SYSTEM, f.current);
+        assertNull(f.pending);
+        assertEquals(List.of(316, SYSTEM, SYSTEM), f.writes);
     }
 
     @Test public void readFailureDoesNotDiscardRecovery() throws Exception {

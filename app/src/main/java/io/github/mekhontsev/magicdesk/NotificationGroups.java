@@ -24,14 +24,14 @@ final class NotificationGroups {
     }
 
     static List<Group> of(List<DesktopNotificationListenerService.Entry> entries) {
-        // A group summary only repeats its children, which can belong to other groups here: the
-        // system's summary of MagicDesk's notifications names no Linux application. Show a summary
-        // only when it is all its application posted.
-        final Set<String> posted = new HashSet<>();
-        for (var entry : entries) if (!entry.groupSummary) posted.add(entry.userId + "/" + entry.packageName);
+        // A group summary only repeats the children of its Android group, which can be shown in
+        // other groups here: the system's summary of MagicDesk's notifications names no Linux
+        // application. Hide a summary only while a child of the same Android group is present.
+        final Set<String> children = new HashSet<>();
+        for (var entry : entries) if (!entry.groupSummary && !entry.group.isEmpty()) children.add(androidGroup(entry));
         final Map<String, List<DesktopNotificationListenerService.Entry>> grouped = new LinkedHashMap<>();
         for (var entry : entries) {
-            if (entry.groupSummary && posted.contains(entry.userId + "/" + entry.packageName)) continue;
+            if (entry.groupSummary && !entry.group.isEmpty() && children.contains(androidGroup(entry))) continue;
             grouped.computeIfAbsent(id(entry), ignored -> new ArrayList<>()).add(entry);
         }
         final Comparator<DesktopNotificationListenerService.Entry> newest =
@@ -45,6 +45,10 @@ final class NotificationGroups {
         }
         groups.sort(Comparator.comparing(Group::latest, newest));
         return groups;
+    }
+
+    private static String androidGroup(DesktopNotificationListenerService.Entry entry) {
+        return entry.userId + "/" + entry.packageName + "/" + entry.group;
     }
 
     static String id(DesktopNotificationListenerService.Entry entry) {

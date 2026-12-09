@@ -48,21 +48,52 @@ public final class DesktopDisplayDensityTest {
                 """);
     }
 
-    @Test public void failureIsRecordedWithoutBlockingDesktop() throws Exception {
+    @Test public void failedStartIsReportedToTheCallerAndRetried() throws Exception {
         verify("""
                 DesktopRuntimeBridge.local = true;
                 failWrite = true;
-                DesktopDisplayDensity.synchronize();
+                try { DesktopDisplayDensity.synchronize(); throw new AssertionError("failed density passed"); }
+                catch (IOException expected) {
+                    check("density denied".equals(expected.getCause().getMessage()), "wrong failure");
+                }
                 check(errors == 1, "denied density write was not reported");
                 check(DesktopDisplayDensity.sInstance.mStatus.startsWith("error="), "failure presented as success");
                 check(pending != null, "lost write-ahead recovery journal");
-                DesktopDisplayDensity.refresh();
-                check(errors == 1, "ordinary refresh retried the failed write");
                 failWrite = false;
-                DesktopRuntimeBridge.local = false;
                 DesktopDisplayDensity.refresh();
-                check(pending == null, "failed start retained a needless recovery journal");
+                check(current == 316 && writes.equals(List.of(316)), "refresh did not retry the failed density");
+                check(errors == 1, "a successful retry was reported as a failure");
+                DesktopRuntimeBridge.local = false;
+                DesktopDisplayDensity.synchronize();
+                check(current == 0 && pending == null, "closing did not restore the phone density");
                 """);
+    }
+
+    @Test public void failedRestoreFailsTheCloseAndARetryRestores() throws Exception {
+        verify("""
+                DesktopRuntimeBridge.local = true;
+                DesktopDisplayDensity.synchronize();
+                DesktopRuntimeBridge.local = false;
+                failWrite = true;
+                try { DesktopDisplayDensity.synchronize(); throw new AssertionError("failed restore passed"); }
+                catch (IOException expected) {}
+                check(current == 316 && pending != null, "failed restore dropped its journal");
+                failWrite = false;
+                DesktopDisplayDensity.refresh();
+                check(current == 0 && pending == null, "refresh did not retry the restore");
+                DesktopDisplayDensity.synchronize();
+                check(writes.equals(List.of(316, 0)), "restore repeated after it succeeded");
+                """);
+    }
+
+    @Test public void phoneDensityChangesOnlyAfterAnExplicitChoice() throws Exception {
+        final String profile = RuntimeSourceFixture.methods("DisplayProfileController", "builtInDesktopDpi", "initialDpi");
+        assertTrue(profile.contains("profile.dpiExplicit ? profile.dpi : DesktopPreferences.SYSTEM_DESKTOP_DPI"));
+        assertTrue(profile.contains("display.getDisplayId() == Display.DEFAULT_DISPLAY"));
+        assertFalse("the recommendation is offered, not applied by default",
+                profile.contains("recommendedBuiltInDpi"));
+        assertTrue(RuntimeSourceFixture.methods("DisplayProfileController", "getRecommendedDpi")
+                .contains("recommendedBuiltInDpi"));
     }
 
     @Test public void timeoutAndUiThreadDoNotWaitForDensity() throws Exception {
@@ -146,7 +177,6 @@ public final class DesktopDisplayDensityTest {
                     static DesktopDisplayDensity sInstance = new DesktopDisplayDensity();
                     final Object mContext = new Object();
                     String mStatus = "idle";
-                    interface Operation { void run() throws IOException; }
                     final DesktopDensitySession mSession = new DesktopDensitySession(
                         new DesktopDensitySession.Access() {
                             public int read() { reads++; return current; }
@@ -160,7 +190,7 @@ public final class DesktopDisplayDensityTest {
                             public void write(DesktopDensitySession.Override value) { pending = value; }
                         });
                 """ + RuntimeSourceFixture.methods("DesktopDisplayDensity", "refresh", "requestChange", "synchronize",
-                        "reconcile", "run")
+                        "reconcile", "run", "reconcileReporting")
                 + "}\npublic static void verify() throws Exception {" + body + "}\n",
                 "DesktopDensitySession");
     }

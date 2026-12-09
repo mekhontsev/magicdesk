@@ -14,9 +14,14 @@ public final class NotificationGroupsTest {
 
     private static DesktopNotificationListenerService.Entry entry(String key, String pkg, String source, int user,
             long time, boolean clearable, boolean summary) {
+        return entry(key, pkg, source, user, time, clearable, "g", summary);
+    }
+
+    private static DesktopNotificationListenerService.Entry entry(String key, String pkg, String source, int user,
+            long time, boolean clearable, String group, boolean summary) {
         return new DesktopNotificationListenerService.Entry(key, pkg, user,
                 source.isEmpty() ? pkg + " app" : source, source, "t", "x", time, 3, 0,
-                true, clearable, !clearable, summary, false, true, null, List.of());
+                true, clearable, !clearable, group, summary, false, true, null, List.of());
     }
 
     @Test
@@ -65,5 +70,20 @@ public final class NotificationGroupsTest {
                 entry("other", "mail", 10, 20, true, true)));
         assertEquals(List.of("0/magicdesk/Thunderbird", "0/magicdesk/Element", "10/mail"),
                 groups.stream().map(NotificationGroups.Group::id).toList());
+    }
+
+    @Test
+    public void aSummaryStaysWhenOnlyAnotherGroupOfItsApplicationIsPresent() {
+        var groups = NotificationGroups.of(List.of(
+                entry("inbox", "mail", "", 0, 50, true, "inbox", true),
+                entry("sent", "mail", "", 0, 40, true, "sent", false),
+                entry("loose", "mail", "", 0, 30, true, "", false),
+                entry("work", "mail", "", 10, 20, true, "inbox", false)));
+        assertEquals(List.of("inbox", "sent", "loose"),
+                groups.get(0).entries().stream().map(e -> e.key).toList());
+        var withChild = NotificationGroups.of(List.of(
+                entry("inbox", "mail", "", 0, 50, true, "inbox", true),
+                entry("message", "mail", "", 0, 40, true, "inbox", false)));
+        assertEquals(List.of("message"), withChild.get(0).entries().stream().map(e -> e.key).toList());
     }
 }

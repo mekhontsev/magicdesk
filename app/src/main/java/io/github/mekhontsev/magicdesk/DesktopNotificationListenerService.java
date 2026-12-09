@@ -80,6 +80,8 @@ public final class DesktopNotificationListenerService extends NotificationListen
         final boolean hasContentIntent;
         final boolean clearable;
         final boolean ongoing;
+        /** Android's group key, or empty for an ungrouped notification. */
+        final String group;
         final boolean groupSummary;
         final boolean progress;
         final boolean matchesInterruptionFilter;
@@ -90,7 +92,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
                 final String source, final String title, final String text, final long postTime,
                 final int importance, final int notificationFlags,
                 final boolean hasContentIntent, final boolean clearable, final boolean ongoing,
-                final boolean groupSummary, final boolean progress,
+                final String group, final boolean groupSummary, final boolean progress,
                 final boolean matchesInterruptionFilter, final Icon icon,
                 final List<ActionEntry> actions) {
             this.key = key;
@@ -106,6 +108,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
             this.hasContentIntent = hasContentIntent;
             this.clearable = clearable;
             this.ongoing = ongoing;
+            this.group = group;
             this.groupSummary = groupSummary;
             this.progress = progress;
             this.matchesInterruptionFilter = matchesInterruptionFilter;
@@ -122,6 +125,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
                     && hasContentIntent == other.hasContentIntent
                     && clearable == other.clearable
                     && ongoing == other.ongoing
+                    && TextUtils.equals(group, other.group)
                     && groupSummary == other.groupSummary
                     && progress == other.progress
                     && sameActions(actions, other.actions);
@@ -132,7 +136,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
             boolean nextMatches = ranking.matchesInterruptionFilter();
             if (importance == nextImportance && matchesInterruptionFilter == nextMatches) return this;
             return new Entry(key, packageName, userId, appName, source, title, text, postTime, nextImportance,
-                    notificationFlags, hasContentIntent, clearable, ongoing, groupSummary, progress,
+                    notificationFlags, hasContentIntent, clearable, ongoing, group, groupSummary, progress,
                     nextMatches, icon, actions);
         }
 

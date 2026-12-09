@@ -48,14 +48,14 @@ final class DesktopDisplayDensity {
     static void refresh() {
         final DesktopDisplayDensity owner = sInstance;
         if (owner == null) return;
-        TaskCommandQueue.execute(() -> owner.run(() -> owner.reconcile(false)));
+        TaskCommandQueue.execute(() -> owner.run(false));
     }
 
     /** Applies a choice from the Desktop density controls on the built-in screen. */
     static void requestChange() {
         final DesktopDisplayDensity owner = sInstance;
         if (owner == null) return;
-        TaskCommandQueue.execute(() -> owner.run(() -> owner.reconcile(true)));
+        TaskCommandQueue.execute(() -> owner.run(true));
     }
 
     /**
@@ -72,8 +72,14 @@ final class DesktopDisplayDensity {
         final CompletableFuture<Void> ready = new CompletableFuture<>();
         TaskCommandQueue.execute(() -> {
             if (ready.isCancelled()) return;
-            owner.run(() -> owner.reconcile(false));
-            ready.complete(null);
+            // Unlike a refresh, the caller depends on the result, so an unavailable shell
+            // fails here whenever the screen still needs a density change.
+            try {
+                owner.reconcileReporting(false);
+                ready.complete(null);
+            } catch (IOException | RuntimeException error) {
+                ready.completeExceptionally(error);
+            }
         });
         try {
             // EVENT_WAIT: serialized density reconciliation; timeout aborts the caller's step.
@@ -81,7 +87,9 @@ final class DesktopDisplayDensity {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IOException("display-density synchronization interrupted", error);
-        } catch (ExecutionException | TimeoutException error) {
+        } catch (ExecutionException error) {
+            throw new IOException("display-density synchronization failed", error.getCause());
+        } catch (TimeoutException error) {
             throw new IOException("display-density synchronization did not complete", error);
         } finally {
             ready.cancel(false);
@@ -100,11 +108,17 @@ final class DesktopDisplayDensity {
 
     static String diagnostics() { return sInstance == null ? "idle" : sInstance.mStatus; }
 
-    private interface Operation { void run() throws IOException; }
-
-    private void run(final Operation operation) {
+    /** A background reconciliation; failures stay recorded and the next one retries. */
+    private void run(final boolean explicit) {
         if (!ShellAccess.isReady()) return;
-        try { operation.run(); }
+        try { reconcileReporting(explicit); }
+        catch (IOException | RuntimeException ignored) {
+            // Recorded by reconcileReporting; the shell-ready listener and the next refresh retry.
+        }
+    }
+
+    private void reconcileReporting(final boolean explicit) throws IOException {
+        try { reconcile(explicit); }
         catch (IOException | RuntimeException error) {
             final String status = "error=" + ShellAccess.usefulMessage(error);
             if (!status.equals(mStatus)) {
@@ -112,6 +126,7 @@ final class DesktopDisplayDensity {
                         "Could not update the Desktop density of the built-in display", status, error);
             }
             mStatus = status;
+            throw error;
         }
     }
 

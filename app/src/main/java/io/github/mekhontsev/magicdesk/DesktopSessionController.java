@@ -68,7 +68,13 @@ final class DesktopSessionController {
                     preparedTarget, resolvedPolicy);
             SecondaryDisplayWindowing.prepare(preparedTarget.workspaceDisplayId);
             DesktopSystemTheme.prepare();
-            DesktopDisplayDensity.synchronize();
+            try {
+                DesktopDisplayDensity.synchronize();
+            } catch (IOException error) {
+                // Recorded as DISPLAY-DPI-003; Desktop still starts at the screen's current
+                // density, and closing restores any journaled override.
+                Log.w(TAG, "Desktop starts without its chosen density", error);
+            }
             if (preparedTarget.isDefaultWorkspace()) {
                 LocalDesktopSessionState.markCleanupPending(MagicDeskApplication.applicationContext(),
                         homeAcquisition.state.compatibility.enabled(DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY));

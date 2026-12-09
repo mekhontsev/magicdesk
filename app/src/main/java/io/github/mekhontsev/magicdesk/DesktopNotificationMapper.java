@@ -79,6 +79,7 @@ final class DesktopNotificationMapper {
                 notification.contentIntent != null,
                 statusBarNotification.isClearable(),
                 statusBarNotification.isOngoing(),
+                statusBarNotification.isGroup() ? statusBarNotification.getGroupKey() : "",
                 (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0,
                 progress,
                 matchesInterruptionFilter,
