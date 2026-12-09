@@ -55,6 +55,24 @@ public final class ShellCommandExecutorTest {
         }
     }
 
+    @Test public void streamedStderrCannotBecomeAStdoutEvent() throws Exception {
+        var frames = new ByteArrayOutputStream();
+        frame(frames, 33, "@@shrootkit stage ");
+        frame(frames, 34, "@@shrootkit result ok\n");
+        frame(frames, 33, "download\n" + end(23));
+        frame(frames, 34, end(23));
+        var events = new ByteArrayOutputStream();
+        var log = new ByteArrayOutputStream();
+        var result = ShellCommandOutput.read(new ByteArrayInputStream(frames.toByteArray()), MARKER,
+                new ShellCommandOutput.Sink() {
+                    public void write(byte[] b, int o, int n) { events.write(b, o, n); }
+                    public void stderr(byte[] b, int o, int n) { log.write(b, o, n); }
+                });
+        assertEquals("@@shrootkit stage download\n", events.toString(StandardCharsets.UTF_8));
+        assertEquals("@@shrootkit result ok\n", log.toString(StandardCharsets.UTF_8));
+        assertEquals(23, result.exitCode());
+    }
+
     @Test public void binaryStdoutAndDelayedStderrAreSeparate() throws Exception {
         final ByteArrayOutputStream frames = new ByteArrayOutputStream();
         final byte[] binary = new byte[256];

@@ -82,10 +82,14 @@ final class GuestEnvironmentCatalog {
                     });
             return () -> TermuxCommandResultReceiver.cancel(request);
         }
-        return new CommandExecution(context, backend).start(command("list"), "", "Guest catalog", null,
+        return load(new CommandExecution(context, backend), loaded);
+    }
+
+    static Closeable load(CommandExecution execution, Loaded loaded) {
+        return execution.start(command("list"), "", "Guest catalog", null,
                 (code, output, error) -> {
                     if (error != null || code != 0) loaded.complete(List.of(), error != null ? error : new IOException(output));
-                    else deliver(output, backend, loaded);
+                    else deliver(output, execution.backend, loaded);
                 });
     }
 

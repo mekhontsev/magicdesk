@@ -233,7 +233,8 @@ final class TerminalSessionsDialog {
 
     private void chooseGuest() {
         final var picker = UiDialogs.builder(activity).setTitle(R.string.guest_environments)
-                .setMessage(R.string.guest_loading).setNegativeButton(android.R.string.cancel, null).create();
+                .setMessage(R.string.guest_loading).setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.linux_install_title, (dialog, which) -> openInstaller()).create();
         picker.show();
         try {
             var request = GuestEnvironmentCatalog.load(activity, (entries, error) -> activity.runOnUiThread(() -> {
@@ -250,10 +251,17 @@ final class TerminalSessionsDialog {
                                     var entry = entries.get(index);
                                     guestActions(entry);
                                 })
+                        .setNeutralButton(R.string.linux_install_title, (dialog, which) -> openInstaller())
                         .setNegativeButton(android.R.string.cancel, null).show();
             }));
             picker.setOnDismissListener(dialog -> { try { request.close(); } catch (java.io.IOException ignored) { } });
         } catch (RuntimeException error) { picker.setMessage(ShellAccess.usefulMessage(error)); }
+    }
+
+    private void openInstaller() {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        dismiss();
+        ToolApplications.openSibling(activity, LinuxInstallActivity.createIntent(activity), this::result);
     }
 
     private void guestActions(GuestEnvironmentCatalog.Entry entry) {
