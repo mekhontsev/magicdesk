@@ -507,4 +507,5 @@ interface IShellCommandService {
     void applyDisplayDensity(int displayId, int dpi) = 162;
     FrameworkTaskInventory readTaskInventory(int displayId) = 163;
     @nullable FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) = 164;
+    int readPhoneDensityOverride(@nullable String stored) = 165;
 }

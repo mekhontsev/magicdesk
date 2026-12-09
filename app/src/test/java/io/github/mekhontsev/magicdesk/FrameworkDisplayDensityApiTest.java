@@ -34,6 +34,13 @@ public final class FrameworkDisplayDensityApiTest {
         assertEquals(160, api.read(7));
     }
 
+    @Test public void phoneJournalDistinguishesSystemFromAnExplicitEqualDensity() {
+        assertEquals(0, FrameworkDisplayDensityApi.savedOverride(null, 420, 420));
+        assertEquals(420, FrameworkDisplayDensityApi.savedOverride("420", 420, 420));
+        assertEquals(356, FrameworkDisplayDensityApi.savedOverride("356", 356, 420));
+        assertThrows(IllegalStateException.class, () -> FrameworkDisplayDensityApi.savedOverride("", 356, 420));
+    }
+
     @Test public void missingDisplayInvalidValueOrIgnoredWriteCannotConfirmSuccess() throws Exception {
         Windows wm = new Windows();
         var api = new FrameworkDisplayDensityApi(wm, Windows.class);

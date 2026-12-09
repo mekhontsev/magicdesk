@@ -79,6 +79,7 @@ public final class RuntimeCommandDeliveryTest {
                 static class DesktopOperations {static void updateProjectionState(){}}
                 static class DesktopRuntimeBridge {static void refreshDesktopControls(){} static Object workspaceDisplayIds(){return "";}}
                 static class DesktopSystemTheme {static void refresh(){}}
+                static class DesktopDisplayDensity {static void refresh(){}}
                 static class Log {static void i(String tag,String message){}}
                 static final String TAG="fixture";
                 static class Input {int passes; void reconcileRuntime(){passes++;}}

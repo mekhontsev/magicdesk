@@ -186,12 +186,23 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
+    public int readPhoneDensityOverride(String stored) {
+        final long identity = Binder.clearCallingIdentity();
+        try { return FrameworkRuntime.current().displayDensity().phoneOverride(mContext, stored); }
+        catch (ReflectiveOperationException error) { throw FailureDiagnostics.binderFailure("cannot read phone density", error); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override
     public void applyDisplayDensity(int displayId, int dpi) {
+        final long identity = Binder.clearCallingIdentity();
         try {
-            FrameworkRuntime.current().displayDensity().apply(displayId, dpi);
+            final var api = FrameworkRuntime.current().displayDensity();
+            if (displayId == android.view.Display.DEFAULT_DISPLAY) api.apply(displayId, dpi, FrameworkDisplayDensityApi.phoneUser(mContext));
+            else api.apply(displayId, dpi);
         } catch (ReflectiveOperationException error) {
             throw FailureDiagnostics.binderFailure("cannot apply display density display=" + displayId, error);
-        }
+        } finally { Binder.restoreCallingIdentity(identity); }
     }
 
     @Override

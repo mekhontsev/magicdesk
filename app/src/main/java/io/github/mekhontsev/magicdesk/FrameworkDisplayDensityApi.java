@@ -24,15 +24,39 @@ final class FrameworkDisplayDensityApi {
         return density(base, displayId);
     }
 
+    int phoneOverride(android.content.Context client, String stored) throws ReflectiveOperationException {
+        final int display = android.view.Display.DEFAULT_DISPLAY;
+        phoneUser(client);
+        return savedOverride(stored, read(display), density(initial, display));
+    }
+
+    static int savedOverride(String stored, int effective, int initial) {
+        final int value = stored == null || stored.isEmpty() ? 0 : Integer.parseInt(stored);
+        if (value < 0 || effective != (value == 0 ? initial : value))
+            throw new IllegalStateException("Cannot identify the current phone density override");
+        return value;
+    }
+
+    static int phoneUser(android.content.Context client) throws ReflectiveOperationException {
+        final int user = FrameworkUserApi.clientUserId(client);
+        if (user != (int) android.app.ActivityManager.class.getMethod("getCurrentUser").invoke(null))
+            throw new IllegalStateException("Phone Desktop density requires the current Android user");
+        return user;
+    }
+
     void apply(int displayId, int dpi) throws ReflectiveOperationException {
+        apply(displayId, dpi, USER_CURRENT);
+    }
+
+    void apply(int displayId, int dpi, int user) throws ReflectiveOperationException {
         if (displayId < 0 || (dpi != DesktopPreferences.SYSTEM_DESKTOP_DPI && dpi < 72))
             throw new IllegalArgumentException("invalid display density request");
         int expected = dpi;
         if (dpi == DesktopPreferences.SYSTEM_DESKTOP_DPI) {
             expected = density(initial, displayId);
-            clear.invoke(windows, displayId, USER_CURRENT);
+            clear.invoke(windows, displayId, user);
         } else {
-            set.invoke(windows, displayId, dpi, USER_CURRENT);
+            set.invoke(windows, displayId, dpi, user);
         }
         int actual = read(displayId);
         if (actual != expected)

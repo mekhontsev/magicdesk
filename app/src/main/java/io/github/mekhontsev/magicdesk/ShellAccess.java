@@ -162,6 +162,14 @@ public final class ShellAccess {
         }
     }
 
+    static int readPhoneDensityOverride(String stored) throws IOException {
+        try { return requireService().readPhoneDensityOverride(stored); }
+        catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("phone density read failed: " + usefulMessage(error), error);
+        }
+    }
+
     static void applyDisplayDensity(int displayId, int dpi) throws IOException {
         try {
             requireService().applyDisplayDensity(displayId, dpi);

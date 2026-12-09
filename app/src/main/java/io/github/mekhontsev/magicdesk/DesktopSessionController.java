@@ -69,6 +69,11 @@ final class DesktopSessionController {
             SecondaryDisplayWindowing.prepare(preparedTarget.workspaceDisplayId);
             DesktopSystemTheme.prepare();
             if (preparedTarget.isDefaultWorkspace()) {
+                try {
+                    DesktopDisplayDensity.synchronize();
+                } catch (IOException error) {
+                    Log.w(TAG, "Desktop starts without its chosen density", error);
+                }
                 LocalDesktopSessionState.markCleanupPending(MagicDeskApplication.applicationContext(),
                         homeAcquisition.state.compatibility.enabled(DesktopCompatibilityPolicy.Option.PHONE_TASK_RECOVERY));
             }
