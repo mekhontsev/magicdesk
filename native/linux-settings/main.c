@@ -97,6 +97,15 @@ static uint32_t read_u32(const unsigned char *bytes) {
 }
 
 
+/* The host validates the address again and answers with the request's dispatch result. */
+static int forward_uri(void *owner, uint32_t request, const char *uri) {
+    unsigned char payload[4 + MD_URI_LIMIT] = {request >> 24, request >> 16, request >> 8, request};
+    size_t length = strlen(uri);
+    if (!length || length > MD_URI_LIMIT) return -1;
+    memcpy(payload + 4, uri, length);
+    return send_frame(*(int *)owner, 5, payload, 4 + length);
+}
+
 static int forward_notification(void *owner, const MdNotification *notification) {
     unsigned char payload[MD_NOTIFY_FRAME_BYTES];
     size_t length = md_notification_encode(notification, payload, sizeof(payload));
@@ -124,10 +133,15 @@ static int host_frame(MdSettings *settings, MdNotifications *notifications,
         md_notifications_closed(notifications, read_u32(payload), payload[4]);
         return 0;
     }
+    /* An OpenURI result: 1 when Android dispatched the address, 0 when it did not. */
+    if (kind == 4 && length == 5 && read_u32(payload) && payload[4] <= 1) {
+        md_settings_uri_opened(settings, read_u32(payload), payload[4]);
+        return 0;
+    }
     return -1;
 }
 
-struct services { MdBusService *settings, *notifications; int endpoint; };
+struct services { MdSettings *settings; MdBusService *notifications; int endpoint; };
 
 static DBusHandlerResult name_lost(DBusConnection *bus, DBusMessage *signal, void *data) {
     (void)bus;
@@ -137,7 +151,8 @@ static DBusHandlerResult name_lost(DBusConnection *bus, DBusMessage *signal, voi
     const char *name;
     struct services *owned = data;
     if (dbus_message_get_args(signal, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_INVALID)) {
-        if (owned->settings->bus && !strcmp(name, owned->settings->name)) md_service_drop(owned->settings);
+        if (owned->settings->service.bus && !strcmp(name, owned->settings->service.name))
+            md_settings_close(owned->settings);
         if (owned->notifications->bus && !strcmp(name, owned->notifications->name)) {
             md_service_drop(owned->notifications);
             if (send_frame(owned->endpoint, 4, "", 0)) shutdown(owned->endpoint, SHUT_RDWR);
@@ -162,9 +177,9 @@ static void serve(int ready) {
     /* Image hints arrive inline, even though only bounded text/actions are forwarded. */
     dbus_connection_set_max_message_size(bus, 8 << 20);
     dbus_connection_set_max_received_size(bus, 16 << 20);
-    struct services owned = {&settings.service, &notifications.service, preferences};
+    struct services owned = {&settings, &notifications.service, preferences};
     if (!dbus_connection_add_filter(bus, name_lost, &owned, NULL)) goto done;
-    md_settings_open(&settings, bus, payload[0]);
+    md_settings_open(&settings, bus, payload[0], forward_uri, &preferences);
     md_notifications_open(&notifications, bus, forward_notification, forward_close, &preferences);
     if (!settings.service.bus && !notifications.service.bus) goto done;
     int busfd;
@@ -193,7 +208,13 @@ static void serve(int ready) {
 done:
     if (bus) {
         md_service_drop(&notifications.service);
-        md_service_drop(&settings.service);
+        md_settings_close(&settings);
+        /* EVENT_WAIT: final OpenURI responses reach the bus; expiry abandons them with the connection. */
+        int64_t deadline = md_deadline_after(1000);
+        while (dbus_connection_get_is_connected(bus) && dbus_connection_has_messages_to_send(bus)) {
+            int left = md_deadline_remaining(deadline);
+            if (left <= 0 || !dbus_connection_read_write(bus, left)) break;
+        }
         dbus_connection_close(bus);
         dbus_connection_unref(bus);
     }

@@ -3,6 +3,11 @@ package io.github.mekhontsev.magicdesk.x11;
 /** The retaining host. Its lifetime owns the server; requests are validated by the host. */
 oneway interface IX11Owner {
     /**
+     * An OpenURI address from settings helper {@code peer}. The host validates it again and
+     * answers with {@link IX11Server#uriOpened}.
+     */
+    void openUri(int peer, int request, String uri);
+    /**
      * A desktop notification from settings helper {@code peer}; {@code actions} alternate button
      * keys and labels. The host validates it again.
      */

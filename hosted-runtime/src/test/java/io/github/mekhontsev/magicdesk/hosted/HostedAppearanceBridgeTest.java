@@ -28,6 +28,9 @@ public final class HostedAppearanceBridgeTest {
     /** Requests in delivery order. */
     private static final class Recorder implements HostedAppearanceBridge.Requests {
         final List<String> events = new ArrayList<>();
+        @Override public void openUri(int peer, int request, String uri) {
+            events.add("open " + peer + " " + request + " " + uri);
+        }
         @Override public void postNotification(int peer, HostedNotification notification) {
             events.add("notify " + peer + " " + notification.id() + " " + notification.summary());
         }
@@ -54,6 +57,41 @@ public final class HostedAppearanceBridgeTest {
     private static byte[] withdrawal(int id) {
         return frame(HostedAppearanceBridge.WITHDRAW, new byte[] {(byte) (id >>> 24), (byte) (id >>> 16),
                 (byte) (id >>> 8), (byte) id});
+    }
+
+    private static byte[] address(int request, byte[] uri) {
+        return frame(HostedAppearanceBridge.OPEN_URI, join(new byte[] {(byte) (request >>> 24), (byte) (request >>> 16),
+                (byte) (request >>> 8), (byte) request}, uri));
+    }
+
+    private static byte[] address(int request, String uri) {
+        return address(request, uri.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test public void addressFramesCarryTheirHelperAndRequest() throws IOException {
+        String longest = "https://example.org/" + "a".repeat(HostedAppearanceBridge.MAX_URI_BYTES - 20);
+        assertEquals(List.of("open 7 1 https://example.org/\u00e9", "open 7 -2 mailto:a@example.org",
+                        "open 7 3 " + longest, "notify 7 4 Shown"),
+                read(address(1, "https://example.org/\u00e9"), address(-2, "mailto:a@example.org"),
+                        address(3, longest), notification(4, "Shown")));
+    }
+
+    @Test public void malformedAddressFramesEndTheConnection() {
+        var recorder = new Recorder();
+        byte[] stream = join(address(1, "https://example.org/"), address(0, "https://example.org/"),
+                address(2, "https://example.org/"));
+        assertThrows(IOException.class, () -> HostedAppearanceBridge.readRequests(
+                new ByteArrayInputStream(stream), PEER, recorder));
+        assertEquals(List.of("open 7 1 https://example.org/"), recorder.events);
+        for (byte[] invalid : List.of(
+                frame(HostedAppearanceBridge.OPEN_URI, new byte[0]),
+                frame(HostedAppearanceBridge.OPEN_URI, new byte[] {0, 0, 0, 1}),
+                address(1, new byte[] {'h', 0, 'x'}),
+                address(1, new byte[] {(byte) 0xc3}),
+                address(1, new byte[] {(byte) 0xed, (byte) 0xa0, (byte) 0x80}),
+                address(1, "x".repeat(HostedAppearanceBridge.MAX_URI_BYTES + 1)))) {
+            assertThrows(IOException.class, () -> read(invalid));
+        }
     }
 
     @Test public void notificationFramesCarryTheirHelper() throws IOException {
@@ -90,6 +128,10 @@ public final class HostedAppearanceBridgeTest {
                 HostedAppearanceBridge.actionFrame(5, "default"));
         assertArrayEquals(new byte[] {3, 0, 5, (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xfe, 2},
                 HostedAppearanceBridge.closedFrame(-2, HostedNotification.DISMISSED));
+        assertArrayEquals(new byte[] {4, 0, 5, 0, 0, 0, 9, 1}, HostedAppearanceBridge.uriResultFrame(9, true));
+        assertArrayEquals(new byte[] {4, 0, 5, (byte) 0x80, 0, 0, 0, 0},
+                HostedAppearanceBridge.uriResultFrame(Integer.MIN_VALUE, false));
+        assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.uriResultFrame(0, true));
         assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.schemeFrame(3));
         assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.actionFrame(5, ""));
         assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.closedFrame(5, 0));

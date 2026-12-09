@@ -12,9 +12,9 @@ import java.util.concurrent.LinkedBlockingQueue;
 
 /**
  * Preferences for, and requests from, the Linux settings helpers in the executor namespace.
- * The server forwards notifications to its host and returns the
- * host's notification events; it does not open Android content or own guest
- * configuration.
+ * The server forwards notifications and OpenURI addresses to its host and returns the
+ * host's notification events and dispatch results; it does not open Android content itself
+ * or own guest configuration.
  *
  * <p>Both directions use frames of a kind byte, a big-endian 16-bit length and a payload
  * (see native/linux-settings/main.c).
@@ -22,6 +22,11 @@ import java.util.concurrent.LinkedBlockingQueue;
 public final class HostedAppearanceBridge implements Closeable {
     /** Requests of one helper, delivered in order on that helper's reader thread. */
     public interface Requests {
+        /**
+         * An OpenURI address from helper {@code peer}. The host validates it again and must
+         * answer through {@link #uriOpened} whether Android dispatched it.
+         */
+        void openUri(int peer, int request, String uri);
         void postNotification(int peer, HostedNotification notification);
         /** The application withdrew its notification. */
         void withdrawNotification(int peer, int id);
@@ -31,9 +36,11 @@ public final class HostedAppearanceBridge implements Closeable {
 
     private static final int MAX_PEERS = 16;
     /** Helper to host. */
-    static final int NOTIFY = 2, WITHDRAW = 3, NOTIFICATIONS_ENDED = 4;
+    static final int NOTIFY = 2, WITHDRAW = 3, NOTIFICATIONS_ENDED = 4, OPEN_URI = 5;
     /** Host to helper. */
-    static final int SCHEME = 1, ACTION = 2, CLOSED = 3;
+    static final int SCHEME = 1, ACTION = 2, CLOSED = 3, URI_RESULT = 4;
+    /** Matches the helper's MD_URI_LIMIT. */
+    static final int MAX_URI_BYTES = 8192;
     /** Matches the helper's MD_NOTIFY_FRAME_BYTES. */
     static final int MAX_NOTIFICATION_BYTES = 8192;
     /** Frames waiting for one helper; a helper that stops reading cannot hold more. */
@@ -83,6 +90,7 @@ public final class HostedAppearanceBridge implements Closeable {
                 case NOTIFY -> MAX_NOTIFICATION_BYTES;
                 case WITHDRAW -> 4;
                 case NOTIFICATIONS_ENDED -> 0;
+                case OPEN_URI -> 4 + MAX_URI_BYTES;
                 default -> throw new IOException("Unknown Linux settings request");
             };
             if ((length == 0 && limit != 0) || length > limit) throw new IOException("Invalid Linux settings request length");
@@ -91,13 +99,31 @@ public final class HostedAppearanceBridge implements Closeable {
             switch (kind) {
                 case NOTIFICATIONS_ENDED -> requests.peerClosed(peer);
                 case NOTIFY -> requests.postNotification(peer, HostedNotification.decode(bytes));
+                case OPEN_URI -> {
+                    if (length <= 4) throw new IOException("Invalid Linux settings address");
+                    requests.openUri(peer, identifier(bytes), address(bytes));
+                }
                 default -> {
                     if (length != 4) throw new IOException("Invalid Linux settings identifier");
-                    int id = ByteBuffer.wrap(bytes).getInt();
-                    if (id == 0) throw new IOException("Invalid Linux settings identifier");
-                    requests.withdrawNotification(peer, id);
+                    requests.withdrawNotification(peer, identifier(bytes));
                 }
             }
+        }
+    }
+
+    private static int identifier(byte[] bytes) throws IOException {
+        int id = ByteBuffer.wrap(bytes).getInt();
+        if (id == 0) throw new IOException("Invalid Linux settings identifier");
+        return id;
+    }
+
+    /** Strict UTF-8 without NUL after the identifier. */
+    private static String address(byte[] bytes) throws IOException {
+        for (int i = 4; i < bytes.length; i++) if (bytes[i] == 0) throw new IOException("Invalid Linux settings address");
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 4, bytes.length - 4)).toString();
+        } catch (java.nio.charset.CharacterCodingException error) {
+            throw new IOException("Linux settings address is not UTF-8", error);
         }
     }
 
@@ -125,6 +151,11 @@ public final class HostedAppearanceBridge implements Closeable {
         return frame(CLOSED, ByteBuffer.allocate(5).putInt(id).put((byte) reason).array());
     }
 
+    static byte[] uriResultFrame(int request, boolean opened) {
+        if (request == 0) throw new IllegalArgumentException("Invalid OpenURI request");
+        return frame(URI_RESULT, ByteBuffer.allocate(5).putInt(request).put((byte) (opened ? 1 : 0)).array());
+    }
+
     public synchronized void update(int value) {
         HostedColorScheme.require(value);
         if (closed || scheme == value) return;
@@ -142,6 +173,15 @@ public final class HostedAppearanceBridge implements Closeable {
     public synchronized void notificationClosed(int peer, int id, int reason) {
         Peer target = find(peer);
         if (target != null) target.offer(closedFrame(id, reason));
+    }
+
+    /**
+     * Reports whether Android dispatched an OpenURI address of the given helper. The helper
+     * answers the portal request with success only when {@code opened} is true.
+     */
+    public synchronized void uriOpened(int peer, int request, boolean opened) {
+        Peer target = find(peer);
+        if (target != null) target.offer(uriResultFrame(request, opened));
     }
 
     private Peer find(int number) {

@@ -627,10 +627,20 @@ public final class WaylandServer extends IWaylandServer.Stub {
         if (appearance != null) appearance.notificationClosed(peer, id, reason);
     }
 
+    @Override public void uriOpened(int peer, int request, boolean opened) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.uriOpened(peer, request, opened);
+    }
+
     private interface OwnerCall { void run(IWaylandEvents owner) throws RemoteException; }
 
     /** Settings helper requests, forwarded to the retaining host, which validates them again. */
     private final class LinuxRequests implements io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge.Requests {
+        @Override public void openUri(int peer, int request, String uri) {
+            // Without a retaining host, nothing can dispatch the address.
+            if (!forward(owner -> owner.openUri(peer, request, uri)) && appearance != null)
+                appearance.uriOpened(peer, request, false);
+        }
         @Override public void postNotification(int peer, io.github.mekhontsev.magicdesk.hosted.HostedNotification notification) {
             forward(owner -> owner.postNotification(peer, notification.id(), notification.urgency(),
                     notification.flags(), notification.timeout(), notification.app(), notification.summary(),
@@ -642,12 +652,12 @@ public final class WaylandServer extends IWaylandServer.Stub {
         @Override public void peerClosed(int peer) { forward(owner -> owner.notificationPeerClosed(peer)); }
     }
 
-    private void forward(OwnerCall call) {
+    private boolean forward(OwnerCall call) {
         IWaylandEvents current;
         synchronized (this) { current = owner; }
-        if (current == null || !lifecycle.isReady()) return;
-        try { call.run(current); }
-        catch (RemoteException ended) { requestStop(); }
+        if (current == null || !lifecycle.isReady()) return false;
+        try { call.run(current); return true; }
+        catch (RemoteException ended) { requestStop(); return false; }
     }
 
     private void requestStop() {

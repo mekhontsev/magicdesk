@@ -100,6 +100,66 @@ def closed(id, reason):
     return frame(3, id.to_bytes(4, "big") + bytes([reason]))
 
 
+def uri_result(request, opened):
+    """Host result for an OpenURI request: the helper's 4-byte identifier, then 1 if opened."""
+    return frame(4, request + bytes([1 if opened else 0]))
+
+
+def receive_uri(peer):
+    kind, payload = receive_frame(peer)
+    assert kind == 5, (kind, payload)
+    return payload[:4], payload[4:].decode()
+
+
+OPEN_URI = r'''
+import json, sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+responses, waiting = {}, {}
+def received(connection, sender, path, interface, member, parameters):
+    token = path.rsplit("/", 1)[1]
+    responses[token] = parameters.unpack()[0]
+    if token in waiting:
+        waiting.pop(token).quit()
+# Subscribed before any call, as the portal request convention requires.
+bus.signal_subscribe("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response",
+                     None, None, Gio.DBusSignalFlags.NONE, received)
+def call(path, interface, method, arguments, signature):
+    try:
+        reply = bus.call_sync("org.freedesktop.portal.Desktop", path, interface, method,
+                              GLib.Variant(signature, arguments) if signature else None,
+                              None, Gio.DBusCallFlags.NONE, 3000, None)
+        return {"reply": reply.unpack()}
+    except GLib.Error as error:
+        return {"error": Gio.DBusError.get_remote_error(error) or error.message}
+print(json.dumps({"prefix": "/org/freedesktop/portal/desktop/request/"
+                  + bus.get_unique_name()[1:].replace(".", "_") + "/"}), flush=True)
+for line in sys.stdin:
+    args = json.loads(line)
+    if args[0] == "open":
+        options = {"handle_token": GLib.Variant("s", args[2])} if args[2] else {}
+        result = call("/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI", "OpenURI",
+                      ("", args[1], options), "(ssa{sv})")
+    elif args[0] == "close":
+        result = call(args[1], "org.freedesktop.portal.Request", "Close", None, None)
+    elif args[0] == "response":
+        if args[1] not in responses:
+            loop = GLib.MainLoop()
+            waiting[args[1]] = loop
+            # EVENT_WAIT: the Response signal; expiry reports no response, never a result.
+            timer = GLib.timeout_add(5000, loop.quit)
+            loop.run()
+            waiting.pop(args[1], None)
+            if args[1] in responses:
+                GLib.source_remove(timer)
+        result = {"response": responses.get(args[1])}
+    else:
+        # Signals that arrived before an earlier awaited Response have already been delivered.
+        result = {"response": responses.get(args[1])}
+    print(json.dumps(result), flush=True)
+'''
+
+
 CLIENT = r'''
 import json, os, subprocess, sys
 assert not any(k in os.environ for k in ["MAGICDESK_APPEARANCE_TOKEN", "MAGICDESK_APPEARANCE_SOCKET"])
@@ -214,10 +274,96 @@ class PortalTest(unittest.TestCase):
                 error = self.call(p, "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.FileChooser", "version")
                 self.assertNotEqual(0, error["code"])
                 self.assertIn("UnknownProperty", error["err"])
+                version = self.call(p, "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.OpenURI", "version")
+                self.assertIn("<uint32 1>", version["out"])
                 peer.sendall(frame(1, bytes([2])))
                 updated = self.call(p, "org.freedesktop.portal.Settings.ReadAll", "[]")
                 self.assertIn("<uint32 2>", updated["out"])
                 self.assertNotIn("Adwaita-dark", updated["out"])
+            finally:
+                peer.close()
+
+    def test_open_uri_reports_the_host_dispatch_result(self):
+        with preferences() as (env, peers), self.running(env, OPEN_URI) as p:
+            prefix = self.read(p)["prefix"]
+            peer = peers.get(timeout=5)
+            try:
+                opened = self.call(p, "open", "https://example.org/a?b=1#c", "accepted")
+                self.assertEqual({"reply": [prefix + "accepted"]}, opened)
+                request, uri = receive_uri(peer)
+                self.assertEqual("https://example.org/a?b=1#c", uri)
+                peer.sendall(uri_result(request, True))
+                self.assertEqual({"response": 0}, self.call(p, "response", "accepted"))
+
+                declined = self.call(p, "open", "mailto:someone@example.org", "declined")
+                self.assertEqual({"reply": [prefix + "declined"]}, declined)
+                request, uri = receive_uri(peer)
+                self.assertEqual("mailto:someone@example.org", uri)
+                peer.sendall(uri_result(request, False))
+                self.assertEqual({"response": 2}, self.call(p, "response", "declined"))
+                # The request ended with its Response; a repeated result is ignored.
+                peer.sendall(uri_result(request, True))
+
+                for refused in ("file:///etc/passwd", "javascript:alert(1)", "https://exa mple.org",
+                                "https://user@example.org/", "https:///path", "https://:443/", "x" * 9000):
+                    with self.subTest(refused=refused[:40]):
+                        result = self.call(p, "open", refused, "refused")
+                        self.assertEqual({"error": "org.freedesktop.portal.Error.NotAllowed"}, result)
+                invalid = self.call(p, "open", "https://example.org", "not-a-token")
+                self.assertEqual({"error": "org.freedesktop.portal.Error.InvalidArgument"}, invalid)
+
+                # Without a handle_token the helper names the request; refused calls sent no frame.
+                generated = self.call(p, "open", "HTTP://example.org:8080/", "")
+                request, uri = receive_uri(peer)
+                self.assertEqual("HTTP://example.org:8080/", uri)
+                token = "magicdesk%d" % int.from_bytes(request, "big")
+                self.assertEqual({"reply": [prefix + token]}, generated)
+                peer.sendall(uri_result(request, True))
+                self.assertEqual({"response": 0}, self.call(p, "response", token))
+
+                # A closed request receives no Response, even when Android later opens it.
+                closing = self.call(p, "open", "https://example.org/closed", "closed")
+                request, _ = receive_uri(peer)
+                self.assertEqual({"reply": []}, self.call(p, "close", closing["reply"][0]))
+                self.assertIn("error", self.call(p, "close", closing["reply"][0]))
+                peer.sendall(uri_result(request, True))
+                self.call(p, "open", "https://example.org/after", "after")
+                request, _ = receive_uri(peer)
+                peer.sendall(uri_result(request, True))
+                self.assertEqual({"response": 0}, self.call(p, "response", "after"))
+                self.assertEqual({"response": None}, self.call(p, "peek", "closed"))
+            finally:
+                peer.close()
+
+    def test_open_uri_fails_when_the_host_cannot_answer(self):
+        with preferences() as (env, peers), self.running(env, OPEN_URI) as p:
+            prefix = self.read(p)["prefix"]
+            peer = peers.get(timeout=5)
+            try:
+                tokens = ["pending%d" % number for number in range(16)]
+                for token in tokens:
+                    self.assertEqual({"reply": [prefix + token]}, self.call(p, "open", "https://example.org/", token))
+                    receive_uri(peer)
+                # Pending requests are bounded; a further request fails without reaching the host.
+                self.assertEqual({"error": "org.freedesktop.portal.Error.Failed"},
+                                 self.call(p, "open", "https://example.org/", "excess"))
+                # The host received the requests but ends without answering them.
+                peer.close()
+                for token in tokens:
+                    self.assertEqual({"response": 2}, self.call(p, "response", token))
+            finally:
+                peer.close()
+
+    def test_open_uri_fails_when_the_host_does_not_receive_it(self):
+        with preferences() as (env, peers), self.running(env, OPEN_URI) as p:
+            self.read(p)
+            peer = peers.get(timeout=5)
+            try:
+                # The host stops receiving; the helper's frame write fails and the call reports it.
+                peer.shutdown(socket.SHUT_RD)
+                self.assertEqual({"error": "org.freedesktop.portal.Error.Failed"},
+                                 self.call(p, "open", "https://example.org/", "unsent"))
+                self.assertEqual({"response": None}, self.call(p, "peek", "unsent"))
             finally:
                 peer.close()
 

@@ -178,9 +178,18 @@ final class X11Sessions {
         private final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
         private boolean hadApplicationWindow;
         private final Runnable windowTimeout = this::windowReadinessExpired;
+        private final LinuxAddressRequests addresses;
         private final LinuxNotifications notifications;
         // The server's link to its retaining host; it also carries the session's settings helper requests.
         private final IX11Owner.Stub lifetime = new IX11Owner.Stub() {
+            @Override public void openUri(int peer, int request, String uri) {
+                if (Binder.getCallingUid() != execution.serverUid) return;
+                // A stopped session ends its server, whose helpers then answer their pending requests.
+                MAIN.post(() -> {
+                    if (!stopped()) addresses.open(uri, presentation.requestDisplay(),
+                            opened -> uriOpened(peer, request, opened));
+                });
+            }
             @Override public void postNotification(int peer, int id, int urgency, int flags, int timeout, String app,
                     String summary, String body, String[] actions) {
                 if (Binder.getCallingUid() != execution.serverUid) return;
@@ -253,9 +262,16 @@ final class X11Sessions {
             launch = execution.spec(density.resolve(scalePercent), application, graphics.fileEnvironment());
             notifications = new LinuxNotifications(context, launch.id, name, presentation, () -> windowRecipe(0),
                     notificationReplies);
+            addresses = new LinuxAddressRequests(context, name);
         }
 
         private synchronized IX11Server attachedServer() { return stopped() ? null : server; }
+
+        private void uriOpened(int peer, int request, boolean opened) {
+            IX11Server current = attachedServer();
+            try { if (current != null) current.uriOpened(peer, request, opened); }
+            catch (RemoteException ended) { /* The server's death ends the session. */ }
+        }
 
         int scalePercent() { return scalePercent; }
         String fileEnvironment() { return launch.fileEnvironment; }
