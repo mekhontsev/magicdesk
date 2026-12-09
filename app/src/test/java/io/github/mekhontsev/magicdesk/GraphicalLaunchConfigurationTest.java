@@ -19,10 +19,12 @@ public class GraphicalLaunchConfigurationTest {
                 LinuxNotifications(Context c, String session, String name, HostedWindowPresentation presentation,
                         java.util.function.Supplier<RecentApplicationStore.Entry> recipe, Replies replies) { }
             }
+            static class LinuxAddressRequests { LinuxAddressRequests(Context c, String name) { } }
             static class Session {
                 Context context; String name, presentationKey; WaylandExecution execution;
                 RecentApplicationStore.Entry recipe; boolean desktop, application; int scalePercent;
                 HostedWindowPresentation presentation;
+                LinuxAddressRequests addresses;
                 LinuxNotifications notifications;
                 LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() { };
             """ + RuntimeSourceFixture.methods("WaylandSessions", "<init>").replace("private WaylandSessions() { }", "") + """

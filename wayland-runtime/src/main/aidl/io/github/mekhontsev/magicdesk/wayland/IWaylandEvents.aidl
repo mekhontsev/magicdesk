@@ -28,6 +28,11 @@ oneway interface IWaylandEvents {
     void cursor(long output, in @nullable int[] pixels, int width, int height, int hotspotX, int hotspotY, boolean hidden);
     void pointerCapture(long output, long serial);
     /**
+     * An OpenURI address from settings helper {@code peer}. The host validates it again and
+     * answers with {@link IWaylandServer#uriOpened}.
+     */
+    void openUri(int peer, int request, String uri);
+    /**
      * A desktop notification from settings helper {@code peer}; {@code actions} alternate button
      * keys and labels. The host validates it again.
      */

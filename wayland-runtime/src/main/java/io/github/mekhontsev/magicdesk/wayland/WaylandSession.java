@@ -40,6 +40,11 @@ public final class WaylandSession implements AutoCloseable {
         default void contentOffer(WaylandDataExchange.Offer offer) { }
         default void dragEvent(long output, long offer, boolean finished, boolean accepted) { }
         default void cursor(long output, android.graphics.Bitmap image, int hotspotX, int hotspotY, boolean hidden) { }
+        /**
+         * An OpenURI address from a settings helper. {@code opened} receives, once, whether
+         * Android dispatched it; a listener that cannot open addresses declines.
+         */
+        default void openUri(String uri, java.util.function.Consumer<Boolean> opened) { opened.accept(false); }
         /** A desktop notification from settings helper {@code peer}. */
         default void postNotification(int peer, HostedNotification notification) { }
         /** The application closed its notification. */
@@ -134,6 +139,13 @@ public final class WaylandSession implements AutoCloseable {
                         || java.util.Objects.equals(output.textState, state)) return;
                 output.textState = state;
                 main.post(() -> { if (!closed.get() && !output.released.get()) listener.textInputChanged(id); });
+            });
+        }
+        @Override public void openUri(int peer, int request, String uri) {
+            checkCaller();
+            // A closed session stops its server, whose helpers then answer their pending requests.
+            main.post(() -> {
+                if (!closed.get()) listener.openUri(uri, opened -> uriOpened(peer, request, opened));
             });
         }
         @Override public void postNotification(int peer, int id, int urgency, int flags, int timeout, String app,
@@ -501,6 +513,10 @@ public final class WaylandSession implements AutoCloseable {
     /** Reports a notification closed in Android, with a freedesktop closure reason. */
     public void notificationClosed(int peer, int id, int reason) {
         notificationEvent(() -> server.notificationClosed(peer, id, reason));
+    }
+
+    private void uriOpened(int peer, int request, boolean opened) {
+        notificationEvent(() -> server.uriOpened(peer, request, opened));
     }
 
     private void notificationEvent(Command command) {

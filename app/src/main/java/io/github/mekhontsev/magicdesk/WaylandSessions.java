@@ -80,6 +80,7 @@ final class WaylandSessions {
         final String presentationKey;
         private volatile int scalePercent;
         final HostedWindowPresentation presentation;
+        private final LinuxAddressRequests addresses;
         private final LinuxNotifications notifications;
         private final LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() {
             @Override public void action(int peer, int id, String key) {
@@ -229,6 +230,7 @@ final class WaylandSessions {
             presentation = new HostedWindowPresentation(context, this);
             notifications = new LinuxNotifications(context, execution.id, name, presentation, () -> this.recipe,
                     notificationReplies);
+            addresses = new LinuxAddressRequests(context, name);
         }
 
         private void start(String command, String directory) {
@@ -306,6 +308,10 @@ final class WaylandSessions {
         }
         @Override public void dragEvent(long output, long offer, boolean finished, boolean accepted) {
             if (!stopped()) for (var listener : listeners) listener.dragEvent(output, offer, finished, accepted);
+        }
+        @Override public void openUri(String uri, java.util.function.Consumer<Boolean> opened) {
+            if (stopped()) opened.accept(false);
+            else addresses.open(uri, presentation.requestDisplay(), opened);
         }
         @Override public void postNotification(int peer, io.github.mekhontsev.magicdesk.hosted.HostedNotification notification) {
             if (!stopped()) notifications.post(peer, notification);

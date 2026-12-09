@@ -150,6 +150,11 @@ final class HostedWindowPresentation {
                 content.detachHostedWindow();
         }
     }
+    /** Main thread. The display of {@link #requestHost()}, or -1 when no host is shown. */
+    int requestDisplay() {
+        Activity host = requestHost();
+        return host == null ? -1 : host.getDisplay().getDisplayId();
+    }
     /** Main thread. A focused host, else the latest live host; null when none is shown. */
     Activity requestHost() {
         for (var host : hosts.values()) {

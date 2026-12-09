@@ -40,6 +40,8 @@ interface IWaylandServer {
     oneway void notificationAction(int peer, int id, String key);
     /** A notification closed in Android, with a freedesktop closure reason. */
     oneway void notificationClosed(int peer, int id, int reason);
+    /** Whether Android dispatched OpenURI request {@code request} of helper {@code peer}. */
+    oneway void uriOpened(int peer, int request, boolean opened);
     oneway void openClient(long request);
     oneway void acceptClient(in ParcelFileDescriptor socket);
     oneway void acceptGuestFiles(in ParcelFileDescriptor socket);

@@ -30,6 +30,7 @@ final class HostedBridgeQualification {
     private static final String TOKEN = "1".repeat(64);
     /** The lifetime checks send no helper requests. */
     private static final HostedAppearanceBridge.Requests NO_REQUESTS = new HostedAppearanceBridge.Requests() {
+        @Override public void openUri(int peer, int request, String uri) { }
         @Override public void postNotification(int peer, HostedNotification notification) { }
         @Override public void withdrawNotification(int peer, int id) { }
     };

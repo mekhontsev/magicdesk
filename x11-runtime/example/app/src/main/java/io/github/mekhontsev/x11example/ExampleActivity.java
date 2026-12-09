@@ -28,14 +28,20 @@ public final class ExampleActivity extends Activity {
     private String token;
     private boolean registered;
 
-    private final class Connection {
-        // The example retains the server but does not present Linux notifications.
-        final IX11Owner owner = new IX11Owner.Stub() {
+    // Each retained server receives its own host. This example presents neither URIs nor notifications.
+    private static IX11Owner hostFor(IX11Server server) {
+        return new IX11Owner.Stub() {
+            @Override public void openUri(int peer, int request, String uri) throws RemoteException {
+                server.uriOpened(peer, request, false);
+            }
             @Override public void postNotification(int peer, int id, int urgency, int flags, int timeout,
                     String app, String summary, String body, String[] actions) { }
             @Override public void withdrawNotification(int peer, int id) { }
             @Override public void notificationPeerClosed(int peer) { }
         };
+    }
+
+    private final class Connection {
         final Map<Integer, Pane> panes = new LinkedHashMap<>();
         final X11Session session = new X11Session(io.github.mekhontsev.magicdesk.hosted.HostedRenderer.AUTOMATIC,
                 getMainExecutor(), new X11Session.Listener() {
@@ -69,7 +75,7 @@ public final class ExampleActivity extends Activity {
             try {
                 if ("attach".equals(intent.getStringExtra("phase"))) {
                     if (connection.server != null) return;
-                    server.retain(connection.owner);
+                    server.retain(hostFor(server));
                     connection.server = server;
                 } else if ("ready".equals(intent.getStringExtra("phase")) && connection.server != null &&
                         server.asBinder().equals(connection.server.asBinder())) {
