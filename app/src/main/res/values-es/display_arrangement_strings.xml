@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_linux_desktop">Escritorio Linux aquí</string>
+    <string name="display_linux_desktop_none">Ninguna sesión gráfica de Linux en ejecución ofrece un escritorio completo. Inicia una en Gráficos de Linux.</string>
     <string name="display_arrangement_title">Disposición de pantallas</string>
     <string name="display_arrangement_hint">Arrastra las pantallas según su posición real. El puntero pasa por los bordes que se tocan.</string>
     <string name="display_arrangement_single">Conecta o crea otra pantalla para organizar las pantallas.</string>

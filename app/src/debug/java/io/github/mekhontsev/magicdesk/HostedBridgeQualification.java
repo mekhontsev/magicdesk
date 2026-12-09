@@ -9,6 +9,7 @@ import io.github.mekhontsev.magicdesk.hosted.GuestFileBridge;
 import io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge;
 import io.github.mekhontsev.magicdesk.hosted.HostedDataSource;
 import io.github.mekhontsev.magicdesk.hosted.HostedFileExchange;
+import io.github.mekhontsev.magicdesk.hosted.HostedNotification;
 import io.github.mekhontsev.magicdesk.wayland.WaylandBroker;
 import java.io.Closeable;
 import java.io.DataInputStream;
@@ -27,11 +28,17 @@ import java.util.UUID;
 /** Android socket close must retire the actual admission thread, not just its Java FD. */
 final class HostedBridgeQualification {
     private static final String TOKEN = "1".repeat(64);
+    /** The lifetime checks send no helper requests. */
+    private static final HostedAppearanceBridge.Requests NO_REQUESTS = new HostedAppearanceBridge.Requests() {
+        @Override public void openUri(String uri) { }
+        @Override public void postNotification(int peer, HostedNotification notification) { }
+        @Override public void withdrawNotification(int peer, int id) { }
+    };
     private interface Open { Closeable open(String name) throws Exception; }
     private interface IoOperation { void run() throws IOException; }
 
     static void verify(Path temporary) throws Exception {
-        idle("LinuxAppearance-admission", name -> new HostedAppearanceBridge(name, TOKEN, 1));
+        idle("LinuxAppearance-admission", name -> new HostedAppearanceBridge(name, TOKEN, 1, NO_REQUESTS));
         idle("GuestFiles-admission", name -> new GuestFileBridge(name, TOKEN));
         idle("WaylandBroker-admission", unused -> new WaylandBroker());
         if (android.os.Process.myUid() != 0) {
@@ -46,11 +53,11 @@ final class HostedBridgeQualification {
             }
         }
         String name = name();
-        try (var bridge = new HostedAppearanceBridge(name, TOKEN, 1); var peer = connect(name)) {
+        try (var bridge = new HostedAppearanceBridge(name, TOKEN, 1, NO_REQUESTS); var peer = connect(name)) {
             peer.getOutputStream().write(TOKEN.getBytes(StandardCharsets.US_ASCII));
-            if (peer.getInputStream().read() != 1) throw new AssertionError("missing initial scheme");
+            checkScheme(peer.getInputStream(), 1, "missing initial scheme");
             bridge.update(2);
-            if (peer.getInputStream().read() != 2) throw new AssertionError("missing scheme update");
+            checkScheme(peer.getInputStream(), 2, "missing scheme update");
             bridge.close();
             if (peer.getInputStream().read() != -1) throw new AssertionError("appearance peer survived close");
         }
@@ -143,6 +150,11 @@ final class HostedBridgeQualification {
     private static void rejectFilePeer(InputStream in, OutputStream out) throws IOException {
         out.write(new byte[64]);
         if (in.read() != -1) throw new AssertionError("unexpected receipt for a rejected file peer");
+    }
+
+    /** A scheme frame: kind 1, a big-endian 16-bit length of 1 and the scheme (native/linux-settings/main.c). */
+    private static void checkScheme(InputStream in, int scheme, String failure) throws IOException {
+        if (!java.util.Arrays.equals(in.readNBytes(4), new byte[] {1, 0, 1, (byte) scheme})) throw new AssertionError(failure);
     }
 
     private static void checkRequest(InputStream in, int opcode, String path) throws IOException {

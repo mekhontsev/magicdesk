@@ -37,7 +37,7 @@ public final class TaskbarPinActionTest {
                 }
                 class Activity {
                     int status, redraws;
-                    void setPinned(AppItem app,boolean pinned){Fixture.this.setPinned(app,pinned);}
+                    void setPinned(AppItem app,boolean pinned){Fixture.this.setPinned(app.reference,app.recipe,pinned);}
                     void renderStartMenuContent(){redraws++;}
                     Object getLauncherApps(){return null;}
                     void setFailureStatus(int key){status=key;}

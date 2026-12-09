@@ -23,6 +23,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -65,6 +66,11 @@ final class TaskbarController {
             new EnumMap<>(ShellComposition.StatusItem.class);
     private final TaskbarTrayController mTray;
     private final List<TaskbarTrayController.Item> mTrayItems = new ArrayList<>();
+    /** Linux applications' tray icons, in their registry's order, before Android's indicators. */
+    private final List<TaskbarTrayController.Item> mLinuxItems = new ArrayList<>();
+    private final Map<LinuxTray.Key, ImageButton> mLinuxButtons = new LinkedHashMap<>();
+    private final Map<LinuxTray.Key, android.graphics.Bitmap> mLinuxImages = new java.util.HashMap<>();
+    private final Runnable mLinuxTrayChanged = this::onLinuxTrayChanged;
     private ImageButton mTrayOverflow;
     private ImageButton mControlCenterButton;
     private ImageButton mPhoneScreenButton;
@@ -382,6 +388,8 @@ final class TaskbarController {
         taskbar.removeAllViews();
         mCreated = true;
         AppearanceStore.listen(mAppearanceChanged);
+        LinuxTray.listen(mLinuxTrayChanged);
+        syncLinuxTray();
         applyAppearance();
     }
 
@@ -413,6 +421,9 @@ final class TaskbarController {
     }
 
     void release() {
+        mLinuxItems.clear();
+        mLinuxButtons.clear();
+        mLinuxImages.clear();
         mCreated = false;
         mPanels.clear();
         mOrderedTasks.clear();
@@ -430,7 +441,8 @@ final class TaskbarController {
         mTrayOverflow = null;
         mControlCenterButton = null;
         mPhoneScreenButton = null;
-        ResourceCleanup.run(() -> AppearanceStore.unlisten(mAppearanceChanged), mContentRequests::close,
+        ResourceCleanup.run(() -> AppearanceStore.unlisten(mAppearanceChanged),
+                () -> LinuxTray.unlisten(mLinuxTrayChanged), mContentRequests::close,
                 mOverflow::release, mInputMethodMenu::release, mStatusIndicators::release, mTray::release);
     }
 
@@ -672,6 +684,7 @@ final class TaskbarController {
         if (item.type() == Kind.STATUS) {
             // The Control Center button, and the hidden-icons button while it has icons.
             int length = dp(metrics.itemExtent()) * (mTray.overflowVisible() ? 2 : 1);
+            for (var entry : mLinuxItems) if (!mTray.hidden(entry)) length += dp(metrics.itemExtent());
             for (var entry : item.status()) if (statusItemVisible(entry)) length += statusItemLength(entry, item, panel);
             return length;
         }
@@ -791,13 +804,15 @@ final class TaskbarController {
         final List<AppItem> availableApps = apps == null
                 ? new ArrayList<>() : apps;
         final List<AppReference> pinnedApps = DesktopPreferences.taskbarApps();
+        final Map<String, RecentApplicationStore.Entry> recipes = DesktopPreferences.taskbarRecipes();
         final Set<Integer> renderedTaskIds = new HashSet<>();
         final List<TaskRepository.TaskEntry> orderedTasks =
                 getOrderedTaskbarTasks();
 
         for (final AppReference reference : pinnedApps) {
-            final AppItem app = LauncherAppRepository.find(
-                    availableApps, reference);
+            final AppItem app = reference.hostedRecipe.isEmpty()
+                    ? LauncherAppRepository.find(availableApps, reference)
+                    : hostedPin(reference, recipes.get(reference.hostedRecipe));
             if (app == null) {
                 continue;
             }
@@ -827,8 +842,31 @@ final class TaskbarController {
         return items;
     }
 
-    void setPinned(final AppItem app, final boolean pinned) {
-        if (!DesktopPreferences.setPinned(app.reference, pinned)) {
+    /** A pinned hosted application, shown by its own name and icon until one of its windows opens. */
+    private AppItem hostedPin(final AppReference reference, final RecentApplicationStore.Entry recipe) {
+        if (recipe == null) {
+            return null;
+        }
+        try {
+            return new AppItem(mActivity.appProfile(), recipe.shortcut().name,
+                    reference.application.packageName, true, AppItem.FULLSCREEN_REASON_NONE,
+                    DesktopApplicationIconResolver.resolve(mActivity, recipe.shortcut(), recipe.termuxPackage()),
+                    reference.launchTarget()).withReference(reference).withRecipe(recipe);
+        } catch (IllegalArgumentException otherProfile) {
+            return null;
+        }
+    }
+
+    /**
+     * Pins or unpins an application. Pinning a hosted application stores its {@code recipe};
+     * one without a recipe cannot be pinned.
+     */
+    void setPinned(final AppReference reference, final RecentApplicationStore.Entry recipe,
+            final boolean pinned) {
+        if (reference == null) {
+            return;
+        }
+        if (!DesktopPreferences.setPinned(reference, recipe, pinned)) {
             mActivity.setFailureStatus(R.string.settings_save_failed);
             return;
         }
@@ -1011,7 +1049,12 @@ final class TaskbarController {
         item.setFocusable(true);
 
         final ImageView icon = new ImageView(mActivity);
-        UiApplicationIcon.bind(icon, app, UiColor.TEXT);
+        if (task == null && app.recipe != null) {
+            // A Linux application's icon may arrive after its pin is first shown.
+            ApplicationIconBinding.bind(icon, app.recipe.shortcut(), app.recipe.termuxPackage());
+        } else {
+            UiApplicationIcon.bind(icon, app, UiColor.TEXT);
+        }
         int inset = dp(metrics(taskPanel()).iconInset());
         icon.setPadding(inset, inset, inset, inset);
         item.addView(icon, new FrameLayout.LayoutParams(
@@ -1052,7 +1095,10 @@ final class TaskbarController {
         item.setContentDescription(description);
         item.setTooltipText(description);
         item.setOnClickListener(view -> activate(taskbarItem));
-        enableContentDrop(item, app, task);
+        if (task != null || !app.hosted()) {
+            // Content for a hosted application is delivered to its window, never to its host Activity.
+            enableContentDrop(item, app, task);
+        }
         mActivity.registerContextTarget(item, app, task);
         mActivity.registerAutomationUiElement(
                 item,
@@ -1060,6 +1106,7 @@ final class TaskbarController {
                         ? "taskbar.app."
                                 + DesktopAutomationUiRegistry.identitySegment(
                                         app.packageName)
+                                + (app.hosted() ? ".recipe." + app.reference.hostedRecipe.substring(0, 16) : "")
                         : "taskbar.task." + task.taskId,
                 "application",
                 app.label,
@@ -1164,7 +1211,12 @@ final class TaskbarController {
             mActivity.captureInteractionStackForPanel();
         }
         mActivity.hideAllPanels();
-        if (taskbarItem.task == null) {
+        if (taskbarItem.task == null && taskbarItem.app.hosted()) {
+            DisplayAppLauncher.launch(mActivity, taskbarItem.app, mActivity.getCurrentDisplayId(), null,
+                    () -> !mActivity.isActivityUnavailable(), () -> { },
+                    error -> android.widget.Toast.makeText(mActivity, ShellAccess.usefulMessage(error),
+                            android.widget.Toast.LENGTH_LONG).show());
+        } else if (taskbarItem.task == null) {
             mActivity.launchDefault(taskbarItem.app);
         } else {
             mActivity.toggleTaskbarTask(
@@ -1201,7 +1253,8 @@ final class TaskbarController {
         mStatusCluster.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         final int inset = dp(metrics(panel).iconInset());
         mTray.setEdge(panel.edge());
-        // Hidden icons lead the tray and Control Center closes it, as other desktops place them.
+        // Hidden icons lead the tray, applications' icons precede Android's indicators and Control
+        // Center closes it, as other desktops place them.
         final int extent = dp(metrics(panel).itemExtent());
         final List<View> ordered = new ArrayList<>();
         final List<Integer> lengths = new ArrayList<>();
@@ -1209,6 +1262,11 @@ final class TaskbarController {
         ordered.add(mTrayOverflow);
         lengths.add(extent);
         shown.add(mTray.overflowVisible());
+        for (var item : mLinuxItems) {
+            ordered.add(item.view());
+            lengths.add(extent);
+            shown.add(!mTray.hidden(item));
+        }
         for (var item : component.status()) {
             ordered.add(mStatusViews.get(item));
             lengths.add(statusItemLength(item, component, panel));
@@ -1238,8 +1296,184 @@ final class TaskbarController {
         }
     }
 
+    /** Applications' icons first, as the status component orders them. */
     private List<TaskbarTrayController.Item> trayItems() {
-        return new ArrayList<>(mTrayItems);
+        final List<TaskbarTrayController.Item> items = new ArrayList<>(mLinuxItems);
+        items.addAll(mTrayItems);
+        return items;
+    }
+
+    private void onLinuxTrayChanged() {
+        if (!mCreated) return;
+        if (syncLinuxTray()) {
+            applyAppearance();
+            mActivity.onTaskbarContentChanged();
+        }
+        mTray.refresh();
+    }
+
+    /**
+     * Matches the taskbar's Linux icons to the registry; true when icons appeared, left or moved
+     * between the taskbar and hidden icons, rather than only changing their images or text.
+     */
+    private boolean syncLinuxTray() {
+        final List<Object> before = linuxLayout();
+        final List<LinuxTray.Icon> icons = LinuxTray.icons();
+        final Set<LinuxTray.Key> live = new HashSet<>();
+        mLinuxItems.clear();
+        for (LinuxTray.Icon icon : icons) {
+            live.add(icon.key);
+            final ImageButton button = mLinuxButtons.computeIfAbsent(icon.key, this::linuxTrayButton);
+            showLinuxIcon(button, icon);
+            mLinuxItems.add(linuxTrayItem(icon, button));
+        }
+        mLinuxImages.keySet().retainAll(live);
+        mLinuxButtons.entrySet().removeIf(entry -> {
+            if (live.contains(entry.getKey())) return false;
+            if (entry.getValue().getParent() instanceof ViewGroup parent) parent.removeView(entry.getValue());
+            return true;
+        });
+        return !before.equals(linuxLayout());
+    }
+
+    private List<Object> linuxLayout() {
+        final List<Object> layout = new ArrayList<>();
+        for (var item : mLinuxItems) {
+            layout.add(item.view());
+            layout.add(mTray.hidden(item));
+        }
+        return layout;
+    }
+
+    private LinuxTray.Icon linuxIcon(LinuxTray.Key key) {
+        for (LinuxTray.Icon icon : LinuxTray.icons()) if (icon.key.equals(key)) return icon;
+        return null;
+    }
+
+    private TaskbarTrayController.Item linuxItem(LinuxTray.Key key) {
+        final ImageButton button = mLinuxButtons.get(key);
+        for (var item : mLinuxItems) if (item.view() == button) return item;
+        return null;
+    }
+
+    private ImageButton linuxTrayButton(LinuxTray.Key key) {
+        final ImageButton button = taskbarButton(R.drawable.ic_apps, R.string.action_open);
+        button.setOnClickListener(view -> {
+            final LinuxTray.Icon icon = linuxIcon(key);
+            final var item = linuxItem(key);
+            if (icon != null && item != null) openLinuxIcon(icon, item, view);
+        });
+        // A middle click is the icon's secondary action, as on Linux desktops; it must not also click.
+        button.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() != MotionEvent.ACTION_DOWN
+                    || !event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)
+                    || (event.getButtonState() & MotionEvent.BUTTON_TERTIARY) == 0
+                    || (event.getButtonState() & MotionEvent.BUTTON_PRIMARY) != 0) return false;
+            final LinuxTray.Icon icon = linuxIcon(key);
+            if (icon != null) icon.act(io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.SECONDARY);
+            return true;
+        });
+        button.setOnGenericMotionListener((view, event) -> {
+            if (event.getAction() != MotionEvent.ACTION_SCROLL) return false;
+            final float delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            final LinuxTray.Icon icon = linuxIcon(key);
+            if (icon == null || delta == 0) return false;
+            icon.act(delta > 0 ? io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.SCROLL_UP
+                    : io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.SCROLL_DOWN);
+            return true;
+        });
+        mActivity.registerActionsContextTarget(button, () -> {
+            final var item = linuxItem(key);
+            return item == null ? null : mTray.menu(item);
+        });
+        return button;
+    }
+
+    private void showLinuxIcon(ImageButton button, LinuxTray.Icon icon) {
+        final var item = icon.item();
+        final android.graphics.Bitmap image = icon.image();
+        if (image == null) {
+            if (mLinuxImages.remove(icon.key) != null || button.getDrawable() == null) {
+                UiAppearance.icon(button, R.drawable.ic_apps, UiColor.TEXT);
+            }
+        } else if (mLinuxImages.get(icon.key) != image) {
+            mLinuxImages.put(icon.key, image);
+            final var drawable = new android.graphics.drawable.BitmapDrawable(mActivity.getResources(), image);
+            // Monochrome images are symbolic icons: the control tints them like the shell's own symbols.
+            button.setImageDrawable(icon.symbolic() ? drawable : new OwnColors(drawable));
+        }
+        final String label = linuxLabel(icon);
+        final String tooltip = item.tooltip();
+        button.setContentDescription(label);
+        button.setTooltipText(tooltip.isEmpty() ? label : tooltip.startsWith(label) ? tooltip : label + "\n" + tooltip);
+        mActivity.registerAutomationUiElement(button, "taskbar.linux." + DesktopAutomationUiRegistry.segment(
+                icon.preference()), "button", label);
+    }
+
+    /** An application's colored image inside a control that tints its content. */
+    private static final class OwnColors extends android.graphics.drawable.DrawableWrapper {
+        OwnColors(android.graphics.drawable.Drawable drawable) { super(drawable); }
+        @Override public void setTintList(android.content.res.ColorStateList tint) { }
+        @Override public void setTintBlendMode(android.graphics.BlendMode mode) { }
+    }
+
+    private static String linuxLabel(LinuxTray.Icon icon) {
+        final String label = icon.item().label();
+        return label.isEmpty() ? icon.application() : label;
+    }
+
+    private TaskbarTrayController.Item linuxTrayItem(LinuxTray.Icon icon, ImageButton button) {
+        final LinuxTray.Key key = icon.key;
+        return new TaskbarTrayController.Item(icon.preference(), button,
+                icon.item().status() == io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.PASSIVE,
+                () -> linuxIcon(key) != null,
+                () -> {
+                    final LinuxTray.Icon current = linuxIcon(key);
+                    return current == null ? "" : linuxLabel(current);
+                },
+                () -> {
+                    final LinuxTray.Icon current = linuxIcon(key);
+                    final android.graphics.Bitmap image = current == null ? null : current.image();
+                    if (image == null) return UiAppearance.symbol(mActivity, R.drawable.ic_apps, UiColor.TEXT);
+                    final var drawable = new android.graphics.drawable.BitmapDrawable(mActivity.getResources(), image);
+                    if (current.symbolic()) drawable.setTint(UiAppearance.color(mActivity, UiColor.TEXT));
+                    return drawable;
+                },
+                anchor -> {
+                    final LinuxTray.Icon current = linuxIcon(key);
+                    final var item = linuxItem(key);
+                    if (current != null && item != null) openLinuxIcon(current, item, anchor);
+                },
+                () -> {
+                    final LinuxTray.Icon current = linuxIcon(key);
+                    return current == null ? List.of() : linuxMenu(current);
+                });
+    }
+
+    /** A click activates the icon; an icon that is only a menu shows it, as Linux desktops do. */
+    private void openLinuxIcon(LinuxTray.Icon icon, TaskbarTrayController.Item item, View anchor) {
+        if (icon.item().has(io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.ITEM_IS_MENU)
+                && icon.menu() != null && !ContextTarget.Entry.shown(linuxEntries(icon)).isEmpty()) {
+            mActivity.showActionsMenu(anchor, mTray.menu(item));
+            return;
+        }
+        mActivity.hideAllPanels();
+        icon.act(io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.ACTIVATE);
+    }
+
+    /** The application's menu as it last laid it out; an icon without one can still be activated. */
+    private List<ContextTarget.Entry> linuxMenu(LinuxTray.Icon icon) {
+        if (!icon.item().has(io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.HAS_MENU)) {
+            return List.of(new ContextTarget.Entry(mActivity.getString(R.string.action_open), true,
+                    () -> icon.act(io.github.mekhontsev.magicdesk.hosted.HostedTrayItem.ACTIVATE)));
+        }
+        icon.menuShown();
+        return linuxEntries(icon);
+    }
+
+    private static List<ContextTarget.Entry> linuxEntries(LinuxTray.Icon icon) {
+        final io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu menu = icon.menu();
+        return menu == null ? List.of() : LinuxTrayMenus.entries(menu, icon::choose);
     }
 
     private ImageButton taskbarButton(

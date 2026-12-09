@@ -818,7 +818,8 @@ final class DesktopContextMenuController {
                     true,
                     view -> mActivity.confirmDeleteDesktopFile(
                             state.desktopFile));
-        } else {
+        } else if (!state.app.hosted()) {
+            // A Desktop shortcut opens an Activity; it cannot express a hosted application's recipe.
             final boolean desktopShortcut =
                     mActivity.isDesktopShortcut(state.app);
             addAction(
@@ -845,11 +846,14 @@ final class DesktopContextMenuController {
                     view -> mActivity.openApplicationSettings(
                             state.app.identity));
         }
-        addAction(
-                R.string.action_app_info,
-                UiColor.SURFACE,
-                true,
-                view -> mActivity.openAppInfo(state.app));
+        if (!state.app.hosted()) {
+            // A Linux application has no Android package of its own to describe.
+            addAction(
+                    R.string.action_app_info,
+                    UiColor.SURFACE,
+                    true,
+                    view -> mActivity.openAppInfo(state.app));
+        }
         addAction(
                 R.string.action_close_window,
                 UiColor.ATTENTION,
@@ -863,7 +867,8 @@ final class DesktopContextMenuController {
     }
 
     private void addPinAction(final AppItem app) {
-        if (DesktopPreferences.canPin(app.reference)) {
+        // A hosted application is pinned together with the recipe that starts it.
+        if (DesktopPreferences.canPin(app.reference, app.recipe)) {
             final boolean pinned = DesktopPreferences.isPinned(app.reference);
             addAction(pinned ? R.string.action_unpin : R.string.action_pin,
                     UiColor.SURFACE, true, view -> mActivity.setPinned(app, !pinned));

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_linux_desktop">Área de trabalho Linux aqui</string>
+    <string name="display_linux_desktop_none">Nenhuma sessão gráfica Linux em execução oferece uma área de trabalho completa. Inicie uma em Gráficos Linux.</string>
     <string name="display_arrangement_title">Organização das telas</string>
     <string name="display_arrangement_hint">Arraste as telas conforme a posição real delas. O ponteiro passa pelas bordas que se tocam.</string>
     <string name="display_arrangement_single">Conecte ou crie outra tela para organizar as telas.</string>

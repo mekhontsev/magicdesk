@@ -20,6 +20,11 @@ at the start of the tray, whose panel lists them; each opens its own page from
 there, and its menu offers **Show in taskbar**. The choice is an app-private
 preference of the tray, kept across themes and Desktop sessions.
 
+Tray icons of Linux applications sit between the arrow button and Android's
+indicators. They behave as on Linux desktops: a click activates the application or
+opens its menu, and right-click shows the menu the application provides, followed by
+the same hidden-icons choice. See [Linux appearance](linux-appearance.md#tray-icons).
+
 Long lists collapse: Wi-Fi shows known networks and folds the rest into **Other
 networks**, which starts open only when no known network is in range; Bluetooth
 shows connected devices first and folds devices beyond the first few into **More

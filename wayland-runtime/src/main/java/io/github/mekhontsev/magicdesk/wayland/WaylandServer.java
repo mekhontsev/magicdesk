@@ -70,7 +70,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private ParcelFileDescriptor eventDescriptor;
     private final HostedFileExchange contentFiles;
     private final io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge appearance =
-            io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge.fromEnvironment();
+            io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge.fromEnvironment(new LinuxRequests());
 
     private static final class Output {
         final long id, window, handle;
@@ -615,6 +615,64 @@ public final class WaylandServer extends IWaylandServer.Stub {
     @Override public void setColorScheme(int value) {
         lifecycle.checkReady(Binder.getCallingUid());
         if (appearance != null) appearance.update(value);
+    }
+
+    @Override public void notificationAction(int peer, int id, String key) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.notificationAction(peer, id, key);
+    }
+
+    @Override public void notificationClosed(int peer, int id, int reason) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.notificationClosed(peer, id, reason);
+    }
+
+    @Override public void trayAction(int peer, int id, int action) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayAction(peer, id, action);
+    }
+
+    @Override public void trayMenuShown(int peer, int id) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayMenuShown(peer, id);
+    }
+
+    @Override public void trayMenuEvent(int peer, int id, int entry) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayMenuEvent(peer, id, entry);
+    }
+
+    private interface OwnerCall { void run(IWaylandEvents owner) throws RemoteException; }
+
+    /** Settings helper requests, forwarded to the retaining host, which validates them again. */
+    private final class LinuxRequests implements io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge.Requests {
+        @Override public void openUri(String uri) { forward(owner -> owner.openUri(uri)); }
+        @Override public void postNotification(int peer, io.github.mekhontsev.magicdesk.hosted.HostedNotification notification) {
+            forward(owner -> owner.postNotification(peer, notification.id(), notification.urgency(),
+                    notification.flags(), notification.timeout(), notification.app(), notification.summary(),
+                    notification.body(), notification.actions()));
+        }
+        @Override public void withdrawNotification(int peer, int id) {
+            forward(owner -> owner.withdrawNotification(peer, id));
+        }
+        @Override public void peerClosed(int peer) { forward(owner -> owner.notificationPeerClosed(peer)); }
+        @Override public void trayItem(int peer, io.github.mekhontsev.magicdesk.hosted.HostedTrayItem item) {
+            byte[] payload = item.encode();
+            forward(owner -> owner.trayItem(peer, payload));
+        }
+        @Override public void trayRemoved(int peer, int id) { forward(owner -> owner.trayRemoved(peer, id)); }
+        @Override public void trayMenu(int peer, io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu menu) {
+            byte[] payload = menu.encode();
+            forward(owner -> owner.trayMenu(peer, payload));
+        }
+    }
+
+    private void forward(OwnerCall call) {
+        IWaylandEvents current;
+        synchronized (this) { current = owner; }
+        if (current == null || !lifecycle.isReady()) return;
+        try { call.run(current); }
+        catch (RemoteException ended) { requestStop(); }
     }
 
     private void requestStop() {

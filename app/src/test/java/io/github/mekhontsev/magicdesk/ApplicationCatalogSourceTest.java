@@ -192,4 +192,39 @@ public final class ApplicationCatalogSourceTest {
         test.source.ensureLoaded();
         assertEquals(2, test.requests.size());
     }
+
+    @Test public void userEventRevalidatesOnlyAnOldIdleListAndKeepsAnUnchangedOne() {
+        final long[] now = {1_000};
+        final List<ApplicationCatalogSource.Completion<Object>> requests = new ArrayList<>();
+        final int[] changes = {0};
+        final var source = new ApplicationCatalogSource<Object>(requests::add, () -> changes[0]++, () -> now[0]);
+        assertFalse("A list that was never read is loaded by ensureLoaded, not revalidated",
+                source.revalidate(30_000));
+        source.ensureLoaded();
+        final Object app = new Object();
+        requests.get(0).partial(List.of(app), "");
+        final var entries = source.snapshot().entries();
+
+        now[0] += 29_999;
+        assertFalse(source.revalidate(30_000));
+        assertEquals(1, requests.size());
+        now[0] += 1;
+        assertTrue(source.revalidate(30_000));
+        assertEquals(2, requests.size());
+        assertTrue(source.snapshot().loading());
+        assertSame("The old list stays visible while it is re-read", entries, source.snapshot().entries());
+        assertFalse("One re-read at a time", source.revalidate(0));
+
+        requests.get(1).partial(List.of(app), "");
+        assertSame("Unchanged entries keep the list identity that views compare", entries, source.snapshot().entries());
+        assertFalse(source.snapshot().loading());
+        assertFalse("The age restarts with each read", source.revalidate(30_000));
+
+        now[0] += 30_000;
+        assertTrue(source.revalidate(30_000));
+        final Object installed = new Object();
+        requests.get(2).partial(List.of(app, installed), "");
+        assertEquals(List.of(app, installed), source.snapshot().entries());
+        assertNotSame(entries, source.snapshot().entries());
+    }
 }

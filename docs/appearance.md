@@ -372,7 +372,8 @@ shows the default data SIM's 0-4 level and appears only while a cellular radio
 serves a SIM; `bluetooth` appears only while Bluetooth is on. `network` identifies
 Android's default network transport, not internet reachability. The tray always ends
 with the Control Center button and starts with the hidden-icons button while the
-user has moved icons there. Each indicator opens its own page of the
+user has moved icons there; tray icons of Linux applications follow it, before the
+indicators. Each indicator opens its own page of the
 [Control Center](control-center.md) beside it; the wheel over `volume` adjusts media
 volume. Which icons are hidden is a tray preference, not part of the theme. The tray
 reuses the Control Center's observations and starts no service of its own.

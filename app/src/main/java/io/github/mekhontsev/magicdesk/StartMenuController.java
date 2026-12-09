@@ -124,6 +124,10 @@ final class StartMenuController implements StartMenuContent.Host {
     @Override public void appContext(final View view, final StartMenuEntry entry, final Runnable removeRecent) {
         mActivity.contextMenus().registerStartTarget(view, entry.app, mContent::destination, mContent::presentation, removeRecent);
     }
+    @Override public void taskbarPin(final ApplicationContextMenu menu, final RecentApplicationStore.Entry recipe) {
+        final boolean pinned = DesktopPreferences.isPinned(GraphicalApplicationLaunch.reference(mActivity, recipe));
+        menu.add(pinned ? R.string.action_unpin : R.string.action_pin, () -> mActivity.setPinned(recipe, !pinned));
+    }
     @Override public void fileActions(final ApplicationContextMenu menu, final DesktopFile file) {
         menu.add(R.string.action_rename, () -> mActivity.renameDesktopFile(file));
         menu.add(R.string.action_delete_shortcut, () -> mActivity.confirmDeleteDesktopFile(file));

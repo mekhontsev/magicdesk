@@ -21,6 +21,8 @@ final class BuiltInWindowRegistry {
     }
     interface ApplicationSource {
         AppReference windowApplication();
+        /** The launch recipe that {@link #windowApplication()} identifies, if any. */
+        RecentApplicationStore.Entry windowRecipe();
     }
     interface DesktopPresentationListener {
         void desktopPresentationChanged();
@@ -113,6 +115,25 @@ final class BuiltInWindowRegistry {
         return fallback.windowStateKey();
     }
 
+    /** The hosted application a live host window presents; null for any other or unknown task. */
+    static AppReference windowApplication(int taskId, int userId) {
+        final ApplicationSource source = applicationSource(taskId, userId);
+        return source == null ? null : source.windowApplication();
+    }
+
+    private static ApplicationSource applicationSource(int taskId, int userId) {
+        synchronized (WINDOWS) {
+            for (WeakReference<Activity> reference : WINDOWS) {
+                Activity activity = reference.get();
+                if (activity != null && !activity.isDestroyed() && activity.getTaskId() == taskId
+                        && AppProfile.current(activity).owns(userId) && activity instanceof ApplicationSource source) {
+                    return source;
+                }
+            }
+        }
+        return null;
+    }
+
     static ImmersiveRequest immersiveRequest(int taskId) {
         synchronized (WINDOWS) {
             for (WeakReference<Activity> reference : WINDOWS) {
@@ -146,12 +167,21 @@ final class BuiltInWindowRegistry {
         final Presentation presentation = presentation(task);
         if (app == null) return null;
         AppReference identity = task == null ? app.reference : resolveWindowApplication(task.taskId, task.userId, app.reference);
-        if (presentation == null) return app.withReference(identity);
+        RecentApplicationStore.Entry recipe = task == null ? app.recipe : windowRecipe(task, identity);
+        if (presentation == null) return app.withReference(identity).withRecipe(recipe);
         var icon = presentation.icon() != null ? new BitmapDrawable(context.getResources(), presentation.icon())
                 : BuiltInDesktopAppCatalog.hostsApplications(app.launchTarget)
                     ? UiAppearance.symbol(context, R.drawable.ic_show_desktop, UiColor.TEXT) : app.icon;
         return new AppItem(app.profile, presentation.title(), app.packageName, app.canFloat,
-                app.fullscreenReason, icon, app.launchTarget).withReference(identity);
+                app.fullscreenReason, icon, app.launchTarget).withReference(identity).withRecipe(recipe);
+    }
+
+    private static RecentApplicationStore.Entry windowRecipe(TaskRepository.TaskEntry task, AppReference identity) {
+        if (identity == null || identity.hostedRecipe.isEmpty()) return null;
+        final ApplicationSource source = applicationSource(task.taskId, task.userId);
+        final RecentApplicationStore.Entry recipe = source == null ? null : source.windowRecipe();
+        // The window may have changed application since its identity was read.
+        return recipe != null && identity.equals(source.windowApplication()) ? recipe : null;
     }
 
     static boolean needsSeparateTask(final AppLaunchTarget target, final int displayId) {

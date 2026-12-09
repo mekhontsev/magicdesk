@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_linux_desktop">Рабочий стол Linux здесь</string>
+    <string name="display_linux_desktop_none">Нет запущенного графического сеанса Linux с полным рабочим столом. Сначала запустите его в разделе «Графика Linux».</string>
     <string name="display_arrangement_title">Расположение дисплеев</string>
     <string name="display_arrangement_hint">Перетащите дисплеи так, как они стоят на самом деле. Указатель переходит через соприкасающиеся края.</string>
     <string name="display_arrangement_single">Подключите или создайте ещё один дисплей, чтобы расположить дисплеи.</string>

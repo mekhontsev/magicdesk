@@ -25,6 +25,17 @@ final class DisplayAppLauncher {
     static void launch(Activity activity, AppItem app, ToolLaunchTarget target, String uniqueId,
             DesktopLaunchPresentation presentation, BooleanSupplier canLaunch,
             Runnable onStarted, Consumer<Throwable> onFailure) {
+        if (app.hosted()) {
+            // A hosted application starts from its recipe; its generic host Activity shows nothing.
+            if (app.recipe == null) {
+                onFailure.accept(new IllegalStateException("This application window has closed"));
+                return;
+            }
+            StartEntryLauncher.open(activity, StartMenuEntry.recent(app.recipe, java.util.List.of()),
+                    new StartDisplaySelector.Target(target.displayId, uniqueId, target.desktop ? "desktop" : "auto"),
+                    presentation, canLaunch, onStarted, onFailure);
+            return;
+        }
         TaskCommandQueue.execute(() -> {
             try {
                 final boolean local = AppProfile.current(activity).serialNumber == app.profile.serialNumber;

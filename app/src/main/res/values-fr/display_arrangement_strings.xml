@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_linux_desktop">Bureau Linux ici</string>
+    <string name="display_linux_desktop_none">Aucune session graphique Linux en cours ne fournit de bureau complet. Démarrez-en une dans Graphismes Linux.</string>
     <string name="display_arrangement_title">Disposition des écrans</string>
     <string name="display_arrangement_hint">Faites glisser les écrans selon leur position réelle. Le pointeur passe par les bords qui se touchent.</string>
     <string name="display_arrangement_single">Connectez ou créez un autre écran pour disposer les écrans.</string>

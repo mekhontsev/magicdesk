@@ -1,11 +1,16 @@
 #include "portal.h"
+#include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define NAME "org.freedesktop.portal.Desktop"
 #define PATH "/org/freedesktop/portal/desktop"
 #define SETTINGS "org.freedesktop.portal.Settings"
 #define APPEARANCE "org.freedesktop.appearance"
 #define GTK "org.gnome.desktop.interface"
+#define OPEN_URI "org.freedesktop.portal.OpenURI"
+#define REQUEST "org.freedesktop.portal.Request"
+#define REQUEST_PATH PATH "/request/"
 
 static const char introspection[] =
     "<node><interface name='org.freedesktop.portal.Settings'>"
@@ -13,6 +18,10 @@ static const char introspection[] =
     "<method name='ReadOne'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='v' direction='out'/></method>"
     "<method name='Read'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='v' direction='out'/></method>"
     "<signal name='SettingChanged'><arg type='s'/><arg type='s'/><arg type='v'/></signal>"
+    "<property name='version' type='u' access='read'/>"
+    "</interface><interface name='org.freedesktop.portal.OpenURI'>"
+    "<method name='OpenURI'><arg type='s' direction='in'/><arg type='s' direction='in'/>"
+    "<arg type='a{sv}' direction='in'/><arg type='o' direction='out'/></method>"
     "<property name='version' type='u' access='read'/>"
     "</interface><interface name='org.freedesktop.DBus.Introspectable'>"
     "<method name='Introspect'><arg type='s' direction='out'/></method>"
@@ -123,22 +132,117 @@ static DBusMessage *properties(DBusMessage *request, int all) {
     dbus_bool_t valid = all ? dbus_message_get_args(request, NULL, DBUS_TYPE_STRING, &interface, DBUS_TYPE_INVALID)
         : dbus_message_get_args(request, NULL, DBUS_TYPE_STRING, &interface, DBUS_TYPE_STRING, &key, DBUS_TYPE_INVALID);
     if (!valid) return dbus_message_new_error(request, DBUS_ERROR_INVALID_ARGS, "Invalid property query");
-    if (strcmp(interface, SETTINGS) || strcmp(key, "version"))
+    /* OpenURI version 3 accepts the options dictionary; this provider has no OpenFile. */
+    unsigned number = !strcmp(interface, SETTINGS) ? 2 : !strcmp(interface, OPEN_URI) ? 3 : 0;
+    if (!number || strcmp(key, "version"))
         return dbus_message_new_error(request, DBUS_ERROR_UNKNOWN_PROPERTY, "Unsupported interface or property");
     DBusMessage *reply = dbus_message_new_method_return(request);
     if (!reply) return NULL;
     DBusMessageIter root, dictionary;
     dbus_message_iter_init_append(reply, &root);
-    Setting version = {SETTINGS, "version", "u"};
+    Setting version = {interface, "version", "u"};
     if (all) {
         if (!dbus_message_iter_open_container(&root, DBUS_TYPE_ARRAY, "{sv}", &dictionary)
-                || !entry(&dictionary, &version, 2)
+                || !entry(&dictionary, &version, number)
                 || !dbus_message_iter_close_container(&root, &dictionary)) goto oom;
-    } else if (!value(&root, &version, 2)) goto oom;
+    } else if (!value(&root, &version, number)) goto oom;
     return reply;
 oom:
     dbus_message_unref(reply);
     return NULL;
+}
+
+int md_uri_forwardable(const char *uri) {
+    size_t length = uri ? strlen(uri) : 0;
+    if (!length || length > MD_URI_LIMIT) return 0;
+    for (const unsigned char *c = (const unsigned char *)uri; *c; c++)
+        if (*c <= ' ' || *c == 0x7f) return 0;
+    return (!strncasecmp(uri, "https://", 8) && uri[8]) || (!strncasecmp(uri, "http://", 7) && uri[7])
+        || (!strncasecmp(uri, "mailto:", 7) && uri[7]);
+}
+
+/* Request objects follow the portal convention so clients can subscribe before calling. */
+static int request_path(DBusMessage *request, const char *token, char *path, size_t size) {
+    const char *sender = dbus_message_get_sender(request);
+    if (!sender || sender[0] != ':' || !*token) return 0;
+    size_t n = (size_t)snprintf(path, size, "%s", REQUEST_PATH);
+    for (const char *c = sender + 1; *c; c++) {
+        if (n + 2 >= size) return 0;
+        path[n++] = *c == '.' ? '_' : *c;
+    }
+    path[n++] = '/';
+    for (const char *c = token; *c; c++) {
+        if (n + 1 >= size || !((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z')
+                || (*c >= '0' && *c <= '9') || *c == '_')) return 0;
+        path[n++] = *c;
+    }
+    path[n] = 0;
+    return dbus_validate_path(path, NULL);
+}
+
+static const char *handle_token(DBusMessageIter *options) {
+    DBusMessageIter items;
+    dbus_message_iter_recurse(options, &items);
+    while (dbus_message_iter_get_arg_type(&items) == DBUS_TYPE_DICT_ENTRY) {
+        DBusMessageIter item, variant;
+        const char *key, *token;
+        dbus_message_iter_recurse(&items, &item);
+        dbus_message_iter_get_basic(&item, &key);
+        if (dbus_message_iter_next(&item) && !strcmp(key, "handle_token")) {
+            dbus_message_iter_recurse(&item, &variant);
+            if (dbus_message_iter_get_arg_type(&variant) != DBUS_TYPE_STRING) return NULL;
+            dbus_message_iter_get_basic(&variant, &token);
+            return token;
+        }
+        dbus_message_iter_next(&items);
+    }
+    return "";
+}
+
+static DBusMessage *open_uri(MdSettings *settings, DBusMessage *request, char *path, size_t size) {
+    DBusMessageIter args;
+    const char *parent, *uri;
+    if (!dbus_message_has_signature(request, "ssa{sv}") || !dbus_message_iter_init(request, &args))
+        return dbus_message_new_error(request, DBUS_ERROR_INVALID_ARGS, "Expected parent window, URI and options");
+    dbus_message_iter_get_basic(&args, &parent);
+    (void)parent; /* Android chooses the handler; no Linux window is parented to it. */
+    dbus_message_iter_next(&args);
+    dbus_message_iter_get_basic(&args, &uri);
+    dbus_message_iter_next(&args);
+    const char *token = handle_token(&args);
+    char generated[32];
+    if (token && !*token) {
+        snprintf(generated, sizeof(generated), "magicdesk%u", ++settings->requests);
+        token = generated;
+    }
+    if (!token || !request_path(request, token, path, size))
+        return dbus_message_new_error(request, "org.freedesktop.portal.Error.InvalidArgument", "Invalid request handle");
+    if (!md_uri_forwardable(uri))
+        return dbus_message_new_error(request, "org.freedesktop.portal.Error.NotAllowed",
+                "Only web and mail addresses open in Android");
+    if (!settings->open_uri || settings->open_uri(settings->owner, uri))
+        return dbus_message_new_error(request, "org.freedesktop.portal.Error.Failed", "The Android host is unavailable");
+    DBusMessage *reply = dbus_message_new_method_return(request);
+    const char *handle = path;
+    if (reply && !dbus_message_append_args(reply, DBUS_TYPE_OBJECT_PATH, &handle, DBUS_TYPE_INVALID)) {
+        dbus_message_unref(reply);
+        return NULL;
+    }
+    return reply;
+}
+
+/* The host accepted the request; Android decides which application handles it. */
+static void respond(DBusConnection *bus, DBusMessage *request, const char *path) {
+    DBusMessage *signal = dbus_message_new_signal(path, REQUEST, "Response");
+    if (!signal) return;
+    DBusMessageIter root, results;
+    dbus_uint32_t response = 0;
+    dbus_message_iter_init_append(signal, &root);
+    if (dbus_message_set_destination(signal, dbus_message_get_sender(request))
+            && dbus_message_iter_append_basic(&root, DBUS_TYPE_UINT32, &response)
+            && dbus_message_iter_open_container(&root, DBUS_TYPE_ARRAY, "{sv}", &results)
+            && dbus_message_iter_close_container(&root, &results)) dbus_connection_send(bus, signal, NULL);
+    dbus_message_unref(signal);
 }
 
 static DBusHandlerResult message(DBusConnection *bus, DBusMessage *request, void *data) {
@@ -150,10 +254,13 @@ static DBusHandlerResult message(DBusConnection *bus, DBusMessage *request, void
         return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     }
     if (dbus_message_get_type(request) != DBUS_MESSAGE_TYPE_METHOD_CALL) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    DBusMessage *reply;
+    /* Other objects on this connection have their own handlers; libdbus refuses unknown ones. */
     const char *path = dbus_message_get_path(request);
-    if (!path || strcmp(path, PATH))
-        reply = dbus_message_new_error(request, DBUS_ERROR_UNKNOWN_OBJECT, "Unknown object");
+    if (!path || strcmp(path, PATH)) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    DBusMessage *reply;
+    char handle[256] = "";
+    if (dbus_message_is_method_call(request, OPEN_URI, "OpenURI"))
+        reply = open_uri(settings, request, handle, sizeof(handle));
     else if (dbus_message_is_method_call(request, SETTINGS, "ReadAll")) reply = read_all(settings, request);
     else if (dbus_message_is_method_call(request, SETTINGS, "ReadOne")) reply = read_one(settings, request, 0);
     else if (dbus_message_is_method_call(request, SETTINGS, "Read")) reply = read_one(settings, request, 1);
@@ -166,22 +273,27 @@ static DBusHandlerResult message(DBusConnection *bus, DBusMessage *request, void
         if (reply && !dbus_message_append_args(reply, DBUS_TYPE_STRING, &xml, DBUS_TYPE_INVALID)) {
             dbus_message_unref(reply); reply = NULL;
         }
-    } else reply = dbus_message_new_error(request, DBUS_ERROR_UNKNOWN_METHOD, "Only read-only Settings is provided");
+    } else reply = dbus_message_new_error(request, DBUS_ERROR_UNKNOWN_METHOD,
+            "Only read-only Settings and OpenURI are provided");
     if (!reply) return DBUS_HANDLER_RESULT_NEED_MEMORY;
     dbus_bool_t sent = dbus_connection_send(bus, reply, NULL);
+    if (sent && *handle && dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_METHOD_RETURN)
+        respond(bus, request, handle);
     dbus_message_unref(reply);
     return sent ? DBUS_HANDLER_RESULT_HANDLED : DBUS_HANDLER_RESULT_NEED_MEMORY;
 }
 
-int md_settings_open(MdSettings *settings, unsigned scheme) {
-    *settings = (MdSettings){.scheme = scheme};
+int md_settings_open(MdSettings *settings, unsigned scheme, MdOpenUri open_uri, void *owner) {
+    *settings = (MdSettings){.scheme = scheme, .open_uri = open_uri, .owner = owner};
     DBusError error = DBUS_ERROR_INIT;
     settings->bus = dbus_bus_get_private(DBUS_BUS_SESSION, &error);
     dbus_error_free(&error);
     if (!settings->bus) return -1;
     dbus_connection_set_exit_on_disconnect(settings->bus, FALSE);
-    dbus_connection_set_max_message_size(settings->bus, 65536);
-    dbus_connection_set_max_received_size(settings->bus, 262144);
+    /* The worker's services share this connection, and libdbus disconnects on a message above
+     * the limit. Tray pixmaps and notification images arrive whole, in single messages. */
+    dbus_connection_set_max_message_size(settings->bus, 8 << 20);
+    dbus_connection_set_max_received_size(settings->bus, 16 << 20);
     int result = dbus_bus_request_name(settings->bus, NAME,
             DBUS_NAME_FLAG_DO_NOT_QUEUE | DBUS_NAME_FLAG_ALLOW_REPLACEMENT, &error);
     dbus_error_free(&error);

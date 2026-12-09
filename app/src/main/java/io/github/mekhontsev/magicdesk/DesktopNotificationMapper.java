@@ -64,13 +64,16 @@ final class DesktopNotificationMapper {
         }
 
         final int userId = FrameworkUserApi.userId(statusBarNotification.getUser());
+        final String source = linuxApplication(context.getPackageName(),
+                statusBarNotification.getPackageName(), notification.getChannelId(),
+                extras.getString(LinuxNotifications.EXTRA_APP));
         return new DesktopNotificationListenerService.Entry(
                 statusBarNotification.getKey(),
                 statusBarNotification.getPackageName(),
                 userId,
-                loadApplicationLabel(
-                        context, userId, statusBarNotification.getPackageName()),
-                "",
+                source.isEmpty() ? loadApplicationLabel(
+                        context, userId, statusBarNotification.getPackageName()) : source,
+                source,
                 preview(160, extras.getCharSequence(Notification.EXTRA_TITLE)),
                 getNotificationText(extras),
                 statusBarNotification.getPostTime(),
@@ -89,9 +92,19 @@ final class DesktopNotificationMapper {
     }
 
     static boolean includeNotification(String ownPackage, String sourcePackage, String channelId) {
-        // Script and terminal messages are user content, unlike the runtime's status notification.
+        // Script, terminal and Linux application messages are user content, unlike the runtime's status.
         return !ownPackage.equals(sourcePackage) || UserInteractions.CHANNEL.equals(channelId)
-                || TerminalNotifications.CHANNEL.equals(channelId);
+                || TerminalNotifications.CHANNEL.equals(channelId) || linuxChannel(channelId);
+    }
+
+    /** The Linux application that posted one of MagicDesk's Linux notifications, else empty. */
+    static String linuxApplication(String ownPackage, String sourcePackage, String channelId, String app) {
+        if (!ownPackage.equals(sourcePackage) || !linuxChannel(channelId) || app == null) return "";
+        return preview(60, app);
+    }
+
+    private static boolean linuxChannel(String channelId) {
+        return LinuxNotifications.CHANNEL.equals(channelId) || LinuxNotifications.QUIET_CHANNEL.equals(channelId);
     }
 
     static boolean canInvoke(final Notification.Action action) {

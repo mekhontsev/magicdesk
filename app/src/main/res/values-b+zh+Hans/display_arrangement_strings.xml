@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_linux_desktop">在此全屏打开 Linux 桌面</string>
+    <string name="display_linux_desktop_none">没有正在运行且提供完整桌面的 Linux 图形会话。请先在 Linux 图形界面中启动一个。</string>
     <string name="display_arrangement_title">显示器排布</string>
     <string name="display_arrangement_hint">拖动显示器，使其与实际摆放位置一致。指针可以在相接的边缘之间移动。</string>
     <string name="display_arrangement_single">连接或创建另一块显示器后才能排布。</string>

@@ -143,6 +143,7 @@ public final class X11Activity extends HostedViewerActivity implements
     @Override protected void onStart() { super.onStart(); if (binding != null) binding.visible(true); }
     @Override protected void onStop() { if (binding != null) binding.visible(false); super.onStop(); }
     @Override public AppReference windowApplication() { return windowApplication; }
+    @Override public RecentApplicationStore.Entry windowRecipe() { return identityRecipe; }
     @Override public void desktopPresentationChanged() { if (binding != null) binding.presentationChanged(); }
 
     private void refreshArtwork() {

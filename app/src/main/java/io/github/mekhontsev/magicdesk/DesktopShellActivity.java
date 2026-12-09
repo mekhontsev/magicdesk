@@ -1722,7 +1722,12 @@ public abstract class DesktopShellActivity extends Activity
     }
 
     void setPinned(final AppItem app, final boolean pinned) {
-        mTaskbarController.setPinned(app, pinned);
+        mTaskbarController.setPinned(app.reference, app.recipe, pinned);
+    }
+
+    /** Pins or unpins a hosted application started by {@code recipe}. */
+    void setPinned(final RecentApplicationStore.Entry recipe, final boolean pinned) {
+        mTaskbarController.setPinned(GraphicalApplicationLaunch.reference(this, recipe), recipe, pinned);
     }
 
     boolean isDesktopShortcut(final AppItem app) {

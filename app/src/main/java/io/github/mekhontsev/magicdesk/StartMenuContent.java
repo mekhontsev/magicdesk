@@ -46,6 +46,8 @@ final class StartMenuContent {
         void dismiss();
         default void clearAppContext(View view) { }
         default void appContext(View view, StartMenuEntry entry, Runnable removeRecent) { }
+        /** Desktop Start pins a hosted application, started by {@code recipe}, to its taskbar. */
+        default void taskbarPin(ApplicationContextMenu menu, RecentApplicationStore.Entry recipe) { }
         default void fileActions(ApplicationContextMenu menu, DesktopFile file) { }
         /** MagicDesk tools that are not launcher activities, listed in the MagicDesk section. */
         default List<StartMenuEntry> tools() { return List.of(); }
@@ -379,6 +381,7 @@ final class StartMenuContent {
 
     void prepare(final boolean focusable) {
         mFocusable = focusable;
+        mCatalog.revalidateGuest();
         mLaunchControls.refresh();
         mSearch.setShowSoftInputOnFocus(false);
         updateSearch();
@@ -1179,6 +1182,8 @@ final class StartMenuContent {
                     if (export) menu.add(R.string.launcher_export_title,
                             () -> LauncherExportActivity.open(mActivity, application,
                                     entry.recent == null ? null : entry.recent.termuxPackage()));
+                    final RecentApplicationStore.Entry recipe = hostedRecipe(entry);
+                    if (recipe != null) mHost.taskbarPin(menu, recipe);
                     if (removeRecent != null) menu.add(R.string.action_remove_recent, removeRecent);
                     if (application.desktopFile != null) mHost.fileActions(menu, application.desktopFile);
                     if (userShortcut) menu.add(R.string.action_delete_shortcut,
@@ -1188,6 +1193,22 @@ final class StartMenuContent {
                 });
                 view.setOnContextClickListener(View::performLongClick);
             }
+        }
+    }
+
+    /** The recipe that starts a hosted graphical application entry, as its launch records it. */
+    private RecentApplicationStore.Entry hostedRecipe(final StartMenuEntry entry) {
+        final var application = entry.desktopApplication;
+        if (application == null || !application.shortcut.hasExecLaunch()
+                || application.shortcut.graphics == null || application.shortcut.terminal) {
+            return null;
+        }
+        if (entry.recent != null) return entry.recent;
+        try {
+            return RecentApplications.describe(mActivity, application.configured(mActivity),
+                    application.desktopFilePath);
+        } catch (IllegalArgumentException invalid) {
+            return null;
         }
     }
 

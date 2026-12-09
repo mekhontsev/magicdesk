@@ -131,9 +131,12 @@ remains explicit, without a different UID or system-policy fallback.
   temporary placement. XDG toplevels do not declare an X11 splash role, so titles,
   sizes and startup timing are not used to infer one. Additional toplevels use
   `HostedWindowPresentation`. A recipe launch owns a dedicated session, which
-  ends when its last window is destroyed and its launch command has completed.
-  The shared `HostedApplicationLifetime` observes both events independently,
-  allowing client cleanup after window destruction without a settling delay.
+  ends when its last window is destroyed, its last
+  [tray icon](linux-appearance.md#tray-icons) is gone and its launch command has
+  completed. A tray icon keeps a session without windows present and ends its
+  window deadline. The shared `HostedApplicationLifetime` observes these events
+  independently, allowing client cleanup after window destruction without a
+  settling delay.
   A command that stays headless requires explicit Stop. Whole-desktop recipes and sessions
   explicitly created in the manager remain retained until stopped. Deleting a shortcut forgets its launch
   history without closing live clients.

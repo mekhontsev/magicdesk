@@ -50,6 +50,10 @@ final class ApplicationCatalog {
     private final ApplicationCatalogSource<DesktopApplicationRepository.Entry> termux;
     private final ApplicationCatalogSource<DesktopApplicationRepository.Entry> guest;
     private int guestOwner = -1;
+    /** Raw guest records behind the current guest entries, compared on revalidation. */
+    private String guestRecords;
+    /** Opening Start re-reads a guest list older than this in the background; there is no timer. */
+    static final long GUEST_REVALIDATION_AGE_MILLIS = 30_000;
     private TermuxIntegration.Endpoint endpoint;
     private String termuxOwner = "";
     private String lastTermuxError = "";
@@ -150,6 +154,15 @@ final class ApplicationCatalog {
         guest.ensureLoaded();
     }
 
+    /**
+     * Start opening. Packages installed inside a Linux environment produce no Android event,
+     * so an old guest list is re-read in the background; an unchanged list is kept as is.
+     */
+    void revalidateGuest() {
+        inspectGuest();
+        guest.revalidate(GUEST_REVALIDATION_AGE_MILLIS);
+    }
+
     void refreshApplications() {
         ApplicationIcons.refresh();
         android.invalidate(); termux.invalidate(); guest.invalidate();
@@ -160,6 +173,7 @@ final class ApplicationCatalog {
         int uid = ShellAccess.currentSnapshot().readyUidOr(-1);
         if (uid != guestOwner) {
             guestOwner = uid;
+            guestRecords = null;
             guest.reset("");
         }
     }
@@ -170,6 +184,7 @@ final class ApplicationCatalog {
             try {
                 var entries = new java.util.ArrayList<DesktopApplicationRepository.Entry>();
                 var errors = new java.util.ArrayList<String>();
+                var records = new StringBuilder();
                 var backends = new java.util.ArrayList<DesktopExecBackend>();
                 backends.add(DesktopExecBackend.APP);
                 if (owner >= 0) backends.add(DesktopExecBackend.SHELL);
@@ -178,7 +193,9 @@ final class ApplicationCatalog {
                         var execution = new CommandExecution(context, backend);
                         if (backend == DesktopExecBackend.SHELL && execution.uid != owner)
                             throw new IllegalStateException("Guest catalog executor changed");
-                        var source = GuestApplicationRecords.parse(GuestEnvironmentOperations.readAndroid(execution, "", "applications"), backend);
+                        String text = GuestEnvironmentOperations.readAndroid(execution, "", "applications");
+                        records.append(backend.wireName).append('\n').append(text).append('\n');
+                        var source = GuestApplicationRecords.parse(text, backend);
                         entries.addAll(source.entries());
                         if (!source.error().isEmpty()) errors.add(backend.wireName + ": " + source.error());
                     } catch (Exception failure) { errors.add(backend.wireName + ": " + ShellAccess.usefulMessage(failure)); }
@@ -189,6 +206,14 @@ final class ApplicationCatalog {
                     if (owner != guestOwner) return;
                     if (!result.error().isEmpty()) CompatibilityDiagnostics.record("GUEST-APPS-001",
                             "Some guest applications could not be loaded", result.error());
+                    final String read = records.toString();
+                    // Identical records keep the current entries, and with them every open Start's views.
+                    final var current = guest.snapshot();
+                    if (result.error().isEmpty() && current.ready() && read.equals(guestRecords)) {
+                        complete.partial(current.entries(), "");
+                        return;
+                    }
+                    guestRecords = result.error().isEmpty() ? read : null;
                     complete.partial(result.entries(), result.error());
                 });
             } catch (Exception error) {

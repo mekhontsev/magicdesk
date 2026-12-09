@@ -3,8 +3,13 @@ package io.github.mekhontsev.magicdesk;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
-/** One UI-thread catalog source; readers retain the last successful immutable result. */
+/**
+ * One UI-thread catalog source; readers retain the last successful immutable result. A result
+ * equal to the current one keeps the current list, so subscribers comparing identity do not
+ * rebuild their views.
+ */
 final class ApplicationCatalogSource<T> {
     record Snapshot<T>(List<T> entries, boolean ready, boolean loading, String error) { }
     interface Completion<T> {
@@ -16,14 +21,22 @@ final class ApplicationCatalogSource<T> {
 
     private final Loader<T> loader;
     private final Runnable changed;
+    private final LongSupplier clock;
     private final List<Consumer<Snapshot<T>>> waiting = new ArrayList<>();
     private Snapshot<T> snapshot = new Snapshot<>(List.of(), false, false, "");
     private long requestGeneration, revision;
+    private long readStarted = Long.MIN_VALUE;
     private boolean dirty = true;
 
     ApplicationCatalogSource(Loader<T> loader, Runnable changed) {
+        this(loader, changed, () -> System.nanoTime() / 1_000_000);
+    }
+
+    /** {@code clock} is a monotonic millisecond clock. */
+    ApplicationCatalogSource(Loader<T> loader, Runnable changed, LongSupplier clock) {
         this.loader = loader;
         this.changed = changed;
+        this.clock = clock;
     }
 
     Snapshot<T> snapshot() { return snapshot; }
@@ -33,6 +46,17 @@ final class ApplicationCatalogSource<T> {
     }
 
     void invalidate() { dirty = true; revision++; }
+
+    /**
+     * Re-reads a ready, idle source in the background when its latest read started at least
+     * {@code maxAgeMillis} ago. Callers invoke this on a user event; it never schedules itself.
+     */
+    boolean revalidate(long maxAgeMillis) {
+        if (!snapshot.ready() || snapshot.loading()
+                || readStarted != Long.MIN_VALUE && clock.getAsLong() - readStarted < maxAgeMillis) return false;
+        refresh(null);
+        return true;
+    }
 
     void reset(String error) {
         requestGeneration++;
@@ -49,6 +73,7 @@ final class ApplicationCatalogSource<T> {
         if (snapshot.loading()) return;
         final long request = ++requestGeneration, requestedRevision = revision;
         dirty = false;
+        readStarted = clock.getAsLong();
         snapshot = new Snapshot<>(snapshot.entries(), snapshot.ready(), true, "");
         ObserverDelivery.notify(changed);
         if (request != requestGeneration) return;
@@ -68,7 +93,8 @@ final class ApplicationCatalogSource<T> {
         }
         dirty = !error.isEmpty();
         snapshot = available
-                ? new Snapshot<>(List.copyOf(entries), true, false, error)
+                ? new Snapshot<>(snapshot.ready() && entries.equals(snapshot.entries())
+                        ? snapshot.entries() : List.copyOf(entries), true, false, error)
                 : new Snapshot<>(snapshot.entries(), snapshot.ready(), false, error);
         finishWaiters(snapshot);
         ObserverDelivery.notify(changed);

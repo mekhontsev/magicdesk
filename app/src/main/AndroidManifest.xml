@@ -490,6 +490,14 @@
             android:taskAffinity=""
             android:theme="@style/TransparentActivityTheme" />
         <activity
+            android:name=".LinuxNotificationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/TransparentActivityTheme" />
+        <receiver android:name=".LinuxNotificationReceiver" android:exported="false" />
+        <activity
             android:name=".UserPromptActivity"
             android:exported="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"

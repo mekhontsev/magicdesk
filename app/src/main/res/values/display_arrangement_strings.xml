@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_linux_desktop">Linux desktop here</string>
+    <string name="display_linux_desktop_none">No running Linux graphics session offers a whole desktop. Start one in Linux graphics first.</string>
     <string name="display_arrangement_title">Display arrangement</string>
     <string name="display_arrangement_hint">Drag the displays to match where they physically stand. The pointer moves across edges that touch.</string>
     <string name="display_arrangement_single">Connect or create another display to arrange displays.</string>

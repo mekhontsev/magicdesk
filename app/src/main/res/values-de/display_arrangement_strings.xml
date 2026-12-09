@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_linux_desktop">Linux-Desktop hier</string>
+    <string name="display_linux_desktop_none">Keine laufende Linux-Grafiksitzung bietet einen ganzen Desktop. Starte zuerst eine unter Linux-Grafik.</string>
     <string name="display_arrangement_title">Bildschirmanordnung</string>
     <string name="display_arrangement_hint">Ziehe die Bildschirme so, wie sie tatsächlich stehen. Der Zeiger wechselt über aneinanderliegende Kanten.</string>
     <string name="display_arrangement_single">Verbinde oder erstelle einen weiteren Bildschirm, um Bildschirme anzuordnen.</string>

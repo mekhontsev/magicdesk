@@ -1024,7 +1024,8 @@ and input/client-launch limitations.
 
 `graphics.close_window` sends a protocol close request, allowing client save or
 cancel dialogs. `force=true` disconnects that client, potentially closing its
-other windows. An application-owned session can end when its last window closes;
+other windows. An application-owned session can end when its last window closes
+unless the application keeps a tray icon;
 a retained server remains available even if its startup client exits with an
 error. `graphics.detach_viewer` closes only the selected whole-desktop
 Android viewer; the server and clients remain. `graphics.stop` stops the session.

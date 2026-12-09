@@ -17,6 +17,8 @@ final class AppItem {
     final String fullscreenReason;
     final Drawable icon;
     final AppLaunchTarget launchTarget;
+    /** A hosted application's launch recipe; its host Activity alone cannot start it. */
+    final RecentApplicationStore.Entry recipe;
 
     AppItem(
             final AppProfile profile,
@@ -27,11 +29,12 @@ final class AppItem {
             final Drawable icon,
             final AppLaunchTarget launchTarget) {
         this(profile, label, packageName, canFloat, fullscreenReason, icon, launchTarget,
-                profile == null ? null : profile.reference(launchTarget));
+                profile == null ? null : profile.reference(launchTarget), null);
     }
 
     private AppItem(AppProfile profile, String label, String packageName, boolean canFloat,
-            String fullscreenReason, Drawable icon, AppLaunchTarget launchTarget, AppReference reference) {
+            String fullscreenReason, Drawable icon, AppLaunchTarget launchTarget, AppReference reference,
+            RecentApplicationStore.Entry recipe) {
         if (profile == null || launchTarget == null
                 || !packageName.equals(launchTarget.packageName)) {
             throw new IllegalArgumentException("launch target package mismatch");
@@ -45,6 +48,7 @@ final class AppItem {
         this.fullscreenReason = fullscreenReason;
         this.icon = icon;
         this.launchTarget = launchTarget;
+        this.recipe = recipe;
     }
 
     AppItem withReference(AppReference value) {
@@ -54,11 +58,26 @@ final class AppItem {
                 || host == null || value.builtIn != host.builtIn)) {
             throw new IllegalArgumentException("application entry mismatch");
         }
-        return new AppItem(profile, label, packageName, canFloat, fullscreenReason, icon, launchTarget, value);
+        return new AppItem(profile, label, packageName, canFloat, fullscreenReason, icon, launchTarget, value, null);
+    }
+
+    /** Attaches the recipe that {@link #reference} identifies, so that the item can start it. */
+    AppItem withRecipe(final RecentApplicationStore.Entry value) {
+        if (value == recipe) return this;
+        if (value != null && (reference == null || !value.key().equals(reference.hostedRecipe))) {
+            throw new IllegalArgumentException("application recipe mismatch");
+        }
+        return new AppItem(profile, label, packageName, canFloat, fullscreenReason, icon, launchTarget, reference, value);
+    }
+
+    boolean hosted() {
+        return reference != null && !reference.hostedRecipe.isEmpty();
     }
 
     boolean matchesTask(final TaskRepository.TaskEntry task) {
-        return task != null && profile.owns(task.userId)
-                && launchTarget.matchesTask(task);
+        if (task == null || !profile.owns(task.userId) || !launchTarget.matchesTask(task)) return false;
+        // A hosted application owns only the host windows that currently present it, not every
+        // window of its host Activity.
+        return !hosted() || reference.equals(BuiltInWindowRegistry.windowApplication(task.taskId, task.userId));
     }
 }

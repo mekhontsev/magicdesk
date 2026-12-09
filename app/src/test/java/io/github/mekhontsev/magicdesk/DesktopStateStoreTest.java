@@ -451,6 +451,68 @@ public final class DesktopStateStoreTest {
         assertFalse(storage.encoded.isEmpty());
     }
 
+    private static RecentApplicationStore.Entry recipe(final String name) {
+        return new RecentApplicationStore.Entry(new DesktopApplicationShortcut(name, "", name.toLowerCase(),
+                null, "", DesktopLaunchMode.AUTO, false, DesktopExecBackend.TERMUX, false,
+                "/data/data/com.termux/files/home").withGraphics(new GraphicalLaunchOptions(false, "")),
+                "/termux/" + name + ".desktop", "com.termux", 100);
+    }
+
+    private static AppReference hosted(final RecentApplicationStore.Entry recipe) {
+        return AppReference.hosted(new AppProfile(0, 0).reference(AppLaunchTarget.explicit(
+                BuildConfig.APPLICATION_ID, X11Activity.class.getName(), "")), recipe.key());
+    }
+
+    @Test
+    public void taskbarRecipesRoundTripOnlyUnderTheirOwnIdentity() throws Exception {
+        final RecentApplicationStore.Entry gimp = recipe("GIMP");
+        final DesktopStateStore.State source = new DesktopStateStore.State();
+        source.taskbarApps.add(hosted(gimp));
+        source.taskbarRecipes.put(gimp.key(), gimp);
+
+        final DesktopStateStore.State decoded = DesktopStateStore.decode(DesktopStateStore.encode(source));
+        assertEquals(source.taskbarApps, decoded.taskbarApps);
+        assertEquals(gimp.key(), decoded.taskbarRecipes.get(gimp.key()).key());
+        assertEquals("gimp", decoded.taskbarRecipes.get(gimp.key()).shortcut().exec);
+        assertEquals("/termux/GIMP.desktop", decoded.taskbarRecipes.get(gimp.key()).sourcePath());
+
+        // A recipe under another key would start a different command than the pin names.
+        final String misfiled = DesktopStateStore.encode(source)
+                .replace("\"" + gimp.key() + "\":", "\"" + "0".repeat(64) + "\":");
+        assertTrue(DesktopStateStore.decode(misfiled).taskbarRecipes.isEmpty());
+        assertEquals(source.taskbarApps, DesktopStateStore.decode(misfiled).taskbarApps);
+    }
+
+    @Test
+    public void hostedApplicationsArePinnedWithTheirRecipeUntilUnpinned() throws Exception {
+        final MemoryStorage storage = new MemoryStorage();
+        DesktopStateStore.useStorageForTests(storage);
+        final RecentApplicationStore.Entry gimp = recipe("GIMP");
+        final RecentApplicationStore.Entry editor = recipe("Editor");
+        final AppReference android = app("example.application");
+
+        assertTrue(DesktopPreferences.setPinned(android, true));
+        assertTrue(DesktopPreferences.setPinned(hosted(gimp), gimp, true));
+        // A hosted application without its recipe cannot be pinned.
+        assertFalse(DesktopPreferences.setPinned(hosted(editor), true));
+        assertEquals(List.of(android, hosted(gimp)), DesktopPreferences.taskbarApps());
+        assertEquals(gimp.key(), DesktopPreferences.taskbarRecipe(hosted(gimp)).key());
+        assertNull(DesktopPreferences.taskbarRecipe(hosted(editor)));
+        assertNull(DesktopPreferences.taskbarRecipe(android));
+
+        // A retained recipe also allows unpinning without supplying it again, after a restart.
+        DesktopStateStore.useStorageForTests(storage);
+        assertEquals(List.of(android, hosted(gimp)), DesktopPreferences.taskbarApps());
+        assertTrue(DesktopPreferences.canPin(hosted(gimp)));
+        assertEquals(gimp.key(), DesktopPreferences.taskbarRecipe(hosted(gimp)).key());
+
+        // Unpinning forgets the recipe; pinning again needs it.
+        assertTrue(DesktopPreferences.setPinned(hosted(gimp), false));
+        assertTrue(DesktopPreferences.taskbarRecipes().isEmpty());
+        assertFalse(DesktopPreferences.setPinned(hosted(gimp), true));
+        assertEquals(List.of(android), DesktopPreferences.taskbarApps());
+    }
+
     private static final class MemoryStorage
             implements DesktopStateStore.Storage {
         String encoded = "";

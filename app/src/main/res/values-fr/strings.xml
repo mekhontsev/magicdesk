@@ -1039,6 +1039,9 @@
     <string name="display_remove_failed">Impossible de supprimer l\'écran</string>
     <string name="console_notifications">Notifications du terminal</string>
     <string name="console_session_expired">La session de terminal est terminée</string>
+    <string name="linux_notifications">Notifications des applis Linux</string>
+    <string name="linux_notifications_quiet">Notifications des applis Linux (silencieuses)</string>
+    <string name="linux_notification_expired">L\'appli Linux qui a envoyé cette notification est fermée</string>
     <string name="console_link">Lien du terminal</string>
     <string name="console_commands">Historique des commandes</string>
     <string name="console_no_commands">Aucun marqueur de commande shell reçu</string>

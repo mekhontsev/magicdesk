@@ -150,6 +150,23 @@ final class HostedWindowPresentation {
                 content.detachHostedWindow();
         }
     }
+    /** Main thread. The display of a focused host, else of the latest live host; -1 when none is shown. */
+    int requestDisplay() {
+        Activity host = requestHost();
+        return host == null ? -1 : host.getDisplay().getDisplayId();
+    }
+    /** Main thread. A focused host, else the latest live host; null when none is shown. */
+    Activity requestHost() {
+        for (var host : hosts.values()) {
+            Activity activity = host.activity.get();
+            if (shown(activity) && activity.hasWindowFocus()) return activity;
+        }
+        Activity latest = source.get();
+        return shown(latest) ? latest : null;
+    }
+    private static boolean shown(Activity activity) {
+        return activity != null && !activity.isDestroyed() && !activity.isFinishing() && activity.getDisplay() != null;
+    }
     boolean hasFocusedHost() {
         for (var host : hosts.values()) {
             Activity activity = host.activity.get();

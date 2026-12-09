@@ -1037,6 +1037,9 @@
     <string name="display_remove_failed">Could not remove display</string>
     <string name="console_notifications">Terminal notifications</string>
     <string name="console_session_expired">Terminal session has ended</string>
+    <string name="linux_notifications">Linux app notifications</string>
+    <string name="linux_notifications_quiet">Linux app notifications (silent)</string>
+    <string name="linux_notification_expired">The Linux app that sent this notification has closed</string>
     <string name="console_link">Terminal link</string>
     <string name="console_commands">Command history</string>
     <string name="console_no_commands">No shell command marks received</string>

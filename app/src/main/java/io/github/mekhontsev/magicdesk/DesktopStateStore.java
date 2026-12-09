@@ -155,6 +155,7 @@ final class DesktopStateStore {
         }
         final State state = new State();
         readAppReferences(root.optJSONArray("taskbar"), state.taskbarApps);
+        readTaskbarRecipes(root.optJSONObject("taskbarRecipes"), state.taskbarRecipes);
         readDesktopPlacements(
                 root.optJSONObject("desktopPlacements"),
                 state.desktopPlacements);
@@ -206,6 +207,7 @@ final class DesktopStateStore {
     private static State snapshotLocked() {
         final State snapshot = new State();
         snapshot.taskbarApps.addAll(sState.taskbarApps);
+        snapshot.taskbarRecipes.putAll(sState.taskbarRecipes);
         snapshot.desktopPlacements.putAll(sState.desktopPlacements);
         snapshot.appWindows.putAll(sState.appWindows);
         snapshot.appPresentations.putAll(sState.appPresentations);
@@ -232,6 +234,12 @@ final class DesktopStateStore {
         final JSONObject root = new JSONObject();
         root.put("format", FORMAT);
         root.put("taskbar", appReferencesToJson(state.taskbarApps));
+        final JSONObject recipes = new JSONObject();
+        for (final Map.Entry<String, RecentApplicationStore.Entry> entry
+                : state.taskbarRecipes.entrySet()) {
+            recipes.put(entry.getKey(), DesktopEntryFile.encodeRecent(entry.getValue()));
+        }
+        root.put("taskbarRecipes", recipes);
         root.put(
                 "desktopPlacements",
                 desktopPlacementsToJson(state.desktopPlacements));
@@ -279,6 +287,29 @@ final class DesktopStateStore {
                 }
             } catch (IllegalArgumentException | JSONException ignored) {
                 // An unresolved reference is not a current-profile application.
+            }
+        }
+    }
+
+    private static void readTaskbarRecipes(
+            final JSONObject values,
+            final Map<String, RecentApplicationStore.Entry> destination) {
+        if (values == null) {
+            return;
+        }
+        final java.util.Iterator<String> keys = values.keys();
+        while (keys.hasNext()) {
+            final String key = keys.next();
+            try {
+                // A recipe is kept only under its own identity; an unreadable one leaves its pin
+                // unresolved rather than starting a different command.
+                final RecentApplicationStore.Entry recipe =
+                        DesktopEntryFile.parseRecent(values.getString(key));
+                if (recipe != null && recipe.key().equals(key)) {
+                    destination.put(key, recipe);
+                }
+            } catch (IllegalArgumentException | JSONException ignored) {
+                // The remaining pins stay usable.
             }
         }
     }
@@ -533,6 +564,8 @@ final class DesktopStateStore {
 
     static final class State {
         final List<AppReference> taskbarApps = new ArrayList<>();
+        /** Launch recipes of pinned hosted applications, by {@link RecentApplicationStore.Entry#key()}. */
+        final Map<String, RecentApplicationStore.Entry> taskbarRecipes = new LinkedHashMap<>();
         final Map<String, GlobalDesktopPlacement> desktopPlacements =
                 new LinkedHashMap<>();
         final Map<AppReference, AppWindowState> appWindows =

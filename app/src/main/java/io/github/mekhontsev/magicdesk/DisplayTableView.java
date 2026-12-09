@@ -38,7 +38,7 @@ final class DisplayTableView {
     private final LinearLayout mCommands;
     private final DisplayCreationDialog mCreationDialog;
     private final Button mStart, mClose, mApps, mIndependent, mInput, mOutput, mRemove;
-    private final Button mShowDisplay, mStopShowing, mPortable;
+    private final Button mShowDisplay, mStopShowing, mPortable, mLinuxDesktop;
     private DesktopDisplayInfo[] mDisplays = new DesktopDisplayInfo[0];
     private DesktopDisplayInfo mSelectedDisplay;
     private Set<Integer> mDesktops = Set.of();
@@ -74,6 +74,7 @@ final class DisplayTableView {
         mIndependent = button(commands, R.drawable.ic_history, R.string.display_independent_apps);
         mShowDisplay = button(commands, R.drawable.ic_eye, R.string.display_show_another);
         mStopShowing = button(commands, R.drawable.ic_close, R.string.display_stop_showing);
+        mLinuxDesktop = button(commands, R.drawable.ic_show_desktop, R.string.display_linux_desktop);
         mInput = button(commands, R.drawable.ic_touchpad, R.string.display_control);
         mOutput = button(commands, R.drawable.ic_show_desktop, R.string.external_display_resolution);
         mClose = button(commands, R.drawable.ic_close, R.string.action_close_desktop);
@@ -213,6 +214,8 @@ final class DisplayTableView {
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.action_delete, (dialog, which) -> mActions.removeDisplay(display)).show());
         renderPresentationActions(display, enabled, android.os.Build.VERSION.SDK_INT);
+        updateButton(mLinuxDesktop,
+                display != null && !busy, () -> LinuxDesktopPlacement.open(mActivity, display));
     }
 
     private void renderPresentationActions(DesktopDisplayInfo display, boolean enabled, int sdk) {

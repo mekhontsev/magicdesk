@@ -9,8 +9,12 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
+import io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge;
+import io.github.mekhontsev.magicdesk.hosted.HostedNotification;
 import io.github.mekhontsev.magicdesk.hosted.HostedProcessContext;
 import io.github.mekhontsev.magicdesk.hosted.HostedServerLifecycle;
+import io.github.mekhontsev.magicdesk.hosted.HostedTrayItem;
+import io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu;
 
 /** Isolated app_process under the selected executor UID, never the host's privileged service. */
 public final class X11Server extends IX11Server.Stub {
@@ -21,13 +25,12 @@ public final class X11Server extends IX11Server.Stub {
                     "1".equals(System.getenv("MAGICDESK_X11_SHARED_FILES")) ? "/tmp/magicdesk-x11/content" : null,
                     System.getenv("MAGICDESK_GUEST_FILES_SOCKET"), System.getenv("MAGICDESK_GUEST_FILES_TOKEN"));
     private final Context context;
-    private final io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge appearance =
-            io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge.fromEnvironment();
+    private final HostedAppearanceBridge appearance = HostedAppearanceBridge.fromEnvironment(new LinuxRequests());
     private final String hostPackage, session, token;
     private final int hostUid;
     private final String[] arguments;
     private final HostedServerLifecycle lifecycle;
-    private IBinder owner;
+    private IX11Owner owner;
     private final IBinder.DeathRecipient ownerDied = this::requestStop;
     private final Runnable deadline = this::expireAdmission;
     private final io.github.mekhontsev.magicdesk.hosted.HostedSocketAdmission incoming =
@@ -56,14 +59,14 @@ public final class X11Server extends IX11Server.Stub {
 
     private void expireAdmission() { if (!lifecycle.retained()) System.exit(1); }
 
-    @Override public synchronized void retain(IBinder binder) throws RemoteException {
+    @Override public synchronized void retain(IX11Owner next) throws RemoteException {
         lifecycle.checkCaller(Binder.getCallingUid());
         if (owner != null) {
-            if (!owner.equals(binder)) throw new SecurityException("X11 server already owned");
+            if (!owner.asBinder().equals(next.asBinder())) throw new SecurityException("X11 server already owned");
             return;
         }
-        java.util.Objects.requireNonNull(binder).linkToDeath(ownerDied, 0);
-        owner = binder;
+        java.util.Objects.requireNonNull(next).asBinder().linkToDeath(ownerDied, 0);
+        owner = next;
         lifecycle.retain();
         handler.removeCallbacks(deadline);
         handler.post(() -> {
@@ -111,6 +114,64 @@ public final class X11Server extends IX11Server.Stub {
     @Override public void setColorScheme(int value) {
         lifecycle.checkReady(Binder.getCallingUid());
         if (appearance != null) appearance.update(value);
+    }
+
+    @Override public void notificationAction(int peer, int id, String key) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.notificationAction(peer, id, key);
+    }
+
+    @Override public void notificationClosed(int peer, int id, int reason) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.notificationClosed(peer, id, reason);
+    }
+
+    @Override public void trayAction(int peer, int id, int action) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayAction(peer, id, action);
+    }
+
+    @Override public void trayMenuShown(int peer, int id) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayMenuShown(peer, id);
+    }
+
+    @Override public void trayMenuEvent(int peer, int id, int entry) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayMenuEvent(peer, id, entry);
+    }
+
+    private interface OwnerCall { void run(IX11Owner owner) throws RemoteException; }
+
+    /** Settings helper requests, forwarded to the retaining host, which validates them again. */
+    private final class LinuxRequests implements HostedAppearanceBridge.Requests {
+        @Override public void openUri(String uri) { forward(owner -> owner.openUri(uri)); }
+        @Override public void postNotification(int peer, HostedNotification notification) {
+            forward(owner -> owner.postNotification(peer, notification.id(), notification.urgency(),
+                    notification.flags(), notification.timeout(), notification.app(), notification.summary(),
+                    notification.body(), notification.actions()));
+        }
+        @Override public void withdrawNotification(int peer, int id) {
+            forward(owner -> owner.withdrawNotification(peer, id));
+        }
+        @Override public void peerClosed(int peer) { forward(owner -> owner.notificationPeerClosed(peer)); }
+        @Override public void trayItem(int peer, HostedTrayItem item) {
+            byte[] payload = item.encode();
+            forward(owner -> owner.trayItem(peer, payload));
+        }
+        @Override public void trayRemoved(int peer, int id) { forward(owner -> owner.trayRemoved(peer, id)); }
+        @Override public void trayMenu(int peer, HostedTrayMenu menu) {
+            byte[] payload = menu.encode();
+            forward(owner -> owner.trayMenu(peer, payload));
+        }
+    }
+
+    private void forward(OwnerCall call) {
+        IX11Owner current;
+        synchronized (this) { current = owner; }
+        if (current == null || !lifecycle.isReady()) return;
+        try { call.run(current); }
+        catch (RemoteException ended) { requestStop(); }
     }
 
     // Called once at ddxReady, after display allocation and input initialization.
