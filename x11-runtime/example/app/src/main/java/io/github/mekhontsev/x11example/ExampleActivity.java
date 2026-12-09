@@ -5,9 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.os.Binder;
 import android.os.Bundle;
-import android.os.IBinder;
 import android.os.RemoteException;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -17,6 +15,7 @@ import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import io.github.mekhontsev.magicdesk.x11.IX11Owner;
 import io.github.mekhontsev.magicdesk.x11.IX11Server;
 import io.github.mekhontsev.magicdesk.x11.X11Session;
 import io.github.mekhontsev.magicdesk.x11.X11Server;
@@ -30,7 +29,13 @@ public final class ExampleActivity extends Activity {
     private boolean registered;
 
     private final class Connection {
-        final IBinder lifetime = new Binder();
+        // The example retains the server but does not present Linux notifications.
+        final IX11Owner owner = new IX11Owner.Stub() {
+            @Override public void postNotification(int peer, int id, int urgency, int flags, int timeout,
+                    String app, String summary, String body, String[] actions) { }
+            @Override public void withdrawNotification(int peer, int id) { }
+            @Override public void notificationPeerClosed(int peer) { }
+        };
         final Map<Integer, Pane> panes = new LinkedHashMap<>();
         final X11Session session = new X11Session(io.github.mekhontsev.magicdesk.hosted.HostedRenderer.AUTOMATIC,
                 getMainExecutor(), new X11Session.Listener() {
@@ -64,7 +69,7 @@ public final class ExampleActivity extends Activity {
             try {
                 if ("attach".equals(intent.getStringExtra("phase"))) {
                     if (connection.server != null) return;
-                    server.retain(connection.lifetime);
+                    server.retain(connection.owner);
                     connection.server = server;
                 } else if ("ready".equals(intent.getStringExtra("phase")) && connection.server != null &&
                         server.asBinder().equals(connection.server.asBinder())) {
