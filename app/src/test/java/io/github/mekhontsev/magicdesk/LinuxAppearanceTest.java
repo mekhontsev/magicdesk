@@ -17,6 +17,8 @@ public final class LinuxAppearanceTest {
         var env = new HashMap<String, String>();
         launch.configure(env);
         assertTrue(env.isEmpty());
+        LinuxAppearanceLaunch.useExecutorAdmission(env);
+        assertTrue(env.isEmpty());
         assertEquals("", launch.exports());
         assertEquals("exec desktop", launch.command("exec desktop", "/bin/sh"));
     }
@@ -27,6 +29,11 @@ public final class LinuxAppearanceTest {
         launch.configure(env);
         assertEquals("2", env.get("MAGICDESK_COLOR_SCHEME"));
         assertTrue(env.get("MAGICDESK_APPEARANCE_TOKEN").matches("[0-9a-f]{64}"));
+        String token = env.get("MAGICDESK_APPEARANCE_TOKEN");
+        assertFalse(env.get("MAGICDESK_APPEARANCE_SOCKET").isEmpty());
+        LinuxAppearanceLaunch.useExecutorAdmission(env);
+        assertEquals("", env.get("MAGICDESK_APPEARANCE_SOCKET"));
+        assertEquals(token, env.get("MAGICDESK_APPEARANCE_TOKEN"));
         String command = "printf '%s' \"$HOME\"; exec app --arg='value'";
         assertEquals("exec " + ShellCommandLine.quote("/lib ' files/libmagicdesk_linux_settings.so")
                 + " -- '/bin/sh' -c " + ShellCommandLine.quote(command), launch.command(command, "/bin/sh"));

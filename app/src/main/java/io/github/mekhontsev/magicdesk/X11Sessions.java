@@ -602,6 +602,7 @@ final class X11Sessions {
                         launch.renderer, pending.rendererDescription());
                 pending.connect(process.openConnection());
                 if (execution.commands.uid == 2000) {
+                    launch.appearance.admit(execution.commands, resources, process::acceptAppearance);
                     var resource = resources.reserve();
                     try { resource.attach(launch.guestFiles.admit(execution.commands.uid, process::acceptGuestFiles, this::fail)); }
                     catch (java.io.IOException | RuntimeException failure) { resource.close(); throw failure; }

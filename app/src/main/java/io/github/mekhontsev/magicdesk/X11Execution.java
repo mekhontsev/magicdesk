@@ -55,6 +55,7 @@ final class X11Execution {
         String keyboard = HostedKeyboardData.prepare(context, commands, keyboardSource);
         Path directory = Path.of(spec.directory);
         var environment = new java.util.LinkedHashMap<>(spec.environment);
+        if (commands.uid == 2000) LinuxAppearanceLaunch.useExecutorAdmission(environment);
         if (commands.uid == 2000 && !spec.fileEnvironment.isEmpty()) environment.put("MAGICDESK_GUEST_FILES_SOCKET", "");
         environment.put("XKB_CONFIG_ROOT", keyboard);
         return HostedServerProcess.start(spec.arguments, environment, directory, "X11Server-" + spec.id, () -> {

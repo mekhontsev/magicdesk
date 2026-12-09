@@ -68,6 +68,9 @@ public final class WaylandSession implements AutoCloseable {
     public void acceptGuestFiles(ParcelFileDescriptor socket) throws RemoteException {
         server.acceptGuestFiles(socket);
     }
+    public void acceptAppearance(ParcelFileDescriptor socket) throws RemoteException {
+        server.acceptAppearance(socket);
+    }
 
     private final IWaylandServer server;
     private final int executorUid;

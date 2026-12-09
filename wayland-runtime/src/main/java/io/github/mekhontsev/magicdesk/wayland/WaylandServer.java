@@ -370,6 +370,16 @@ public final class WaylandServer extends IWaylandServer.Stub {
         try { return contentFiles.open(uri); }
         catch (IOException e) { throw new IllegalStateException("Cannot open guest file", e); }
     }
+    @Override public void acceptAppearance(ParcelFileDescriptor socket) {
+        try { lifecycle.checkReady(Binder.getCallingUid()); }
+        catch (RuntimeException error) {
+            io.github.mekhontsev.magicdesk.hosted.HostedSocketAdmission.discard(socket);
+            throw error;
+        }
+        if (appearance == null) io.github.mekhontsev.magicdesk.hosted.HostedSocketAdmission.discard(socket);
+        else appearance.offer(socket);
+    }
+
     @Override public void acceptGuestFiles(ParcelFileDescriptor socket) {
         try { lifecycle.checkReady(Binder.getCallingUid()); contentFiles.acceptGuest(socket); }
         catch (RuntimeException error) { closeDescriptor(socket); throw error; }

@@ -88,6 +88,10 @@ file chooser, permission broker or implementation of every desktop portal.
 `HostedAppearanceBridge` publishes changed values in the executor's namespace.
 X11 and Wayland server adapters forward preferences without owning Android
 configuration, changing client privilege or involving frame presentation.
+For a Shell client, the selected executor accepts the Unix connection and
+passes its descriptor to the graphical server. The server verifies the same
+session token as for a direct connection. Neither the renderer nor the client
+changes identity to connect.
 They relay OpenURI requests to the retaining session and its results back to the
 originating helper. `LinuxAddressRequests` validates each address again and
 dispatches it through `AndroidDesktopActionDispatcher`.
@@ -115,6 +119,11 @@ the display server. Credentials are removed from the launched application's
 environment.
 
 ## Build And Checks
+
+To check the Android round trip from a visible Linux application, run
+`python native/linux-settings/test_device.py --session <linux-session-id> --open-uri <url>`.
+This opens the supplied URL on Android and verifies the portal response on the
+originating session bus. It does not require a managed Desktop.
 
 `native/linux-settings/CMakeLists.txt` downloads the pinned, hash-verified dbus
 1.16.2 source and builds client-library support using Meson. `message_bus`

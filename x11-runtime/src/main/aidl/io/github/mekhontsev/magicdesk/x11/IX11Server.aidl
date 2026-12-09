@@ -7,6 +7,7 @@ interface IX11Server {
     ParcelFileDescriptor openConnection();
     oneway void acceptClient(in ParcelFileDescriptor socket);
     oneway void acceptGuestFiles(in ParcelFileDescriptor socket);
+    oneway void acceptAppearance(in ParcelFileDescriptor socket);
     oneway void stop();
     oneway void setColorScheme(int value);
     /** An invoked action of a notification from helper {@code peer}; "default" is the notification itself. */

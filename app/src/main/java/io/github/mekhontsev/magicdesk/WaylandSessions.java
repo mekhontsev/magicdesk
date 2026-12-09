@@ -156,6 +156,7 @@ final class WaylandSessions {
             WORK.execute(() -> {
                 try {
                     if (stopped()) { resource.close(); return; }
+                    execution.appearance.admit(execution.commands, resources, current::acceptAppearance);
                     resource.attach(execution.guestFiles.admit(execution.commands.uid, current::acceptGuestFiles,
                             error -> MAIN.post(() -> fail(error))));
                     MAIN.post(() -> publishClientEndpoint(endpoint));
