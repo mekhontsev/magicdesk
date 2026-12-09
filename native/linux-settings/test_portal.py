@@ -4,7 +4,6 @@ import json
 import os
 import pathlib
 import queue
-import select
 import shutil
 import signal
 import socket
@@ -336,14 +335,21 @@ class PortalTest(unittest.TestCase):
 
     def read(self, process):
         # EVENT_WAIT: fixture response; timeout fails the test, never substitutes success.
-        self.assertTrue(select.select([process.stdout], [], [], 8)[0], "fixture response timeout")
-        return json.loads(process.stdout.readline())
+        try:
+            line = process.lines.get(timeout=8)
+        except queue.Empty:
+            self.fail("fixture response timeout")
+        return json.loads(line)
 
     @contextlib.contextmanager
     def running(self, env, client=CLIENT):
         p = subprocess.Popen([str(HELPER), "--", sys.executable, "-u", "-c", client],
                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True)
+        # A reader thread owns stdout: selecting on the descriptor of a buffered stream misses a
+        # line that an earlier readline already buffered when the fixture printed two at once.
+        p.lines = queue.Queue()
+        threading.Thread(target=lambda: [p.lines.put(line) for line in p.stdout], daemon=True).start()
         try:
             yield p
         finally:
