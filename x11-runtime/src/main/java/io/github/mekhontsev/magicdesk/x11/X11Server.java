@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.x11;
 
+import io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu;
+import io.github.mekhontsev.magicdesk.hosted.HostedTrayItem;
 import android.app.BroadcastOptions;
 import android.content.Context;
 import android.content.Intent;
@@ -134,6 +136,18 @@ public final class X11Server extends IX11Server.Stub {
         if (appearance != null) appearance.notificationClosed(peer, id, reason);
     }
 
+    @Override public void trayAction(int peer, int id, int action) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayAction(peer, id, action);
+    }
+    @Override public void trayMenuShown(int peer, int id) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayMenuShown(peer, id);
+    }
+    @Override public void trayMenuEvent(int peer, int id, int entry) {
+        lifecycle.checkReady(Binder.getCallingUid());
+        if (appearance != null) appearance.trayMenuEvent(peer, id, entry);
+    }
     @Override public void uriOpened(int peer, int request, boolean opened) {
         lifecycle.checkReady(Binder.getCallingUid());
         if (appearance != null) appearance.uriOpened(peer, request, opened);
@@ -156,6 +170,16 @@ public final class X11Server extends IX11Server.Stub {
         @Override public void withdrawNotification(int peer, int id) {
             forward(owner -> owner.withdrawNotification(peer, id));
         }
+        @Override public void trayItem(int peer, HostedTrayItem item) {
+            byte[] payload = item.encode();
+            forward(owner -> owner.trayItem(peer, payload));
+        }
+        @Override public void trayRemoved(int peer, int id) { forward(owner -> owner.trayRemoved(peer, id)); }
+        @Override public void trayMenu(int peer, HostedTrayMenu menu) {
+            byte[] payload = menu.encode();
+            forward(owner -> owner.trayMenu(peer, payload));
+        }
+        @Override public void trayPeerClosed(int peer) { forward(owner -> owner.trayPeerClosed(peer)); }
         @Override public void peerClosed(int peer) { forward(owner -> owner.notificationPeerClosed(peer)); }
     }
 

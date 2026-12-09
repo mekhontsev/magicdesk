@@ -32,15 +32,19 @@ public final class HostedAppearanceBridge implements Closeable {
         void postNotification(int peer, HostedNotification notification);
         /** The application withdrew its notification. */
         void withdrawNotification(int peer, int id);
+        default void trayItem(int peer, HostedTrayItem item) { }
+        default void trayRemoved(int peer, int id) { }
+        default void trayMenu(int peer, HostedTrayMenu menu) { }
+        default void trayPeerClosed(int peer) { }
         /** The notification name or helper was lost; its notifications no longer receive actions. */
         default void peerClosed(int peer) { }
     }
 
     private static final int MAX_PEERS = 16;
     /** Helper to host. */
-    static final int NOTIFY = 2, WITHDRAW = 3, NOTIFICATIONS_ENDED = 4, OPEN_URI = 5;
+    static final int NOTIFY = 2, WITHDRAW = 3, NOTIFICATIONS_ENDED = 4, OPEN_URI = 5, TRAY_ITEM = 6, TRAY_REMOVED = 7, TRAY_MENU = 8;
     /** Host to helper. */
-    static final int SCHEME = 1, ACTION = 2, CLOSED = 3, URI_RESULT = 4;
+    static final int SCHEME = 1, ACTION = 2, CLOSED = 3, URI_RESULT = 4, TRAY_ACTION = 5, TRAY_MENU_SHOWN = 6, TRAY_MENU_EVENT = 7;
     /** Matches the helper's MD_URI_LIMIT. */
     static final int MAX_URI_BYTES = 8192;
     /** Matches the helper's MD_NOTIFY_FRAME_BYTES. */
@@ -99,7 +103,9 @@ public final class HostedAppearanceBridge implements Closeable {
             int length = high << 8 | low;
             int limit = switch (kind) {
                 case NOTIFY -> MAX_NOTIFICATION_BYTES;
-                case WITHDRAW -> 4;
+                case WITHDRAW, TRAY_REMOVED -> 4;
+                case TRAY_ITEM -> HostedTrayItem.FRAME_BYTES;
+                case TRAY_MENU -> HostedTrayMenu.FRAME_BYTES;
                 case NOTIFICATIONS_ENDED -> 0;
                 case OPEN_URI -> 4 + MAX_URI_BYTES;
                 default -> throw new IOException("Unknown Linux settings request");
@@ -109,6 +115,8 @@ public final class HostedAppearanceBridge implements Closeable {
             if (bytes.length != length) throw new IOException("Truncated Linux settings request");
             switch (kind) {
                 case NOTIFICATIONS_ENDED -> requests.peerClosed(peer);
+                case TRAY_ITEM -> requests.trayItem(peer, HostedTrayItem.decode(bytes));
+                case TRAY_MENU -> requests.trayMenu(peer, HostedTrayMenu.decode(bytes));
                 case NOTIFY -> requests.postNotification(peer, HostedNotification.decode(bytes));
                 case OPEN_URI -> {
                     if (length <= 4) throw new IOException("Invalid Linux settings address");
@@ -116,7 +124,8 @@ public final class HostedAppearanceBridge implements Closeable {
                 }
                 default -> {
                     if (length != 4) throw new IOException("Invalid Linux settings identifier");
-                    requests.withdrawNotification(peer, identifier(bytes));
+                    if (kind == WITHDRAW) requests.withdrawNotification(peer, identifier(bytes));
+                    else requests.trayRemoved(peer, identifier(bytes));
                 }
             }
         }
@@ -193,6 +202,31 @@ public final class HostedAppearanceBridge implements Closeable {
     public synchronized void uriOpened(int peer, int request, boolean opened) {
         Peer target = find(peer);
         if (target != null) target.offer(uriResultFrame(request, opened));
+    }
+
+    static byte[] trayActionFrame(int id, int action) {
+        if (id == 0 || !HostedTrayItem.validAction(action)) throw new IllegalArgumentException("Invalid tray action");
+        return frame(TRAY_ACTION, ByteBuffer.allocate(5).putInt(id).put((byte) action).array());
+    }
+    static byte[] trayMenuShownFrame(int id) {
+        if (id == 0) throw new IllegalArgumentException("Invalid tray item");
+        return frame(TRAY_MENU_SHOWN, ByteBuffer.allocate(4).putInt(id).array());
+    }
+    static byte[] trayMenuEventFrame(int id, int entry) {
+        if (id == 0) throw new IllegalArgumentException("Invalid tray item");
+        return frame(TRAY_MENU_EVENT, ByteBuffer.allocate(8).putInt(id).putInt(entry).array());
+    }
+    public synchronized void trayAction(int peer, int id, int action) {
+        Peer target = find(peer);
+        if (target != null) target.offer(trayActionFrame(id, action));
+    }
+    public synchronized void trayMenuShown(int peer, int id) {
+        Peer target = find(peer);
+        if (target != null) target.offer(trayMenuShownFrame(id));
+    }
+    public synchronized void trayMenuEvent(int peer, int id, int entry) {
+        Peer target = find(peer);
+        if (target != null) target.offer(trayMenuEventFrame(id, entry));
     }
 
     private Peer find(int number) {
@@ -275,6 +309,7 @@ public final class HostedAppearanceBridge implements Closeable {
                         stop();
                         // After the last request of this helper, on the same thread.
                         requests.peerClosed(number);
+                        requests.trayPeerClosed(number);
                     }
                 }, "LinuxAppearance-requests").start();
                 while (!closed) {

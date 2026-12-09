@@ -42,4 +42,8 @@ oneway interface IWaylandEvents {
     void withdrawNotification(int peer, int id);
     /** The helper ended; its notifications can no longer report actions. */
     void notificationPeerClosed(int peer);
+    void trayItem(int peer, in byte[] item);
+    void trayRemoved(int peer, int id);
+    void trayMenu(int peer, in byte[] menu);
+    void trayPeerClosed(int peer);
 }

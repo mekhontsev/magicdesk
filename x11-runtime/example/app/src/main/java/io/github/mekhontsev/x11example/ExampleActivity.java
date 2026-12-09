@@ -38,6 +38,10 @@ public final class ExampleActivity extends Activity {
                     String app, String summary, String body, String[] actions) { }
             @Override public void withdrawNotification(int peer, int id) { }
             @Override public void notificationPeerClosed(int peer) { }
+            @Override public void trayItem(int peer, byte[] item) { }
+            @Override public void trayMenu(int peer, byte[] menu) { }
+            @Override public void trayRemoved(int peer, int id) { }
+            @Override public void trayPeerClosed(int peer) { }
         };
     }
 

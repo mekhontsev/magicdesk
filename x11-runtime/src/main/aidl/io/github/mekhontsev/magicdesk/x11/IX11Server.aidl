@@ -18,4 +18,7 @@ interface IX11Server {
     oneway void uriOpened(int peer, int request, boolean opened);
     ParcelFileDescriptor openContentFile(String uri);
     String importContentFile(in ParcelFileDescriptor source, String name);
+    oneway void trayAction(int peer, int id, int action);
+    oneway void trayMenuShown(int peer, int id);
+    oneway void trayMenuEvent(int peer, int id, int entry);
 }

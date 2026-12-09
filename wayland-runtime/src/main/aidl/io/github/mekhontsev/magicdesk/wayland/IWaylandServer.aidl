@@ -50,4 +50,7 @@ interface IWaylandServer {
     oneway void releaseShell(long owner);
     oneway void configureShell(long owner, long surface, long revision, int x, int y, int width, int height);
     oneway void publishToplevel(long owner, long id, String title, String appId, boolean active, boolean maximized, boolean fullscreen, boolean minimized, boolean removed);
+    oneway void trayAction(int peer, int id, int action);
+    oneway void trayMenuShown(int peer, int id);
+    oneway void trayMenuEvent(int peer, int id, int entry);
 }

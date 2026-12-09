@@ -82,6 +82,21 @@ final class WaylandSessions {
         final HostedWindowPresentation presentation;
         private final LinuxAddressRequests addresses;
         private final LinuxNotifications notifications;
+        private final LinuxTray tray;
+        private final LinuxTray.Replies trayReplies = new LinuxTray.Replies() {
+            @Override public void action(int peer, int id, int action) {
+                var current = renderer;
+                if (!stopped() && current != null) current.trayAction(peer, id, action);
+            }
+            @Override public void menuShown(int peer, int id) {
+                var current = renderer;
+                if (!stopped() && current != null) current.trayMenuShown(peer, id);
+            }
+            @Override public void menuEvent(int peer, int id, int entry) {
+                var current = renderer;
+                if (!stopped() && current != null) current.trayMenuEvent(peer, id, entry);
+            }
+        };
         private final LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() {
             @Override public void action(int peer, int id, String key) {
                 var current = renderer;
@@ -229,8 +244,10 @@ final class WaylandSessions {
                     recipe == null ? "" : recipe.sourcePath());
             scalePercent = GraphicalPresentationPreferences.load(context, presentationKey);
             presentation = new HostedWindowPresentation(context, this);
+
             notifications = new LinuxNotifications(context, execution.id, name, presentation, () -> this.recipe,
                     notificationReplies);
+            tray = LinuxTray.of(context, execution.id, name, () -> this.recipe, trayReplies, this::trayChanged);
             addresses = new LinuxAddressRequests(context, name);
         }
 
@@ -318,6 +335,25 @@ final class WaylandSessions {
             if (!stopped()) notifications.post(peer, notification);
         }
         @Override public void withdrawNotification(int peer, int id) { if (!stopped()) notifications.withdraw(peer, id); }
+        @Override public void trayItem(int peer, io.github.mekhontsev.magicdesk.hosted.HostedTrayItem item) {
+            if (!stopped()) tray.item(peer, item);
+        }
+        @Override public void trayRemoved(int peer, int id) { if (!stopped()) tray.removed(peer, id); }
+        @Override public void trayMenu(int peer, io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu menu) {
+            if (!stopped()) tray.menu(peer, menu);
+        }
+        @Override public void trayPeerClosed(int peer) {
+            if (stopped()) return;
+            tray.peerClosed(peer);
+        }
+        private void trayChanged() {
+            if (stopped()) return;
+            final boolean icons = tray.hasIcons();
+            applicationLifetime.icons(icons);
+            if (icons) MAIN.removeCallbacks(applicationTimeout);
+            else if (ready() && application && applicationLifetime.quiescent()) close();
+        }
+
         @Override public void notificationPeerClosed(int peer) {
             if (stopped()) return;
             notifications.peerClosed(peer);
@@ -523,7 +559,7 @@ final class WaylandSessions {
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
             MAIN.removeCallbacks(timeout);
             MAIN.removeCallbacks(applicationTimeout);
-            ResourceCleanup.run(notifications::close, presentation::close, offscreen::close,
+            ResourceCleanup.run(notifications::close, tray::close, presentation::close, offscreen::close,
                     this::unregister, () -> {
                 var connection = renderer;
                 renderer = null;

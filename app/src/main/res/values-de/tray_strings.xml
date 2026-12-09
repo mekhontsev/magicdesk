@@ -1,0 +1,5 @@
+<resources>
+    <string name="tray_show_hidden">Ausgeblendete Symbole anzeigen</string>
+    <string name="tray_hide_icon">Zu ausgeblendeten Symbolen verschieben</string>
+    <string name="tray_show_icon">In der Taskleiste anzeigen</string>
+</resources>

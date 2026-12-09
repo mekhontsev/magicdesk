@@ -35,6 +35,13 @@ public final class HostedAppearanceBridgeTest {
             events.add("notify " + peer + " " + notification.id() + " " + notification.summary());
         }
         @Override public void withdrawNotification(int peer, int id) { events.add("withdraw " + peer + " " + id); }
+        @Override public void trayItem(int peer, HostedTrayItem item) {
+            events.add("tray " + peer + " " + item.id() + " " + item.label());
+        }
+        @Override public void trayRemoved(int peer, int id) { events.add("untray " + peer + " " + id); }
+        @Override public void trayMenu(int peer, HostedTrayMenu menu) {
+            events.add("menu " + peer + " " + menu.item() + " " + menu.entries().size());
+        }
         @Override public void peerClosed(int peer) { events.add("closed " + peer); }
     }
 
@@ -122,6 +129,27 @@ public final class HostedAppearanceBridgeTest {
         }
     }
 
+    private static byte[] removal(int id) {
+        return frame(HostedAppearanceBridge.TRAY_REMOVED, new byte[] {(byte) (id >>> 24), (byte) (id >>> 16),
+                (byte) (id >>> 8), (byte) id});
+    }
+    @Test public void trayFramesCarryTheirHelper() throws IOException {
+        byte[] item = HostedTrayItemTest.payload(3, HostedTrayItem.ACTIVE, 0, "nm-applet", "Network", "",
+                HostedTrayItem.ICON_NONE, new byte[0]);
+        byte[] menu = HostedTrayMenuTest.payload(3, new int[] {10, 0, HostedTrayMenu.ENABLED}, "Quit");
+        assertEquals(List.of("tray 7 3 Network", "menu 7 3 1", "notify 7 1 Shown", "untray 7 3"),
+                read(frame(HostedAppearanceBridge.TRAY_ITEM, item), frame(HostedAppearanceBridge.TRAY_MENU, menu),
+                        notification(1, "Shown"), removal(3)));
+        byte[] pixmap = new byte[HostedTrayItem.PIXMAP_EDGE * HostedTrayItem.PIXMAP_EDGE * 4];
+        assertEquals(List.of("tray 7 4 Largest"), read(frame(HostedAppearanceBridge.TRAY_ITEM,
+                HostedTrayItemTest.argb(4, "Largest", HostedTrayItem.PIXMAP_EDGE, HostedTrayItem.PIXMAP_EDGE, pixmap))));
+        for (byte[] invalid : List.of(removal(0), frame(HostedAppearanceBridge.TRAY_REMOVED, new byte[] {0, 0, 1}),
+                frame(HostedAppearanceBridge.TRAY_ITEM, java.util.Arrays.copyOf(item, item.length - 1)),
+                frame(HostedAppearanceBridge.TRAY_MENU, HostedTrayMenuTest.payload(3,
+                        new int[] {10, 1, HostedTrayMenu.ENABLED}, "Orphan")))) {
+            assertThrows(IOException.class, () -> read(invalid));
+        }
+    }
     @Test public void hostFramesMatchTheHelper() {
         assertArrayEquals(new byte[] {1, 0, 1, 2}, HostedAppearanceBridge.schemeFrame(HostedColorScheme.LIGHT));
         assertArrayEquals(join(new byte[] {2, 0, 11, 0, 0, 0, 5}, "default".getBytes(StandardCharsets.US_ASCII)),
@@ -131,6 +159,15 @@ public final class HostedAppearanceBridgeTest {
         assertArrayEquals(new byte[] {4, 0, 5, 0, 0, 0, 9, 1}, HostedAppearanceBridge.uriResultFrame(9, true));
         assertArrayEquals(new byte[] {4, 0, 5, (byte) 0x80, 0, 0, 0, 0},
                 HostedAppearanceBridge.uriResultFrame(Integer.MIN_VALUE, false));
+        assertArrayEquals(new byte[] {5, 0, 5, 0, 0, 0, 9, HostedTrayItem.SCROLL_DOWN},
+                HostedAppearanceBridge.trayActionFrame(9, HostedTrayItem.SCROLL_DOWN));
+        assertArrayEquals(new byte[] {6, 0, 4, 0, 0, 0, 9}, HostedAppearanceBridge.trayMenuShownFrame(9));
+        assertArrayEquals(new byte[] {7, 0, 8, 0, 0, 0, 9, (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff},
+                HostedAppearanceBridge.trayMenuEventFrame(9, -1));
+        assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.trayActionFrame(9, 0));
+        assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.trayActionFrame(9, 6));
+        assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.trayActionFrame(0, 1));
+        assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.trayMenuShownFrame(0));
         assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.uriResultFrame(0, true));
         assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.schemeFrame(3));
         assertThrows(IllegalArgumentException.class, () -> HostedAppearanceBridge.actionFrame(5, ""));

@@ -9,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import uuid
@@ -97,6 +98,172 @@ def action(id, key):
 
 def closed(id, reason):
     return frame(3, id.to_bytes(4, "big") + bytes([reason]))
+
+
+def tray_item(payload):
+    """Decodes a helper tray item frame (native/linux-settings/tray.h)."""
+    at = 0
+    def take(count):
+        nonlocal at
+        value = payload[at:at + count]
+        at += count
+        return value
+    def number(width):
+        return int.from_bytes(take(width), "big")
+    def text(width):
+        return take(number(width)).decode()
+    result = {"id": number(4), "status": number(1), "flags": number(1), "item": text(1), "title": text(2),
+              "tooltip": text(2), "format": number(1)}
+    icon = take(number(2))
+    if result["format"] == 1:
+        result["size"] = (int.from_bytes(icon[0:2], "big"), int.from_bytes(icon[2:4], "big"))
+        result["pixel"] = icon[4:8].hex()
+        assert len(icon) == 4 + result["size"][0] * result["size"][1] * 4
+    else:
+        assert result["format"] == 0 and not icon
+    assert at == len(payload), (at, len(payload))
+    return result
+
+
+def tray_menu(payload):
+    """Decodes a helper tray menu frame into (item, [(id, depth, flags, label)])."""
+    item, count, at, entries = int.from_bytes(payload[0:4], "big"), int.from_bytes(payload[4:6], "big"), 6, []
+    for _ in range(count):
+        label = payload[at + 7:at + 7 + payload[at + 6]].decode()
+        entries.append((int.from_bytes(payload[at:at + 4], "big", signed=True), payload[at + 4], payload[at + 5], label))
+        at += 7 + payload[at + 6]
+    assert at == len(payload), (at, len(payload))
+    return item, entries
+
+
+def tray_action(id, action):
+    return frame(5, id.to_bytes(4, "big") + bytes([action]))
+
+
+# A StatusNotifierItem with a dbusmenu, as KDE and Qt applications export them. It registers
+# by its well-known name once the helper's watcher appears, reports the calls it receives and
+# follows commands from the test.
+TRAY = r"""
+import json, os, sys
+from gi.repository import Gio, GLib
+
+ITEM = '''<node><interface name='org.kde.StatusNotifierItem'>
+<method name='Activate'><arg type='i' direction='in'/><arg type='i' direction='in'/></method>
+<method name='SecondaryActivate'><arg type='i' direction='in'/><arg type='i' direction='in'/></method>
+<method name='ContextMenu'><arg type='i' direction='in'/><arg type='i' direction='in'/></method>
+<method name='Scroll'><arg type='i' direction='in'/><arg type='s' direction='in'/></method>
+<signal name='NewTitle'/><signal name='NewStatus'><arg type='s'/></signal>
+<property name='Id' type='s' access='read'/><property name='Title' type='s' access='read'/>
+<property name='Status' type='s' access='read'/><property name='IconName' type='s' access='read'/>
+<property name='IconPixmap' type='a(iiay)' access='read'/>
+<property name='ToolTip' type='(sa(iiay)ss)' access='read'/>
+<property name='ItemIsMenu' type='b' access='read'/><property name='Menu' type='o' access='read'/>
+</interface></node>'''
+MENU = '''<node><interface name='com.canonical.dbusmenu'>
+<method name='GetLayout'><arg type='i' direction='in'/><arg type='i' direction='in'/><arg type='as' direction='in'/>
+<arg type='u' direction='out'/><arg type='(ia{sv}av)' direction='out'/></method>
+<method name='Event'><arg type='i' direction='in'/><arg type='s' direction='in'/><arg type='v' direction='in'/>
+<arg type='u' direction='in'/></method>
+<method name='AboutToShow'><arg type='i' direction='in'/><arg type='b' direction='out'/></method>
+<signal name='LayoutUpdated'><arg type='u'/><arg type='i'/></signal>
+</interface></node>'''
+NAME = "org.kde.StatusNotifierItem-%d-1" % os.getpid()
+state = {"Title": "Fixture", "Status": "Active", "quit": "_Quit", "revision": 1}
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+loop = GLib.MainLoop()
+
+def say(value):
+    print(json.dumps(value), flush=True)
+
+def pixmap(edge, pixel):
+    return (edge, edge, bytes(pixel) * (edge * edge))
+
+pixmaps = GLib.Variant("a(iiay)", [pixmap(16, [0xff, 1, 1, 1]), pixmap(48, [0xff, 0x11, 0x22, 0x33]),
+                                  pixmap(256, [0xff, 2, 2, 2])])
+
+def item_property(connection, sender, path, interface, name):
+    # GDBus answers Properties.GetAll itself, one property at a time.
+    if name == "Id":
+        say({"call": "GetAll"})
+    values = {"Id": GLib.Variant("s", "md-fixture"), "Title": GLib.Variant("s", state["Title"]),
+              "Status": GLib.Variant("s", state["Status"]), "IconName": GLib.Variant("s", "md-missing-icon"),
+              "IconPixmap": pixmaps,
+              "ToolTip": GLib.Variant("(sa(iiay)ss)", ("", [], "Fixture tip", "Details")),
+              "ItemIsMenu": GLib.Variant("b", False), "Menu": GLib.Variant("o", "/MenuBar")}
+    return values.get(name)
+
+def call(connection, sender, path, interface, method, parameters, invocation):
+    arguments = list(parameters.unpack())
+    say({"call": method, "args": arguments})
+    if method == "GetLayout":
+        s, i, b = (lambda v: GLib.Variant("s", v)), (lambda v: GLib.Variant("i", v)), (lambda v: GLib.Variant("b", v))
+        def node(id, properties, children=()):
+            return (id, properties, [GLib.Variant("(ia{sv}av)", node(*child)) for child in children])
+        children = [
+            (1, {"label": s("Show window"), "toggle-type": s("checkmark"), "toggle-state": i(1)}),
+            (2, {"type": s("separator")}),
+            (3, {"label": s("Status"), "children-display": s("submenu")}, [
+                (4, {"label": s("Online"), "toggle-type": s("radio"), "toggle-state": i(1)}),
+                (5, {"label": s("_Away"), "toggle-type": s("radio"), "toggle-state": i(0), "enabled": b(False)})]),
+            (7, {"label": s("Hidden"), "visible": b(False)}),
+            (6, {"label": s(state["quit"])})]
+        invocation.return_value(GLib.Variant("(u(ia{sv}av))", (state["revision"], node(0, {}, children))))
+    elif method == "AboutToShow":
+        invocation.return_value(GLib.Variant("(b)", (False,)))
+    else:
+        invocation.return_value(None)
+
+# Newer PyGObject names the same registration register_object_with_closures2.
+register = getattr(bus, "register_object_with_closures2", None) or bus.register_object
+register("/StatusNotifierItem", Gio.DBusNodeInfo.new_for_xml(ITEM).interfaces[0], call, item_property, None)
+register("/MenuBar", Gio.DBusNodeInfo.new_for_xml(MENU).interfaces[0], call, None, None)
+owner = Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.NONE, None, None)
+
+def registered(connection, result):
+    connection.call_finish(result)
+    say({"registered": NAME})
+
+# KDE exports an item on a different connection from the one registering it.
+registrar = Gio.DBusConnection.new_for_address_sync(os.environ["DBUS_SESSION_BUS_ADDRESS"],
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+        None, None)
+def watcher(connection, name, name_owner):
+    registrar.call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
+                    "RegisterStatusNotifierItem", GLib.Variant("(s)", (NAME,)), None, Gio.DBusCallFlags.NONE, 3000,
+                    None, registered)
+
+def watcher_gone(connection, name):
+    say({"watcher": "gone"})
+
+Gio.bus_watch_name_on_connection(bus, "org.kde.StatusNotifierWatcher", Gio.BusNameWatcherFlags.NONE,
+                                 watcher, watcher_gone)
+
+def emit(path, interface, signal, value=None):
+    bus.emit_signal(None, path, interface, signal, value)
+
+def command(channel, condition):
+    line = sys.stdin.readline()
+    if not line:
+        loop.quit()
+        return False
+    order = json.loads(line)
+    if "title" in order:
+        state["Title"] = order["title"]
+        emit("/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewTitle")
+    if "status" in order:
+        state["Status"] = order["status"]
+        emit("/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewStatus", GLib.Variant("(s)", (order["status"],)))
+    if "quit" in order:
+        state["quit"] = order["quit"]
+        state["revision"] += 1
+        emit("/MenuBar", "com.canonical.dbusmenu", "LayoutUpdated", GLib.Variant("(ui)", (state["revision"], 0)))
+    if order.get("release"):
+        Gio.bus_unown_name(owner)
+    return True
+
+GLib.io_add_watch(GLib.IOChannel.unix_new(0), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, command)
+loop.run()
+"""
 
 
 def uri_result(request, opened):
@@ -244,7 +411,7 @@ class PortalTest(unittest.TestCase):
         return json.loads(line)
 
     @contextlib.contextmanager
-    def running(self, env, client=CLIENT):
+    def running(self, env, client=CLIENT, *, stop_services=False):
         p = subprocess.Popen([str(HELPER), "--", sys.executable, "-u", "-c", client],
                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, start_new_session=True)
@@ -260,6 +427,10 @@ class PortalTest(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
+            if stop_services:
+                # D-Bus activation may leave a KDE service alive on the fixture's private bus.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGTERM)
             reader.join(timeout=8)
             self.assertFalse(reader.is_alive(), "fixture stdout did not close")
             errors = p.stderr.read()
@@ -451,6 +622,125 @@ class PortalTest(unittest.TestCase):
             finally:
                 peer.close()
 
+    def tray_frame(self, peer, kind):
+        received = receive_frame(peer)
+        self.assertIsNotNone(received, "helper closed its connection")
+        self.assertEqual(kind, received[0], received)
+        return received[1]
+
+    def command(self, p, order):
+        p.stdin.write((order if isinstance(order, str) else json.dumps(order)) + "\n")
+        p.stdin.flush()
+
+    def test_tray_items_reach_the_host_and_return_actions(self):
+        with preferences() as (env, peers), self.running(env, TRAY) as p:
+            # Replies to the registrar and requests to the item are on independent connections.
+            first, second = self.read(p), self.read(p)
+            self.assertEqual("GetAll", (first | second)["call"])
+            name = (first | second)["registered"]
+            peer = peers.get(timeout=5)
+            try:
+                item = tray_item(self.tray_frame(peer, 6))
+                identifier = item.pop("id")
+                # The smallest pixmap of at least 32 pixels; ItemIsMenu is false and a menu is exported.
+                # The reply carries all pixmaps in one message larger than 256 KiB.
+                self.assertEqual({"status": 1, "flags": 2, "item": "md-fixture", "title": "Fixture",
+                                  "tooltip": "Fixture tip\nDetails", "format": 1, "size": (48, 48),
+                                  "pixel": "ff112233"}, item)
+                self.assertEqual("GetLayout", self.read(p)["call"])
+                self.assertEqual((identifier, [(1, 0, 1 | 4 | 16, "Show window"), (2, 0, 2, ""),
+                                               (3, 0, 1 | 32, "Status"), (4, 1, 1 | 8 | 16, "Online"),
+                                               (5, 1, 8, "Away"), (6, 0, 1, "Quit")]),
+                                 tray_menu(self.tray_frame(peer, 8)))
+
+                peer.sendall(tray_action(identifier, 1))
+                self.assertEqual({"call": "Activate", "args": [0, 0]}, self.read(p))
+                # Actions for unknown icons reach nobody.
+                peer.sendall(tray_action(identifier + 1, 1))
+                peer.sendall(tray_action(identifier, 4))
+                self.assertEqual({"call": "Scroll", "args": [120, "vertical"]}, self.read(p))
+                peer.sendall(tray_action(identifier, 5))
+                self.assertEqual({"call": "Scroll", "args": [-120, "vertical"]}, self.read(p))
+                peer.sendall(tray_action(identifier, 2))
+                self.assertEqual("SecondaryActivate", self.read(p)["call"])
+                peer.sendall(tray_action(identifier, 3))
+                self.assertEqual("ContextMenu", self.read(p)["call"])
+
+                # Showing the menu lets the application fill it, then reads it again.
+                peer.sendall(frame(6, identifier.to_bytes(4, "big")))
+                self.assertEqual({"call": "AboutToShow", "args": [0]}, self.read(p))
+                self.assertEqual("GetLayout", self.read(p)["call"])
+                self.assertEqual(identifier, tray_menu(self.tray_frame(peer, 8))[0])
+                peer.sendall(frame(7, identifier.to_bytes(4, "big") + (6).to_bytes(4, "big")))
+                self.assertEqual({"call": "Event", "args": [6, "clicked", 0, 0]}, self.read(p))
+
+                self.command(p, {"title": "Renamed"})
+                self.assertEqual("GetAll", self.read(p)["call"])
+                self.assertEqual("Renamed", tray_item(self.tray_frame(peer, 6))["title"])
+                self.command(p, {"status": "Passive"})
+                self.assertEqual("GetAll", self.read(p)["call"])
+                self.assertEqual(0, tray_item(self.tray_frame(peer, 6))["status"])
+                self.command(p, {"quit": "E_xit"})
+                self.assertEqual("GetLayout", self.read(p)["call"])
+                self.assertEqual((6, 0, 1, "Exit"), tray_menu(self.tray_frame(peer, 8))[1][-1])
+
+                # Releasing the item's name removes its icon.
+                self.command(p, {"release": True})
+                self.assertEqual((7, identifier.to_bytes(4, "big")), receive_frame(peer))
+
+                # A malformed tray action ends the worker and releases the watcher.
+                peer.sendall(tray_action(identifier, 6))
+                self.assertIsNone(receive_frame(peer))
+                self.assertEqual({"watcher": "gone"}, self.read(p))
+                self.assertTrue(name.startswith("org.kde.StatusNotifierItem-"))
+            finally:
+                peer.close()
+
+    @unittest.skipUnless(all(shutil.which(p) for p in ("kwalletmanager5", "kwriteconfig6", "dbus-monitor")),
+                         "optional KDE tray application is not installed")
+    def test_real_kde_tray_command_and_exit(self):
+        client = r'''
+import json, subprocess, sys
+def say(s): print(json.dumps(s), flush=True)
+with subprocess.Popen(["dbus-monitor", "--session", "type='method_call',member='closeAllWallets'"],
+                      stdout=subprocess.PIPE, text=True) as monitor:
+    try:
+        assert monitor.stdout.readline()
+        with subprocess.Popen(["kwalletmanager5"]) as app:
+            try:
+                for line in monitor.stdout:
+                    if "member=closeAllWallets" in line:
+                        say("action delivered")
+                        break
+                else: raise RuntimeError("D-Bus monitor ended")
+            finally:
+                app.terminate()
+        say("application closed")
+        input()  # Keep the bus alive until the host observes removal.
+    finally: monitor.terminate()
+'''
+        with tempfile.TemporaryDirectory() as home, preferences() as (env, peers):
+            env.update(HOME=home, XDG_CONFIG_HOME=home, XDG_DATA_HOME=home, XDG_RUNTIME_DIR=home,
+                       QT_QPA_PLATFORM="offscreen", LANG="C", LC_ALL="C")
+            subprocess.run(["kwriteconfig6", "--file", "kwalletrc", "--group", "Wallet",
+                            "--key", "Launch Manager", "true"], env=env, check=True)
+            with self.running(env, client, stop_services=True) as p, peers.get(timeout=5) as peer:
+                item = tray_item(self.tray_frame(peer, 6))
+                self.assertTrue(item["title"])
+                ident, rows = tray_menu(self.tray_frame(peer, 8))
+                self.assertEqual(item["id"], ident)
+                action = next(i for i, _, _, label in rows if label == "Close All Wallets")
+                peer.sendall(frame(7, ident.to_bytes(4, "big") + action.to_bytes(4, "big", signed=True)))
+                self.assertEqual("action delivered", self.read(p))
+                self.assertEqual("application closed", self.read(p))
+                while True:
+                    kind, payload = receive_frame(peer)
+                    if kind == 7:
+                        self.assertEqual(ident, int.from_bytes(payload, "big"))
+                        break
+                p.stdin.write("\n")
+                p.stdin.flush()
+
     def test_large_messages_do_not_end_the_worker(self):
         with preferences() as (env, peers), self.running(env, LARGE_NOTIFICATION) as p:
             peer = peers.get(timeout=5)
@@ -558,7 +848,7 @@ with subprocess.Popen([helper, "--", sys.executable, "-c", "print('ready',flush=
         app.communicate("\\n", timeout=5)
 '''
         for timing in ("before", "after"):
-            for name in ("org.freedesktop.Notifications", "org.freedesktop.portal.Desktop"):
+            for name in ("org.freedesktop.Notifications", "org.freedesktop.portal.Desktop", "org.kde.StatusNotifierWatcher"):
                 with self.subTest(name=name, timing=timing), preferences() as (env, peers):
                     run = subprocess.run(["dbus-run-session", "--", sys.executable, "-c", command,
                                           str(HELPER), name, timing], env=env, capture_output=True, text=True, timeout=20)

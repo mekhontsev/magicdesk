@@ -3,6 +3,7 @@
 #endif
 #include "portal.h"
 #include "notifications.h"
+#include "tray.h"
 #include "bus_agent.h"
 #include "web_session.h"
 #include "../magicdesk_child_fds.h"
@@ -118,8 +119,12 @@ static int forward_close(void *owner, uint32_t id) {
 }
 
 
+static int forward_tray(void *owner, unsigned char kind, const unsigned char *payload, size_t length) {
+    return send_frame(*(int *)owner, kind, payload, length);
+}
+
 /* A malformed host frame ends the worker, like a closed endpoint. */
-static int host_frame(MdSettings *settings, MdNotifications *notifications,
+static int host_frame(MdSettings *settings, MdNotifications *notifications, MdTray *tray,
         unsigned char kind, const unsigned char *payload, size_t length) {
     if (kind == 1 && length == 1 && payload[0] <= 2) {
         md_settings_changed(settings, payload[0]);
@@ -138,10 +143,15 @@ static int host_frame(MdSettings *settings, MdNotifications *notifications,
         md_settings_uri_opened(settings, read_u32(payload), payload[4]);
         return 0;
     }
-    return -1;
+    if (kind == 5 && length == 5 && payload[4] >= MD_TRAY_ACTIVATE && payload[4] <= MD_TRAY_SCROLL_DOWN)
+        md_tray_action(tray, read_u32(payload), payload[4]);
+    else if (kind == 6 && length == 4) md_tray_menu_shown(tray, read_u32(payload));
+    else if (kind == 7 && length == 8) md_tray_menu_event(tray, read_u32(payload), (int32_t)read_u32(payload + 4));
+    else return -1;
+    return 0;
 }
 
-struct services { MdSettings *settings; MdBusService *notifications; int endpoint; };
+struct services { MdSettings *settings; MdBusService *notifications; MdTray *tray; int endpoint; };
 
 static DBusHandlerResult name_lost(DBusConnection *bus, DBusMessage *signal, void *data) {
     (void)bus;
@@ -153,6 +163,8 @@ static DBusHandlerResult name_lost(DBusConnection *bus, DBusMessage *signal, voi
     if (dbus_message_get_args(signal, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_INVALID)) {
         if (owned->settings->service.bus && !strcmp(name, owned->settings->service.name))
             md_settings_close(owned->settings);
+        if (owned->tray->service.bus && !strcmp(name, owned->tray->service.name))
+            md_tray_close(owned->tray);
         if (owned->notifications->bus && !strcmp(name, owned->notifications->name)) {
             md_service_drop(owned->notifications);
             if (send_frame(owned->endpoint, 4, "", 0)) shutdown(owned->endpoint, SHUT_RDWR);
@@ -166,6 +178,7 @@ static void serve(int ready) {
     unsigned char kind, payload[HOST_FRAME_LIMIT + 1], status = 0;
     size_t length;
     MdSettings settings = {0};
+    MdTray tray = {0};
     MdNotifications notifications = {0};
     DBusConnection *bus = NULL;
     /* The host's first frame is the current color scheme. */
@@ -177,18 +190,19 @@ static void serve(int ready) {
     /* Image hints arrive inline, even though only bounded text/actions are forwarded. */
     dbus_connection_set_max_message_size(bus, 8 << 20);
     dbus_connection_set_max_received_size(bus, 16 << 20);
-    struct services owned = {&settings, &notifications.service, preferences};
+    struct services owned = {&settings, &notifications.service, &tray, preferences};
     if (!dbus_connection_add_filter(bus, name_lost, &owned, NULL)) goto done;
     md_settings_open(&settings, bus, payload[0], forward_uri, &preferences);
     md_notifications_open(&notifications, bus, forward_notification, forward_close, &preferences);
-    if (!settings.service.bus && !notifications.service.bus) goto done;
+    md_tray_open(&tray, bus, forward_tray, &preferences);
+    if (!settings.service.bus && !notifications.service.bus && !tray.service.bus) goto done;
     int busfd;
     if (!dbus_connection_get_unix_fd(bus, &busfd)) goto done;
     status = 1;
     if (write(ready, &status, 1) != 1) goto done;
     close(ready); ready = -1;
     for (;;) {
-        if ((!settings.service.bus && !notifications.service.bus) || !dbus_connection_get_is_connected(bus)) break;
+        if ((!settings.service.bus && !notifications.service.bus && !tray.service.bus) || !dbus_connection_get_is_connected(bus)) break;
         DBusDispatchStatus dispatch = dbus_connection_get_dispatch_status(bus);
         struct pollfd fds[] = {
             {.fd = preferences, .events = POLLIN},
@@ -200,13 +214,14 @@ static void serve(int ready) {
         if (result < 0 || (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
         /* EVENT_WAIT: the rest of a host frame; the endpoint's receive deadline ends the worker. */
         if ((fds[0].revents & POLLIN) && (read_frame(preferences, &kind, payload, &length)
-                || host_frame(&settings, &notifications, kind, payload, length))) break;
+                || host_frame(&settings, &notifications, &tray, kind, payload, length))) break;
         if (!dbus_connection_read_write(bus, 0)) break;
         for (unsigned i = 0; i < 64 && dbus_connection_get_dispatch_status(bus) == DBUS_DISPATCH_DATA_REMAINS; i++)
             if (dbus_connection_dispatch(bus) == DBUS_DISPATCH_NEED_MEMORY) goto done;
     }
 done:
     if (bus) {
+        md_tray_close(&tray);
         md_service_drop(&notifications.service);
         md_settings_close(&settings);
         /* EVENT_WAIT: final OpenURI responses reach the bus; expiry abandons them with the connection. */

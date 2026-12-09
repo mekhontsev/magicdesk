@@ -57,6 +57,20 @@ GTK3 must have the named theme installed in its Linux environment. Termux suppli
 theme name while falling back to light styling. MagicDesk does not install themes
 or modify the user's GTK configuration.
 
+## Application Tray
+
+On an individual application's session bus, the helper can own
+`org.kde.StatusNotifierWatcher`. An existing watcher keeps its name. The
+Desktop tray next to Quick Controls shows application icons, sends activation
+to their owner and displays their D-Bus menus. Losing a notification service
+does not remove tray icons. Losing an item, its helper, or its session does.
+An application with a live tray icon can close its last window without ending
+the session. Whole-desktop sessions continue to use their own tray.
+
+The theme chooses the order and placement of system indicators. A context
+click or long press moves a system or Linux indicator into the overflow; the
+overflow menu can show it again. Passive Linux icons start in the overflow.
+
 ## Protocols
 
 - X11 publishes `Net/ThemeName` (`Adwaita` or `Adwaita-dark`) together with its
@@ -140,5 +154,8 @@ changes, OpenURI responses for host-accepted, host-declined, unanswered, closed
 and refused requests, unavailable portal interfaces, existing-provider priority,
 missing-bus fallback and exclusion of daemon/tool build targets. Override
 `MAGICDESK_SETTINGS_HELPER` to select the helper built by Gradle. The test requires
-`gdbus`, `dbus-run-session`, and Python GObject bindings for the large image-hint
-fixture on the test host; these are not APK dependencies.
+`gdbus`, `dbus-run-session`, and Python GObject bindings on the test host.
+It checks tray registration, activation, menu commands, removal and watcher
+handover. With `kwalletmanager5`, `kwriteconfig6` and `dbus-monitor` installed,
+it also selects a real KDE application's menu command on a private test bus.
+These tools are not APK dependencies.

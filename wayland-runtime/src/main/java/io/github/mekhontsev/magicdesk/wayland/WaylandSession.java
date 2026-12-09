@@ -1,4 +1,6 @@
 package io.github.mekhontsev.magicdesk.wayland;
+import io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu;
+import io.github.mekhontsev.magicdesk.hosted.HostedTrayItem;
 import io.github.mekhontsev.magicdesk.hosted.FramePresentation;
 import io.github.mekhontsev.magicdesk.hosted.HostedFrame;
 import io.github.mekhontsev.magicdesk.hosted.HostedFramePresenter;
@@ -50,6 +52,10 @@ public final class WaylandSession implements AutoCloseable {
         /** The application closed its notification. */
         default void withdrawNotification(int peer, int id) { }
         /** The helper ended; its notifications can no longer report actions. */
+        default void trayItem(int peer, HostedTrayItem item) { }
+        default void trayRemoved(int peer, int id) { }
+        default void trayMenu(int peer, HostedTrayMenu menu) { }
+        default void trayPeerClosed(int peer) { }
         default void notificationPeerClosed(int peer) { }
     }
     public interface ShellListener {
@@ -160,6 +166,28 @@ public final class WaylandSession implements AutoCloseable {
         @Override public void withdrawNotification(int peer, int id) {
             checkCaller();
             main.post(() -> { if (!closed.get()) listener.withdrawNotification(peer, id); });
+        }
+        @Override public void trayItem(int peer, byte[] payload) {
+            checkCaller();
+            HostedTrayItem item;
+            try { item = HostedTrayItem.decode(payload); }
+            catch (java.io.IOException invalid) { android.util.Log.w("LinuxTray", "Invalid Wayland tray item", invalid); return; }
+            main.post(() -> { if (!closed.get()) listener.trayItem(peer, item); });
+        }
+        @Override public void trayRemoved(int peer, int id) {
+            checkCaller();
+            main.post(() -> { if (!closed.get()) listener.trayRemoved(peer, id); });
+        }
+        @Override public void trayMenu(int peer, byte[] payload) {
+            checkCaller();
+            HostedTrayMenu menu;
+            try { menu = HostedTrayMenu.decode(payload); }
+            catch (java.io.IOException invalid) { android.util.Log.w("LinuxTray", "Invalid Wayland tray menu", invalid); return; }
+            main.post(() -> { if (!closed.get()) listener.trayMenu(peer, menu); });
+        }
+        @Override public void trayPeerClosed(int peer) {
+            checkCaller();
+            main.post(() -> { if (!closed.get()) listener.trayPeerClosed(peer); });
         }
         @Override public void notificationPeerClosed(int peer) {
             checkCaller();
@@ -510,19 +538,29 @@ public final class WaylandSession implements AutoCloseable {
     /** Reports an invoked notification action to the helper that posted the notification. */
     public void notificationAction(int peer, int id, String key) {
         HostedNotification.requireActionKey(key);
-        notificationEvent(() -> server.notificationAction(peer, id, key));
+        helperEvent(() -> server.notificationAction(peer, id, key));
     }
 
     /** Reports a notification closed in Android, with a freedesktop closure reason. */
     public void notificationClosed(int peer, int id, int reason) {
-        notificationEvent(() -> server.notificationClosed(peer, id, reason));
+        helperEvent(() -> server.notificationClosed(peer, id, reason));
     }
 
+    public void trayAction(int peer, int id, int action) {
+        if (!HostedTrayItem.validAction(action)) throw new IllegalArgumentException("Invalid tray action");
+        helperEvent(() -> server.trayAction(peer, id, action));
+    }
+    public void trayMenuShown(int peer, int id) {
+        helperEvent(() -> server.trayMenuShown(peer, id));
+    }
+    public void trayMenuEvent(int peer, int id, int entry) {
+        helperEvent(() -> server.trayMenuEvent(peer, id, entry));
+    }
     private void uriOpened(int peer, int request, boolean opened) {
-        notificationEvent(() -> server.uriOpened(peer, request, opened));
+        helperEvent(() -> server.uriOpened(peer, request, opened));
     }
 
-    private void notificationEvent(Command command) {
+    private void helperEvent(Command command) {
         handler.post(() -> {
             if (closed.get()) return;
             // The server's death ends the session; a lost event must not end it first.

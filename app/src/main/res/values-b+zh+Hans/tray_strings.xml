@@ -1,0 +1,5 @@
+<resources>
+    <string name="tray_show_hidden">显示隐藏的图标</string>
+    <string name="tray_hide_icon">移到隐藏的图标</string>
+    <string name="tray_show_icon">显示在任务栏</string>
+</resources>

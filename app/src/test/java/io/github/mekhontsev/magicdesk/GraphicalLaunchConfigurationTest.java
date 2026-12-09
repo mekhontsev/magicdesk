@@ -14,19 +14,27 @@ public class GraphicalLaunchConfigurationTest {
                 static int load(Context c, String key) { return 100; }
             }
             static class HostedWindowPresentation { HostedWindowPresentation(Context c, Session s) { } }
+            static class LinuxAddressRequests { LinuxAddressRequests(Context c, String name) { } }
             static class LinuxNotifications {
                 interface Replies { }
                 LinuxNotifications(Context c, String session, String name, HostedWindowPresentation presentation,
                         java.util.function.Supplier<RecentApplicationStore.Entry> recipe, Replies replies) { }
             }
-            static class LinuxAddressRequests { LinuxAddressRequests(Context c, String name) { } }
+            static class LinuxTray {
+                interface Replies { }
+                static LinuxTray of(Context c, String session, String name,
+                        java.util.function.Supplier<RecentApplicationStore.Entry> recipe, Replies replies, Runnable presence) {
+                    return new LinuxTray();
+                }
+            }
             static class Session {
                 Context context; String name, presentationKey; WaylandExecution execution;
                 RecentApplicationStore.Entry recipe; boolean desktop, application; int scalePercent;
                 HostedWindowPresentation presentation;
-                LinuxAddressRequests addresses;
-                LinuxNotifications notifications;
+                LinuxAddressRequests addresses; LinuxNotifications notifications; LinuxTray tray;
                 LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() { };
+                LinuxTray.Replies trayReplies = new LinuxTray.Replies() { };
+                void trayChanged() { }
             """ + RuntimeSourceFixture.methods("WaylandSessions", "<init>").replace("private WaylandSessions() { }", "") + """
             }
             public static void verify() {

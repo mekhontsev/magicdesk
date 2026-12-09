@@ -1,0 +1,5 @@
+<resources>
+    <string name="tray_show_hidden">Show hidden icons</string>
+    <string name="tray_hide_icon">Move to hidden icons</string>
+    <string name="tray_show_icon">Show in taskbar</string>
+</resources>
