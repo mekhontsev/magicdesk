@@ -79,6 +79,6 @@ public final class DesktopNotificationPublicationTest {
                 }
                 """ + RuntimeSourceFixture.nestedClass("DesktopNotificationListenerService","Delivery")
                 + RuntimeSourceFixture.topLevelMethods("DesktopNotificationListenerService",
-                        "currentEntry", "markRead", "dismissNotification", "clearAllNotifications"));
+                        "currentEntry", "markRead", "dismissNotification", "clearAllNotifications", "dismissNotifications"));
     }
 }
