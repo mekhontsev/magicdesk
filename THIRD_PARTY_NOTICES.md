@@ -11,6 +11,11 @@ sources with a session-owned Android socket. The component's optional Mali
 layer and original test executable are not packaged. See the
 [license notices](LICENSES/venus), also included in the APK.
 
+## AndroidSVG
+
+MagicDesk uses [AndroidSVG](https://github.com/BigBadaboom/androidsvg)
+to render Linux SVG artwork. License: Apache License 2.0.
+
 ## Lucide icons
 
 MagicDesk controls use Lucide's `sliders-horizontal`, `settings`, `volume-2`,

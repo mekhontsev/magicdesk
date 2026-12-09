@@ -16,29 +16,26 @@ final class TermuxApplicationIcons {
 
     static void load(Context context, TermuxIntegration.Endpoint endpoint, Executor decoder,
             List<String> keys, Consumer<Map<String, Bitmap>> complete) {
-        try {
-            TermuxIntegration.runBackgroundShellCommandForResult(context, endpoint,
-                    TermuxIconCommand.create(keys), "MagicDesk application icons", endpoint.homeDirectory,
-                    10_000, (result, failure) -> {
-                        if (failure != null || result == null || !result.success()) {
-                            complete.accept(Map.of());
-                            return;
-                        }
-                        decoder.execute(() -> {
-                            final Map<String, Bitmap> images = new HashMap<>();
-                            try {
-                                final List<byte[]> records = TermuxIconCommand.parse(result.stdout, keys.size());
-                                for (int i = 0; i < keys.size(); i++) {
-                                    final Bitmap bitmap = ApplicationIconBitmap.decode(records.get(i));
-                                    if (bitmap != null) images.put(keys.get(i), bitmap);
-                                }
-                            } catch (RuntimeException ignored) {
-                                // Artwork must never make a valid application catalog unavailable.
-                            }
-                            MAIN.post(() -> complete.accept(images));
-                        });
-                    });
-        } catch (RuntimeException ignored) { complete.accept(Map.of()); }
+        decoder.execute(() -> {
+            final Map<String,Bitmap> images=new HashMap<>();
+            try {
+                var execution=new CommandExecution(context,DesktopExecBackend.TERMUX);
+                if (execution.uid!=endpoint.uid || !execution.scope.equals(endpoint.packageName))
+                    throw new IllegalStateException("Termux identity changed");
+                try (var session=execution.session("",false)) {
+                    var resolver=new TermuxResourceFiles(session).icons(execution.home);
+                    for (var item:resolver.resolve(keys).entrySet()) {
+                        Bitmap bitmap=ApplicationIconBitmap.decode(item.getValue());
+                        if (bitmap!=null) images.put(item.getKey(),bitmap);
+                    }
+                    execution.requireCurrent();
+                }
+            } catch (Exception unavailable) {
+                images.clear();
+                android.util.Log.d("MagicDeskIcons","Termux artwork unavailable",unavailable);
+            }
+            MAIN.post(()->complete.accept(images));
+        });
     }
 
     private TermuxApplicationIcons() { }

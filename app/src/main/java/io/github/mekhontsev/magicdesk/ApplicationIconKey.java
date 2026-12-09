@@ -8,7 +8,7 @@ record ApplicationIconKey(Kind kind, String owner, String name, DesktopExecBacke
         if (shortcut == null) return null;
         if (shortcut.icon.startsWith("guest:")) return guest(shortcut.icon, shortcut.execBackend);
         return shortcut.hasExecLaunch() && shortcut.execBackend == DesktopExecBackend.TERMUX
-                && termuxPackage != null && !termuxPackage.isEmpty() && TermuxIconCommand.valid(shortcut.icon)
+                && termuxPackage != null && !termuxPackage.isEmpty() && FreedesktopIcons.valid(shortcut.icon)
                 ? new ApplicationIconKey(Kind.TERMUX, termuxPackage, shortcut.icon, DesktopExecBackend.TERMUX) : null;
     }
 
@@ -22,7 +22,7 @@ record ApplicationIconKey(Kind kind, String owner, String name, DesktopExecBacke
         try {
             if (!java.util.UUID.fromString(owner).toString().equals(owner)) return null;
         } catch (IllegalArgumentException error) { return null; }
-        return !name.isEmpty() && !name.contains("/") && !name.contains(":") && TermuxIconCommand.valid(name)
+        return !name.isEmpty() && !name.contains("/") && !name.contains(":") && FreedesktopIcons.valid(name)
                 ? new ApplicationIconKey(Kind.GUEST, owner, name, backend) : null;
     }
 

@@ -38,7 +38,9 @@ public final class GuestRuntimeCommand {
                   run|exec|login) if [ "$#" = 2 ] && [ "$2" = --help ]; then md_cli "$@"; fi ;;
                 esac
             fi
-            md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" /system/bin/app_process / io.github.mekhontsev.magicdesk.GuestRuntimeMain "${MAGICDESK_GUEST_LIBRARIES:?Shroot is unavailable}" "${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime" "$md_root" "${1-}") || exit $?
+            md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" %s) || exit $?
+            """.formatted(AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
+                    "\"$md_guest\" \"${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime\" \"$md_root\" \"${1-}\"")) + """
             eval "$md_prepared"
             case "${1-}" in
               run|exec|login)

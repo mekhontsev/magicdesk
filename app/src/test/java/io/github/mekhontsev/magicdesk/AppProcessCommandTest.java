@@ -7,6 +7,9 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public final class AppProcessCommandTest {
     @Test
@@ -47,6 +50,37 @@ public final class AppProcessCommandTest {
         public static void main(final String[] args) {
             if (args.length == 1 && "fail".equals(args[0])) throw FAILURE;
             sArguments = args;
+        }
+    }
+
+    public static final class LingeringCommand {
+        public static void main(String[] args) {
+            Thread worker = new Thread(() -> {
+                try { new CountDownLatch(1).await(); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            });
+            worker.setDaemon(false);
+            worker.start();
+            if (args.length != 0) throw new IllegalStateException("failed with live worker");
+            System.out.print("completed with live worker");
+        }
+    }
+
+    @Test public void processEndsOnSuccessAndFailureDespiteBackgroundThread() throws Exception {
+        var production = Path.of(AppProcessCommand.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        var fixtures = Path.of(LingeringCommand.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        for (boolean fail : new boolean[]{false, true}) {
+            var command = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", production + java.io.File.pathSeparator + fixtures,
+                    AppProcessCommand.class.getName(), LingeringCommand.class.getName()).redirectErrorStream(true);
+            if (fail) command.command().add("fail");
+            var child = command.start();
+            try {
+                assertTrue("main returned but the process stayed alive", child.waitFor(10, TimeUnit.SECONDS));
+                org.junit.Assert.assertEquals(fail ? 1 : 0, child.exitValue());
+                String output = new String(child.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(output, output.contains(fail ? "failed with live worker" : "completed with live worker"));
+            } finally { child.destroyForcibly(); }
         }
     }
 

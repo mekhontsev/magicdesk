@@ -56,8 +56,8 @@ their authorities from arbitrary file access: Termux uses its selected service;
 guest discovery reads the image account's XDG paths through the native inode
 namespace. Guest keys include immutable environment identities, and launches
 resolve exact catalog entries into ordinary `LinuxLaunchRecipe` values.
-Guest snapshots refresh explicitly; the shared bounded bitmap decoder handles
-PNG icons without guest execution or menu-time file IO.
+Guest snapshots refresh explicitly. MagicDesk selects themed artwork using
+bounded filesystem reads; it never executes a guest or does file I/O at menu bind time.
 Native supervisors own guest launch records across all entry points. On-demand
 list/stop adapters validate lifetime locks and pidfds, not cached Android process
 state. The native publication layer similarly owns import/backup staging leases;

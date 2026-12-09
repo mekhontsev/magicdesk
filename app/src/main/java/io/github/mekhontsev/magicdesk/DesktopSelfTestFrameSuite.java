@@ -92,20 +92,29 @@ final class DesktopSelfTestFrameSuite {
             final Rect window = DesktopSelfTestGeometry.toRect(waitForTask(displayId, taskId,
                     task -> task.visible && presentation.floating(task)).bounds);
             final Point grip = titleGrip(displayId, taskId, window, frame);
-            final Rect workArea = DesktopSelfTestViewportProbe.current(geometry, displayId).workArea;
+            final DesktopSelfTestGeometry current =
+                    DesktopSelfTestViewportProbe.current(geometry, displayId);
+            if (current == null) throw new IOException("desktop work area unavailable");
+            final Rect workArea = current.workArea;
             final int edge = left ? workArea.left : workArea.right - 1;
             DesktopSelfTestInputSuite.requireMouseDrag(
                     displayId, grip.x, grip.y, edge, grip.y, DRAG_MILLIS);
             final TaskStackParser.Entry snapped = waitForTask(displayId, taskId,
                     task -> task.visible && presentation.floating(task)
-                            && DesktopSelfTestViewportProbe.current(geometry, displayId)
-                                    .isSnapped(DesktopSelfTestGeometry.toRect(task.bounds), left));
+                            && isCurrentSnap(displayId, geometry, task.bounds, left));
             placed[0] = DesktopSelfTestGeometry.toRect(snapped.bounds);
             return "task=" + taskId + ", title bar " + grip.x + "," + grip.y
                     + " dragged to " + edge + "," + grip.y
                     + ", bounds=" + DesktopSelfTestGeometry.format(snapped.bounds);
         });
         return placed[0];
+    }
+
+    private static boolean isCurrentSnap(final int displayId, final DesktopSelfTestGeometry geometry,
+            final TaskStackParser.Bounds bounds, final boolean left) {
+        final DesktopSelfTestGeometry current =
+                DesktopSelfTestViewportProbe.current(geometry, displayId);
+        return current != null && current.isSnapped(DesktopSelfTestGeometry.toRect(bounds), left);
     }
 
     /**
