@@ -145,12 +145,11 @@ def start_owned_session(client, state, options, statefile=None):
 
 def stop_owned_resources(client, shell, state, timeout=30):
     store = state['environment']['store']
-    image = ([state['image']] if state.get('image') else
-             [state['directory'] + '/libshroot_guest_image.so'] if state.get('nativeBuild')
-             else [state['runner'], 'image'])
+    image = state.get('image') or (state['directory'] + '/libshroot_guest_image.so'
+                                  if state.get('nativeBuild') else state['runner'])
 
     def launches():
-        return [item for line in shell(shlex.join([*image, 'launches', store])).splitlines()
+        return [item for line in shell(shlex.join([image, 'launches', store])).splitlines()
                 if (item := json.loads(line))['label'] == state['id']]
 
     cleanup = ReportedCleanup({})
@@ -158,7 +157,7 @@ def stop_owned_resources(client, shell, state, timeout=30):
     with cleanup.step('stop owned guest launches'):
         for launch in launches():
             with cleanup.step('stop launch ' + launch['launchId']):
-                shell(shlex.join([*image, 'stop', store, launch['launchId']]))
+                shell(shlex.join([image, 'stop', store, launch['launchId']]))
         deadline = time.monotonic() + timeout
         while launches():
             remaining = deadline - time.monotonic()

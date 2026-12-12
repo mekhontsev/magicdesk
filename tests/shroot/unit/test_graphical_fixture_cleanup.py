@@ -75,8 +75,10 @@ class GraphicalFixtureCleanupTest(unittest.TestCase):
             if tool == 'wait_for_state': return dict(matched=True)
             if tool == 'get_state': return dict(automationAwake=dict(leaseId='own-lease'))
         client.call.side_effect = call
+        shell = Mock(side_effect=OSError('registry unavailable'))
         with self.assertRaisesRegex(RuntimeError, 'registry unavailable'):
-            stop_owned_resources(client, Mock(side_effect=OSError('registry unavailable')), state)
+            stop_owned_resources(client, shell, state)
+        shell.assert_called_once_with('shroot launches /guest')
         client.call.assert_any_call('graphics.stop', dict(sessionId='wanted'))
         client.call.assert_any_call('remove_display', dict(displayId=8, uniqueId='ours'))
         client.call.assert_any_call('device.release_awake', dict(leaseId='own-lease'))

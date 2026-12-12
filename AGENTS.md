@@ -148,8 +148,8 @@ syscall adapter into ART or make its kernel capabilities a shared-startup
 requirement. Each launch retains its selected identity and environment;
 there is no global current distribution or implicit privilege switch.
 
-Shroot's minimum supported Linux kernel is 5.15, independently of the APK and
-Desktop Android API levels. Record every dependency newer than 5.15 (including
+Shroot's minimum supported Linux kernel is 5.10, independently of the APK and
+Desktop Android API levels. Record every dependency newer than 5.10 (including
 flags, ioctl commands and required semantics) in
 `native/shroot/kernel-compatibility.md`, with its owner, fallback or
 explicit failure, and coverage. Do not silently raise that minimum. Kernel

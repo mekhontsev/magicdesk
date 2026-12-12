@@ -9,7 +9,7 @@ application launchers and automation connect the same tools whether or not a
 managed Desktop is running.
 
 **MagicDesk requires ARM64 Android 14+. Managed Desktop requires Android 15+.
-Running Linux with Shroot requires a Linux 5.15+ host kernel.**
+Running Linux with Shroot requires a Linux 5.10+ host kernel.**
 
 - **Android Desktop:** [set up Desktop](docs/getting-started.md#prepare-and-start-desktop),
   choose a display in Phone Control Panel and tap **Start desktop**. This uses
@@ -526,7 +526,7 @@ See [contribution workflow](CONTRIBUTING.md#branches-and-releases).
 | User console, settings, appearance and display inventory | Ordinary app access; no Shizuku, root or Shroot required |
 | Termux terminals and graphics | Termux external commands, `RUN_COMMAND`; graphics also need XKB data |
 | Files, Shell console, privileged capture and actions | Authorized shell/root service and operation-specific capabilities |
-| Linux environments with Shroot | Linux 5.15+ host kernel with the [required capabilities](https://github.com/mekhontsev/shroot/blob/main/kernel-compatibility.md). User needs only app access; Shell needs the privileged service. |
+| Linux environments with Shroot | Linux 5.10+ host kernel with the [required capabilities](https://github.com/mekhontsev/shroot/blob/main/kernel-compatibility.md). User needs only app access; Shell needs the privileged service. |
 | Managed Desktop | Android 15+, privileged service, setup and working framework windowing |
 | External output | Hardware/firmware exposing a usable Android secondary display |
 

@@ -61,8 +61,9 @@ def run(args):
             'if [ -e /nix/var/nix/profiles/system ]; then '
             '/nix/var/nix/profiles/system/sw/bin/readlink -f /nix/var/nix/profiles/system; fi']).strip()
         binary = system + '/sw/bin' if system else '/usr/bin'
+        coreutils = binary if system else '/bin'
         prefix += ['--env', 'PATH=' + binary + ':/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin']
-        suite.command(prefix + ['--', binary + '/mkdir', target])
+        suite.command(prefix + ['--', coreutils + '/mkdir', target])
         created = True
         prefix += ['--bind', suite.base, target]
         inputs = {'k3s-boot.py': _bootstrap.fixture('k3s-boot.py'),
@@ -159,7 +160,7 @@ def run(args):
                         owner.close()
                     owner = None
                     name = 'phase-' + str(phase) + '.log'
-                    if suite.command(['/system/bin/sh', '-c',
+                    if suite.command([suite.executor.shell, '-c',
                             'if [ -f "$1" ]; then printf yes; fi', 'log', suite.base + '/' + name], quiet=True) == 'yes':
                         suite.download(suite.base + '/' + name,
                                                  args.output / (suite.report['id'] + '-' + name))
@@ -196,7 +197,7 @@ def run(args):
                     timeout=270, expected=130)
                 assert 'K3S_BOOT_CLEANUP True' in output, output
             if created:
-                suite.command(suite.guest(store, '--user', '0:0') + ['--', binary + '/rmdir', target])
+                suite.command(suite.guest(store, '--user', '0:0') + ['--', coreutils + '/rmdir', target])
             suite.command(['rm', '-rf', suite.base])
         except Exception as error:
             suite.report.update(passed=False, cleanupFailure=repr(error))
