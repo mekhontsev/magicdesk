@@ -9,46 +9,53 @@ def nativeTarget = "aarch64-linux-android${android.defaultConfig.minSdk}"
 
 android.sourceSets.main.jniLibs.srcDir nativeOutputRoot
 
-def readLocalProperties = {
-    def properties = new Properties()
-    def propertiesFile = rootProject.file('local.properties')
-    if (propertiesFile.isFile()) {
-        propertiesFile.withInputStream { properties.load(it) }
+// The API directory supplies startup objects and dynamic stubs. The
+// architecture directory supplies the static libraries from the same NDK.
+def termuxApiLibraries = { File home ->
+    def prebuilts = new File(home, 'toolchains/llvm/prebuilt').listFiles() ?: []
+    def required = ['libc.so', 'libm.so', 'libdl.so', 'crtbegin_static.o',
+                    'crtbegin_dynamic.o', 'crtend_android.o', 'crtbegin_so.o', 'crtend_so.o']
+    prebuilts.sort().collect { prebuilt ->
+        new File(prebuilt, "sysroot/usr/lib/aarch64-linux-android/${android.defaultConfig.minSdk}")
+    }.find { dir ->
+        required.every { new File(dir, it).isFile() } &&
+                ['libc.a', 'libm.a', 'libdl.a'].every { new File(dir.parentFile, it).isFile() }
     }
-    return properties
 }
 
-def findNdkHomes = {
-    def explicitHome = System.getenv('ANDROID_NDK_HOME')
-            ?: System.getenv('ANDROID_NDK_ROOT')
-    if (explicitHome != null && !explicitHome.isBlank()) {
-        return [file(explicitHome)]
-    }
+// Desktop builds execute the pinned toolchain. Termux only links against
+// target files, so a complete side-by-side installation of the same major
+// is sufficient. An explicit selection must never silently change.
+def ndkInput = objects.property(String)
+ndkInput.set(providers.provider {
+    def explicit = System.getenv('ANDROID_NDK_HOME') ?: System.getenv('ANDROID_NDK_ROOT')
+    def preferred = explicit ? file(explicit) : new File(
+            androidComponents.sdkComponents.sdkDirectory.get().asFile, "ndk/${android.ndkVersion}")
+    if (!termuxNativeHost) return preferred.absolutePath
 
-    def localProperties = readLocalProperties()
-    def sdkHome = localProperties.getProperty('sdk.dir')
-            ?: System.getenv('ANDROID_SDK_ROOT')
-            ?: System.getenv('ANDROID_HOME')
-    if (sdkHome == null || sdkHome.isBlank()) {
-        return []
-    }
-
-    return [file("${sdkHome}/ndk/${android.ndkVersion}")]
-}
-
-// Use the APK API's NDK stubs with the native Termux compiler. Clang needs
-// -B for startup objects as well as -L for the linker's library lookup.
-def termuxApiLibraries = {
-    def libraries = findNdkHomes().collectMany { home ->
-        def prebuilts = new File(home, 'toolchains/llvm/prebuilt').listFiles()
-        (prebuilts ?: []).collect { prebuilt ->
-            new File(prebuilt, "sysroot/usr/lib/aarch64-linux-android/${android.defaultConfig.minSdk}")
+    def api = termuxApiLibraries(preferred)
+    if (!api && !explicit) {
+        def major = android.ndkVersion.tokenize('.')[0]
+        def siblings = preferred.parentFile.listFiles() ?: []
+        def candidates = siblings.findAll {
+            it != preferred && it.name ==~ /\d+\.\d+\.\d+/ && it.name.startsWith(major + '.')
+        }.sort { a, b ->
+            def x = a.name.tokenize('.'), y = b.name.tokenize('.')
+            (y[1].toInteger() <=> x[1].toInteger()) ?: (y[2].toInteger() <=> x[2].toInteger())
         }
-    }.find { new File(it, 'libc.so').isFile() && new File(it, 'crtbegin_static.o').isFile() }
-    if (libraries == null) throw new GradleException(
-            'Android API link files are missing; install the configured NDK or set ANDROID_NDK_HOME')
-    return libraries.absolutePath
+        api = candidates.findResult { termuxApiLibraries(it) }
+        if (api) logger.lifecycle("Termux: using Android API ${android.defaultConfig.minSdk} link files from ${api}")
+    }
+    if (!api) throw new GradleException("Missing ${nativeTarget} link files in ${preferred}; "
+            + "install NDK ${android.ndkVersion} or set ANDROID_NDK_HOME")
+    return api.absolutePath
+})
+ndkInput.finalizeValueOnRead()
+def termuxLinkOptions = ndkInput.map { api ->
+    ['-fno-termux-rpath', '-B' + api, '-L' + api, '-L' + new File(api).parent]
 }
+def nativeInputs = [nativeTarget: nativeTarget, ndkInput: ndkInput]
+if (termuxNativeHost) nativeInputs.termuxLinkOptions = termuxLinkOptions
 
 def resolveNativeCompilerCommand = {
     if (termuxNativeHost) {
@@ -69,18 +76,13 @@ def resolveNativeCompilerCommand = {
         throw new GradleException("Unsupported native build host: ${osName}")
     }
 
-    for (def ndkHome : findNdkHomes()) {
-        def prebuiltRoot = new File(ndkHome,
-                'toolchains/llvm/prebuilt')
-        def toolchain = prebuiltRoot.listFiles()?.find {
-            it.isDirectory() && it.name.startsWith(hostPrefix)
-        }
-        def compiler = toolchain == null ? null
-                : new File(toolchain, "bin/${compilerName}")
-        if (compiler?.isFile()) {
-            return [compiler.absolutePath,
-                    "--target=${nativeTarget}".toString()]
-        }
+    def prebuiltRoot = new File(ndkInput.get(), 'toolchains/llvm/prebuilt')
+    def toolchain = prebuiltRoot.listFiles()?.find {
+        it.isDirectory() && it.name.startsWith(hostPrefix)
+    }
+    def compiler = toolchain == null ? null : new File(toolchain, "bin/${compilerName}")
+    if (compiler?.isFile()) {
+        return [compiler.absolutePath, "--target=${nativeTarget}".toString()]
     }
 
     throw new GradleException("Android NDK ${android.ndkVersion} was not "
@@ -94,17 +96,13 @@ def registerNativeHelper = { String taskName, String sourceName,
     def output = new File(nativeOutputRoot, "arm64-v8a/${outputName}")
     tasks.register(taskName, Exec) {
         inputs.file(source)
-        inputs.property('nativeTarget', nativeTarget)
+        inputs.properties nativeInputs
         inputs.property('staticExecutable', staticExecutable)
         outputs.file(output)
         doFirst {
             output.parentFile.mkdirs()
             def sources = [source.absolutePath]
-            def link = []
-            if (termuxNativeHost) {
-                def api = termuxApiLibraries()
-                link = ['-fno-termux-rpath', "-B${api}", "-L${api}"]
-            }
+            def link = termuxNativeHost ? termuxLinkOptions.get() : []
             commandLine resolveNativeCompilerCommand() + link + [
                     '-std=c17', '-O2', '-Wall', '-Wextra', '-Werror',
                     '-Wl,-z,noexecstack', '-o', output.absolutePath] +
@@ -169,8 +167,7 @@ guestFilesTask.configure {
 def cmakeAndroidTarget = {
     def compiler = resolveNativeCompilerCommand()
     if (termuxNativeHost) {
-        def api = termuxApiLibraries()
-        def flags = "-fno-termux-rpath -B\"${api}\" -L\"${api}\""
+        def flags = termuxLinkOptions.get().collect { '"'+it+'"' }.join(' ')
         return [
             "-DCMAKE_C_COMPILER=${compiler[0]}", "-DCMAKE_ASM_COMPILER=${compiler[0]}",
             "-DCMAKE_C_FLAGS=${compiler[1]}", "-DCMAKE_ASM_FLAGS=${compiler[1]}",
@@ -178,7 +175,7 @@ def cmakeAndroidTarget = {
         ]
     }
     return [
-            "-DCMAKE_TOOLCHAIN_FILE=${findNdkHomes()[0]}/build/cmake/android.toolchain.cmake",
+            "-DCMAKE_TOOLCHAIN_FILE=${ndkInput.get()}/build/cmake/android.toolchain.cmake",
             '-DANDROID_ABI=arm64-v8a', "-DANDROID_PLATFORM=android-${android.defaultConfig.minSdk}"
     ]
 }
@@ -197,7 +194,7 @@ def configureGuest = tasks.register('configureGuestRuntime', Exec) {
     inputs.files rootProject.fileTree('native/shroot') {
         include 'VERSION', 'CMakeLists.txt', '*.cmake', 'cmake/**', 'lwip/CMakeLists.txt', 'tests/*.cmake'
     }
-    inputs.property 'nativeTarget', nativeTarget
+    inputs.properties nativeInputs
     inputs.property 'guestFixtures', guestFixtures
     outputs.file new File(guestBuild, 'build.ninja')
     doFirst {
@@ -257,6 +254,7 @@ if (guestFixtures == 'true') {
 
 def commandBuild = layout.buildDirectory.dir('commandClient').get().asFile
 def configureCommands = tasks.register('configureCommandClient', Exec) {
+    inputs.properties nativeInputs
     inputs.file rootProject.file('native/command-client/CMakeLists.txt')
     outputs.file new File(commandBuild, 'build.ninja')
     doFirst {
@@ -279,7 +277,7 @@ def shellLicenses = layout.buildDirectory.dir('androidShellLicenses').get().asFi
 android.sourceSets.main.assets.srcDir shellLicenses
 def configureShell = tasks.register('configureAndroidShell', Exec) {
     inputs.files rootProject.fileTree('native/android-shell') { include '*.cmake', '*.patch', 'CMakeLists.txt' }
-    inputs.property 'nativeTarget', nativeTarget
+    inputs.properties nativeInputs
     inputs.property 'buildShell', providers.environmentVariable('MAGICDESK_BUILD_SHELL').orElse('')
     outputs.file new File(shellBuild, 'build.ninja')
     outputs.file new File(shellBuild, 'licenses/NOTICE.txt')
@@ -316,6 +314,7 @@ def settingsBuild = layout.buildDirectory.dir('linuxSettings').get().asFile
 def settingsLicenses = layout.buildDirectory.dir('linuxSettingsLicenses').get().asFile
 android.sourceSets.main.assets.srcDir settingsLicenses
 def configureSettings = tasks.register('configureLinuxSettings', Exec) {
+    inputs.properties nativeInputs
     inputs.files rootProject.fileTree('native/linux-settings')
     outputs.file new File(settingsBuild, 'build.ninja')
     doFirst {
@@ -343,7 +342,7 @@ def packageSettingsLicenses = tasks.register('packageLinuxSettingsLicenses', Syn
 def venusBuild = layout.buildDirectory.dir('venus').get().asFile
 def configureVenus = tasks.register('configureVenus', Exec) {
     inputs.files rootProject.fileTree('native/venus')
-    inputs.property 'nativeTarget', nativeTarget
+    inputs.properties nativeInputs
     outputs.file new File(venusBuild, 'build.ninja')
     doFirst {
         commandLine(['cmake', '-S', rootProject.file('native/venus'), '-B', venusBuild,

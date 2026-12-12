@@ -84,7 +84,7 @@ WSL2 with the Linux SDK/NDK and JDK; native Windows builds are not supported.
 
 - JDK 17 or newer
 - Android SDK platform and build tools 37
-- Android NDK 27.3.13750724, installed as **NDK (Side by side)**
+- Android NDK 27.3.13750724, installed as **NDK (Side by side)** (see Termux below)
 - CMake 3.22+, Ninja, Python 3, Bison, patch and a host C compiler for embedded X11
 - CMake 3.24+, Meson 1.9.1, make, pkg-config, Flex and host Expat development
   files for Wayland
@@ -96,12 +96,12 @@ Linux CI checks the NDK mksh build in a directory containing spaces before the
 complete Gradle build. Android native libraries use
 the NDK, not the host compiler. Termux uses its packaged
 CMake, Ninja, Python, Bison, patch and Clang. The guest file helper is statically
-linked so it can run inside glibc or musl environments without their libraries;
-Termux builds also need `ndk-multilib-native-static` for the NDK's libc archive.
+linked so it can run inside glibc or musl environments without their libraries.
 
 Android Studio can install the SDK and NDK components from SDK Manager. Gradle
-finds a side-by-side NDK through the configured Android SDK. An explicit
-`ANDROID_NDK_HOME` remains available for command-line and CI environments.
+finds the pinned NDK in the configured Android SDK. For the native helpers,
+`ANDROID_NDK_HOME` or `ANDROID_NDK_ROOT` selects an explicit installation
+without fallback.
 
 If Gradle cannot locate the Android SDK, create an untracked
 `local.properties` file:
@@ -110,9 +110,11 @@ If Gradle cannot locate the Android SDK, create an untracked
 sdk.dir=/absolute/path/to/android-sdk
 ```
 
-Termux builds use `$PREFIX/bin/clang` and `$PREFIX/bin/llvm-strip`. They use
-the configured NDK's target-API link stubs, but do not execute its desktop tools.
-Termux's default dynamic libc stub can target an older API than the APK.
+Termux builds use `$PREFIX/bin/clang` and `$PREFIX/bin/llvm-strip`, not the
+NDK's desktop tools. Native helpers use the NDK's ARM64 startup objects and
+link stubs for API 34 and the same NDK's static libc, libm and libdl archives.
+If the pinned installation lacks those files or is absent, Gradle selects
+the newest installed stable NDK 27.x that provides them.
 APK packaging strips debug sections and
 unneeded symbols on every build host; compiler outputs remain available in
 build directories for diagnostics. Dynamic loader symbols and unwind data are
