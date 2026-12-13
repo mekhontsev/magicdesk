@@ -34,12 +34,16 @@ Shared engine drivers can use the same adapter:
 export PYTHONPATH="$PWD/tests/shroot"
 export SHROOT_TEST_ADAPTER=magicdesk_executor
 export SHROOT_TEST_EXECUTOR=app  # or shell
+python native/shroot/tests/test_resources.py app/build/shroot --case kernel-smoke --kernel-profile linux-5.10
 python native/shroot/tests/test_resources.py app/build/shroot --case supervisor-state
 ```
 
 `app` executes in MagicDesk's actual Zygote identity. `shell` verifies UID 2000
 and the shell SELinux domain. Neither falls back to the other. Local native
 tests keep the caller's identity and need no MCP or APK.
+The [kernel profiles](../../native/shroot/tests/README.md#kernel-profiles)
+retain Android's real SELinux and inherited seccomp policies. Run each
+executor separately; an on-device profile is not a boot of that kernel.
 
 Keep test stores disposable and retain exact launch IDs through completion and
 cleanup. A transport timeout does not authorize replay. Close an active Desktop

@@ -13,7 +13,7 @@ or a managed MagicDesk Desktop.
 ## Requirements
 
 MagicDesk requires Android 14 or later. Shroot requires an ARM64 device with
-Linux 5.10 or later and the necessary kernel operations available to the
+Linux 5.4 or later and the necessary kernel operations available to the
 selected executor. To check your device, run `shroot --probe` in the
 [MagicDesk Console](getting-started.md#open-the-android-shell-console) you
 intend to use. A managed Desktop is optional and requires Android 15 or later.
@@ -379,7 +379,8 @@ for tested engines, storage and networking backends.
 ### K3s
 
 Boot Debian or Alpine with [`shrootkit-init`](#systemd-openrc-and-runit) and
-`--network routed`. In that **booted guest root console**, install k3s once:
+`--network routed`. In the **booted guest root console**, make sure `curl` is
+installed (`apt install curl` on Debian or `apk add curl` on Alpine), then install k3s:
 
 ```sh
 curl -fL https://get.k3s.io -o /tmp/install-k3s.sh
