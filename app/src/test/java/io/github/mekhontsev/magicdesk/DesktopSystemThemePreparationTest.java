@@ -60,7 +60,7 @@ public final class DesktopSystemThemePreparationTest {
     private static void verify(String body) throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static SystemNightMode current = SystemNightMode.DARK;
-                static DesktopSystemThemeSession.Override pending;
+                static SettingChange<SystemNightMode> pending;
                 static List<SystemNightMode> writes = new ArrayList<>();
                 static int errors;
                 static boolean failWrite;
@@ -99,7 +99,7 @@ public final class DesktopSystemThemePreparationTest {
                     String mStatus = "idle";
                     interface Operation { void run() throws IOException; }
                     final DesktopSystemThemeSession mSession = new DesktopSystemThemeSession(
-                        new DesktopSystemThemeSession.Access() {
+                        new TemporarySetting.Access<SystemNightMode>() {
                             public void setObserving(boolean enabled) { }
                             public SystemNightMode read() { return current; }
                             public void write(SystemNightMode mode) throws IOException {
@@ -107,12 +107,12 @@ public final class DesktopSystemThemePreparationTest {
                                 writes.add(mode);
                                 current = mode;
                             }
-                        }, new DesktopSystemThemeSession.Storage() {
-                            public DesktopSystemThemeSession.Override read() { return pending; }
-                            public void write(DesktopSystemThemeSession.Override value) { pending = value; }
+                        }, new TemporarySetting.Storage<SystemNightMode>() {
+                            public SettingChange<SystemNightMode> read() { return pending; }
+                            public void write(SettingChange<SystemNightMode> value) { pending = value; }
                         });
                 """ + RuntimeSourceFixture.methods("DesktopSystemTheme", "refresh", "prepare", "reconcile", "run")
                 + "}\npublic static void verify() throws Exception {" + body + "}\n",
-                "DesktopSystemThemeSession", "SystemNightMode", "ResourceCleanup");
+                "DesktopSystemThemeSession", "TemporarySetting", "SettingChange", "SystemNightMode", "ResourceCleanup");
     }
 }

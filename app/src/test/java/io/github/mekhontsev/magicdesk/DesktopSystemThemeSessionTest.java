@@ -52,7 +52,7 @@ public final class DesktopSystemThemeSessionTest {
         assertNull(f.pending);
         assertTrue(f.writes.isEmpty());
         assertFalse(f.session.update(LIGHT, true));
-        f.pending = new DesktopSystemThemeSession.Override(SystemNightMode.BEDTIME, f.current);
+        f.pending = new SettingChange<SystemNightMode>(SystemNightMode.BEDTIME, f.current);
         f.restart();
         f.session.update(UNCHANGED, false);
         assertEquals(SystemNightMode.BEDTIME, f.current);
@@ -68,6 +68,21 @@ public final class DesktopSystemThemeSessionTest {
             assertEquals(original, f.pending.previous());
             f.session.update(UNCHANGED, true);
             assertEquals(List.of(SystemNightMode.LIGHT, SystemNightMode.DARK, original), f.writes);
+            assertNull(f.pending);
+        }
+    }
+
+    @Test public void interruptedLiveSwitchRecoversTheOriginalThemeOnRestart() throws Exception {
+        for (boolean afterWrite : List.of(false, true)) {
+            Fixture f = new Fixture(SystemNightMode.SCHEDULE);
+            f.session.update(LIGHT, true);
+            f.failAfterWrite = afterWrite;
+            f.ignoreWrite = !afterWrite;
+            assertThrows(IOException.class, () -> f.session.update(DARK, true));
+            f.failAfterWrite = f.ignoreWrite = false;
+            f.restart();
+            f.session.update(UNCHANGED, false);
+            assertEquals(SystemNightMode.SCHEDULE, f.current);
             assertNull(f.pending);
         }
     }
@@ -195,9 +210,9 @@ public final class DesktopSystemThemeSessionTest {
         assertEquals(UNCHANGED, DesktopSystemThemeSession.Preference.parse("future-value"));
     }
 
-    private static final class Fixture implements DesktopSystemThemeSession.Access {
+    private static final class Fixture implements TemporarySetting.Access<SystemNightMode> {
         SystemNightMode current;
-        DesktopSystemThemeSession.Override pending;
+        SettingChange<SystemNightMode> pending;
         DesktopSystemThemeSession session;
         final List<SystemNightMode> writes = new ArrayList<>();
         int reads;
@@ -208,9 +223,9 @@ public final class DesktopSystemThemeSessionTest {
         Fixture(final SystemNightMode current) { this.current = current; restart(); }
         void restart() {
             observing = false;
-            session = new DesktopSystemThemeSession(this, new DesktopSystemThemeSession.Storage() {
-                @Override public DesktopSystemThemeSession.Override read() { return pending; }
-                @Override public void write(final DesktopSystemThemeSession.Override value) throws IOException {
+            session = new DesktopSystemThemeSession(this, new TemporarySetting.Storage<SystemNightMode>() {
+                @Override public SettingChange<SystemNightMode> read() { return pending; }
+                @Override public void write(final SettingChange<SystemNightMode> value) throws IOException {
                     if (failStorage) throw new IOException("storage failed");
                     pending = value;
                 }

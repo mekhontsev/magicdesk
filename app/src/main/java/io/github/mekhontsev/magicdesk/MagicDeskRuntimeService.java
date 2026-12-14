@@ -498,8 +498,7 @@ public final class MagicDeskRuntimeService extends Service
         mScreenWakeLock = DesktopSessionWakeLock.screen(this);
         mDisableAdaptiveBrightness =
                 settings.disableAdaptiveBrightness;
-        mAdaptiveBrightness =
-                new DesktopAdaptiveBrightnessController(this);
+        mAdaptiveBrightness = new DesktopAdaptiveBrightnessController();
         final var session = mDesktopSession = new RuntimeDesktopSessionCoordinator(
                 this,
                 mHandler,
@@ -700,7 +699,7 @@ public final class MagicDeskRuntimeService extends Service
                 },
                 () -> { if (awake != null) awake.release(); },
                 () -> { if (screen != null) screen.release(); },
-                () -> { if (brightness != null) brightness.close(); },
+                () -> { if (brightness != null) brightness.release(); },
                 this::stopPlatformRuntime);
     }
 

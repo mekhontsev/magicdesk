@@ -70,8 +70,8 @@ public final class RuntimeServiceAcquisitionTest {
             }
             DesktopSessionWakeLock mSessionWakeLock=new DesktopSessionWakeLock(this),mScreenWakeLock;
             class DesktopAdaptiveBrightnessController {
-                DesktopAdaptiveBrightnessController(Fixture f){}
-                void close(){brightnessCloses++;}
+                DesktopAdaptiveBrightnessController(){}
+                void release(){brightnessCloses++;}
             }
             DesktopAdaptiveBrightnessController mAdaptiveBrightness;
             class RuntimeDisplayInputCoordinator {

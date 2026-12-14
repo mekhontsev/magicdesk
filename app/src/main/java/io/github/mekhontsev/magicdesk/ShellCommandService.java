@@ -83,6 +83,26 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         catch (IOException error) { throw FailureDiagnostics.binderFailure("Cannot create Unix endpoint", error); }
     }
 
+    @Override public String readSystemSwitch(String key) {
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            return FrameworkSystemSwitchApi.read(FrameworkUserApi.clientUserId(mContext),
+                    SystemSettingSwitch.Key.valueOf(key)).name();
+        } catch (ReflectiveOperationException | IOException error) {
+            throw FailureDiagnostics.binderFailure("Cannot read system switch", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void writeSystemSwitch(String key, String value) {
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            FrameworkSystemSwitchApi.write(FrameworkUserApi.clientUserId(mContext),
+                    SystemSettingSwitch.Key.valueOf(key), SystemSettingSwitch.Value.valueOf(value));
+        } catch (ReflectiveOperationException error) {
+            throw FailureDiagnostics.binderFailure("Cannot update system switch", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
     @Override public String getSystemNightMode(final int userId) {
         final long identity = Binder.clearCallingIdentity();
         try { return FrameworkRuntime.current().systemTheme().read(userId).name(); }

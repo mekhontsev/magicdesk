@@ -14,21 +14,25 @@ final class FrameworkPrivilegedProcessApi {
     private FrameworkPrivilegedProcessApi() { }
 
     static Bundle attachService(int userId, String token, Bundle request) throws ReflectiveOperationException {
-        final String authority = ShellServiceProvider.AUTHORITY;
+        return callProvider(userId, ShellServiceProvider.AUTHORITY, "attach", token, request);
+    }
+
+    static Bundle callProvider(int userId, String authority, String method, String argument, Bundle request)
+            throws ReflectiveOperationException {
         final Class<?> managerApi = Class.forName("android.app.IActivityManager");
         final Object manager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
         final Binder reference = new Binder();
         // An app_process has no AMS application record. Use the same acquisition boundary as cmd content.
         final Object holder = managerApi.getMethod("getContentProviderExternal", String.class,
                 int.class, IBinder.class, String.class).invoke(manager, authority, userId, reference, "MagicDesk service");
-        if (holder == null) throw new IllegalStateException("MagicDesk service provider unavailable");
+        if (holder == null) throw new IllegalStateException(authority + " provider unavailable");
         try {
             final Object provider = holder.getClass().getField("provider").get(holder);
             final AttributionSource caller = new AttributionSource.Builder(android.os.Process.myUid())
                     .setPackageName(android.os.Process.myUid() == 2000 ? "com.android.shell" : "root").build();
             return (Bundle) Class.forName("android.content.IContentProvider")
                     .getMethod("call", AttributionSource.class, String.class, String.class, String.class, Bundle.class)
-                    .invoke(provider, caller, authority, "attach", token, request);
+                    .invoke(provider, caller, authority, method, argument, request);
         } finally {
             managerApi.getMethod("removeContentProviderExternalAsUser", String.class, IBinder.class, int.class)
                     .invoke(manager, authority, reference, userId);

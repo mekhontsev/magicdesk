@@ -556,8 +556,9 @@ requests cancellation of the exact run. The harness restores the report only
 after production cleanup and destination checks.
 Its explicit isolated session policy suppresses saved-workspace restore
 and persistence on every display driver. A scoped orientation lease locks the
-phone at its current rotation and restores the exact previous auto/locked mode
-through the common finalizer. The target owner prepares the session once, while
+phone at its current rotation only when needed. The common finalizer restores
+the previous mode and angle only if both still match the test's lock.
+The target owner prepares the session once, while
 the common core derives bounds from the actual viewport, adopts any larger minimum window size
 enforced by WMShell, and uses production session and task controllers to verify
 a freeform Activity, task-local native

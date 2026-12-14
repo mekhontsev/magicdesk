@@ -6,18 +6,23 @@ final class DisplayImePolicyController implements AutoCloseable {
     private static final int FALLBACK_TO_DEFAULT_DISPLAY = 1;
 
     interface Api {
+        boolean isCurrent(int displayId) throws ReflectiveOperationException;
         int get(int displayId) throws ReflectiveOperationException;
         void set(int displayId, int policy) throws ReflectiveOperationException;
     }
 
     private final Api mApi;
     private int mDisplayId = -1;
-    private int mPreviousPolicy;
     private int mAppliedPolicy = -1;
-    private int mPendingPolicy = -1;
+    private SettingChange<Integer> mChange;
 
-    DisplayImePolicyController() {
+    DisplayImePolicyController(FrameworkInputRoutingApi routing, String uniqueId) {
         this(new Api() {
+            @Override
+            public boolean isCurrent(int displayId) throws ReflectiveOperationException {
+                return uniqueId.equals(routing.findDisplayUniqueId(displayId));
+            }
+
             @Override
             public int get(final int displayId) throws ReflectiveOperationException {
                 return FrameworkRuntime.current().displayIme().get(displayId);
@@ -39,7 +44,7 @@ final class DisplayImePolicyController implements AutoCloseable {
             throws ReflectiveOperationException {
         final int target = displayId > 0 ? displayId : -1;
         final int policy = onAppDisplay ? LOCAL : FALLBACK_TO_DEFAULT_DISPLAY;
-        if (target == mDisplayId && mAppliedPolicy == policy && mPendingPolicy < 0) {
+        if (target == mDisplayId && mAppliedPolicy == policy) {
             return;
         }
         if (target != mDisplayId) {
@@ -49,35 +54,26 @@ final class DisplayImePolicyController implements AutoCloseable {
             return;
         }
         final int current = mApi.get(target);
-        if (mDisplayId < 0) {
-            mPreviousPolicy = current;
-            // Retain the original value even if a write succeeds but its
-            // acknowledgement fails. Teardown can still undo our change.
-            mDisplayId = target;
-        }
-        // Keep both possible owned values until the write is acknowledged. A
-        // failed live switch must still restore the original, not the last mode.
-        if (current == mPendingPolicy) mAppliedPolicy = current;
-        mPendingPolicy = policy;
+        mDisplayId = target;
+        mAppliedPolicy = -1;
         if (current != policy) {
+            mChange = SettingChange.begin(mChange, current, policy);
             setAndConfirm(target, policy);
+            mChange = mChange.confirmed();
+        } else if (mChange != null) {
+            mChange = mChange.owns(current) ? new SettingChange<>(mChange.previous(), current) : null;
         }
         mAppliedPolicy = policy;
-        mPendingPolicy = -1;
     }
 
     private void restore() throws ReflectiveOperationException {
-        // Do not overwrite a policy changed by another owner during the session.
-        if (mDisplayId > 0 && (mPendingPolicy >= 0 || mPreviousPolicy != mAppliedPolicy)) {
-            final int current = mApi.get(mDisplayId);
-            if (current != mPreviousPolicy
-                    && (current == mAppliedPolicy || current == mPendingPolicy)) {
-                setAndConfirm(mDisplayId, mPreviousPolicy);
-            }
+        // The numeric ID can outlive the display that received the override.
+        if (mChange != null && mApi.isCurrent(mDisplayId) && mChange.owns(mApi.get(mDisplayId))) {
+            setAndConfirm(mDisplayId, mChange.previous());
         }
+        mChange = null;
         mDisplayId = -1;
         mAppliedPolicy = -1;
-        mPendingPolicy = -1;
     }
 
     private void setAndConfirm(int displayId, int policy) throws ReflectiveOperationException {

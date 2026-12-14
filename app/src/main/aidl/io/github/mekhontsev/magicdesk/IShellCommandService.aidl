@@ -508,4 +508,6 @@ interface IShellCommandService {
     FrameworkTaskInventory readTaskInventory(int displayId) = 163;
     @nullable FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) = 164;
     int readPhoneDensityOverride(@nullable String stored) = 165;
+    String readSystemSwitch(String key) = 166;
+    void writeSystemSwitch(String key, String value) = 167;
 }

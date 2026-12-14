@@ -237,16 +237,30 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   session are active. A separate opt-in screen wake lock keeps the phone display
   on while any workspace is active, including simulated workspaces. Neither
   lock wakes a sleeping device; explicit screen-off and lock remain authoritative.
-  Both are released after the last workspace. Adaptive-brightness suppression
-  also covers all workspace kinds: `FrameworkDisplayBrightnessApi` preserves the
-  current float brightness before switching to manual mode. The controller
-  restores automatic mode only when it owned the change and has not observed a
-  subsequent user mode change. Manual brightness adjustments remain available.
+  Both are released after the last workspace.
+
+  `TemporarySetting` separates a session's request from ownership of a change.
+  System theme and adaptive brightness use this rule independently. Matching values are never claimed. Before a write
+  the owner commits the original value and the intended change to a per-profile
+  journal. A live switch keeps the prior applied value until the replacement
+  is confirmed. An observed external edit cancels restoration, not the editor
+  or input route. Release re-reads the value; a failed restore is retried when
+  privileged access returns, including after process death or an APK update
+  retaining application data. No recovery runs while a new owner holds the
+  setting. Android does not expose who wrote an identical value or changes
+  made and reversed while observation was unavailable.
+
+  The brightness switch uses the command service's profile-scoped
+  SettingsProvider access without spawning commands. Adaptive-brightness
+  suppression covers all workspace kinds: `FrameworkDisplayBrightnessApi`
+  preserves the current float brightness before switching to manual mode.
+  Manual brightness adjustments remain available.
+
   **System theme during Desktop** in **Settings > Appearance** is a live, opt-in
   system-wide override (Do not change / Light / Dark), shared by all workspaces.
-  `DesktopSystemThemeSession` journals the previous and applied policies before
-  writing through `FrameworkSystemThemeApi`; schedule and bedtime remain distinct
-  from automatic, light and dark modes. Switching the preference retains the
+  `DesktopSystemThemeSession` writes through `FrameworkSystemThemeApi`;
+  schedule and bedtime remain distinct from automatic, light and dark modes.
+  Switching the preference retains the
   original policy. Do not change or the last workspace closing restores it only
   while MagicDesk still owns the change. A settings observer relinquishes ownership
   on an observed external change; ordinary workspace refreshes do not reapply it.
@@ -254,9 +268,7 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   the existing command queue. Desktop startup publishes its workspace and awaits
   that reconciliation before activating HOME, so the initial host uses the selected
   system theme. An expired preparation aborts startup rather than launching HOME
-  ahead of the pending theme operation. Privileged-service readiness recovers an interrupted
-  override without starting Desktop. Failed restoration retains the journal for
-  subsequent recovery. The framework adapter checks the current user and does
+  ahead of the pending theme operation. The framework adapter checks the current user and does
   not redirect a profile's request to the privileged service's user. There is no
   polling, global ViewDebug invocation or SystemUI modification.
   These session settings do not modify Android's screen timeout. There is

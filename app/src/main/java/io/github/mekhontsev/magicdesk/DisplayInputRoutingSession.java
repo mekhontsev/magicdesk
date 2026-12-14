@@ -23,7 +23,7 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
         mShortcuts = desktop ? new DesktopShortcutFilterLease() : null;
         // One owner for both ordinary and Desktop input, including promotion
         // on the same display: no overlapping saved IME policies.
-        mImePolicy = new DisplayImePolicyController();
+        mImePolicy = new DisplayImePolicyController(mApi, mDisplayUniqueId);
     }
 
     static DisplayInputRoutingSession open(final int displayId, final boolean desktop) throws Exception {

@@ -12,18 +12,25 @@ final class PhoneOrientationLease implements AutoCloseable {
     private static final String WM = "/system/bin/wm";
     private static final String SETTINGS = "/system/bin/settings";
 
-    private final int mAutoRotation;
-    private final int mUserRotation;
-    private final int mLockedRotation;
+    private record Rotation(int auto, int angle) {
+        static Rotation read(Context context) throws IOException {
+            int auto = Settings.System.getInt(context.getContentResolver(),
+                    Settings.System.ACCELEROMETER_ROTATION, -1);
+            int angle = Settings.System.getInt(context.getContentResolver(), Settings.System.USER_ROTATION, -1);
+            if (auto < 0 || auto > 1 || angle < 0 || angle > 3) {
+                throw new IOException("phone rotation settings are unavailable");
+            }
+            return new Rotation(auto, angle);
+        }
+    }
+
+    private final Context mContext;
+    private final SettingChange<Rotation> mRotation;
     private boolean mClosed;
 
-    private PhoneOrientationLease(
-            final int autoRotation,
-            final int userRotation,
-            final int lockedRotation) {
-        mAutoRotation = autoRotation;
-        mUserRotation = userRotation;
-        mLockedRotation = lockedRotation;
+    private PhoneOrientationLease(Context context, Rotation previous, int angle) {
+        mContext = context;
+        mRotation = new SettingChange<>(previous, new Rotation(0, angle));
     }
 
     static PhoneOrientationLease open(final Context context)
@@ -38,22 +45,12 @@ final class PhoneOrientationLease implements AutoCloseable {
         if (phone == null) {
             throw new IOException("phone display is unavailable");
         }
-        final int autoRotation = Settings.System.getInt(
-                context.getContentResolver(),
-                Settings.System.ACCELEROMETER_ROTATION,
-                -1);
-        final int userRotation = Settings.System.getInt(
-                context.getContentResolver(),
-                Settings.System.USER_ROTATION,
-                -1);
-        if (autoRotation < 0 || userRotation < 0) {
-            throw new IOException("phone rotation settings are unavailable");
-        }
         final PhoneOrientationLease lease = new PhoneOrientationLease(
-                autoRotation, userRotation, phone.getRotation());
+                context, Rotation.read(context), phone.getRotation());
+        if (lease.mRotation.previous().equals(lease.mRotation.applied())) return lease;
         try {
             ShellAccess.run(WM + " user-rotation -d 0 lock "
-                    + lease.mLockedRotation);
+                    + lease.mRotation.applied().angle());
             return lease;
         } catch (IOException | RuntimeException error) {
             try {
@@ -66,9 +63,9 @@ final class PhoneOrientationLease implements AutoCloseable {
     }
 
     String detail() {
-        return "rotation=" + mLockedRotation
-                + ", previous-auto=" + mAutoRotation
-                + ", previous-user=" + mUserRotation;
+        return "rotation=" + mRotation.applied().angle()
+                + ", previous-auto=" + mRotation.previous().auto()
+                + ", previous-user=" + mRotation.previous().angle();
     }
 
     @Override
@@ -76,12 +73,16 @@ final class PhoneOrientationLease implements AutoCloseable {
         if (mClosed) {
             return;
         }
-        mClosed = true;
+        Rotation previous = mRotation.previous();
+        if (previous.equals(mRotation.applied()) || !mRotation.owns(Rotation.read(mContext))) {
+            mClosed = true;
+            return;
+        }
         Throwable failure = null;
         for (String command : java.util.List.of(
-                WM + " user-rotation -d 0 " + (mAutoRotation == 1 ? "free" : "lock " + mUserRotation),
-                SETTINGS + " put system user_rotation " + mUserRotation,
-                SETTINGS + " put system accelerometer_rotation " + mAutoRotation)) {
+                WM + " user-rotation -d 0 " + (previous.auto() == 1 ? "free" : "lock " + previous.angle()),
+                SETTINGS + " put system user_rotation " + previous.angle(),
+                SETTINGS + " put system accelerometer_rotation " + previous.auto())) {
             try {
                 ShellAccess.run(command);
             } catch (IOException | RuntimeException error) {
@@ -90,5 +91,6 @@ final class PhoneOrientationLease implements AutoCloseable {
         }
         if (failure instanceof IOException error) throw error;
         ResourceCleanup.rethrowUnchecked(failure);
+        mClosed = true;
     }
 }

@@ -1380,6 +1380,22 @@ public final class ShellAccess {
         }
     }
 
+    static SystemSettingSwitch.Value readSystemSwitch(SystemSettingSwitch.Key key) throws IOException {
+        try { return SystemSettingSwitch.Value.valueOf(requireService().readSystemSwitch(key.name())); }
+        catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("could not read " + key + ": " + usefulMessage(error), error);
+        }
+    }
+
+    static void writeSystemSwitch(SystemSettingSwitch.Key key, SystemSettingSwitch.Value value) throws IOException {
+        try { requireService().writeSystemSwitch(key.name(), value.name()); }
+        catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("could not change " + key + ": " + usefulMessage(error), error);
+        }
+    }
+
     static SystemNightMode readSystemNightMode() throws IOException {
         try { return SystemNightMode.valueOf(requireService().getSystemNightMode(android.os.Process.myUid() / 100_000)); }
         catch (RemoteException | RuntimeException error) {

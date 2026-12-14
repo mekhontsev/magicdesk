@@ -43,9 +43,7 @@ final class FrameworkInputRoutingApi implements InputRoutingLease.Api {
 
     String displayUniqueId(final int displayId) throws IOException {
         try {
-            final Object info = mGetDisplayInfo.invoke(mDisplayManager, displayId);
-            final String uniqueId = info == null ? null
-                    : (String) info.getClass().getField("uniqueId").get(info);
+            final String uniqueId = findDisplayUniqueId(displayId);
             if (displayId < 0 || uniqueId == null || uniqueId.isEmpty()) {
                 throw new IOException("display has no routable identity: " + displayId);
             }
@@ -53,6 +51,11 @@ final class FrameworkInputRoutingApi implements InputRoutingLease.Api {
         } catch (ReflectiveOperationException | RuntimeException error) {
             throw new IOException("cannot resolve input routing display", error);
         }
+    }
+
+    String findDisplayUniqueId(int displayId) throws ReflectiveOperationException {
+        final Object info = mGetDisplayInfo.invoke(mDisplayManager, displayId);
+        return info == null ? null : (String) info.getClass().getField("uniqueId").get(info);
     }
 
     int[] keyboardDeviceIds(final int displayId) throws ReflectiveOperationException {

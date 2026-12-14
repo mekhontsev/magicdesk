@@ -59,6 +59,9 @@ public final class MagicDeskApplicationStartupTest {
                 static class DesktopSystemTheme {
                     static void initialize(Context c) { calls.add("theme-recovery"); }
                 }
+                static class SystemSettingSwitch {
+                    static void initialize(Context c) { calls.add("switch-recovery"); }
+                }
                 static class DesktopDisplayDensity {
                     static void initialize(Context c) { calls.add("density-recovery"); }
                 }
@@ -85,7 +88,8 @@ public final class MagicDeskApplicationStartupTest {
                 public static void verify() {
                     List<String> primary = List.of("application", "geometry", "appearance", "uri-recovery", "home-recovery",
                             "integrations", "backend", "identity-policy", "termux-ui-observer",
-                            "service", "folder-publication", "setup-status", "diagnostics", "theme-recovery", "density-recovery",
+                            "service", "folder-publication", "setup-status", "diagnostics",
+                            "switch-recovery", "theme-recovery", "density-recovery",
                             "platform-recovery", "event");
                     start("magicdesk", primary);
                     for (String name : new String[] {"magicdesk:selftest",

@@ -1,8 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.os.Looper;
 import android.provider.Settings;
 
@@ -20,7 +18,7 @@ final class DesktopSystemTheme {
     private volatile String mStatus = "idle";
 
     private DesktopSystemTheme(final Context context) {
-        mSession = new DesktopSystemThemeSession(new DesktopSystemThemeSession.Access() {
+        mSession = new DesktopSystemThemeSession(new TemporarySetting.Access<SystemNightMode>() {
             @Override public SystemNightMode read() throws IOException { return ShellAccess.readSystemNightMode(); }
             @Override public void write(final SystemNightMode mode) throws IOException { ShellAccess.setSystemNightMode(mode); }
             @Override public void setObserving(boolean enabled) {
@@ -32,7 +30,7 @@ final class DesktopSystemTheme {
                         DesktopSystemTheme.this::systemChanged, Settings.Secure.getUriFor("ui_night_mode"),
                         Settings.Secure.getUriFor("ui_night_mode_custom_type")));
             }
-        }, new Journal(context));
+        }, new SettingJournal<>(context, "magicdesk_system_theme", SystemNightMode.class));
     }
 
     private void systemChanged() {
@@ -103,35 +101,6 @@ final class DesktopSystemTheme {
                         "Could not update the temporary system theme", status, error);
             }
             mStatus = status;
-        }
-    }
-
-    private static final class Journal implements DesktopSystemThemeSession.Storage {
-        private final SharedPreferences mPreferences;
-
-        Journal(final Context context) {
-            mPreferences = context.getSharedPreferences("magicdesk_system_theme", Context.MODE_PRIVATE);
-        }
-
-        @Override public DesktopSystemThemeSession.Override read() throws IOException {
-            if (!mPreferences.contains("previous")) return null;
-            try {
-                return new DesktopSystemThemeSession.Override(
-                        SystemNightMode.valueOf(mPreferences.getString("previous", "")),
-                        SystemNightMode.valueOf(mPreferences.getString("applied", "")));
-            } catch (IllegalArgumentException | ClassCastException error) {
-                throw new IOException("Invalid system-theme recovery record", error);
-            }
-        }
-
-        @Override @SuppressLint("ApplySharedPref")
-        public void write(final DesktopSystemThemeSession.Override value) throws IOException {
-            final SharedPreferences.Editor editor = mPreferences.edit().clear();
-            if (value != null) {
-                editor.putString("previous", value.previous().name())
-                        .putString("applied", value.applied().name());
-            }
-            if (!editor.commit()) throw new IOException("Could not persist system-theme recovery record");
         }
     }
 }

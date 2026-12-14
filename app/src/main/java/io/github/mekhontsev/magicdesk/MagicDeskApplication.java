@@ -28,6 +28,7 @@ public final class MagicDeskApplication extends Application {
         GuestFolderPublication.initialize(this);
         DesktopSetupStatus.initialize(this);
         CompatibilityDiagnostics.initialize(this);
+        SystemSettingSwitch.initialize(this);
         DesktopSystemTheme.initialize(this);
         DesktopDisplayDensity.initialize(this);
         PlatformDesktopRecovery.initialize();

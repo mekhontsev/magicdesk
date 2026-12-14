@@ -126,10 +126,11 @@ Settings' **Display input** section and the taskbar context menu expose the same
 live switch. Settings availability requires shell access, not Desktop. It does not
 select an IME, relay text, or restart pointer, device-route or shortcut ownership.
 `DisplayInputRoutingSession` owns the policy together with device routes:
-release, close, and owner Binder death restore the previous policy if it still
-has our value. Repeated configuration of the same display does not query or
-write the policy. A live change retains the original policy for release, including
-an unacknowledged write. Display-0 policy remains unchanged. IME placement is an
+release, close, and owner Binder death restore the previous policy only on the
+same display identity and only if it still has our value. Repeated configuration
+of the same display does not query or write the policy. A live change retains
+the original policy for release even if a write goes unacknowledged.
+Display-0 policy remains unchanged. IME placement is an
 optional operation after route acquisition on every supported Android release.
 A failed initial or live policy change reports `keyboardPlacementError` separately
 from routing readiness and leaves physical input and the phone touchpad active.

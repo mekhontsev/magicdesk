@@ -119,6 +119,16 @@ public final class DisplayImePolicyControllerTest {
         assertEquals(List.of("2=0", "2=1", "2=0", "2=2"), api.writes);
     }
 
+    @Test public void explicitSwitchAfterAnotherOwnerChangedPlacementUsesTheirBaseline() throws Exception {
+        final FakeApi api = new FakeApi();
+        final DisplayImePolicyController policy = new DisplayImePolicyController(api);
+        policy.configure(2, false);
+        api.values.put(2, 2);
+        policy.configure(2, true);
+        policy.close();
+        assertEquals(Integer.valueOf(2), api.values.get(2));
+    }
+
     @Test public void failedLiveSwitchRestoresEitherPossibleOwnedValue() throws Exception {
         for (final boolean acknowledgementLost : new boolean[] {false, true}) {
             final FakeApi api = new FakeApi();
@@ -187,6 +197,17 @@ public final class DisplayImePolicyControllerTest {
         assertEquals(List.of("2=1"), api.writes);
     }
 
+    @Test public void removedOrReplacedDisplayIsNotTouchedEvenWithSamePolicy() throws Exception {
+        final FakeApi api = new FakeApi();
+        final DisplayImePolicyController policy = new DisplayImePolicyController(api);
+        policy.configure(2, false);
+        int reads = api.reads;
+        api.current = false;
+        policy.close();
+        assertEquals(reads, api.reads);
+        assertEquals(List.of("2=1"), api.writes);
+    }
+
     private static final class FakeApi implements DisplayImePolicyController.Api {
         final Map<Integer, Integer> values = new HashMap<>();
         final List<String> writes = new ArrayList<>();
@@ -194,6 +215,9 @@ public final class DisplayImePolicyControllerTest {
         boolean failBeforeWrite;
         boolean failAfterWrite;
         int enforcedPolicy = -1;
+        boolean current = true;
+
+        @Override public boolean isCurrent(int displayId) { return current; }
 
         @Override
         public int get(final int displayId) {
