@@ -11,15 +11,18 @@ repository: read `native/shroot/AGENTS.md` before engine, CLI, library, storage
 or native test work, and again after session recovery. Work on its `develop`
 branch for engine changes, not a detached HEAD. MagicDesk owns the Android
 adapters, Linux Capsule packaging and Android integration tests. ShrootKit
-owns installer recipes and their host tests. Work in `vendor/shrootkit` for
-recipe changes; publish the recipe commit before updating the MagicDesk pin.
+owns installer recipes and their host tests in `vendor/shrootkit`.
 
-Gradle and the integration drivers use that same checkout by default. A local
-build sees its working tree; CI uses the Shroot commit recorded by MagicDesk.
-Do not run `git submodule update` on Shroot during active engine work: it can
-switch the checkout back to the recorded commit. Stage `native/shroot` in
-MagicDesk only to integrate a specific Shroot commit; publish that commit in
-Shroot before publishing the updated pin.
+These projects advance independently. A push to one is not a reason to change
+the others. Integrate a verified Shroot release when MagicDesk needs it;
+update the ShrootKit test revision separately for recipe qualification.
+Publish each selected revision upstream before publishing its MagicDesk pin.
+
+Local builds and tests use the working checkouts; CI uses the recorded commits.
+Their changes are hidden from ordinary MagicDesk status and staging. Check
+each repository directly. Never update submodules over active development.
+Use the [pin workflow](CONTRIBUTING.md#dependency-revisions) to change a pin
+without switching the checkout. Verify with the pinned sources in isolation.
 
 ## Architectural Decisions
 
@@ -148,8 +151,9 @@ syscall adapter into ART or make its kernel capabilities a shared-startup
 requirement. Each launch retains its selected identity and environment;
 there is no global current distribution or implicit privilege switch.
 
-Shroot's minimum supported Linux kernel is 5.4, independently of the APK and
-Desktop Android API levels. Record every dependency newer than 5.4 (including
+The [bundled runtime's kernel minimum](docs/shroot.md#requirements) is
+independent of APK and Desktop Android API levels. For engine development, use the minimum in
+`native/shroot/AGENTS.md`. Record every dependency newer than that minimum (including
 flags, ioctl commands and required semantics) in
 `native/shroot/kernel-compatibility.md`, with its owner, fallback or
 explicit failure, and coverage. Do not silently raise that minimum. Kernel

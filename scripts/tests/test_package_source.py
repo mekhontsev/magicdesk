@@ -97,6 +97,20 @@ class PackageSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "modified tracked sources"):
             source.package_source(self.repo, self.root / "source.tar.gz")
 
+    def test_ignored_checkout_must_still_match_the_source_pin(self):
+        library = self.repository("library")
+        self.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", str(library), "vendor")
+        self.git(self.repo, "config", "-f", ".gitmodules", "submodule.vendor.ignore", "all")
+        self.commit(self.repo)
+        checkout = self.repo / "vendor"
+        (checkout / "source.txt").write_text("local development", encoding="utf-8")
+        self.git(checkout, "config", "user.name", "Source fixture")
+        self.git(checkout, "config", "user.email", "source@example.invalid")
+        self.commit(checkout)
+        self.assertFalse(self.git(self.repo, "status", "--porcelain"))
+        with self.assertRaisesRegex(ValueError, "Checkout does not match"):
+            source.package_source(self.repo, self.root / "source.tar.gz")
+
     def test_rejects_uninitialized_submodule(self):
         library = self.repository("library")
         self.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", str(library), "vendor")

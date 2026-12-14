@@ -1,8 +1,9 @@
 # Shroot Integration Tests
 
-MagicDesk owns Android execution transports, APK packaging, installer recipes,
-command delegation and graphical workflows. Native engine assertions, guest
-payloads and the local executor live in the pinned [`Shroot tests`](../../native/shroot/tests/README.md).
+MagicDesk owns Android execution transports, APK packaging, installer integration,
+command delegation and graphical workflows. ShrootKit owns the recipes.
+Native engine assertions, guest payloads and the local executor live in
+the [Shroot tests](../../native/shroot/tests/README.md).
 These drivers import them rather than maintaining a second copy.
 
 Recipe-specific probes live here with their drivers. See [installer and environment workflows](recipe-workflows.md)
@@ -23,8 +24,9 @@ With a local Alpine minirootfs archive, `python tests/shroot/test_prepared_chroo
 --rootfs PATH` checks argument passing, identity, working directory and exit
 status in a disposable guest. It does not perform Android host mounts or require root.
 
-`SHROOT_SOURCE` optionally selects a separate native checkout; otherwise the
-pinned `native/shroot` is used. Build and package that exact runtime when testing
+`SHROOT_SOURCE` optionally selects a separate native checkout for the drivers;
+otherwise they use the working tree at `native/shroot`. Gradle builds from
+`native/shroot`. Build and package the same runtime when testing
 the app executor. The debug fixture APK verifies helper hashes before execution.
 The tests read the existing MCP configuration; they do not create a new server.
 
@@ -34,7 +36,7 @@ Shared engine drivers can use the same adapter:
 export PYTHONPATH="$PWD/tests/shroot"
 export SHROOT_TEST_ADAPTER=magicdesk_executor
 export SHROOT_TEST_EXECUTOR=app  # or shell
-python native/shroot/tests/test_resources.py app/build/shroot --case kernel-smoke --kernel-profile linux-5.10
+python native/shroot/tests/test_resources.py app/build/shroot --case fs-results --kernel-profile linux-5.15
 python native/shroot/tests/test_resources.py app/build/shroot --case supervisor-state
 ```
 

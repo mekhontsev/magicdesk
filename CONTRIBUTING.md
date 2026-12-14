@@ -89,7 +89,8 @@ WSL2 with the Linux SDK/NDK and JDK; native Windows builds are not supported.
 - CMake 3.24+, Meson 1.9.1, make, pkg-config, Flex and host Expat development
   files for Wayland
 
-Initialize source dependencies with `git submodule update --init --recursive`.
+In a fresh clone, initialize sources with `git submodule update --init --recursive`.
+For active development see [Dependency revisions](#dependency-revisions).
 The bundled mksh build also needs CMake 3.24+ and POSIX `sh`, `sed`, `sort` and
 `tr` on the host. `MAGICDESK_BUILD_SHELL` can select an explicit host shell.
 Linux CI checks the NDK mksh build in a directory containing spaces before the
@@ -132,6 +133,29 @@ at that floor remains pending.
 Build verification is not emulator coverage; an x86_64 emulator
 matrix needs matching helper binaries. See the API-level document for the
 remaining validation contract.
+
+## Dependency Revisions
+
+MagicDesk builds the Shroot checkout in `native/shroot`. The integration tests
+use recipes from `vendor/shrootkit`; the installer downloads the latest release.
+CI checks out the two recorded commits. Local builds use the working trees,
+so inspect each with `git -C PATH status`. Ordinary MagicDesk staging ignores
+both checkouts to keep independent development out of APK updates.
+
+Select a verified Shroot release for an engine update. Set `ref` to its
+local tag reference (e.g. `refs/tags/v1.2.0`). For recipe qualification, use
+`path=vendor/shrootkit` instead and select its published tag or commit.
+Stage the revision without switching either checkout:
+
+```sh
+path=native/shroot
+revision=$(git -C "$path" rev-parse --verify "${ref:?select a revision}^{commit}") &&
+    git update-index --cacheinfo "160000,$revision,$path"
+git diff --cached --ignore-submodules=none --submodule=short
+```
+
+Test the selected pair in a clean checkout before publishing. Never run
+recursive submodule updates over ongoing work.
 
 ## Verification
 

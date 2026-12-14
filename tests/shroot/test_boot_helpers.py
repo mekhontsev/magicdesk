@@ -78,34 +78,52 @@ class BootHelpers(unittest.TestCase):
         self.assertEqual([Path('/test/kernel'), archive], run.call_args.args[2])
 
     def test_vm_contract_archive_contains_only_owned_fixture_files(self):
-        from test_kernel_vm import contract_archive
-        expected = {'proc', 'sys', 'work', 'dev', 'tmp', 'init', 'contract', 'runtime.argv'}
+        import test_booted_libvirt
 
-        # Inspect the staging tree while cpio owns it, not after its cleanup.
+        # Inspect the payload during packaging. The driver owns the entire
+        # temporary workspace, including any staging left by the engine.
         def pack(command, *, cwd, input, stdout, check):
             self.assertEqual('cpio', command[0])
             self.assertIn('--null', command)
             self.assertTrue(check)
             self.assertTrue(input.endswith(b'\0'))
+            directories = {'proc', 'work', 'dev'}
+            expected = {'init', 'contract'}
+            if (cwd / 'runtime.argv').exists():
+                directories.update(('sys', 'tmp'))
+                expected.add('runtime.argv')
+                self.assertEqual(b'/contract\0/work\0', (cwd / 'runtime.argv').read_bytes())
+            expected.update(directories)
             self.assertCountEqual(expected, input[:-1].decode().split('\0'))
-            self.assertEqual(expected, {entry.name for entry in cwd.iterdir()})
+            self.assertEqual(expected, {item.name for item in cwd.iterdir()})
+            for name in directories:
+                self.assertFalse(any((cwd / name).iterdir()))
             for name in ('init', 'contract'):
                 self.assertEqual(name.encode(), (cwd / name).read_bytes())
                 self.assertEqual(0o755, (cwd / name).stat().st_mode & 0o777)
-            self.assertEqual(b'/contract\0/work\0', (cwd / 'runtime.argv').read_bytes())
             stdout.write(b'archive')
 
+        def consume(session, fixture, arguments, files, **kwargs):
+            self.assertEqual('libvirt', fixture)
+            self.assertEqual(arguments, files)
+            self.assertEqual(b'archive', files[1].read_bytes())
+
         with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory)
-            init, contract = work / 'vm-init', work / 'fixture'
-            init.write_bytes(b'init')
-            contract.write_bytes(b'contract')
-            with patch('test_kernel_vm.subprocess.run', side_effect=pack) as cpio:
-                archive = contract_archive(work, init, contract)
+            build = Path(directory)
+            (build / 'libshroot_guest_vm_init.so').write_bytes(b'init')
+            (build / 'libshroot_guest_landlock_guest.so').write_bytes(b'contract')
+            (build / 'unrelated').write_bytes(b'not part of the image')
+            with patch('sys.argv', ['test_booted_libvirt.py', '--session', '/test/session.json',
+                                   '--kernel', '/test/kernel', '--build', directory]), \
+                    patch('test_kernel_vm.subprocess.run', side_effect=pack) as cpio, \
+                    patch('test_booted_libvirt.run_fixture', side_effect=consume) as run:
+                test_booted_libvirt.main()
             cpio.assert_called_once()
-            self.assertEqual(work / 'initramfs.cpio', archive)
-            self.assertEqual(b'archive', archive.read_bytes())
-            self.assertEqual({init, contract, archive}, set(work.iterdir()))
+            run.assert_called_once()
+            archive = run.call_args.args[2][1]
+            self.assertFalse(archive.parent.exists())
+            self.assertFalse(cpio.call_args.kwargs['cwd'].exists())
+            self.assertEqual(b'not part of the image', (build / 'unrelated').read_bytes())
 
     def test_service_ports_reserve_both_protocols_outside_ephemeral_range(self):
         from docker_network_fixture import Observer
