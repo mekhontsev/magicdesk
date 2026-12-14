@@ -20,7 +20,8 @@ public final class FolderInstrumentation extends Instrumentation {
     @Override public void onStart() {
         var report=new Bundle();
         try {
-            String outcome=options.containsKey("online") ? io.github.mekhontsev.magicdesk.guestapp.NetworkQualification.verify(
+            String outcome=options.containsKey("publication") ? publication(options.getString("publication"))
+                    : options.containsKey("online") ? io.github.mekhontsev.magicdesk.guestapp.NetworkQualification.verify(
                     getTargetContext(),Boolean.parseBoolean(options.getString("online")),options.getString("rootfs")) : test();
             report.putString("stream","PASS "+outcome+"\n"); finish(Activity.RESULT_OK,report);
         }
@@ -38,6 +39,9 @@ public final class FolderInstrumentation extends Instrumentation {
         var reply=bytes(size-16); in.readFully(reply.array()); return reply;
     }
     private static void checkMount(String endpoint,boolean rw) throws Exception {
+        checkMount(endpoint,rw,"read-only");
+    }
+    private static void checkMount(String endpoint,boolean rw,String expected) throws Exception {
         try (var s=new LocalSocket()) {
             s.connect(new LocalSocketAddress(endpoint.substring(1))); s.setSoTimeout(5000);
             call(s,26,0,bytes(16).putInt(7).putInt(31).array(),0);
@@ -46,7 +50,7 @@ public final class FolderInstrumentation extends Instrumentation {
             call(s,14,node,bytes(8).putInt(2).array(),rw ? 0 : -android.system.OsConstants.EROFS);
             long handle=call(s,14,node,bytes(8).putInt(rw ? 2 : 0).array(),0).getLong();
             byte[] body=bytes(40).putLong(handle).putLong(0).putInt(9).array();
-            check(new String(call(s,15,node,body,0).array(),StandardCharsets.UTF_8).equals("read-only"),"read token");
+            check(new String(call(s,15,node,body,0).array(),StandardCharsets.UTF_8).equals(expected),"read token");
             if (rw) {
                 byte[] same="token\0token\0".getBytes(StandardCharsets.UTF_8);
                 call(s,12,1,bytes(8+same.length).putLong(1).put(same).array(),0);
@@ -74,6 +78,157 @@ public final class FolderInstrumentation extends Instrumentation {
             }
         }
     }
+    private static void provision(android.content.Context app) throws Exception {
+        var home=app.getDataDir().toPath();
+        var store=home.resolve("linux");
+        check(!java.nio.file.Files.exists(store),"requires a fresh test APK");
+        var tar=home.resolve("files-fixture.tar");
+        try (var input=app.getAssets().open("files-fixture.tar")) {
+            java.nio.file.Files.copy(input,tar);
+        }
+        String cli=app.getApplicationInfo().nativeLibraryDir+"/libshroot_cli.so";
+        String image=home.resolve("fixture").toString();
+        run(app,home,java.util.List.of(cli,"rootfs",tar.toString(),image));
+        run(app,home,java.util.List.of(cli,"create",image,store.toString()));
+    }
+
+    private static final String OFFER=FixtureDocuments.TARGET+".OFFER";
+    private static void cancellation(android.content.Context app,LinuxShare share) throws Exception {
+        var local=LocalLinuxCommand.capsule(app).files(app.getDataDir().toPath().resolve("linux"));
+        var cancelled=new android.os.CancellationSignal();
+        var released=new java.util.concurrent.atomic.AtomicBoolean();
+        var pending=new LinuxFileExecutor(local.uid(),local.store(),local.libraries(),local.endpoints(),
+                (args,exited) -> {
+                    cancelled.cancel();
+                    return () -> released.set(true);
+                });
+        try (var session=new LinuxShareSession(share)) {
+            try {
+                session.use(k->pending,cancelled,t->{throw new AssertionError("cancelled request executed");});
+                throw new AssertionError("cancelled request returned");
+            } catch (android.os.OperationCanceledException expected) { }
+            check(released.get(),"cancelled helper retained");
+            check(session.use(k->local,null,t->t.root.inode())==share.inode(),"fresh connection after cancel");
+        }
+    }
+
+    private String publication(String phase) throws Exception {
+        var app=getTargetContext();
+        var provider=LinuxDocumentsProvider.local(app);
+        var scope=FolderMounts.INDEPENDENT;
+        var catalog=new FolderMounts(app);
+        if ("publish".equals(phase)) {
+            provision(app);
+            var root=provider.publish(scope,"Documents","~/Projects","",true,null);
+            cancellation(app,root);
+            String file=provider.createDocument(root.id(),"text/plain","token");
+            try (var output=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(provider.openDocument(file,"wt",null))) {
+                output.write("read-only".getBytes(StandardCharsets.UTF_8));
+            }
+            var uri=DocumentsContract.buildTreeDocumentUri(app.getPackageName()+LinuxDocumentsProvider.SUFFIX,root.id());
+            try {
+                catalog.remember(scope,uri,"Work",3,true);
+                throw new AssertionError("self mount accepted");
+            } catch (IOException expected) { check(expected.getMessage().contains("own Linux"),"self mount policy"); }
+            String recipient=FixtureDocuments.TARGET+".peer";
+            check(app.getPackageManager().checkSignatures(app.getPackageName(),recipient)==0,"test APK signatures");
+            app.grantUriPermission(recipient,uri,3
+                    |android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    |android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+            var done=new java.util.concurrent.CountDownLatch(1);
+            app.sendOrderedBroadcast(new android.content.Intent(OFFER).setPackage(recipient).putExtra("tree",uri),
+                    null,new android.content.BroadcastReceiver() {
+                        @Override public void onReceive(android.content.Context c,android.content.Intent i) { done.countDown(); }
+                    },null,0,null,null);
+            // EVENT_WAIT: let the recipient persist its grant before instrumentation stops the owner.
+            check(done.await(10,java.util.concurrent.TimeUnit.SECONDS),"grant handoff timed out");
+            return uri.toString();
+        }
+        if ("receive".equals(phase)) {
+            // am instrument force-stops its target and drops transient grants.
+            // Request the offer only once this recipient is running, as DocumentsUI does.
+            String publisher=FixtureDocuments.TARGET;
+            check(app.getPackageName().equals(publisher+".peer"),"separate recipient APK required");
+            String grant="am instrument -w -e publication publish"
+                    +" "+publisher+".test/"+getClass().getName();
+            var receipt=new java.util.concurrent.CompletableFuture<android.net.Uri>();
+            var offer=new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c,android.content.Intent intent) {
+                    try {
+                        var uri=intent.getParcelableExtra("tree",android.net.Uri.class);
+                        check((publisher+LinuxDocumentsProvider.SUFFIX).equals(uri.getAuthority()),"test grant authority");
+                        app.getContentResolver().takePersistableUriPermission(uri,3);
+                        receipt.complete(uri);
+                    } catch (Throwable error) { receipt.completeExceptionally(error); }
+                }
+            };
+            app.registerReceiver(offer,new android.content.IntentFilter(OFFER),android.content.Context.RECEIVER_EXPORTED);
+            String result;
+            try (var reply=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation()
+                    .executeShellCommand(grant))) {
+                result=new String(reply.readAllBytes(),StandardCharsets.UTF_8).trim();
+            } finally { app.unregisterReceiver(offer); }
+            check(result.startsWith("PASS content://"+publisher+LinuxDocumentsProvider.SUFFIX+"/tree/"),result);
+            check(receipt.isDone(),"missing tree grant");
+            var uri=receipt.get();
+            var mount=catalog.remember(scope,uri,"Work",3,true);
+            check(catalog.available(mount),"tree grant");
+            return "persisted cross-UID grant";
+        }
+        if ("mount".equals(phase)) {
+            var mounted=catalog.list(scope).get(0);
+            check(catalog.available(mounted),"tree grant after restart");
+            var tree=new DocumentTree(app.getContentResolver(),mounted);
+            check(tree.stat(tree.root()).directory(),"published folder not available");
+            if (!java.nio.file.Files.exists(app.getDataDir().toPath().resolve("linux"))) provision(app);
+            try (var lease=FolderMountLease.open(app,scope,android.os.Process.myUid(),(name,uid,timeout,receiver) ->
+                    new UnixSocketEndpoint(name,uid,timeout,receiver,app.getCacheDir().toPath()))) {
+                var args=lease.arguments();
+                check(args.size()==3 && "/mnt/android/Work".equals(args.get(2)),"guest mount target");
+                var command=new java.util.ArrayList<>(java.util.List.of(
+                        app.getApplicationInfo().nativeLibraryDir+"/libshroot_cli.so","exec",
+                        app.getDataDir().toPath().resolve("linux").toString()));
+                command.addAll(args);
+                // The same published tree is reachable by two independent Linux mounts.
+                command.addAll(java.util.List.of("--bind-fuse-ro",args.get(1),"/mnt/android/Read only",
+                        "--","/bin/client-guest","external-folders"));
+                run(app,app.getDataDir().toPath(),command);
+                checkMount(args.get(1),true,"updatedly");
+            }
+            return "cross-UID Linux tree via Android folders";
+        }
+        if ("revoke".equals(phase)) {
+            var original=provider.shares(scope).get(0);
+            var tree=provider.queryChildDocuments(original.id(),new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME},"");
+            String file=null;
+            try (tree) { while (tree.moveToNext()) if ("token".equals(tree.getString(1))) file=tree.getString(0); }
+            check(file!=null,"missing token");
+            try (var input=new android.os.ParcelFileDescriptor.AutoCloseInputStream(provider.openDocument(file,"r",null))) {
+                check("rewritten".equals(new String(input.readAllBytes(),StandardCharsets.UTF_8)),"write not persisted");
+            }
+            provider.unpublish(original);
+            var replacement=provider.publish(scope,"Documents",original.directory(),"",false,null);
+            check(!original.id().equals(replacement.id()),"publication identity reused");
+            try {
+                provider.openDocument(file,"r",null).close();
+                throw new AssertionError("stale grant reopened");
+            } catch (java.io.FileNotFoundException expected) { }
+            try {
+                provider.createDocument(replacement.id(),"text/plain","forbidden");
+                throw new AssertionError("read-only write");
+            } catch (java.io.FileNotFoundException expected) { }
+            return "revoke, republish and read-only";
+        }
+        if ("revoked".equals(phase)) {
+            var mount=catalog.list(scope).get(0);
+            check(!catalog.available(mount),"persisted grant retained");
+            catalog.forget(mount);
+            return "recipient grant revoked";
+        }
+        throw new IllegalArgumentException(phase);
+    }
+
     private String test() throws Exception {
         var app=getTargetContext();
         var catalog=new FolderMounts(app);

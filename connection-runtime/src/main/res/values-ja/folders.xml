@@ -1,6 +1,12 @@
 <resources>
-    <string name="folder_title">Android フォルダ</string>
-    <string name="folder_connect">フォルダを接続</string>
+    <string name="folder_title">共有フォルダ</string>
+    <string name="folder_connect">Android フォルダを接続</string>
+    <string name="folder_publish">Linux フォルダを共有</string>
+    <string name="folder_path">Linux のパス (~/Projects)</string>
+    <string name="folder_user">Linux ユーザー（任意）</string>
+    <string name="folder_publication">フォルダ全体が Android のファイル選択画面に表示されます。既定では読み取り専用です。</string>
+    <string name="folder_stop">共有を停止</string>
+    <string name="folder_stop_message">%1$s の共有を停止しますか？すでに開いているファイルには引き続きアクセスできる場合があります。</string>
     <string name="folder_ro">読み取り専用</string>
     <string name="folder_rw">読み書き</string>
     <string name="folder_access">フォルダへのアクセス</string>

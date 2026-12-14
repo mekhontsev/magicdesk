@@ -21,6 +21,9 @@ android {
     }
     packaging { jniLibs { useLegacyPackaging = true } }
     buildTypes {
+        debug {
+            if (project.hasProperty('magicDeskFolderPeer')) applicationIdSuffix '.peer'
+        }
         offline { initWith release; matchingFallbacks = ['release'] }
     }
 }
@@ -37,3 +40,24 @@ def icon = tasks.register('prepareTemplateIcon', Sync) {
 }
 android.sourceSets.main.res.srcDir layout.buildDirectory.dir('generated/templateIcon').get().asFile
 tasks.named('preBuild').configure { dependsOn icon }
+
+// Only the two device qualification APKs embed a runtime before installation.
+def folderRootfs = providers.gradleProperty('magicDeskFolderRootfs')
+if (folderRootfs.isPresent()) {
+    def fixture = layout.buildDirectory.dir('generated/folderFixture').get()
+    def prepare = tasks.register('prepareFolderFixture', Sync) {
+        dependsOn ':app:packageGuestRuntime', ':app:buildMagicDeskGuestFiles'
+        from(project(':app').layout.buildDirectory.dir('generated/magicdeskNative')) {
+            include 'arm64-v8a/libshroot*.so', 'arm64-v8a/libmagicdesk_guest_files.so'
+            into 'jniLibs'
+        }
+        from(rootProject.file(folderRootfs.get())) {
+            into 'assets'
+            rename { 'files-fixture.tar' }
+        }
+        into fixture
+    }
+    android.sourceSets.debug.jniLibs.srcDir fixture.dir('jniLibs').asFile
+    android.sourceSets.debug.assets.srcDir fixture.dir('assets').asFile
+    tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn prepare }
+}

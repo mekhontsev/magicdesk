@@ -252,11 +252,12 @@ and [images and attachments](https://github.com/mekhontsev/shroot/blob/main/imag
 
 ### Android Folders And Backups
 
-To share files, select the User or Shell environment in **Shroot environments >
-Android folders**, then choose the directory and its access mode in Android's
-picker. New Linux sessions see it at the displayed path, for example
-`/mnt/android/Projects`. This is a live mount, not a copy. See
-[Android folders](linux-applications.md#android-folders) for permissions and removal.
+Choose **Shared folders** on a User or Shell environment in **Shroot environments**.
+**Connect Android folder** mounts a selection under `/mnt/android` in new
+sessions. **Share Linux folder** makes an existing Linux directory available
+in Android's file picker. Shell folders need the original command service
+identity; User folders do not. See [Shared folders](linux-applications.md#shared-folders)
+for access modes, revocation and sharing between capsules.
 
 To move or back up a distribution, stop its launches first. In the owning
 MagicDesk Console, use a destination writable by that executor:

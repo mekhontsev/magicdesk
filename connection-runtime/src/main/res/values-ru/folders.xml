@@ -1,6 +1,12 @@
 <resources>
-    <string name="folder_title">Папки Android</string>
-    <string name="folder_connect">Подключить папку</string>
+    <string name="folder_title">Общие папки</string>
+    <string name="folder_connect">Подключить папку Android</string>
+    <string name="folder_publish">Открыть доступ к папке Linux</string>
+    <string name="folder_path">Путь в Linux (~/Projects)</string>
+    <string name="folder_user">Пользователь Linux (необязательно)</string>
+    <string name="folder_publication">Папка со всем содержимым появится в системном окне выбора файлов Android. По умолчанию доступно только чтение.</string>
+    <string name="folder_stop">Закрыть доступ</string>
+    <string name="folder_stop_message">Закрыть доступ к %1$s? Уже открытые файлы могут остаться доступны.</string>
     <string name="folder_ro">Только чтение</string>
     <string name="folder_rw">Чтение и запись</string>
     <string name="folder_access">Доступ к папке</string>

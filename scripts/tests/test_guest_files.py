@@ -69,6 +69,85 @@ class GuestFilesTest(unittest.TestCase):
         self.assertEqual(token.encode(), supplied)
         return process, peer
 
+    def documents(self, root, mode="rw"):
+        proc, sock = self.launch([str(self.helper), "--documents", mode, str(root)])
+        sock.sendall(b"\0")
+        self.assertEqual(sock.recv(1), b"\0")
+        self.assertEqual(sock.recv(25, socket.MSG_WAITALL)[-1], 1)
+        return proc, sock
+
+    @staticmethod
+    def request(peer, op, *fields):
+        frame = bytes([op])
+        for arg in fields:
+            raw = arg.encode()
+            frame += struct.pack("!I", len(raw)) + raw
+        peer.sendall(frame)
+
+    def metadata(self, peer, op, *fields):
+        self.request(peer, op, *fields)
+        self.assertEqual(peer.recv(1), b"\0")
+        return struct.unpack("!QQQB", peer.recv(25, socket.MSG_WAITALL))
+
+    def test_published_tree_enforces_identity_and_read_only(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            work = root / "work"
+            work.mkdir()
+            (work / "doc").write_text("unchanged")
+            (root / "link").symlink_to(work)
+            os.mkfifo(root / "pipe")
+            _, peer = self.documents(root, "ro")
+            self.request(peer, 8, ".")
+            self.assertEqual(peer.recv(6, socket.MSG_WAITALL), b"\0\x04work")
+            entry = peer.recv(25, socket.MSG_WAITALL)
+            self.assertEqual(peer.recv(2, socket.MSG_WAITALL), b"\0\0")
+            directory = f"{struct.unpack('!Q', entry[:8])[0]:x}:work"
+            path = directory + f"/{(work / 'doc').stat().st_ino:x}:doc"
+            for op, args in [(10, (path,)), (14, (directory, "other")), (16, (path,)), (17, (path, "other"))]:
+                self.request(peer, op, *args)
+                self.assertEqual(peer.recv(1), bytes([errno.EROFS]))
+            self.assertEqual((work / "doc").read_text(), "unchanged")
+            self.request(peer, 7, directory.replace(":work", ":link"))
+            self.assertEqual(peer.recv(1), bytes([errno.EACCES]))
+            self.request(peer, 7, "0:..")
+            self.assertEqual(peer.recv(1), bytes([errno.EINVAL]))
+            work.rename(root / "old")
+            work.mkdir()
+            self.request(peer, 9, path)
+            self.assertEqual(peer.recv(1), bytes([errno.ESTALE]))
+            self.assertTrue(self.metadata(peer, 7, ".")[-1])
+
+    def test_published_tree_mutations_and_real_descriptor(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            proc, peer = self.documents(root)
+            directory = f"{self.metadata(peer, 15, '.', 'dir')[0]:x}:dir"
+            name = "notes: 1"
+            doc = f"{self.metadata(peer, 14, '.', name)[0]:x}:{name}"
+            self.request(peer, 14, ".", name)
+            self.assertEqual(peer.recv(1), bytes([errno.EEXIST]))
+            self.request(peer, 12, doc)
+            status, control, _, _ = peer.recvmsg(1, socket.CMSG_SPACE(4))
+            self.assertEqual(status, b"\0")
+            with os.fdopen(array.array("i", control[0][2])[0], "r+b") as output:
+                output.write(b"hello")
+                output.flush()
+                self.assertEqual(self.metadata(peer, 18, doc, directory)[1], 5)
+                new = f"{self.metadata(peer, 17, directory + '/' + doc, 'next')[0]:x}:next"
+                self.assertEqual((root / "dir/next").read_bytes(), b"hello")
+                self.request(peer, 16, directory + "/" + new)
+                self.assertEqual(peer.recv(1), b"\0")
+                self.request(peer, 16, directory)
+                self.assertEqual(peer.recv(1), b"\0")
+                peer.close()
+                self.assertEqual(proc.wait(5), 0)
+                output.seek(0)
+                self.assertEqual(output.read(), b"hello")
+            self.assertEqual(list(root.iterdir()), [])
+
     def assert_command_ready(self, process):
         expected = {process.stdout: b"ready", process.stderr: b""}
         output = {stream: bytearray() for stream in expected}

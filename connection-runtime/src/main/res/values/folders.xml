@@ -1,6 +1,12 @@
 <resources>
-    <string name="folder_title">Android folders</string>
-    <string name="folder_connect">Connect folder</string>
+    <string name="folder_title">Shared folders</string>
+    <string name="folder_connect">Connect Android folder</string>
+    <string name="folder_publish">Share Linux folder</string>
+    <string name="folder_path">Linux path (~/Projects)</string>
+    <string name="folder_user">Linux user (optional)</string>
+    <string name="folder_publication">The entire folder will appear in the Android file picker. Read only unless you allow writing.</string>
+    <string name="folder_stop">Stop sharing</string>
+    <string name="folder_stop_message">Stop sharing %1$s? Files already open may remain accessible.</string>
     <string name="folder_ro">Read only</string>
     <string name="folder_rw">Read and write</string>
     <string name="folder_access">Folder access</string>

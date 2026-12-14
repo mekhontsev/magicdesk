@@ -14,7 +14,11 @@ final class GuestFolderPublication {
     static void initialize(Context app) {
         restore.execute(() -> restore(app,"app:"));
         ShellAccess.addStateListener(snapshot -> {
-            if (snapshot.isReady()) restore.execute(() -> restore(app,"shell:"+snapshot.uid+":"));
+            restore.execute(() -> {
+                try { io.github.mekhontsev.magicdesk.documents.LinuxDocumentsProvider.refreshExecutors(app); }
+                catch (RuntimeException error) { android.util.Log.w("AndroidFolders","Cannot refresh Linux roots",error); }
+                if (snapshot.isReady()) restore(app,"shell:"+snapshot.uid+":");
+            });
         });
     }
     private static void restore(Context app,String prefix) {

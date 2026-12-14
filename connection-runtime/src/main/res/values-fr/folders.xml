@@ -1,6 +1,12 @@
 <resources>
-    <string name="folder_title">Dossiers Android</string>
-    <string name="folder_connect">Connecter un dossier</string>
+    <string name="folder_title">Dossiers partagés</string>
+    <string name="folder_connect">Connecter un dossier Android</string>
+    <string name="folder_publish">Partager un dossier Linux</string>
+    <string name="folder_path">Chemin Linux (~/Projects)</string>
+    <string name="folder_user">Utilisateur Linux (facultatif)</string>
+    <string name="folder_publication">Le dossier entier apparaîtra dans le sélecteur de fichiers Android. Par défaut, seule la lecture est autorisée.</string>
+    <string name="folder_stop">Arrêter le partage</string>
+    <string name="folder_stop_message">Arrêter le partage de %1$s ? Les fichiers déjà ouverts peuvent rester accessibles.</string>
     <string name="folder_ro">Lecture seule</string>
     <string name="folder_rw">Lecture et écriture</string>
     <string name="folder_access">Accès au dossier</string>

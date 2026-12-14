@@ -269,18 +269,23 @@ static int import_file(int socket, const char *name, struct imports *files) {
     return path_reply(socket, path);
 }
 
+static int read_path_field(int socket, char *path, size_t capacity) {
+    uint32_t length;
+    if (transfer(socket, &length, sizeof(length), 0)) return -1;
+    size_t size = ntohl(length);
+    if (!size || size >= capacity || transfer(socket, path, size, 0) || memchr(path, 0, size)) return -1;
+    path[size] = 0;
+    return 0;
+}
+
+#include "magicdesk_documents.h"
+
 static int serve(int socket, struct imports *files) {
     for (;;) {
         unsigned char operation;
         if (transfer(socket, &operation, 1, 0)) return 0;
-        unsigned char length[4];
-        if (transfer(socket, length, sizeof(length), 0)) return 0;
-        uint32_t size = (uint32_t)length[0] << 24 | (uint32_t)length[1] << 16
-                | (uint32_t)length[2] << 8 | length[3];
         char path[4097];
-        if (!size || size >= sizeof(path) || transfer(socket, path, size, 0)) return 1;
-        if (memchr(path, 0, size)) return 1;
-        path[size] = 0;
+        if (read_path_field(socket, path, sizeof(path))) return 1;
         if (operation == 6) {
             if (ensure_directory(files) ? file_status(socket, EIO) : path_reply(socket, files->directory)) return 1;
             continue;
@@ -352,6 +357,8 @@ int main(int argc, char **argv) {
     const char *protocol = NULL;
     int files = 1;
     int standalone = argc == 2 && !strcmp(argv[1], "--serve");
+    int documents = argc == 4 && !strcmp(argv[1], "--documents")
+            && (!strcmp(argv[2], "ro") || !strcmp(argv[2], "rw"));
     if (at < argc && !strcmp(argv[at], "--session")) {
         if (++at == argc) return 2;
         protocol = argv[at++];
@@ -359,7 +366,7 @@ int main(int argc, char **argv) {
         files = at < argc && !strcmp(argv[at], "--files");
         if (files) ++at;
     }
-    if (!standalone && (at >= argc || strcmp(argv[at++], "--") || at == argc)) {
+    if (!standalone && !documents && (at >= argc || strcmp(argv[at++], "--") || at == argc)) {
         fprintf(stderr, "Usage: guest helper [--session x11|x11-routed|wayland [--files]] -- PROGRAM ARG...\n");
         return 2;
     }
@@ -386,6 +393,7 @@ int main(int argc, char **argv) {
     if (setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))) return 1;
     unsetenv("MAGICDESK_GUEST_FILES_TOKEN");
     unsetenv("MAGICDESK_GUEST_FILES_SOCKET");
+    if (documents) return serve_documents(socketFd, argv[3], !strcmp(argv[2], "rw"));
     if (standalone) return run_worker_mode(socketFd, getppid(), 1);
     pid_t parent = getpid();
     pid_t worker = fork();

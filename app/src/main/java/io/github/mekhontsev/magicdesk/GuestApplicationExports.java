@@ -51,15 +51,16 @@ final class GuestApplicationExports {
             Path nativeDir=Path.of(context.getApplicationInfo().nativeLibraryDir);
             for (String file : GuestRuntimeArtifacts.FILES)
                 if (!file.equals("libmagicdesk_command_client.so")) libraries.put(file,nativeDir.resolve(file));
-            for (String file : java.util.List.of("libmagicdesk_mksh.so","libmagicdesk_pty_bridge.so","libmagicdesk_linux_settings.so"))
+            for (String file : java.util.List.of("libmagicdesk_mksh.so","libmagicdesk_pty_bridge.so",
+                    "libmagicdesk_linux_settings.so","libmagicdesk_guest_files.so"))
                 libraries.put(file,nativeDir.resolve(file));
             byte[] icon=icon(context,GuestAppearance.read(execution,source).logo());
             byte[] config=new JSONObject().put("format",1).put("sourceId",source.id()).put("name",source.name())
                     .put("hostPackage",context.getPackageName()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             try (var template=context.getAssets().open("launcher/guest-template.apk");
                  var offline=network ? null : context.getAssets().open("launcher/guest-offline-manifest.bin")) {
-                LauncherApk.assemble(template,Map.of("io.github.mekhontsev.magicdesk.guesttemplate",entry.packageName(context.getPackageName()),
-                        "MAGICDESK_LINUX_LABEL",source.name()),icon,libraries,config,notices(context),
+                String target=entry.packageName(context.getPackageName());
+                LauncherApk.assemble(template,LauncherManifest.capsule(target,source.name()),icon,libraries,config,notices(context),
                         offline==null ? null : offline.readAllBytes(),unsigned);
             }
             requireActive(resources);

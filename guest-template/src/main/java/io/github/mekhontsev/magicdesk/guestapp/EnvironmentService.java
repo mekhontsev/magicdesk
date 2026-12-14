@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
+import io.github.mekhontsev.magicdesk.documents.LocalLinuxCommand;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -81,7 +83,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         if (intent != null && "stop".equals(intent.getAction())) { shutdown(); stopSelf(); }
         return START_NOT_STICKY;
     }
-    Path store() { return getDataDir().toPath().resolve("linux"); }
+    Path store() { return EnvironmentCommand.store(getDataDir()); }
     boolean installed() { return Files.isDirectory(store()); }
     boolean active() { return operation != null; }
     boolean closed() { return closed; }
@@ -100,23 +102,10 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
     }
 
     private ProcessBuilder command(String... arguments) throws IOException {
-        String nativeDir=getApplicationInfo().nativeLibraryDir;
-        var words=new java.util.ArrayList<String>();
-        words.add(nativeDir+"/libshroot_cli.so");
-        words.addAll(java.util.List.of("--parent-pid",Integer.toString(android.os.Process.myPid())));
-        words.addAll(java.util.List.of(arguments));
-        return environment(new ProcessBuilder(words));
+        return LocalLinuxCommand.capsule(this).command(arguments);
     }
     private ProcessBuilder environment(ProcessBuilder builder) throws IOException {
-        Path temp=Files.createDirectories(getCacheDir().toPath().resolve("tmp"));
-        builder.directory(getDataDir());
-        builder.environment().remove("LD_PRELOAD"); builder.environment().remove("LD_LIBRARY_PATH");
-        builder.environment().put("HOME",getDataDir().toString());
-        builder.environment().put("TMPDIR",temp.toString());
-        builder.environment().put("PATH","/system/bin");
-        builder.environment().put("TERM","xterm-256color");
-        builder.environment().put("COLORTERM","truecolor");
-        return builder;
+        return LocalLinuxCommand.capsule(this).environment(builder);
     }
 
     enum Archive { IMPORT, BACKUP, TRANSFER }

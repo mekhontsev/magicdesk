@@ -1,6 +1,12 @@
 <resources>
-    <string name="folder_title">Pastas do Android</string>
-    <string name="folder_connect">Conectar pasta</string>
+    <string name="folder_title">Pastas compartilhadas</string>
+    <string name="folder_connect">Conectar pasta do Android</string>
+    <string name="folder_publish">Compartilhar pasta do Linux</string>
+    <string name="folder_path">Caminho do Linux (~/Projects)</string>
+    <string name="folder_user">Usuário do Linux (opcional)</string>
+    <string name="folder_publication">A pasta inteira aparecerá no seletor de arquivos do Android. Por padrão, o acesso é somente leitura.</string>
+    <string name="folder_stop">Parar de compartilhar</string>
+    <string name="folder_stop_message">Parar de compartilhar %1$s? Os arquivos já abertos podem continuar acessíveis.</string>
     <string name="folder_ro">Somente leitura</string>
     <string name="folder_rw">Leitura e gravação</string>
     <string name="folder_access">Acesso à pasta</string>

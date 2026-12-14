@@ -99,6 +99,9 @@ public final class FolderMounts {
     public Mount remember(String scope, Uri tree, String label, int offered, boolean writable) throws IOException {
         if (!DocumentsContract.isTreeUri(tree) || !"content".equals(tree.getScheme()) || scope.isBlank() || scope.contains("\n"))
             throw new IOException("Invalid folder");
+        if ((app.getPackageName()+LinuxDocumentsProvider.SUFFIX).equals(tree.getAuthority())
+                && LinuxDocumentsProvider.local(app).owns(scope,tree))
+            throw new IOException("Cannot mount a folder in its own Linux environment");
         int needed = READ | (writable ? WRITE : 0);
         if ((offered & needed) != needed) throw new IOException("The provider did not grant the requested access");
         synchronized (LOCK) {

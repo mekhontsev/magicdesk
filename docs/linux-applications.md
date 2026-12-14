@@ -79,11 +79,34 @@ Saving affects new process trees only. An explicitly supplied CLI `--network`
 replaces the saved mode and port rules for that launch. Two launches cannot
 reserve the same host port and protocol at once.
 
-## Android Folders
+## Shared Folders
 
-In a Linux APK, choose **Android folders** from the terminal menu. In MagicDesk
+In a Linux APK, choose **Shared folders** from the terminal menu. In MagicDesk
 choose **Console > New session > Shroot environments**, select the User or Shell
-environment, then **Android folders**. Select a directory in Android's picker
+environment, then **Shared folders**.
+
+**Linux to Android.** Choose **Share Linux folder** and enter an existing
+directory, for example `~/Projects` or `/home/alex/Documents`. The optional
+Linux user determines permissions and the meaning of `~`. Leave **Read and
+write** unchecked for read-only access. The directory appears in Android's
+system file picker under the environment's name. Apps can request individual
+files or a subtree through the picker; publishing does not grant every app access.
+
+The provider starts a file helper on demand under the owner's UID. It needs no
+open terminal or desktop. It exposes regular files and directories, not symbolic
+links, special files, the Linux filesystem root or Android mounts. Rename and
+move stay within a publication, never replacing an existing entry. Directories
+must be empty to delete. Select a published row and choose **Stop sharing** to
+deny future access. Open descriptors can still be used. Publishing the same
+path again gives it a new identity; select it again in receiving apps.
+
+**Capsule to capsule.** Share a folder in the first capsule. In the second,
+choose **Connect Android folder** and select that folder in the system picker.
+Both sides must allow writing for a writable mount. The two apps keep separate
+UIDs and neither needs a connection to MagicDesk. A connected tree is not
+re-published, even if both capsules share folders.
+
+**Android to Linux.** Choose **Connect Android folder**, select a directory in Android's picker
 and choose **Read only** or **Read and write**. Write access is available only
 when the provider grants it. Repeat to connect additional folders.
 
@@ -94,8 +117,9 @@ and is not part of a Linux backup. A revoked grant makes that mount inaccessible
 it does not prevent the other mounts or Linux from starting. Select the folder
 again to renew its grant.
 Use `umount '/mnt/android/Projects'` for the current Linux namespace. To stop
-mounting a folder in future sessions, select its row in **Android folders** and
-choose **Forget**. Neither action deletes provider files.
+mounting a folder in future sessions, select its row in **Shared folders** and
+choose **Forget connection**. Neither action deletes provider files. Linux
+backups include the original Linux files, not publications or Android grants.
 
 These mounts expose documents, not a POSIX backing store for a distribution.
 Provider capabilities determine which edits are possible. Atomic replacement,

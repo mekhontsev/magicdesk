@@ -1,6 +1,12 @@
 <resources>
-    <string name="folder_title">Android-Ordner</string>
-    <string name="folder_connect">Ordner verbinden</string>
+    <string name="folder_title">Freigegebene Ordner</string>
+    <string name="folder_connect">Android-Ordner verbinden</string>
+    <string name="folder_publish">Linux-Ordner freigeben</string>
+    <string name="folder_path">Linux-Pfad (~/Projects)</string>
+    <string name="folder_user">Linux-Benutzer (optional)</string>
+    <string name="folder_publication">Der gesamte Ordner erscheint in der Android-Dateiauswahl. Standardmäßig ist nur Lesen erlaubt.</string>
+    <string name="folder_stop">Freigabe beenden</string>
+    <string name="folder_stop_message">Freigabe für %1$s beenden? Bereits geöffnete Dateien können zugänglich bleiben.</string>
     <string name="folder_ro">Nur lesen</string>
     <string name="folder_rw">Lesen und schreiben</string>
     <string name="folder_access">Ordnerzugriff</string>

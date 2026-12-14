@@ -255,6 +255,47 @@ store. It exercises production shell admission, the selected-guest static helper
 Android import, independent guest read, SCM_RIGHTS export and owner-loss cleanup,
 without creating a graphical session.
 
+### Shared Folders Between Capsules
+
+Use two fresh debug installations, not an installed user environment. Prepare an
+ARM64 rootfs tar with a root account whose home is `/root`, an empty
+`/root/Projects`, `/tmp` and Shroot's static `/bin/client-guest` test fixture.
+Build and install both the debug APK and its instrumentation APK from each
+invocation before building the other (output names are shared):
+
+```sh
+./gradlew :guest-template:assembleDebug :guest-template:assembleDebugAndroidTest \
+  -PmagicDeskFolderRootfs=/absolute/path/to/fixture.tar
+./gradlew :guest-template:assembleDebug :guest-template:assembleDebugAndroidTest \
+  -PmagicDeskFolderRootfs=/absolute/path/to/fixture.tar -PmagicDeskFolderPeer
+```
+
+In the Android Shell, set `source=io.github.mekhontsev.magicdesk.guesttemplate`
+and `runner=io.github.mekhontsev.magicdesk.documents.FolderInstrumentation`.
+Run each phase separately and require `PASS`:
+
+```sh
+am instrument -w -e publication receive "$source.peer.test/$runner"
+am instrument -w -e publication mount "$source.peer.test/$runner"
+am instrument -w -e publication revoke "$source.test/$runner"
+am instrument -w -e publication revoked "$source.peer.test/$runner"
+```
+
+The recipient starts the publisher and persists a tree grant while both are
+running. Android force-stops the target after instrumentation; verify the
+published root is available again in the Android file picker before **mount**.
+That phase starts the recipient's Linux client with two views of the same
+folder, checks writes, a read-only mount and unmount, then exercises the FUSE
+protocol. The last two phases verify write visibility, denial of old IDs on
+republication and loss of the recipient's persisted permission. The grant
+handoff is automated; the picker consent UI is a separate manual check.
+
+Device coverage: both APKs passed these phases on Android 16 (API 36,
+NX809J, ARM64 Linux 6.12.23, 4 KiB pages) with Shroot `140d033ce59d`.
+The shared file session also passed create, write, read and delete under
+UID 2000. This does not qualify the MagicDesk User/Shell menu and service
+handoff end to end, or establish behavior on Android 14.
+
 `test_environment_catalog.py --names NAME NAME` uses prepared named Debian and
 Alpine environments with Python 3 and Mousepad. It checks independent catalog
 identities, rendered X11/Wayland windows, shared terminal ownership, and exact

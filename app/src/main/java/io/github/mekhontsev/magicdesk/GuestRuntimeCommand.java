@@ -3,6 +3,12 @@ package io.github.mekhontsev.magicdesk;
 /** Host services decorate launches. The native CLI owns command syntax and catalog output. */
 public final class GuestRuntimeCommand {
     public static final String LIBRARIES_ENV = "MAGICDESK_GUEST_LIBRARIES";
+    static final String PREPARE = """
+            md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" %s) || exit $?
+            """.formatted(AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
+                    "\"$md_guest\" \"${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime\" \"$md_root\" \"${1-}\"")) + """
+            eval "$md_prepared"
+            """;
     public static final String BODY = """
             unset LD_PRELOAD LD_LIBRARY_PATH
             export SHROOT_LIBRARY="${SHROOT_LIBRARY:-$HOME/linux}"
@@ -38,10 +44,7 @@ public final class GuestRuntimeCommand {
                   run|exec|login) if [ "$#" = 2 ] && [ "$2" = --help ]; then md_cli "$@"; fi ;;
                 esac
             fi
-            md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" %s) || exit $?
-            """.formatted(AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
-                    "\"$md_guest\" \"${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime\" \"$md_root\" \"${1-}\"")) + """
-            eval "$md_prepared"
+            """ + PREPARE + """
             case "${1-}" in
               run|exec|login)
                 [ "$#" -ge 2 ] && [ "$2" != --help ] || md_cli "$@"

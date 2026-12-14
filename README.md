@@ -367,10 +367,11 @@ and write access to a separate output folder. It can read the originals and
 write thumbnails that you can open directly in Android. The originals stay
 read-only in Linux; there is nothing to import or export.
 
-Choose [**Android folders**](docs/linux-applications.md#android-folders) to set
-this up in a standalone Linux APK or a MagicDesk Shroot **User** or **Shell**
-environment. New sessions mount your selections under `/mnt/android`.
-Each folder defaults to read-only, and the choices are saved per environment.
+Use [**Shared folders**](docs/linux-applications.md#shared-folders) in a Linux
+Capsule or a MagicDesk **User** or **Shell** environment. Connect Android
+folders under `/mnt/android`, or make a Linux folder available in Android's
+file picker. Two capsules can share a project this way without MagicDesk
+running. Each side chooses its own access, read-only by default.
 
 An APK for offline work can be built **without Android network permissions**.
 For a network-enabled environment, [network settings](docs/linux-applications.md#network-access)

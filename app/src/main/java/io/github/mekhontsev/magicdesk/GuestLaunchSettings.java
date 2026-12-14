@@ -9,6 +9,7 @@ import java.util.UUID;
 final class GuestLaunchSettings {
     static final String DIR=".magicdesk-launch";
     final CommandExecution execution;
+    final Path store;
     private final String directory,base;
     static String scope(Context context,GuestEnvironmentCatalog.Entry entry) {
         return new CommandExecution(context,entry.backend()).scope+":"+entry.store();
@@ -16,7 +17,7 @@ final class GuestLaunchSettings {
     GuestLaunchSettings(Context context,String scope) throws IOException {
         String[] parts=scope.split(":",3);
         if (parts.length!=3) throw new IOException("Invalid Linux instance");
-        Path store=Path.of(parts[2]);
+        store=Path.of(parts[2]);
         if (!store.isAbsolute() || !store.normalize().toString().equals(parts[2]) || store.getFileName()==null
                 || !UUID.fromString(store.getFileName().toString()).toString().equals(store.getFileName().toString()))
             throw new IOException("Invalid Linux instance store");

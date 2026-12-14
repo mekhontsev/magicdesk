@@ -160,7 +160,7 @@ def embedGuestSession = tasks.register('embedGuestSession', Exec) {
 guestFilesTask.configure {
     dependsOn embedGuestSession
     inputs.files(rootProject.file('native/magicdesk_unix_connect.h'), rootProject.file('native/magicdesk_child_fds.h'),
-            rootProject.file('native/magicdesk_parent_socket.h'))
+            rootProject.file('native/magicdesk_parent_socket.h'), rootProject.file('native/magicdesk_documents.h'))
     inputs.file(new File(guestSessionInclude, 'magicdesk_guest_session.inc'))
 }
 

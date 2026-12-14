@@ -6,7 +6,8 @@ import io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity;
 
 public final class GuestFolders extends AndroidFoldersActivity {
     static void show(Context context, GuestEnvironmentCatalog.Entry entry) {
-        context.startActivity(new Intent(context,GuestFolders.class).putExtra(SCOPE,GuestLaunchSettings.scope(context,entry)));
+        context.startActivity(new Intent(context,GuestFolders.class).putExtra(SCOPE,GuestLaunchSettings.scope(context,entry))
+                .putExtra(LABEL,entry.label(context)));
     }
     @Override protected void changed(String scope) throws Exception {
         GuestFolderPublication.publish(getApplicationContext(),scope,true);

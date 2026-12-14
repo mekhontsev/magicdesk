@@ -1,6 +1,12 @@
 <resources>
-    <string name="folder_title">Carpetas de Android</string>
-    <string name="folder_connect">Conectar carpeta</string>
+    <string name="folder_title">Carpetas compartidas</string>
+    <string name="folder_connect">Conectar carpeta de Android</string>
+    <string name="folder_publish">Compartir carpeta de Linux</string>
+    <string name="folder_path">Ruta de Linux (~/Projects)</string>
+    <string name="folder_user">Usuario de Linux (opcional)</string>
+    <string name="folder_publication">La carpeta completa aparecerá en el selector de archivos de Android. Por defecto, solo se permite la lectura.</string>
+    <string name="folder_stop">Dejar de compartir</string>
+    <string name="folder_stop_message">¿Dejar de compartir %1$s? Los archivos ya abiertos podrían seguir accesibles.</string>
     <string name="folder_ro">Solo lectura</string>
     <string name="folder_rw">Lectura y escritura</string>
     <string name="folder_access">Acceso a la carpeta</string>
