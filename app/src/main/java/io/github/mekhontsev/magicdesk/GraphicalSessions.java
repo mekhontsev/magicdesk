@@ -27,10 +27,12 @@ final class GraphicalSessions {
         default Map<String, Object> windowDetails(long window) { return Map.of(); }
         String state();
         String error();
+        HostedApplicationLifetime lifetime();
         boolean ready();
         boolean stopped();
         boolean canExecute();
         GraphicalConnection connect(int uid, ExecutorSocketEndpoint.Factory factory, Runnable ended) throws java.io.IOException;
+        List<HostedLaunchWindows.Window> launchWindows();
         List<Window> windows();
         List<HostedWindowPresentation.Observation> hosts();
         void closeWindow(long window, boolean force);
@@ -173,6 +175,7 @@ final class GraphicalSessions {
         }
         public String state() { return session.state().name(); }
         public String error() { return session.error(); }
+        public HostedApplicationLifetime lifetime() { return session.applicationLifetime; }
         public boolean ready() { return session.ready(); }
         public boolean stopped() { return session.stopped(); }
         public boolean canExecute() { return session.canExecuteHostCommand(); }
@@ -195,11 +198,15 @@ final class GraphicalSessions {
         public String presentationKey() { return session.presentationKey; }
         public int scalePercent() { return session.scalePercent(); }
         public void setScale(int percent) { session.setScale(percent); }
+        public List<HostedLaunchWindows.Window> launchWindows() {
+            return session.windows().stream().map(window -> new HostedLaunchWindows.Window(
+                    window.id(), window.mapped(), X11Sessions.role(window))).toList();
+        }
         public List<Window> windows() {
             return session.windows().stream().map(window -> {
                 var control = window.management();
                 return new Window(window.id(), window.title(), window.mapped(), window.className(),
-                        window.layout().parent() != 0 ? "dialog" : window.role().name().toLowerCase(java.util.Locale.ROOT), session.layout(window.id()),
+                        X11Sessions.role(window).name().toLowerCase(java.util.Locale.ROOT), window.layout(),
                         new Control(Integer.toUnsignedLong(control.request().serial()), control.request().fullscreen(), control.actual().fullscreen(),
                                 Integer.toUnsignedLong(control.maximization().serial()), control.maximization().requested(), control.maximization().actual(),
                                 control.interaction()));
@@ -245,6 +252,7 @@ final class GraphicalSessions {
         public Identity identity() { return new Identity(session.execution.commands.backend, session.execution.commands.uid, session.execution.serverUid); }
         public String state() { return session.state(); }
         public String error() { return session.error(); }
+        public HostedApplicationLifetime lifetime() { return session.applicationLifetime; }
         public boolean ready() { return session.ready(); }
         public boolean stopped() { return session.stopped(); }
         public boolean canExecute() { return session.execution.canExecuteHostCommand(); }
@@ -268,9 +276,13 @@ final class GraphicalSessions {
                 return binding;
             } catch (RuntimeException error) { binding.close(); throw error; }
         }
+        public List<HostedLaunchWindows.Window> launchWindows() {
+            return session.windows().stream().map(window -> new HostedLaunchWindows.Window(
+                    window.id(), window.mapped(), WaylandSessions.role(window))).toList();
+        }
         public List<Window> windows() {
             return session.windows().stream().map(window -> new Window(window.id(), window.title(), window.mapped(),
-                    window.appId(), window.parent() == 0 ? "application" : "dialog", session.layout(window.id()), new Control(window.requestSerial(), window.fullscreen(), null,
+                    window.appId(), WaylandSessions.role(window).name().toLowerCase(java.util.Locale.ROOT), WaylandSessions.layout(window), new Control(window.requestSerial(), window.fullscreen(), null,
                             window.maximizeSerial(), window.maximized() ? io.github.mekhontsev.magicdesk.hosted.HostedMaximization.BOTH
                             : io.github.mekhontsev.magicdesk.hosted.HostedMaximization.NONE, null, window.interaction()))).toList();
         }

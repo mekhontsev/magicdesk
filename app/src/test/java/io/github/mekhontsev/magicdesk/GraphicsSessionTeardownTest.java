@@ -48,7 +48,7 @@ public final class GraphicsSessionTeardownTest {
                 String state = "READY", error;
                 static final List<String> events = new ArrayList<>();
                 static final Map<String, Fixture> SESSIONS = new HashMap<>();
-                static final String timeout = "timeout", applicationTimeout = "app-timeout";
+                static final String timeout = "timeout";
                 String id() { return "s"; }
                 boolean stopped() { return !state.equals("READY"); }
                 static class MAIN { static void removeCallbacks(String name) { events.add(name); } }
@@ -69,7 +69,7 @@ public final class GraphicsSessionTeardownTest {
                     catch (IllegalStateException e) {
                         check(e.getMessage().equals("presentation"), "first failure replaced");
                     }
-                    check(events.containsAll(List.of("admission", "timeout", "app-timeout", "notifications", "tray", "offscreen",
+                    check(events.containsAll(List.of("admission", "timeout", "notifications", "tray", "offscreen",
                             "renderer", "resources", "journal", "changed")), "independent release skipped: "+events);
                     check(SESSIONS.get(old.id()) == replacement, "another registration was removed");
                     check(old.state.equals("FAILED") && old.error.equals("device lost"), "terminal reason lost");

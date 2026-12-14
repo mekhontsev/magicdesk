@@ -47,6 +47,11 @@ public final class X11ApplicationIdentityTest {
                 check(f.findApplication("writer") == null, "closed Writer cannot reuse another document");
                 f.application = false;
                 check(f.findApplication("writer").window() == 0, "whole desktop retains its recipe");
+                var desktop = new Fixture(); desktop.application=false;
+                desktop.associateRecipes(List.of(new X11Session.Window(12, "terminal")));
+                desktop.host(210, 0, false); desktop.host(220, 12, true);
+                check(desktop.findApplication("writer").window()==0 && desktop.hostTaskId(0)==210,
+                        "desktop relaunch selected its first client instead of the root viewer");
                 f.application = true;
                 f.associateRecipes(List.of(new X11Session.Window(2, "calc"), new X11Session.Window(3, "writer")));
                 check(f.findApplication("writer").window() == 3, "main document after recovery keeps launch identity");

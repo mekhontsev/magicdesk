@@ -35,6 +35,11 @@ final class X11Sessions {
 
     enum State { STARTING, READY, CLOSED, FAILED }
     record Application(Session session, long window) { }
+    static HostedLaunchWindows.Role role(X11Session.Window window) {
+        return window.layout().parent() != 0 ? HostedLaunchWindows.Role.DIALOG
+                : HostedLaunchWindows.Role.valueOf(window.role().name());
+    }
+
     interface Listener {
         void onChanged();
         default void onFrame(X11Session.Output output, int width, int height, boolean available) { }
@@ -177,9 +182,8 @@ final class X11Sessions {
         private final String startupCommand;
         private final String startupDirectory;
         private final GraphicalLaunchOptions graphics;
-        private final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
+        final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
         private boolean hadApplicationWindow;
-        private final Runnable windowTimeout = this::windowReadinessExpired;
         private final LinuxAddressRequests addresses;
         private final LinuxNotifications notifications;
         // The server's link to its retaining host; it also carries the session's settings helper requests.
@@ -316,8 +320,7 @@ final class X11Sessions {
             if (stopped()) return;
             final boolean icons = tray.hasIcons();
             applicationLifetime.icons(icons);
-            if (icons) MAIN.removeCallbacks(windowTimeout);
-            else if (application && applicationLifetime.quiescent()) {
+            if (application && applicationLifetime.quiescent()) {
                 DesktopAutomationEventJournal.record("x11", "application_tray_gone", true, "session=" + id());
                 close();
             }
@@ -368,6 +371,8 @@ final class X11Sessions {
         Application redirect() { return redirect; }
 
         private synchronized void associateRecipes(List<X11Session.Window> snapshot) {
+            // A whole desktop's recipe identifies the root output, never a client on it.
+            if (!application) return;
             windowRecipes.keySet().retainAll(snapshot.stream().filter(X11Session.Window::applicationWindow)
                     .map(X11Session.Window::id).toList());
             if (recipe == null) return;
@@ -379,7 +384,7 @@ final class X11Sessions {
             }
         }
         @Override public synchronized int hostTaskId(long window) {
-            if (window == 0) return hostTaskId();
+            if (window == 0 && application) return hostTaskId();
             int task = -1;
             for (var host : hosts.entrySet()) if (host.getValue() == window) task = host.getKey();
             return task;
@@ -547,60 +552,33 @@ final class X11Sessions {
         void execute(String command) {
             if (!canExecuteHostCommand()) throw new IllegalStateException(
                     "Launch guest commands through a Linux application recipe");
-            execute(command, "");
+            if (!ready()) throw new IllegalStateException("X11 session is not ready");
+            launchCommand(command, "", false);
         }
 
-        private void execute(String command, String directory) {
-            if (state != State.READY) throw new IllegalStateException("X11 session is not ready");
-            String script = launch.clientCommand(display, command, clientEndpoint);
-            WORK.execute(() -> {
-                if (state != State.READY) return;
-                var resource = resources.reserve();
-                try {
-                    resource.attach(execution.startClient(script, directory, name, (code, output, failure) -> {
-                        resource.close();
-                        if (failure != null || code != 0) commandFailed(failure != null ? failure
-                                : new IllegalStateException("X11 command exited (" + code + "): " + output), false);
-                    }));
-                } catch (RuntimeException failure) {
-                    resource.close();
-                    commandFailed(failure, false);
-                }
-            });
+        private void launchCommand(String command, String directory, boolean startup) {
+            var client = new HostedClientCommand(resources, "X11", startup,
+                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)));
+            client.start(WORK, completion -> execution.startClient(
+                    launch.clientCommand(display, command, clientEndpoint), directory, name, completion));
         }
 
-        private void executeStartup() {
-            if (state != State.READY) return;
-            var resource = resources.reserve();
-            try {
-                resource.attach(execution.startClient(launch.clientCommand(display, startupCommand, clientEndpoint), startupDirectory, name,
-                        (code, output, failure) -> {
-                            resource.close();
-                            if (stopped()) return;
-                            if (failure != null || code != 0) commandFailed(failure != null ? failure
-                                    : new IllegalStateException("X11 command exited (" + code + "): " + output), true);
-                            else MAIN.post(() -> {
-                                if (stopped()) return;
-                                applicationLifetime.completeLaunch();
-                                LAUNCHES.completed(id());
-                                reconcileLaunches();
-                                for (Session session : list()) session.changed();
-                                DesktopAutomationEventJournal.record("x11", "command_finished", true, "session=" + id() + " exit=0");
-                                if (application && applicationLifetime.quiescent() && !stopped()) close();
-                            });
-                        }));
-            } catch (RuntimeException failure) { resource.close(); commandFailed(failure, true); }
-        }
-
-        private void commandFailed(Throwable failure, boolean startup) {
-            MAIN.post(() -> {
-                if (stopped()) return;
-                if (startup && application) { fail(failure); return; }
-                // A retained server owns multiple clients; a command exit does not own its lifetime.
-                error = ShellAccess.usefulMessage(failure);
+        private void commandFinished(boolean startup, Throwable failure) {
+            if (stopped()) return;
+            String message = failure == null ? "" : ShellAccess.usefulMessage(failure);
+            if (startup) applicationLifetime.completeLaunch(message);
+            if (failure != null) {
+                error = message;
                 DesktopAutomationEventJournal.record("x11", "command_failed", false, "session=" + id() + " detail=" + error);
                 changed();
-            });
+            } else {
+                if (LAUNCHES.completed(id())) {
+                    reconcileLaunches();
+                    for (var session : list()) session.changed();
+                }
+                DesktopAutomationEventJournal.record("x11", "command_finished", true, "session=" + id() + " exit=0");
+            }
+            if (application && applicationLifetime.quiescent() && !stopped()) close();
         }
 
         private void connect() {
@@ -640,11 +618,11 @@ final class X11Sessions {
                         if (application) LAUNCHES.update(id(), launchScope(), snapshot);
                         windowControlOwners.retain(snapshot.stream().map(X11Session.Window::id).toList());
                         boolean first = !applicationLifetime.hadWindows();
-                        applicationLifetime.windows(!snapshot.isEmpty(), !snapshot.isEmpty());
+                        applicationLifetime.windows(!snapshot.isEmpty(), first && snapshot.stream().anyMatch(item ->
+                                item.mapped() && HostedLaunchWindows.isPrimary(role(item))));
                         if (!snapshot.isEmpty()) {
                             hadApplicationWindow |= snapshot.stream().anyMatch(X11Session.Window::applicationWindow);
-                            if (first) recordUse();
-                            if (snapshot.stream().anyMatch(item -> !item.provisional())) MAIN.removeCallbacks(windowTimeout);
+                            if (first && applicationLifetime.hadWindows()) recordUse();
                         } else if (application && applicationLifetime.quiescent()) {
                             DesktopAutomationEventJournal.record("x11", "application_windows_gone", true, "session=" + id());
                             close(); return;
@@ -700,9 +678,8 @@ final class X11Sessions {
                         LAUNCHES.begin(id(), launchScope(), expected);
                         DesktopAutomationEventJournal.record("x11", "launch_tracking", true,
                                 "session=" + id() + " scope=" + launchScope() + " class=" + expected);
-                        MAIN.postDelayed(windowTimeout, START_TIMEOUT_MILLIS);
                     }
-                    WORK.execute(() -> { try { executeStartup(); } catch (RuntimeException failure) { fail(failure); } });
+                    launchCommand(startupCommand, startupDirectory, true);
                 });
             } catch (RemoteException | java.io.IOException | RuntimeException failure) { fail(failure); }
             finally { if (pending != null) pending.close(); }
@@ -710,13 +687,6 @@ final class X11Sessions {
 
         private synchronized void readinessExpired() {
             if (state == State.STARTING) fail(new IllegalStateException("X11 server readiness timed out"));
-        }
-
-        private void windowReadinessExpired() {
-            if (application && windows.isEmpty() && !stopped())
-                fail(new IllegalStateException(applicationLifetime.launchFinished()
-                        ? "The command finished without a window on this X server. It may have reused an application already running on another server."
-                        : "X11 application did not create a window"));
         }
 
         void close() { finish(State.CLOSED, ""); }
@@ -734,7 +704,6 @@ final class X11Sessions {
                 renderer = null;
                 windows = List.of();
                 MAIN.removeCallbacks(timeout);
-                MAIN.removeCallbacks(windowTimeout);
             }
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
             MAIN.post(() -> ResourceCleanup.run(refresh::close, () -> LAUNCHES.remove(id()), notifications::close, tray::close,

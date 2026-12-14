@@ -132,10 +132,9 @@ remains explicit, without a different UID or system-policy fallback.
   sizes and startup timing are not used to infer one. Additional toplevels use
   `HostedWindowPresentation`. A recipe launch owns a dedicated session, which
   ends when its last window is destroyed and its launch command has completed.
-  The shared `HostedApplicationLifetime` observes both events independently,
-  allowing client cleanup after window destruction without a settling delay.
-  A command that stays headless requires explicit Stop. Whole-desktop recipes and sessions
-  explicitly created in the manager remain retained until stopped. Deleting a shortcut forgets its launch
+  The [shared startup contract](graphics.md#application-startup) also applies
+  to the first toplevel of a nested desktop. Its viewer can detach after
+  launch without stopping the compositor. Deleting a shortcut forgets its launch
   history without closing live clients.
 - The native compositor API knows no Java classes, packages, Binder authorization,
   Android tasks or placement policy. Its calls and callbacks are serialized on

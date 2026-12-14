@@ -67,6 +67,30 @@ a persisted shortcut retains those options without creating a history entry.
 an immutable `HostedRenderer` and passes it to the native device and every
 borrowed output; render workers never read preferences or a global current mode.
 
+### Application Startup
+
+The server, a client command and the Android window have separate lifetimes.
+`HostedClientCommand` delivers one result for an attempt, including failures
+to dispatch the command or transfer its connection. Only the initial command
+contributes to `HostedApplicationLifetime`. An error from another client is
+diagnostic, not the result of a pending launch.
+
+`HostedApplicationStartup` owns the window request and any callers that join it.
+Once the server is ready, the request waits up to 60 seconds for the primary
+window or an X11 redirect. A splash or parented dialog does not consume that
+request. A failed initial command ends the wait with its error; a successful
+exit can precede a child opening the window. An active tray client can remain
+without a window. Once the primary window is submitted, Android placement owns
+the receipt. A late command failure cannot revoke it or kill surviving windows.
+
+An X11 desktop presents its root output as soon as the server is ready. A
+Wayland desktop needs the nested compositor's mapped toplevel. Closing either
+viewer retains the session. Creating a server explicitly in **Linux graphics**
+or with `graphics.start` requests no application window: even a failed startup
+command leaves that server available for another client.
+
+### Rendering
+
 - `MdgDevice` owns rendering resources on one serialized worker/event loop.
   Devices are independent; there is no process-global rendering lock.
 - `MdgImage` retains an AHardwareBuffer, imports a linear DMA-BUF, or owns/borrows CPU storage. Pixel format,

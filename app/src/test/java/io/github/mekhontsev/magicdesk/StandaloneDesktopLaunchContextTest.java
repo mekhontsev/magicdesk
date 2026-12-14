@@ -30,7 +30,10 @@ public final class StandaloneDesktopLaunchContextTest {
                 static class Publisher { String packageName; }
                 static class AppProfile { static void requireCurrent(Context a, Object p) { } }
                 static class AndroidIntegrationGateway { static void requireShortcutPresentation(Presentation p) { } }
-                static class DesktopActivityLaunchResult { interface Completion { void onComplete(Object result); } }
+                static class DesktopActivityLaunchResult {
+                    interface Completion { void onComplete(Object result); }
+                    static Object unmanagedAccepted(int displayId) { return displayId; }
+                }
                 static class TaskCommandQueue { static void execute(Runnable action) { action.run(); } }
                 static class DesktopDisplayCatalog {
                     static void require(int id, String uniqueId) throws IOException {
@@ -59,9 +62,8 @@ public final class StandaloneDesktopLaunchContextTest {
                     ToolLaunchTarget mDestination; String mUniqueId;
                     boolean unavailable; int completions; Throwable failure;
                     boolean isUnavailable() { return unavailable; }
-                    void launched(Runnable onPrepared, DesktopActivityLaunchResult.Completion completion) { completions++; }
                     void failed(DesktopLaunchRequest r, Throwable e, DesktopActivityLaunchResult.Completion c) { failure = e; }
-                """ + RuntimeSourceFixture.methods("StandaloneDesktopLaunchContext", "launchAndroid") + """
+                """ + RuntimeSourceFixture.methods("StandaloneDesktopLaunchContext", "launchAndroid", "launched") + """
                 }
                 public static void verify() {
                     for (int display : new int[]{0, 3}) {
@@ -71,7 +73,7 @@ public final class StandaloneDesktopLaunchContextTest {
                             var request = new DesktopLaunchRequest(); request.androidLaunch = new AndroidLaunchSpec();
                             request.androidLaunch.delivery = delivery;
                             int before = InteractiveActivityLaunch.calls;
-                            check(context.launchAndroid(request, null, null), "entry not accepted");
+                            check(context.launchAndroid(request, null, result -> context.completions++), "entry not accepted");
                             check(InteractiveActivityLaunch.calls == before + 1 && InteractiveActivityLaunch.display == display
                                     && InteractiveActivityLaunch.delivery == delivery && context.completions == 1
                                     && context.failure == null, "entry bypassed placement or lost caller identity");
@@ -79,6 +81,13 @@ public final class StandaloneDesktopLaunchContextTest {
                             context.launchAndroid(request, null, null);
                             check(InteractiveActivityLaunch.calls == before + 1 && context.failure != null,
                                     "stale destination dispatched an entry");
+                            context.failure = null; context.unavailable = true; context.mUniqueId = "display:" + display;
+                            context.launchAndroid(request, null, null);
+                            check(InteractiveActivityLaunch.calls == before + 1 && context.failure != null,
+                                    "queued launch disappeared when the host closed");
+                            context.launched(() -> { throw new AssertionError("closed host got UI work"); },
+                                    result -> context.completions++);
+                            check(context.completions==2,"host closure dropped a dispatched launch receipt");
                         }
                     }
                 }

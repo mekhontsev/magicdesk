@@ -74,6 +74,15 @@ final class WaylandSessions {
         for (var session : list()) session.forgetRecipe(termuxPackage, path);
     }
 
+    static HostedLaunchWindows.Role role(WaylandSession.Window window) {
+        return window.parent() == 0 ? HostedLaunchWindows.Role.APPLICATION : HostedLaunchWindows.Role.DIALOG;
+    }
+
+    static io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout layout(WaylandSession.Window window) {
+        return new io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout(
+                window.parent(), window.width(), window.height(), window.constraints());
+    }
+
     static final class Session implements HostedWindowPresentation.Session, WaylandSession.Listener {
         final String name;
         final WaylandExecution execution;
@@ -128,8 +137,7 @@ final class WaylandSessions {
         private RecentLaunchScope recentScope;
         private final boolean application;
         final boolean desktop;
-        private final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
-        private final Runnable applicationTimeout = () -> fail(new IOException("Wayland application did not open a window"));
+        final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
         private final BroadcastReceiver admission = new BroadcastReceiver() {
             @Override public void onReceive(Context source, Intent intent) {
                 if (stopped() || getSentFromUid() != execution.serverUid
@@ -188,8 +196,6 @@ final class WaylandSessions {
                 if (!stopped() && connection != null) connection.setColorScheme(value);
             });
             MAIN.removeCallbacks(timeout);
-            // EVENT_WAIT: first client map after an application launch; expiry fails the launch.
-            if (application) MAIN.postDelayed(applicationTimeout, 60_000);
             if (startupCommand != null && !startupCommand.isBlank()) launchCommand(startupCommand, startupDirectory, true);
             changed();
         }
@@ -350,8 +356,7 @@ final class WaylandSessions {
             if (stopped()) return;
             final boolean icons = tray.hasIcons();
             applicationLifetime.icons(icons);
-            if (icons) MAIN.removeCallbacks(applicationTimeout);
-            else if (ready() && application && applicationLifetime.quiescent()) close();
+            if (ready() && application && applicationLifetime.quiescent()) close();
         }
 
         @Override public void notificationPeerClosed(int peer) {
@@ -393,7 +398,7 @@ final class WaylandSessions {
         @Override public io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout layout(long window) {
             var info = windows().stream().filter(item -> item.id() == window).findFirst().orElse(null);
             return info == null ? io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout.NONE
-                    : new io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout(info.parent(), info.width(), info.height(), info.constraints());
+                    : WaylandSessions.layout(info);
         }
         @Override public float unitScale(android.app.Activity activity) {
             return HostedStartupWindow.scale(activity, (float) HostedUiScale.adjust(HostedUiScale.resolve(activity), scalePercent));
@@ -441,70 +446,49 @@ final class WaylandSessions {
             launchCommand(command, directory, false);
         }
 
-        private void commandFinished(boolean startup, int code, String output, Throwable failure) {
-            MAIN.post(() -> {
-                if (stopped()) return;
-                if (startup) applicationLifetime.completeLaunch();
-                if (failure != null || code != 0) presentationFailed(failure != null ? failure
-                        : new IOException("Wayland command exited (" + code + "): " + output));
-                else changed();
-            });
+        private void commandFinished(boolean startup, Throwable failure) {
+            if (stopped()) return;
+            if (startup) applicationLifetime.completeLaunch(failure == null ? "" : ShellAccess.usefulMessage(failure));
+            if (failure != null) presentationFailed(failure);
+            else changed();
         }
 
         private void launchCommand(String command, String directory, boolean startup) {
             if (command == null || command.isBlank()) throw new IllegalArgumentException("Missing Wayland command");
             if (!ready()) throw new IllegalStateException("Wayland session is not ready");
             String cwd = DesktopExecWorkingDirectory.normalize(directory);
+            var client = new HostedClientCommand(resources, "Wayland", startup,
+                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)));
             if (execution.hasNamedEndpoint() || execution.hasRoutedEndpoint()) {
-                var commandSlot = resources.reserve();
-                WORK.execute(() -> {
-                    try {
-                        if (stopped()) { commandSlot.close(); return; }
-                        commandSlot.attach(execution.startEndpointClient(socket, command, cwd, (code, output, clientError) -> {
-                            commandSlot.close();
-                            commandFinished(startup, code, output, clientError);
-                        }));
-                    } catch (RuntimeException startError) { commandSlot.close(); commandFinished(startup, -1, "", startError); }
-                });
+                client.start(WORK, completion -> execution.startEndpointClient(socket, command, cwd, completion));
                 return;
             }
             WaylandSession current = renderer;
             var transfer = resources.reserve();
-            var connection = current.connect();
-            transfer.attach(() -> connection.cancel(false));
-            connection.whenComplete((fd, failure) -> MAIN.post(() -> {
+            try {
+                var connection = current.connect();
+                transfer.attach(() -> connection.cancel(false));
+                connection.whenComplete((fd, failure) -> MAIN.post(() -> {
+                    transfer.close();
+                    if (failure != null) { client.failed(failure); return; }
+                    if (stopped() || current != renderer) {
+                        try { fd.close(); } catch (IOException ignored) { }
+                        client.failed(new IOException("Wayland session closed during connection"));
+                        return;
+                    }
+                    try {
+                        var handoff = new WaylandClientLaunch(context, fd, execution.commands.uid);
+                        client.handoff(handoff::close, handoff.transferred());
+                        client.start(WORK, completion -> execution.startClient(handoff, command, cwd, completion));
+                    } catch (IOException | RuntimeException error) {
+                        try { fd.close(); } catch (IOException ignored) { }
+                        client.failed(error);
+                    }
+                }));
+            } catch (RuntimeException error) {
                 transfer.close();
-                if (failure != null) { if (!stopped()) presentationFailed(failure); return; }
-                if (stopped() || current != renderer) { try { fd.close(); } catch (IOException ignored) { } return; }
-                var handoffSlot = resources.reserve();
-                var commandSlot = resources.reserve();
-                try {
-                    WaylandClientLaunch handoff = new WaylandClientLaunch(context, fd, execution.commands.uid);
-                    handoffSlot.attach(handoff::close);
-                    handoff.transferred().whenComplete((value, deliveryError) -> {
-                        handoffSlot.close();
-                        if (deliveryError != null) {
-                            commandSlot.close();
-                            if (!stopped()) MAIN.post(() -> presentationFailed(deliveryError));
-                        }
-                    });
-                    WORK.execute(() -> {
-                        try {
-                            if (stopped()) { commandSlot.close(); return; }
-                            commandSlot.attach(execution.startClient(handoff, command, cwd, (code, output, clientError) -> {
-                                commandSlot.close();
-                                handoffSlot.close();
-                                commandFinished(startup, code, output, clientError);
-                            }));
-                        } catch (RuntimeException startError) {
-                            commandSlot.close(); handoffSlot.close(); commandFinished(startup, -1, "", startError);
-                        }
-                    });
-                } catch (IOException | RuntimeException startError) {
-                    try { fd.close(); } catch (IOException ignored) { }
-                    commandSlot.close(); handoffSlot.close(); presentationFailed(startError);
-                }
-            }));
+                client.failed(error);
+            }
         }
 
         @Override public void changed() {
@@ -513,14 +497,14 @@ final class WaylandSessions {
             if (session != null) session.refresh();
             var snapshot = windows();
             boolean first = !applicationLifetime.hadWindows();
-            applicationLifetime.windows(!snapshot.isEmpty(), snapshot.stream().anyMatch(WaylandSession.Window::mapped));
+            applicationLifetime.windows(!snapshot.isEmpty(), first && snapshot.stream().anyMatch(window ->
+                    window.mapped() && HostedLaunchWindows.isPrimary(role(window))));
             if (ready() && applicationLifetime.hadWindows() && first) {
-                MAIN.removeCallbacks(applicationTimeout);
                 recordUse(recentScope);
             }
             if (ready() && application && applicationLifetime.quiescent()) { close(); return; }
-            presentation.retain(windows().stream().map(WaylandSession.Window::id).collect(java.util.stream.Collectors.toSet()));
-            windowControlOwners.retain(windows().stream().map(WaylandSession.Window::id).toList());
+            presentation.retain(snapshot.stream().map(WaylandSession.Window::id).collect(java.util.stream.Collectors.toSet()));
+            windowControlOwners.retain(snapshot.stream().map(WaylandSession.Window::id).toList());
             for (var listener : listeners) listener.changed();
             if (ready()) for (var window : windows()) if (window.mapped()) presentation.present(window.id());
             GraphicalSessions.changed(id(), "changed");
@@ -558,7 +542,6 @@ final class WaylandSessions {
             state = next; error = message;
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
             MAIN.removeCallbacks(timeout);
-            MAIN.removeCallbacks(applicationTimeout);
             ResourceCleanup.run(notifications::close, tray::close, presentation::close, offscreen::close,
                     this::unregister, () -> {
                 var connection = renderer;

@@ -3,12 +3,15 @@ package io.github.mekhontsev.magicdesk;
 import android.content.Context;
 import android.content.Intent;
 import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
 /** Launch-owned window admission. Activities borrow clients; they never start their processes. */
 final class HostedApplicationStartup {
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<String, HostedApplicationStartup> PENDING = new HashMap<>();
     private final DesktopLaunchContext host;
     private final DesktopLaunchRequest request;
@@ -16,9 +19,11 @@ final class HostedApplicationStartup {
     private final Context displayContext;
     private final HostedLaunchWindows windows = new HostedLaunchWindows();
     private final Runnable listener = this::changed;
+    private final Runnable deadline = this::windowReadinessExpired;
     private final ArrayList<DesktopActivityLaunchResult.Completion> completions = new ArrayList<>();
     private final ToolLaunchTarget destination;
-    private boolean ended, primarySubmitted;
+    private enum Phase { SERVER, WINDOW, HOST, DONE }
+    private Phase phase = Phase.SERVER;
     private DesktopActivityLaunchResult outcome;
 
     static boolean join(GraphicalSessions.Session session, DesktopLaunchContext host,
@@ -33,7 +38,7 @@ final class HostedApplicationStartup {
                 if (completion == null) host.onFailure(pending.request, error);
                 else completion.onComplete(DesktopActivityLaunchResult.failed(error));
             } else if (completion != null) {
-                if (pending.ended) completion.onComplete(pending.outcome);
+                if (pending.phase == Phase.DONE) completion.onComplete(pending.outcome);
                 else pending.completions.add(completion);
             }
         });
@@ -73,21 +78,25 @@ final class HostedApplicationStartup {
 
     private void begin() {
         synchronized (PENDING) { PENDING.put(session.id(), this); }
-        session.presentation().beginLaunch();
-        session.listen(listener);
-        if (host.cancellation() != null) host.cancellation().setOnCancelListener(() -> new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
-                complete(DesktopActivityLaunchResult.failed("Application launch cancelled"))));
-        host.onStarted(request);
-        changed();
+        try {
+            session.presentation().beginLaunch();
+            session.listen(listener);
+            if (host.cancellation() != null) host.cancellation().setOnCancelListener(() -> MAIN.post(() ->
+                    complete(DesktopActivityLaunchResult.failed("Application launch cancelled"))));
+            host.onStarted(request);
+            changed();
+        } catch (RuntimeException error) { complete(DesktopActivityLaunchResult.failed(error)); }
     }
 
     private void changed() {
-        if (ended || primarySubmitted) return;
+        if (phase == Phase.DONE) return;
         try {
             var redirect = session.redirect();
             if (redirect != null) {
-                primarySubmitted = true;
+                if (phase == Phase.HOST) return;
+                advance(Phase.HOST);
                 GraphicalApplicationLaunch.reopen(host, request, redirect, result -> {
+                    if (phase == Phase.DONE) return;
                     if (result.succeeded()) redirect.session().recordUse(redirect.window(), RecentLaunchScope.of(destination));
                     complete(result);
                 });
@@ -98,22 +107,40 @@ final class HostedApplicationStartup {
                         ? "Application ended before opening its main window" : session.error()));
                 return;
             }
-            if (!session.ready()) return;
+            if (phase == Phase.HOST || !session.ready()) return;
+            String failure = session.lifetime().windowWaitFailure();
+            if (!failure.isEmpty()) {
+                complete(DesktopActivityLaunchResult.failed(failure));
+                return;
+            }
             if (host.isUnavailable()) throw new IllegalStateException("Launch host has closed");
             if (request.exec.graphics.desktop() && session.protocol() == GraphicalProtocol.X11) {
                 launch(0, true, false); return;
             }
-            var catalog = session.windows();
-            var offers = windows.update(catalog.stream().map(window -> new HostedLaunchWindows.Window(
-                    window.id(), window.mapped(), HostedLaunchWindows.Role.valueOf(
-                            window.role().toUpperCase(java.util.Locale.ROOT)))).toList());
+            if (phase == Phase.SERVER) advance(Phase.WINDOW);
+            var offers = windows.update(session.launchWindows());
             for (var offer : offers) launch(offer.id(), offer.primary(), offer.replacesTemporary());
         } catch (RuntimeException error) { complete(DesktopActivityLaunchResult.failed(error)); }
     }
 
+    private void windowReadinessExpired() {
+        if (phase != Phase.WINDOW || session.lifetime().hasIcons()) return;
+        complete(DesktopActivityLaunchResult.failed(
+                session.protocol() == GraphicalProtocol.X11 && session.lifetime().launchFinished()
+                        ? "The command finished without a window on this X server. It may have reused an application already running on another server."
+                        : session.protocol() + " application did not open a window"));
+    }
+
+    private void advance(Phase next) {
+        if (phase == Phase.WINDOW) MAIN.removeCallbacks(deadline);
+        phase = next;
+        // EVENT_WAIT: a primary map or X11 redirect; expiry fails only the recipe's window request.
+        if (next == Phase.WINDOW) MAIN.postDelayed(deadline, 60_000);
+    }
+
     private void launch(long window, boolean primary, boolean replacesTemporary) {
-        if (ended) return;
-        if (primary) primarySubmitted = true;
+        if (phase == Phase.DONE) return;
+        if (primary) advance(Phase.HOST);
         var intent = session.windowIntent(host.context(), window);
         var presentation = request.presentation.withInstancePolicy(DesktopTaskInstancePolicy.CREATE_NEW);
         if (!primary) {
@@ -132,11 +159,11 @@ final class HostedApplicationStartup {
                 AndroidLaunchSpec.intent(target, intent.toUri(Intent.URI_INTENT_SCHEME)), null, null,
                 presentation, request.arguments, request.desktopFilePath);
         if (!host.launchAndroid(launch, null, result -> {
-            if (ended) return;
+            if (phase == Phase.DONE) return;
             // A splash can disappear before its Android launch receipt. It is not the main launch result.
             if (!primary) {
-                boolean alive = session.windows().stream().anyMatch(item -> item.id() == window && item.mapped());
-                if (!result.succeeded() && alive) complete(result);
+                if (phase == Phase.WINDOW && !result.succeeded() && session.launchWindows().stream()
+                        .anyMatch(item -> item.id() == window && item.mapped())) complete(result);
             } else {
                 if (result.succeeded()) session.recordUse(window, RecentLaunchScope.of(destination));
                 complete(result);
@@ -145,17 +172,19 @@ final class HostedApplicationStartup {
     }
 
     private void complete(DesktopActivityLaunchResult result) {
-        if (ended) return;
-        ended = true;
-        if (host.cancellation() != null) host.cancellation().setOnCancelListener(null);
+        if (phase == Phase.DONE) return;
+        advance(Phase.DONE);
         outcome = result;
-        session.unlisten(listener);
         synchronized (PENDING) { PENDING.remove(session.id(), this); }
-        if (!result.succeeded()) session.close();
-        session.presentation().endLaunch();
-        if (completions.isEmpty() && !result.succeeded())
-            host.onFailure(request, new IllegalStateException(result.error));
-        for (var completion : java.util.List.copyOf(completions)) completion.onComplete(result);
-        completions.clear();
+        ResourceCleanup.run(
+                () -> { if (host.cancellation() != null) host.cancellation().setOnCancelListener(null); },
+                () -> session.unlisten(listener),
+                () -> { if (!result.succeeded()) session.close(); },
+                () -> session.presentation().endLaunch(),
+                () -> {
+                    if (completions.isEmpty() && !result.succeeded())
+                        host.onFailure(request, new IllegalStateException(result.error));
+                    ResourceCleanup.all(completions, completion -> completion.onComplete(result), null);
+                }, completions::clear);
     }
 }

@@ -6,6 +6,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class X11LaunchTrackerTest {
+    @Test public void onlyPendingMatchesNeedCrossSessionReconciliation() {
+        var tracker = new X11LaunchTracker();
+        tracker.begin("no-hint", "app", "");
+        assertFalse(tracker.completed("no-hint"));
+        tracker.begin("local", "app", "editor");
+        tracker.update("local", "app", List.of(window(1, "editor")));
+        assertFalse(tracker.completed("local"));
+        tracker.begin("forwarded", "app", "editor");
+        assertTrue(tracker.completed("forwarded"));
+    }
+
     @Test public void parentlessDialogCannotConsumeAnApplicationLaunch() {
         var tracker = new X11LaunchTracker();
         tracker.begin("launch", "a", "gimp");

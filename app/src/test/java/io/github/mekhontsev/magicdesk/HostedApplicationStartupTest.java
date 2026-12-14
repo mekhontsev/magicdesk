@@ -4,7 +4,7 @@ import org.junit.Test;
 
 public final class HostedApplicationStartupTest {
     @Test public void catalogAdmissionAndRedirectHaveNoPlaceholderActivity() throws Exception {
-        RuntimeSourceFixture.verify("static " + RuntimeSourceFixture.nestedClass("HostedLaunchWindows", "HostedLaunchWindows") + """
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
             enum GraphicalProtocol { X11, WAYLAND }
             record NativeWindow(long id, boolean mapped, String role) { }
             record Application(Session session, long window) { }
@@ -13,10 +13,21 @@ public final class HostedApplicationStartupTest {
                 static RecentLaunchScope of(Object destination) { return INDEPENDENT; }
             }
             static class Session {
-                boolean ready, stopped;
+                boolean ready, stopped, failCleanup;
+                int closed, released;
+                Object id() { return this; }
+                void unlisten(Runnable listener) { }
+                void close() {
+                    stopped=true; closed++;
+                    if (failCleanup) throw new IllegalStateException("cleanup failed");
+                }
+                Session presentation() { return this; }
+                void endLaunch() { released++; }
                 long recordedWindow;
                 Application redirect;
                 String error="";
+                HostedApplicationLifetime lifetime=new HostedApplicationLifetime();
+                HostedApplicationLifetime lifetime() { return lifetime; }
                 GraphicalProtocol protocol=GraphicalProtocol.X11;
                 List<NativeWindow> windows=List.of();
                 Application redirect() { return redirect; }
@@ -24,14 +35,24 @@ public final class HostedApplicationStartupTest {
                 boolean stopped() { return stopped; }
                 String error() { return error; }
                 GraphicalProtocol protocol() { return protocol; }
-                List<NativeWindow> windows() { return windows; }
+                List<HostedLaunchWindows.Window> launchWindows() {
+                    return windows.stream().map(w -> new HostedLaunchWindows.Window(w.id(), w.mapped(),
+                            HostedLaunchWindows.Role.valueOf(w.role().toUpperCase(Locale.ROOT)))).toList();
+                }
                 void recordUse(long window, RecentLaunchScope scope) { recordedWindow=window; }
             }
             static class Graphics { boolean desktop; boolean desktop() { return desktop; } }
             static class Exec { Graphics graphics=new Graphics(); }
             static class Request { Exec exec=new Exec(); }
-            static class Host { boolean unavailable; boolean isUnavailable() { return unavailable; } }
+            static class Host {
+                boolean unavailable;
+                boolean isUnavailable() { return unavailable; }
+                Host cancellation() { return null; }
+                void setOnCancelListener(Runnable listener) { }
+                void onFailure(Request request, Throwable error) { throw new AssertionError(error); }
+            }
             record DesktopActivityLaunchResult(String error) {
+                interface Completion { void onComplete(DesktopActivityLaunchResult result); }
                 boolean succeeded() { return error.isEmpty(); }
                 static DesktopActivityLaunchResult failed(String error) { return new DesktopActivityLaunchResult(error); }
                 static DesktopActivityLaunchResult failed(Exception error) { return failed(error.getMessage()); }
@@ -45,19 +66,38 @@ public final class HostedApplicationStartupTest {
                 }
             }
             static class Startup {
-                boolean ended, primarySubmitted;
+                static class Clock {
+                    Runnable pending;
+                    void postDelayed(Runnable task, long millis) {
+                        check(pending == null && millis > 0, "window deadline reset");
+                        pending=task;
+                    }
+                    void removeCallbacks(Runnable task) { if (pending == task) pending=null; }
+                }
+                Clock MAIN=new Clock();
+                Runnable deadline=this::windowReadinessExpired;
+            """ + RuntimeSourceFixture.nestedClass("HostedApplicationStartup","Phase") + """
+                Phase phase=Phase.SERVER;
+                static final Map<Object,Startup> PENDING=new HashMap<>();
+                Runnable listener=this::changed;
+                List<DesktopActivityLaunchResult.Completion> completions=new ArrayList<>();
+                DesktopActivityLaunchResult outcome;
+                boolean ended;
                 Session session=new Session();
                 Host host=new Host(); Request request=new Request();
                 Object destination=new Object();
                 HostedLaunchWindows windows=new HostedLaunchWindows();
                 List<HostedLaunchWindows.Offer> launches=new ArrayList<>();
                 DesktopActivityLaunchResult result;
-                void complete(DesktopActivityLaunchResult result) { this.result=result; ended=true; }
+                Startup() {
+                    PENDING.put(session.id(),this);
+                    completions.add(value -> { check(!ended,"duplicate result"); result=value; ended=true; });
+                }
                 void launch(long id, boolean primary, boolean replacing) {
-                    if(primary) primarySubmitted=true;
+                    if(primary) advance(Phase.HOST);
                     launches.add(new HostedLaunchWindows.Offer(id,primary,replacing));
                 }
-            """ + RuntimeSourceFixture.methods("HostedApplicationStartup", "changed") + """
+            """ + RuntimeSourceFixture.methods("HostedApplicationStartup", "changed", "advance", "windowReadinessExpired", "complete") + """
             }
             public static void verify() {
                 var startup=new Startup();
@@ -70,7 +110,9 @@ public final class HostedApplicationStartupTest {
                 check(!startup.ended && startup.launches.size()==1, "gap between splash and main ended startup");
                 startup.session.windows=List.of(new NativeWindow(2,true,"application")); startup.changed(); startup.changed();
                 check(startup.launches.size()==2 && startup.launches.get(1).id()==2
-                        && startup.launches.get(1).primary(), "main launch was duplicated or lost");
+                        && startup.launches.get(1).primary() && startup.MAIN.pending==null, "main launch was duplicated or lost");
+                startup.session.lifetime.completeLaunch("late exit"); startup.changed();
+                check(!startup.ended, "a late launcher failure revoked the submitted window");
 
                 var redirected=new Startup(); redirected.session.stopped=true;
                 redirected.session.redirect=new Application(new Session(), 55);
@@ -87,6 +129,47 @@ public final class HostedApplicationStartupTest {
 
                 var failed=new Startup(); failed.session.stopped=true; failed.session.error="client crashed"; failed.changed();
                 check(failed.ended && failed.result.error().equals("client crashed"), "startup failure was hidden");
+                for (boolean whole : List.of(false,true)) {
+                    var exited=new Startup(); exited.request.exec.graphics.desktop=whole;
+                    List<DesktopActivityLaunchResult> joined=new ArrayList<>();
+                    exited.completions.add(joined::add);
+                    exited.session.protocol=GraphicalProtocol.WAYLAND; exited.session.ready=true; exited.changed();
+                    exited.session.lifetime.completeLaunch("Wayland command exited (37): test-startup-failed");
+                    exited.session.error="unrelated subsequent error"; exited.changed();
+                    check(exited.ended && exited.launches.isEmpty() && exited.result.error().contains("(37)") && exited.MAIN.pending==null,
+                            "failed startup retained a window wait or lost the initial command error");
+                    exited.changed(); exited.deadline.run(); exited.complete(DesktopActivityLaunchResult.failed("late cancel"));
+                    check(exited.session.closed==1 && exited.session.released==1 && joined.equals(List.of(exited.result))
+                            && !Startup.PENDING.containsKey(exited.session.id()),"failed startup leaked or released a joined launch twice");
+                }
+                var slow=new Startup(); slow.request.exec.graphics.desktop=true;
+                slow.session.protocol=GraphicalProtocol.WAYLAND; slow.session.ready=true; slow.changed();
+                slow.session.lifetime.completeLaunch(""); slow.session.error="later command"; slow.changed();
+                check(!slow.ended && slow.MAIN.pending!=null,"successful launcher exit was mistaken for a failed startup");
+                slow.session.windows=List.of(new NativeWindow(15,true,"dialog")); slow.changed();
+                slow.MAIN.pending.run();
+                check(slow.ended && slow.result.error().contains("window"), "dialog consumed the primary deadline");
+                var stopped=new Startup(); stopped.session.ready=true;
+                stopped.session.windows=List.of(new NativeWindow(11,true,"application")); stopped.changed();
+                stopped.session.stopped=true; stopped.changed();
+                check(stopped.ended && !stopped.result.succeeded(),"stopped server left launch awaiting Android");
+                for (var protocol : GraphicalProtocol.values()) {
+                    var broken=new Startup(); broken.session.protocol=protocol; broken.session.ready=true; broken.changed();
+                    check(broken.MAIN.pending!=null,"missing window deadline");
+                    broken.session.failCleanup=true;
+                    List<DesktopActivityLaunchResult> receipts=new ArrayList<>();
+                    broken.completions.add(value -> { throw new IllegalArgumentException("broken observer"); });
+                    broken.completions.add(receipts::add);
+                    try {
+                        broken.complete(DesktopActivityLaunchResult.failed("cancelled"));
+                        throw new AssertionError("lost cleanup failure");
+                    } catch (IllegalStateException error) {
+                        check(error.getMessage().equals("cleanup failed") && error.getSuppressed().length==1,
+                                "cleanup failure replaced");
+                    }
+                    check(broken.MAIN.pending==null && broken.session.released==1 && receipts.equals(List.of(broken.result)),
+                            "cleanup interrupted deadline release or joined receipts");
+                }
                 var unavailable=new Startup(); unavailable.session.ready=true; unavailable.host.unavailable=true;
                 unavailable.changed(); check(unavailable.ended && unavailable.launches.isEmpty(), "closed host accepted a window");
 
@@ -97,6 +180,6 @@ public final class HostedApplicationStartupTest {
                 wayland.session.windows=List.of(new NativeWindow(9,true,"application")); wayland.changed();
                 check(wayland.launches.get(0).id()==9 && wayland.launches.get(0).primary(), "Wayland bypassed common admission");
             }
-            """);
+            """, "HostedApplicationLifetime", "HostedLaunchWindows", "ResourceCleanup");
     }
 }

@@ -44,9 +44,11 @@ final class X11LaunchTracker {
         if (!expectedClass.isEmpty()) pending.put(session, new Pending(scope, expectedClass, generation));
     }
 
-    void completed(String session) {
+    boolean completed(String session) {
         Pending launch = pending.get(session);
-        if (launch != null) launch.completed = true;
+        if (launch == null) return false;
+        launch.completed = true;
+        return true;
     }
 
     void presented(String session, long id) {

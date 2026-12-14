@@ -9,13 +9,13 @@ public final class HostedApplicationLifetimeTest {
         lifetime.windows(true, true);
         lifetime.windows(false, false);
         assertFalse(lifetime.quiescent());
-        lifetime.completeLaunch();
+        lifetime.completeLaunch("");
         assertTrue(lifetime.quiescent());
     }
 
     @Test public void detachedLauncherDoesNotOwnRemainingWindows() {
         var lifetime = new HostedApplicationLifetime();
-        lifetime.completeLaunch();
+        lifetime.completeLaunch("");
         assertFalse(lifetime.quiescent());
         lifetime.windows(true, true);
         assertFalse(lifetime.quiescent());
@@ -29,7 +29,7 @@ public final class HostedApplicationLifetimeTest {
         lifetime.windows(false, false);
         assertFalse(lifetime.quiescent());
         lifetime.windows(true, true);
-        lifetime.completeLaunch();
+        lifetime.completeLaunch("");
         assertFalse(lifetime.quiescent());
         assertTrue(lifetime.hadWindows());
         assertTrue(lifetime.launchFinished());
@@ -38,7 +38,7 @@ public final class HostedApplicationLifetimeTest {
     @Test public void unmappedWindowStillRetainsSession() {
         var lifetime = new HostedApplicationLifetime();
         lifetime.windows(true, true);
-        lifetime.completeLaunch();
+        lifetime.completeLaunch("");
         lifetime.windows(true, false);
         assertFalse(lifetime.quiescent());
     }
@@ -47,7 +47,7 @@ public final class HostedApplicationLifetimeTest {
         var lifetime = new HostedApplicationLifetime();
         lifetime.windows(true, true);
         lifetime.icons(true);
-        lifetime.completeLaunch();
+        lifetime.completeLaunch("");
         lifetime.windows(false, false);
         assertFalse(lifetime.quiescent());
         lifetime.icons(false);
@@ -56,7 +56,7 @@ public final class HostedApplicationLifetimeTest {
         // An application started in the tray never needs a window.
         var tray = new HostedApplicationLifetime();
         tray.icons(true);
-        tray.completeLaunch();
+        tray.completeLaunch("");
         assertFalse(tray.quiescent());
         assertFalse(tray.hadWindows());
         tray.icons(false);
@@ -67,7 +67,7 @@ public final class HostedApplicationLifetimeTest {
         var lifetime = new HostedApplicationLifetime();
         lifetime.windows(true, false);
         lifetime.windows(false, false);
-        lifetime.completeLaunch();
+        lifetime.completeLaunch("");
         assertFalse(lifetime.hadWindows());
         assertFalse(lifetime.quiescent());
     }

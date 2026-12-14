@@ -47,7 +47,7 @@ final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
         OrdinaryActivityLaunch.requirePresentation(request.presentation);
         TaskCommandQueue.execute(() -> {
             try {
-                if (isUnavailable()) { return; }
+                if (isUnavailable()) throw new IllegalStateException("Launch host has closed");
                 InteractiveActivityLaunch.requireDestination(mContext, mDestination.displayId, mUniqueId);
                 if (request.androidShortcut != null) {
                     AndroidIntegrationGateway.requireShortcutPresentation(request.presentation);
@@ -72,8 +72,8 @@ final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
     }
 
     private void launched(Runnable onPrepared, DesktopActivityLaunchResult.Completion completion) {
-        if (isUnavailable()) { return; }
-        if (onPrepared != null) { onPrepared.run(); }
+        // The handoff has happened. Losing the caller cannot revoke the launch receipt.
+        if (onPrepared != null && !isUnavailable()) { onPrepared.run(); }
         if (completion != null) {
             completion.onComplete(DesktopActivityLaunchResult.unmanagedAccepted(mDestination.displayId));
         }

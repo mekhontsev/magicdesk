@@ -6,11 +6,12 @@ package io.github.mekhontsev.magicdesk;
  * the tray does on Linux desktops.
  */
 final class HostedApplicationLifetime {
-    private boolean hadWindows, windowsPresent, launchFinished, hadIcons, iconsPresent;
+    private boolean hadWindows, windowsPresent, hadIcons, iconsPresent;
+    private String launchResult;
 
-    void windows(boolean present, boolean mapped) {
+    void windows(boolean present, boolean primaryMapped) {
         windowsPresent = present;
-        hadWindows |= mapped;
+        hadWindows |= primaryMapped;
     }
 
     void icons(boolean present) {
@@ -18,8 +19,14 @@ final class HostedApplicationLifetime {
         hadIcons |= present;
     }
 
-    void completeLaunch() { launchFinished = true; }
+    // A successful launcher may exit before its child maps. Only a failed launch
+    // ends the window wait. Later commands must never overwrite that result.
+    void completeLaunch(String error) { launchResult = error; }
+    String windowWaitFailure() {
+        return launchResult == null || hadWindows || iconsPresent ? "" : launchResult;
+    }
+    boolean hasIcons() { return iconsPresent; }
     boolean hadWindows() { return hadWindows; }
-    boolean launchFinished() { return launchFinished; }
-    boolean quiescent() { return (hadWindows || hadIcons) && !windowsPresent && !iconsPresent && launchFinished; }
+    boolean launchFinished() { return launchResult != null; }
+    boolean quiescent() { return (hadWindows || hadIcons) && !windowsPresent && !iconsPresent && launchFinished(); }
 }

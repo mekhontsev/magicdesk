@@ -5,15 +5,17 @@ import org.junit.Test;
 public final class WaylandApplicationIdentityTest {
     @Test public void applicationLifetimeFollowsWindowsWhileManagerSessionsRemainRetained() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
-            static class WaylandSession { record Window(long id, boolean mapped) { } }
+            static class WaylandSession {
+                record Window(long id, boolean mapped, long parent) {
+                    Window(long id, boolean mapped) { this(id,mapped,0); }
+                }
+            }
             static class Looper {
                 static Object getMainLooper() { return null; }
                 static Object myLooper() { return null; }
             }
             static class Main {
-                int cancellations;
                 void post(Runnable action) { action.run(); }
-                void removeCallbacks(Runnable action) { cancellations++; }
             }
             interface Listener { void changed(); }
             static class Presentation {
@@ -22,7 +24,6 @@ public final class WaylandApplicationIdentityTest {
                 void present(long id) { presented.add(id); }
             }
             Main MAIN=new Main();
-            Runnable applicationTimeout=()->{};
             Object recentScope=new Object();
             int recorded;
             boolean application=true,closed;
@@ -53,7 +54,7 @@ public final class WaylandApplicationIdentityTest {
                 GraphicalSessions.current=new GraphicalSessions.Session();
                 f.catalog=List.of(new WaylandSession.Window(1,true)); f.changed();
                 check(GraphicalSessions.current.refreshes==1,"registered session was not refreshed");
-                check(f.applicationLifetime.hadWindows() && f.recorded==1 && f.MAIN.cancellations==1,"first window did not complete launch");
+                check(f.applicationLifetime.hadWindows() && f.recorded==1,"first window did not complete launch");
                 f.catalog=List.of(new WaylandSession.Window(1,true),new WaylandSession.Window(2,true)); f.changed();
                 check(f.recorded==1 && f.presentation.presented.equals(List.of(1L,2L)),"child window restarted launch");
                 f.catalog=List.of(new WaylandSession.Window(1,false)); f.changed();
@@ -62,14 +63,18 @@ public final class WaylandApplicationIdentityTest {
                 check(f.windowControlOwners.retained.equals(List.of(1L)),"unmapped client lost its window control owner");
                 f.catalog=List.of(); f.changed();
                 check(!f.closed,"window destruction interrupted command cleanup");
-                f.applicationLifetime.completeLaunch(); f.changed();
+                f.applicationLifetime.completeLaunch(""); f.changed();
                 check(f.closed,"last destroyed window left an application session running");
                 Fixture manager=new Fixture(); manager.application=false;
-                manager.applicationLifetime.windows(true,true); manager.applicationLifetime.completeLaunch(); manager.changed();
+                manager.applicationLifetime.windows(true,true); manager.applicationLifetime.completeLaunch(""); manager.changed();
                 check(!manager.closed,"empty manager session was stopped");
+                Fixture temporary=new Fixture();
+                temporary.catalog=List.of(new WaylandSession.Window(1,true,2)); temporary.changed();
+                temporary.applicationLifetime.completeLaunch(""); temporary.catalog=List.of(); temporary.changed();
+                check(!temporary.closed && temporary.recorded==0,"a parented window consumed the pending recipe");
             }
-            """ + RuntimeSourceFixture.methods("WaylandSessions", "changed"),
-                "HostedApplicationLifetime");
+            """ + RuntimeSourceFixture.methods("WaylandSessions", "role", "changed"),
+                "HostedApplicationLifetime", "HostedLaunchWindows");
     }
 
     @Test public void pendingAndHostlessApplicationsKeepOneRecipeAndDeletedLaunchersStayDeleted() throws Exception {
