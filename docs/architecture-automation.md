@@ -558,6 +558,9 @@ Its explicit isolated session policy suppresses saved-workspace restore
 and persistence on every display driver. A scoped orientation lease locks the
 phone at its current rotation only when needed. The common finalizer restores
 the previous mode and angle only if both still match the test's lock.
+When display capture is available, the test requires a stable background
+sample before launching the first window. An unstable baseline fails the
+precondition. Transition checks keep that reference throughout the operation.
 The target owner prepares the session once, while
 the common core derives bounds from the actual viewport, adopts any larger minimum window size
 enforced by WMShell, and uses production session and task controllers to verify

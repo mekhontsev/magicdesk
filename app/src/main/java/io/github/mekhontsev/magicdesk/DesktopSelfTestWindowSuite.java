@@ -107,7 +107,7 @@ final class DesktopSelfTestWindowSuite {
             return "ready";
         });
         final SurfaceReferenceResult surfaceReference =
-                captureSurfaceReference(captureSource, geometry);
+                initialSurfaceReference(result, captureSource, geometry);
         final DesktopTransitionSurfaceProbe.Observation
                 initialSurfaceObservation = beginSurfaceObservation(
                         surfaceReference);
@@ -1657,6 +1657,24 @@ final class DesktopSelfTestWindowSuite {
                     + "/bounds="
                     + DesktopSelfTestGeometry.format(settled.bounds);
         }
+    }
+
+    private static SurfaceReferenceResult initialSurfaceReference(
+            DesktopSelfTestResult result, DisplayCaptureSource source,
+            DesktopSelfTestGeometry geometry) throws AbortSelfTest {
+        final SurfaceReferenceResult first = captureSurfaceReference(source, geometry);
+        final var point = first.reference;
+        if (point == null) return first;
+        final int color = require(result, "DESKTOP-005", "Confirm the initial desktop surface", () -> {
+            var baseline = new DesktopTransitionSurfaceProbe.Baseline(point.color);
+            int sampled = BoundedStateAwaiter.awaitIo(BoundedStateAwaiter.Reason.DISPLAY_STATE,
+                    STEP_TIMEOUT_MILLIS, POLL_MILLIS,
+                    () -> ShellAccess.captureDisplayPixel(source, point.x, point.y), baseline::sample);
+            if (!baseline.ready()) throw new IOException("desktop surface did not stabilize before launch");
+            return sampled;
+        });
+        return SurfaceReferenceResult.available(new DesktopTransitionSurfaceProbe.Reference(
+                source, point.x, point.y, color));
     }
 
     private static SurfaceReferenceResult captureSurfaceReference(

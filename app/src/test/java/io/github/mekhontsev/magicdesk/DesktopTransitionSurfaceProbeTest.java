@@ -7,6 +7,17 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class DesktopTransitionSurfaceProbeTest {
+    @Test public void initialCompositionMustSettleBeforeTransitionSampling() {
+        var baseline = new DesktopTransitionSurfaceProbe.Baseline(0xff677781);
+        assertFalse(baseline.sample(0xff495a64));
+        assertFalse(baseline.sample(0xff455760));
+        assertFalse(baseline.sample(0xff40535c)); // Drift from the anchor, not just the previous frame.
+        assertFalse(baseline.sample(0xff09121b));
+        assertFalse(baseline.sample(0xff09121b));
+        assertTrue(baseline.sample(0xff09121b));
+        assertFalse(DesktopTransitionSurfaceProbe.sameColor(0xff677781, 0xff09121b));
+    }
+
     @Test
     public void preservesLogicalCaptureSourceInTransferReference() {
         final DesktopTransitionSurfaceProbe.Reference reference =

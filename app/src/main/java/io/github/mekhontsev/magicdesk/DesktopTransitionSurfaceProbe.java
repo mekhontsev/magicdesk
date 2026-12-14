@@ -129,6 +129,27 @@ final class DesktopTransitionSurfaceProbe {
                 ? error.getClass().getSimpleName() : message;
     }
 
+    // A committed wallpaper buffer may still be animated by the system.
+    // Decide readiness only before the operation; never rebase an Observation.
+    static final class Baseline {
+        private int anchor;
+        private int matches;
+
+        Baseline(int first) { anchor = first; }
+
+        boolean sample(int color) {
+            if (!withinCaptureTolerance(anchor, color)) {
+                anchor = color;
+                matches = 0;
+            } else {
+                matches++;
+            }
+            return ready();
+        }
+
+        boolean ready() { return matches >= 2; }
+    }
+
     static final class Reference {
         final DisplayCaptureSource captureSource;
         final int x;
