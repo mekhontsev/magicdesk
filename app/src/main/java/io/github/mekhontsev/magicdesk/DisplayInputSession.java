@@ -16,6 +16,7 @@ final class DisplayInputSession {
     private final Runnable mChanged;
     private final java.util.function.Consumer<String> mKeyboardFailure;
     private final DesktopMouseBridge mMouse;
+    private final RoutedKeyboard mKeyboard = new RoutedKeyboard(SystemSettingSwitch.keyboard());
     private final ExecutorService mWorker = Executors.newSingleThreadExecutor(r -> {
         final Thread thread = new Thread(r, "MagicDeskInputSession");
         thread.setDaemon(true);
@@ -152,10 +153,13 @@ final class DisplayInputSession {
             final long generation = mGeneration;
             try {
                 mRouting.refresh();
+                if (mGeneration != generation) return;
                 mError = "";
-                if (mGeneration == generation) mReadyDisplay = mRouting.displayId();
+                mReadyDisplay = mRouting.displayId();
             } catch (IOException error) {
-                if (mGeneration == generation) mReadyDisplay = Display.INVALID_DISPLAY;
+                if (mGeneration != generation) return;
+                mReadyDisplay = Display.INVALID_DISPLAY;
+                releaseKeyboard();
                 InputSessionDiagnostics.noteSourceRefreshFailure(error);
                 report("INPUT-ROUTING-002", "Could not refresh display input routes", error);
             }
@@ -174,12 +178,12 @@ final class DisplayInputSession {
             return;
         }
         final long generation = mGeneration;
+        final boolean withKeyboard = displayId > Display.DEFAULT_DISPLAY && RuntimeInputCoordinator.hasPhysicalKeyboard();
         mWorker.execute(() -> {
             TaskRepository.ActionResult result;
             try {
-                if (generation != mGeneration || mRouting == null || mRouting.displayId() != displayId)
-                    throw new IOException("keyboard request was superseded");
-                mRouting.requestKeyboard();
+                mKeyboard.show(withKeyboard, () -> generation == mGeneration && isRoutingReady(displayId)
+                        && mRouting != null && mRouting.displayId() == displayId, () -> mRouting.requestKeyboard());
                 result = new TaskRepository.ActionResult(true, "keyboard show requested");
             } catch (IOException | RuntimeException error) {
                 result = new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error));
@@ -187,6 +191,19 @@ final class DisplayInputSession {
             final TaskRepository.ActionResult completed = result;
             mReplies.execute(() -> completion.onComplete(completed));
         });
+    }
+
+    void hardwareKeyboardRemoved() {
+        if (!mDestroyed) mWorker.execute(this::releaseKeyboard);
+    }
+
+    private void releaseKeyboard() {
+        try {
+            mKeyboard.release();
+        } catch (IOException | RuntimeException error) {
+            CompatibilityDiagnostics.record("INPUT-IME-002", "Could not restore the on-screen keyboard policy",
+                    ShellAccess.usefulMessage(error), error);
+        }
     }
 
     void stop(final java.util.function.Consumer<Boolean> completion) {
@@ -239,6 +256,7 @@ final class DisplayInputSession {
 
     private boolean release() {
         mReadyDisplay = Display.INVALID_DISPLAY;
+        releaseKeyboard();
         boolean released = true;
         try {
             mMouse.stop();

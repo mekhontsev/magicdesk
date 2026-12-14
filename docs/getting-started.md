@@ -403,12 +403,18 @@ An output can accept applications without accepting a pointer. See
 [Android 14 coverage](testing-backlog.md#android-14-shared-services) for the
 tested Miracast path and the Google Cast limitation.
 
-**Settings > Display input > Show keyboard on app display** requests the screen
-keyboard beside the app instead of on the phone. It needs shell access, not a
+**Settings > Display input > Show keyboard on app display** chooses where the
+keyboard appears, beside the app instead of on the phone. It needs shell access, not a
 Desktop session, and can be changed while input is active. Android and the
 installed IME decide whether that placement is supported. A placement warning
 does not disable the touchpad or hardware input; changing this preference does
 not restart them.
+
+To open the keyboard, focus a text field on the controlled screen and tap
+**Show keyboard** on the phone touchpad. With a physical keyboard connected,
+Linux windows leave the on-screen keyboard closed by default. Only an explicit
+request can temporarily enable it for that input session. Selecting a display
+alone never changes Android's keyboard preference.
 
 ## Prepare And Start Desktop
 

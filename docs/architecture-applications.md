@@ -225,9 +225,9 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   reconciliation. It consumes one immutable
   `DesktopSessionSnapshot` per decision, so the host display and the prepared
   display target cannot come from different lifecycle transitions.
-  `RuntimeDisplayInputCoordinator` composes
-  input-device routing, the phone pointer and shortcut filter, desktop text routing,
-  and software-keyboard policy. `RuntimeDesktopTaskCoordinator` owns the
+  `RuntimeDisplayInputCoordinator` composes input-device routing, the phone
+  pointer and shortcut filter. Its `DisplayInputSession` handles IME placement
+  separately from explicit show requests. `RuntimeDesktopTaskCoordinator` owns the
   display-scoped `DesktopTaskController` instances, initializes observation for
   admitted workspaces, and binds each reconciliation to that workspace's
   residency snapshot. It implements the narrow `DesktopTaskRuntime`
@@ -240,7 +240,8 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   Both are released after the last workspace.
 
   `TemporarySetting` separates a session's request from ownership of a change.
-  System theme and adaptive brightness use this rule independently. Matching values are never claimed. Before a write
+  The system theme, adaptive brightness and the [explicit keyboard request](architecture-guardrails.md#keep-physical-input-independent-of-the-ime)
+  use this rule independently. Matching values are never claimed. Before a write
   the owner commits the original value and the intended change to a per-profile
   journal. A live switch keeps the prior applied value until the replacement
   is confirmed. An observed external edit cancels restoration, not the editor
@@ -250,7 +251,7 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   setting. Android does not expose who wrote an identical value or changes
   made and reversed while observation was unavailable.
 
-  The brightness switch uses the command service's profile-scoped
+  The keyboard and brightness switches use the command service's profile-scoped
   SettingsProvider access without spawning commands. Adaptive-brightness
   suppression covers all workspace kinds: `FrameworkDisplayBrightnessApi`
   preserves the current float brightness before switching to manual mode.

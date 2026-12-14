@@ -12,21 +12,21 @@ public final class RuntimeDisplayInputCoordinatorTest {
                 final IllegalStateException observerFailure=new IllegalStateException("observer failed");
                 class Owner {
                     void invalidate(){calls.add("requests");}
-                    void stop(){calls.add("inventory");throw new IllegalArgumentException("inventory failed");}
+                    void unsubscribe(Object listener){calls.add("inventory");throw new IllegalArgumentException("inventory failed");}
                     void destroy(){calls.add("session");}
                 }
                 final Owner mRequests=new Owner(), mInputDevices=new Owner(), mInputSession=new Owner();
                 void completeSelection(boolean success,String reason){
                     check(mDestroyed,"callback before revocation");calls.add("observer");throw observerFailure;
                 }
-                void restoreShowImeOverride(){calls.add("ime");}
+                final Object mInventoryListener = new Object();
                 public static void verify(){
                     var f=new Fixture();
                     try{f.destroy();throw new AssertionError("ignored failure");}
                     catch(IllegalStateException e){check(e==f.observerFailure,"lost observer failure");}
-                    check(f.calls.equals(List.of("requests","observer","inventory","session","ime")),"teardown stopped: "+f.calls);
+                    check(f.calls.equals(List.of("requests","observer","inventory","session")),"teardown stopped: "+f.calls);
                     check(f.observerFailure.getSuppressed().length==1,"lost independent cleanup failure");
-                    f.destroy(); check(f.calls.size()==5,"duplicate release");
+                    f.destroy(); check(f.calls.size()==4,"duplicate release");
                 }
                 """ + RuntimeSourceFixture.methods("RuntimeDisplayInputCoordinator", "destroy"), "ResourceCleanup");
     }
@@ -62,7 +62,6 @@ public final class RuntimeDisplayInputCoordinatorTest {
                     void retryFailedSelection() {}
                 }
                 void updateInputBridges() { mInputSession.pending = true; }
-                void updateShowImeOverride() {}
                 public static void verify() {
                     Fixture f = new Fixture();
                     java.util.List<TaskRepository.ActionResult> a = new java.util.ArrayList<>();

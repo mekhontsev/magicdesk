@@ -1598,23 +1598,24 @@ public abstract class DesktopShellActivity extends Activity
                     dialog.dismiss();
                     action.run(name);
                 });
-                input.requestFocus();
-                final Window window = dialog.getWindow();
-                if (window != null) {
-                    window.setSoftInputMode(
-                            WindowManager.LayoutParams
-                                    .SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-                }
-                input.post(() -> {
-                    final InputMethodManager inputMethodManager =
-                            host.getSystemService(InputMethodManager.class);
-                    if (inputMethodManager != null) {
-                        inputMethodManager.showSoftInput(
-                                input, InputMethodManager.SHOW_IMPLICIT);
-                    }
-                });
+                focusNameEditor(input, dialog.getWindow());
             });
             return dialog;
+        });
+    }
+
+    private static void focusNameEditor(EditText input, Window window) {
+        boolean physical = RuntimeInputCoordinator.hasPhysicalKeyboard();
+        if (window != null) {
+            window.setSoftInputMode(physical ? WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                    : WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        input.requestFocus();
+        if (physical) return;
+        input.post(() -> {
+            if (!input.isAttachedToWindow() || !input.hasFocus() || RuntimeInputCoordinator.hasPhysicalKeyboard()) return;
+            InputMethodManager manager = input.getContext().getSystemService(InputMethodManager.class);
+            if (manager != null) manager.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
         });
     }
 

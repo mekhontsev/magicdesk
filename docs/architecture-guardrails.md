@@ -204,11 +204,20 @@ isolation. No Back key, focus pulse, visibility polling, or IME-policy change is
 used. An unavailable API or denied request is logged without changing the
 workspace or adding a startup prerequisite.
 
-While an external input display is selected, the runtime temporarily enables Android's
-`show_ime_with_hard_keyboard` setting so the user can explicitly open the
-software keyboard even when a physical keyboard is connected. It remembers the
-previous value and restores it when external input is released; no persistent
-keyboard preference is imposed during setup.
+Selecting an input display, connecting a physical keyboard and choosing IME
+placement never enable `show_ime_with_hard_keyboard`. Only an explicit touchpad
+request on an external route with a hardware keyboard can borrow this setting.
+`RoutedKeyboard` checks the routing generation before and after the request.
+Failure of the request or device refresh, retargeting, unplugging the keyboard
+or releasing the route ends the override. A stale release cannot undo a
+replacement session's request.
+
+Visible X11 and Wayland hosts share one device inventory with display input.
+Subscribing does not acquire a route or start the privileged service. With a
+physical keyboard, hosts suppress automatic IME presentation, not the editor
+connection, composition updates or explicit show requests.
+The Desktop create and rename dialog also focuses its editor without forcing
+the IME. Tapping the editor remains an explicit request.
 
 ## Keep vendor input APIs behind a capability boundary
 

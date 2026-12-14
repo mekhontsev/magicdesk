@@ -4,6 +4,59 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class InputKeyboardRequestTest {
+    @Test public void desktopNameEditorKeepsFocusButDoesNotForceTheKeyboard() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class RuntimeInputCoordinator {
+                    static boolean physical;
+                    static boolean hasPhysicalKeyboard() { return physical; }
+                }
+                static class WindowManager {
+                    static class LayoutParams {
+                        static final int SOFT_INPUT_STATE_ALWAYS_VISIBLE = 5, SOFT_INPUT_STATE_ALWAYS_HIDDEN = 3;
+                    }
+                }
+                static class Window {
+                    int mode;
+                    void setSoftInputMode(int mode) { this.mode = mode; }
+                }
+                static class InputMethodManager {
+                    static final int SHOW_IMPLICIT = 1;
+                    int shows;
+                    void showSoftInput(EditText field, int flags) { shows++; }
+                }
+                static class EditText {
+                    final InputMethodManager ime = new InputMethodManager();
+                    boolean focused, attached = true;
+                    Runnable pending;
+                    void requestFocus() { focused = true; }
+                    boolean hasFocus() { return focused; }
+                    boolean isAttachedToWindow() { return attached; }
+                    void post(Runnable action) { pending = action; }
+                    EditText getContext() { return this; }
+                    InputMethodManager getSystemService(Class<?> type) { return ime; }
+                }
+                public static void verify() {
+                    var input = new EditText();
+                    var window = new Window();
+                    RuntimeInputCoordinator.physical = true;
+                    focusNameEditor(input, window);
+                    check(input.focused && input.pending == null && window.mode == 3, "forced IME or lost focus");
+                    RuntimeInputCoordinator.physical = false;
+                    focusNameEditor(input, window);
+                    input.pending.run();
+                    check(input.ime.shows == 1 && window.mode == 5, "touch-only show lost");
+                    focusNameEditor(input, window);
+                    RuntimeInputCoordinator.physical = true;
+                    input.pending.run();
+                    RuntimeInputCoordinator.physical = false;
+                    focusNameEditor(input, window);
+                    input.attached = false;
+                    input.pending.run();
+                    check(input.ime.shows == 1, "late show with keyboard or detached dialog");
+                }
+                """ + RuntimeSourceFixture.methods("DesktopShellActivity", "focusNameEditor"));
+    }
+
     @Test public void requestUsesTheControlledDisplayAndTopEligibleWindow() throws Exception {
         observation("""
                 var phone = new InputWindowHandle(0, 0, 1);
@@ -102,7 +155,8 @@ public final class InputKeyboardRequestTest {
     }
 
     @Test public void queuedRequestsAreScopedToTheCurrentInputLease() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify(RoutedKeyboardTest.SESSION + """
+                static class Display { static final int DEFAULT_DISPLAY=0; }
                 static class TaskRepository {
                     record ActionResult(boolean success, String message) { }
                     interface ActionCallback { void onComplete(ActionResult result); }

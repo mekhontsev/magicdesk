@@ -38,6 +38,8 @@ public final class SystemBarInsetsTest {
                     Window w=new Window(); Display display=new Display();
                     Window getWindow() { return w; } Display getDisplay() { return display; }
                     public void onConfigurationChanged(Configuration c) {}
+                    protected void onStart() {}
+                    protected void onStop() {}
                     Intent getIntent() { return intent; }
                     boolean isInMultiWindowMode() { return multi; }
                 }
@@ -79,7 +81,25 @@ public final class SystemBarInsetsTest {
                     int getSystemBarsBehavior(){return behavior;} void setSystemBarsBehavior(int b){behavior=b;}
                     void hide(int mask){hides++;} void show(int mask){shown=mask;}
                 }
+                static class RuntimeInputCoordinator {
+                    static final RuntimeInputCoordinator inventory = new RuntimeInputCoordinator();
+                    static RuntimeInputCoordinator shared(Activity activity) {return inventory;}
+                    interface Listener {void changed(RuntimeInputCoordinator state,boolean keyboard,boolean mouse,boolean devices);}
+                    boolean hardwareKeyboard=true;
+                    Listener listener;
+                    RuntimeInputCoordinator subscribe(Listener l){listener=l;return this;}
+                    void unsubscribe(Listener l){check(l==listener,"wrong subscriber");listener=null;}
+                    void scheduleRefresh(){}
+                }
+                @interface SuppressLint { String[] value(); }
+                static class LayoutParams {
+                    static final int SOFT_INPUT_MASK_STATE=15, SOFT_INPUT_STATE_ALWAYS_HIDDEN=3;
+                    int softInputMode=0x10;
+                }
                 static class Window {
+                    LayoutParams attrs=new LayoutParams();
+                    LayoutParams getAttributes(){return attrs;}
+                    void setAttributes(LayoutParams a){attrs=a;}
                     View decor=new View(); WindowInsetsController controller=new WindowInsetsController();
                     boolean fits=true; void setDecorFitsSystemWindows(boolean value){fits=value;}
                     View getDecorView(){return decor;} WindowInsetsController getInsetsController(){return controller;}
@@ -125,6 +145,20 @@ public final class SystemBarInsetsTest {
                     host.multi=true; fullscreen.listener.apply(fullscreen,insets);
                     check(fullscreen.top==30, "old caption returned on later multiwindow entry");
                     Viewer viewer=new Viewer(); View root=new View(); viewer.installViewerInsets(root);
+                    viewer.onStart();
+                    check(viewer.w.attrs.softInputMode==0x13,"physical keyboard must suppress implicit show only");
+                    var devices=RuntimeInputCoordinator.inventory;
+                    devices.hardwareKeyboard=false;
+                    devices.listener.changed(devices,true,false,true);
+                    check(viewer.w.attrs.softInputMode==0x10,"unplug lost the original adjustment");
+                    devices.hardwareKeyboard=true;
+                    devices.listener.changed(devices,true,false,true);
+                    viewer.onStop();
+                    check(devices.listener==null && viewer.w.attrs.softInputMode==0x10,"stopped viewer retained input");
+                    viewer.onStart();
+                    viewer.w.attrs.softInputMode=0x22;
+                    viewer.onStop();
+                    check(viewer.w.attrs.softInputMode==0x22,"viewer replaced a newer window policy");
                     var bars=viewer.w.controller; viewer.w.decor.published=insets;
                     insets.visible=32; insets.keyboard=0; root.listener.apply(root,insets);
                     check(bars.hides==0 && bars.shown==0, "windowed host took the system bars");

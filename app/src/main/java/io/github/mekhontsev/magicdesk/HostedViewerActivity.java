@@ -1,18 +1,53 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager.LayoutParams;
 
 /** System bars belong to the Android window, not its current X11 or Wayland client. */
 abstract class HostedViewerActivity extends Activity {
     private boolean clientFullscreen, hidden, imeVisible, edgeToEdge;
     private int restoreBars, restoreBehavior;
+    private final RuntimeInputCoordinator.Listener inputListener = (devices, keyboard, mouse, inventory) -> {
+        if (keyboard) updateKeyboard(devices.hardwareKeyboard);
+    };
+    private int restoreSoftInputState = -1;
 
     public abstract boolean wholeDesktopViewer();
+
+    @Override protected void onStart() {
+        super.onStart();
+        updateKeyboard(RuntimeInputCoordinator.shared(this).subscribe(inputListener).hardwareKeyboard);
+    }
+
+    @Override protected void onStop() {
+        RuntimeInputCoordinator.shared(this).unsubscribe(inputListener);
+        updateKeyboard(false);
+        super.onStop();
+    }
+
+    // Only the visibility bits are ours. Round-trip all other framework flags unchanged.
+    @SuppressLint("WrongConstant")
+    private void updateKeyboard(boolean physical) {
+        LayoutParams attrs = getWindow().getAttributes();
+        int current = attrs.softInputMode & LayoutParams.SOFT_INPUT_MASK_STATE;
+        int state = LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
+        if (physical) {
+            if (current == state) return;
+            restoreSoftInputState = current;
+        } else {
+            state = restoreSoftInputState;
+            restoreSoftInputState = -1;
+            if (state < 0 || current != LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN) return;
+        }
+        attrs.softInputMode = (attrs.softInputMode & ~LayoutParams.SOFT_INPUT_MASK_STATE) | state;
+        getWindow().setAttributes(attrs);
+    }
 
     final void installViewerInsets(View root) {
         SystemBarInsets.addToPadding(root, true, this, this::applyViewerInsets);
@@ -28,6 +63,7 @@ abstract class HostedViewerActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
+        RuntimeInputCoordinator.shared(this).scheduleRefresh();
         getWindow().getDecorView().requestApplyInsets();
     }
 

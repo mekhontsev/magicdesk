@@ -225,23 +225,11 @@ public final class HardwareKeyboardLayoutCommand {
         final List<InputDevice> keyboards = new ArrayList<>();
         for (final int deviceId : InputDevice.getDeviceIds()) {
             final InputDevice device = InputDevice.getDevice(deviceId);
-            if (isExternalAlphabeticKeyboard(device)) {
+            if (RuntimeInputCoordinator.isExternalAlphabeticKeyboard(device)) {
                 keyboards.add(device);
             }
         }
         return keyboards;
-    }
-
-    private static boolean isExternalAlphabeticKeyboard(final InputDevice device) {
-        if (device == null
-                || device.isVirtual()
-                || !device.isExternal()) {
-            return false;
-        }
-        final boolean hasKeyboardSource =
-                (device.getSources() & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD;
-        return hasKeyboardSource
-                && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
     private static ImeState getImeState(FrameworkInputMethodCatalogApi inputMethods, int userId)

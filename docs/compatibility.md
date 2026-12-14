@@ -183,6 +183,18 @@ The touchpad's **Show keyboard** button requests the keyboard for the current
 application on the controlled display without changing editor focus. It uses
 the same placement policy and requires an editor connection supplied by the
 application, including a Linux host's input adapter.
+With a physical keyboard, Linux windows do not request the on-screen keyboard
+automatically. Selecting a display leaves Android's physical-keyboard preference
+alone. **Show keyboard** can temporarily enable it for an external input session.
+Disconnecting the keyboard or releasing input ends the override. MagicDesk
+does not undo a change it observed you make in Android Settings.
+
+On NX809J/API 36, a virtual display and an external keyboard emulated with
+`uinput` exercised explicit requests with and without a focused editor, manual
+preference changes and restoration after an APK replacement retaining app data.
+This tests Android's input classification and settings, not physical USB
+hotplug, HDMI placement or a live Shizuku restart.
+
 If a game captures the mouse, tap **Release cursor** on the phone touchpad.
 This gives focus to the touchpad window without releasing input control of the
 external display. The same button is available without Desktop.

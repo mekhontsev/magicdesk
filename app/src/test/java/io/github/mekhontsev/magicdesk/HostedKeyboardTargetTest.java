@@ -3,6 +3,60 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class HostedKeyboardTargetTest {
+    @Test public void physicalKeyboardSuppressesOnlyImplicitShows() throws Exception {
+        RuntimeSourceFixture.verify("""
+            static class RuntimeInputCoordinator {
+                static boolean physical;
+                static boolean hasPhysicalKeyboard() { return physical; }
+            }
+            static class Manager {
+                static final int SHOW_IMPLICIT = 1;
+                int restart, show, hide;
+                void restartInput(Fixture view) { restart++; }
+                void showSoftInput(Fixture view, int flags) {
+                    check(flags == SHOW_IMPLICIT, "forced show");
+                    show++;
+                }
+                void hideSoftInputFromWindow(Object token, int flags) { hide++; }
+            }
+            static class Connection {
+                boolean retained;
+                int updates;
+                boolean observeGuest() { return retained; }
+                boolean sameEditor() { return retained; }
+                void update(Manager manager, Fixture view) { updates++; }
+            }
+            final Manager manager = new Manager();
+            final Connection textConnection = new Connection();
+            boolean editor = true;
+            boolean onCheckIsTextEditor() { return editor; }
+            boolean hasWindowFocus() { return true; }
+            Object getWindowToken() { return this; }
+            Fixture getContext() { return this; }
+            Manager getSystemService(Class<Manager> type) { return manager; }
+            """ + RuntimeSourceFixture.methods("HostedSurfaceView", "textInputChanged")
+                    .replace("android.view.inputmethod.InputMethodManager", "Manager") + """
+            public static void verify() {
+                var view = new Fixture();
+                var ime = view.manager;
+                RuntimeInputCoordinator.physical = true;
+                view.textInputChanged();
+                check(ime.restart == 1 && ime.show == 0 && ime.hide == 0, "physical input lost or IME forced");
+                view.textConnection.retained = true;
+                view.textInputChanged();
+                check(ime.restart == 1 && view.textConnection.updates == 1, "composition interrupted");
+                view.textConnection.retained = false;
+                view.editor = false;
+                view.textInputChanged();
+                check(ime.hide == 1, "editor closed without dismissing the keyboard");
+                RuntimeInputCoordinator.physical = false;
+                view.editor = true;
+                view.textInputChanged();
+                check(ime.restart == 3 && ime.show == 1 && ime.hide == 1, "touch-only automatic show lost");
+            }
+            """);
+    }
+
     @Test public void admissionUsesTheFocusedTaskOnTheSelectedDisplayNotGlobalPhoneFocus() throws Exception {
         RuntimeSourceFixture.verify("""
             static class HostedKeyboardShortcuts { interface Target {} }

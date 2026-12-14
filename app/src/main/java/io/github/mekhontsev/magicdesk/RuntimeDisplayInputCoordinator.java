@@ -6,18 +6,14 @@ import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
 
-import java.io.IOException;
-
 /** Shared display input; Desktop preparation is one explicit acquisition source. */
 final class RuntimeDisplayInputCoordinator {
     private static final String TAG = "MagicDeskInputRuntime";
-    private static final String SETTINGS = "/system/bin/settings";
-    private static final String SHOW_IME_WITH_HARD_KEYBOARD =
-            "show_ime_with_hard_keyboard";
 
     private final Runnable mHardwareKeyboardChanged;
     private final Context mContext;
     private final RuntimeInputCoordinator mInputDevices;
+    private final RuntimeInputCoordinator.Listener mInventoryListener = this::handleInputStateChanged;
     private final DisplayInputSession mInputSession;
     private final DisplayInputRequests mRequests;
 
@@ -25,10 +21,8 @@ final class RuntimeDisplayInputCoordinator {
     private boolean mHasExternalMouse;
     private volatile int mInputDisplayId = Display.INVALID_DISPLAY;
     private final DisplayInputTarget mTarget = new DisplayInputTarget();
-    private boolean mShowImeOverrideActive;
     private boolean mLastReportedPointerReady;
     private boolean mPointerReleaseExpected;
-    private String mPreviousShowImeWithHardKeyboard;
     private boolean mDestroyed;
     private TaskRepository.ActionCallback mSelectionCompletion;
 
@@ -40,8 +34,7 @@ final class RuntimeDisplayInputCoordinator {
         mRequests = requests;
         mContext = context;
         mHardwareKeyboardChanged = hardwareKeyboardChanged;
-        mInputDevices = new RuntimeInputCoordinator(
-                context, handler, this::handleInputStateChanged);
+        mInputDevices = RuntimeInputCoordinator.shared(context);
         mInputSession = new DisplayInputSession(context, handler, this::handleInputSessionStateChanged,
                 error -> android.widget.Toast.makeText(mContext,
                         mContext.getString(R.string.keyboard_placement_failed, error),
@@ -54,10 +47,9 @@ final class RuntimeDisplayInputCoordinator {
 
     void start() {
         final RuntimeInputCoordinator.Snapshot inputState =
-                mInputDevices.start();
+                mInputDevices.subscribe(mInventoryListener);
         mHasHardwareKeyboard = inputState.hardwareKeyboard;
         mHasExternalMouse = inputState.externalMouse;
-        logInputState();
         Log.i(TAG, "started, hardwareKeyboard=" + mHasHardwareKeyboard
                 + " externalMouse=" + mHasExternalMouse);
     }
@@ -66,7 +58,7 @@ final class RuntimeDisplayInputCoordinator {
         if (mDestroyed) return;
         mDestroyed = true;
         ResourceCleanup.run(mRequests::invalidate, () -> completeSelection(false, "input runtime is closed"),
-                mInputDevices::stop, mInputSession::destroy, this::restoreShowImeOverride);
+                () -> mInputDevices.unsubscribe(mInventoryListener), mInputSession::destroy);
     }
 
     boolean hasHardwareKeyboard() {
@@ -90,7 +82,6 @@ final class RuntimeDisplayInputCoordinator {
         if (!ShellAccess.isReady()) { mTarget.release(mTarget.requestedDisplay()); }
         if (previous != mTarget.requestedDisplay()) mRequests.invalidate();
         updateInputBridges();
-        updateShowImeOverride();
     }
 
     void selectDisplay(final int displayId, final TaskRepository.ActionCallback completion) {
@@ -101,7 +92,6 @@ final class RuntimeDisplayInputCoordinator {
         try {
             updateInputBridges();
             mInputSession.retryFailedSelection();
-            updateShowImeOverride();
         } catch (RuntimeException failure) {
             // The caller reports a rejected setup; no later event may complete it again.
             if (mSelectionCompletion == completion) mSelectionCompletion = null;
@@ -144,12 +134,6 @@ final class RuntimeDisplayInputCoordinator {
     boolean transitioning() { return mInputSession.transitioning(); }
     String error() { return mInputSession.error(); }
     String keyboardPlacementError() { return mInputSession.keyboardPlacementError(); }
-
-    void reconcileSoftwareKeyboardPolicy() {
-        if (!mDestroyed) {
-            updateShowImeOverride();
-        }
-    }
 
     boolean isPointerTransportReady(int displayId) {
         return isInputDisplay(displayId) && mInputSession.isPointerReady(displayId);
@@ -199,7 +183,6 @@ final class RuntimeDisplayInputCoordinator {
         mTarget.prepared(workspace.displayId, workspace.id);
         if (previous != mTarget.requestedDisplay()) mRequests.invalidate();
         updateInputBridges();
-        updateShowImeOverride();
     }
 
     void releaseForSessionClose(final int displayId, final java.util.function.Consumer<Boolean> completion) {
@@ -215,7 +198,6 @@ final class RuntimeDisplayInputCoordinator {
         boolean prepared = true;
         try {
             PhoneTouchpadController.release(displayId);
-            updateShowImeOverride();
         } catch (RuntimeException error) {
             prepared = false;
             CompatibilityDiagnostics.record("INPUT-CLOSE-001",
@@ -277,8 +259,8 @@ final class RuntimeDisplayInputCoordinator {
         Log.i(TAG, "hardwareKeyboard=" + mHasHardwareKeyboard
                 + " externalMouse=" + mHasExternalMouse
                 + " inputInventoryChanged=" + inputInventoryChanged);
-        logInputState();
         if (keyboardChanged) {
+            if (!mHasHardwareKeyboard) mInputSession.hardwareKeyboardRemoved();
             mHardwareKeyboardChanged.run();
         }
         updateInputBridges();
@@ -340,72 +322,6 @@ final class RuntimeDisplayInputCoordinator {
 
     private boolean controlsExternalDisplay() {
         return mInputDisplayId > Display.DEFAULT_DISPLAY;
-    }
-
-    private void updateShowImeOverride() {
-        final boolean shouldBeActive = controlsExternalDisplay()
-                && ShellAccess.isReady();
-        if (shouldBeActive == mShowImeOverrideActive) {
-            return;
-        }
-        if (!shouldBeActive) {
-            restoreShowImeOverride();
-            return;
-        }
-        try {
-            final String previous = ShellAccess.run(
-                    SETTINGS + " get secure "
-                            + SHOW_IME_WITH_HARD_KEYBOARD).trim();
-            ShellAccess.run(
-                    SETTINGS + " put secure "
-                            + SHOW_IME_WITH_HARD_KEYBOARD + " 1");
-            mPreviousShowImeWithHardKeyboard =
-                    "0".equals(previous) || "1".equals(previous)
-                            ? previous : null;
-            mShowImeOverrideActive = true;
-            Log.i(TAG,
-                    "software keyboard enabled for external display");
-        } catch (IOException error) {
-            Log.w(TAG,
-                    "could not enable phone keyboard policy", error);
-            CompatibilityDiagnostics.record(
-                    "INPUT-IME-001",
-                    "Could not enable the on-screen keyboard with hardware input",
-                    error.getMessage(),
-                    error);
-        }
-    }
-
-    private void restoreShowImeOverride() {
-        if (!mShowImeOverrideActive) {
-            return;
-        }
-        try {
-            final String command =
-                    mPreviousShowImeWithHardKeyboard == null
-                            ? SETTINGS + " delete secure "
-                                    + SHOW_IME_WITH_HARD_KEYBOARD
-                            : SETTINGS + " put secure "
-                                    + SHOW_IME_WITH_HARD_KEYBOARD + " "
-                                    + mPreviousShowImeWithHardKeyboard;
-            ShellAccess.run(command);
-            mShowImeOverrideActive = false;
-            mPreviousShowImeWithHardKeyboard = null;
-            Log.i(TAG, "software keyboard policy restored");
-        } catch (IOException error) {
-            Log.w(TAG,
-                    "could not restore phone keyboard policy", error);
-            CompatibilityDiagnostics.record(
-                    "INPUT-IME-002",
-                    "Could not restore the on-screen keyboard policy",
-                    error.getMessage(),
-                    error);
-        }
-    }
-
-
-    private void logInputState() {
-        mInputDevices.logState(TAG);
     }
 
 }

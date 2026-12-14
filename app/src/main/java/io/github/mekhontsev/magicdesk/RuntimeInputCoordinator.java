@@ -2,10 +2,10 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.hardware.input.InputManager;
 import android.os.Handler;
 import android.view.InputDevice;
-import android.util.Log;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,25 +22,42 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
 
     private static final long CHANGE_DEBOUNCE_MILLIS = 600;
 
-    private final Context mContext;
+    private final Resources mResources;
     private final Handler mHandler;
-    private final Listener mListener;
+    private static RuntimeInputCoordinator sInventory;
+    private final java.util.Set<Listener> mListeners = new java.util.LinkedHashSet<>();
     private final InputManager mInputManager;
     private final Runnable mRefresh = this::refresh;
     private Snapshot mSnapshot = new Snapshot(false, false, false, "");
     private boolean mStarted;
 
-    RuntimeInputCoordinator(
-            final Context context,
-            final Handler handler,
-            final Listener listener) {
-        mContext = context;
-        mHandler = handler;
-        mListener = listener;
+    // Main-thread inventory. Observing devices never acquires an input route.
+    static RuntimeInputCoordinator shared(Context context) {
+        if (sInventory == null) sInventory = new RuntimeInputCoordinator(context.getApplicationContext());
+        return sInventory;
+    }
+
+    static boolean hasPhysicalKeyboard() {
+        return sInventory != null && sInventory.mStarted && sInventory.mSnapshot.hardwareKeyboard;
+    }
+
+    private RuntimeInputCoordinator(final Context context) {
+        mResources = context.getResources();
+        mHandler = new Handler(android.os.Looper.getMainLooper());
         mInputManager = context.getSystemService(InputManager.class);
     }
 
-    Snapshot start() {
+    Snapshot subscribe(Listener listener) {
+        Snapshot state = start();
+        mListeners.add(listener);
+        return state;
+    }
+
+    void unsubscribe(Listener listener) {
+        if (mListeners.remove(listener) && mListeners.isEmpty()) stop();
+    }
+
+    private Snapshot start() {
         if (mStarted) return mSnapshot;
         if (mInputManager != null) {
             mInputManager.registerInputDeviceListener(this, mHandler);
@@ -55,7 +72,7 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
         }
     }
 
-    void stop() {
+    private void stop() {
         if (!mStarted) return;
         mStarted = false;
         mHandler.removeCallbacks(mRefresh);
@@ -68,25 +85,6 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
         if (!mStarted) return;
         mHandler.removeCallbacks(mRefresh);
         mHandler.postDelayed(mRefresh, CHANGE_DEBOUNCE_MILLIS);
-    }
-
-    void logState(final String tag) {
-        final Configuration configuration = mContext.getResources().getConfiguration();
-        Log.i(tag, "config keyboard=" + configuration.keyboard
-                + " hardKeyboardHidden=" + configuration.hardKeyboardHidden
-                + " keyboardHidden=" + configuration.keyboardHidden);
-        for (final int deviceId : InputDevice.getDeviceIds()) {
-            final InputDevice device = InputDevice.getDevice(deviceId);
-            if (device == null) {
-                continue;
-            }
-            Log.i(tag, "device id=" + deviceId
-                    + " name=" + device.getName()
-                    + " external=" + device.isExternal()
-                    + " virtual=" + device.isVirtual()
-                    + " sources=0x" + Integer.toHexString(device.getSources())
-                    + " keyboardType=" + device.getKeyboardType());
-        }
     }
 
     @Override
@@ -118,8 +116,11 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
             return;
         }
         mSnapshot = current;
-        mListener.onInputStateChanged(
-                current, keyboardChanged, mouseChanged, inventoryChanged);
+        for (Listener listener : List.copyOf(mListeners)) {
+            if (mListeners.contains(listener)) {
+                listener.onInputStateChanged(current, keyboardChanged, mouseChanged, inventoryChanged);
+            }
+        }
     }
 
     private Snapshot inspect() {
@@ -140,7 +141,7 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
             if (device.isVirtual() || !device.isExternal()) {
                 continue;
             }
-            keyboard |= isAlphabeticKeyboard(device);
+            keyboard |= isExternalAlphabeticKeyboard(device);
             mouse |= pointer;
             devices.add(deviceId + ":" + device.getDescriptor()
                     + ":" + device.getVendorId()
@@ -154,15 +155,15 @@ final class RuntimeInputCoordinator implements InputManager.InputDeviceListener 
     }
 
     private boolean hasConfiguredHardKeyboard() {
-        final Configuration configuration = mContext
-                .getResources().getConfiguration();
+        final Configuration configuration = mResources.getConfiguration();
         return configuration.keyboard == Configuration.KEYBOARD_QWERTY
                 && configuration.hardKeyboardHidden
                         == Configuration.HARDKEYBOARDHIDDEN_NO;
     }
 
-    private static boolean isAlphabeticKeyboard(final InputDevice device) {
-        return (device.getSources() & InputDevice.SOURCE_KEYBOARD)
+    static boolean isExternalAlphabeticKeyboard(final InputDevice device) {
+        return device != null && !device.isVirtual() && device.isExternal()
+                && (device.getSources() & InputDevice.SOURCE_KEYBOARD)
                         == InputDevice.SOURCE_KEYBOARD
                 && device.getKeyboardType()
                         == InputDevice.KEYBOARD_TYPE_ALPHABETIC;

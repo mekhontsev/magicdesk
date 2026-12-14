@@ -276,6 +276,31 @@ public final class DisplayInputSessionLifecycleTest {
                 """);
     }
 
+    @Test public void failedDeviceRefreshEndsOnlyTheExplicitKeyboardOverride() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() throws Exception {
+                    var f = new Fixture();
+                    try {
+                        f.mRouting = new ShellInputRoutingHandle(7);
+                        f.mReadyDisplay = f.mRequestedDisplay = 7;
+                        RuntimeInputCoordinator.physical = true;
+                        f.showKeyboard(7, result -> check(result.success(), "initial request failed"));
+                        f.refreshDevices();
+                        f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
+                        check(f.mKeyboard.borrowed, "healthy refresh dropped the override");
+                        f.mRouting.fail = true;
+                        f.refreshDevices();
+                        f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
+                        check(!f.isRoutingReady(7) && !f.mKeyboard.borrowed, "invalid route kept the override");
+                        f.mRouting.fail = false;
+                        f.refreshDevices();
+                        f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
+                        check(f.isRoutingReady(7) && !f.mKeyboard.borrowed, "refresh replayed the request");
+                    } finally { f.mWorker.shutdownNow(); }
+                }
+                """);
+    }
+
     @Test public void serviceCallbackPurgeCannotDiscardCompletedWorkerReplies() throws Exception {
         RuntimeSourceFixture.verify(fixture() + """
                 public static void verify() throws Exception {
@@ -300,7 +325,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     private static String fixture() throws Exception {
-        return """
+        return RoutedKeyboardTest.SESSION + """
                 static class Display { static final int INVALID_DISPLAY = -1, DEFAULT_DISPLAY = 0; }
                 static class Handler {
                     boolean defer;
@@ -318,6 +343,7 @@ public final class DisplayInputSessionLifecycleTest {
                 java.util.function.Consumer<String> mKeyboardFailure = error -> { throw new AssertionError(error); };
                 final Mouse mMouse = new Mouse();
                 final ExecutorService mWorker = Executors.newSingleThreadExecutor();
+                final java.util.concurrent.atomic.AtomicBoolean mRefreshQueued = new java.util.concurrent.atomic.AtomicBoolean();
                 volatile int mRequestedDisplay = -1, mReadyDisplay = -1;
                 volatile long mGeneration;
                 boolean mDestroyed, mDesktopShortcuts, mTransitioning;
@@ -340,6 +366,7 @@ public final class DisplayInputSessionLifecycleTest {
                 static class InputSessionDiagnostics {
                     static void noteAttempt(int id) {}
                     static void noteReady() {}
+                    static void noteSourceRefreshFailure(Exception error) {}
                 }
                 static class ShellInputRoutingHandle {
                     final int id;
@@ -348,6 +375,7 @@ public final class DisplayInputSessionLifecycleTest {
                     ShellInputRoutingHandle(int id) { this.id = id; }
                     int displayId() { return id; }
                     void requestKeyboard() throws IOException {}
+                    void refresh() throws IOException { if (fail) throw new IOException("refresh failed"); }
                     void setKeyboardPlacement(boolean enabled) throws IOException {
                         if (fail || failIme) throw new IOException("policy failed");
                         keyboardOnAppDisplay = enabled;
@@ -379,7 +407,7 @@ public final class DisplayInputSessionLifecycleTest {
                 }
                 void report(String code, String title, Exception error) { mError = error.getMessage(); }
                 """ + RuntimeSourceFixture.methods("DisplayInputSession",
-                        "reconcile", "retryFailedSelection", "stop", "release", "isRoutingReady",
-                        "setKeyboardOnAppDisplay", "applyKeyboardPlacement", "showKeyboard");
+                        "reconcile", "retryFailedSelection", "stop", "release", "releaseKeyboard", "isRoutingReady",
+                        "setKeyboardOnAppDisplay", "applyKeyboardPlacement", "showKeyboard", "refreshDevices");
     }
 }

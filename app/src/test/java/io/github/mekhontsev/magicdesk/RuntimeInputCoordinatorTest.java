@@ -22,17 +22,22 @@ public final class RuntimeInputCoordinatorTest {
             final Runnable mRefresh=this::refresh;
             Snapshot mSnapshot=new Snapshot(false,false,false,"");
             class Listener { void onInputStateChanged(Snapshot s,boolean k,boolean m,boolean i){notices++;} }
-            final Listener mListener=new Listener();
+            final Set<Listener> mListeners=new LinkedHashSet<>();
             Snapshot inspect(){reads++; if(failSnapshot) throw new IllegalStateException("enumeration");
                 return new Snapshot(connected,false,false,"");}
             public static void verify(){
                 var f=new Fixture();
-                check(f.start().hardwareKeyboard,"device attached at registration missed in initial state");
-                check(f.start().hardwareKeyboard && f.mInputManager.registered==1,"registered twice");
+                var viewer=f.new Listener(); var route=f.new Listener();
+                check(f.subscribe(viewer).hardwareKeyboard,"device attached at registration missed in initial state");
+                check(f.subscribe(route).hardwareKeyboard && f.mInputManager.registered==1,"registered twice");
+                f.unsubscribe(viewer); f.unsubscribe(viewer);
+                check(f.mStarted && f.mInputManager.unregistered==0,"viewer stopped live routing inventory");
+                f.connected=false; f.refresh();
+                check(f.notices==1,"detached viewer got hotplug or route missed it");
                 f.scheduleRefresh(); Runnable late=f.mHandler.queued;
-                f.stop(); f.stop(); f.connected=false;
+                f.unsubscribe(route); f.unsubscribe(route);
                 int reads=f.reads; late.run(); f.scheduleRefresh();
-                check(f.reads==reads && f.notices==0 && f.mHandler.queued==null,"stopped owner processed callback");
+                check(f.reads==reads && f.notices==1 && f.mHandler.queued==null,"stopped owner processed callback");
                 check(f.mInputManager.unregistered==1,"unregistered twice");
                 f.failSnapshot=true;
                 try{f.start(); throw new AssertionError("ignored enumeration failure");}
@@ -41,7 +46,7 @@ public final class RuntimeInputCoordinatorTest {
                 f.failSnapshot=false; check(f.start().hardwareKeyboard,"retry did not register");
                 f.stop();
             }
-            """ + RuntimeSourceFixture.methods("RuntimeInputCoordinator", "start", "stop", "scheduleRefresh", "refresh")
+            """ + RuntimeSourceFixture.methods("RuntimeInputCoordinator", "subscribe", "unsubscribe", "start", "stop", "scheduleRefresh", "refresh")
                 + RuntimeSourceFixture.nestedClass("RuntimeInputCoordinator","Snapshot"), "ResourceCleanup");
     }
 
@@ -68,7 +73,7 @@ public final class RuntimeInputCoordinatorTest {
                 var own=f.inspect();
                 check(own.magicDeskMouse && !own.externalMouse, "uinput identity lost to a label");
             }
-            """ + RuntimeSourceFixture.methods("RuntimeInputCoordinator", "inspect", "isAlphabeticKeyboard")
+            """ + RuntimeSourceFixture.methods("RuntimeInputCoordinator", "inspect", "isExternalAlphabeticKeyboard")
                 + RuntimeSourceFixture.nestedClass("RuntimeInputCoordinator", "Snapshot"), "DesktopInputDevice");
     }
 }

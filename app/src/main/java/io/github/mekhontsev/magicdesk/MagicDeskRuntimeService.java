@@ -725,10 +725,7 @@ public final class MagicDeskRuntimeService extends Service
             mDesktopSession.handleDisplayStateChanged(
                     displayId, displayRemoved);
         }
-        if (mDisplayInput != null) {
-            if (displayRemoved) { mDisplayInput.releaseForSessionClose(displayId, ignored -> { }); }
-            mDisplayInput.reconcileSoftwareKeyboardPolicy();
-        }
+        if (displayRemoved && mDisplayInput != null) mDisplayInput.releaseForSessionClose(displayId, ignored -> { });
     }
 
     private void registerConfigurationReceiver() {

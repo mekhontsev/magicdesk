@@ -385,8 +385,10 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
                 return;
             }
             manager.restartInput(this);
-            if (onCheckIsTextEditor()) manager.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-            else manager.hideSoftInputFromWindow(getWindowToken(), 0);
+            if (!onCheckIsTextEditor()) manager.hideSoftInputFromWindow(getWindowToken(), 0);
+            else if (!RuntimeInputCoordinator.hasPhysicalKeyboard()) {
+                manager.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            }
         }
     }
 
