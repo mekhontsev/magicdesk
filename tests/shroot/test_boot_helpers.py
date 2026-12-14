@@ -79,21 +79,33 @@ class BootHelpers(unittest.TestCase):
 
     def test_vm_contract_archive_contains_only_owned_fixture_files(self):
         from test_kernel_vm import contract_archive
+        expected = {'proc', 'sys', 'work', 'dev', 'tmp', 'init', 'contract', 'runtime.argv'}
+
+        # Inspect the staging tree while cpio owns it, not after its cleanup.
+        def pack(command, *, cwd, input, stdout, check):
+            self.assertEqual('cpio', command[0])
+            self.assertIn('--null', command)
+            self.assertTrue(check)
+            self.assertTrue(input.endswith(b'\0'))
+            self.assertCountEqual(expected, input[:-1].decode().split('\0'))
+            self.assertEqual(expected, {entry.name for entry in cwd.iterdir()})
+            for name in ('init', 'contract'):
+                self.assertEqual(name.encode(), (cwd / name).read_bytes())
+                self.assertEqual(0o755, (cwd / name).stat().st_mode & 0o777)
+            self.assertEqual(b'/contract\0/work\0', (cwd / 'runtime.argv').read_bytes())
+            stdout.write(b'archive')
+
         with tempfile.TemporaryDirectory() as directory:
-            parent = Path(directory)
-            init, contract = parent / 'vm-init', parent / 'fixture'
+            work = Path(directory)
+            init, contract = work / 'vm-init', work / 'fixture'
             init.write_bytes(b'init')
             contract.write_bytes(b'contract')
-            work = parent / 'vm'
-            with patch('test_kernel_vm.subprocess.run') as cpio:
+            with patch('test_kernel_vm.subprocess.run', side_effect=pack) as cpio:
                 archive = contract_archive(work, init, contract)
+            cpio.assert_called_once()
             self.assertEqual(work / 'initramfs.cpio', archive)
-            self.assertEqual({'proc', 'work', 'dev', 'init', 'contract'},
-                             {entry.name for entry in (work / 'root').iterdir()})
-            self.assertEqual(b'contract', (work / 'root/contract').read_bytes())
-            self.assertEqual(0o755, (work / 'root/init').stat().st_mode & 0o777)
-            self.assertEqual(b'proc\0work\0dev\0init\0contract\0', cpio.call_args.kwargs['input'])
-            self.assertTrue(cpio.call_args.kwargs['check'])
+            self.assertEqual(b'archive', archive.read_bytes())
+            self.assertEqual({init, contract, archive}, set(work.iterdir()))
 
     def test_service_ports_reserve_both_protocols_outside_ephemeral_range(self):
         from docker_network_fixture import Observer
@@ -942,22 +954,27 @@ class BootHelpers(unittest.TestCase):
         event.return_value.wait.assert_called_once()
 
     def test_stop_waits_for_owned_launch_and_preserves_other_resources(self):
-        state = dict(id='owned', environment=dict(store='/store'), runner='/runner',
-                     sessionId='session', display=dict(id=12, uniqueId='fixture-display'))
         owned = json.dumps(dict(label='owned', launchId='launch')) + '\n'
         other = json.dumps(dict(label='other', launchId='unrelated')) + '\n'
-        shell = Mock(side_effect=[owned + other, '', owned + other, other])
-        client = Mock()
-        client.call.side_effect = [dict(sessions=[dict(sessionId='other')]),
-                                   dict(displays=[dict(id=12, uniqueId='recycled-display')])]
-        with patch('installed_desktop.threading.Event') as event:
-            stop_owned_resources(client, shell, state)
-        self.assertEqual([call.args[0] for call in shell.call_args_list], [
-            '/runner image launches /store', '/runner image stop /store launch',
-            '/runner image launches /store', '/runner image launches /store'])
-        self.assertEqual([call.args[0] for call in client.call.call_args_list], [
-            'graphics.list', 'list_displays'])
-        event.return_value.wait.assert_called_once()
+        for options, tool in (
+                ({}, '/runner'),
+                (dict(nativeBuild=True, directory='/bundle'), '/bundle/libshroot_guest_image.so'),
+                (dict(nativeBuild=True, image='/custom'), '/custom')):
+            with self.subTest(tool=tool):
+                state = dict(id='owned', environment=dict(store='/store'), runner='/runner',
+                             sessionId='session', display=dict(id=12, uniqueId='fixture-display'), **options)
+                shell = Mock(side_effect=[owned + other, '', owned + other, other])
+                client = Mock()
+                client.call.side_effect = [dict(sessions=[dict(sessionId='other')]),
+                                           dict(displays=[dict(id=12, uniqueId='recycled-display')])]
+                with patch('installed_desktop.threading.Event') as event:
+                    stop_owned_resources(client, shell, state)
+                launches = call(f'{tool} launches /store')
+                self.assertEqual([launches, call(f'{tool} stop /store launch'), launches, launches],
+                                 shell.call_args_list)
+                self.assertEqual([c.args[0] for c in client.call.call_args_list], [
+                    'graphics.list', 'list_displays'])
+                event.return_value.wait.assert_called_once()
 
     def test_launch_completion_retains_exec_status_and_final_output(self):
         import shlex
@@ -978,7 +995,7 @@ class BootHelpers(unittest.TestCase):
         with patch('installed_desktop.threading.Event') as event:
             stop_owned_resources(client, shell, state)
         self.assertEqual(143, state['launchExitCode'])
-        self.assertEqual([call('/runner image launches /store')] * 2 + [
+        self.assertEqual([call('/runner launches /store')] * 2 + [
             call('if test -s /fixture/launch.exit; then cat /fixture/launch.exit; fi')] * 2,
             shell.call_args_list)
         event.return_value.wait.assert_called_once()
