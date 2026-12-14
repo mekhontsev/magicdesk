@@ -7,6 +7,42 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class AppUpdateArchitectureTest {
+    @Test public void updateMustNotTearDownARoutedVirtualDisplay() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class MagicDeskRuntime {
+                    static int target = -1;
+                    static boolean busy;
+                    static int inputDisplayId() { return target; }
+                    static boolean inputTransitioning() { return busy; }
+                }
+                static class DesktopDisplayCatalog {
+                    static int reads;
+                    boolean owned;
+                    static DesktopDisplayCatalog require(int id, String uniqueId) {
+                        reads++;
+                        var result = new DesktopDisplayCatalog();
+                        result.owned = id == 8;
+                        return result;
+                    }
+                }
+                public static void verify() throws Exception {
+                    requireStableInput();
+                    MagicDeskRuntime.target = 0;
+                    requireStableInput();
+                    MagicDeskRuntime.busy = true;
+                    try { requireStableInput(); throw new AssertionError("ignored input handoff"); }
+                    catch (IllegalStateException expected) {}
+                    check(DesktopDisplayCatalog.reads == 0, "queried catalog unnecessarily");
+                    MagicDeskRuntime.busy = false;
+                    MagicDeskRuntime.target = 7;
+                    requireStableInput();
+                    MagicDeskRuntime.target = 8;
+                    try { requireStableInput(); throw new AssertionError("destroyed routed display"); }
+                    catch (IllegalArgumentException expected) {}
+                }
+                """ + RuntimeSourceFixture.methods("MagicDeskAppUpdates", "requireStableInput"));
+    }
+
     private String source(String name) throws Exception {
         return Files.readString(Path.of("src/main/java/io/github/mekhontsev/magicdesk/" + name + ".java"));
     }

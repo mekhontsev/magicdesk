@@ -1616,8 +1616,11 @@ abort or finish for immediate cleanup. There is no periodic cleanup worker.
 Transfers currently address filesystem paths, not arbitrary content-provider URIs.
 
 `app.update(path, sha256, updateId)` replaces only MagicDesk with a same-signer
-APK of an equal or greater version code. It requires a closed desktop and no
-active self-test. It neither uninstalls the package nor clears application data.
+APK of an equal or greater version code. Close Desktop, finish self-test cleanup
+and let any input switch complete first. If input targets a MagicDesk-owned
+display, release it with `control_display(displayId=-1)` before updating:
+replacement can destroy the viewport before its input associations are removed.
+The update neither uninstalls the package nor clears application data.
 With `path`, the source APK remains unchanged. Alternatively, pass `uploadId`
 instead of `path` after sending all bytes but before `files.upload_commit`.
 This requires both `update` and `files_write`. MagicDesk opens the verified

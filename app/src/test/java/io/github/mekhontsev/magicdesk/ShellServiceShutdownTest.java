@@ -35,8 +35,8 @@ public final class ShellServiceShutdownTest {
                     f.mStreams.put(1, new OwnedStreamSession("first"));
                     f.mStreams.put(2, new OwnedStreamSession("second"));
                     try { f.destroy(); } catch (RuntimeException ignored) { }
-                    check(closed.equals(List.of("work", "ui", "displays", "recording", "directory", "fs",
-                            "input", "observer", "first", "second")), "incomplete service shutdown: " + closed);
+                    check(closed.equals(List.of("work", "ui", "input", "displays", "recording", "directory", "fs",
+                            "observer", "first", "second")), "incomplete service shutdown: " + closed);
                     check(System.status != -1, "failed cleanup kept service alive");
                 }
                 """ + RuntimeSourceFixture.topLevelMethods("ShellCommandService", "destroy"), "ResourceCleanup");

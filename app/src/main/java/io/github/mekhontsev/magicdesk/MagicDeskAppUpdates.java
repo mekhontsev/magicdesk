@@ -29,6 +29,7 @@ final class MagicDeskAppUpdates {
         if (DesktopRuntimeBridge.hasWorkspaces() || DesktopSelfTestRunState.isActive()) {
             throw new IllegalArgumentException("close desktop and finish self-test cleanup before updating MagicDesk");
         }
+        requireStableInput();
         final SharedPreferences preferences = preferences(context);
         for (String previousId : preferences.getAll().keySet()) {
             if (Set.of("submitted", "submission_unknown")
@@ -73,6 +74,18 @@ final class MagicDeskAppUpdates {
             save(preferences, receipt);
         }
         return status(context, id);
+    }
+
+    // Replacement kills the virtual display owner. Binder death cannot provide
+    // the normal route-release barrier before Android retires its viewport.
+    private static void requireStableInput() throws IOException {
+        int target = MagicDeskRuntime.inputDisplayId();
+        if (MagicDeskRuntime.inputTransitioning()) {
+            throw new IllegalStateException("finish display input changes before updating MagicDesk");
+        }
+        if (target > 0 && DesktopDisplayCatalog.require(target, null).owned) {
+            throw new IllegalArgumentException("release input on the owned display before updating MagicDesk");
+        }
     }
 
     static synchronized JSONObject status(Context context, String id) throws JSONException {

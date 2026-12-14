@@ -1609,9 +1609,10 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     public void destroy() {
         int status = 0;
         try {
-            ResourceCleanup.run(mBackgroundWork::close, mUiAutomation::close, mVirtualDisplays::close,
+            ResourceCleanup.run(mBackgroundWork::close, mUiAutomation::close,
+                    () -> stopInputRoutingForOwner(null), mVirtualDisplays::close,
                     mDisplayRecording::close, mDesktopDirectory::close, mFileSystem::close,
-                    () -> stopInputRoutingForOwner(null), mTaskObserverManager::close,
+                    mTaskObserverManager::close,
                     () -> ResourceCleanup.all(new ArrayList<>(mStreams.values()), OwnedStreamSession::finish, null));
             Log.i(TAG, "command service stopped");
         } catch (RuntimeException | Error error) {
