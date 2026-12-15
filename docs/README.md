@@ -18,7 +18,6 @@ coverage, not a chronological development log.
 | Launch recipes and shortcuts | [Desktop entries](desktop-entries.md) |
 | Themes, panels, wallpapers and customization | [Native appearance](appearance.md) |
 | Diagnose firmware behavior and report a problem | [Compatibility](compatibility.md) |
-| Community support and test builds | [Telegram support](telegram-support.md) |
 
 ## Integrate And Automate
 

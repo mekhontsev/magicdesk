@@ -658,14 +658,11 @@ Tools-only use does not require Desktop provisioning or its reset procedure.
 
 ## Problems
 
-After reproducing a problem, open Diagnostics and attach the complete report
-and exact steps to a [Telegram support case](telegram-support.md) or
-[GitHub issue](https://github.com/mekhontsev/magicdesk/issues). The support bot
-can relay AI follow-up questions and send an experimental APK with a proposed
-fix; no local build is needed. Reports omit user files, account data,
-notification contents and the installed-app catalog, but logs can contain
-filenames and package names. Review before sending, and read the bot's privacy
-and test-build precautions.
+After reproducing a problem, [create a Diagnostics report](compatibility.md#creating-a-report)
+and attach it to a [GitHub issue](https://github.com/mekhontsev/magicdesk/issues)
+with the exact steps. Reports omit user files, account data, notification
+contents and the installed-app catalog, but logs can contain filenames and
+package names. Review the report before posting.
 
 Desktop self-tests require an awake, unlocked Android 15+ phone, no other
 Desktop session, and no user interaction during the run. Their guard/report

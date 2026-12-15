@@ -433,10 +433,9 @@ remain unavailable rather than being inferred.
    when the desktop cannot start.
 3. Press **Refresh** after the failing operation has completed.
 4. Review the report, then use **Copy report** or **Share report**.
-5. Send the complete report through [Telegram support](telegram-support.md)
-   or paste it into the GitHub issue template. Add exact reproduction steps,
-   expected behavior, and observed behavior. For the bot, follow its private-chat
-   setup and use `/submit` once the report is ready.
+5. Attach the complete report to a [GitHub issue](https://github.com/mekhontsev/magicdesk/issues).
+   Include exact reproduction steps, expected behavior and observed behavior.
+   For security issues, use [private reporting](../SECURITY.md) instead.
 
 **Share report** sends a ZIP containing the displayed report as `report.md`.
 The archive name includes the device brand/model, MagicDesk version and report

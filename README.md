@@ -25,8 +25,7 @@ Running Linux with the bundled Shroot requires a Linux 5.15+ host kernel.**
 [Documentation](docs/README.md)
 
 [Reddit r/MagicDesk](https://www.reddit.com/r/MagicDesk/) |
-[Telegram community](https://t.me/magicdesk_android) |
-[Support bot](https://t.me/MagicDeskSupportBot)
+[Telegram community](https://t.me/magicdesk_android)
 
 This README describes the selected branch. The stable APK may not include every
 feature below; use its release notes for that version and the development APK
@@ -519,9 +518,9 @@ See [automation](docs/automation.md) and [external commands](docs/run-command.md
 - [Stable releases](https://github.com/mekhontsev/magicdesk/releases/latest):
   numbered APKs and their version-specific notes.
 - [Development APK](https://github.com/mekhontsev/magicdesk/releases/download/development/MagicDesk-development.apk):
-  rolling `develop` build published after required CI passes. It uses the normal
-  package/signing identity, not MagicDeskTest, and can be less stable. It updates
-  the installed MagicDesk rather than installing a separate application.
+  rolling `develop` build published after required CI passes. It uses the same
+  package and signing key as the stable build, so it updates the installed
+  MagicDesk rather than installing a separate application. It can be less stable.
 
 Development and external PRs target `develop`; verified releases use `main`.
 See [contribution workflow](CONTRIBUTING.md#branches-and-releases).
@@ -594,7 +593,7 @@ controls. These are managed Desktop bindings; an independently controlled
 ## Security
 
 Use [private security reporting](https://github.com/mekhontsev/magicdesk/security/advisories/new)
-for vulnerabilities, not public issues or the support bot.
+for vulnerabilities instead of public issues or community chats.
 
 Files and shell commands retain the selected service identity; Termux retains
 its own. MagicDesk does not patch SystemUI or install a kernel module.
@@ -611,20 +610,8 @@ See [Security](SECURITY.md) and [Privilege boundaries](docs/privilege-modes.md).
 
 Use [r/MagicDesk](https://www.reddit.com/r/MagicDesk/) and
 [Telegram](https://t.me/magicdesk_android) for discussions and user setups.
-For reproducible defects, send complete Diagnostics output and exact steps to
-[GitHub issues](https://github.com/mekhontsev/magicdesk/issues) or the support bot.
-
-### AI-Assisted Support
-
-[MagicDesk Support Bot](https://t.me/MagicDeskSupportBot) accepts reports and
-follow-up test results in a private chat. GitHub Copilot can investigate a case,
-ask questions and propose a test APK. Each candidate links its exact source,
-build and checksum.
-
-MagicDeskTest uses a separate package/signing key and is not an official release
-or a verified fix. Installation is manual and merging still requires review.
-Do not send secrets: generated source may contain report details. See
-[Telegram support](docs/telegram-support.md) for submission and privacy rules.
+For reproducible defects, [open a GitHub issue](https://github.com/mekhontsev/magicdesk/issues)
+with exact steps and a [Diagnostics report](docs/compatibility.md#creating-a-report).
 
 ## Diagnostics And Development
 

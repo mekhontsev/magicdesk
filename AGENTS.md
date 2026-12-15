@@ -1,8 +1,9 @@
 # Repository Instructions
 
-Re-read this file after context compaction or session recovery before continuing
-repository work. Preserve unrelated uncommitted changes; Git history changes
-require the user's authorization.
+After context compaction or recovery, re-read this file and the applicable
+repository instructions before resuming work. Preserve unrelated changes,
+including work in parallel sessions. Git history changes, commits, pushes
+and PR merges require the user's authorization.
 
 ## Working Across Repositories
 
@@ -24,327 +25,186 @@ each repository directly. Never update submodules over active development.
 Use the [pin workflow](CONTRIBUTING.md#dependency-revisions) to change a pin
 without switching the checkout. Verify with the pinned sources in isolation.
 
-## Architectural Decisions
+## Architecture and Verification
 
-Start with what users do and what the platform provides, not a proposed patch.
-Use workflows from other projects to test our assumptions, not as a feature
-checklist. Even a workflow no user has requested can reveal two decisions
-that should vary independently. Try a second concrete case: can the same
-mechanisms be combined differently without reimplementing either?
+Start with the workflow and the platform contract. Use a second concrete
+case to find decisions that should vary independently. Another project's
+workflow can justify simplifying our architecture without adding the feature.
+Prefer a wider refactor when it removes duplicated policy or unnecessary
+constraints. Avoid speculative hooks and extra work on existing fast paths.
 
-If the code imposes one workflow's rule on all others, refactor where that
-rule belongs. Explain why the new design is preferable even if we never ship
-the feature that suggested it. Prefer a broad refactor to a local workaround
-when it leaves a simpler design. If the design already fits, leave it alone;
-do not add unused hooks or extra work to an existing path.
+When a defect exposes a wrong assumption, check the owning mechanism across
+callers, executors, lifecycle transitions and failure paths. Fix the affected
+variants together. Test behavior and ownership, including interactions that
+separate tests miss. Recheck the original workflow and report coverage gaps.
 
-Use tests to protect behavior, ownership guarantees and performance, not an
-incidental division into classes or files. Verify the affected workflows and
-preserve their fast paths.
+Before tuning a queue, poll or IPC exchange, ask what the caller can finish
+locally with its existing authority. Decide by operation and capability, not
+application name. Measure latency, visible results and CPU across helpers
+and later operations that might absorb the cost.
 
-## Defect Follow-Through
+Treat a previously passing assertion that now fails as a regression even
+inside an already failing test.
+Compare good and bad builds on the same host, guest data and executor, isolating
+persistent changes. Identify the first bad change or report the verified bounds
+and what prevents narrowing them. Explain which coverage missed it.
 
-When fixing a defect, audit analogous paths across the owning mechanism and its
-callers, not only nearby code. Check other entry points, executors, lifecycle
-stages and failure paths that share the same assumption. Fix affected variants
-through their shared owner where appropriate, and add focused regression tests.
-Do not treat the original reproduction passing as proof that related paths are
-correct; report any applicable paths that remain unverified.
+After each distribution matrix run, check prerequisites against the recipe
+in `vendor/shrootkit/shrootkit`, not incidental lab setup. Run the installer
+tests and exercise the relevant install or resume path. A working installed
+store or resume does not establish that a clean install works.
 
-Treat a formerly passing assertion in any distribution matrix or unit test as
-a regression, even when a different stage already failed. Compare the same
-assertion on good and bad builds with the same guest data, executor and host;
-keep changes to persistent data separate from runtime changes. Identify the first bad change,
-or report the verified bounds and what prevents narrowing them. Explain which
-coverage missed it; passing unit tests do not replace the failed workload.
+## Runtime Contracts
 
-After each distribution matrix run, check the result against that distribution's
-recipe in `vendor/shrootkit/shrootkit`. Check that product prerequisites come
-from the recipe rather than incidental lab setup. Run the installer tests and
-exercise the relevant install or resume path; an installed-store or resume
-check does not establish that a clean install works.
+The APK requires Android 14 / API 34; managed Desktop requires Android 15 /
+API 35. Do not change either minimum without an explicit decision. Before
+changing shared startup or prerequisites, read [Runtime Layers](docs/architecture.md#runtime-layers)
+and [Runtime API levels](docs/runtime-api-levels.md).
 
-## Performance Work
+- MCP, files, content, profiles, shell execution and Termux sessions are shared
+  services. Ordinary tool placement and virtual display creation must not
+  acquire HOME, provision Desktop, initialize its coordinators or require
+  WMShell Desktop. On API 34 reject Desktop and its self-tests before display
+  preparation or HOME changes.
+- Use `ToolApplications` and `ToolLaunchTarget` for built-in placement and
+  `DisplayOperations` for display resources. Displays, viewers and Desktop
+  sessions have independent lifetimes. Closing Desktop does not remove its
+  display. Launching an app does not claim input. Desktop acquires input after
+  preparation; manual control works without Desktop or its shortcut filter.
+- Closing or detaching an ordinary terminal window retains its PTY. A managed
+  tmux window releases only its client PTY; tmux owns the server session.
+  Preserve profile boundaries for identities and storage.
 
-Trace work back to the operation that produced it. Before tuning a queue,
-poll or IPC round trip, ask whether the caller can finish locally with the
-state and authority it already has. Delegate only the part that needs another
-owner. Apply the rule by operation and capability, not by application name.
-Measure the complete workload, including its helpers: reducing one thread's
-CPU by moving work elsewhere is not a win. Check latency and user-visible
-results as well as CPU.
+### Authority and Linux Integration
+
+Read [privilege boundaries](docs/privilege-modes.md) before changing them.
+Prefer app APIs, then the shared privileged service. UID 2000 is its baseline;
+root is not required. Shizuku and direct `su` are startup transports. Select
+the backend and access ceiling at startup; never switch identity or elevate
+implicitly. Keep service prerequisites separate from MCP grants. MCP is an
+adapter: expose the whole catalog and fail unavailable operations explicitly
+without changing state or disabling other services.
+
+Before changing launch adapters, read [Shroot integration](docs/shroot.md)
+and, for Capsules, [Linux applications](docs/linux-applications.md). User and
+Shell share one engine and the existing shell, PTY and graphics services.
+User execution requires no privileged service. Each launch retains its own
+identity and environment. Never load the syscall adapter into ART or make
+guest kernel probes prerequisites of unrelated services.
+
+Distinguish the [bundled kernel minimum](docs/shroot.md#requirements) from
+the engine checkout's contract in `native/shroot/AGENTS.md`. Remove obsolete
+internal APIs, formats and MCP protocols rather than adding unrequested
+compatibility layers. This does not relax Android support or Shroot storage
+compatibility: preserve installed environments, identities and shared
+sources from format 17 through native schema admission, not syscall paths.
+
+### Hosted Graphics
+
+Before changing graphics boundaries read [hosted graphics](docs/graphics.md),
+[X11](docs/x11.md), [Wayland](docs/wayland.md) and the [X11 embedding contract](vendor/magicdesk-x11/docs/embedding.md).
+The chosen executor supplies programs. Protocol runtimes own server and
+protocol semantics; `hosted-runtime` owns shared rendering and presentation.
+Shell-hosted servers run as the app UID. The authorized command service
+enters a prepared chroot; never elevate the renderer.
+
+Android hosts borrow outputs and own placement, clipboard and drag grants.
+Closing a whole-desktop viewer retains the session; an individual-client host
+requests that client's closure. The shared Linux graphics manager must not
+take output, clipboard or density ownership. Keep X11 Java, Binder and JNI
+in `x11-runtime`, not upstream modules. Keep Android policy out of `embedded.h`.
+[Shell contributions](docs/shell-layout.md) do not replace task-area topology.
+
+## Platform and Window Changes
+
+Read the relevant [architecture](docs/architecture.md), [compatibility](docs/compatibility.md)
+and [automation](docs/automation.md) sections for the affected layer. Establish
+a focused baseline before changing behavior. For device support, firmware
+defects or driver selection, first follow [the contribution rules](CONTRIBUTING.md#adding-platform-support)
+and [device support workflow](docs/ai-assisted-device-porting.md), including a
+complete current-develop report and exact reproduction. Unrelated shared
+changes do not require a device report.
+
+Use one APK. Separate Android release semantics, firmware extensions, SoC
+capabilities, display lifecycle and window policy. Follow the
+[framework adapter contracts](docs/architecture-framework.md#framework-compatibility-services)
+and [display drivers](docs/architecture-displays.md#display-drivers-and-preparation).
+Do not introduce model checks, device forks, root requirements, fixed settling
+delays or coordinate-based production actions.
+
+Use the typed framework owners, not raw reflection, text task queries or
+new periodic observers. Missing observations remain unknown. Prefer events;
+use the documented wait, polling and delay mechanisms, never direct sleeps
+or monitor waits. Mark bounded callback waits with `EVENT_WAIT` naming the
+event and timeout outcome. A timeout does not establish success.
+
+Before changing fullscreen, focus, Alt+Tab, taskbar activation or task-area
+ownership, read [fullscreen transitions](docs/fullscreen-transitions.md).
+All activation paths use `DesktopTaskController`. Activation and demotion
+change only z-order. HOME and freeform tasks stay in the standard workspace;
+each fullscreen task keeps its organizer plane throughout fullscreen residency.
+Each transaction has one owner. Do not remove a display mid-transition.
+
+## Device Verification
+
+Follow [verification by layer](CONTRIBUTING.md#verification). Run focused
+tests and the affected workflows. Never weaken assertions to pass a device.
+
+- Shared tools and automation: exercise their end-to-end paths without Desktop.
+- Window/focus changes: require phone and simulated desktop self-tests with
+  zero failures. Shared task-area ownership or display lifecycle also requires
+  a wired self-test. A simulated display cannot qualify physical hardware.
+- Minimum SDK changes: run Lint and build checks at the actual minimum.
+  Report missing device coverage. A debug framework override on newer Android
+  cannot establish compatibility with an older release.
+
+Run one qualification workload at a time on a phone, including across sessions
+and Shroot nesting levels. Never reboot without explicit user confirmation
+immediately before the command. After reboot or when Shizuku is unavailable,
+use `./scripts/start-shizuku-shell.sh` before privileged testing. Do not
+substitute ad hoc commands or restart a healthy service.
+
+Use the configured MCP connection, semantic actions and event-driven waits
+when available. Do not duplicate the server or change its endpoint or token
+unless reset by the user. ADB is for bootstrap or recovery. Keep the device
+awake and unlocked for interactive tests. Follow the exact run ID through
+startup, execution and cleanup. Acceptance is not a pass; an observation
+timeout does not cancel the test. Never substitute an older report.
+
+Close an active Desktop through production cleanup before installing another
+APK. Use the [transfer and update protocol](docs/automation.md#file-transfers-and-updates).
+Never repeat an accepted installation because the connection dropped. Resolve
+the exact update ID and verify the build and process identity after reconnect.
 
 ## Documentation
 
-Keep maintained Markdown focused on current behavior, ownership, limitations,
-instructions and qualifying test evidence. Do not accumulate fixed-bug stories,
-retired implementation descriptions or step-by-step experiment history; Git
-and run artifacts retain those details. Keep the rationale for current safety
-constraints. Release notes are the dedicated place for version-specific changes.
+Document current behavior, limitations, rationale and qualifying evidence.
+Keep experiments in run artifacts and fixed-bug history in Git or release
+notes. Use current public names in commands, links and examples; refer older
+releases to tagged instructions. Document Android packaging, services and
+graphics here. Link to Shroot for engine contracts and ShrootKit for recipes.
+Keep recipe-specific fixture payloads with their MagicDesk drivers.
 
-Use current public names in documentation. When renaming a tool, check commands,
-download links and examples; refer readers of older releases to their tagged
-instructions rather than repeating retired commands.
+## Branches and Releases
 
-Document APK packaging, Android services and graphical integration here. Link
-to ShrootKit for installer recipes and Shroot for standalone commands, kernel contracts
-and engine qualification. Keep recipe-specific fixture payloads beside their
-MagicDesk drivers; sharing an executor does not make a fixture an engine test.
+Use Linux or Android/Termux build tools, including WSL2 on Windows. Do not
+add native Windows jobs. Work on `develop` for everyday changes and PRs.
+Separate no-functional-change refactoring from behavior changes in commits
+and verification. Preserve common ancestry with ordinary merges; no squashing
+or rewriting published history. Merge hotfixes on `main` back into `develop`.
 
-## Branch Workflow
+For publication follow [Branches and Releases](CONTRIBUTING.md#branches-and-releases).
+A release and the next development cycle are one task:
 
-Use two permanent branches: `develop` for daily work and external pull requests,
-and `main` for verified release-ready code. No per-task branch is required.
-Preserve shared ancestry with ordinary merges between these branches; do not
-squash or rebase their published history. A hotfix on `main` must be merged back
-into `develop`. Keep NFC refactoring separate from behavior changes in commits
-and verification. Creating commits, publishing changes and merging PRs still
-require the user's authorization.
+1. Push the complete candidate to `develop` before merging it into `main`.
+   No preliminary develop build is required.
+2. Require successful CI on the exact main commit and the relevant device
+   checks. Tag that commit to match `magicDeskVersionName`, push and verify
+   publication of the exact signed main artifact without rebuilding.
+3. Agree on the next version with the user unless already specified. After
+   publication merge `main` back into `develop`, run
+   `scripts/start-next-version.sh VERSION VERSION_CODE`, commit and push.
+   Verify the higher version and versionCode on develop; main stays released.
 
-CI verifies both branches and PRs targeting either one. Only successful pushes
-to `develop` update the rolling `development` prerelease; that tag is not a
-branch. `main` requires the Linux `build` check for ordinary
-contributors; administrators may merge release commits before CI, but publication
-always requires successful checks on the exact main commit. `develop`
-accepts direct commits; failed CI prevents publication, not further fixes.
-
-Supported build hosts are Linux and Android/Termux. Windows users build inside
-WSL2 using Linux tools; do not add native Windows build jobs or prerequisites.
-
-## Device Support Work
-
-The MagicDesk APK targets Android 14 / API 34 and newer. Managed Desktop
-requires Android 15 / API 35 and newer. Preserve both paths: newer Desktop
-APIs must not become startup requirements for automation or independent tools.
-Do not add support below API 34 or change either minimum without an explicit
-decision. Build configuration is the installability contract; a successful
-build is not proof of compatibility with an untested Android release.
-
-## Runtime Layers
-
-Before changing shared startup or service prerequisites, read the Runtime
-Layers section of `docs/architecture.md` and `docs/runtime-api-levels.md`.
-MCP, files, content, profiles, shell execution and Termux sessions are shared
-services, not Desktop-owned features. Ordinary built-in Activity placement and
-virtual-display creation must not acquire HOME, provision Desktop, initialize
-its task/session coordinators, or require a WMShell Desktop backend.
-Display input is a shared, explicitly acquired service. Opening an application
-does not claim input. Desktop acquires it after preparation; manual selection
-can control another display without Desktop or its shortcut filter.
-
-Use `ToolApplications` and `ToolLaunchTarget` for built-in placement and
-`DisplayOperations` for display resources. A display, its viewer and a Desktop
-session have independent lifetimes. Close Desktop does not implicitly remove
-its display. Closing or detaching an ordinary terminal window retains its PTY.
-An explicitly managed tmux window releases only its client PTY; tmux owns the
-server session and programs. MCP is an authorized adapter to these services, not their owner.
-Keep profile-scoped application identities and storage boundaries intact.
-
-App-side Shroot launch adapters use the existing shell, PTY and graphics services.
-User (MagicDesk app UID) and Shell are first-class executors of the same
-Shroot engine. Adapt to each executor's host capabilities through shared owners,
-preserving native fast paths where available. User execution must not require
-the privileged service.
-Read `docs/shroot.md` before changing that boundary and `docs/linux-applications.md`
-for Linux Capsule integration. Never load the Shroot
-syscall adapter into ART or make its kernel capabilities a shared-startup
-requirement. Each launch retains its selected identity and environment;
-there is no global current distribution or implicit privilege switch.
-
-The [bundled runtime's kernel minimum](docs/shroot.md#requirements) is
-independent of APK and Desktop Android API levels. For engine development, use the minimum in
-`native/shroot/AGENTS.md`. Record every dependency newer than that minimum (including
-flags, ioctl commands and required semantics) in
-`native/shroot/kernel-compatibility.md`, with its owner, fallback or
-explicit failure, and coverage. Do not silently raise that minimum. Kernel
-version and available NDK headers do not prove capability or firmware permission;
-guest-only probes must leave other MagicDesk services independent.
-
-Embedded X11 and Wayland are shared services. An explicitly selected User, Shell
-or Termux executor supplies programs; protocol runtimes own the X server or Wayland
-compositor, while `hosted-runtime` owns shared graphics and frame presentation.
-Shell-hosted display servers run as MagicDesk's app UID; a prepared chroot is entered
-by the already-authorized command service, never by elevating the renderer.
-MagicDesk's `x11-runtime` owns all X11 Java, Binder and JNI adapters; do not import
-upstream Java, AIDL, Android stubs or Gradle modules. The native `embedded.h`
-contract must not know Java classes, packages, authorization or Activity policy.
-Android hosts borrow outputs; whole-desktop viewer closure retains the session, whereas an
-individual-client host requests that client's closure. Keep clipboard, drag URI
-grants and Android placement in the host, not the native renderer. Read
-`docs/x11.md`, `docs/wayland.md`, `docs/graphics.md` and the X11 fork's
-`docs/embedding.md` before changing this boundary.
-`HostedSurfaceView` and `HostedContentExchange` are Android adapters: keep X11
-button codes, target names, window IDs and XDND in their X11 backends, and
-Wayland seat/data-device semantics in their Wayland adapters. The common Linux
-graphics manager must not acquire viewer outputs, clipboard ownership or density
-ownership. Shell contributions and dependent windows use the shared model in
-`docs/shell-layout.md`; they do not replace Android task-area topology.
-
-Do not retain obsolete internal APIs, persisted-data formats or MCP protocols
-solely for backward compatibility unless explicitly requested. Remove replaced
-paths instead of adding migration layers; this does not relax the supported
-Android release boundaries.
-
-Shroot persistent storage is an explicit exception starting with format 17.
-Preserve installed environments, identities and shared sources across subsequent
-updates through the native schema-admission owner. Formats 14-16 remain unsupported.
-Do not bump the storage family or image import identity for runtime tuning,
-rebuildable indexes or metadata revisions; keep upgrades out of syscall paths.
-
-`RuntimeCapabilities` owns service prerequisites, separately from MCP client
-grants. Keep the full MCP tool catalog discoverable; unavailable operations
-must fail explicitly without disabling independent services or changing system
-state. On API 34, reject Desktop and its self-tests before display preparation
-or HOME changes. Prefer ordinary app APIs when sufficient; use the shared
-privileged service otherwise. UID 2000 is the baseline identity for that
-privileged service, not a requirement for User execution. Shizuku and direct
-`su` are startup transports, not alternative feature implementations. Keep
-backend selection and the independent RuntimeLimits access ceiling at startup; never
-silently elevate or switch identity for an individual operation. Root is not
-a product requirement. Read `docs/privilege-modes.md` before changing that boundary.
-
-## Platform Changes
-
-Before changing platform, display, window, input, launcher, or cleanup behavior,
-read `CONTRIBUTING.md`, `docs/ai-assisted-device-porting.md`, and the relevant
-sections of `docs/architecture.md`, `docs/compatibility.md`, and
-`docs/automation.md`.
-
-Establish a current-`develop` baseline from a complete compatibility report and an
-exact reproduction before editing. Classify the owning boundary first. Keep one
-APK and one codebase: prefer shared Android behavior and runtime capabilities;
-isolate genuine firmware behavior in a focused `PlatformExtension`, SoC
-behavior in `SocDisplayModeBackend`, display lifecycle in the existing four
-drivers, and window policy in the existing transition gateway. Do not add model
-checks, fixed runtime delays, coordinate-based production actions, root
-requirements, or device-specific forks.
-
-Keep Android-release differences in `FrameworkRuntime` and its focused
-adapters. `FrameworkWindowingApi` is the only owner of hidden
-`WindowContainerTransaction` primitives; `FrameworkWindowingCompat` owns
-release-dependent semantics and polyfills; `HiddenTaskApi` owns raw task
-members; `FrameworkTaskSnapshotSource` publishes typed Binder snapshots; and
-`FrameworkInputWindowObservationSource` owns SurfaceFlinger input-window
-commit events, while `FrameworkInputSnapshotSource` owns one-shot
-InputDispatcher snapshots. Callers must
-not reflect these APIs, pass raw framework member names, or introduce text task
-queries themselves. An unavailable framework observation remains unknown; do
-not synthesize a value that can be mistaken for an application request. Use
-the debug-only
-`MAGICDESK_FRAMEWORK_OVERRIDE` profile to exercise older semantics on a newer
-device. Framework task observation belongs to
-`FrameworkTaskObservationSource`; policy consumers may reuse its typed
-snapshots but must not add another periodic task query.
-
-Every wait must identify its mechanism and reason. State polling belongs in
-`BoundedStateAwaiter`, event-driven monitor waits in `EventDrivenWaits`, and
-intentional protocol/backoff/gesture delays in `RuntimeDelays`. Do not call
-`Thread.sleep`, `SystemClock.sleep`, or `Object.wait` directly. Prefer an
-existing callback or observer; the 150 ms framework task snapshot is the one
-documented active-session fallback, not a general polling interval.
-Mark bounded event/callback waits with an `EVENT_WAIT` comment naming the event
-and timeout outcome. A timeout is a failure/cancellation bound, not a settling
-delay or evidence that the awaited state was reached.
-
-Use semantic MCP actions and event-driven waits when available. Interactive
-self-tests require an awake, unlocked device and must retain production paths
-and assertions. Do not weaken a test to make a device pass. Close an active
-desktop through its production cleanup path before installing another APK.
-
-## Local Device Automation
-
-Run one qualification test at a time on the same phone, including across
-Shroot nesting levels. Concurrent runs compete for CPU and I/O and can
-invalidate timeouts and benchmark measurements.
-
-Never reboot the phone without asking the user and receiving explicit
-confirmation immediately before the reboot command. An earlier discussion or
-agreement that a reboot may be needed later does not count as confirmation.
-
-After a phone reboot, start Shizuku with
-`./scripts/start-shizuku-shell.sh` before privileged testing. This is the
-canonical launcher: it starts the service as UID 2000 in the adb-shell SELinux
-domain with the verified supplementary groups. Run it only after a reboot or
-when Shizuku is unavailable; do not replace it with ad hoc `su` or `adb`
-commands or restart a healthy service.
-
-The MagicDesk MCP connection is already configured in `~/.codex/config.toml`.
-Do not add a duplicate server or replace its endpoint or token unless the user
-has reset the MCP token or application data. The server lives in the MagicDesk
-process. After a reboot, open MagicDesk once from its launcher; the process
-exposes MCP even before Shizuku becomes ready and promotes the same runtime
-after Shizuku starts. If MCP tools are absent, first search the complete tool
-catalog for the deferred `mcp__magicdesk__` tools; they may be omitted from the
-short tool declaration shown in the session. If the complete catalog contains
-them, MCP is available immediately: call those tools directly. If that search
-is empty, verify that MagicDesk is open and **Local MCP automation server**
-remains enabled, then ask the user to run `/mcp reload` when the current Codex
-client supports it. Slash commands are user-side TUI actions and cannot be
-invoked by the agent. After the user confirms the reload, search the catalog
-again. Request one `resume` only when live reload is unavailable or the
-refreshed catalog still omits MagicDesk. Reopening MagicDesk after an APK
-reinstall reuses the existing MCP configuration.
-
-For remote devices, use the configured MCP connection directly when available;
-ADB is a bootstrap/recovery transport, not a requirement for normal automation.
-Use the existing upload/download and APK-update protocol. Never repeat an
-accepted installation merely because its connection dropped; resolve its exact
-update ID and verify the returned build and process identity after reconnect.
-
-An accepted self-test request is not a started or passed test. Observe its exact
-run ID through startup, execution and cleanup; an observation-wait timeout does
-not cancel the run. Never substitute a previous saved report for the current run.
-
-## Fullscreen and Focus Work
-
-Before changing fullscreen, task focus, Alt+Tab, taskbar activation, or task
-display-area ownership, read `docs/fullscreen-transitions.md`. Taskbar,
-Alt+Tab, overview, and MCP focus must continue through the same
-`DesktopTaskController` gateway. Activation and demotion change only z-order;
-they never hide, minimize, reparent, resize, or change an application's
-windowing mode.
-
-Use the same ownership model on every target. The HOME host and freeform tasks
-remain in Android's standard root workspace; every fullscreen task retains one
-stable organizer plane for its complete fullscreen residency. Every shell
-transaction has one explicit owner, and steady-state focus only reorders the
-existing hierarchy. Do not reintroduce a session-wide application task area or
-remove an owned desktop display until its transitions are quiescent. Low-level
-transition boundaries and rejected approaches are documented in
-`docs/fullscreen-transitions.md`.
-
-Before completing such a change, run the focused unit tests and the simulated
-and phone desktop self-tests. Changes to shared task-area ownership or display
-lifecycle also require the wired self-test. Required self-tests must retain
-zero failures; never weaken their assertions to accommodate an implementation
-change.
-
-Changes confined to shared tools or automation require focused unit tests and
-their own end-to-end workflows without Desktop. Desktop self-tests do not verify
-that isolation and cannot run on API 34. For a minimum-SDK change, run Lint and
-build checks at the actual minimum and report any missing device coverage;
-masking Android 15 semantics on a newer phone does not emulate Android 14.
-
-## Releases
-
-When the user asks to publish a MagicDesk release, treat the release tag and
-the next development cycle as one task.
-
-1. Commit all release preparation on `develop` and push it to `origin/develop`
-   before advancing `main`. Merge that published state into `main` without squashing. Verify the resulting
-   `main` commit in CI and run the required device checks. Do not require a
-   preliminary develop build for the release; main CI builds the final signed APK.
-2. Verify that the tag matches `magicDeskVersionName` in `gradle.properties`,
-   then tag that `main` commit, push, and verify the signed GitHub release.
-   Publish the exact verified main artifact without rebuilding it.
-3. Choose the next development version with the user if it was not already
-   specified.
-4. Merge `main` back into `develop`, run
-   `scripts/start-next-version.sh VERSION VERSION_CODE` on `develop`, commit
-   the version change, and push it. This starts the next develop build only
-   after release publication.
-
-`main` retains the released version. Do not report the release task complete
-until `develop` has the next version and a higher versionCode. Do not increment
-the version for ordinary pushes; CI adds a unique development-build suffix
-automatically.
+Do not bump versions for ordinary pushes. Only successful develop pushes
+update the rolling `development` prerelease.

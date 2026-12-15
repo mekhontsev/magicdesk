@@ -145,9 +145,10 @@ arguments. Non-loopback HTTP requires `--allow-plaintext-network` explicitly.
 
 ### Starting After a Phone Reboot
 
-When the MCP server is enabled, opening MagicDesk from its normal launcher icon
-starts the server before the privileged-service compatibility audit. This intentionally
-does not start desktop, input, task-observer, or vendor runtime components.
+After a reboot, open MagicDesk once from its launcher. There is no automatic
+boot receiver. If enabled, the MCP server starts before the privileged-service
+compatibility audit. Starting the server does not start Desktop, input,
+task observation or vendor runtime components.
 An automation client can therefore connect first; after the privileged service connects, the
 same process exposes newly available shell services without replacing the MCP
 connection. Desktop still requires an explicit session start and its own setup.
@@ -159,9 +160,7 @@ an app restart is needed.
 identity; an unconnected service reports an unknown UID. Backend selection does
 not alter MCP grants or the tool catalog.
 
-For Codex on the phone, open MagicDesk once after a reboot. A client with live
-MCP reloading can then use `/mcp reload`; otherwise restart or resume the client
-once so it discovers the server. No automatic boot receiver is installed.
+### Replacing the APK
 
 For updates initiated through `app.update`, a short-lived privileged worker waits
 for Android's installation result independently of the old application process.

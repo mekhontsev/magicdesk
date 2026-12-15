@@ -7,8 +7,7 @@ to report a suspected security issue in MagicDesk. You can also open the
 repository's **Security** tab and choose **Report a vulnerability**.
 
 Do not publish exploit details in public issues, pull requests, Reddit or
-Telegram. The Telegram support bot is for ordinary troubleshooting, not
-confidential security reports: its workflow can produce public test patches.
+Telegram.
 When unsure whether a problem is security-sensitive, use the private report.
 
 Include what you have available:
