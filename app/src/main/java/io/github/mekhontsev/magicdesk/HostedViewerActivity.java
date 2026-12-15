@@ -12,12 +12,27 @@ import android.view.WindowManager.LayoutParams;
 /** Android window policy shared by all X11 and Wayland viewers. */
 abstract class HostedViewerActivity extends Activity implements HostedWindowPresentation.ContentHost {
     private HostedWindowPresentation owner;
+    private HostedUiScale.Area area;
+    private int areaDisplayId;
     private boolean clientFullscreen, hidden, imeVisible, edgeToEdge;
     private int restoreBars, restoreBehavior;
     private final RuntimeInputCoordinator.Listener inputListener = (devices, keyboard, mouse, inventory) -> {
         if (keyboard) updateKeyboard(devices.hardwareKeyboard);
     };
     private int restoreSoftInputState = -1;
+
+    // Presentation, layout and the protocol binding consume the same snapshot. A catalog
+    // change or focus handoff does not need another WindowManager insets query.
+    static HostedUiScale.Area displayArea(Activity activity) {
+        if (!(activity instanceof HostedViewerActivity viewer)) return HostedUiScale.measure(activity);
+        Display display = viewer.getDisplay();
+        int id = display == null ? Display.DEFAULT_DISPLAY : display.getDisplayId();
+        if (viewer.area == null || viewer.areaDisplayId != id) {
+            viewer.area = HostedUiScale.measure(viewer);
+            viewer.areaDisplayId = id;
+        }
+        return viewer.area;
+    }
 
     final void attachViewer(HostedWindowPresentation presentation) {
         owner = presentation;
@@ -71,6 +86,7 @@ abstract class HostedViewerActivity extends Activity implements HostedWindowPres
     }
 
     @Override public void onConfigurationChanged(Configuration configuration) {
+        area = null;
         super.onConfigurationChanged(configuration);
         if (owner != null) owner.refreshHost(this);
         if (isFinishing()) return;

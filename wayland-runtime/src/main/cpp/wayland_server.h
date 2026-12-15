@@ -139,9 +139,9 @@ bool mdw_server_toplevel(MdwServer *server, uint64_t id, const char *title, cons
         bool active, bool maximized, bool fullscreen, bool minimized, bool removed);
 bool mdw_shell_surface_configure(MdwServer *server, uint64_t id,
     int x, int y, int width, int height);
-MdwOutput *mdw_output_create(MdwServer *server, uint64_t window, int width, int height);
+MdwOutput *mdw_output_create(MdwServer *server, uint64_t window, int width, int height, double scale);
 MdwOutput *mdw_output_borrow_dependents(MdwOutput *parent);
-bool mdw_output_resize(MdwOutput *output, int width, int height);
+bool mdw_output_resize(MdwOutput *output, int width, int height, double scale);
 bool mdw_output_scale(MdwOutput *output, double scale);
 /* Select rendered family coordinates without configuring the client's content size. */
 bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height);

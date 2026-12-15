@@ -25,19 +25,22 @@ final class WaylandHostBinding implements AutoCloseable {
     private HostedWindowCommands commands;
     private HostedTaskRequests taskRequests;
     private long fullscreenSerial = -1;
-    private float scale;
+    private final WaylandSurfaceOutput adapter;
     private int displayId = Display.DEFAULT_DISPLAY;
 
-    WaylandHostBinding(HostedViewerActivity activity, HostedSurfaceView surface, WaylandSessions.Session session, long window) {
+    WaylandHostBinding(HostedViewerActivity activity, HostedSurfaceView surface, WaylandSessions.Session session,
+            long window, float scale) {
         this.surface = surface;
         this.activity = activity;
         this.session = session;
         this.window = window;
-        output = session.openOutput(window, surface.getWidth(), surface.getHeight());
+        output = session.openOutput(window, surface.getWidth(), surface.getHeight(), scale);
         try {
-            updateDisplay();
+            updateDisplayTarget();
             boolean directTouch = WaylandTouchSettings.enabled(activity);
-            surface.bind(new WaylandSurfaceOutput(output, directTouch));
+            adapter = new WaylandSurfaceOutput(output, directTouch);
+            adapter.scale = scale;
+            surface.bind(adapter);
             surface.gamepads(session.execution.gamepads());
             exchange = new HostedContentExchange(activity, surface, new WaylandContentExchange(activity, session, output));
             family = bindFamily(directTouch);
@@ -84,18 +87,27 @@ final class WaylandHostBinding implements AutoCloseable {
         });
     }
 
-    void refresh() { if (!closed) { updateDisplay(); family.refresh(); geometryChanged(); updateFullscreen(); } }
-    private void updateDisplay() {
+    void refresh(float scale) {
+        adapter.scale = scale;
+        refresh();
+    }
+    void refresh() {
+        if (closed) return;
+        updateDisplayTarget();
+        family.refresh();
+        geometryChanged();
+        updateFullscreen();
+    }
+    void laidOut() {
+        if (!closed) adapter.laidOut(surface.getWidth(), surface.getHeight());
+    }
+    private void updateDisplayTarget() {
         var display = activity.getDisplay();
         int nextId = display == null ? Display.DEFAULT_DISPLAY : display.getDisplayId();
         if (displayId != nextId) {
             displayId = nextId;
             output.display(nextId);
         }
-        float next = session.unitScale(activity);
-        if (scale == next) return;
-        scale = next;
-        output.scale(scale);
     }
     void focusChanged() {
         if (!closed) {
@@ -118,7 +130,7 @@ final class WaylandHostBinding implements AutoCloseable {
         if (commands == null) commands = new HostedWindowCommands(activity, surface,
                 (serial, actual) -> session.confirmMaximized(window, this, serial, actual == io.github.mekhontsev.magicdesk.hosted.HostedMaximization.BOTH));
         commands.update(info.maximizeSerial(), info.maximized() ? io.github.mekhontsev.magicdesk.hosted.HostedMaximization.BOTH
-                : io.github.mekhontsev.magicdesk.hosted.HostedMaximization.NONE, info.constraints(), scale);
+                : io.github.mekhontsev.magicdesk.hosted.HostedMaximization.NONE, info.constraints(), adapter.scale);
         if (taskRequests == null) taskRequests = new HostedTaskRequests(activity, session.presentation::hasFocusedHost,
                 actual -> session.confirmInteraction(window, this, actual));
         taskRequests.update(info.interaction());

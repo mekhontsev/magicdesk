@@ -229,7 +229,7 @@ int main(void) {
     while (!h.destroyed) {
         // EVENT_WAIT: Wayland requests/native callbacks; CTest deadline fails a stalled protocol.
         assert(mdw_server_dispatch(h.server, -1) >= 0);
-        if (h.mapped && !h.output) { h.output = mdw_output_create(h.server, h.window, 32, 32); assert(h.output); assert(mdw_output_focus(h.output, true)); }
+        if (h.mapped && !h.output) { h.output = mdw_output_create(h.server, h.window, 32, 32, 1); assert(h.output); assert(mdw_output_focus(h.output, true)); }
         if (h.clipboard && h.external_started < 2 && h.external_received == h.external_started) {
             assert(h.finishes == h.external_received);
             if (!h.external_started) {

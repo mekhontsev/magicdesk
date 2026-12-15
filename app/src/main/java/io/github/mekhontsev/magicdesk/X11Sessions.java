@@ -79,7 +79,7 @@ final class X11Sessions {
         if (name == null || name.isBlank() || name.length() > 128)
             throw new IllegalArgumentException("X11 session name must contain 1 to 128 characters");
         Session session = new Session(app, execution, name.trim(), command == null ? "" : command, directory, graphics,
-                HostedUiScale.resolve(context), desktopFile, recipe);
+                HostedUiScale.measure(context).automatic(), desktopFile, recipe);
         synchronized (SESSIONS) { SESSIONS.put(session.id(), session); }
         try {
             MagicDeskRuntime.startTools(app, false);
@@ -286,7 +286,7 @@ final class X11Sessions {
         private volatile List<X11Session.Window> windows = List.of();
         private Listener clipboardOwner;
         final HostedWindowPresentation presentation;
-        final HostedOffscreen offscreen = new HostedOffscreen(window -> new X11SurfaceOutput(openOutput(window)),
+        final HostedOffscreen offscreen = new HostedOffscreen(target -> new X11SurfaceOutput(openOutput(target.window())),
                 () -> GraphicalSessions.changed(id(), "output_ready"));
         final HostedSessionClose shutdown = new HostedSessionClose();
         @Override public boolean backgroundOutput() { return offscreen.enabled(); }

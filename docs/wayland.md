@@ -332,13 +332,14 @@ SHM cursors use direct pixel access; GPU cursors use the shared asynchronous
 New commits, focus changes and surface destruction cancel obsolete requests and
 release their producer leases. Cursor storage is bounded to 256 by 256 pixels.
 
-Each application output uses the shared `HostedUiScale` policy: Android density
-divided by 160, retaining the fractional scale from 1 to 8 and limited by a logical window
-offer of at least 600 on the short side and 800 on the long side where possible.
-The offer excludes stable system bars and cutouts, not IME insets or client
-constraints. The saved Linux interface-scale percentage (50-200%, with 100%
-meaning automatic) is applied after this calculation. Output scale, Android client limits and child placement use the
-same result. Fractional scale exposes it to clients; preferred integer buffer
+The initial monitor and each application output use the
+[adjusted display scale](graphics.md#interface-scale). Opening or reattaching
+an output supplies its scale with the pixel dimensions, so the first host
+configure already uses logical units. Windows on different displays can have
+different scales in the same session. Android client limits and child placement
+use the same result. A move that changes both pixel size and scale sends them
+together. A density-only change reuses the attached surface.
+Fractional scale exposes the result to clients; preferred integer buffer
 scale rounds upward independently of the logical interface scale.
 Surface coordinates remain logical. Output rendering uses a uniform scale bounded
 by the 4096-pixel buffer limit, also reported through `wl_output`; it does not clip
@@ -555,7 +556,7 @@ without an Android Activity or virtual display, select
 [offscreen output](graphics.md#offscreen-sessions) instead of opening a viewer.
 Both protocols offer
 whole-desktop presentation and the same **Interface scale** control. The preference
-adjusts each Android host's automatic scale and updates its output and client
+adjusts each display's automatic scale and updates the output and client
 limits together. Start's installed-app context menu and `graphics.set_scale`
 share the same profile, keyed by executor and launcher path within the Android
 profile, for User, Shell and Termux launchers. Ad-hoc sessions retain their

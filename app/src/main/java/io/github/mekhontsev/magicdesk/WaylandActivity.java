@@ -59,6 +59,9 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
             if (session != null && binding == null && right > left && bottom > top) changed();
         });
         content = new HostedContentLayout(this, surface);
+        content.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (binding != null) binding.laidOut();
+        });
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         HostedStartupWindow.layout(this);
@@ -98,15 +101,16 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
         var current = windows.stream().filter(item -> item.id() == window).findFirst().orElse(null);
         if (session.stopped() || current == null) { finishAndRemoveTask(); return; }
         if (HostedStartupWindow.temporary(this) && !current.mapped()) { session.presentation.detachHost(this); return; }
-        content.constraints(current.constraints(), session.unitScale(this));
+        float scale = session.unitScale(this);
+        content.constraints(current.constraints(), scale);
         String title = session.desktop || current.title().isBlank() ? session.name : current.title();
         present(title);
         status.setText(session.error());
         status.setVisibility(session.error().isEmpty() ? View.GONE : View.VISIBLE);
         if (current.mapped() && binding == null && surface.getWidth() > 0 && surface.getHeight() > 0) {
-            binding = new WaylandHostBinding(this, surface, session, window);
+            binding = new WaylandHostBinding(this, surface, session, window, scale);
         } else if (!current.mapped() && binding != null) { binding.close(); binding = null; }
-        if (binding != null) binding.refresh();
+        if (binding != null) binding.refresh(scale);
     }
 
     private void refreshArtwork() {

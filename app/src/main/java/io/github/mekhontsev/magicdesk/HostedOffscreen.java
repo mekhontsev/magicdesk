@@ -6,7 +6,7 @@ import io.github.mekhontsev.magicdesk.hosted.HostedImageOutput;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.LongFunction;
+import java.util.function.Function;
 
 /** Session-owned, non-Activity hosts. Admission and input ownership run on the main thread. */
 final class HostedOffscreen implements AutoCloseable {
@@ -22,10 +22,11 @@ final class HostedOffscreen implements AutoCloseable {
         private float x, y;
         private boolean positioned;
 
-        Output(long window, Size size, LongFunction<HostedSurfaceOutput> open, Runnable changed) {
-            this.window = window;
+        Output(Target target, Function<Target, HostedSurfaceOutput> open, Runnable changed) {
+            window = target.window();
+            var size = target.size();
             image = new HostedImageOutput(size.width(), size.height(), new Handler(Looper.getMainLooper()), changed);
-            try { input = open.apply(window); }
+            try { input = open.apply(target); }
             catch (RuntimeException | Error failure) {
                 ResourceCleanup.all(List.of(image), HostedImageOutput::close, failure);
                 throw failure;
@@ -79,12 +80,12 @@ final class HostedOffscreen implements AutoCloseable {
     }
 
     private final Map<Long, Output> outputs = new LinkedHashMap<>();
-    private final LongFunction<HostedSurfaceOutput> open;
+    private final Function<Target, HostedSurfaceOutput> open;
     private final Runnable changed;
     private Size size;
     private String error = "";
 
-    HostedOffscreen(LongFunction<HostedSurfaceOutput> open, Runnable changed) { this.open = open; this.changed = changed; }
+    HostedOffscreen(Function<Target, HostedSurfaceOutput> open, Runnable changed) { this.open = open; this.changed = changed; }
     boolean enabled() { return size != null; }
     String error() { return error; }
     void failed(RuntimeException failure) { error = ShellAccess.usefulMessage(failure); }
@@ -113,7 +114,7 @@ final class HostedOffscreen implements AutoCloseable {
                 long pixels = outputs.values().stream().mapToLong(output -> (long) output.image.width() * output.image.height()).sum();
                 if (pixels + (long) target.size().width() * target.size().height() > 16_777_216)
                     throw new IllegalStateException("Offscreen session exceeds 16 megapixels");
-                outputs.put(window, new Output(window, target.size(), open, changed));
+                outputs.put(window, new Output(target, open, changed));
                 error = "";
             } catch (RuntimeException failure) { error = ShellAccess.usefulMessage(failure); break; }
         }

@@ -499,15 +499,15 @@ JNIEXPORT void JNICALL JNI(nativeStop)(JNIEnv *env, jclass type, jlong handle) {
 }
 
 JNIEXPORT jlong JNICALL JNI(nativeOpenOutput)(JNIEnv *env, jclass type, jlong handle,
-        jlong window, jint width, jint height) {
+        jlong window, jint width, jint height, jdouble scale) {
     (void)env; (void)type;
     struct Bridge *bridge = (void *)(intptr_t)handle;
-    return (jlong)(intptr_t)mdw_output_create(bridge->server, window, width, height);
+    return (jlong)(intptr_t)mdw_output_create(bridge->server, window, width, height, scale);
 }
 
-JNIEXPORT jboolean JNICALL JNI(nativeResize)(JNIEnv *env, jclass type, jlong output, jint width, jint height) {
+JNIEXPORT jboolean JNICALL JNI(nativeResize)(JNIEnv *env, jclass type, jlong output, jint width, jint height, jdouble scale) {
     (void)env; (void)type;
-    return mdw_output_resize((void *)(intptr_t)output, width, height);
+    return mdw_output_resize((void *)(intptr_t)output, width, height, scale);
 }
 
 JNIEXPORT jlong JNICALL JNI(nativeBorrowDependents)(JNIEnv *env, jclass type, jlong parent) {

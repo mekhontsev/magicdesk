@@ -721,6 +721,8 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
         int32_t width, int32_t height, struct wl_array *states) {
     (void)toplevel; (void)states;
     struct Client *client = data;
+    // The host's 80x60 pixel surface must never be offered as a 1x logical window.
+    if (interaction) assert(width != 80 || height != 60);
     client->width = fixed_client_size ? 160 : width > 0 ? width : 80;
     client->height = fixed_client_size ? 120 : height > 0 ? height : 60;
     client->fullscreen = false;
@@ -989,6 +991,7 @@ int main(int argc, char **argv) {
     dma_cursor = argc == 2 && !strcmp(argv[1], "--dma-cursor");
     touch_interaction = argc == 2 && !strcmp(argv[1], "--touch-interaction");
     interaction = touch_interaction || dma_cursor || (argc == 2 && !strcmp(argv[1], "--interaction"));
+    double output_scale = interaction ? 2 : bounded_client_size ? 4 : 1;
     const char *temporary = getenv("TMPDIR");
     char directory[4096];
     snprintf(directory, sizeof(directory), "%s/mdw-window-XXXXXX", temporary ? temporary : "/tmp");
@@ -1032,15 +1035,15 @@ int main(int argc, char **argv) {
         assert(mdw_server_dispatch(server,
             pointer_lock_test && host.capture_serial && host.capture_serial != old_capture ? 0 : -1) >= 0);
         if (host.mapped && !output) {
-            output = mdw_output_create(server, host.window, 80, offered_height);
+            assert(!mdw_output_create(server, host.window, 80, offered_height, NAN));
+            output = mdw_output_create(server, host.window, 80, offered_height, output_scale);
             assert(output);
             if (idle_feedback_family && !idle_checked) {
                 feedback_dependents = mdw_output_borrow_dependents(output);
                 assert(feedback_dependents && mdw_output_set_visible(feedback_dependents, false));
             }
-            if (interaction) assert(mdw_output_scale(output, 2));
-            if (bounded_client_size) assert(mdw_output_scale(output, 4));
-            assert(!mdw_output_resize(output, 0, 60));
+            assert(!mdw_output_resize(output, 0, 60, output_scale));
+            assert(!mdw_output_resize(output, 80, 60, NAN));
         }
         if (!idle_checked) {
             if (strcmp(host.app_id, "io.magicdesk.feedback.done")) continue;
@@ -1055,16 +1058,14 @@ int main(int argc, char **argv) {
         if (host.frames >= 1 && !detached) {
             MdwOutput *dependents = mdw_output_borrow_dependents(output);
             assert(dependents && !mdw_output_borrow_dependents(output));
-            assert(!mdw_output_resize(dependents, 30, 20));
+            assert(!mdw_output_resize(dependents, 30, 20, 1));
             assert(mdw_output_set_visible(dependents, false));
             assert(mdw_output_viewport(dependents, 10, 10, 30, 20));
             assert(mdw_output_set_visible(dependents, true));
             mdw_output_destroy(dependents);
             mdw_output_destroy(output);
-            output = mdw_output_create(server, host.window, 80, offered_height);
+            output = mdw_output_create(server, host.window, 80, offered_height, output_scale);
             assert(output && !host.destroyed);
-            if (interaction) assert(mdw_output_scale(output, 2));
-            if (bounded_client_size) assert(mdw_output_scale(output, 4));
             detached = true;
         } else if (host.frames >= 2 && !deferred) {
             host.allow_render = false;
@@ -1074,7 +1075,7 @@ int main(int argc, char **argv) {
             int frames = host.frames;
             assert(mdw_output_set_visible(output, false));
             assert(!mdw_output_focus(output, true));
-            assert(mdw_output_resize(output, 80, offered_height));
+            assert(mdw_output_resize(output, 80, offered_height, output_scale));
             if (bounded_client_size) {
                 assert(mdw_output_scale(output, 2));
                 assert(mdw_output_scale(output, 4));
@@ -1212,7 +1213,7 @@ int main(int argc, char **argv) {
         }
     }
     assert(!mdw_window_close(server, host.window));
-    assert(!mdw_output_resize(output, 80, 60));
+    assert(!mdw_output_resize(output, 80, 60, 1));
     mdw_output_destroy(output);
     assert(!server->initial_output_borrowed);
     assert(!server->initial_output->swapchain && !server->initial_output->renderer);

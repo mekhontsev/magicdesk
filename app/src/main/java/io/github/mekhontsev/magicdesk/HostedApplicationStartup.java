@@ -55,7 +55,8 @@ final class HostedApplicationStartup {
                 InteractiveActivityLaunch.requireDestination(host.context(), destination.displayId, host.destinationUniqueId());
                 var display = host.context().getSystemService(DisplayManager.class).getDisplay(destination.displayId);
                 if (display == null) throw new IllegalStateException("Launch display has disconnected");
-                Context context = host.context().createDisplayContext(display);
+                Context context = host.context().createWindowContext(display,
+                        android.view.WindowManager.LayoutParams.TYPE_APPLICATION, null);
                 var recipe = request.sourceShortcut == null ? null
                         : RecentApplications.describe(context, request.sourceShortcut, request.desktopFilePath);
                 if (recipe != null) RecentApplications.requireEnvironment(context, recipe);
@@ -146,7 +147,7 @@ final class HostedApplicationStartup {
         if (!primary) {
             var layout = session.windows().stream().filter(item -> item.id() == window).findFirst().orElseThrow().layout();
             float scale = session.protocol() == GraphicalProtocol.X11 ? 1
-                    : (float) HostedUiScale.adjust(HostedUiScale.resolve(displayContext), session.scalePercent());
+                    : HostedUiScale.measure(displayContext).adjusted(session.scalePercent());
             HostedStartupWindow.bind(intent, layout, scale,
                     !destination.desktop && presentation.mode != DesktopLaunchMode.WINDOWED);
             session.presentation().claimSized(window);

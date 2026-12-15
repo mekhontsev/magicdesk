@@ -40,8 +40,8 @@ public final class WaylandActivitySnapshotTest {
             static class DesktopRuntimeBridge { static void refreshTaskPresentations() { } }
             static class R { static class string { static final int graphics_waiting_application=1; } }
             static class WaylandHostBinding {
-                WaylandHostBinding(Object activity,Surface surface,Session session,long window) { }
-                void close() { } void refresh() { }
+                WaylandHostBinding(Object activity,Surface surface,Session session,long window,float scale) { }
+                void close() { } void refresh(float scale) { }
             }
             Session session=new Session();
             long window=7;

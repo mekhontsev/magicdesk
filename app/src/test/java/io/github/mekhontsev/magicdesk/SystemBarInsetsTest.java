@@ -39,6 +39,10 @@ public final class SystemBarInsetsTest {
                     void refreshHost(Activity activity) {}
                 }
                 static class HostedStartupWindow { static void layout(Activity activity) {} }
+                static class HostedUiScale {
+                    static class Area {}
+                    static Area measure(Activity activity) { return new Area(); }
+                }
                 static class Activity {
                     Intent intent=new Intent(); boolean multi=true;
                     Window w=new Window(); Display display=new Display();
@@ -153,6 +157,10 @@ public final class SystemBarInsetsTest {
                     host.multi=true; fullscreen.listener.apply(fullscreen,insets);
                     check(fullscreen.top==30, "old caption returned on later multiwindow entry");
                     Viewer viewer=new Viewer(); View root=new View(); viewer.installViewerInsets(root);
+                    var area=Viewer.displayArea(viewer);
+                    check(area==Viewer.displayArea(viewer), "queried display again without configuration change");
+                    viewer.onConfigurationChanged(new Configuration());
+                    check(area!=Viewer.displayArea(viewer), "retained obsolete display metrics");
                     viewer.onStart();
                     check(viewer.w.attrs.softInputMode==0x13,"physical keyboard must suppress implicit show only");
                     var devices=RuntimeInputCoordinator.inventory;

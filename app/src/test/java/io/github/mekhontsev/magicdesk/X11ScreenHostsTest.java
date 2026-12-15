@@ -96,7 +96,7 @@ public final class X11ScreenHostsTest {
         assertEquals(144, density.resolve(100));
     }
 
-    @Test public void focusedHostResizeChangesTheCommonScale() {
+    @Test public void displayResolutionChangeRecalculatesTheCommonScale() {
         Object phone = new Object();
         X11ScreenHosts density = new X11ScreenHosts(HostedUiScale.resolve(520, 1216, 2498));
         assertEquals(195, density.resolve(100));

@@ -10,7 +10,7 @@ import org.junit.Test;
 public final class GraphicalCommandsTest {
     @Test public void offscreenAdmissionReleasesExactlyWhatItAcquired() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
-                interface LongFunction<T> extends java.util.function.LongFunction<T> { }
+                interface Function<T,R> extends java.util.function.Function<T,R> { }
                 static class Looper { static Looper getMainLooper() { return null; } }
                 static class Handler { Handler(Looper unused) { } }
                 static class ShellAccess { static String usefulMessage(Throwable t) { return t.getMessage(); } }
@@ -48,9 +48,12 @@ public final class GraphicalCommandsTest {
                         fail = fault;
                         failRelease = fault.equals("attach");
                         inputs = images = releasedInputs = releasedImages = 0;
-                        var manager = new HostedOffscreen(w -> new HostedSurfaceOutput(), () -> {});
                         var size = new HostedOffscreen.Size(40, 30);
-                        manager.configure(size);
+                        var manager = new HostedOffscreen(target -> {
+                            check(target.window() == 17 && target.size().equals(size), "open lost fitted window geometry");
+                            return new HostedSurfaceOutput();
+                        }, () -> {});
+                        manager.configure(new HostedOffscreen.Size(800, 600));
                         manager.reconcile(true, List.of(new HostedOffscreen.Target(17, size)));
                         boolean success = fault.equals("success");
                         check(manager.outputs().size() == (success ? 1 : 0), fault + ": partial output published");

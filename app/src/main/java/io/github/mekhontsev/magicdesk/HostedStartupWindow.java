@@ -21,12 +21,9 @@ final class HostedStartupWindow {
     }
     static void layout(Activity activity) {
         if (!activity.getIntent().getBooleanExtra(FLOATING, false)) return;
-        var metrics = activity.getWindowManager().getMaximumWindowMetrics();
-        var bounds = metrics.getBounds();
-        var bars = metrics.getWindowInsets().getInsetsIgnoringVisibility(
-                android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-        activity.getWindow().setLayout(Math.min(activity.getIntent().getIntExtra(WIDTH, 1), bounds.width() - bars.left - bars.right),
-                Math.min(activity.getIntent().getIntExtra(HEIGHT, 1), bounds.height() - bars.top - bars.bottom));
+        var area = HostedViewerActivity.displayArea(activity);
+        activity.getWindow().setLayout(Math.min(activity.getIntent().getIntExtra(WIDTH, 1), area.width()),
+                Math.min(activity.getIntent().getIntExtra(HEIGHT, 1), area.height()));
     }
     private HostedStartupWindow() { }
 }

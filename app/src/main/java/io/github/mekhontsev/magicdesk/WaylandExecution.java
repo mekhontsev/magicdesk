@@ -26,8 +26,7 @@ final class WaylandExecution {
     private final String fileEnvironment;
     final LinuxAppearanceLaunch appearance;
     private final GraphicalConnectionMode connectionMode;
-    private final int initialWidth, initialHeight;
-    private final double initialScale;
+    private final HostedUiScale.Area initialArea;
     private LinuxLaunchServices services;
 
     LinuxGamepads gamepads() { return services == null ? null : services.gamepads; }
@@ -38,10 +37,7 @@ final class WaylandExecution {
             boolean desktop, GraphicalConnectionMode connectionMode) {
         this.context = context.getApplicationContext();
         renderer = GraphicalPreferences.renderer(context);
-        var metrics = context.getResources().getDisplayMetrics();
-        initialWidth = Math.max(1, Math.min(16384, metrics.widthPixels));
-        initialHeight = Math.max(1, Math.min(16384, metrics.heightPixels));
-        initialScale = Math.max(.25, Math.min(16, metrics.density));
+        initialArea = HostedUiScale.measure(context);
         this.connectionMode = connectionMode;
         commands = new CommandExecution(context, backend);
         if (connectionMode == GraphicalConnectionMode.ROUTED && commands.termux != null)
@@ -62,13 +58,13 @@ final class WaylandExecution {
                 needsBroker() ? "/wayland-2147483647" : "/wayland-0");
     }
 
-    Closeable startServer(CommandExecution.Completion completion) throws IOException {
+    Closeable startServer(int scalePercent, CommandExecution.Completion completion) throws IOException {
         services = LinuxLaunchServices.prepare(context, commands, id, fileEnvironment,
                 hasRoutedEndpoint() ? GraphicalProtocol.WAYLAND : null);
-        return services.start(this::startServerProcess, completion);
+        return services.start(done -> startServerProcess(scalePercent, done), completion);
     }
 
-    private Closeable startServerProcess(CommandExecution.Completion completion) throws IOException {
+    private Closeable startServerProcess(int scalePercent, CommandExecution.Completion completion) throws IOException {
         var info = context.getApplicationInfo();
         var environment = new LinkedHashMap<String, String>();
         environment.put("CLASSPATH", info.sourceDir);
@@ -77,9 +73,9 @@ final class WaylandExecution {
         environment.put("MAGICDESK_WAYLAND_EXECUTOR", executorPackage);
         environment.put("MAGICDESK_WAYLAND_SESSION", id);
         environment.put("MAGICDESK_WAYLAND_TOKEN", token);
-        environment.put("MAGICDESK_WAYLAND_WIDTH", Integer.toString(initialWidth));
-        environment.put("MAGICDESK_WAYLAND_HEIGHT", Integer.toString(initialHeight));
-        environment.put("MAGICDESK_WAYLAND_SCALE", Double.toString(initialScale));
+        environment.put("MAGICDESK_WAYLAND_WIDTH", Integer.toString(Math.min(16384, initialArea.width())));
+        environment.put("MAGICDESK_WAYLAND_HEIGHT", Integer.toString(Math.min(16384, initialArea.height())));
+        environment.put("MAGICDESK_WAYLAND_SCALE", Double.toString(initialArea.adjusted(scalePercent)));
         environment.put("MAGICDESK_WAYLAND_LIBRARY", info.nativeLibraryDir + "/libmagicdesk_wayland_executor.so");
         environment.put("XDG_RUNTIME_DIR", directory);
         if (needsBroker()) environment.put("MAGICDESK_WAYLAND_GUEST_SOCKET", "1");

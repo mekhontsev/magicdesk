@@ -372,7 +372,7 @@ static void window_commit(struct wl_listener *listener, void *data) {
         MdwOutput *output;
         wl_list_for_each(output, &window->view.server->outputs, link) {
             if (output->view == &window->view && !output->parent)
-                mdw_output_resize(output, output->requested_width, output->requested_height);
+                mdw_output_resize(output, output->requested_width, output->requested_height, output->scale);
         }
     }
     publish(window);
@@ -503,6 +503,9 @@ static void window_destroy(struct wl_listener *listener, void *data) {
 
 static void toplevel_configure(struct MdwView *view, int width, int height) {
     struct MdwToplevel *window = wl_container_of(view, window, view);
+    // Surface replacement needs a new frame, not another identical client resize.
+    const struct wlr_xdg_toplevel_configure *scheduled = &window->xdg->scheduled;
+    if (scheduled->width == width && scheduled->height == height) return;
     wlr_xdg_toplevel_set_size(window->xdg, width, height);
 }
 
@@ -687,9 +690,13 @@ void mdw_monitor_release(MdwServer *server, struct wlr_output *output) {
     mdw_clock_set_refresh(output, 0);
 }
 
+static bool valid_scale(double scale) {
+    return isfinite(scale) && scale >= .25 && scale <= 16;
+}
+
 bool mdw_server_initial_output(MdwServer *server, int width, int height, double scale) {
     if (!server || width < 1 || height < 1 || width > 16384 || height > 16384 ||
-            !isfinite(scale) || scale < .25 || scale > 16 || server->initial_output) return false;
+            !valid_scale(scale) || server->initial_output) return false;
     struct wlr_output *output = mdw_clock_output(server->backend, width, height);
     if (!output) return false;
     wlr_output_set_name(output, "MagicDesk");
@@ -748,16 +755,24 @@ void mdw_server_frame(MdwServer *server, int64_t time_ns) {
     wl_display_flush_clients(server->display);
 }
 
-static MdwOutput *create_output(MdwServer *server, uint64_t id, int width, int height, bool configure) {
+static void surface_scale(struct wlr_surface *surface, int sx, int sy, void *data) {
+    (void)sx; (void)sy;
+    double scale = *(double *)data;
+    wlr_surface_set_preferred_buffer_scale(surface, (int)ceil(scale));
+    wlr_fractional_scale_v1_notify_scale(surface, scale);
+}
+
+static MdwOutput *create_output(MdwServer *server, uint64_t id, int width, int height, double scale, bool configure) {
     struct MdwView *view = find_view(server, id);
-    if (!view || width < 1 || height < 1 || width > 4096 || height > 4096) return NULL;
+    if (!view || width < 1 || height < 1 || width > 4096 || height > 4096 || !valid_scale(scale)) return NULL;
+    bool monitor = configure && view->configure;
+    if (!monitor && scale != 1) return NULL;
     MdwOutput *output = calloc(1, sizeof(*output));
     if (!output) return NULL;
     output->server = server;
     output->view = view;
     output->visible = true;
-    output->scale = output->render_scale = 1;
-    bool monitor = configure && view->configure;
+    output->render_scale = 1;
     output->output = monitor ? mdw_monitor_acquire(server, width, height)
         : mdw_clock_output(server->backend, width, height);
     if (!output->output) { free(output); return NULL; }
@@ -781,19 +796,19 @@ static MdwOutput *create_output(MdwServer *server, uint64_t id, int width, int h
     listen_signal(&output->output->events.frame, &output->frame, output_frame);
     listen_signal(&output->output->events.precommit, &output->precommit, output_precommit);
     listen_signal(&output->output->events.commit, &output->commit, output_commit);
-    if (!(configure ? mdw_output_resize(output, width, height) : mdw_output_viewport(output, 0, 0, width, height))) {
+    if (!(configure ? mdw_output_resize(output, width, height, scale) : mdw_output_viewport(output, 0, 0, width, height))) {
         mdw_output_destroy(output); return NULL;
     }
     return output;
 }
 
-MdwOutput *mdw_output_create(MdwServer *server, uint64_t id, int width, int height) {
-    return create_output(server, id, width, height, true);
+MdwOutput *mdw_output_create(MdwServer *server, uint64_t id, int width, int height, double scale) {
+    return create_output(server, id, width, height, scale, true);
 }
 
 MdwOutput *mdw_output_borrow_dependents(MdwOutput *parent) {
     if (!parent || !parent->view || !parent->output || parent->parent || parent->dependents) return NULL;
-    MdwOutput *output = create_output(parent->server, parent->view->id, 1, 1, false);
+    MdwOutput *output = create_output(parent->server, parent->view->id, 1, 1, 1, false);
     if (!output) return NULL;
     output->parent = parent;
     parent->dependents = output;
@@ -801,42 +816,32 @@ MdwOutput *mdw_output_borrow_dependents(MdwOutput *parent) {
     return output;
 }
 
-bool mdw_output_resize(MdwOutput *output, int width, int height) {
-    if (!output || output->parent || !output->view || width < 1 || height < 1 || width > 4096 || height > 4096) return false;
-    int logical_width = (int)fmax(1, round(width / output->scale));
-    int logical_height = (int)fmax(1, round(height / output->scale));
+bool mdw_output_resize(MdwOutput *output, int width, int height, double scale) {
+    if (!output || output->parent || !output->view || width < 1 || height < 1 || width > 4096 || height > 4096 ||
+            !valid_scale(scale) || (!output->view->configure && scale != 1)) return false;
+    int logical_width = (int)fmax(1, round(width / scale));
+    int logical_height = (int)fmax(1, round(height / scale));
     if (output->view->constrain) output->view->constrain(output->view, &logical_width, &logical_height);
     double previous = output->render_scale;
-    output->render_scale = hosted_buffer_scale(logical_width, logical_height, output->scale, 4096);
+    output->render_scale = hosted_buffer_scale(logical_width, logical_height, scale, 4096);
     if (!mdw_output_viewport(output, 0, 0, (int)fmax(1, round(logical_width * output->render_scale)),
             (int)fmax(1, round(logical_height * output->render_scale)))) {
         output->render_scale = previous;
         return false;
     }
     output->requested_width = width; output->requested_height = height;
+    // On first attach even 1x can replace another monitor's preferred scale.
+    bool changed = output->scale != scale;
+    output->scale = scale;
+    if (changed && output->view->configure) wlr_surface_for_each_surface(output->view->surface, surface_scale, &scale);
     if (output->view->configure) output->view->configure(output->view, logical_width, logical_height);
     return true;
 }
 
-static void surface_scale(struct wlr_surface *surface, int sx, int sy, void *data) {
-    (void)sx; (void)sy;
-    double scale = *(double *)data;
-    wlr_surface_set_preferred_buffer_scale(surface, (int)ceil(scale));
-    wlr_fractional_scale_v1_notify_scale(surface, scale);
-}
-
 bool mdw_output_scale(MdwOutput *output, double scale) {
     if (!output || output->parent || !output->view || !output->view->configure ||
-            !isfinite(scale) || scale < 0.25 || scale > 16) return false;
-    if (output->scale == scale) return true;
-    double previous = output->scale;
-    output->scale = scale;
-    if (!mdw_output_resize(output, output->requested_width, output->requested_height)) {
-        output->scale = previous;
-        return false;
-    }
-    wlr_surface_for_each_surface(output->view->surface, surface_scale, &scale);
-    return true;
+            !valid_scale(scale)) return false;
+    return output->scale == scale || mdw_output_resize(output, output->requested_width, output->requested_height, scale);
 }
 
 bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height) {

@@ -211,9 +211,9 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
                     await(launch.transferred().toCompletableFuture(), "client FD handoff");
                     long window = await(mapped, "application mapping");
                     geometry.get(15, TimeUnit.SECONDS);
-                    try (var output = session.get().openOutput(window, frameWidth, frameHeight)) {
+                    try (var output = session.get().openOutput(window, frameWidth, frameHeight, 1)) {
                         if (pacing) output.display(pacingDisplay);
-                        output.setSurface(images.getSurface(), frameWidth, frameHeight);
+                        output.setSurface(images.getSurface(), frameWidth, frameHeight, 1);
                         if (workspace != null) {
                             workspace.exercise(output);
                             if (session.get().windows().stream().noneMatch(item -> item.id() == window))

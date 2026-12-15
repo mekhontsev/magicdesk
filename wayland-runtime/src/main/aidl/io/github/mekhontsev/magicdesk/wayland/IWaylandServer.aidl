@@ -5,9 +5,9 @@ import android.os.ParcelFileDescriptor;
 interface IWaylandServer {
     void retain(IWaylandEvents owner);
     oneway void inspectWindow(long request, long window, int limit);
-    oneway void openOutput(long output, long window, long shellOwner, long parentOutput, int width, int height);
+    oneway void openOutput(long output, long window, long shellOwner, long parentOutput, int width, int height, double scale);
     oneway void setDisplay(long owner, boolean workspace, int displayId);
-    oneway void viewport(long output, long generation, int x, int y, int width, int height, boolean configureClient);
+    oneway void viewport(long output, long generation, int x, int y, int width, int height, boolean configureClient, double scale);
     oneway void setVisible(long output, boolean visible);
     oneway void scale(long output, double scale);
     oneway void releaseOutput(long output);

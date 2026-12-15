@@ -14,20 +14,31 @@ final class HostedUiScale {
         return Math.max(0.25, Math.min(16, automatic * percent / 100.0));
     }
 
-    static float resolve(Context context) {
+    record Area(int width, int height, float automatic) {
+        float adjusted(int percent) { return (float) adjust(automatic, percent); }
+    }
+
+    static Area measure(Context context) {
         var resources = context.getResources();
         int density = resources.getConfiguration().densityDpi;
+        int width, height;
         if (context.isUiContext()) {
-            var metrics = context.getSystemService(WindowManager.class).getCurrentWindowMetrics();
+            var metrics = context.getSystemService(WindowManager.class).getMaximumWindowMetrics();
             var bounds = metrics.getBounds();
-            // Use the host offer, not its IME-resized View or the client's constrained size.
+            // Captions, the IME and the current task bounds belong to the window, not the monitor.
             var insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            return resolve(density, Math.max(1, bounds.width() - insets.left - insets.right),
-                    Math.max(1, bounds.height() - insets.top - insets.bottom));
+                    WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+            width = bounds.width() - insets.left - insets.right;
+            height = bounds.height() - insets.top - insets.bottom;
+        } else {
+            // A session started without a display target has no window service yet.
+            var display = resources.getDisplayMetrics();
+            width = display.widthPixels;
+            height = display.heightPixels;
         }
-        var display = resources.getDisplayMetrics();
-        return resolve(density, Math.max(1, display.widthPixels), Math.max(1, display.heightPixels));
+        width = Math.max(1, width);
+        height = Math.max(1, height);
+        return new Area(width, height, resolve(density, width, height));
     }
 
     static float resolve(int density, int width, int height) {

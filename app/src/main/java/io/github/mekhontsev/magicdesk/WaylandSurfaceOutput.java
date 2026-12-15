@@ -9,11 +9,27 @@ import io.github.mekhontsev.magicdesk.wayland.WaylandSession;
 final class WaylandSurfaceOutput implements HostedShellOutput {
     private final WaylandSession.Output output;
     private final boolean directTouch;
+    private int surfaceWidth, surfaceHeight;
+    private float appliedScale;
+    float scale = 1;
     WaylandSurfaceOutput(WaylandSession.Output output, boolean directTouch) {
         this.output = output;
         this.directTouch = directTouch;
     }
-    @Override public void setSurface(Surface surface, int width, int height) { output.setSurface(surface, width, height); }
+    @Override public void setSurface(Surface surface, int width, int height) {
+        surfaceWidth = width;
+        surfaceHeight = height;
+        appliedScale = scale;
+        output.setSurface(surface, width, height, scale);
+    }
+
+    // SurfaceView may deliver surfaceChanged before or after its parent's layout callback.
+    // Only send a standalone scale change if the existing surface still fits this layout.
+    void laidOut(int width, int height) {
+        if (scale == appliedScale || width != surfaceWidth || height != surfaceHeight || width == 0 || height == 0) return;
+        appliedScale = scale;
+        output.scale(scale);
+    }
     @Override public java.util.concurrent.CompletableFuture<Void> present(Surface surface, ShellBounds viewport) {
         return output.setSurface(surface, new io.github.mekhontsev.magicdesk.wayland.WaylandViewport(
                 viewport.left(), viewport.top(), viewport.width(), viewport.height()));

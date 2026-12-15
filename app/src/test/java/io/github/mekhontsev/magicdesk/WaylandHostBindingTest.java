@@ -16,7 +16,10 @@ public final class WaylandHostBindingTest {
             static class WaylandSessions { static class Session {
                 static class Execution { Object gamepads() { return null; } }
                 Execution execution = new Execution();
-                Handle openOutput(long window,int w,int h) { return new Handle("output"); }
+                Handle openOutput(long window,int w,int h,float scale) {
+                    check(scale == 1.375f, "first configure must include fractional scale");
+                    return new Handle("output");
+                }
                 void releaseWindowControl(Object owner) { log.add("control"); }
             } }
             static class HostedSurfaceView {
@@ -29,14 +32,18 @@ public final class WaylandHostBindingTest {
             static class Activity { }
             static class HostedViewerActivity extends Activity { }
             static class WaylandTouchSettings { static boolean enabled(Activity a) { return false; } }
-            record WaylandSurfaceOutput(Handle h,boolean t) { }
+            static class WaylandSurfaceOutput {
+                float scale;
+                WaylandSurfaceOutput(Handle h,boolean t) { }
+            }
             record WaylandContentExchange(Activity a, WaylandSessions.Session s, Handle h) { }
             static class HostedContentExchange {
                 HostedContentExchange(Activity a, HostedSurfaceView s, WaylandContentExchange e) {}
                 void close() { log.add("exchange"); throw new IllegalStateException("exchange"); }
             }
             static class Family extends Handle { Family() { super("family"); } void refresh() { } }
-            void updateDisplay() { } void updateExchangeFocus() { }
+            final WaylandSurfaceOutput adapter;
+            void updateDisplayTarget() { } void updateExchangeFocus() { }
             Family bindFamily(boolean t) { return new Family(); }
             boolean closed;
             final Activity activity; final HostedSurfaceView surface; final WaylandSessions.Session session;
@@ -44,13 +51,14 @@ public final class WaylandHostBindingTest {
             Handle commands, taskRequests, fullscreen; Object geometry;
             public static void verify() {
                 var surface = new HostedSurfaceView(); surface.fail = true;
-                try { new Fixture(new HostedViewerActivity(), surface, new WaylandSessions.Session(), 23); throw new AssertionError(); }
+                try { new Fixture(new HostedViewerActivity(), surface, new WaylandSessions.Session(), 23, 1.375f); throw new AssertionError(); }
                 catch (IllegalStateException e) {
                     check("bind".equals(e.getMessage()) && e.getSuppressed().length == 1, "lost bind or cleanup error");
                 }
                 check(log.equals(List.of("control","surface","output")), "partial host leaked: " + log);
                 log.clear(); surface.fail = false;
-                var f = new Fixture(new HostedViewerActivity(), surface, new WaylandSessions.Session(),23);
+                var f = new Fixture(new HostedViewerActivity(), surface, new WaylandSessions.Session(), 23, 1.375f);
+                check(f.adapter.scale == 1.375f, "first surface lost its initial scale");
                 try { f.close(); throw new AssertionError(); }
                 catch (IllegalStateException e) { check("exchange".equals(e.getMessage()), "wrong failure"); }
                 f.close();

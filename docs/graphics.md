@@ -157,6 +157,8 @@ No extra display server, Android VirtualDisplay or renderer privilege is needed.
 
 X11 uses its desktop output. Wayland uses mapped top-level windows and dialogs,
 respecting client size constraints; a nested desktop is one normal client.
+Wayland opens each offscreen target at its fitted pixel size and unit scale.
+Reattaching a viewer restores the destination display scale and user adjustment.
 Outputs and Android viewers are exclusive presentation modes. Handoff waits for
 viewer teardown before acquiring offscreen surfaces; opening a viewer releases
 offscreen ownership. Desktop shell integration must be detached explicitly.
@@ -168,6 +170,28 @@ Automation uses the ordinary capture/input commands with an explicit graphical
 target, independently of Android focus, display input or privileged screenshot
 access. Executor authorization remains unchanged. See
 [offscreen automation](automation.md#graphics-without-an-android-screen).
+
+### Interface Scale
+
+The Android display sets the baseline; **Interface scale** adjusts it for a
+Linux application or session (50-200%, 100% for automatic). `HostedUiScale`
+uses Android density divided by 160, clamped to 1-8. It limits the automatic
+scale to keep 600 logical units on the short side of the **display** and 800
+on the long side when possible. The user adjustment applies afterwards.
+
+The reference area is the maximum display area available to the host, less
+stable status bars, navigation bars and cutouts. A launch without a target
+uses the launch context's display metrics until a viewer attaches. A new
+display or density can change scale. Resizing a window, showing its caption
+or opening the keyboard changes the space for content, not the scale.
+For example, at 2x, shrinking a Wayland surface from 2000x1200 to 1000x600
+offers an unconstrained client 500x300 logical units instead of 1000x600.
+Client size limits and fitting the rendered buffer are separate decisions.
+
+This applies to individual applications and whole-desktop viewers.
+[X11](x11.md#interface-scale) has one DPI per server;
+[Wayland](wayland.md) has a scale per application output. Integrated shell
+surfaces follow their Android layout scope instead.
 
 ## Linux Buffer Import
 

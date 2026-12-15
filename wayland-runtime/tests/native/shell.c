@@ -498,9 +498,11 @@ int main(int argc, char **argv) {
     while (!host.window_destroyed) {
         assert(mdw_server_dispatch(host.server, -1) >= 0);
         if (host.window_mapped && !host.app_output)
-            assert((host.app_output = mdw_output_create(host.server, host.window, 80, 60)));
-        if (host.panel_mapped && !host.panel_output)
-            assert((host.panel_output = mdw_output_create(host.server, host.panel, 80, 40)));
+            assert((host.app_output = mdw_output_create(host.server, host.window, 80, 60, 1)));
+        if (host.panel_mapped && !host.panel_output) {
+            assert(!mdw_output_create(host.server, host.panel, 80, 40, 2));
+            assert((host.panel_output = mdw_output_create(host.server, host.panel, 80, 40, 1)));
+        }
         if (stage == 0 && host.app_output && host.panel_output && host.render_attempts >= 2) {
             assert(deferred_layout ? host.frames >= 1 : host.frames == 1);
             MdwOutput *dependents = mdw_output_borrow_dependents(host.app_output);
@@ -528,7 +530,7 @@ int main(int argc, char **argv) {
             assert(!mdw_output_key(host.panel_output, KEY_B, false));
             assert(mdw_server_shell_output(host.server, 0, 0));
             assert(host.panel_destroyed && !host.window_destroyed);
-            assert(!mdw_output_resize(host.panel_output, 80, 40));
+            assert(!mdw_output_resize(host.panel_output, 80, 40, 1));
             stage = 3;
         }
     }

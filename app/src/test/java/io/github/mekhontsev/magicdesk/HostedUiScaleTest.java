@@ -47,9 +47,11 @@ public final class HostedUiScaleTest {
         assertThrows(IllegalArgumentException.class, () -> HostedUiScale.resolve(160, 800, -1));
     }
 
-    @Test public void androidOfferExcludesImeAndUsesCurrentWindowNotClientSize() throws Exception {
+    @Test public void displayAreaIsIndependentOfWindowSizeFocusAndTransientInsets() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", "static "
-                + RuntimeSourceFixture.nestedClass("HostedUiScale", "HostedUiScale") + """
+                + RuntimeSourceFixture.nestedClass("HostedUiScale", "HostedUiScale")
+                + "static " + RuntimeSourceFixture.nestedClass("AppPresentationProfile", "AppPresentationProfile")
+                + "static " + RuntimeSourceFixture.nestedClass("X11ScreenHosts", "X11ScreenHosts") + """
             static class Context {
                 boolean ui = true;
                 final Resources resources = new Resources();
@@ -71,7 +73,9 @@ public final class HostedUiScaleTest {
             static class DisplayMetrics { int widthPixels = 1216, heightPixels = 2688; }
             static class WindowManager {
                 final Metrics metrics = new Metrics();
-                Metrics getCurrentWindowMetrics() { return metrics; }
+                final Metrics window = new Metrics();
+                Metrics getCurrentWindowMetrics() { return window; }
+                Metrics getMaximumWindowMetrics() { return metrics; }
             }
             static class Metrics {
                 Rect bounds = new Rect(1216, 2688);
@@ -85,27 +89,47 @@ public final class HostedUiScaleTest {
                 int imeHeight;
                 final Insets stable = new Insets();
                 static class Type {
-                    static int systemBars() { return 1; }
-                    static int displayCutout() { return 2; }
+                    static int statusBars() { return 1; }
+                    static int navigationBars() { return 2; }
+                    static int displayCutout() { return 4; }
+                    static int systemBars() { return 1 | 2 | 8; }
                 }
                 Insets getInsetsIgnoringVisibility(int types) {
-                    check(types == 3, "only stable bars and cutout reserve scale space");
+                    check(types == 7, "only stable display insets reserve scale space");
                     return stable;
                 }
             }
             public static void verify() {
                 var context = new Context();
-                check(HostedUiScale.resolve(context) == 1216 / 600f, "phone offer");
+                var phone = HostedUiScale.measure(context);
+                check(phone.width() == 1216 && phone.height() == 2498 && phone.automatic() == 1216 / 600f, "phone offer");
                 context.windows.metrics.insets.imeHeight = 1200;
                 context.resources.display.heightPixels = 1298;
-                check(HostedUiScale.resolve(context) == 1216 / 600f, "IME cannot select a new scale");
-                context.windows.metrics.bounds = new Rect(1000, 1500);
-                check(HostedUiScale.resolve(context) == 1310 / 800f, "real window resize updates scale");
-                context.windows.metrics.bounds = new Rect(1216, 2688);
-                check(HostedUiScale.resolve(context) == 1216 / 600f, "restored window offer");
+                context.windows.window.bounds = new Rect(1000, 1500);
+                check(HostedUiScale.measure(context).equals(phone), "task resize or IME changed display area");
+                context.windows.metrics.bounds = new Rect(3840, 2160);
+                context.resources.configuration.densityDpi = 320;
+                var desktop = HostedUiScale.measure(context);
+                check(desktop.automatic() == 2 && desktop.adjusted(125) == 2.5f, "target or correction lost");
+                var hosts = new X11ScreenHosts(desktop.automatic());
+                Object first = new Object(), second = new Object();
+                hosts.update(first, desktop.automatic(), 7, true);
+                for (int height : new int[]{1200, 900, 600, 900, 1200}) {
+                    context.windows.window.bounds = new Rect(height * 5 / 3, height);
+                    var area = HostedUiScale.measure(context);
+                    check(!hosts.update(height == 600 ? second : first, area.automatic(), 7, true),
+                            "focus switched X11 density on one monitor");
+                    check(hosts.resolve(100) == 192 && height / area.adjusted(100) == height / 2,
+                            "window size changed DPI instead of logical size");
+                }
+                context.resources.configuration.densityDpi = 240;
+                check(HostedUiScale.measure(context).automatic() == 1.5f, "display density ignored");
+                context.windows.metrics.bounds = new Rect(1920, 1030);
+                check(HostedUiScale.measure(context).automatic() == 1.4f, "stable display insets ignored");
                 context.ui = false;
+                context.resources.configuration.densityDpi = 520;
                 context.resources.display.heightPixels = 2688;
-                check(HostedUiScale.resolve(context) == 1216 / 600f, "launch without an Android host");
+                check(HostedUiScale.measure(context).automatic() == phone.automatic(), "launch without an Android host");
             }
             """);
     }

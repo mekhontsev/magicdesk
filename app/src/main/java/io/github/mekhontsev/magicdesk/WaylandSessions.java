@@ -116,7 +116,8 @@ final class WaylandSessions {
                 if (!stopped() && current != null) current.notificationClosed(peer, id, reason);
             }
         };
-        final HostedOffscreen offscreen = new HostedOffscreen(window -> surfaceOutput(openOutput(window, 1, 1)),
+        final HostedOffscreen offscreen = new HostedOffscreen(target -> surfaceOutput(openOutput(
+                target.window(), target.size().width(), target.size().height(), 1)),
                 () -> GraphicalSessions.changed(id(), "output_ready"));
         final HostedSessionClose shutdown = new HostedSessionClose();
         @Override public boolean backgroundOutput() { return offscreen.enabled(); }
@@ -271,7 +272,7 @@ final class WaylandSessions {
                 WORK.execute(() -> {
                     try {
                         if (stopped()) { process.close(); return; }
-                        process.attach(execution.startServer((code, output, failure) -> {
+                        process.attach(execution.startServer(scalePercent, (code, output, failure) -> {
                             process.close();
                             if (!stopped()) fail(failure != null ? failure : new IOException("Wayland server exited (" + code + "): " + output));
                         }));
@@ -401,15 +402,15 @@ final class WaylandSessions {
                     : WaylandSessions.layout(info);
         }
         @Override public float unitScale(android.app.Activity activity) {
-            return HostedStartupWindow.scale(activity, (float) HostedUiScale.adjust(HostedUiScale.resolve(activity), scalePercent));
+            return HostedStartupWindow.scale(activity, HostedViewerActivity.displayArea(activity).adjusted(scalePercent));
         }
         WaylandSurfaceOutput surfaceOutput(WaylandSession.Output output) {
             return new WaylandSurfaceOutput(output, WaylandTouchSettings.enabled(context));
         }
 
-        WaylandSession.Output openOutput(long window, int width, int height) {
+        WaylandSession.Output openOutput(long window, int width, int height, float scale) {
             if (!ready()) throw new IllegalStateException("Wayland session is not ready");
-            return renderer.openOutput(window, width, height);
+            return renderer.openOutput(window, width, height, scale);
         }
         io.github.mekhontsev.magicdesk.wayland.WaylandViewGeometry dependentGeometry(long window) {
             return renderer == null ? null : renderer.dependentGeometry(window);

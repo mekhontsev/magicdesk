@@ -165,16 +165,15 @@ that reconciliation; no host opens a Desktop or directly manipulates task areas.
 Both protocols publish client fullscreen requests through the same host contract;
 native acknowledgement and close semantics remain protocol-specific.
 
-`HostedUiScale` selects a shared X11/Wayland application scale from Android
-density and current window metrics. The fractional ratio density/160 is bounded
-to 1-8 and to a minimum logical offer of 600 on the short side and 800 on the long
-side. Stable system-bar/cutout insets are excluded; IME, rendered buffers and client
-size constraints are not inputs. This is an initial toolkit policy, independent
-of aspect-fit presentation. `HostedUiScale.adjust` applies the shared 50-200%
-launcher preference after this automatic calculation. Wayland uses the adjusted
-result for output scale, client limits and child placement. Integer toolkit/buffer scales are selected at each protocol
-boundary without replacing the logical scale. Integrated shell surfaces retain the layout scope's scale.
-`X11Density` selects one scale owner among a session's Android hosts and converts
+`HostedUiScale` derives the [Linux interface scale](graphics.md#interface-scale)
+from the destination display and the launcher preference. `HostedViewerActivity`
+shares one display-area snapshot across layout and protocol consumers until
+the configuration or display changes. Window geometry and aspect fitting do
+not feed back into density. Wayland uses the same adjusted scale for client
+limits, child placement and each output. The surface adapter publishes pixel
+size and scale together; only a scale change without a resize needs a separate
+command. Integrated shell surfaces retain the layout scope's scale.
+`X11ScreenHosts` selects one scale owner among a session's Android hosts and converts
 the adjusted scale to X11 DPI at 96 per unit. Activity configuration and focus callbacks update it;
 there is no display/task polling. `GraphicalPresentationPreferences` uses profile-private
 storage keyed by the selected User, Shell or Termux executor scope and desktop-entry

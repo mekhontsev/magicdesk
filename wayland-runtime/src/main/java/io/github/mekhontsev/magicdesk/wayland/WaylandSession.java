@@ -500,16 +500,12 @@ public final class WaylandSession implements AutoCloseable {
         }
     }
 
-    public synchronized Output openOutput(long window, int width, int height) {
-        return openOutput(window, null, width, height);
-    }
-
-    private synchronized Output openOutput(long window, ShellBinding binding, int width, int height) {
-        return openOutput(window, binding, null, null, width, height);
+    public Output openOutput(long window, int width, int height, double scale) {
+        return openOutput(window, null, null, null, width, height, scale);
     }
 
     private synchronized Output openOutput(long window, ShellBinding binding, Output parent,
-            java.util.function.Consumer<Throwable> failure, int width, int height) {
+            java.util.function.Consumer<Throwable> failure, int width, int height, double scale) {
         if (closed.get()) throw new IllegalStateException("Wayland session is closed");
         if (binding != null && binding.released.get()) throw new IllegalStateException("Wayland shell binding is closed");
         Output output = new Output(++nextOutput, window, binding, parent, failure);
@@ -517,7 +513,7 @@ public final class WaylandSession implements AutoCloseable {
             if (closed.get() || (binding != null && binding.released.get())) { output.release(); return; }
             outputs.put(output.id, output);
             remote(() -> server.openOutput(output.id, window, binding == null ? 0 : binding.id,
-                    parent == null ? 0 : parent.id, width, height));
+                    parent == null ? 0 : parent.id, width, height, scale));
         })) output.release();
         return output;
     }
@@ -684,7 +680,7 @@ public final class WaylandSession implements AutoCloseable {
         }
 
         public Output openOutput(long surface, int width, int height) {
-            return WaylandSession.this.openOutput(surface, this, width, height);
+            return WaylandSession.this.openOutput(surface, this, null, null, width, height, 1);
         }
 
         private void release(String reason) {
@@ -741,7 +737,7 @@ public final class WaylandSession implements AutoCloseable {
             synchronized (WaylandSession.this) {
                 if (released.get() || closed.get() || binding != null || parent != null || dependents != null)
                     throw new IllegalStateException("Wayland family cannot be borrowed");
-                dependents = openOutput(window, null, this, java.util.Objects.requireNonNull(failed), 1, 1);
+                dependents = openOutput(window, null, this, java.util.Objects.requireNonNull(failed), 1, 1, 1);
                 return dependents;
             }
         }
@@ -766,17 +762,17 @@ public final class WaylandSession implements AutoCloseable {
             handler.post(() -> { if (!closed.get() && !released.get()) remote(command); });
         }
 
-        public void setSurface(Surface nextSurface, int width, int height) {
-            try { setSurface(nextSurface, nextSurface == null ? null : new WaylandViewport(0, 0, width, height), parent == null); }
+        public void setSurface(Surface nextSurface, int width, int height, double scale) {
+            try { setSurface(nextSurface, nextSurface == null ? null : new WaylandViewport(0, 0, width, height), parent == null, scale); }
             catch (IllegalArgumentException error) { failed(error.getMessage()); }
         }
 
         /** Completes after a matching frame is queued to this Surface, not after display scanout. */
         public CompletableFuture<Void> setSurface(Surface surface, WaylandViewport viewport) {
-            return setSurface(java.util.Objects.requireNonNull(surface), java.util.Objects.requireNonNull(viewport), false);
+            return setSurface(java.util.Objects.requireNonNull(surface), java.util.Objects.requireNonNull(viewport), false, 1);
         }
 
-        private CompletableFuture<Void> setSurface(Surface surface, WaylandViewport viewport, boolean configureClient) {
+        private CompletableFuture<Void> setSurface(Surface surface, WaylandViewport viewport, boolean configureClient, double scale) {
             // Revoke old frames on the caller thread, before Android can destroy their Surface.
             CompletableFuture<Void> completion = new CompletableFuture<>();
             long generation = presentation.begin(completion);
@@ -802,7 +798,7 @@ public final class WaylandSession implements AutoCloseable {
                 }
                 remote(() -> {
                     if (surface != null) server.viewport(id, generation, viewport.x(), viewport.y(),
-                            viewport.width(), viewport.height(), configureClient);
+                            viewport.width(), viewport.height(), configureClient, scale);
                     server.setVisible(id, surface != null);
                 });
                 if (surface == null) presentation.submitted(generation);

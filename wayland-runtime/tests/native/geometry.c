@@ -302,7 +302,7 @@ int main(void) {
             assert(popup && subsurface);
             assert(mdw_view_inspect(h.server, h.panel, nodes, 1, &found, &truncated) == 1 && found && truncated);
             assert(mdw_view_inspect(h.server, UINT64_MAX, nodes, 8, &found, &truncated) == 0 && !found && !truncated);
-            h.output = mdw_output_create(h.server, h.panel, 74, 50);
+            h.output = mdw_output_create(h.server, h.panel, 74, 50, 1);
             assert(h.output && mdw_output_viewport(h.output, -10, -6, 74, 50));
             assert(mdw_output_focus(h.output, true));
             assert(!mdw_output_pointer(h.output, 40.0 / 74, 18.0 / 50));
