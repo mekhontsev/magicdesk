@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "wayland_server.h"
 #include "frame_fd.h"
+#include "frame_ticket.h"
+#include <android/choreographer.h>
+#include <time.h>
 #include <android/hardware_buffer_jni.h>
 #include "android_keycodes.h"
 #include "hosted_jni_methods.h"
@@ -26,13 +29,18 @@ JNIEXPORT jstring JNICALL JNI(nativeMemoryLabel)(JNIEnv *env, jclass type) {
     return result == 0 ? (*env)->NewStringUTF(env, label) : NULL;
 }
 
+static _Thread_local struct FrameInbox inbox;
+
 struct Bridge {
     MdwServer *server;
     JNIEnv *env;
     jobject owner;
     jmethodID window, window_gesture, shell, geometry, toplevel_action, frame, wanted, can_render, error, text_input, cursor, pointer_capture;
     jmethodID content_offer, content_request, content_reply, drag_event;
-    jmethodID request_frame;
+    AChoreographer *choreographer;
+    struct FrameTicket ticket;
+    jmethodID frame_timing;
+    bool measure;
 };
 
 static void content_offer(void *context, int channel, uint64_t id, MdwOutput *output, const char *types) {
@@ -288,16 +296,32 @@ static bool can_render(void *context, MdwOutput *output) {
     return !(*env)->ExceptionCheck(env) && ready;
 }
 
-static void request_frame(void *context) {
-    struct Bridge *bridge = context;
-    if (!(*bridge->env)->ExceptionCheck(bridge->env))
-        (*bridge->env)->CallVoidMethod(bridge->env, bridge->owner, bridge->request_frame);
+static int64_t monotonic_ns(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
 }
 
-JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass type, jlong handle, jlong time_ns) {
-    (void)env; (void)type;
-    struct Bridge *bridge = (void *)(intptr_t)handle;
+static void frame_tick(int64_t time_ns, void *token) {
+    struct Bridge *bridge = frame_ticket_take(&inbox, token);
+    if (!bridge) return;
+    JNIEnv *env = bridge->env;
+    // This callback runs on the executor Looper, outside a Java native method.
+    if ((*env)->PushLocalFrame(env, 16) < 0) return;
+    int64_t start = bridge->measure ? monotonic_ns() : 0;
     mdw_server_frame(bridge->server, time_ns);
+    if (bridge->measure && !(*env)->ExceptionCheck(env))
+        (*env)->CallVoidMethod(env, bridge->owner, bridge->frame_timing,
+            (jlong)(start - time_ns), (jlong)(monotonic_ns() - start));
+    if (!(*env)->ExceptionCheck(env) && mdw_server_dispatch(bridge->server, 0) < 0)
+        error_event(bridge, "Wayland frame dispatch failed");
+    (*env)->PopLocalFrame(env, NULL);
+}
+
+static void request_frame(void *context) {
+    struct Bridge *bridge = context;
+    void *token = frame_ticket_post(&inbox, &bridge->ticket, bridge);
+    if (token) AChoreographer_postFrameCallback64(bridge->choreographer, frame_tick, token);
 }
 
 JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width, jint height, jdouble scale, jboolean software_only) {
@@ -315,7 +339,7 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
         {"onFrame", "(JLandroid/hardware/HardwareBuffer;IIII)V", &bridge->frame},
         {"frameWanted", "(J)Z", &bridge->wanted},
         {"canRender", "(J)Z", &bridge->can_render},
-        {"requestFrame", "()V", &bridge->request_frame},
+        {"onFrameTiming", "(JJ)V", &bridge->frame_timing},
         {"onError", "(Ljava/lang/String;)V", &bridge->error},
         {"onTextInput", "(JJJ[BIIIIZFFFFZ)V", &bridge->text_input},
         {"onCursor", "(J[IIIIIZ)V", &bridge->cursor},
@@ -342,14 +366,20 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
         .error = error_event, .text_input = text_input_event, .cursor = cursor_event,
         .pointer_capture = pointer_capture_event, .context = bridge,
         .content_offer = content_offer, .content_request = content_request, .content_reply = content_reply, .drag_event = drag_event};
+    const char *measure = getenv("MAGICDESK_WAYLAND_MEASURE_FRAMES");
+    bridge->measure = measure && strcmp(measure, "1") == 0;
     mdw_server_set_events(bridge->server, &events);
     return (jlong)(intptr_t)bridge;
 }
 
-JNIEXPORT void JNICALL JNI(nativeUseFrameClock)(JNIEnv *env, jclass type, jlong handle, jboolean enabled) {
+JNIEXPORT jboolean JNICALL JNI(nativeFrameClock)(JNIEnv *env, jclass type, jlong handle, jint refresh) {
     (void)env; (void)type;
     struct Bridge *bridge = (void *)(intptr_t)handle;
-    mdw_server_set_frame_clock(bridge->server, enabled ? request_frame : NULL, bridge);
+    frame_ticket_cancel(&inbox, &bridge->ticket);
+    if (refresh > 0 && !bridge->choreographer)
+        bridge->choreographer = AChoreographer_getInstance();
+    return mdw_server_set_frame_clock(bridge->server, refresh,
+        refresh > 0 && bridge->choreographer ? request_frame : NULL, bridge);
 }
 
 JNIEXPORT jint JNICALL JNI(nativeEventFd)(JNIEnv *env, jclass type, jlong handle) {
@@ -463,6 +493,7 @@ JNIEXPORT void JNICALL JNI(nativeStop)(JNIEnv *env, jclass type, jlong handle) {
     struct Bridge *bridge = (void *)(intptr_t)handle;
     mdw_server_set_events(bridge->server, NULL);
     mdw_server_destroy(bridge->server);
+    frame_ticket_cancel(&inbox, &bridge->ticket);
     (*env)->DeleteGlobalRef(env, bridge->owner);
     free(bridge);
 }
@@ -493,6 +524,17 @@ JNIEXPORT jboolean JNICALL JNI(nativeViewport)(JNIEnv *env, jclass type, jlong o
 JNIEXPORT void JNICALL JNI(nativeReleaseOutput)(JNIEnv *env, jclass type, jlong output) {
     (void)env; (void)type;
     mdw_output_destroy((void *)(intptr_t)output);
+}
+
+JNIEXPORT jboolean JNICALL JNI(nativeRefresh)(JNIEnv *env, jclass type, jlong output, jint refresh) {
+    (void)env; (void)type;
+    return mdw_output_set_refresh((void *)(intptr_t)output, refresh);
+}
+
+JNIEXPORT jboolean JNICALL JNI(nativeShellRefresh)(JNIEnv *env, jclass type, jlong handle, jint refresh) {
+    (void)env; (void)type;
+    struct Bridge *bridge = (void *)(intptr_t)handle;
+    return mdw_server_shell_refresh(bridge->server, refresh);
 }
 
 JNIEXPORT jboolean JNICALL JNI(nativeSetVisible)(JNIEnv *env, jclass type, jlong output, jboolean visible) {

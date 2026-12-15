@@ -166,11 +166,17 @@ remains explicit, without a different UID or system-policy fallback.
   its `ANativeWindow` writes. Output closure releases the presenter independently
   from client/session closure. Window metadata crosses Binder only when changed;
   pixel-only commits do not rebuild the window catalog.
-- A demand-driven output clock coalesces damage across visible outputs. Android
-  supplies one-shot Choreographer ticks while its default display is on; an
-  independent 60 Hz deadline source takes over when that display is unavailable
-  or off. Both stop at idle. This is a shared scheduling clock, not per-monitor
-  physical-vsync synchronization. Output credit, visibility and GPU fences still
+- Each application monitor follows its Android display's current refresh rate,
+  including moves and mode changes. Dependent windows follow their owner;
+  shell surfaces follow the workspace. An unassigned output uses the primary
+  cadence. MagicDesk never selects an Android display mode.
+- The executor's Looper requests a single native `AChoreographer` callback for
+  pending outputs at the primary display's cadence. A single monotonic timer
+  serves the earliest deadline for other rates, or all pending outputs when
+  primary VSYNC is unavailable. The independent default is 60 Hz. Both sources
+  stop at idle. Late callbacks cannot consume another request. A matching
+  frequency does not imply phase synchronization with a physical monitor.
+  Output credit, visibility and GPU fences still
   admit each output separately. Once scene output selection is established,
   frame callbacks are flushed before composition so clients can prepare their
   next frame concurrently. Clock changes retain pending damage.
@@ -705,20 +711,34 @@ Surface pixels, cross-UID transport, input and closure on NX809J/API 36.
 
 For cadence and transport measurements, add `-e pacing true`, optionally with
 `-e width 1280 -e height 720` (minimum 24 x 44 for the pixel markers).
+`-e pacing_display ID` selects the display whose cadence the output follows;
+the receiving Surface is still an ImageReader.
 The fixture encodes a monotonic commit timestamp and frame sequence in its pixels.
 It counts the first Android image for each animation frame, not repaints of the
-same frame. It reports client frame
-intervals, commit-to-ImageReader latency and optional server dispatch/render
-timing. This does not measure physical scanout latency. The server timing probe
-is enabled only by `MAGICDESK_WAYLAND_MEASURE_FRAMES=1`.
+same frame. It reports the client's `wl_output` mode (mHz), the software
+presentation feedback period (ns), client frame intervals, the frame ending
+the longest interval, and commit-to-ImageReader latency. The optional server
+timing probe (`MAGICDESK_WAYLAND_MEASURE_FRAMES=1`) measures native VSYNC
+callbacks, not independent timer ticks. Neither measures physical scanout.
 `wayland-runtime/tests/measure_runtime.py` records repeated runs, CPU-frequency snapshots and
 optionally alternates an ABI-compatible executor library with `--baseline`.
 The native `wayland-clock` fixture checks coalescing, independent outputs,
-idle suppression, clock replacement and destruction with pending requests.
-On the tested Android 16 device, three 1280x720 installed-APK runs at the
-reported 120 Hz mode measured median frame intervals of 8.33-8.38 ms, with
-image/input/closure assertions passing. Selecting a 144 Hz limit did not make
-Android report that active mode; 144 Hz and physical scanout remain unverified.
+idle suppression, mixed rates, clock replacement and destruction with pending requests.
+On NX809J/API 36, three 1280x720 runs of 120 frames at 120 Hz measured
+median frame intervals of 8.33-8.34 ms and median commit-to-ImageReader
+latencies of 10.57-10.75 ms. The client received 120000 mHz and a period of
+8333333 ns. With a 60 Hz virtual display as target it received 60000 mHz
+and 16666667 ns, with a median interval of 16.71 ms. With the 2560x1440
+HDMI clock selected, the 1280x720 fixture received 144000 mHz and 6944444 ns
+with a median interval of 6.94 ms. The runs checked Android pixels, input
+and closure.
+
+On actual viewer Surfaces, a GTK 3 client reported 144, 60 and 144 Hz when
+moved from HDMI to a virtual display and back. The reported rate is not
+guaranteed throughput: at GTK scale 2, 48-frame mean intervals on HDMI
+ranged from about 7 to 31 ms. A Weston session also supported simultaneous
+phone and HDMI viewers. After HDMI removal its original toplevel reopened
+on another display without restarting Weston.
 
 The shell variant drives a real layer-shell client through JNI/Binder and the
 common layout adapter, using an isolated scope rather than Desktop. It checks

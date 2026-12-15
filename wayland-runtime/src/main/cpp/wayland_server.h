@@ -121,7 +121,7 @@ MdwServer *mdw_server_create(bool software_only);
 bool mdw_server_initial_output(MdwServer *server, int width, int height, double scale);
 void mdw_server_set_events(MdwServer *server, const MdwEvents *events);
 /* Optional one-shot host clock; null retains the native event-loop timer. */
-void mdw_server_set_frame_clock(MdwServer *server, void (*request)(void *), void *context);
+bool mdw_server_set_frame_clock(MdwServer *server, int refresh, void (*request)(void *), void *context);
 void mdw_server_frame(MdwServer *server, int64_t time_ns);
 const char *mdw_server_socket(const MdwServer *server);
 /* Immutable startup metadata; no driver queries. */
@@ -134,6 +134,7 @@ int mdw_server_dispatch(MdwServer *server, int timeout_ms);
 void mdw_server_destroy(MdwServer *server);
 /* Explicit shell admission. Removing the output closes its shell surfaces, not applications. */
 bool mdw_server_shell_output(MdwServer *server, int width, int height);
+bool mdw_server_shell_refresh(MdwServer *server, int refresh);
 bool mdw_server_toplevel(MdwServer *server, uint64_t id, const char *title, const char *app_id,
         bool active, bool maximized, bool fullscreen, bool minimized, bool removed);
 bool mdw_shell_surface_configure(MdwServer *server, uint64_t id,
@@ -145,6 +146,7 @@ bool mdw_output_scale(MdwOutput *output, double scale);
 /* Select rendered family coordinates without configuring the client's content size. */
 bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height);
 bool mdw_output_set_visible(MdwOutput *output, bool visible);
+bool mdw_output_set_refresh(MdwOutput *output, int refresh);
 bool mdw_output_refresh(MdwOutput *output);
 void mdw_output_frame_consumed(MdwOutput *output);
 bool mdw_output_focus(MdwOutput *output, bool focused);

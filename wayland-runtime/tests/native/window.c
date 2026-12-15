@@ -56,6 +56,9 @@ struct Client {
     struct wp_viewporter *viewporter;
     struct wp_viewport *viewport;
     struct wp_presentation *presentation;
+    struct wl_output *monitor;
+    int32_t refresh_mhz;
+    uint32_t refresh_ns;
     bool presentation_clock;
     int presented;
     uint64_t first_presentation, last_presentation;
@@ -390,13 +393,14 @@ static void feedback_output(void *data, struct wp_presentation_feedback *feedbac
 static void feedback_presented(void *data, struct wp_presentation_feedback *feedback,
         uint32_t sec_hi, uint32_t sec_lo, uint32_t nsec, uint32_t refresh,
         uint32_t seq_hi, uint32_t seq_lo, uint32_t flags) {
-    (void)refresh; (void)seq_hi; (void)seq_lo;
+    (void)seq_hi; (void)seq_lo;
     assert(sec_hi || sec_lo);
     assert(nsec < 1000000000);
     // The headless output observes software completion, not hardware scanout.
     assert(!(flags & (WP_PRESENTATION_FEEDBACK_KIND_HW_CLOCK |
         WP_PRESENTATION_FEEDBACK_KIND_HW_COMPLETION | WP_PRESENTATION_FEEDBACK_KIND_VSYNC)));
     struct Client *client = data;
+    client->refresh_ns = refresh;
     uint64_t timestamp = (((uint64_t)sec_hi << 32) | sec_lo) * 1000000000 + nsec;
     assert(timestamp >= client->last_presentation);
     if (!client->presented) client->first_presentation = timestamp;
@@ -415,6 +419,22 @@ static const struct wp_presentation_feedback_listener feedback_listener = {
     .sync_output = feedback_output, .presented = feedback_presented, .discarded = feedback_discarded,
 };
 
+static void monitor_geometry(void *data, struct wl_output *output, int32_t x, int32_t y,
+        int32_t w, int32_t h, int32_t subpixel, const char *make, const char *model, int32_t transform) {
+    (void)data; (void)output; (void)x; (void)y; (void)w; (void)h;
+    (void)subpixel; (void)make; (void)model; (void)transform;
+}
+
+static void monitor_mode(void *data, struct wl_output *output, uint32_t flags,
+        int32_t width, int32_t height, int32_t refresh) {
+    (void)output; (void)width; (void)height;
+    if (flags & WL_OUTPUT_MODE_CURRENT) ((struct Client *)data)->refresh_mhz = refresh;
+}
+
+static const struct wl_output_listener monitor_listener = {
+    .geometry = monitor_geometry, .mode = monitor_mode,
+};
+
 static void global(void *data, struct wl_registry *registry, uint32_t name,
         const char *interface, uint32_t version) {
     (void)version;
@@ -425,6 +445,10 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
         client->relative_manager = wl_registry_bind(registry, name, &zwp_relative_pointer_manager_v1_interface, 1);
     if (!strcmp(interface, "wl_output")) {
         if (!client->initial_monitor) client->initial_monitor = name;
+        if (pacing && !client->monitor) {
+            client->monitor = wl_registry_bind(registry, name, &wl_output_interface, 1);
+            wl_output_add_listener(client->monitor, &monitor_listener, client);
+        }
         client->monitors++;
     }
     if (!strcmp(interface, "wl_compositor"))
@@ -479,12 +503,18 @@ static void frame_done(void *data, struct wl_callback *callback, uint32_t time) 
         if (client->frames < PACING_FRAMES) animate(client);
         else {
             int64_t intervals[PACING_FRAMES - 1];
-            for (int i = 1; i < PACING_FRAMES; ++i) intervals[i - 1] = pacing_times[i] - pacing_times[i - 1];
+            int slowest = 0;
+            for (int i = 0; i < PACING_FRAMES - 1; ++i) {
+                intervals[i] = pacing_times[i + 1] - pacing_times[i];
+                if (intervals[i] > intervals[slowest]) slowest = i;
+            }
             qsort(intervals, PACING_FRAMES - 1, sizeof(*intervals), compare_time);
-            printf("{\"frames\":%d,\"elapsedMs\":%.3f,\"intervalP50Ms\":%.3f,\"intervalP95Ms\":%.3f,\"intervalMaxMs\":%.3f}\n",
-                PACING_FRAMES, (pacing_times[PACING_FRAMES - 1] - pacing_times[0]) / 1e6,
+            printf("{\"frames\":%d,\"refreshMilliHz\":%d,\"periodNs\":%u,\"elapsedMs\":%.3f,"
+                "\"intervalP50Ms\":%.3f,\"intervalP95Ms\":%.3f,\"intervalMaxMs\":%.3f,\"intervalMaxFrame\":%d}\n",
+                PACING_FRAMES, client->refresh_mhz, client->refresh_ns,
+                (pacing_times[PACING_FRAMES - 1] - pacing_times[0]) / 1e6,
                 intervals[(PACING_FRAMES - 1) / 2] / 1e6, intervals[(PACING_FRAMES - 1) * 95 / 100] / 1e6,
-                intervals[PACING_FRAMES - 2] / 1e6);
+                intervals[PACING_FRAMES - 2] / 1e6, slowest + 2);
             fflush(stdout);
             xdg_toplevel_set_app_id(client->toplevel, "io.magicdesk.pacing.done");
         }
@@ -679,6 +709,7 @@ static void run_client(const char *socket) {
     wl_compositor_destroy(client.compositor);
     assert(wl_display_roundtrip(client.display) >= 0);
     assert(client.monitors == 1);
+    if (client.monitor) wl_output_destroy(client.monitor);
     wl_registry_destroy(registry);
     wl_display_disconnect(client.display);
 }

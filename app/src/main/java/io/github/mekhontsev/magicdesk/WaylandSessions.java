@@ -414,10 +414,10 @@ final class WaylandSessions {
         io.github.mekhontsev.magicdesk.wayland.WaylandViewGeometry dependentGeometry(long window) {
             return renderer == null ? null : renderer.dependentGeometry(window);
         }
-        WaylandShellBinding bindShell(ShellLayoutScope scope, int density, WaylandShellBinding.Listener listener) {
+        WaylandShellBinding bindShell(ShellLayoutScope scope, int displayId, int density, WaylandShellBinding.Listener listener) {
             if (!ready()) throw new IllegalStateException("Wayland session is not ready");
             if (!canIntegrateShell()) throw new IllegalStateException("Shell components require a separate retained graphics session");
-            return new WaylandShellBinding(renderer, scope, density, listener);
+            return new WaylandShellBinding(renderer, scope, displayId, density, listener);
         }
         boolean canIntegrateShell() { return !application && !desktop; }
         void closeWindow(long window, boolean force) {

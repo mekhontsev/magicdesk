@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.view.Display;
 import io.github.mekhontsev.magicdesk.wayland.WaylandSession;
 import io.github.mekhontsev.magicdesk.wayland.WaylandViewGeometry;
 import java.util.function.Consumer;
@@ -25,6 +26,7 @@ final class WaylandHostBinding implements AutoCloseable {
     private HostedTaskRequests taskRequests;
     private long fullscreenSerial = -1;
     private float scale;
+    private int displayId = Display.DEFAULT_DISPLAY;
 
     WaylandHostBinding(HostedViewerActivity activity, HostedSurfaceView surface, WaylandSessions.Session session, long window) {
         this.surface = surface;
@@ -33,7 +35,7 @@ final class WaylandHostBinding implements AutoCloseable {
         this.window = window;
         output = session.openOutput(window, surface.getWidth(), surface.getHeight());
         try {
-            updateDensity();
+            updateDisplay();
             boolean directTouch = WaylandTouchSettings.enabled(activity);
             surface.bind(new WaylandSurfaceOutput(output, directTouch));
             surface.gamepads(session.execution.gamepads());
@@ -82,8 +84,14 @@ final class WaylandHostBinding implements AutoCloseable {
         });
     }
 
-    void refresh() { if (!closed) { updateDensity(); family.refresh(); geometryChanged(); updateFullscreen(); } }
-    private void updateDensity() {
+    void refresh() { if (!closed) { updateDisplay(); family.refresh(); geometryChanged(); updateFullscreen(); } }
+    private void updateDisplay() {
+        var display = activity.getDisplay();
+        int nextId = display == null ? Display.DEFAULT_DISPLAY : display.getDisplayId();
+        if (displayId != nextId) {
+            displayId = nextId;
+            output.display(nextId);
+        }
         float next = session.unitScale(activity);
         if (scale == next) return;
         scale = next;

@@ -32,7 +32,7 @@ final class WaylandShellBinding implements AutoCloseable, WaylandSession.ShellLi
     private boolean mTasksReady;
 
     WaylandShellBinding(final WaylandSession session, final ShellLayoutScope scope,
-            final int density, final Listener listener) {
+            final int displayId, final int density, final Listener listener) {
         checkThread();
         mScope = java.util.Objects.requireNonNull(scope);
         mListener = java.util.Objects.requireNonNull(listener);
@@ -42,6 +42,7 @@ final class WaylandShellBinding implements AutoCloseable, WaylandSession.ShellLi
             mDensity = density;
             mOutput = mLayout.output();
             mNative = session.bindShell(mOutput.width(), mOutput.height(), this);
+            mNative.display(displayId);
         } catch (RuntimeException | Error error) { ResourceCleanup.rollback(error, mLayout::close); throw error; }
         mScope.listen(mScopeChanged);
     }

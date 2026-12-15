@@ -684,6 +684,7 @@ void mdw_monitor_release(MdwServer *server, struct wlr_output *output) {
     output->allocator = NULL;
     output->renderer = NULL;
     server->initial_output_borrowed = false;
+    mdw_clock_set_refresh(output, 0);
 }
 
 bool mdw_server_initial_output(MdwServer *server, int width, int height, double scale) {
@@ -697,7 +698,7 @@ bool mdw_server_initial_output(MdwServer *server, int width, int height, double 
     wlr_output_state_init(&state);
     wlr_output_state_set_enabled(&state, true);
     wlr_output_state_set_scale(&state, scale);
-    wlr_output_state_set_custom_mode(&state, width, height, 60000);
+    wlr_output_state_set_custom_mode(&state, width, height, mdw_clock_refresh(output));
     bool committed = wlr_output_commit_state(output, &state);
     wlr_output_state_finish(&state);
     if (!committed) { wlr_output_destroy(output); return false; }
@@ -738,8 +739,8 @@ void mdw_server_set_events(MdwServer *server, const MdwEvents *events) {
     server->events = events ? *events : (MdwEvents){0};
 }
 
-void mdw_server_set_frame_clock(MdwServer *server, void (*request)(void *), void *context) {
-    mdw_clock_set_host(server->backend, request, context);
+bool mdw_server_set_frame_clock(MdwServer *server, int refresh, void (*request)(void *), void *context) {
+    return mdw_clock_set_host(server->backend, refresh, request, context);
 }
 
 void mdw_server_frame(MdwServer *server, int64_t time_ns) {
@@ -838,19 +839,6 @@ bool mdw_output_scale(MdwOutput *output, double scale) {
     return true;
 }
 
-static bool commit_geometry(MdwOutput *output, struct wlr_output_state *state) {
-    // The frame-clock backend consumes no pixels. Supply its modeset buffer without
-    // wlroots' implicit GPU clear; only output_frame submits and publishes pixels.
-    // Geometry must remain independent of a previous frame's completion fence.
-    struct wlr_output *native = output->output;
-    if (!wlr_output_configure_primary_swapchain(native, state, &native->swapchain)) return false;
-    struct wlr_buffer *buffer = wlr_swapchain_acquire(native->swapchain, NULL);
-    if (!buffer) return false;
-    wlr_output_state_set_buffer(state, buffer);
-    wlr_buffer_unlock(buffer);
-    return wlr_output_commit_state(native, state);
-}
-
 bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height) {
     if (!output || !output->view || !output->output ||
             width < 1 || height < 1 || width > 4096 || height > 4096 ||
@@ -864,8 +852,8 @@ bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height)
         wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
         wlr_output_state_set_enabled(&state, true);
         wlr_output_state_set_scale(&state, output->render_scale);
-        wlr_output_state_set_custom_mode(&state, width, height, 60000);
-        committed = commit_geometry(output, &state);
+        wlr_output_state_set_custom_mode(&state, width, height, mdw_clock_refresh(output->output));
+        committed = mdw_clock_commit_geometry(output->output, &state);
         wlr_output_state_finish(&state);
     }
     if (committed) {
@@ -875,6 +863,10 @@ bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height)
         if (output->server->keyboard_owner == output) mdw_input_geometry(output->server);
     }
     return committed;
+}
+
+bool mdw_output_set_refresh(MdwOutput *output, int refresh) {
+    return output && output->output && mdw_clock_set_refresh(output->output, refresh);
 }
 
 bool mdw_output_set_visible(MdwOutput *output, bool visible) {
@@ -888,9 +880,9 @@ bool mdw_output_set_visible(MdwOutput *output, bool visible) {
         if (visible) {
             wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
             wlr_output_state_set_scale(&state, output->render_scale);
-            wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, 60000);
+            wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, mdw_clock_refresh(output->output));
         }
-        bool committed = visible ? commit_geometry(output, &state) : wlr_output_commit_state(output->output, &state);
+        bool committed = visible ? mdw_clock_commit_geometry(output->output, &state) : wlr_output_commit_state(output->output, &state);
         wlr_output_state_finish(&state);
         if (!committed) return false;
     }

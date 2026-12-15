@@ -262,7 +262,8 @@ final class GraphicalSessions {
         public boolean desktop() { return session.desktop; }
         public boolean canIntegrateShell() { return session.canIntegrateShell(); }
         public AutoCloseable bindShell(DesktopShellActivity host, java.util.function.Consumer<String> ended) {
-            var binding = session.bindShell(host.panels().shellScope(), host.getResources().getDisplayMetrics().densityDpi,
+            var binding = session.bindShell(host.panels().shellScope(), host.getCurrentDisplayId(),
+                    host.getResources().getDisplayMetrics().densityDpi,
                     new WaylandShellBinding.Listener() {
                         public void changed() { }
                         public void closed(String reason) { ended.accept(reason); }

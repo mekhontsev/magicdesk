@@ -1,4 +1,5 @@
 #include "wayland_internal.h"
+#include "wayland_clock.h"
 #include <stdlib.h>
 #include <wlr/backend/headless.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
@@ -153,6 +154,10 @@ static void new_layer(struct wl_listener *listener, void *data) {
     mdw_view_observe(&layer->view);
 }
 
+bool mdw_server_shell_refresh(MdwServer *server, int refresh) {
+    return server->shell_output && mdw_clock_set_refresh(server->shell_output, refresh);
+}
+
 bool mdw_server_shell_output(MdwServer *server, int width, int height) {
     if (width == 0 && height == 0) {
         struct MdwLayerSurface *layer, *next;
@@ -177,7 +182,7 @@ bool mdw_server_shell_output(MdwServer *server, int width, int height) {
     wlr_output_state_init(&state);
     wlr_output_state_set_enabled(&state, true);
     wlr_output_state_set_scale(&state, 1);
-    wlr_output_state_set_custom_mode(&state, width, height, 60000);
+    wlr_output_state_set_custom_mode(&state, width, height, mdw_clock_refresh(server->shell_output));
     bool committed = wlr_output_commit_state(server->shell_output, &state);
     wlr_output_state_finish(&state);
     if (!committed) {

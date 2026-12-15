@@ -17,7 +17,6 @@ import android.os.RemoteException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.LongSparseArray;
-import android.view.Choreographer;
 import android.view.Display;
 import io.github.mekhontsev.magicdesk.hosted.HostedProcessContext;
 import io.github.mekhontsev.magicdesk.hosted.HostedServerLifecycle;
@@ -42,31 +41,27 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private final Runnable deadline = this::expireAdmission;
     private IWaylandEvents owner;
     private long handle, lastOutput, lastClient, shellRevision;
-    private Choreographer choreographer;
     private DisplayManager displays;
-    private boolean frameRequested, displayClock;
+    private int primaryRefresh;
+    private DisplayTarget shellDisplay;
+    private static final class DisplayTarget {
+        int id = Display.DEFAULT_DISPLAY;
+        int refresh;
+    }
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int id) { updateFrameClock(); }
-        @Override public void onDisplayRemoved(int id) { updateFrameClock(); }
-        @Override public void onDisplayChanged(int id) { updateFrameClock(); }
+        @Override public void onDisplayAdded(int id) { updateDisplay(id); }
+        @Override public void onDisplayRemoved(int id) { updateDisplay(id); }
+        @Override public void onDisplayChanged(int id) { updateDisplay(id); }
     };
-    private final boolean measureFrames = "1".equals(System.getenv("MAGICDESK_WAYLAND_MEASURE_FRAMES"));
     private long measuredFrames, dispatchNanos, renderNanos, maxDispatchNanos, maxRenderNanos;
-    private final Choreographer.FrameCallback frameCallback = time -> {
-        frameRequested = false;
-        if (handle == 0) return;
-        long started = measureFrames ? System.nanoTime() : 0;
-        nativeFrame(handle, time);
-        if (measureFrames) {
-            long dispatch = Math.max(0, started - time), render = System.nanoTime() - started;
-            measuredFrames++;
-            dispatchNanos += dispatch;
-            renderNanos += render;
-            maxDispatchNanos = Math.max(maxDispatchNanos, dispatch);
-            maxRenderNanos = Math.max(maxRenderNanos, render);
-        }
-        dispatch("Wayland frame dispatch failed");
-    };
+
+    private void onFrameTiming(long dispatch, long render) {
+        measuredFrames++;
+        dispatchNanos += Math.max(0, dispatch);
+        renderNanos += render;
+        maxDispatchNanos = Math.max(maxDispatchNanos, dispatch);
+        maxRenderNanos = Math.max(maxRenderNanos, render);
+    }
     private ParcelFileDescriptor eventDescriptor;
     private final HostedFileExchange contentFiles;
     private final io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge appearance =
@@ -74,10 +69,12 @@ public final class WaylandServer extends IWaylandServer.Stub {
 
     private static final class Output {
         final long id, window, handle;
+        final DisplayTarget target;
         final FrameCredit credit = new FrameCredit();
         long generation;
         int width, height;
-        Output(long id, long window, long handle, int width, int height) {
+        Output(long id, long window, long handle, int width, int height, DisplayTarget target) {
+            this.target = target;
             this.id = id; this.window = window; this.handle = handle; this.width = width; this.height = height;
         }
     }
@@ -133,16 +130,12 @@ public final class WaylandServer extends IWaylandServer.Stub {
             if (handle == 0) throw new IllegalStateException("Cannot start Wayland compositor");
             try {
                 displays = context.getSystemService(DisplayManager.class);
-                choreographer = Choreographer.getInstance();
                 if (displays != null) displays.registerDisplayListener(displayListener, handler);
-                updateFrameClock();
+                updateDisplay(Display.DEFAULT_DISPLAY);
             } catch (RuntimeException error) {
                 if (displays != null) displays.unregisterDisplayListener(displayListener);
-                if (choreographer != null) choreographer.removeFrameCallback(frameCallback);
-                frameRequested = displayClock = false;
-                nativeUseFrameClock(handle, false);
                 displays = null;
-                choreographer = null;
+                updateDisplay(Display.DEFAULT_DISPLAY);
                 android.util.Log.w("MagicDeskWayland", "Using independent frame clock", error);
             }
             if ("1".equals(System.getenv("MAGICDESK_WAYLAND_GUEST_SOCKET"))) exportGuestSocket();
@@ -163,22 +156,62 @@ public final class WaylandServer extends IWaylandServer.Stub {
         }
     }
 
-    private void requestFrame() {
-        if (frameRequested) return;
-        frameRequested = true;
-        choreographer.postFrameCallback(frameCallback);
+    private int refreshRate(int id) {
+        Display display = displays == null ? null : displays.getDisplay(id);
+        if (display == null || id == Display.DEFAULT_DISPLAY && display.getState() != Display.STATE_ON) return 0;
+        int rate = Math.round(display.getRefreshRate() * 1000);
+        return rate >= 1000 && rate <= 1_000_000 ? rate : 0;
     }
 
-    private void updateFrameClock() {
+    // The executor Looper receives VSYNC from the primary display only. Other
+    // displays can borrow that cadence, not its phase or its power state.
+    private void updateDisplay(int id) {
         if (handle == 0) return;
-        Display display = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
-        boolean enabled = choreographer != null && display != null && display.getState() == Display.STATE_ON;
-        if (displayClock == enabled) return;
-        if (choreographer != null) choreographer.removeFrameCallback(frameCallback);
-        frameRequested = false;
-        displayClock = enabled;
-        // External/virtual outputs must progress even when the default display stops vsync.
-        nativeUseFrameClock(handle, enabled);
+        if (id == Display.DEFAULT_DISPLAY) {
+            int rate = refreshRate(id);
+            if (primaryRefresh == rate) return;
+            primaryRefresh = rate;
+            if (!nativeFrameClock(handle, rate)) onError("Cannot update Wayland frame clock");
+        } else {
+            int rate = -1;
+            boolean changed = false;
+            if (shellDisplay != null && shellDisplay.id == id) {
+                rate = refreshRate(id);
+                changed = applyRefresh(shellDisplay, rate);
+            }
+            for (int i = 0; i < outputs.size(); ++i) {
+                DisplayTarget target = outputs.valueAt(i).target;
+                if (target.id != id) continue;
+                if (rate < 0) rate = refreshRate(id);
+                changed |= applyRefresh(target, rate);
+            }
+            if (!changed) return;
+        }
+        dispatch("Wayland display update failed");
+    }
+
+    private boolean applyRefresh(DisplayTarget target, int refresh) {
+        if (target.refresh == refresh) return false;
+        target.refresh = refresh;
+        if (target == shellDisplay && !nativeShellRefresh(handle, refresh))
+            onError("Cannot update Wayland workspace refresh rate");
+        for (int i = 0; i < outputs.size(); ++i) {
+            Output output = outputs.valueAt(i);
+            if (output.target == target && !nativeRefresh(output.handle, refresh))
+                failed(output.id, "Cannot update Wayland output refresh rate");
+        }
+        return true;
+    }
+
+    @Override public void setDisplay(long id, boolean workspace, int displayId) {
+        command(() -> {
+            Output output = workspace ? null : outputs.get(id);
+            DisplayTarget target = workspace ? (shell.owner() == id ? shellDisplay : null)
+                    : output == null ? null : output.target;
+            if (target == null || target.id == displayId) return;
+            target.id = displayId;
+            applyRefresh(target, displayId == Display.DEFAULT_DISPLAY ? 0 : refreshRate(displayId));
+        });
     }
 
     private void exportGuestSocket() throws IOException {
@@ -261,7 +294,13 @@ public final class WaylandServer extends IWaylandServer.Stub {
                 failed(id, "Cannot suspend Wayland output");
                 return;
             }
-            Output output = new Output(id, window, pointer, width, height);
+            DisplayTarget target = parent != null ? parent.target : shellOwner != 0 ? shellDisplay : new DisplayTarget();
+            if (target.refresh != 0 && !nativeRefresh(pointer, target.refresh)) {
+                nativeReleaseOutput(pointer);
+                failed(id, "Cannot set Wayland output refresh rate");
+                return;
+            }
+            Output output = new Output(id, window, pointer, width, height, target);
             outputs.put(id, output);
             nativeOutputs.put(pointer, output);
         });
@@ -429,6 +468,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
                 shellOutput(id, 0, 0, "Cannot configure Wayland shell output");
                 return;
             }
+            if (shellDisplay == null) shellDisplay = new DisplayTarget();
             shellOutput(id, width, height, "");
         });
     }
@@ -458,6 +498,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
         if (id == 0 || shell.owner() != id) return;
         // Native destruction publishes removals under the old owner before it is revoked.
         nativeShellOutput(handle, 0, 0);
+        shellDisplay = null;
         shell.release(id);
     }
 
@@ -704,8 +745,6 @@ public final class WaylandServer extends IWaylandServer.Stub {
 
     private void shutdown() {
         if (displays != null) displays.unregisterDisplayListener(displayListener);
-        if (choreographer != null) choreographer.removeFrameCallback(frameCallback);
-        frameRequested = false;
         contentFiles.close();
         if (eventDescriptor != null) {
             Looper.myQueue().removeOnFileDescriptorEventListener(eventDescriptor.getFileDescriptor());
@@ -753,8 +792,9 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private static native String nativeSocket(long server);
     private static native String nativeRendererDescription(long server);
     private static native void nativeStop(long server);
-    private static native void nativeFrame(long server, long timeNanos);
-    private static native void nativeUseFrameClock(long server, boolean enabled);
+    private static native boolean nativeFrameClock(long server, int refresh);
+    private static native boolean nativeRefresh(long output, int refresh);
+    private static native boolean nativeShellRefresh(long server, int refresh);
     private static native long nativeOpenOutput(long server, long window, int width, int height);
     private static native boolean nativeResize(long output, int width, int height);
     private static native boolean nativeViewport(long output, int x, int y, int width, int height);

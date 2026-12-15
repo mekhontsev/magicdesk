@@ -653,6 +653,12 @@ public final class WaylandSession implements AutoCloseable {
         public boolean isClosed() { return released.get(); }
         public CompletableFuture<Void> ready() { return ready.copy(); }
 
+        public void display(int displayId) {
+            handler.post(() -> {
+                if (!released.get() && !closed.get()) remote(() -> server.setDisplay(id, true, displayId));
+            });
+        }
+
         public void publishToplevel(Toplevel window, boolean removed) {
             java.util.Objects.requireNonNull(window);
             if (window.id() <= 0 || window.title() == null || window.appId() == null)
@@ -809,6 +815,10 @@ public final class WaylandSession implements AutoCloseable {
 
         public void focus(boolean focused) { command(() -> server.focus(id, focused)); }
         public void scale(double scale) { command(() -> server.scale(id, scale)); }
+        public void display(int displayId) {
+            if (parent != null || binding != null) throw new IllegalStateException("Output inherits its display");
+            command(() -> server.setDisplay(id, false, displayId));
+        }
         public void pointer(double x, double y) { command(() -> server.pointer(id, x, y)); }
         public void touch(int contact, HostedTouchPhase phase, double x, double y) {
             command(() -> server.touch(id, contact, phase.ordinal(), x, y));

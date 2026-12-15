@@ -4,6 +4,7 @@
 #include <time.h>
 #include <wlr/backend/interface.h>
 #include <wlr/interfaces/wlr_output.h>
+#include <wlr/render/swapchain.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output_layer.h>
 
@@ -17,8 +18,10 @@ struct Clock {
     void *context;
     uint64_t sequence;
     unsigned next_output;
-    int64_t last_tick;
-    bool armed, started, ticking;
+    int refresh;
+    int64_t deadline;
+    struct Output *ticking;
+    bool armed, started;
 };
 
 struct Output {
@@ -29,6 +32,8 @@ struct Output {
     struct wl_event_source *present;
     uint32_t present_sequence;
     uint64_t scheduled;
+    int refresh;
+    int64_t deadline;
 };
 
 static int64_t monotonic_ns(void) {
@@ -37,17 +42,54 @@ static int64_t monotonic_ns(void) {
     return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
 }
 
-static void schedule(struct Output *output) {
+int mdw_clock_refresh(struct wlr_output *base) {
+    struct Output *output = wl_container_of(base, output, base);
+    return output->refresh ? output->refresh : output->clock->refresh;
+}
+
+static int64_t period(struct Output *output) {
+    int rate = mdw_clock_refresh(&output->base);
+    return (1000000000000LL + rate / 2) / rate;
+}
+
+static bool uses_host(struct Output *output) {
+    return output->clock->request && mdw_clock_refresh(&output->base) == output->clock->refresh;
+}
+
+static void arm(struct Output *output) {
     struct Clock *clock = output->clock;
-    if (!output->scheduled) output->scheduled = ++clock->sequence;
-    if (clock->armed) return;
-    clock->armed = true;
-    if (clock->request) clock->request(clock->context);
-    else {
-        int64_t remaining = clock->last_tick + 16666667 - monotonic_ns();
-        /* EVENT_WAIT: fallback frame deadline; no timer remains armed at idle. */
-        wl_event_source_timer_update(clock->timer, remaining > 0 ? (remaining + 999999) / 1000000 : 1);
+    if (uses_host(output)) {
+        if (!clock->armed) {
+            clock->armed = true;
+            clock->request(clock->context);
+        }
+        return;
     }
+    if (clock->deadline && output->deadline && output->deadline >= clock->deadline) return;
+    int64_t now = monotonic_ns();
+    if (!output->deadline) output->deadline = now;
+    if (clock->deadline && output->deadline >= clock->deadline) return;
+    clock->deadline = output->deadline;
+    int64_t remaining = clock->deadline - now;
+    /* EVENT_WAIT: earliest independent output deadline; no periodic wakeups. */
+    wl_event_source_timer_update(clock->timer, remaining > 0 ? (remaining + 999999) / 1000000 : 1);
+}
+
+static void schedule(struct Output *output) {
+    if (output->scheduled) return;
+    output->scheduled = ++output->clock->sequence;
+    arm(output);
+}
+
+static void unschedule(struct Output *output) {
+    struct Clock *clock = output->clock;
+    output->scheduled = 0;
+    if (!clock->deadline || output->deadline != clock->deadline) return;
+    clock->deadline = 0;
+    wl_event_source_timer_update(clock->timer, 0);
+    struct Output *other;
+    wl_list_for_each(other, &clock->outputs, link)
+        if (other->scheduled && !uses_host(other)) arm(other);
 }
 
 static void needs_frame(struct wl_listener *listener, void *data) {
@@ -61,6 +103,7 @@ static void present(void *data) {
     output->present = NULL;
     struct wlr_output_event_present event = {
         .commit_seq = output->present_sequence, .presented = true,
+        .refresh = period(output),
     };
     wlr_output_send_present(&output->base, &event);
 }
@@ -84,12 +127,13 @@ static bool commit(struct wlr_output *base, const struct wlr_output_state *state
         output->present_sequence = base->commit_seq + 1;
         if (!output->present) output->present = wl_event_loop_add_idle(output->clock->loop, present, output);
         schedule(output);
-    } else output->scheduled = 0;
+    } else unschedule(output);
     return true;
 }
 
 static void output_destroy(struct wlr_output *base) {
     struct Output *output = wl_container_of(base, output, base);
+    unschedule(output);
     if (output->present) wl_event_source_remove(output->present);
     wl_list_remove(&output->needs_frame.link);
     wl_list_remove(&output->link);
@@ -105,7 +149,7 @@ struct wlr_output *mdw_clock_output(struct wlr_backend *base, unsigned width, un
     output->clock = clock;
     struct wlr_output_state state;
     wlr_output_state_init(&state);
-    wlr_output_state_set_custom_mode(&state, width, height, 60000);
+    wlr_output_state_set_custom_mode(&state, width, height, clock->refresh);
     wlr_output_init(&output->base, base, &output_impl, clock->loop, &state);
     wlr_output_state_finish(&state);
     output->needs_frame.notify = needs_frame;
@@ -119,43 +163,107 @@ struct wlr_output *mdw_clock_output(struct wlr_backend *base, unsigned width, un
     return &output->base;
 }
 
-void mdw_clock_tick(struct wlr_backend *base, int64_t time_ns) {
-    struct Clock *clock = wl_container_of(base, clock, base);
-    clock->armed = false;
-    clock->last_tick = time_ns;
-    clock->ticking = true;
+static void tick(struct Clock *clock, int64_t time_ns, bool host) {
     uint64_t through = clock->sequence;
     struct Output *output, *next;
     wl_list_for_each_safe(output, next, &clock->outputs, link) {
-        if (!output->scheduled || output->scheduled > through) continue;
+        if (!output->scheduled || output->scheduled > through || uses_host(output) != host) continue;
+        if (!host && output->deadline > time_ns) {
+            arm(output);
+            continue;
+        }
+        // Keep sub-millisecond phase across timer rounding, but never catch up
+        // missed frames in a burst after backpressure or idle.
+        if (!host) {
+            int64_t step = period(output);
+            output->deadline += step;
+            if (output->deadline <= time_ns) output->deadline = time_ns + step;
+        }
         output->scheduled = 0;
+        clock->ticking = output;
         wlr_output_send_frame(&output->base);
+        clock->ticking = NULL;
     }
-    clock->ticking = false;
+}
+
+void mdw_clock_tick(struct wlr_backend *base, int64_t time_ns) {
+    struct Clock *clock = wl_container_of(base, clock, base);
+    if (!clock->armed) return;
+    clock->armed = false;
+    tick(clock, time_ns, true);
 }
 
 bool mdw_clock_frame_ready(struct wlr_output *base) {
     struct Output *output = wl_container_of(base, output, base);
-    if (output->clock->ticking) return true;
-    schedule(output);
+    if (output->clock->ticking == output) return true;
+    if (base->enabled) schedule(output);
     return false;
 }
 
 static int timer_tick(void *data) {
     struct Clock *clock = data;
-    mdw_clock_tick(&clock->base, monotonic_ns());
+    clock->deadline = 0;
+    tick(clock, monotonic_ns(), false);
     return 0;
 }
 
-void mdw_clock_set_host(struct wlr_backend *base, void (*request)(void *), void *context) {
+bool mdw_clock_commit_geometry(struct wlr_output *native, struct wlr_output_state *state) {
+    // This backend consumes no pixels. Attach a modeset buffer without
+    // wlroots' implicit GPU clear, independently of any in-flight render.
+    if (native->renderer) {
+        if (!wlr_output_configure_primary_swapchain(native, state, &native->swapchain)) return false;
+        struct wlr_buffer *buffer = wlr_swapchain_acquire(native->swapchain, NULL);
+        if (!buffer) return false;
+        wlr_output_state_set_buffer(state, buffer);
+        wlr_buffer_unlock(buffer);
+    }
+    return wlr_output_commit_state(native, state);
+}
+
+static bool apply_refresh(struct Output *output) {
+    struct wlr_output *base = &output->base;
+    int rate = mdw_clock_refresh(base);
+    if (!base->enabled || rate == base->refresh) return true;
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    wlr_output_state_set_custom_mode(&state, base->width, base->height, rate);
+    bool ok = mdw_clock_commit_geometry(base, &state);
+    wlr_output_state_finish(&state);
+    return ok;
+}
+
+bool mdw_clock_set_refresh(struct wlr_output *base, int refresh) {
+    if (refresh && (refresh < 1000 || refresh > 1000000)) return false;
+    struct Output *output = wl_container_of(base, output, base);
+    if (output->refresh == refresh) return true;
+    bool pending = output->scheduled != 0;
+    if (pending) unschedule(output);
+    int previous = output->refresh;
+    output->refresh = refresh;
+    output->deadline = 0;
+    bool ok = apply_refresh(output);
+    if (!ok) output->refresh = previous;
+    if (pending) schedule(output);
+    return ok;
+}
+
+bool mdw_clock_set_host(struct wlr_backend *base, int refresh, void (*request)(void *), void *context) {
     struct Clock *clock = wl_container_of(base, clock, base);
-    wl_event_source_timer_update(clock->timer, 0);
+    if (clock->deadline) wl_event_source_timer_update(clock->timer, 0);
+    clock->deadline = 0;
+    clock->refresh = refresh >= 1000 && refresh <= 1000000 ? refresh : 60000;
     clock->request = request;
     clock->context = context;
     clock->armed = false;
+    bool ok = true;
     struct Output *output;
-    wl_list_for_each(output, &clock->outputs, link)
-        if (output->scheduled) schedule(output);
+    wl_list_for_each(output, &clock->outputs, link) {
+        // Do not restart the cadence of an unrelated external display.
+        if (!output->refresh || uses_host(output)) output->deadline = 0;
+        if (!apply_refresh(output)) ok = false;
+        if (output->scheduled) arm(output);
+    }
+    return ok;
 }
 
 static bool start(struct wlr_backend *base) {
@@ -194,6 +302,7 @@ struct wlr_backend *mdw_clock_create(struct wl_event_loop *loop) {
     struct Clock *clock = calloc(1, sizeof(*clock));
     if (!clock) return NULL;
     clock->loop = loop;
+    clock->refresh = 60000;
     clock->timer = wl_event_loop_add_timer(loop, timer_tick, clock);
     if (!clock->timer) { free(clock); return NULL; }
     wlr_backend_init(&clock->base, &backend_impl);

@@ -36,7 +36,7 @@ public final class WaylandHostBindingTest {
                 void close() { log.add("exchange"); throw new IllegalStateException("exchange"); }
             }
             static class Family extends Handle { Family() { super("family"); } void refresh() { } }
-            void updateDensity() { } void updateExchangeFocus() { }
+            void updateDisplay() { } void updateExchangeFocus() { }
             Family bindFamily(boolean t) { return new Family(); }
             boolean closed;
             final Activity activity; final HostedSurfaceView surface; final WaylandSessions.Session session;

@@ -29,6 +29,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
     private boolean shellTest;
     private boolean dmabuf;
     private boolean pacing;
+    private int pacingDisplay = android.view.Display.DEFAULT_DISPLAY;
     private final CompletableFuture<Void> monitorResized = new CompletableFuture<>();
     private int frameWidth = 80, frameHeight = 60;
     private final WaylandPacingSamples pacingSamples = new WaylandPacingSamples();
@@ -46,6 +47,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
         dmabuf = arguments != null && Boolean.parseBoolean(arguments.getString("dmabuf"));
         pacing = arguments != null && Boolean.parseBoolean(arguments.getString("pacing"));
         if (arguments != null) {
+            pacingDisplay = Integer.parseInt(arguments.getString("pacing_display", "0"));
             frameWidth = Integer.parseInt(arguments.getString("width", "80"));
             frameHeight = Integer.parseInt(arguments.getString("height", "60"));
         }
@@ -207,6 +209,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
                     long window = await(mapped, "application mapping");
                     geometry.get(15, TimeUnit.SECONDS);
                     try (var output = session.get().openOutput(window, frameWidth, frameHeight)) {
+                        if (pacing) output.display(pacingDisplay);
                         output.setSurface(images.getSurface(), frameWidth, frameHeight);
                         if (workspace != null) {
                             workspace.exercise(output);
@@ -282,7 +285,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
                     density = context.getResources().getDisplayMetrics().densityDpi;
                     scope = panels.shellScope();
                     initialWorkArea = scope.snapshot().workArea();
-                    binding = new WaylandShellBinding(session, scope, density, this);
+                    binding = new WaylandShellBinding(session, scope, workspaceDisplay, density, this);
                     windows = binding.host(activity.shellSurfaceHost(state -> new WaylandSurfaceOutput(
                             binding.openOutput(state.id(), state.bounds().width(), state.bounds().height()), true)),
                             activity.shellPresentation());
@@ -514,7 +517,8 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
         ShellFixture(WaylandSession session, Handler main) {
             runOnMainSync(() -> {
                 scope.resize(new ShellBounds(0, 0, 64, 100), new ShellBounds(0, 0, 64, 100));
-                binding.set(new WaylandShellBinding(session, scope, 160, new WaylandShellBinding.Listener() {
+                binding.set(new WaylandShellBinding(session, scope, android.view.Display.DEFAULT_DISPLAY,
+                        160, new WaylandShellBinding.Listener() {
                     @Override public void geometryChanged(long id) {
                         var value = binding.get().geometry(id);
                         if (value == null || !value.mapped()) return;
