@@ -112,8 +112,10 @@ sdk.dir=/absolute/path/to/android-sdk
 ```
 
 Termux builds use `$PREFIX/bin/clang` and `$PREFIX/bin/llvm-strip`, not the
-NDK's desktop tools. Native helpers use the NDK's ARM64 startup objects and
-link stubs for API 34 and the same NDK's static libc, libm and libdl archives.
+NDK's desktop tools. The helpers and hosted graphics libraries link against
+the NDK's ARM64 startup objects and API 34 stubs, independently of the phone's
+system libraries and Termux's target API. Native helpers also use that
+NDK's static libc, libm and libdl archives.
 If the pinned installation lacks those files or is absent, Gradle selects
 the newest installed stable NDK 27.x that provides them.
 APK packaging strips debug sections and

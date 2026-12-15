@@ -1,56 +1,12 @@
-def termuxPrefix = System.getenv('PREFIX')
-def termuxCompiler = termuxPrefix == null
-        ? null : file("${termuxPrefix}/bin/clang")
-def termuxNativeHost = termuxCompiler?.isFile()
-        && termuxPrefix.startsWith('/data/data/com.termux/')
+apply from: rootProject.file('gradle/native-target.gradle')
+def termuxCompiler = nativeTargetFiles.compiler
+def termuxNativeHost = nativeTargetFiles.termux
+def nativeTarget = nativeTargetFiles.target
+def ndkInput = nativeTargetFiles.ndkInput
 def nativeOutputRoot = layout.buildDirectory
         .dir('generated/magicdeskNative').get().asFile
-def nativeTarget = "aarch64-linux-android${android.defaultConfig.minSdk}"
-
 android.sourceSets.main.jniLibs.srcDir nativeOutputRoot
 
-// The API directory supplies startup objects and dynamic stubs. The
-// architecture directory supplies the static libraries from the same NDK.
-def termuxApiLibraries = { File home ->
-    def prebuilts = new File(home, 'toolchains/llvm/prebuilt').listFiles() ?: []
-    def required = ['libc.so', 'libm.so', 'libdl.so', 'crtbegin_static.o',
-                    'crtbegin_dynamic.o', 'crtend_android.o', 'crtbegin_so.o', 'crtend_so.o']
-    prebuilts.sort().collect { prebuilt ->
-        new File(prebuilt, "sysroot/usr/lib/aarch64-linux-android/${android.defaultConfig.minSdk}")
-    }.find { dir ->
-        required.every { new File(dir, it).isFile() } &&
-                ['libc.a', 'libm.a', 'libdl.a'].every { new File(dir.parentFile, it).isFile() }
-    }
-}
-
-// Desktop builds execute the pinned toolchain. Termux only links against
-// target files, so a complete side-by-side installation of the same major
-// is sufficient. An explicit selection must never silently change.
-def ndkInput = objects.property(String)
-ndkInput.set(providers.provider {
-    def explicit = System.getenv('ANDROID_NDK_HOME') ?: System.getenv('ANDROID_NDK_ROOT')
-    def preferred = explicit ? file(explicit) : new File(
-            androidComponents.sdkComponents.sdkDirectory.get().asFile, "ndk/${android.ndkVersion}")
-    if (!termuxNativeHost) return preferred.absolutePath
-
-    def api = termuxApiLibraries(preferred)
-    if (!api && !explicit) {
-        def major = android.ndkVersion.tokenize('.')[0]
-        def siblings = preferred.parentFile.listFiles() ?: []
-        def candidates = siblings.findAll {
-            it != preferred && it.name ==~ /\d+\.\d+\.\d+/ && it.name.startsWith(major + '.')
-        }.sort { a, b ->
-            def x = a.name.tokenize('.'), y = b.name.tokenize('.')
-            (y[1].toInteger() <=> x[1].toInteger()) ?: (y[2].toInteger() <=> x[2].toInteger())
-        }
-        api = candidates.findResult { termuxApiLibraries(it) }
-        if (api) logger.lifecycle("Termux: using Android API ${android.defaultConfig.minSdk} link files from ${api}")
-    }
-    if (!api) throw new GradleException("Missing ${nativeTarget} link files in ${preferred}; "
-            + "install NDK ${android.ndkVersion} or set ANDROID_NDK_HOME")
-    return api.absolutePath
-})
-ndkInput.finalizeValueOnRead()
 def termuxLinkOptions = ndkInput.map { api ->
     ['-fno-termux-rpath', '-B' + api, '-L' + api, '-L' + new File(api).parent]
 }

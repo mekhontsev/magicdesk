@@ -28,13 +28,18 @@ dependencies {
 }
 
 if (termux) {
+    apply from: rootProject.file('gradle/native-target.gradle')
+    def linkFlags = nativeTargetFiles.sharedLinkFlags
     def configure = tasks.register('configureGraphics', Exec) {
+        inputs.property 'linkFlags', linkFlags
         inputs.files 'src/main/cpp/presentation/CMakeLists.txt', 'src/main/cpp/graphics/CMakeLists.txt'
         outputs.file new File(nativeDirectory, 'build.ninja')
-        commandLine 'cmake', '-S', file('src/main/cpp/presentation'), '-B', nativeDirectory, '-G', 'Ninja',
+        doFirst {
+            commandLine 'cmake', '-S', file('src/main/cpp/presentation'), '-B', nativeDirectory, '-G', 'Ninja',
                 '-DCMAKE_C_COMPILER=clang', '-DCMAKE_C_FLAGS=--target=aarch64-linux-android34',
                 "-DJNI_INCLUDE_DIR=${System.getProperty('java.home')}/include",
-                '-DCMAKE_SHARED_LINKER_FLAGS=-L/system/lib64 -fno-termux-rpath -Wl,-z,max-page-size=16384'
+                "-DCMAKE_SHARED_LINKER_FLAGS=${linkFlags.get()} -Wl,-z,max-page-size=16384"
+        }
     }
     def build = tasks.register('buildGraphics', Exec) {
         dependsOn configure

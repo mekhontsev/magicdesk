@@ -40,18 +40,23 @@ android {
 tasks.named('preBuild').configure { dependsOn collectLicenses }
 
 if (termux) {
+    apply from: rootProject.file('gradle/native-target.gradle')
+    def linkFlags = nativeTargetFiles.sharedLinkFlags
+    def api = nativeTargetFiles.ndkInput
     def configureNative = tasks.register('configureNative', Exec) {
+        inputs.property 'linkFlags', linkFlags
         inputs.files fileTree(new File(fork, 'lorie/src/main/cpp')) { include '**/*.cmake', 'CMakeLists.txt' }
         inputs.file 'src/main/cpp/CMakeLists.txt'
         outputs.file new File(nativeDirectory, 'build.ninja')
-        commandLine 'cmake', '-S', file('src/main/cpp'), '-B', nativeDirectory,
+        doFirst {
+            commandLine 'cmake', '-S', file('src/main/cpp'), '-B', nativeDirectory,
                 '-G', 'Ninja', '-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++',
                 '-DCMAKE_ANDROID_ARCH_ABI=arm64-v8a', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
                 '-DCMAKE_C_FLAGS=--target=aarch64-linux-android34 -DANDROID -ffunction-sections -fdata-sections',
                 '-DCMAKE_CXX_FLAGS=--target=aarch64-linux-android34 -DANDROID -ffunction-sections -fdata-sections',
-                '-DLORIE_ANDROID_LIBDIR=/system/lib64',
-                // Termux's optional multilib stubs can predate our API 34 baseline.
-                '-DCMAKE_SHARED_LINKER_FLAGS=-L/system/lib64 -fno-termux-rpath -Wl,-z,max-page-size=16384 -Wl,--gc-sections'
+                "-DLORIE_ANDROID_LIBDIR=${api.get()}",
+                "-DCMAKE_SHARED_LINKER_FLAGS=${linkFlags.get()} -Wl,-z,max-page-size=16384 -Wl,--gc-sections"
+        }
     }
     def buildNative = tasks.register('buildNative', Exec) {
         dependsOn configureNative

@@ -77,18 +77,22 @@ def packageNative = tasks.register('packageNative', Sync) {
 tasks.named('preBuild').configure { dependsOn packageNative, collectLicenses }
 
 if (!suppliedRuntime.isPresent()) {
+    apply from: rootProject.file('gradle/native-target.gradle')
+    def linkFlags = nativeTargetFiles.sharedLinkFlags
     def configureDependencies = tasks.register('configureDependencies', Exec) {
         inputs.files fileTree('native-deps')
         inputs.property 'meson', meson
         outputs.file new File(dependencyDirectory, 'build.ninja')
         inputs.property 'termux', termux
-        if (!termux) inputs.property 'ndkDirectory', ndkDirectory.map { it.path }
+        if (termux) inputs.property 'linkFlags', linkFlags
+        else inputs.property 'ndkDirectory', ndkDirectory.map { it.path }
         doFirst {
             if (!termux && System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('win'))
                 throw new GradleException('Build the Wayland runtime on Linux/Termux first and set magicDeskWaylandRuntime to its exported directory. See docs/wayland.md.')
             def target = termux ? [
                     '-DCMAKE_C_COMPILER=clang', '-DCMAKE_C_FLAGS=--target=aarch64-linux-android34',
-                    '-DCMAKE_EXE_LINKER_FLAGS=-fno-termux-rpath'
+                    '-DCMAKE_EXE_LINKER_FLAGS=-fno-termux-rpath',
+                    "-DCMAKE_SHARED_LINKER_FLAGS=${linkFlags.get()}"
             ] : [
                     "-DCMAKE_TOOLCHAIN_FILE=${ndkDirectory.get()}/build/cmake/android.toolchain.cmake",
                     '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-34'

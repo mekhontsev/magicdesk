@@ -625,14 +625,15 @@ separate client, viewer and session close operations.
 
 ```sh
 ctest --test-dir wayland-runtime/build/dependencies --output-on-failure
+api="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/34"
 cmake -S wayland-runtime/src/main/cpp -B build/wayland-portable -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug -DMDW_BUILD_JNI=ON \
   -DMDW_DEPENDENCY_PREFIX="$PWD/wayland-runtime/build/dependencies/prefix" \
   -DMDW_WLR_PROTOCOL_DIR="$PWD/wayland-runtime/build/dependencies/wlroots-prefix/src/wlroots/protocol" \
   -DWAYLAND_SCANNER="$PWD/wayland-runtime/build/dependencies/host/bin/wayland-scanner" \
   -DCMAKE_C_FLAGS=--target=aarch64-linux-android34 \
-  -DCMAKE_SHARED_LINKER_FLAGS=-fno-termux-rpath \
-  -DCMAKE_EXE_LINKER_FLAGS=-fno-termux-rpath
+  "-DCMAKE_SHARED_LINKER_FLAGS=-fno-termux-rpath -B\"$api\" -L\"$api\"" \
+  "-DCMAKE_EXE_LINKER_FLAGS=-fno-termux-rpath -B\"$api\" -L\"$api\""
 cmake --build build/wayland-portable
 env -u LD_PRELOAD -u LD_LIBRARY_PATH XKB_CONFIG_ROOT="$PREFIX/share/X11/xkb" \
   ctest --test-dir build/wayland-portable --output-on-failure
