@@ -120,6 +120,68 @@ MdgImage *mdg_image_cpu(MdgDevice *device, unsigned width, unsigned height,
     return image;
 }
 
+void mdg_copy_rows(void *dst, size_t row, const void *src, size_t stride, size_t bytes, unsigned height) {
+    if (bytes == row && row == stride) {
+        memcpy(dst, src, bytes * height);
+        return;
+    }
+    for (unsigned y = 0; y < height; ++y)
+        memcpy((uint8_t *)dst + y * row, (const uint8_t *)src + y * stride, bytes);
+}
+
+MdgImage *mdg_image_snapshot(MdgDevice *device, unsigned width, unsigned height,
+        size_t stride, MdgFormat format, const void *pixels) {
+    if (!device || !pixels || (unsigned)format > MDG_BGRX || !valid_stride(width, height, stride)) return NULL;
+    size_t row = (size_t)width * 4;
+    MdgSnapshot *snapshot = malloc(sizeof(*snapshot) + row * height);
+    if (!snapshot) return NULL;
+    mdg_copy_rows(snapshot->pixels, row, pixels, stride, row, height);
+    snapshot->regions[0] = (MdgClip){0, 0, width, height};
+    snapshot->count = 1;
+    MdgImage *image = mdg_image_cpu(device, width, height, row, format, snapshot->pixels);
+    if (image) image->snapshot = snapshot;
+    else free(snapshot);
+    return image;
+}
+
+static MdgClip enclosing(MdgClip a, MdgClip b) {
+    int x = a.x < b.x ? a.x : b.x, y = a.y < b.y ? a.y : b.y;
+    int right = a.x + a.width, bottom = a.y + a.height;
+    if (right < b.x + b.width) right = b.x + b.width;
+    if (bottom < b.y + b.height) bottom = b.y + b.height;
+    return (MdgClip){x, y, right - x, bottom - y};
+}
+
+/* Preserve sparse updates across commits. Keep transfer regions disjoint,
+ * falling back to one enclosing upload for fragmented damage. */
+static void damage(MdgSnapshot *snapshot, MdgClip box) {
+    for (unsigned i = 0; i < snapshot->count;) {
+        MdgClip other = snapshot->regions[i];
+        if (box.x >= other.x + other.width || other.x >= box.x + box.width ||
+            box.y >= other.y + other.height || other.y >= box.y + box.height) {
+            ++i;
+            continue;
+        }
+        box = enclosing(box, other);
+        snapshot->regions[i] = snapshot->regions[--snapshot->count];
+        i = 0;
+    }
+    if (snapshot->count == MDG_UPLOAD_REGIONS)
+        while (snapshot->count) box = enclosing(box, snapshot->regions[--snapshot->count]);
+    snapshot->regions[snapshot->count++] = box;
+}
+
+bool mdg_image_update(MdgImage *image, size_t stride, const void *pixels, MdgClip region) {
+    if (!image || !image->snapshot || !pixels || !valid_stride(image->width, image->height, stride) ||
+        region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||
+        region.x > (int)image->width - region.width || region.y > (int)image->height - region.height) return false;
+    size_t x = (size_t)region.x * 4;
+    mdg_copy_rows(image->snapshot->pixels + region.y * image->stride + x, image->stride,
+        (const uint8_t *)pixels + region.y * stride + x, stride, (size_t)region.width * 4, region.height);
+    if (image->gpu) damage(image->snapshot, region);
+    return true;
+}
+
 MdgImage *mdg_image_hardware(MdgDevice *device, AHardwareBuffer *buffer) {
 #ifdef MDG_ANDROID
     if (!buffer) return NULL;
@@ -172,6 +234,7 @@ void mdg_image_unref(MdgImage *image) {
     if (image->fence >= 0) close(image->fence);
     if (image->dmabuf_fd >= 0) close(image->dmabuf_fd);
     free(image->owned_pixels);
+    free(image->snapshot);
     free(image);
 }
 unsigned mdg_image_width(const MdgImage *image) { return image ? image->width : 0; }

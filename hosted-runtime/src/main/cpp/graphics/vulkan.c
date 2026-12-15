@@ -215,7 +215,7 @@ bool mdg_vk_create(MdgDevice *device) {
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = gpu->family};
     if (gpu->CreateCommandPool(gpu->device, &pool, NULL, &gpu->pool) || !pipeline(gpu)) goto fail;
     static const uint8_t white[] = {255, 255, 255, 255};
-    gpu->white = mdg_image_cpu(device, 1, 1, 4, MDG_RGBA, white);
+    gpu->white = mdg_image_snapshot(device, 1, 1, 4, MDG_RGBA, white);
     if (!gpu->white || !gpu->white->gpu) goto fail;
     snprintf(device->description, sizeof(device->description),
         "backend=vulkan, device=%.240s, vendorId=0x%04x, deviceId=0x%04x, api=%u.%u.%u, driverVersion=0x%08x",
@@ -260,7 +260,9 @@ bool mdg_vk_image(MdgImage *image) {
     Image *native = calloc(1, sizeof(*native));
     if (!native) return false;
     image->gpu = native;
-    VkFormat format = image->format == MDG_BGRA || image->format == MDG_BGRX ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
+    // Keep transfer destinations RGBA. Some drivers do image-sized CPU work
+    // even for small BGRA transfers. Imported attachments keep their format.
+    VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
     VkExternalMemoryImageCreateInfo external = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
         .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID};
     VkAndroidHardwareBufferFormatPropertiesANDROID ahb_format = {.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID};
@@ -290,6 +292,10 @@ bool mdg_vk_image(MdgImage *image) {
     if (gpu->AllocateMemory(gpu->device, &allocate, NULL, &native->memory) || gpu->BindImageMemory(gpu->device, native->image, native->memory, 0)) goto fail;
     VkImageViewCreateInfo view = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = native->image, .viewType = VK_IMAGE_VIEW_TYPE_2D,
         .format = format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (!image->hardware && (image->format == MDG_BGRA || image->format == MDG_BGRX)) {
+        view.components.r = VK_COMPONENT_SWIZZLE_B;
+        view.components.b = VK_COMPONENT_SWIZZLE_R;
+    }
     if (gpu->CreateImageView(gpu->device, &view, NULL, &native->view)) goto fail;
     if (native->attachment) {
         VkFramebufferCreateInfo framebuffer = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
@@ -379,13 +385,65 @@ static void barrier(Gpu *gpu, Pass *pass, MdgImage *image, VkImageLayout from, V
         0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
+static VkDeviceSize region_bytes(MdgClip box) {
+    return (VkDeviceSize)box.width * box.height * 4;
+}
+
+static VkDeviceSize cpu_upload_size(const MdgImage *image) {
+    if (!image->snapshot) return (VkDeviceSize)image->width * image->height * 4;
+    VkDeviceSize bytes = 0;
+    for (unsigned i = 0; i < image->snapshot->count; ++i)
+        bytes += region_bytes(image->snapshot->regions[i]);
+    return bytes;
+}
+
+static void upload_cpu(Gpu *gpu, Pass *pass, MdgImage *image, VkDeviceSize *offset) {
+    Image *source = image->gpu;
+    unsigned count = image->snapshot ? image->snapshot->count : 1;
+    VkBufferImageCopy copies[MDG_UPLOAD_REGIONS];
+    for (unsigned i = 0; i < count; ++i) {
+        MdgClip box = image->snapshot ? image->snapshot->regions[i] : (MdgClip){0, 0, image->width, image->height};
+        size_t row = (size_t)box.width * 4;
+        mdg_copy_rows((uint8_t *)pass->mapped + *offset, row,
+            (const uint8_t *)image->pixels + box.y * image->stride + box.x * 4, image->stride, row, box.height);
+        copies[i] = (VkBufferImageCopy){.bufferOffset = *offset,
+            .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .imageOffset = {box.x, box.y, 0}, .imageExtent = {box.width, box.height, 1}};
+        *offset += region_bytes(box);
+    }
+    gpu->CmdCopyBufferToImage(pass->command, pass->upload, source->image,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, count, copies);
+}
+
+static bool upload_dma(Gpu *gpu, Pass *pass, MdgImage *image, VkDeviceSize *offset) {
+    Image *source = image->gpu;
+    unsigned rows = source->dma_rows;
+    VkBufferImageCopy copy = {.bufferOffset = image->dmabuf_offset, .bufferRowLength = image->stride / 4,
+        .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {image->width, rows, 1}};
+    mdg_vk_dmabuf_barrier(gpu, pass, source, true);
+    if (rows) gpu->CmdCopyBufferToImage(pass->command, source->dma_buffer,
+        source->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    if (rows < image->height) {
+        if (!mdg_vk_dmabuf_tail(image, (uint8_t *)pass->mapped + *offset)) return false;
+        copy.bufferOffset = *offset;
+        copy.bufferRowLength = 0;
+        copy.imageOffset.y = rows;
+        copy.imageExtent.height = image->height - rows;
+        gpu->CmdCopyBufferToImage(pass->command, pass->upload,
+            source->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        *offset += (VkDeviceSize)image->width * (image->height - rows) * 4;
+    }
+    mdg_vk_dmabuf_barrier(gpu, pass, source, false);
+    return true;
+}
+
 bool mdg_vk_submit(MdgPass *pass) {
     Gpu *gpu = pass->device->gpu;
     Image *target = pass->target->gpu;
     if (gpu->lost || !target || !target->attachment) return false;
     MdgImage *images[MDG_MAX_DRAWS + 1];
     unsigned image_count = 0;
-    VkDeviceSize upload_size = 0;
+    VkDeviceSize cpu_bytes = 0, tail_bytes = 0;
     for (unsigned i = 0; i < pass->count; ++i) {
         MdgImage *image = pass->commands[i].solid ? gpu->white : pass->commands[i].draw.image;
         if (!image->gpu) return false;
@@ -393,13 +451,13 @@ bool mdg_vk_submit(MdgPass *pass) {
         while (j < image_count && images[j] != image) ++j;
         if (j != image_count) continue;
         images[image_count++] = image;
-        if (!image->hardware && image->dmabuf_fd < 0) upload_size += (VkDeviceSize)image->width * image->height * 4;
-        if (image->dmabuf_fd >= 0) upload_size += (VkDeviceSize)image->width *
+        if (!image->hardware && image->dmabuf_fd < 0) cpu_bytes += cpu_upload_size(image);
+        if (image->dmabuf_fd >= 0) tail_bytes += (VkDeviceSize)image->width *
             (image->height - ((Image *)image->gpu)->dma_rows) * 4;
     }
     if (!pass->gpu && !pass_create(pass)) { mdg_vk_pass_destroy(pass); return false; }
     Pass *native = pass->gpu;
-    if (!upload_create(gpu, native, upload_size)) return false;
+    if (!upload_create(gpu, native, cpu_bytes + tail_bytes)) return false;
     if (gpu->ResetCommandBuffer(native->command, 0) || gpu->ResetFences(gpu->device, 1, &native->fence)) return false;
     VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     if (gpu->BeginCommandBuffer(native->command, &begin)) return false;
@@ -410,33 +468,15 @@ bool mdg_vk_submit(MdgPass *pass) {
             barrier(gpu, native, image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 0, VK_ACCESS_SHADER_READ_BIT, true, false);
         } else {
-            bool dma = image->dmabuf_fd >= 0;
-            if (dma) mdg_vk_dmabuf_barrier(gpu, native, source, true);
-            else for (unsigned y = 0; y < image->height; ++y)
-                    memcpy((uint8_t *)native->mapped + offset + (size_t)y * image->width * 4,
-                        (const uint8_t *)image->pixels + y * image->stride, (size_t)image->width * 4);
-            barrier(gpu, native, image, source->initialized ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
-                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_MEMORY_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, false, false);
-            unsigned rows = dma ? source->dma_rows : image->height;
-            VkBufferImageCopy copy = {.bufferOffset = dma ? image->dmabuf_offset : offset,
-                .bufferRowLength = dma ? image->stride / 4 : 0, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                .imageExtent = {image->width, rows, 1}};
-            if (rows) gpu->CmdCopyBufferToImage(native->command, dma ? source->dma_buffer : native->upload,
-                source->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-            if (dma && rows < image->height) {
-                if (!mdg_vk_dmabuf_tail(image, (char *)native->mapped + offset)) return false;
-                copy.bufferOffset = offset;
-                copy.bufferRowLength = 0;
-                copy.imageOffset.y = rows;
-                copy.imageExtent.height = image->height - rows;
-                gpu->CmdCopyBufferToImage(native->command, native->upload,
-                    source->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-                offset += (VkDeviceSize)image->width * (image->height - rows) * 4;
-            }
-            if (dma) mdg_vk_dmabuf_barrier(gpu, native, source, false);
+            // Private sampling images stay shader-readable across submissions.
+            if (image->snapshot && !image->snapshot->count) continue;
+            barrier(gpu, native, image, source->initialized ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, false, false);
+            if (image->dmabuf_fd >= 0) {
+                if (!upload_dma(gpu, native, image, &offset)) return false;
+            } else upload_cpu(gpu, native, image, &offset);
             barrier(gpu, native, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, false, false);
-            if (!dma) offset += (VkDeviceSize)image->width * image->height * 4;
         }
     }
     barrier(gpu, native, pass->target, pass->preserve && target->initialized ?
@@ -476,7 +516,7 @@ bool mdg_vk_submit(MdgPass *pass) {
         gpu->CmdDraw(native->command, 4, 1, 0, 0);
     }
     gpu->CmdEndRenderPass(native->command);
-    for (unsigned i = 0; i < image_count; ++i)
+    for (unsigned i = 0; i < image_count; ++i) if (images[i]->hardware)
         barrier(gpu, native, images[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
             VK_ACCESS_SHADER_READ_BIT, 0, false, true);
     barrier(gpu, native, pass->target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -508,7 +548,11 @@ bool mdg_vk_submit(MdgPass *pass) {
         .signalSemaphoreCount = 1, .pSignalSemaphores = &native->ready};
     if (gpu->QueueSubmit(gpu->queue, 1, &submit, native->fence)) { gpu->lost = true; return false; }
     pass->submitted = true;
-    for (unsigned i = 0; i < image_count; ++i) ((Image *)images[i]->gpu)->initialized = true;
+    pass->device->stats.cpu_upload_bytes += cpu_bytes;
+    for (unsigned i = 0; i < image_count; ++i) {
+        ((Image *)images[i]->gpu)->initialized = true;
+        if (images[i]->snapshot) images[i]->snapshot->count = 0;
+    }
     VkSemaphoreGetFdInfoKHR export = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
         .semaphore = native->ready, .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT};
     int fd = -1;

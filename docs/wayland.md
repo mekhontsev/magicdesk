@@ -468,6 +468,12 @@ applied during composition. Damage retirement prevents unchanged shell surfaces
 from continuously submitting frames. Host protocol events are flushed before a
 blocking dispatch, so idle scenes do not delay close, configure or input events.
 
+For SHM content, the compositor retains a snapshot independent of the client's
+buffer lifetime. Updates copy the rectangles supplied by wlroots. Reusing an
+unchanged texture needs no additional CPU upload, even across outputs. The
+renderer test checks the pixels and Vulkan transfer size for initial, empty,
+full and disjoint updates.
+
 `WaylandViewGeometry` publishes immutable paint bounds and exact input rectangles
 for a rendered family, including popups and subsurfaces. Coordinates are relative
 to the family's scene origin and may be negative. Geometry has its own revision
@@ -720,8 +726,21 @@ presentation feedback period (ns), client frame intervals, the frame ending
 the longest interval, and commit-to-ImageReader latency. The optional server
 timing probe (`MAGICDESK_WAYLAND_MEASURE_FRAMES=1`) measures native VSYNC
 callbacks, not independent timer ticks. Neither measures physical scanout.
+
 `wayland-runtime/tests/measure_runtime.py` records repeated runs, CPU-frequency snapshots and
 optionally alternates an ABI-compatible executor library with `--baseline`.
+By default the client allocates a fresh scale-1 buffer for every frame.
+`--damage partial` and `--damage full` reuse released scale-2 SHM buffers
+and damage either a 32 x 32 region or the entire buffer. For direct
+instrumentation use `-e pacing true -e pacing_damage partial` or `full`.
+Compare runs at a stable display rate: the initial presentation feedback
+and the last reported output mode can differ during a system mode switch.
+
+On NX809J/API 36 at 120 Hz, the 1984 x 1139 fixture (3968 x 2278 SHM)
+delivered 120 distinct samples per run. Median client interval and
+commit-to-ImageReader latency were 8.35 and 11.45 ms for partial damage,
+16.66 and 26.34 ms for full damage.
+
 The native `wayland-clock` fixture checks coalescing, independent outputs,
 idle suppression, mixed rates, clock replacement and destruction with pending requests.
 On NX809J/API 36, three 1280x720 runs of 120 frames at 120 Hz measured

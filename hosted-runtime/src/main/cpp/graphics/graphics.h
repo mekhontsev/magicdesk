@@ -12,7 +12,7 @@ extern "C" {
 typedef struct MdgDevice MdgDevice;
 typedef struct MdgImage MdgImage;
 typedef struct MdgPass MdgPass;
-typedef struct { uint64_t gpu_frames, software_frames, failed_frames, dma_tail_bytes; } MdgStats;
+typedef struct { uint64_t gpu_frames, software_frames, failed_frames, dma_tail_bytes, cpu_upload_bytes; } MdgStats;
 typedef enum { MDG_SUBMIT_FAILED, MDG_SUBMIT_OK, MDG_SUBMIT_DEFERRED } MdgSubmitResult;
 typedef struct AHardwareBuffer AHardwareBuffer;
 typedef struct ANativeWindow ANativeWindow;
@@ -75,6 +75,11 @@ void mdg_device_collect(MdgDevice *device);
 MdgImage *mdg_image_create(MdgDevice *device, unsigned width, unsigned height);
 MdgImage *mdg_image_cpu(MdgDevice *device, unsigned width, unsigned height,
     size_t stride, MdgFormat format, const void *pixels);
+/* Retained CPU texture. Copies the initial image, then only the specified
+ * regions of subsequent full-size buffers. No source pointer is retained. */
+MdgImage *mdg_image_snapshot(MdgDevice *device, unsigned width, unsigned height,
+    size_t stride, MdgFormat format, const void *pixels);
+bool mdg_image_update(MdgImage *image, size_t stride, const void *pixels, MdgClip region);
 MdgImage *mdg_image_hardware(MdgDevice *device, AHardwareBuffer *buffer);
 /* Borrows the FD on entry, retains its own FD on success. GPU sampling only.
  * Producers must honor DMA-BUF implicit fences. Each submission acquires the

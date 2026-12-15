@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
+    parser.add_argument("--damage", choices=("partial", "full"), help="Reuse scale-2 SHM buffers")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.rounds <= 0 or args.width < 24 or args.height < 44:
@@ -43,6 +44,8 @@ def main():
             for variant in variants:
                 command = ["am", "instrument", "--no-restart", "-w", "-e", "client", args.client,
                            "-e", "pacing", "true", "-e", "width", str(args.width), "-e", "height", str(args.height)]
+                if args.damage:
+                    command += ["-e", "pacing_damage", args.damage]
                 if variant == "baseline":
                     command += ["-e", "server_library", args.baseline]
                 command += ["io.github.mekhontsev.magicdesk/.WaylandRuntimeInstrumentation"]
@@ -55,7 +58,7 @@ def main():
                 started = time.time()
                 result = client.call("console.execute", {"sessionId": console, "command": shlex.join(command)})
                 ok = passed(result)
-                run = dict(variant=variant, round=round_index, width=args.width, height=args.height,
+                run = dict(variant=variant, round=round_index, width=args.width, height=args.height, damage=args.damage,
                            started=started, frequencyKHz=frequencies, passed=ok, result=result)
                 runs.append(run)
                 args.output.parent.mkdir(parents=True, exist_ok=True)

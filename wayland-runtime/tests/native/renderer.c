@@ -33,10 +33,11 @@ static void update_damage(struct wlr_renderer *renderer, struct wlr_buffer *targ
     struct wlr_texture *texture = wlr_texture_from_pixels(renderer, DRM_FORMAT_ABGR8888, sizeof(expected[0]),
         16, 12, expected);
     assert(texture);
-    for (unsigned step = 0; step < 3; ++step) {
+    MdgDevice *device = mdw_renderer_device(renderer);
+    for (unsigned step = 0; step < 4; ++step) {
         pixman_region32_t damage;
         pixman_region32_init(&damage);
-        if (step == 0) {
+        if (step == 0 || step == 3) {
             assert(pixman_region32_union_rect(&damage, &damage, 3, 1, 4, 2));
             assert(pixman_region32_union_rect(&damage, &damage, 14, 9, 2, 3));
         } else if (step == 2) {
@@ -51,6 +52,7 @@ static void update_damage(struct wlr_renderer *renderer, struct wlr_buffer *targ
             if (pixman_region32_contains_point(&damage, x, y, NULL)) expected[y][x] = pixel;
         }
         wlr_buffer_end_data_ptr_access(source);
+        MdgStats before = mdg_device_stats(device);
         assert(wlr_texture_update_from_buffer(texture, source, &damage));
         pixman_region32_fini(&damage);
         struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(renderer, target, NULL);
@@ -58,6 +60,11 @@ static void update_damage(struct wlr_renderer *renderer, struct wlr_buffer *targ
         wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){.texture = texture,
             .filter_mode = WLR_SCALE_FILTER_NEAREST, .blend_mode = WLR_RENDER_BLEND_MODE_NONE});
         assert(wlr_render_pass_submit(pass));
+        MdgStats after = mdg_device_stats(device);
+        if (after.gpu_frames != before.gpu_frames) {
+            size_t bytes = step == 1 ? 0 : step == 3 ? (4 * 2 + 2 * 3) * 4 : sizeof(expected);
+            assert(after.cpu_upload_bytes - before.cpu_upload_bytes == bytes);
+        }
         assert(mdg_image_read(mdw_buffer_image(target), actual, sizeof(actual[0])));
         assert(memcmp(expected, actual, sizeof(expected)) == 0);
     }

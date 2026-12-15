@@ -12,6 +12,13 @@ typedef struct {
     bool solid;
 } MdgCommand;
 
+enum { MDG_UPLOAD_REGIONS = 8 };
+typedef struct {
+    MdgClip regions[MDG_UPLOAD_REGIONS];
+    unsigned count;
+    uint8_t pixels[];
+} MdgSnapshot;
+
 struct MdgImage {
     MdgDevice *device;
     unsigned references, width, height;
@@ -19,6 +26,7 @@ struct MdgImage {
     MdgFormat format;
     const void *pixels;
     void *owned_pixels;
+    MdgSnapshot *snapshot;
     AHardwareBuffer *hardware;
     void *gpu;
     int fence;
@@ -48,6 +56,7 @@ struct MdgDevice {
 };
 
 bool mdg_software_submit(MdgPass *pass);
+void mdg_copy_rows(void *dst, size_t row, const void *src, size_t stride, size_t bytes, unsigned height);
 MdgImage *mdg_image_new(MdgDevice *device, unsigned width, unsigned height);
 bool mdg_map(MdgImage *image, bool write, void **pixels, size_t *stride);
 void mdg_unmap(MdgImage *image);

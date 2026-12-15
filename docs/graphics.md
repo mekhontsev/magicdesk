@@ -96,6 +96,12 @@ command leaves that server available for another client.
 - `MdgImage` retains an AHardwareBuffer, imports a linear DMA-BUF, or owns/borrows CPU storage. Pixel format,
   row stride and acquire fences are explicit. Imported images retain their
   contents across partial updates.
+- Borrowed CPU views are read on every submission. A retained CPU snapshot
+  instead copies the first image and accepts explicit updates from full-size
+  buffers. Vulkan uploads only pending regions, combining fragmented damage
+  into a bounded set. Deferred or cancelled passes do not retire damage.
+  Private transfer images use RGBA storage with a sampled-view channel swap
+  for BGRA/BGRX. Imported Android attachments keep their native format.
 - `MdgPass` records clipped textured quads and solid rectangles, with premultiplied
   alpha, nearest/bilinear filtering and all eight orthogonal transforms. A draw
   outside the target or clip takes no command slot or source-buffer lease. Three

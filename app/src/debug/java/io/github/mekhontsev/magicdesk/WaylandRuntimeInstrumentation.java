@@ -29,6 +29,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
     private boolean shellTest;
     private boolean dmabuf;
     private boolean pacing;
+    private String pacingDamage;
     private int pacingDisplay = android.view.Display.DEFAULT_DISPLAY;
     private final CompletableFuture<Void> monitorResized = new CompletableFuture<>();
     private int frameWidth = 80, frameHeight = 60;
@@ -47,6 +48,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
         dmabuf = arguments != null && Boolean.parseBoolean(arguments.getString("dmabuf"));
         pacing = arguments != null && Boolean.parseBoolean(arguments.getString("pacing"));
         if (arguments != null) {
+            pacingDamage = arguments.getString("pacing_damage");
             pacingDisplay = Integer.parseInt(arguments.getString("pacing_display", "0"));
             frameWidth = Integer.parseInt(arguments.getString("width", "80"));
             frameHeight = Integer.parseInt(arguments.getString("height", "60"));
@@ -193,6 +195,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
                 if (workspace != null) workspace.binding.ready().get(10, TimeUnit.SECONDS);
                 String[] clientArguments = workspace != null ? new String[]{homeLayers ? "--home-client" : "--workspace-client"}
                         : shell != null ? new String[]{"--client", "64", "100"}
+                        : pacing && pacingDamage != null ? new String[]{"--pacing-client", pacingDamage}
                         : new String[]{pacing ? "--pacing-client" : dmabuf ? "--dma-client" : "--client"};
                 String invocation = "env -u LD_PRELOAD -u LD_LIBRARY_PATH CLASSPATH=" + q(context.getApplicationInfo().sourceDir)
                         + " " + String.join(" ", launch.arguments(execution.termux.packageName,

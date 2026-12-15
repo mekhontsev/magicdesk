@@ -49,6 +49,75 @@ static void await_readback(MdgReadback *readback) {
     assert(false);
 }
 
+static MdgPass *sample(MdgDevice *device, MdgImage *target, MdgImage *image, bool swap) {
+    MdgPass *pass = mdg_pass_begin(device, target, (float[]){0,0,0,0}, false);
+    MdgDraw draw = {.image = image, .source = {0,0,8,8}, .destination = {0,0,8,8},
+        .clip = {0,0,8,8}, .opacity = 1, .swap_red_blue = swap};
+    assert(pass && mdg_pass_draw(pass, &draw) && mdg_pass_draw(pass, &draw));
+    return pass;
+}
+
+static void check_upload(MdgDevice *device, MdgPass *pass, uint64_t bytes, bool require_gpu) {
+    MdgStats before = mdg_device_stats(device);
+    assert(mdg_pass_submit_and_wait(pass));
+    MdgStats after = mdg_device_stats(device);
+    if (require_gpu) assert(after.gpu_frames == before.gpu_frames + 1);
+    if (after.gpu_frames != before.gpu_frames)
+        assert(after.cpu_upload_bytes - before.cpu_upload_bytes == bytes);
+}
+
+static void check_updates(MdgDevice *device, MdgImage *target, bool require_gpu) {
+    uint8_t rows[8][36] = {0}, pixels[256];
+    rows[2][4] = 45; rows[2][6] = 129; rows[2][7] = 201;
+    MdgImage *image = mdg_image_snapshot(device, 8, 8, 36, MDG_BGRA, rows);
+    assert(image);
+    memset(rows, 0, sizeof(rows));
+    check_upload(device, sample(device, target, image, false), 256, require_gpu);
+    assert(mdg_image_read(target, pixels, 32));
+    expect(pixels, 1, 2, 32, 129, 0, 45, 201);
+    check_upload(device, sample(device, target, image, true), 0, require_gpu);
+    assert(mdg_image_read(target, pixels, 32));
+    expect(pixels, 1, 2, 32, 45, 0, 129, 201);
+    assert(!mdg_image_update(image, 31, rows, (MdgClip){0,0,1,1}));
+    assert(!mdg_image_update(image, 36, rows, (MdgClip){1,2,INT_MAX,1}));
+    assert(!mdg_image_update(image, 36, rows, (MdgClip){0,-1,1,1}));
+    rows[0][2] = 76; rows[0][3] = 255;
+    assert(mdg_image_update(image, 36, rows, (MdgClip){0,0,1,1}));
+    int channel[2], fd = -1;
+    assert(pipe(channel) == 0);
+    mdg_image_set_fence(image, channel[0]);
+    MdgPass *pass = sample(device, target, image, false);
+    assert(mdg_pass_submit(pass, &fd) == MDG_SUBMIT_DEFERRED && fd >= 0);
+    close(fd);
+    mdg_pass_cancel(pass);
+    mdg_image_set_fence(image, -1);
+    close(channel[1]);
+    rows[7][28] = 150; rows[7][31] = 255;
+    assert(mdg_image_update(image, 36, rows, (MdgClip){7,7,1,1}));
+    check_upload(device, sample(device, target, image, false), 8, require_gpu);
+    assert(mdg_image_read(target, pixels, 32));
+    expect(pixels, 0, 0, 32, 76, 0, 0, 255);
+    expect(pixels, 1, 2, 32, 129, 0, 45, 201);
+    expect(pixels, 7, 7, 32, 0, 0, 150, 255);
+    for (int i = 0; i < 64; ++i) {
+        int x = i % 8, y = i / 8;
+        rows[y][x*4+1] = i;
+        assert(mdg_image_update(image, 36, rows, (MdgClip){x,y,1,1}));
+    }
+    check_upload(device, sample(device, target, image, false), 256, require_gpu);
+    assert(mdg_image_read(target, pixels, 32));
+    for (int i = 0; i < 64; ++i) assert(pixels[i*4+1] == i);
+    mdg_image_unref(image);
+    image = mdg_image_cpu(device, 8, 8, 36, MDG_BGRX, rows);
+    assert(image && !mdg_image_update(image, 36, rows, (MdgClip){0,0,1,1}));
+    check_upload(device, sample(device, target, image, false), 256, require_gpu);
+    rows[2][4] = 29;
+    check_upload(device, sample(device, target, image, false), 256, require_gpu);
+    assert(mdg_image_read(target, pixels, 32));
+    expect(pixels, 1, 2, 32, 0, 17, 29, 255);
+    mdg_image_unref(image);
+}
+
 int main(int argc, char **argv) {
     int channel[2]; assert(pipe(channel) == 0);
     assert(mdg_fence_status(-1, 0) == 1);
@@ -255,6 +324,8 @@ int main(int argc, char **argv) {
     int invalid_fence = -1;
     assert(!mdg_image_fence(texture, &invalid_fence) && invalid_fence == -1);
     mdg_image_set_fence(texture, -1);
+    check_updates(device, target, require_gpu);
+    expected_frames += 6;
     MdgStats stats = mdg_device_stats(device);
     printf("frames: gpu=%llu software=%llu failed=%llu\n", (unsigned long long)stats.gpu_frames,
         (unsigned long long)stats.software_frames, (unsigned long long)stats.failed_frames);

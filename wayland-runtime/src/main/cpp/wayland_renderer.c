@@ -18,7 +18,6 @@ struct Texture {
     struct wlr_texture base;
     struct wl_list link;
     MdgImage *image;
-    void *pixels;
     MdgFormat format;
     struct wlr_buffer *borrowed;
 };
@@ -176,21 +175,9 @@ struct wlr_buffer *mdw_renderer_import_dmabuf(struct wlr_renderer *base, const s
 
 static void texture_destroy(struct wlr_texture *base) {
     struct Texture *texture = (void *)base;
-    mdg_image_unref(texture->image); free(texture->pixels);
+    mdg_image_unref(texture->image);
     wlr_buffer_unlock(texture->borrowed);
     wl_list_remove(&texture->link); free(texture);
-}
-static void copy_damage(uint8_t *dst, size_t row, const uint8_t *src, size_t stride,
-        const pixman_box32_t *boxes, int count) {
-    for (int i = 0; i < count; ++i) {
-        const pixman_box32_t *box = &boxes[i];
-        size_t x = (size_t)box->x1 * 4, bytes = (size_t)(box->x2 - box->x1) * 4;
-        if (bytes == row && row == stride) {
-            memcpy(dst + box->y1 * row, src + box->y1 * stride, bytes * (box->y2 - box->y1));
-        } else {
-            for (int y = box->y1; y < box->y2; ++y) memcpy(dst + y * row + x, src + y * stride + x, bytes);
-        }
-    }
 }
 static bool texture_update(struct wlr_texture *base, struct wlr_buffer *buffer, const pixman_region32_t *damage) {
     struct Texture *texture = (void *)base;
@@ -198,21 +185,22 @@ static bool texture_update(struct wlr_texture *base, struct wlr_buffer *buffer, 
     void *pixels; uint32_t drm; size_t stride; MdgFormat pixel_format;
     if (buffer->width != (int)base->width || buffer->height != (int)base->height ||
         !wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &drm, &stride)) return false;
-    size_t row = (size_t)buffer->width * 4;
-    bool ok = format(drm, &pixel_format) && stride >= row && stride <= SIZE_MAX / buffer->height;
-    if (ok && texture->image && texture->format != pixel_format) ok = false;
-    if (ok) {
-        if (!texture->pixels) texture->pixels = malloc(row * buffer->height);
-        ok = texture->pixels != NULL;
-        if (ok) {
-            pixman_box32_t full = {0, 0, buffer->width, buffer->height};
-            int count = 1;
-            const pixman_box32_t *boxes = damage ? pixman_region32_rectangles(damage, &count) : &full;
-            copy_damage(texture->pixels, row, pixels, stride, boxes, count);
-            if (!texture->image) texture->image = mdg_image_cpu(mdw_renderer_device(base->renderer),
-                buffer->width, buffer->height, row, pixel_format, texture->pixels);
-            texture->format = pixel_format;
-            ok = texture->image != NULL;
+    bool ok = format(drm, &pixel_format);
+    if (ok && !texture->image) {
+        texture->image = mdg_image_snapshot(mdw_renderer_device(base->renderer),
+            buffer->width, buffer->height, stride, pixel_format, pixels);
+        texture->format = pixel_format;
+        ok = texture->image != NULL;
+    } else if (ok) {
+        ok = texture->format == pixel_format;
+        pixman_box32_t full = {0, 0, buffer->width, buffer->height};
+        int count = 1;
+        const pixman_box32_t *boxes = damage ? pixman_region32_rectangles(damage, &count) : &full;
+        for (int i = 0; ok && i < count; ++i) {
+            pixman_box32_t b = boxes[i];
+            ok = b.x1 >= 0 && b.y1 >= 0 && b.x2 > b.x1 && b.y2 > b.y1 &&
+                mdg_image_update(texture->image, stride, pixels,
+                (MdgClip){b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1});
         }
     }
     wlr_buffer_end_data_ptr_access(buffer);

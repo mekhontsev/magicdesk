@@ -39,6 +39,13 @@ static bool pointer_lock_test;
 static bool single_pixel;
 static bool idle_feedback, idle_feedback_family;
 static bool pacing;
+static bool reuse_shm, partial_damage;
+struct ShmBuffer {
+    struct wl_buffer *buffer;
+    uint32_t *pixels;
+    int width, height;
+    bool busy;
+};
 enum { PACING_FRAMES = 120 };
 static int64_t pacing_times[PACING_FRAMES];
 
@@ -87,6 +94,7 @@ struct Client {
     int navigation_down[2], navigation_up[2];
     int width, height, frames;
     bool pacing_started;
+    struct ShmBuffer reusable[2];
     bool closed;
     uint32_t initial_monitor;
     int monitors;
@@ -531,14 +539,39 @@ static void request_idle_feedback(struct Client *client) {
 }
 
 static void buffer_release(void *data, struct wl_buffer *buffer) {
-    (void)data;
-    wl_buffer_destroy(buffer);
+    if (data) ((struct ShmBuffer *)data)->busy = false;
+    else wl_buffer_destroy(buffer);
 }
 static const struct wl_buffer_listener buffer_listener = {buffer_release};
 
+static void release_shm(struct ShmBuffer *shm) {
+    if (!shm->buffer) return;
+    wl_buffer_destroy(shm->buffer);
+    munmap(shm->pixels, (size_t)shm->width * shm->height * 4);
+    *shm = (struct ShmBuffer){0};
+}
+
+static void acquire_shm(struct Client *client, struct ShmBuffer *shm, int width, int height, bool retain) {
+    if (shm->buffer && shm->width == width && shm->height == height) return;
+    release_shm(shm);
+    size_t size = (size_t)width * height * 4;
+    int fd = syscall(SYS_memfd_create, "mdw-client", MFD_CLOEXEC);
+    assert(fd >= 0 && ftruncate(fd, size) == 0);
+    uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    assert(pixels != MAP_FAILED);
+    for (size_t index = 0; index < size / 4; ++index) pixels[index] = 0xff1267ab;
+    struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, fd, size);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, width * 4, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    *shm = (struct ShmBuffer){.buffer = buffer, .pixels = pixels, .width = width, .height = height};
+    wl_buffer_add_listener(buffer, &buffer_listener, retain ? shm : NULL);
+}
+
 static struct wl_buffer *client_buffer(struct Client *client) {
+    int scale = reuse_shm ? 2 : 1;
     if (client->width <= 0 || client->height <= 0 ||
-            (uint64_t)client->width * client->height > INT32_MAX / 4 ||
+            (uint64_t)client->width * client->height > (unsigned)INT32_MAX / (4 * scale * scale) ||
             (pacing && (client->width < 24 || client->height < 44))) {
         fprintf(stderr, "Unsupported fixture buffer %d x %d (pacing=%d)\n",
                 client->width, client->height, pacing);
@@ -566,13 +599,16 @@ static struct wl_buffer *client_buffer(struct Client *client) {
         return buffer;
     }
 #endif
-    int stride = client->width * 4;
-    size_t size = (size_t)stride * client->height;
-    int descriptor = syscall(SYS_memfd_create, "mdw-client", MFD_CLOEXEC);
-    assert(descriptor >= 0 && ftruncate(descriptor, size) == 0);
-    uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
-    assert(pixels != MAP_FAILED);
-    for (size_t index = 0; index < size / 4; ++index) pixels[index] = 0xff1267ab;
+    struct ShmBuffer fresh = {0}, *shm = &fresh;
+    if (reuse_shm) {
+        wl_surface_set_buffer_scale(client->surface, scale);
+        for (size_t i = 0; i < 2; ++i) {
+            if (client->reusable[i].busy) continue;
+            shm = &client->reusable[i];
+            break;
+        }
+    }
+    acquire_shm(client, shm, client->width * scale, client->height * scale, shm != &fresh);
     if (pacing) {
         // Encode commit time/sequence in opaque RGB pixels for Android ImageReader.
         uint64_t time = client->frames < PACING_FRAMES ? monotonic_ns() : 0;
@@ -581,23 +617,23 @@ static struct wl_buffer *client_buffer(struct Client *client) {
         uint32_t sequence = time ? client->frames + 1 : 0;
         for (int i = 0; i < 4; ++i) payload[8 + i] = sequence >> (8 * i);
         for (int i = 0; i < 4; ++i)
-            for (int y = 40; y < 44; ++y) for (int x = 8 + i * 4; x < 12 + i * 4; ++x)
-                pixels[y * client->width + x] = 0xff000000u | ((uint32_t)payload[i * 3] << 16) |
+            for (int y = 40 * scale; y < 44 * scale; ++y)
+                for (int x = (8 + i * 4) * scale; x < (12 + i * 4) * scale; ++x)
+                    shm->pixels[y * shm->width + x] = 0xff000000u | ((uint32_t)payload[i * 3] << 16) |
                     ((uint32_t)payload[i * 3 + 1] << 8) | payload[i * 3 + 2];
     }
-    struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, descriptor, size);
-    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, client->width,
-        client->height, stride, WL_SHM_FORMAT_ARGB8888);
-    wl_shm_pool_destroy(pool);
-    close(descriptor);
-    munmap(pixels, size);
-    return buffer;
+    if (shm == &fresh) {
+        munmap(shm->pixels, (size_t)shm->width * shm->height * 4);
+    } else {
+        shm->busy = true;
+    }
+    return shm->buffer;
 }
 static void animate(struct Client *client) {
     struct wl_buffer *buffer = client_buffer(client);
-    wl_buffer_add_listener(buffer, &buffer_listener, NULL);
     wl_surface_attach(client->surface, buffer, 0, 0);
-    wl_surface_damage_buffer(client->surface, 0, 0, client->width, client->height);
+    if (partial_damage) wl_surface_damage_buffer(client->surface, 16, 80, 32, 32);
+    else wl_surface_damage_buffer(client->surface, 0, 0, INT32_MAX, INT32_MAX);
     wl_callback_add_listener(wl_surface_frame(client->surface), &frame_listener, client);
     wl_surface_commit(client->surface);
 }
@@ -605,9 +641,9 @@ static void configure(void *data, struct xdg_surface *surface, uint32_t serial) 
     struct Client *client = data;
     xdg_surface_ack_configure(surface, serial);
     struct wl_buffer *buffer = client_buffer(client);
-    wl_buffer_add_listener(buffer, &buffer_listener, NULL);
+    if (single_pixel || dma_client) wl_buffer_add_listener(buffer, &buffer_listener, NULL);
     wl_surface_attach(client->surface, buffer, 0, 0);
-    wl_surface_damage_buffer(client->surface, 0, 0, client->width, client->height);
+    wl_surface_damage_buffer(client->surface, 0, 0, INT32_MAX, INT32_MAX);
     if (!pacing || !client->pacing_started) {
         wl_callback_add_listener(wl_surface_frame(client->surface), &frame_listener, client);
         client->pacing_started = true;
@@ -697,6 +733,7 @@ static void run_client(const char *socket) {
     xdg_toplevel_destroy(client.toplevel);
     xdg_surface_destroy(client.xdg_surface);
     wl_surface_destroy(client.surface);
+    for (size_t i = 0; i < 2; ++i) release_shm(&client.reusable[i]);
     wl_pointer_destroy(client.pointer);
     wl_keyboard_destroy(client.keyboard);
     wl_seat_destroy(client.seat);
@@ -851,7 +888,16 @@ static void cursor_event(void *data, MdwOutput *output, const uint32_t *pixels,
 }
 
 int main(int argc, char **argv) {
-    if (argc == 2 && !strcmp(argv[1], "--pacing-client")) { pacing = true; run_client(NULL); return 0; }
+    if ((argc == 2 || argc == 3) && !strcmp(argv[1], "--pacing-client")) {
+        pacing = true;
+        if (argc == 3) {
+            partial_damage = !strcmp(argv[2], "partial");
+            reuse_shm = partial_damage || !strcmp(argv[2], "full");
+            assert(reuse_shm);
+        }
+        run_client(NULL);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--dma-client")) { dma_client = true; run_client(NULL); return 0; }
     if (argc == 2 && !strcmp(argv[1], "--client")) { run_client(NULL); return 0; }
     fixed_client_size = argc == 2 && !strcmp(argv[1], "--fixed-size");
