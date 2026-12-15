@@ -171,13 +171,14 @@ selection. Physical input uses shared Android location-to-display associations,
 not a compatibility preference. Diagnostics report actual routing and key-filter
 readiness. The phone touchpad uses its own relative virtual mouse; neither it
 nor physical right clicks require an absolute-position API. Software keyboard
-input is independent. By default it appears on the phone; **Show keyboard on app
-display** selects Android's local-display IME policy for the controlled external
+input is independent. By default MagicDesk requests the keyboard on the phone;
+**Show keyboard on app display** requests Android's local IME policy for the controlled external
 display. The option is shared by Settings and the taskbar context menu, applies
 live, and does not require a vendor extension or a particular keyboard. Actual
-external-display presentation depends on the installed Android IME. A rejected
-placement is reported as `keyboardPlacementError`, separately from routing
-readiness, and does not disable a working touchpad or physical input. The live
+external-display presentation depends on the installed Android IME. Android
+can keep a different policy or hide the keyboard. Control Panel shows a
+separate notice without changing the saved preference or disabling the
+touchpad or physical input. The live
 setting needs shell access but not Desktop on any supported Android version.
 The touchpad's **Show keyboard** button requests the keyboard for the current
 application on the controlled display without changing editor focus. It uses

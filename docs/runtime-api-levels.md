@@ -111,7 +111,7 @@ failed launch. Privileged placement alongside Desktop retains its ownership chec
 - Screen-keyboard placement is optional on every supported release. Its policy
   failure does not reject physical input or the touchpad. Settings exposes the
   preference with shell access independently of Desktop availability; the runtime
-  reports `keyboardPlacementError` separately from routing readiness.
+  reports the [placement result](automation.md#display-preparation) separately from routing readiness.
 - On API 34, private file drags remain within their source window. API 35 adds
   same-UID cross-window drag. Neither path exposes private payloads through an
   unrestricted global drag. Explicitly shareable content retains read-only URI

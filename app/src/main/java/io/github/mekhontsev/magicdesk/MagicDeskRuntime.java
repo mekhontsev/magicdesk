@@ -332,9 +332,9 @@ public final class MagicDeskRuntime {
         return backend == null ? "" : backend.inputError();
     }
 
-    static String inputKeyboardPlacementError() {
+    static KeyboardPlacement inputKeyboardPlacement() {
         final MagicDeskRuntimeBackend backend = backend();
-        return backend == null ? "" : backend.inputKeyboardPlacementError();
+        return backend == null ? KeyboardPlacement.INACTIVE : backend.inputKeyboardPlacement();
     }
 
     static long inputSelectionVersion() {

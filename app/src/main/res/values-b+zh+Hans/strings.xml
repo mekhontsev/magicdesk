@@ -814,7 +814,11 @@
     <string name="settings_open_files_single_click">单击打开桌面和文件中的项目</string>
     <string name="settings_open_touchpad_automatically">自动打开触控板</string>
     <string name="settings_keyboard_on_app_display">在应用所在显示器上显示键盘</string>
-    <string name="keyboard_placement_failed">无法设置屏幕键盘位置；输入路由仍然有效。%1$s</string>
+    <string name="keyboard_placement_failed">无法更改屏幕键盘的显示位置。</string>
+    <string name="keyboard_placement_local">Android 仍在应用所在的屏幕上显示键盘。</string>
+    <string name="keyboard_placement_default">Android 仍在主屏幕上显示键盘。</string>
+    <string name="keyboard_placement_hidden">Android 已为此显示屏隐藏屏幕键盘。</string>
+    <string name="keyboard_placement_unknown">无法确认屏幕键盘的显示位置。</string>
     <string name="touchpad_release_cursor">释放光标</string>
     <string name="touchpad_release_cursor_hint">如果游戏捕获了鼠标，请轻点光标图标。触控板仍可控制外接显示屏。</string>
     <string name="touchpad_release_cursor_failed">无法将焦点切换到手机触控板</string>

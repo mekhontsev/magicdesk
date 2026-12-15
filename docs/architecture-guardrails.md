@@ -117,25 +117,27 @@ display-targeted event injection stays inside the shell UserService.
 
 The user's Android IME connects directly to the focused display editor through
 its normal `InputConnection`. `DisplayImePolicyController`, through the lazily
-resolved `FrameworkDisplayImeApi`, temporarily applies
-Android's fallback-to-default-display policy on controlled external displays by
-default. The shared `keyboardOnAppDisplay` preference selects Android's local IME
-policy instead, so the installed keyboard appears beside the editor on the
-controlled display (including a portable workspace's logical source display).
+resolved `FrameworkDisplayImeApi`, requests Android's fallback-to-default-display
+policy on controlled external displays by default. The shared
+`keyboardOnAppDisplay` preference requests local placement on the editor's
+display (including a portable workspace's logical source display).
 Settings' **Display input** section and the taskbar context menu expose the same
 live switch. Settings availability requires shell access, not Desktop. It does not
 select an IME, relay text, or restart pointer, device-route or shortcut ownership.
 `DisplayInputRoutingSession` owns the policy together with device routes:
 release, close, and owner Binder death restore the previous policy only on the
-same display identity and only if it still has our value. Repeated configuration
-of the same display does not query or write the policy. A live change retains
+same display identity and only if it still has our value. Repeating a completed
+request on the same display does not query or write the policy. A live change retains
 the original policy for release even if a write goes unacknowledged.
 Display-0 policy remains unchanged. IME placement is an
 optional operation after route acquisition on every supported Android release.
-A failed initial or live policy change reports `keyboardPlacementError` separately
-from routing readiness and leaves physical input and the phone touchpad active.
-Control panel and compatibility diagnostics expose that warning; a successful
-policy change or input release clears it.
+The controller returns the observed policy, not a match flag. Only the value
+still owned after a completed read can be restored. An outstanding write
+with no acknowledgement retains both possible values until resolved.
+Control Panel, diagnostics and automation share one placement result for the
+current input target. A different or unknown policy is not a service error.
+Only a failed operation raises a warning; repeated identical failures do not
+repeat it. Neither outcome invalidates physical input or the phone touchpad.
 Settings refresh completes after the input worker finishes applying the policy,
 not when the change is queued. Taskbar checkboxes dismiss their menu only after
 that completion; stale callbacks cannot dismiss a replacement menu. Context

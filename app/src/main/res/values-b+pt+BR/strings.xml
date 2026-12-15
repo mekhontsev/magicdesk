@@ -834,7 +834,11 @@
     <string name="settings_open_files_single_click">Abrir itens da área de trabalho e Arquivos com um clique</string>
     <string name="settings_open_touchpad_automatically">Abrir touchpad automaticamente</string>
     <string name="settings_keyboard_on_app_display">Mostrar teclado na tela do app</string>
-    <string name="keyboard_placement_failed">Posicionamento do teclado indisponível; o roteamento de entrada continua ativo. %1$s</string>
+    <string name="keyboard_placement_failed">Não foi possível mudar o local do teclado virtual.</string>
+    <string name="keyboard_placement_local">O Android manteve o teclado na tela do app.</string>
+    <string name="keyboard_placement_default">O Android manteve o teclado na tela principal.</string>
+    <string name="keyboard_placement_hidden">O Android oculta o teclado virtual para esta tela.</string>
+    <string name="keyboard_placement_unknown">Não foi possível confirmar o local do teclado virtual.</string>
     <string name="touchpad_release_cursor">Liberar cursor</string>
     <string name="touchpad_release_cursor_hint">Se um jogo capturar o mouse, toque no ícone do cursor. O touchpad continuará controlando a tela externa.</string>
     <string name="touchpad_release_cursor_failed">Não foi possível dar foco ao touchpad do telefone</string>

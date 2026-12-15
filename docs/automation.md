@@ -699,9 +699,19 @@ launch/self-test target still means the system default display.
 `homeRole` (false for an ordinary host without launcher-role ownership);
 it is not a fresh Android role-holder query. `get_state.inputControl` independently reports
 `requestedDisplayId`, `readyDisplayId`, `transitioning` and `error`, including
-manual control without Desktop or on a different display. `keyboardPlacementError`
-reports an optional screen-keyboard placement failure without invalidating
-`input_ready` or `pointer_ready`; physical input and the touchpad remain independent.
+manual control without Desktop or on a different display.
+`inputControl.keyboardPlacement` reports the last placement operation, not
+keyboard visibility. With no external target or no result yet it contains only
+`status: "inactive"`. Otherwise it includes `displayId`, `requested`, `observed`,
+`observedCode` and `error`:
+
+- `applied`: the observed policy matches the request (`local` or `fallback_display`).
+- `different`: Android returned another known policy, including `hide`.
+- `unknown`: Android returned an unrecognized `observedCode`; `observed` is `unknown`.
+- `failed`: the operation failed. `error` gives the reason, `observed` is
+  `unknown` and `observedCode` is null.
+
+These results do not invalidate `input_ready` or `pointer_ready`.
 Launch, task, UI and injected-input commands continue to address logical Android
 displays. Viewer presentation bindings are separate from these task targets.
 

@@ -830,7 +830,11 @@
     <string name="settings_open_files_single_click">Open desktop and Files items with a single click</string>
     <string name="settings_open_touchpad_automatically">Open touchpad automatically</string>
     <string name="settings_keyboard_on_app_display">Show keyboard on app display</string>
-    <string name="keyboard_placement_failed">Screen keyboard placement unavailable; input routing remains active. %1$s</string>
+    <string name="keyboard_placement_failed">Could not set the screen keyboard location.</string>
+    <string name="keyboard_placement_local">Android kept the keyboard on the app display.</string>
+    <string name="keyboard_placement_default">Android kept the keyboard on the main display.</string>
+    <string name="keyboard_placement_hidden">Android hides the screen keyboard for this display.</string>
+    <string name="keyboard_placement_unknown">Could not confirm the screen keyboard location.</string>
     <string name="touchpad_release_cursor">Release cursor</string>
     <string name="touchpad_release_cursor_hint">If a game captures the mouse, tap the cursor icon. The touchpad still controls the external display.</string>
     <string name="touchpad_release_cursor_failed">Could not focus the phone touchpad</string>

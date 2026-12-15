@@ -69,7 +69,7 @@ final class DesktopAutomationStateReader {
                         .put("readyDisplayId", MagicDeskRuntime.readyInputDisplayId())
                         .put("transitioning", MagicDeskRuntime.inputTransitioning())
                         .put("error", MagicDeskRuntime.inputError())
-                        .put("keyboardPlacementError", MagicDeskRuntime.inputKeyboardPlacementError()))
+                        .put("keyboardPlacement", keyboardPlacementJson(MagicDeskRuntime.inputKeyboardPlacement())))
                 .put("readiness", AutomationDeviceState.capture(mContext)
                         .toJson(shell.isReady()))
                 .put("shell", new JSONObject()
@@ -154,6 +154,16 @@ final class DesktopAutomationStateReader {
                                 .put("y", observation.y))
                 .put("x", position == null ? JSONObject.NULL : position.x)
                 .put("y", position == null ? JSONObject.NULL : position.y);
+    }
+
+    static JSONObject keyboardPlacementJson(KeyboardPlacement placement) throws JSONException {
+        JSONObject json = new JSONObject().put("status", placement.status().name().toLowerCase(Locale.ROOT));
+        if (placement.status() == KeyboardPlacement.Status.INACTIVE) return json;
+        return json.put("displayId", placement.displayId())
+                .put("requested", placement.requested().name().toLowerCase(Locale.ROOT))
+                .put("observed", placement.observed().name().toLowerCase(Locale.ROOT))
+                .put("observedCode", placement.observedCode() == null ? JSONObject.NULL : placement.observedCode())
+                .put("error", placement.error());
     }
 
     private static JSONObject uiJson(final DesktopUiSnapshot ui)

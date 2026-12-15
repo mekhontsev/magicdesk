@@ -75,7 +75,9 @@ public final class HostedGuestEditorInstrumentation extends Instrumentation impl
         try {
             if (actualIme) {
                 routing = ShellAccess.openInputRouting(displayId, false);
-                routing.setKeyboardPlacement(true);
+                int policy = routing.setKeyboardPlacement(true);
+                if (policy != KeyboardPlacement.Policy.LOCAL.code)
+                    throw new AssertionError("Guest editor requires local IME placement, observed=" + policy);
             }
             try {
                 runOnMainSync(() -> {

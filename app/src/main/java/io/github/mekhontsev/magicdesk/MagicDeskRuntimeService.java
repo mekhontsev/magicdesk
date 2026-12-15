@@ -198,8 +198,8 @@ public final class MagicDeskRuntimeService extends Service
     }
     @Override public boolean inputTransitioning() { return mDisplayInput != null && mDisplayInput.transitioning(); }
     @Override public String inputError() { return mDisplayInput == null ? "" : mDisplayInput.error(); }
-    @Override public String inputKeyboardPlacementError() {
-        return mDisplayInput == null ? "" : mDisplayInput.keyboardPlacementError();
+    @Override public KeyboardPlacement inputKeyboardPlacement() {
+        return mDisplayInput == null ? KeyboardPlacement.INACTIVE : mDisplayInput.keyboardPlacement();
     }
 
     @Override public void showInputKeyboard(int displayId, TaskRepository.ActionCallback completion) {

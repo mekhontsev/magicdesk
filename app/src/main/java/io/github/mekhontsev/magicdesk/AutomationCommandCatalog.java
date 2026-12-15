@@ -1868,7 +1868,7 @@ final class AutomationCommandCatalog {
                         .put("connection", openObjectProperty("Listener scope and current granted permissions."))
                         .put("workspaces", arrayProperty("Desktop workspace residencies and their local UI state.", openObjectProperty("Workspace.")))
                         .put("graphics", arrayProperty("Same session catalog as graphics.list.", graphicalSessionSchema()))
-                        .put("inputControl", openObjectProperty("Independent input target: requestedDisplayId, readyDisplayId, transitioning, error; keyboardPlacementError reports optional screen-keyboard placement separately from input readiness."))
+                        .put("inputControl", openObjectProperty("Independent input target: requestedDisplayId, readyDisplayId, transitioning, error. keyboardPlacement reports status (inactive, applied, different, unknown, failed) and, for an external target, displayId, requested, observed, observedCode and error. The policy does not indicate keyboard visibility or input readiness."))
                         .put("services", openObjectProperty("Service prerequisites, independent of MCP grants."))
                         .put("limits", openObjectProperty("Active and configured startup limits: maximumAccess (root/shell/app_only), termux, desktop; restartRequired."))
                         .put("runtime", openObjectProperty("Runtime state."));

@@ -51,10 +51,10 @@ public final class DisplayInputRoutingSession implements AutoCloseable {
         return mLease.ports().size();
     }
 
-    synchronized void setKeyboardPlacement(final boolean onAppDisplay) throws IOException {
+    synchronized int setKeyboardPlacement(final boolean onAppDisplay) throws IOException {
         requireOwnedDisplay();
         try {
-            mImePolicy.configure(mDisplayId, onAppDisplay);
+            return mImePolicy.configure(mDisplayId, onAppDisplay);
         } catch (ReflectiveOperationException | RuntimeException error) {
             final Throwable cause = error instanceof java.lang.reflect.InvocationTargetException
                     && error.getCause() != null ? error.getCause() : error;

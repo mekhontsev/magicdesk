@@ -814,7 +814,11 @@
     <string name="settings_open_files_single_click">デスクトップとファイルの項目をシングルクリックで開く</string>
     <string name="settings_open_touchpad_automatically">タッチパッドを自動的に開く</string>
     <string name="settings_keyboard_on_app_display">アプリの画面にキーボードを表示</string>
-    <string name="keyboard_placement_failed">画面キーボードの配置が利用できません。入力のルーティングは有効のままです。%1$s</string>
+    <string name="keyboard_placement_failed">スクリーンキーボードの表示先を変更できませんでした。</string>
+    <string name="keyboard_placement_local">Android は引き続きアプリと同じ画面にキーボードを表示します。</string>
+    <string name="keyboard_placement_default">Android は引き続きメイン画面にキーボードを表示します。</string>
+    <string name="keyboard_placement_hidden">Android はこの画面でスクリーンキーボードを非表示にします。</string>
+    <string name="keyboard_placement_unknown">スクリーンキーボードの表示先を確認できませんでした。</string>
     <string name="touchpad_release_cursor">カーソルのキャプチャを解除</string>
     <string name="touchpad_release_cursor_hint">ゲームがマウスをキャプチャしたら、カーソルのアイコンをタップします。その後もタッチパッドで外部画面を操作できます。</string>
     <string name="touchpad_release_cursor_failed">スマートフォンのタッチパッドにフォーカスを移せませんでした</string>

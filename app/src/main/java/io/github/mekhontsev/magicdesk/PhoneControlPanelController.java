@@ -98,6 +98,7 @@ final class PhoneControlPanelController {
     private final Actions mActions;
 
     private TextView mStatus;
+    private TextView mKeyboardNotice;
     private Button mProcessLimit;
     private Button mLocalApps;
     private Button mRuntime;
@@ -144,14 +145,11 @@ final class PhoneControlPanelController {
     }
 
     void render(final State state) {
-        mStatus.setText(state.status);
         final String inputError = MagicDeskRuntime.inputError();
-        final String keyboardError = MagicDeskRuntime.inputKeyboardPlacementError();
-        if (!inputError.isEmpty()) {
-            mStatus.setText(inputError);
-        } else if (!keyboardError.isEmpty()) {
-            mStatus.setText(mActivity.getString(R.string.keyboard_placement_failed, keyboardError));
-        }
+        mStatus.setText(inputError.isEmpty() ? state.status : inputError);
+        final int notice = keyboardNotice(MagicDeskRuntime.inputKeyboardPlacement());
+        if (notice != 0) mKeyboardNotice.setText(notice);
+        mKeyboardNotice.setVisibility(notice == 0 ? View.GONE : View.VISIBLE);
         mRuntime.setText(mActivity.getString(
                 R.string.control_runtime_status, state.runtime));
         mTermux.setText(mActivity.getString(R.string.control_termux_status,
@@ -168,6 +166,20 @@ final class PhoneControlPanelController {
         final int inputDisplay = MagicDeskRuntime.inputDisplayId();
         mReleaseInput.setEnabled(state.shellReady && !busy && inputDisplay >= 0);
         mTouchpad.setEnabled(PhoneTouchpadController.canOpen());
+    }
+
+    static int keyboardNotice(KeyboardPlacement placement) {
+        return switch (placement.status()) {
+            case INACTIVE, APPLIED -> 0;
+            case FAILED -> R.string.keyboard_placement_failed;
+            case UNKNOWN -> R.string.keyboard_placement_unknown;
+            case DIFFERENT -> switch (placement.observed()) {
+                case LOCAL -> R.string.keyboard_placement_local;
+                case FALLBACK_DISPLAY -> R.string.keyboard_placement_default;
+                case HIDE -> R.string.keyboard_placement_hidden;
+                case UNKNOWN -> R.string.keyboard_placement_unknown;
+            };
+        };
     }
 
     private View createHeader() {
@@ -257,6 +269,9 @@ final class PhoneControlPanelController {
         integrations.addView(mTermux, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         integrations.addView(mDesktop, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         parent.addView(integrations, fullWidthWrapParams(dp(4)));
+        mKeyboardNotice = statusText(MUTED, 14, false);
+        mKeyboardNotice.setVisibility(View.GONE);
+        parent.addView(mKeyboardNotice, fullWidthWrapParams(dp(4)));
     }
 
     void refreshProcessLimit() {

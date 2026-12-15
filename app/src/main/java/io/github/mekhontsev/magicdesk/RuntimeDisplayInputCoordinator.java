@@ -36,8 +36,7 @@ final class RuntimeDisplayInputCoordinator {
         mHardwareKeyboardChanged = hardwareKeyboardChanged;
         mInputDevices = RuntimeInputCoordinator.shared(context);
         mInputSession = new DisplayInputSession(context, handler, this::handleInputSessionStateChanged,
-                error -> android.widget.Toast.makeText(mContext,
-                        mContext.getString(R.string.keyboard_placement_failed, error),
+                () -> android.widget.Toast.makeText(mContext, R.string.keyboard_placement_failed,
                         android.widget.Toast.LENGTH_LONG).show());
     }
 
@@ -133,7 +132,7 @@ final class RuntimeDisplayInputCoordinator {
     }
     boolean transitioning() { return mInputSession.transitioning(); }
     String error() { return mInputSession.error(); }
-    String keyboardPlacementError() { return mInputSession.keyboardPlacementError(); }
+    KeyboardPlacement keyboardPlacement() { return mInputSession.keyboardPlacement(); }
 
     boolean isPointerTransportReady(int displayId) {
         return isInputDisplay(displayId) && mInputSession.isPointerReady(displayId);

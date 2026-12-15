@@ -87,7 +87,8 @@ interface IShellCommandService {
 
     void refreshInputRouting(IBinder ownerToken) = 19;
 
-    void setInputKeyboardPlacement(IBinder ownerToken, boolean onAppDisplay) = 139;
+    // Returns the observed display IME policy, which need not match the request.
+    int setInputKeyboardPlacement(IBinder ownerToken, boolean onAppDisplay) = 168;
     void requestInputKeyboard(IBinder ownerToken) = 154;
 
     // Requests dismissal of the current IME, even when it is shown on another display.

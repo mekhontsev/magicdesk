@@ -23,7 +23,7 @@ final class DesktopInputReportSnapshot {
     final Set<String> unexpectedAssociations;
     final String inputStateError;
     final FrameworkInputRoutingSnapshot routing;
-    final String keyboardPlacementError;
+    final KeyboardPlacement keyboardPlacement;
     private final String inputDump;
     private final long inputStartedAtMillis;
     private final long inputCompletedAtMillis;
@@ -43,7 +43,7 @@ final class DesktopInputReportSnapshot {
             final Set<String> unexpectedAssociations,
             final String inputStateError,
             final FrameworkInputRoutingSnapshot routing,
-            final String keyboardPlacementError,
+            final KeyboardPlacement keyboardPlacement,
             final String inputDump,
             final long inputStartedAtMillis,
             final long inputCompletedAtMillis) {
@@ -61,7 +61,7 @@ final class DesktopInputReportSnapshot {
         this.unexpectedAssociations = unexpectedAssociations;
         this.inputStateError = inputStateError;
         this.routing = routing;
-        this.keyboardPlacementError = keyboardPlacementError;
+        this.keyboardPlacement = keyboardPlacement;
         this.inputDump = inputDump;
         this.inputStartedAtMillis = inputStartedAtMillis;
         this.inputCompletedAtMillis = inputCompletedAtMillis;
@@ -129,7 +129,7 @@ final class DesktopInputReportSnapshot {
                 unexpectedAssociations,
                 inputStateError,
                 routing,
-                MagicDeskRuntime.inputKeyboardPlacementError(),
+                MagicDeskRuntime.inputKeyboardPlacement(),
                 inputDump, inputStartedAtMillis, inputCompletedAtMillis);
     }
 
@@ -179,10 +179,16 @@ final class DesktopInputReportSnapshot {
             report.append(", systemPointerRequested=").append(routing.requestedPointerDisplayId)
                     .append(", systemPointerController=").append(routing.pointerDisplayId);
         }
+        report.append("\nScreen keyboard placement: status=").append(keyboardPlacement.status());
+        if (keyboardPlacement.status() != KeyboardPlacement.Status.INACTIVE) {
+            report.append(", display=").append(keyboardPlacement.displayId())
+                    .append(", requested=").append(keyboardPlacement.requested())
+                    .append(", observed=").append(keyboardPlacement.observed());
+            if (keyboardPlacement.observedCode() != null)
+                report.append(" (").append(keyboardPlacement.observedCode()).append(')');
+            if (!keyboardPlacement.error().isEmpty()) report.append(", error=").append(keyboardPlacement.error());
+        }
         report.append('\n')
-                .append("Screen keyboard placement: error=")
-                .append(keyboardPlacementError.isEmpty() ? "none" : keyboardPlacementError)
-                .append('\n')
                 .append("Pointer snapshot: provider=")
                 .append(runtime.pointerProvider)
                 .append(", display=").append(runtime.displayId)

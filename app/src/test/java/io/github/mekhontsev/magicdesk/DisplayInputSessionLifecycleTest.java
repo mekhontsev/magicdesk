@@ -5,7 +5,7 @@ import org.junit.Test;
 /** The queued production methods run against deterministic Binder and pointer doubles. */
 public final class DisplayInputSessionLifecycleTest {
     @Test public void onlyExplicitSelectionRetriesFailedTarget() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     ShellAccess.failOpen = true;
@@ -32,7 +32,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void retryDoesNotSupersedePendingAcquisitionOrAcquireReleasedTarget() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     f.reconcile(7, false);
@@ -53,7 +53,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void closeCompletesAfterInFlightAcquisitionAndRestoration() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     f.reconcile(7, true);
@@ -73,7 +73,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void reopenSameDisplayCannotPublishAnOldReadyCallback() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     f.reconcile(7, true);
@@ -94,7 +94,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void failedRestorationCannotBeReplacedByAnotherLease() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     f.mRouting = new ShellInputRoutingHandle(7);
@@ -118,7 +118,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void keyboardPlacementDoesNotRestartInputAndUsesLatestPreference() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     f.reconcile(7, true);
@@ -140,7 +140,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void failedKeyboardSwitchRetainsWorkingPointer() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     ShellAccess.proceed.countDown();
@@ -149,13 +149,13 @@ public final class DisplayInputSessionLifecycleTest {
                     ShellAccess.route.fail = true;
                     CountDownLatch failed = new CountDownLatch(1);
                     CountDownLatch completed = new CountDownLatch(1);
-                    f.mKeyboardFailure = error -> failed.countDown();
+                    f.mKeyboardFailure = failed::countDown;
                     f.setKeyboardOnAppDisplay(true, completed::countDown);
                     check(failed.await(2, TimeUnit.SECONDS), "failure not reported");
                     check(completed.await(2, TimeUnit.SECONDS), "failed switch retained the menu");
                     check(f.isRoutingReady(7) && f.mMouse.active && ShellAccess.route.active,
                             "keyboard failure dropped working input");
-                    check(f.mError.isEmpty() && !f.mKeyboardError.isEmpty(),
+                    check(f.mError.isEmpty() && !f.keyboardPlacement().error().isEmpty(),
                             "optional keyboard error contaminated routing state");
                     ShellAccess.route.fail = false;
                     f.stop(ignored -> {});
@@ -166,7 +166,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void keyboardCompletionWaitsForThePolicyIncludingAnUnchangedRefresh() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     ShellAccess.proceed.countDown();
@@ -199,7 +199,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void keyboardCompletionIsDeliveredWithoutAnActiveRoute() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     CountDownLatch completed = new CountDownLatch(1);
@@ -217,39 +217,39 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void initialKeyboardFailureRetainsInputAndLiveRecoveryDoesNotRestartIt() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     ShellAccess.failInitialKeyboard = true;
                     CountDownLatch failed = new CountDownLatch(1);
-                    f.mKeyboardFailure = error -> failed.countDown();
+                    f.mKeyboardFailure = failed::countDown;
                     ShellAccess.proceed.countDown();
                     f.reconcile(7, false);
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
-                    check(failed.getCount() == 0 && !f.mKeyboardError.isEmpty(), "initial warning lost");
+                    check(failed.getCount() == 0 && !f.keyboardPlacement().error().isEmpty(), "initial warning lost");
                     check(f.isRoutingReady(7) && f.mError.isEmpty() && !f.mTransitioning
                             && f.mMouse.active && ShellAccess.route.active, "IME failure aborted input");
                     ShellAccess.route.failIme = false;
                     f.setKeyboardOnAppDisplay(true, null);
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
-                    check(f.mKeyboardError.isEmpty() && ShellAccess.route.keyboardOnAppDisplay,
+                    check(f.keyboardPlacement().error().isEmpty() && ShellAccess.route.keyboardOnAppDisplay,
                             "successful live switch did not clear warning");
                     check(ShellAccess.opens == 1 && f.mMouse.starts == 1, "live switch restarted input");
                     ShellAccess.route.failIme = true;
                     f.setKeyboardOnAppDisplay(false, null);
                     f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
-                    check(!f.mKeyboardError.isEmpty(), "live failure lost");
+                    check(!f.keyboardPlacement().error().isEmpty(), "live failure lost");
                     f.stop(ignored -> {});
                     f.mWorker.shutdown();
                     check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
-                    check(f.mKeyboardError.isEmpty() && f.mError.isEmpty()
+                    check(f.keyboardPlacement().error().isEmpty() && f.mError.isEmpty()
                             && !ShellAccess.route.active && !f.mMouse.active, "release retained optional error");
                 }
                 """);
     }
 
     @Test public void staleKeyboardWarningCannotOutliveReleaseOrSuccessfulSwitch() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     for (boolean release : new boolean[] {false, true}) {
                         Fixture f = new Fixture();
@@ -258,7 +258,7 @@ public final class DisplayInputSessionLifecycleTest {
                         ShellAccess.proceed.countDown();
                         f.reconcile(7, false);
                         f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
-                        check(!f.mKeyboardError.isEmpty(), "failure not reached");
+                        check(!f.keyboardPlacement().error().isEmpty(), "failure not reached");
                         if (release) f.stop(ignored -> {});
                         else {
                             ShellAccess.route.failIme = false;
@@ -266,7 +266,7 @@ public final class DisplayInputSessionLifecycleTest {
                         }
                         f.mWorker.submit(() -> {}).get(2, TimeUnit.SECONDS);
                         f.mHandler.drain();
-                        check(f.mKeyboardError.isEmpty(), "obsolete warning survived");
+                        check(f.keyboardPlacement().error().isEmpty(), "obsolete warning survived");
                         f.stop(ignored -> {});
                         f.mWorker.shutdown();
                         check(f.mWorker.awaitTermination(2, TimeUnit.SECONDS), "worker leaked");
@@ -277,7 +277,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void failedDeviceRefreshEndsOnlyTheExplicitKeyboardOverride() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     var f = new Fixture();
                     try {
@@ -302,7 +302,7 @@ public final class DisplayInputSessionLifecycleTest {
     }
 
     @Test public void serviceCallbackPurgeCannotDiscardCompletedWorkerReplies() throws Exception {
-        RuntimeSourceFixture.verify(fixture() + """
+        verify("""
                 public static void verify() throws Exception {
                     var f=new Fixture();
                     try {
@@ -324,6 +324,107 @@ public final class DisplayInputSessionLifecycleTest {
                 """);
     }
 
+    @Test public void actualPolicySurvivesTheWorkerWithoutWarningOrRerouting() throws Exception {
+        verify("""
+                public static void verify() throws Exception {
+                    var f = new Fixture();
+                    var warnings = new java.util.concurrent.atomic.AtomicInteger();
+                    f.mKeyboardFailure = warnings::incrementAndGet;
+                    try {
+                        ShellAccess.proceed.countDown();
+                        f.reconcile(7,false);
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        check(f.keyboardPlacement().status()==KeyboardPlacement.Status.APPLIED, "missing initial state");
+                        ShellAccess.route.enforced=2;
+                        f.setKeyboardOnAppDisplay(true,null);
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        var result=f.keyboardPlacement();
+                        check(result.requested()==KeyboardPlacement.Policy.LOCAL
+                                && result.observed()==KeyboardPlacement.Policy.HIDE
+                                && result.status()==KeyboardPlacement.Status.DIFFERENT, "inferred opposite policy");
+                        ShellAccess.route.enforced=17;
+                        f.setKeyboardOnAppDisplay(false,null);
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        check(f.keyboardPlacement().status()==KeyboardPlacement.Status.UNKNOWN
+                                && f.keyboardPlacement().observedCode()==17, "lost unknown policy");
+                        check(f.isRoutingReady(7) && f.mMouse.starts==1 && ShellAccess.opens==1, "input changed");
+                        check(warnings.get()==0 && f.keyboardPlacement().error().isEmpty(), "spurious failure");
+                        f.reconcile(0,false);
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        check(f.keyboardPlacement()==KeyboardPlacement.INACTIVE && ShellAccess.route.writes==0,
+                                "default display acquired a policy or retained an old observation");
+                    } finally { f.mWorker.shutdownNow(); }
+                }
+                """);
+    }
+
+    @Test public void aLatePolicyReplyCannotReplaceTheNextTargetsInactiveState() throws Exception {
+        verify("""
+                public static void verify() throws Exception {
+                    for (boolean failure : new boolean[]{false,true}) {
+                        var f = new Fixture();
+                        var entered = new CountDownLatch(1);
+                        var resume = new CountDownLatch(1);
+                        var warnings = new java.util.concurrent.atomic.AtomicInteger();
+                        f.mKeyboardFailure = warnings::incrementAndGet;
+                        try {
+                            ShellAccess.proceed.countDown();
+                            f.reconcile(7,false);
+                            f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                            var old = ShellAccess.route;
+                            old.failIme = failure;
+                            old.enforced = 2;
+                            old.beforeReply = () -> {
+                                entered.countDown();
+                                try { check(resume.await(2,TimeUnit.SECONDS), "reply gate timed out"); }
+                                catch (InterruptedException e) { throw new AssertionError(e); }
+                            };
+                            f.setKeyboardOnAppDisplay(true,null);
+                            check(entered.await(2,TimeUnit.SECONDS), "policy request never started");
+                            f.reconcile(0,false);
+                            resume.countDown();
+                            f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                            check(f.isRoutingReady(0) && !old.active, "route replacement failed");
+                            check(f.keyboardPlacement()==KeyboardPlacement.INACTIVE && warnings.get()==0,
+                                    "old result leaked into replacement route");
+                        } finally { resume.countDown(); f.mWorker.shutdownNow(); }
+                    }
+                }
+                """);
+    }
+
+    @Test public void repeatedErrorsAreReportedOnceUntilRecovery() throws Exception {
+        verify("""
+                public static void verify() throws Exception {
+                    var f=new Fixture();
+                    var warnings=new java.util.concurrent.atomic.AtomicInteger();
+                    f.mKeyboardFailure=warnings::incrementAndGet;
+                    try {
+                        ShellAccess.proceed.countDown();
+                        ShellAccess.failInitialKeyboard=true;
+                        f.reconcile(7,true);
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        f.setKeyboardOnAppDisplay(false,()->{});
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        check(warnings.get()==1 && f.keyboardPlacement().status()==KeyboardPlacement.Status.FAILED
+                                && f.keyboardPlacement().observedCode()==null, "duplicate error or fabricated observation");
+                        ShellAccess.route.failIme=false;
+                        f.setKeyboardOnAppDisplay(false,()->{});
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        check(f.keyboardPlacement().status()==KeyboardPlacement.Status.APPLIED, "retry failed");
+                        ShellAccess.route.failIme=true;
+                        f.setKeyboardOnAppDisplay(true,null);
+                        f.mWorker.submit(() -> {}).get(2,TimeUnit.SECONDS);
+                        check(warnings.get()==2, "fresh failure suppressed");
+                    } finally { f.mWorker.shutdownNow(); }
+                }
+                """);
+    }
+
+    private static void verify(String test) throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", fixture() + test, "KeyboardPlacement");
+    }
+
     private static String fixture() throws Exception {
         return RoutedKeyboardTest.SESSION + """
                 static class Display { static final int INVALID_DISPLAY = -1, DEFAULT_DISPLAY = 0; }
@@ -340,7 +441,7 @@ public final class DisplayInputSessionLifecycleTest {
                     interface ActionCallback{void onComplete(ActionResult result);}
                 }
                 final Runnable mChanged = () -> {};
-                java.util.function.Consumer<String> mKeyboardFailure = error -> { throw new AssertionError(error); };
+                Runnable mKeyboardFailure = () -> { throw new AssertionError("unexpected keyboard failure"); };
                 final Mouse mMouse = new Mouse();
                 final ExecutorService mWorker = Executors.newSingleThreadExecutor();
                 final java.util.concurrent.atomic.AtomicBoolean mRefreshQueued = new java.util.concurrent.atomic.AtomicBoolean();
@@ -348,7 +449,8 @@ public final class DisplayInputSessionLifecycleTest {
                 volatile long mGeneration;
                 boolean mDestroyed, mDesktopShortcuts, mTransitioning;
                 volatile boolean mKeyboardOnAppDisplay;
-                String mError = "", mKeyboardError = "";
+                String mError = "";
+                volatile KeyboardPlacement mKeyboardPlacement = KeyboardPlacement.INACTIVE;
                 ShellInputRoutingHandle mRouting;
                 static class Mouse {
                     volatile boolean active;
@@ -372,13 +474,18 @@ public final class DisplayInputSessionLifecycleTest {
                     final int id;
                     volatile boolean active = true, fail, failIme;
                     boolean keyboardOnAppDisplay;
+                    int enforced=-1, writes;
+                    Runnable beforeReply=()->{};
                     ShellInputRoutingHandle(int id) { this.id = id; }
                     int displayId() { return id; }
                     void requestKeyboard() throws IOException {}
                     void refresh() throws IOException { if (fail) throw new IOException("refresh failed"); }
-                    void setKeyboardPlacement(boolean enabled) throws IOException {
+                    int setKeyboardPlacement(boolean enabled) throws IOException {
+                        writes++;
+                        beforeReply.run();
                         if (fail || failIme) throw new IOException("policy failed");
                         keyboardOnAppDisplay = enabled;
+                        return enforced>=0 ? enforced : enabled ? 0 : 1;
                     }
                     void close() throws IOException {
                         if (fail) throw new IOException("restore failed");
@@ -408,6 +515,7 @@ public final class DisplayInputSessionLifecycleTest {
                 void report(String code, String title, Exception error) { mError = error.getMessage(); }
                 """ + RuntimeSourceFixture.methods("DisplayInputSession",
                         "reconcile", "retryFailedSelection", "stop", "release", "releaseKeyboard", "isRoutingReady",
-                        "setKeyboardOnAppDisplay", "applyKeyboardPlacement", "showKeyboard", "refreshDevices");
+                        "nextGeneration", "setKeyboardOnAppDisplay", "applyKeyboardPlacement", "keyboardPlacement",
+                        "showKeyboard", "refreshDevices");
     }
 }

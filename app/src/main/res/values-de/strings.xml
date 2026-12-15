@@ -824,7 +824,11 @@
     <string name="settings_open_files_single_click">Desktop- und Dateieinträge mit einem Klick öffnen</string>
     <string name="settings_open_touchpad_automatically">Touchpad automatisch öffnen</string>
     <string name="settings_keyboard_on_app_display">Tastatur auf App-Bildschirm anzeigen</string>
-    <string name="keyboard_placement_failed">Positionierung der Bildschirmtastatur nicht verfügbar; Eingaberouting bleibt aktiv. %1$s</string>
+    <string name="keyboard_placement_failed">Der Anzeigeort der Bildschirmtastatur konnte nicht geändert werden.</string>
+    <string name="keyboard_placement_local">Android belässt die Tastatur auf dem Bildschirm der App.</string>
+    <string name="keyboard_placement_default">Android belässt die Tastatur auf dem Hauptbildschirm.</string>
+    <string name="keyboard_placement_hidden">Android blendet die Bildschirmtastatur für diesen Bildschirm aus.</string>
+    <string name="keyboard_placement_unknown">Der Anzeigeort der Bildschirmtastatur konnte nicht bestätigt werden.</string>
     <string name="touchpad_release_cursor">Mauszeiger freigeben</string>
     <string name="touchpad_release_cursor_hint">Wenn ein Spiel die Maus einfängt, tippe auf das Mauszeigersymbol. Das Touchpad steuert weiterhin den externen Bildschirm.</string>
     <string name="touchpad_release_cursor_failed">Das Touchpad des Telefons konnte nicht fokussiert werden</string>

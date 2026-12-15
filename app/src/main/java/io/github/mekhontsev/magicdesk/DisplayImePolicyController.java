@@ -2,9 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 /** Owns one controlled display's temporary Android IME placement and restoration. */
 final class DisplayImePolicyController implements AutoCloseable {
-    private static final int LOCAL = 0;
-    private static final int FALLBACK_TO_DEFAULT_DISPLAY = 1;
-
     interface Api {
         boolean isCurrent(int displayId) throws ReflectiveOperationException;
         int get(int displayId) throws ReflectiveOperationException;
@@ -13,7 +10,8 @@ final class DisplayImePolicyController implements AutoCloseable {
 
     private final Api mApi;
     private int mDisplayId = -1;
-    private int mAppliedPolicy = -1;
+    private int mRequestedPolicy = -1;
+    private int mObservedPolicy = -1;
     private SettingChange<Integer> mChange;
 
     DisplayImePolicyController(FrameworkInputRoutingApi routing, String uniqueId) {
@@ -40,49 +38,55 @@ final class DisplayImePolicyController implements AutoCloseable {
         mApi = api;
     }
 
-    synchronized void configure(final int displayId, final boolean onAppDisplay)
+    synchronized int configure(final int displayId, final boolean onAppDisplay)
             throws ReflectiveOperationException {
         final int target = displayId > 0 ? displayId : -1;
-        final int policy = onAppDisplay ? LOCAL : FALLBACK_TO_DEFAULT_DISPLAY;
-        if (target == mDisplayId && mAppliedPolicy == policy) {
-            return;
+        final int policy = KeyboardPlacement.Policy.request(onAppDisplay).code;
+        if (target == mDisplayId && mRequestedPolicy == policy) {
+            return mObservedPolicy;
         }
         if (target != mDisplayId) {
             restore();
         }
         if (target < 0) {
-            return;
+            return KeyboardPlacement.Policy.UNKNOWN.code;
         }
-        final int current = mApi.get(target);
+        mRequestedPolicy = -1;
+        int observed = mApi.get(target);
         mDisplayId = target;
-        mAppliedPolicy = -1;
-        if (current != policy) {
-            mChange = SettingChange.begin(mChange, current, policy);
-            setAndConfirm(target, policy);
-            mChange = mChange.confirmed();
-        } else if (mChange != null) {
-            mChange = mChange.owns(current) ? new SettingChange<>(mChange.previous(), current) : null;
+        if (observed != policy) {
+            mChange = SettingChange.begin(mChange, observed, policy);
+            observed = writeAndRead(target, policy);
         }
-        mAppliedPolicy = policy;
+        // A failed read leaves both possible writes owned. A completed read
+        // narrows ownership to the value actually observed, even on mismatch.
+        if (mChange != null) {
+            mChange = mChange.owns(observed) ? new SettingChange<>(mChange.previous(), observed) : null;
+        }
+        mRequestedPolicy = policy;
+        mObservedPolicy = observed;
+        return observed;
     }
 
     private void restore() throws ReflectiveOperationException {
         // The numeric ID can outlive the display that received the override.
         if (mChange != null && mApi.isCurrent(mDisplayId) && mChange.owns(mApi.get(mDisplayId))) {
-            setAndConfirm(mDisplayId, mChange.previous());
+            final int previous = mChange.previous();
+            final int actual = writeAndRead(mDisplayId, previous);
+            if (actual != previous) {
+                throw new IllegalStateException("display IME placement was not restored: display="
+                        + mDisplayId + ", requested=" + previous + ", actual=" + actual);
+            }
         }
         mChange = null;
         mDisplayId = -1;
-        mAppliedPolicy = -1;
+        mRequestedPolicy = -1;
+        mObservedPolicy = -1;
     }
 
-    private void setAndConfirm(int displayId, int policy) throws ReflectiveOperationException {
+    private int writeAndRead(int displayId, int policy) throws ReflectiveOperationException {
         mApi.set(displayId, policy);
-        final int actual = mApi.get(displayId);
-        if (actual != policy) {
-            throw new IllegalStateException("display IME placement was not applied: display="
-                    + displayId + ", requested=" + policy + ", actual=" + actual);
-        }
+        return mApi.get(displayId);
     }
 
     @Override

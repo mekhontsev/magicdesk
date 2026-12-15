@@ -10,6 +10,23 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class PhoneControlPanelControllerTest {
+    @Test public void keyboardNoticeDescribesOnlyObservedPlacement() {
+        var local = KeyboardPlacement.Policy.LOCAL;
+        var fallback = KeyboardPlacement.Policy.FALLBACK_DISPLAY;
+        assertEquals(0, PhoneControlPanelController.keyboardNotice(KeyboardPlacement.INACTIVE));
+        assertEquals(0, PhoneControlPanelController.keyboardNotice(new KeyboardPlacement(7, local, 0, "")));
+        assertEquals(R.string.keyboard_placement_local,
+                PhoneControlPanelController.keyboardNotice(new KeyboardPlacement(7, fallback, 0, "")));
+        assertEquals(R.string.keyboard_placement_default,
+                PhoneControlPanelController.keyboardNotice(new KeyboardPlacement(7, local, 1, "")));
+        assertEquals(R.string.keyboard_placement_hidden,
+                PhoneControlPanelController.keyboardNotice(new KeyboardPlacement(7, fallback, 2, "")));
+        assertEquals(R.string.keyboard_placement_unknown,
+                PhoneControlPanelController.keyboardNotice(new KeyboardPlacement(7, fallback, 9, "")));
+        assertEquals(R.string.keyboard_placement_failed,
+                PhoneControlPanelController.keyboardNotice(new KeyboardPlacement(7, fallback, null, "failed")));
+    }
+
     @Test
     public void headerOpensTheSharedSessionDropdownBeforeSettings() throws Exception {
         final String header = RuntimeSourceFixture.methods("PhoneControlPanelController", "createHeader");

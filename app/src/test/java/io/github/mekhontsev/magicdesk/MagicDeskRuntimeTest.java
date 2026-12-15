@@ -30,6 +30,7 @@ public final class MagicDeskRuntimeTest {
         final var released = MagicDeskRuntime.releaseDesktopWorkspace(workspace);
 
         assertFalse(MagicDeskRuntime.isSessionWakeLockHeld());
+        assertTrue(MagicDeskRuntime.inputKeyboardPlacement() == KeyboardPlacement.INACTIVE);
         assertFalse(MagicDeskRuntime.isPointerTransportReady(7));
         assertFalse(MagicDeskRuntime.isFullKeyboardShortcutMode());
         assertFalse(MagicDeskRuntime.showStart(7));
@@ -289,7 +290,7 @@ public final class MagicDeskRuntimeTest {
         @Override public int readyInputDisplayId() { return -1; }
         @Override public boolean inputTransitioning() { return false; }
         @Override public String inputError() { return ""; }
-        @Override public String inputKeyboardPlacementError() { return ""; }
+        @Override public KeyboardPlacement inputKeyboardPlacement() { return KeyboardPlacement.INACTIVE; }
         @Override public void showInputKeyboard(int id, TaskRepository.ActionCallback callback) {
             callback.onComplete(new TaskRepository.ActionResult(true, "keyboard show requested"));
         }

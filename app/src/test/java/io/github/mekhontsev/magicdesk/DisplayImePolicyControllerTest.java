@@ -175,26 +175,60 @@ public final class DisplayImePolicyControllerTest {
         assertEquals(Integer.valueOf(2), api.values.get(2));
     }
 
-    @Test public void enforcedSystemPolicyReportsEffectiveValueAndAllowsRetry() throws Exception {
+    @Test public void systemCanKeepTheKeyboardHiddenWithoutFailingTheOperation() throws Exception {
+        final FakeApi api = new FakeApi();
+        api.enforcedPolicy = 2;
+        final DisplayImePolicyController policy = new DisplayImePolicyController(api);
+        assertEquals(2, policy.configure(2, false));
+        assertEquals(2, policy.configure(2, false));
+        policy.close();
+        assertEquals(Integer.valueOf(2), api.values.get(2));
+        assertEquals(List.of("2=1"), api.writes);
+        assertEquals(2, api.reads);
+    }
+
+    @Test public void enforcedSystemPolicyReportsEffectiveValueAndAllowsSwitch() throws Exception {
         final FakeApi api = new FakeApi();
         final DisplayImePolicyController policy = new DisplayImePolicyController(api);
         api.enforcedPolicy = 0;
-        final IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> policy.configure(2, false));
-        assertEquals("display IME placement was not applied: display=2, requested=1, actual=0",
-                error.getMessage());
-        policy.configure(2, true);
+        assertEquals(0, policy.configure(2, false));
+        assertEquals(0, policy.configure(2, true));
         policy.close();
         assertEquals(Integer.valueOf(0), api.values.get(2));
     }
 
-    @Test public void rejectedInitialPolicyCanBeReleasedWithoutAnotherWrite() throws Exception {
+    @Test public void rejectedWriteDoesNotOwnALaterExternalChangeToTheRequestedValue() throws Exception {
         final FakeApi api = new FakeApi();
         final DisplayImePolicyController policy = new DisplayImePolicyController(api);
         api.enforcedPolicy = 0;
-        assertThrows(IllegalStateException.class, () -> policy.configure(2, false));
+        assertEquals(0, policy.configure(2, false));
+        api.enforcedPolicy = -1;
+        api.values.put(2, 1);
         policy.close();
+        assertEquals(Integer.valueOf(1), api.values.get(2));
         assertEquals(List.of("2=1"), api.writes);
+    }
+
+    @Test public void rejectedSwitchStillRestoresAPreviouslyOwnedPolicy() throws Exception {
+        final FakeApi api = new FakeApi();
+        final DisplayImePolicyController policy = new DisplayImePolicyController(api);
+        api.values.put(2, 2);
+        assertEquals(1, policy.configure(2, false));
+        api.enforcedPolicy = 1;
+        assertEquals(1, policy.configure(2, true));
+        api.enforcedPolicy = -1;
+        policy.close();
+        assertEquals(Integer.valueOf(2), api.values.get(2));
+    }
+
+    @Test public void unknownPoliciesSurviveTheRoundTrip() throws Exception {
+        final FakeApi api = new FakeApi();
+        final DisplayImePolicyController policy = new DisplayImePolicyController(api);
+        api.values.put(2, 1);
+        api.enforcedPolicy = 71;
+        assertEquals(71, policy.configure(2, true));
+        policy.close();
+        assertEquals(List.of("2=0"), api.writes);
     }
 
     @Test public void removedOrReplacedDisplayIsNotTouchedEvenWithSamePolicy() throws Exception {

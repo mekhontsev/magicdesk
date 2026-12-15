@@ -220,9 +220,10 @@ directly to the user's normal phone IME through Android's display IME policy.
 MagicDesk does not capture or relay its text.
 
 IME placement is a separate, optional policy lease. It uses the same authorized
-service but does not gate physical routing or the phone pointer. Failed placement
-retains input readiness and a separate warning; release restores an owned policy
-without replacing another owner's later change.
+service but does not gate physical routing or the phone pointer. The service
+returns the observed policy even when it differs from the request. Release
+restores an owned policy only on the original display and without replacing
+another owner's later change.
 
 Close releases routing, shortcut enablement and the phone pointer only if that
 workspace still owns input. Owned display removal also releases input targeting

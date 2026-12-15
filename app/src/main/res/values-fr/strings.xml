@@ -834,7 +834,11 @@
     <string name="settings_open_files_single_click">Ouvrir les éléments du bureau et de Fichiers d\'un simple clic</string>
     <string name="settings_open_touchpad_automatically">Ouvrir automatiquement le pavé tactile</string>
     <string name="settings_keyboard_on_app_display">Afficher le clavier sur l\'écran de l\'app</string>
-    <string name="keyboard_placement_failed">Positionnement du clavier indisponible ; le routage des entrées reste actif. %1$s</string>
+    <string name="keyboard_placement_failed">Impossible de modifier l\'emplacement du clavier virtuel.</string>
+    <string name="keyboard_placement_local">Android conserve le clavier sur l\'écran de l\'application.</string>
+    <string name="keyboard_placement_default">Android conserve le clavier sur l\'écran principal.</string>
+    <string name="keyboard_placement_hidden">Android masque le clavier virtuel pour cet écran.</string>
+    <string name="keyboard_placement_unknown">Impossible de confirmer l\'emplacement du clavier virtuel.</string>
     <string name="touchpad_release_cursor">Libérer le curseur</string>
     <string name="touchpad_release_cursor_hint">Si un jeu capture la souris, touchez l\'icône du curseur. Le pavé tactile continue de contrôler l\'écran externe.</string>
     <string name="touchpad_release_cursor_failed">Impossible de donner le focus au pavé tactile du téléphone</string>

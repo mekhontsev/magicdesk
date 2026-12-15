@@ -848,7 +848,11 @@
     <string name="settings_open_files_single_click">Открывать объекты рабочего стола и файлов одним кликом</string>
     <string name="settings_open_touchpad_automatically">Открывать тачпад автоматически</string>
     <string name="settings_keyboard_on_app_display">Клавиатура на экране приложения</string>
-    <string name="keyboard_placement_failed">Размещение экранной клавиатуры недоступно; перенаправление ввода остаётся активно. %1$s</string>
+    <string name="keyboard_placement_failed">Не удалось изменить размещение экранной клавиатуры.</string>
+    <string name="keyboard_placement_local">Android оставил клавиатуру на экране приложения.</string>
+    <string name="keyboard_placement_default">Android оставил клавиатуру на основном экране.</string>
+    <string name="keyboard_placement_hidden">Android скрывает экранную клавиатуру для этого дисплея.</string>
+    <string name="keyboard_placement_unknown">Не удалось подтвердить, где будет показана клавиатура.</string>
     <string name="touchpad_release_cursor">Освободить курсор</string>
     <string name="touchpad_release_cursor_hint">Если игра захватила мышь, нажмите значок курсора. Тачпад продолжит управлять внешним экраном.</string>
     <string name="touchpad_release_cursor_failed">Не удалось передать фокус тачпаду телефона</string>

@@ -14,7 +14,7 @@ final class DisplayInputSession {
     private final Handler mHandler;
     private final java.util.concurrent.Executor mReplies;
     private final Runnable mChanged;
-    private final java.util.function.Consumer<String> mKeyboardFailure;
+    private final Runnable mKeyboardFailure;
     private final DesktopMouseBridge mMouse;
     private final RoutedKeyboard mKeyboard = new RoutedKeyboard(SystemSettingSwitch.keyboard());
     private final ExecutorService mWorker = Executors.newSingleThreadExecutor(r -> {
@@ -31,11 +31,11 @@ final class DisplayInputSession {
     private boolean mDesktopShortcuts;
     private volatile boolean mTransitioning;
     private volatile String mError = "";
-    private volatile String mKeyboardError = "";
+    private volatile KeyboardPlacement mKeyboardPlacement = KeyboardPlacement.INACTIVE;
     private volatile boolean mKeyboardOnAppDisplay;
 
     DisplayInputSession(final Context context, final Handler handler, final Runnable changed,
-            final java.util.function.Consumer<String> keyboardFailure) {
+            final Runnable keyboardFailure) {
         mHandler = handler;
         mReplies = context.getMainExecutor();
         mChanged = changed;
@@ -50,10 +50,9 @@ final class DisplayInputSession {
         }
         mRequestedDisplay = displayId;
         mDesktopShortcuts = desktopShortcuts;
-        final long generation = ++mGeneration;
+        final long generation = nextGeneration();
         mTransitioning = true;
         mError = "";
-        mKeyboardError = "";
         mReadyDisplay = Display.INVALID_DISPLAY;
         DesktopShortcutService.setTargetDisplay(Display.INVALID_DISPLAY);
         mWorker.execute(() -> {
@@ -119,25 +118,39 @@ final class DisplayInputSession {
         });
     }
 
+    // Serialize invalidation with publication only. Never hold this lock across Binder calls.
+    private synchronized long nextGeneration() {
+        mKeyboardPlacement = KeyboardPlacement.INACTIVE;
+        return ++mGeneration;
+    }
+
     private void applyKeyboardPlacement(final long generation) {
         if (mGeneration != generation || mRouting == null
-                || mRouting.displayId() != mRequestedDisplay) return;
+                || mRouting.displayId() != mRequestedDisplay || mRouting.displayId() <= Display.DEFAULT_DISPLAY) return;
+        final int displayId = mRouting.displayId();
+        final boolean onAppDisplay = mKeyboardOnAppDisplay;
+        final KeyboardPlacement.Policy requested = KeyboardPlacement.Policy.request(onAppDisplay);
+        KeyboardPlacement result;
+        IOException failure = null;
         try {
-            mRouting.setKeyboardPlacement(mKeyboardOnAppDisplay);
-            if (mGeneration == generation) mKeyboardError = "";
+            int observed = mRouting.setKeyboardPlacement(onAppDisplay);
+            result = new KeyboardPlacement(displayId, requested, observed, "");
         } catch (IOException error) {
-            if (mGeneration != generation) return;
-            final String message = ShellAccess.usefulMessage(error);
-            mKeyboardError = message;
-            CompatibilityDiagnostics.record("INPUT-IME-001",
-                    "Could not change keyboard placement", message, error);
-            // IME placement is optional; keep the acquired physical routes and pointer.
-            mHandler.post(() -> {
-                if (mGeneration == generation && mKeyboardError.equals(message)) {
-                    mKeyboardFailure.accept(message);
-                }
-            });
+            failure = error;
+            result = new KeyboardPlacement(displayId, requested, null, ShellAccess.usefulMessage(error));
         }
+        synchronized (this) {
+            if (mGeneration != generation || onAppDisplay != mKeyboardOnAppDisplay
+                    || result.equals(mKeyboardPlacement)) return;
+            mKeyboardPlacement = result;
+        }
+        if (failure == null) return;
+        CompatibilityDiagnostics.record("INPUT-IME-001", "Could not change keyboard placement",
+                "display=" + displayId + " requested=" + requested + ": " + result.error(), failure);
+        final KeyboardPlacement warning = result;
+        mHandler.post(() -> {
+            if (mKeyboardPlacement == warning && mKeyboardOnAppDisplay == onAppDisplay) mKeyboardFailure.run();
+        });
     }
 
     void refreshDevices() {
@@ -208,9 +221,8 @@ final class DisplayInputSession {
 
     void stop(final java.util.function.Consumer<Boolean> completion) {
         mError = "";
-        mKeyboardError = "";
         mRequestedDisplay = Display.INVALID_DISPLAY;
-        final long generation = ++mGeneration;
+        final long generation = nextGeneration();
         mTransitioning = true;
         mReadyDisplay = Display.INVALID_DISPLAY;
         DesktopShortcutService.setTargetDisplay(Display.INVALID_DISPLAY);
@@ -243,7 +255,7 @@ final class DisplayInputSession {
     int readyDisplay() { return mReadyDisplay; }
     boolean transitioning() { return mTransitioning; }
     String error() { return mError; }
-    String keyboardPlacementError() { return mKeyboardError; }
+    KeyboardPlacement keyboardPlacement() { return mKeyboardPlacement; }
 
     boolean movePointer(final float x, final float y) { return mMouse.movePointer(x, y); }
     boolean clickPointer(final int button) { return mMouse.clickPointer(button); }

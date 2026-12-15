@@ -1103,14 +1103,14 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public void setInputKeyboardPlacement(final IBinder ownerToken, final boolean onAppDisplay) {
+    public int setInputKeyboardPlacement(final IBinder ownerToken, final boolean onAppDisplay) {
         synchronized (mInputRoutingLock) {
             if (ownerToken == null || !ownerToken.equals(mInputRoutingOwner)
                     || mInputRoutingSession == null) {
                 throw new IllegalStateException("input routing owner is no longer active");
             }
             try {
-                mInputRoutingSession.setKeyboardPlacement(onAppDisplay);
+                return mInputRoutingSession.setKeyboardPlacement(onAppDisplay);
             } catch (IOException error) {
                 throw new IllegalStateException("cannot change keyboard placement: " + usefulMessage(error), error);
             }
