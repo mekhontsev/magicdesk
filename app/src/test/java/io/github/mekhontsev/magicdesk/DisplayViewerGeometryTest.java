@@ -4,7 +4,10 @@ import org.junit.Test;
 
 public final class DisplayViewerGeometryTest {
     @Test public void geometryCompletionBelongsToTheSourceBindingNotJustTheSession() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify(DisplayConnectionFixture.source() + """
+                static class Looper { static Object getMainLooper() { return null; } }
+                static class Handler { Handler(Object looper) { } }
+                DisplayConnections.Watch mSource, mOutput;
                 static class android {
                     static class util { static class DisplayMetrics { int widthPixels, heightPixels, densityDpi; } }
                     static class view { static class Display { void getRealMetrics(util.DisplayMetrics m) { } } }
@@ -29,7 +32,10 @@ public final class DisplayViewerGeometryTest {
                     DesktopDisplayInfo(int id) { this.id = id; uniqueId = "display:" + id; }
                 }
                 static class DisplayPresentations {
-                    static class Session { long bindingGeneration; boolean closed; Object change; DesktopDisplayInfo source; }
+                    static class Session {
+                        long bindingGeneration; boolean closed; Object change;
+                        DesktopDisplayInfo source,output=new DesktopDisplayInfo(8);
+                    }
                     static int updates, failures, detaches;
                     static void detach(Session s) { detaches++; }
                     static Runnable onFailure;
@@ -47,6 +53,10 @@ public final class DisplayViewerGeometryTest {
                     s.source = new DesktopDisplayInfo(1); f.bind(s);
                     var a = DisplayOperations.reads.remove();
                     s.source = new DesktopDisplayInfo(2); s.bindingGeneration++; f.bind(s);
+                    var displays=MagicDeskApplication.context.displays;
+                    displays.remove(1);
+                    check(displays.live==1 && DisplayPresentations.detaches==0,
+                            "former source detached the new binding");
                     check(DisplayOperations.reads.size() == 1, "old read blocked the new source");
                     a.accept(null, "stale catalog failure");
                     check(DisplayPresentations.failures == 0, "old source failed the replacement binding");
@@ -67,6 +77,15 @@ public final class DisplayViewerGeometryTest {
                     s.change = null; f.bind(s);
                     DisplayOperations.reads.remove().accept(new DesktopDisplayInfo[0], null);
                     check(DisplayPresentations.detaches == 1, "current source disappearance was ignored");
+                    displays.listener.onDisplayChanged(8);
+                    check(DisplayOperations.reads.isEmpty(),"output triggered a source query");
+                    displays.listener.onDisplayChanged(2);
+                    check(DisplayOperations.reads.size()==1,"source geometry change ignored");
+                    displays.remove(8);
+                    check(DisplayPresentations.detaches==2,"output loss kept its presentation");
+                    f.bind(null);
+                    DisplayOperations.reads.remove().accept(null,"stale error");
+                    check(displays.live==0 && DisplayPresentations.failures==1,"detached binding retained callbacks");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayViewerContent", "bind", "refreshSourceGeometry"));
     }

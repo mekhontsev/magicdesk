@@ -16,7 +16,7 @@ import io.github.mekhontsev.magicdesk.x11.X11Session;
 public final class X11Activity extends HostedViewerActivity implements
         BuiltInWindowRegistry.PresentationSource, BuiltInWindowRegistry.ImmersiveSource,
         BuiltInWindowRegistry.CloseHandler, BuiltInWindowRegistry.ApplicationSource,
-        BuiltInWindowRegistry.DesktopPresentationListener, HostedWindowPresentation.ContentHost {
+        BuiltInWindowRegistry.DesktopPresentationListener {
     @Override public long hostedWindowId() { return window; }
     @Override public HostedSurfaceView hostedSurface() { return surface; }
     @Override public boolean wholeDesktopViewer() { return session != null && !application && window == 0; }
@@ -31,7 +31,6 @@ public final class X11Activity extends HostedViewerActivity implements
     private long window;
     private boolean seenWindow;
     private boolean application;
-    private boolean detached;
     private volatile BuiltInWindowRegistry.Presentation presentation;
     private RecentApplicationStore.Entry identityRecipe;
     private final ApplicationIconSubscription artwork = new ApplicationIconSubscription(this, this::refreshArtwork);
@@ -68,16 +67,10 @@ public final class X11Activity extends HostedViewerActivity implements
         window = state == null ? getIntent().getLongExtra(WINDOW, 0) : state.getLong(WINDOW);
         String id = state == null ? getIntent().getStringExtra(SESSION) : state.getString(SESSION);
         application = state == null ? getIntent().getBooleanExtra(APPLICATION, false) : state.getBoolean(APPLICATION);
-        select(X11Sessions.find(id));
-    }
-
-    private void select(X11Sessions.Session next) {
-        if (binding != null) binding.close(false);
-        binding = null;
-        session = next;
-        seenWindow = false;
+        session = X11Sessions.find(id);
         if (session != null) {
-            session.presentation.host(this);
+            attachViewer(session.presentation);
+            if (isFinishing()) return;
             binding = new X11HostBinding(this, surface, session, window, application, this::onChanged);
         }
         onChanged();
@@ -108,7 +101,7 @@ public final class X11Activity extends HostedViewerActivity implements
             X11Session.Window info = session.windows().stream().filter(item -> item.id() == window).findFirst().orElse(null);
             if (HostedStartupWindow.temporary(this) && (info == null || !info.mapped()
                     || info.applicationWindow())) {
-                detachHostedWindow(); return;
+                session.presentation.detachHost(this); return;
             }
             if (info != null) {
                 seenWindow = true;
@@ -163,8 +156,8 @@ public final class X11Activity extends HostedViewerActivity implements
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (isFinishing()) return;
         if (binding != null) binding.focusChanged(focused);
-        if (focused && session != null) session.presentation.refreshHost(this);
         if (focused && surface != null) onChanged();
         else if (binding != null) binding.updateExchangeFocus();
         if (binding != null) binding.presentationChanged();
@@ -177,9 +170,7 @@ public final class X11Activity extends HostedViewerActivity implements
 
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
         super.onConfigurationChanged(configuration);
-        HostedStartupWindow.layout(this);
-        if (binding != null) { binding.updateDensity(); binding.presentationChanged(); }
-        if (session != null) session.presentation.refreshHost(this);
+        if (!isFinishing() && binding != null) { binding.updateDensity(); binding.presentationChanged(); }
     }
 
     @Override public void onMultiWindowModeChanged(boolean multiWindow, android.content.res.Configuration configuration) {
@@ -198,9 +189,9 @@ public final class X11Activity extends HostedViewerActivity implements
                 });
     }
 
-    @Override public void detachHostedWindow() { detached = true; finishAndRemoveTask(); }
     @Override public void requestClose(boolean force) {
         if (session != null && !session.presentation.ownsHost(this)) return;
+        if (!force && wholeDesktopViewer()) { session.presentation.detachHost(this); return; }
         if (binding != null && binding.requestClose(force)) return;
         finishAndRemoveTask();
     }
@@ -220,7 +211,11 @@ public final class X11Activity extends HostedViewerActivity implements
 
     @Override public void onDestroy() {
         artwork.close();
-        if (binding != null) binding.close(isFinishing() && !detached);
+        if (binding != null) binding.close(isFinishing());
+        else {
+            if (surface != null) surface.release();
+            if (session != null) session.presentation.hostRemoved(this, window, false);
+        }
         binding = null;
         BuiltInWindowRegistry.unregister(this);
         super.onDestroy();

@@ -120,13 +120,22 @@ that arbitrary Linux DMA-BUFs are compatible with the device's driver. The
 graphics library does not bundle Mesa or a device-specific driver. Native buffer
 references follow the [Vulkan AHardwareBuffer import contract](https://docs.vulkan.org/refpages/latest/refpages/source/VkImportAndroidHardwareBufferInfoANDROID.html).
 
-## Offscreen Sessions
+## Viewers and Offscreen Sessions
 
 Retained X11/Wayland sessions can render without an Android Activity or display.
 **Linux graphics** lists active sessions and can attach a viewer, select
 offscreen output, request normal client closure, or force-stop the session.
 These controls share the actual protocol session owners with MCP and CLI.
 Closing a whole-desktop viewer retains its session, like detaching a PTY window.
+If its display disconnects, the viewer closes instead of following Android's
+automatic move to the phone. Reopen it from **Linux graphics**. Moving it
+while both displays are connected transfers the viewer to the new display.
+Individual application windows follow Android's placement policy.
+
+The viewer follows the display that hosts its Android task. If a separate
+Presentation shows a virtual display on a monitor, disconnecting that monitor
+does not close the virtual display or the windows on it.
+
 On the phone, a fullscreen whole-desktop viewer uses the entire screen.
 Swipe from the edge to reveal Android's bars; the on-screen keyboard still
 reserves its space. Opening an individual Linux application or moving the
@@ -545,6 +554,12 @@ observations, stale firmware, bounded text and storage failures. Native fixtures
 assert that reading startup metadata makes no further Vulkan calls and that explicit
 software mode never loads Vulkan. Android 16 checks cover X11 and Wayland startup
 records in both modes, including retention after session closure.
+
+On Android 16 without Desktop, virtual-display checks cover Termux X11 (GTK)
+and Wayland (nested Weston): disconnect and reopen, two viewers of one session,
+deliberate moves to another display or the phone, offscreen handoff, and loss of
+a separate output while the virtual source stays live. Individual clients follow Android
+to the phone. These checks do not exercise physical HDMI hotplug.
 
 Offscreen checks on RM11 / Android 16 cover Termux X11 and Wayland, Alpine/Shroot
 and Ubuntu/PRoot clients, captured frames, pointer/keyboard input, client close

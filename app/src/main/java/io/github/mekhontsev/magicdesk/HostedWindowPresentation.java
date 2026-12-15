@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Display;
+import android.view.View;
 import java.lang.ref.WeakReference;
 import java.util.HashSet;
 import java.util.HashMap;
@@ -18,7 +20,6 @@ final class HostedWindowPresentation {
         long hostedWindowId();
         HostedSurfaceView hostedSurface();
         boolean wholeDesktopViewer();
-        void detachHostedWindow();
     }
     record Observation(int taskId, int displayId, long windowId, boolean focused,
             boolean attached, boolean wholeDesktop, HostedSurfaceView.Geometry geometry) { }
@@ -42,25 +43,67 @@ final class HostedWindowPresentation {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Set<Long> presented = new HashSet<>();
     private final Map<Long, HostedWindowSizing> clientSizes = new HashMap<>();
-    private WeakReference<Activity> source = new WeakReference<>(null);
+    private Host source;
     private ToolApplications.WindowPlacement placement;
     private final Map<Integer, Host> hosts = new HashMap<>();
     private final Set<Long> recovering = new HashSet<>();
-    private long generation;
     private boolean closed;
     private boolean launching;
 
-    private static final class Host {
+    private final class Host implements View.OnLayoutChangeListener, View.OnAttachStateChangeListener {
         long generation;
+        int display = Display.INVALID_DISPLAY;
+        DisplayConnections.Watch connection;
+        boolean detaching;
         ToolApplications.WindowPlacement placement;
         WeakReference<Activity> activity;
-        android.view.View observed;
-        android.view.View.OnLayoutChangeListener layout;
-        android.view.View.OnAttachStateChangeListener attachment;
+        View observed;
+
+        void observe(HostedSurfaceView surface) {
+            if (observed == surface) return;
+            releaseObservation();
+            observed = surface;
+            if (surface != null) {
+                session.viewerAttached();
+                surface.addOnLayoutChangeListener(this);
+                surface.addOnAttachStateChangeListener(this);
+            }
+        }
+
+        @Override public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            if (view != observed) return;
+            applyClientSize(activity.get(), this);
+            session.observationChanged();
+        }
+
+        @Override public void onViewAttachedToWindow(View view) { session.observationChanged(); }
+        @Override public void onViewDetachedFromWindow(View view) { session.observationChanged(); }
+
+        boolean follow(int id, boolean desktop) {
+            boolean externalViewer = desktop && id != Display.DEFAULT_DISPLAY;
+            if (display == id && externalViewer == (connection != null)) return true;
+            // Android can move the task to the phone before notifying us of removal.
+            if (connection != null && !connection.connected()) return false;
+            disconnect();
+            display = id;
+            if (externalViewer) {
+                connection = DisplayConnections.watch(id, () -> detach(this));
+                if (!connection.connected()) return false;
+            }
+            DisplayTaskRecents.hostChanged();
+            return true;
+        }
+
+        void disconnect() {
+            if (connection != null) connection.close();
+            connection = null;
+        }
+
         void releaseObservation() {
+            generation++;
             if (observed != null) {
-                observed.removeOnLayoutChangeListener(layout);
-                observed.removeOnAttachStateChangeListener(attachment);
+                observed.removeOnLayoutChangeListener(this);
+                observed.removeOnAttachStateChangeListener(this);
                 observed = null;
             }
         }
@@ -74,18 +117,29 @@ final class HostedWindowPresentation {
         if (closed || activity.isFinishing() || activity.isDestroyed()) return;
         int task = activity.getTaskId();
         Host host = hosts.get(task);
-        if (host == null || host.activity.get() != activity) {
-            if (host != null) releaseHost(task, host);
+        if (host != null && host.activity.get() == activity) {
+            refreshHost(activity, host);
+            return;
+        }
+        if (host != null && host.activity.get() != null) {
+            releaseHost(task, host);
+            if (host.detaching) host = null;
+        }
+        if (host == null) {
             host = new Host();
-            host.activity = new WeakReference<>(activity);
             hosts.put(task, host);
+        }
+        host.activity = new WeakReference<>(activity);
+        if (host.detaching) {
+            activity.finishAndRemoveTask();
+            return;
         }
         refreshHost(activity, host);
     }
 
     boolean ownsHost(Activity activity) {
         Host host = hosts.get(activity.getTaskId());
-        return host != null && host.activity.get() == activity;
+        return host != null && !host.detaching && host.activity.get() == activity;
     }
 
     void updateClient(Activity activity, long window, boolean focused) {
@@ -99,38 +153,31 @@ final class HostedWindowPresentation {
     }
 
     private void refreshHost(Activity activity, Host host) {
-        session.viewerAttached();
-        DisplayTaskRecents.hostChanged();
-        source = new WeakReference<>(activity);
-        long version = ++generation;
-        int display = activity.getDisplay() == null ? 0 : activity.getDisplay().getDisplayId();
-        int task = activity.getTaskId();
-        if (activity instanceof ContentHost content && host.observed != content.hostedSurface()) {
-            host.releaseObservation();
-            host.observed = content.hostedSurface();
-            if (host.observed != null) {
-                host.layout = (v, l, t, r, b, ol, ot, or, ob) -> {
-                    applyClientSize(activity, host);
-                    session.observationChanged();
-                };
-                host.attachment = new android.view.View.OnAttachStateChangeListener() {
-                    public void onViewAttachedToWindow(android.view.View view) { session.observationChanged(); }
-                    public void onViewDetachedFromWindow(android.view.View view) { session.observationChanged(); }
-                };
-                host.observed.addOnLayoutChangeListener(host.layout);
-                host.observed.addOnAttachStateChangeListener(host.attachment);
-            }
+        if (host.detaching) return;
+        Display display = activity.getDisplay();
+        if (display == null) return;
+        int id = display.getDisplayId();
+        boolean desktop = activity instanceof ContentHost content && content.wholeDesktopViewer();
+        if (!host.follow(id, desktop)) {
+            detach(host);
+            return;
         }
+        source = host;
+        placement = host.placement;
+        if (activity instanceof ContentHost content) host.observe(content.hostedSurface());
         session.observationChanged();
-        host.generation = version;
+        // A whole desktop borrows an output; it never needs Android client replacement geometry.
+        if (desktop) return;
+        int task = activity.getTaskId();
+        long version = ++host.generation;
         TaskCommandQueue.execute(() -> {
             try {
-                var captured = ToolApplications.windowPlacement(display, task);
+                var captured = ToolApplications.windowPlacement(id, task);
                 main.post(() -> {
                     if (closed || hosts.get(task) != host || host.generation != version) return;
                     host.placement = captured;
                     applyClientSize(activity, host);
-                    if (generation == version) placement = captured;
+                    if (source == host) placement = captured;
                     session.presentationChanged();
                 });
             } catch (java.io.IOException | RuntimeException error) {
@@ -147,7 +194,7 @@ final class HostedWindowPresentation {
         for (var host : java.util.List.copyOf(hosts.values())) {
             var activity = host.activity.get();
             if (activity instanceof ContentHost content && content.hostedWindowId() == window)
-                content.detachHostedWindow();
+                detach(host);
         }
     }
     /** Main thread. The display of {@link #requestHost()}, or -1 when no host is shown. */
@@ -157,12 +204,14 @@ final class HostedWindowPresentation {
     }
     /** Main thread. A focused host, else the latest live host; null when none is shown. */
     Activity requestHost() {
+        Host latest = null;
         for (var host : hosts.values()) {
             Activity activity = host.activity.get();
-            if (shown(activity) && activity.hasWindowFocus()) return activity;
+            if (host.detaching || !shown(activity)) continue;
+            if (activity.hasWindowFocus()) return activity;
+            if (latest == null || host == source) latest = host;
         }
-        Activity latest = source.get();
-        return shown(latest) ? latest : null;
+        return latest == null ? null : latest.activity.get();
     }
     private static boolean shown(Activity activity) {
         return activity != null && !activity.isDestroyed() && !activity.isFinishing() && activity.getDisplay() != null;
@@ -170,18 +219,20 @@ final class HostedWindowPresentation {
     boolean hasFocusedHost() {
         for (var host : hosts.values()) {
             Activity activity = host.activity.get();
-            if (activity != null && !activity.isDestroyed() && !activity.isFinishing() && activity.hasWindowFocus()) return true;
+            if (!host.detaching && shown(activity) && activity.hasWindowFocus()) return true;
         }
         return false;
     }
-    private static ContentHost liveContent(Activity activity) {
+    private ContentHost liveContent(Host host) {
+        if (host == null || host.detaching) return null;
+        Activity activity = host.activity.get();
         return activity instanceof ContentHost content && !activity.isDestroyed() && !activity.isFinishing()
                 ? content : null;
     }
 
     int liveWindowCount() {
         int count = 0;
-        for (var host : hosts.values()) if (liveContent(host.activity.get()) != null) count++;
+        for (var host : hosts.values()) if (liveContent(host) != null) count++;
         return count;
     }
 
@@ -189,7 +240,7 @@ final class HostedWindowPresentation {
         var result = new java.util.ArrayList<Observation>();
         for (var entry : hosts.entrySet()) {
             Activity activity = entry.getValue().activity.get();
-            ContentHost content = liveContent(activity);
+            ContentHost content = liveContent(entry.getValue());
             if (content == null) continue;
             var surface = content.hostedSurface();
             result.add(new Observation(entry.getKey(), activity.getDisplay() == null ? -1 : activity.getDisplay().getDisplayId(),
@@ -201,28 +252,46 @@ final class HostedWindowPresentation {
 
     void detachViewer(int taskId) {
         var host = hosts.get(taskId);
-        Activity activity = host == null ? null : host.activity.get();
-        ContentHost content = liveContent(activity);
+        ContentHost content = liveContent(host);
         if (content == null || !content.wholeDesktopViewer())
             throw new IllegalArgumentException("Select a live whole-desktop viewer task");
-        activity.finishAndRemoveTask();
+        detach(host);
+    }
+    void detachHost(Activity activity) {
+        var host = hosts.get(activity.getTaskId());
+        if (host != null && host.activity.get() == activity) detach(host);
+    }
+
+    private void detach(Host host) {
+        if (host.detaching) return;
+        host.detaching = true;
+        host.disconnect();
+        host.releaseObservation();
+        if (source == host) { source = null; placement = null; }
+        Activity activity = host.activity.get();
+        if (activity != null && !activity.isFinishing()) activity.finishAndRemoveTask();
+        session.observationChanged();
     }
     boolean hasOutputs() {
         return hosts.values().stream().anyMatch(host -> host.activity.get() instanceof ContentHost);
     }
     void detachOutputs() {
-        source.clear(); placement = null; generation++;
+        source = null; placement = null;
         presented.clear(); recovering.clear();
         for (var host : java.util.List.copyOf(hosts.values()))
-            if (host.activity.get() instanceof ContentHost content) content.detachHostedWindow();
+            if (host.activity.get() instanceof ContentHost || host.activity.get() == null) detach(host);
     }
     boolean isClosed() { return closed; }
     void retain(Set<Long> windows) {
         presented.retainAll(windows); recovering.retainAll(windows); clientSizes.keySet().retainAll(windows);
     }
     void close() {
-        closed = true; generation++; presented.clear(); recovering.clear(); clientSizes.clear();
-        hosts.forEach(this::releaseHost); hosts.clear(); source.clear();
+        closed = true; presented.clear(); recovering.clear(); clientSizes.clear();
+        hosts.forEach((task, host) -> {
+            host.disconnect();
+            if (host.activity.get() != null) releaseHost(task, host);
+        });
+        hosts.clear(); source = null; placement = null;
         session.observationChanged();
     }
 
@@ -230,12 +299,16 @@ final class HostedWindowPresentation {
         int task = activity.getTaskId();
         Host host = hosts.get(task);
         if (host == null || host.activity.get() != activity) return;
-        hosts.remove(task);
+        // A relaunch replaces the Activity, not the task's display connection.
+        if (!(activity instanceof ContentHost) || !activity.isChangingConfigurations()) {
+            hosts.remove(task);
+            host.disconnect();
+        }
         releaseHost(task, host);
-        if (source.get() == activity) source.clear();
+        if (source == host) source = null;
         session.observationChanged();
         if (session.backgroundOutput()) { session.presentationChanged(); return; }
-        if (closed || !clientCloseRequested || window == 0 || !recovering.add(window)) return;
+        if (closed || activity.isChangingConfigurations() || host.detaching || !clientCloseRequested || window == 0 || !recovering.add(window)) return;
         final DesktopLaunchPresentation replacement;
         final Intent replacementIntent = intent(window);
         try {
@@ -271,11 +344,12 @@ final class HostedWindowPresentation {
 
     private void releaseHost(int taskId, Host host) {
         host.releaseObservation();
+        host.activity.clear();
         session.releaseHost(taskId);
     }
 
     private void applyClientSize(Activity activity, Host host) {
-        if (closed || !(activity instanceof ContentHost content)) return;
+        if (closed || host.detaching || !(activity instanceof ContentHost content)) return;
         long window = content.hostedWindowId();
         var sizing = clientSizes.get(window);
         if (sizing != null) sizing.apply(activity, host.placement, session.layout(window), session.unitScale(activity),
@@ -294,12 +368,12 @@ final class HostedWindowPresentation {
             return false;
         }
         if (launching) return false;
-        Activity activity = source.get();
+        Activity activity = source == null ? null : source.activity.get();
         var layout = session.layout(window);
         Host parent = layout.parent() == 0 ? null : hosts.get(session.hostTaskId(layout.parent()));
         Activity parentActivity = parent == null || parent.activity == null ? null : parent.activity.get();
-        if (parentActivity != null && !parentActivity.isDestroyed() && !parentActivity.isFinishing()) activity = parentActivity;
-        boolean live = activity != null && !activity.isFinishing() && !activity.isDestroyed();
+        if (shown(parentActivity) && !parent.detaching) activity = parentActivity;
+        boolean live = shown(activity);
         if (!live && (placement == null || !ShellAccess.isReady())) return false;
         presented.add(window);
         var intent = intent(window);

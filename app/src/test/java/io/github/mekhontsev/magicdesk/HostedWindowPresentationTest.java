@@ -4,12 +4,13 @@ import org.junit.Test;
 
 public final class HostedWindowPresentationTest {
     @Test public void presentationAndRecoveryShareReservationsButRetainExactHostPlacement() throws Exception {
-        RuntimeSourceFixture.verify("static class DisplayTaskRecents { static void hostChanged() {} } static " + RuntimeSourceFixture.nestedClass("HostedWindowPresentation", "HostedWindowPresentation")
-                .replace("WeakReference<", "java.lang.ref.WeakReference<")
-                .replace("android.view.View", "View") + """
+        RuntimeSourceFixture.verify(DisplayConnectionFixture.source()
+                + "static class DisplayTaskRecents { static void hostChanged() {} } static "
+                + RuntimeSourceFixture.nestedClass("HostedWindowPresentation", "HostedWindowPresentation")
+                .replace("WeakReference<", "java.lang.ref.WeakReference<") + """
             record HostedWindowLayout(long parent) { static final HostedWindowLayout NONE = new HostedWindowLayout(0); }
             static class View {
-                interface OnLayoutChangeListener { void changed(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob); }
+                interface OnLayoutChangeListener { void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob); }
                 interface OnAttachStateChangeListener { void onViewAttachedToWindow(View v); void onViewDetachedFromWindow(View v); }
                 int listeners;
                 void addOnLayoutChangeListener(OnLayoutChangeListener listener) { listeners++; }
@@ -24,15 +25,16 @@ public final class HostedWindowPresentationTest {
             }
             static class Context { }
             static class Activity extends Context {
-                final int task, display;
-                int geometry;
-                boolean destroyed, finishing;
+                final int task;
+                int display, geometry, finishes;
+                boolean destroyed, finishing, recreating;
                 Activity(int task, int display) { this.task = task; this.display = display; this.geometry = task; }
                 boolean isDestroyed() { return destroyed; }
                 boolean isFinishing() { return finishing; }
                 boolean hasWindowFocus() { return true; }
-                void finishAndRemoveTask() { finishing = true; }
-                Display getDisplay() { return new Display(display); }
+                boolean isChangingConfigurations() { return recreating; }
+                void finishAndRemoveTask() { finishing = true; finishes++; }
+                Display getDisplay() { return display < 0 ? null : new Display(display); }
                 int getTaskId() { return task; }
             }
             static class ContentActivity extends Activity implements HostedWindowPresentation.ContentHost {
@@ -42,9 +44,7 @@ public final class HostedWindowPresentationTest {
                 public HostedSurfaceView hostedSurface() { return surface; }
                 public long hostedWindowId() { return desktop ? 0 : 1; }
                 public boolean wholeDesktopViewer() { return desktop; }
-                public void detachHostedWindow() { finishAndRemoveTask(); }
             }
-            record Display(int id) { int getDisplayId() { return id; } }
             static class Looper { static Object getMainLooper() { return null; } }
             static class Handler {
                 static final List<Runnable> pending = new ArrayList<>();
@@ -52,7 +52,7 @@ public final class HostedWindowPresentationTest {
                 void post(Runnable work) { pending.add(work); }
                 static void drain() { while (!pending.isEmpty()) pending.remove(0).run(); }
             }
-            static class TaskCommandQueue { static void execute(Runnable work) { work.run(); } }
+            static class TaskCommandQueue { static int commands; static void execute(Runnable work) { commands++; work.run(); } }
             static class ShellAccess { static boolean ready; static boolean isReady() { return ready; } }
             static class Intent {
                 long window;
@@ -138,6 +138,103 @@ public final class HostedWindowPresentationTest {
                     public void presentationChanged() { changes++; }
                     public void presentationFailed(Throwable error) { failures++; }
                 }
+            }
+            static ContentActivity viewer(int task, int display) {
+                var viewer=new ContentActivity(task,display);
+                viewer.desktop=true;
+                return viewer;
+            }
+            static void displayLifetimes() {
+                var displays=MagicDeskApplication.context.displays;
+                var session=new X11Sessions.Session();
+                var owner=new HostedWindowPresentation(new Context(),session);
+                var first=viewer(10,4);
+                var second=viewer(11,4);
+                var moved=viewer(12,5);
+                int commands=TaskCommandQueue.commands;
+                owner.host(first); owner.host(second); owner.host(moved);
+                int reads=displays.reads;
+                owner.refreshHost(first); owner.refreshHost(first);
+                check(displays.live==1 && displays.reads==reads && TaskCommandQueue.commands==commands,
+                        "focus queried placement or installed another listener");
+                first.display=-1; owner.refreshHost(first);
+                check(!first.finishing,"unknown display treated as phone");
+                moved.display=6; owner.refreshHost(moved);
+                displays.remove(5);
+                check(!moved.finishing,"move between live displays was undone");
+                displays.getDisplay(4).valid=false;
+                first.display=0; owner.refreshHost(first);
+                check(first.finishing && !owner.ownsHost(first) && !second.finishing,
+                        "configuration before removal adopted an evacuated viewer");
+                displays.remove(4);
+                second.display=0; owner.refreshHost(second);
+                check(first.finishes==1 && second.finishes==1 && first.surface.listeners==0
+                        && second.surface.listeners==0 && owner.requestHost()==moved,
+                        "disconnect was not local to the lost connection");
+                owner.hostRemoved(first,0,false); owner.hostRemoved(second,0,false);
+                var previous=displays.listener;
+                moved.display=0; owner.refreshHost(moved);
+                check(displays.live==0 && !moved.finishing && owner.requestDisplay()==0,
+                        "explicit phone move retained an external watch");
+                var reopened=viewer(13,6); owner.host(reopened);
+                previous.onDisplayRemoved(6);
+                check(!reopened.finishing,"stale notification closed a replacement");
+                displays.listener.onDisplayAdded(6);
+                check(reopened.finishing && !moved.finishing,"reused ID inherited an old viewer");
+                owner.hostRemoved(reopened,0,false);
+                owner.detachViewer(12);
+                owner.detachOutputs();
+                check(moved.finishes==1 && owner.hasOutputs(),"duplicate close or premature output release");
+                owner.hostRemoved(moved,0,false);
+                check(!owner.hasOutputs() && session.failures==0 && displays.live==0,"disconnect leaked resources");
+                owner.close();
+            }
+            static void displayRecreation() {
+                var displays=MagicDeskApplication.context.displays;
+                var session=new X11Sessions.Session();
+                var owner=new HostedWindowPresentation(new Context(),session);
+                var original=viewer(14,8);
+                owner.host(original); original.recreating=true;
+                owner.hostRemoved(original,0,false);
+                check(original.surface.listeners==0 && !owner.hasOutputs(),"configuration retained Activity");
+                var replacement=viewer(14,8);
+                owner.host(replacement);
+                owner.hostRemoved(original,0,false);
+                check(owner.ownsHost(replacement) && !replacement.finishing,"live reattachment rejected");
+                replacement.recreating=true;
+                owner.hostRemoved(replacement,0,false);
+                displays.remove(8);
+                var evacuated=viewer(14,0);
+                owner.host(evacuated);
+                check(evacuated.finishing && !owner.ownsHost(evacuated),"recreation hid a disconnect");
+                owner.hostRemoved(evacuated,0,false);
+                var client=new ContentActivity(15,9);
+                owner.host(client);
+                check(displays.live==0,"individual clients acquired a removal policy");
+                client.display=0; owner.refreshHost(client); Handler.drain();
+                check(session.changes==1 && !client.finishing,"old placement published after client move");
+                owner.hostRemoved(client,1,false);
+                var late=new ContentActivity(16,3);
+                owner.host(late);
+                session.background=true;
+                owner.detachOutputs(); owner.refreshHost(late); Handler.drain();
+                check(session.background && session.changes==1 && !owner.ownsHost(late),
+                        "late callback revived a retiring output");
+                owner.hostRemoved(late,1,true);
+                session.background=false;
+                var previous=viewer(19,0);
+                owner.host(previous); previous.recreating=true;
+                owner.hostRemoved(previous,0,false);
+                session.background=true;
+                owner.detachOutputs();
+                var obsolete=viewer(19,0);
+                owner.host(obsolete);
+                check(obsolete.finishing && session.background,"relaunch interrupted offscreen handoff");
+                owner.hostRemoved(obsolete,0,false);
+                var finalViewer=viewer(17,11);
+                owner.host(finalViewer);
+                owner.close();
+                check(displays.live==0 && finalViewer.surface.listeners==0,"session retained a display watch");
             }
             public static void verify() {
                 var session = new X11Sessions.Session();
@@ -315,6 +412,8 @@ public final class HostedWindowPresentationTest {
                         && protocol.failures==0, "late teardown removed replacement host");
                 replacing.close();
                 check(protocol.tasks.isEmpty() && successor.surface.listeners==0, "close retained host registration");
+                displayLifetimes();
+                displayRecreation();
             }
             """);
     }

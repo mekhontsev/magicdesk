@@ -3,7 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.Intent;
-import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Display;
@@ -11,31 +10,26 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** A presented virtual source keeps its graphics hosts behind the output's Recents entry. */
-final class DisplayTaskRecents implements DisplayManager.DisplayListener {
+final class DisplayTaskRecents {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final java.util.Set<Integer> SOURCES = new java.util.HashSet<>();
     private static final Map<Integer, Boolean> ORIGINAL_FLAGS = new HashMap<>();
-    private static DisplayTaskRecents observer;
     private static boolean refreshPending;
-
-    private final DisplayManager displays;
-
-    private DisplayTaskRecents(DisplayManager displays) { this.displays = displays; }
 
     static void presentationChanged(DisplayPresentations.Session session) {
         if (!session.closed && session.ready && session.outputAttachment && session.taskId >= 0
                 && session.source.id != Display.DEFAULT_DISPLAY
                 && DisplayPresentationMode.forSource(session.source) == DisplayPresentationMode.DIRECT) {
-            if (observer == null) {
-                var displays = MagicDeskApplication.applicationContext().getSystemService(DisplayManager.class);
-                var next = new DisplayTaskRecents(displays);
-                displays.registerDisplayListener(next, MAIN);
-                observer = next;
-            }
             // Closing/switching an output does not turn retained source windows into phone windows.
             // The source's display-removal event, not the Viewer's Surface lifetime, ends this role.
-            SOURCES.add(session.source.id);
+            int id = session.source.id;
+            if (SOURCES.add(id)) DisplayConnections.watch(id, () -> sourceRemoved(id));
         }
+        requestRefresh();
+    }
+
+    private static void sourceRemoved(int id) {
+        SOURCES.remove(id);
         requestRefresh();
     }
 
@@ -89,16 +83,5 @@ final class DisplayTaskRecents implements DisplayManager.DisplayListener {
 
     static void forget(Activity activity) {
         if (activity.isFinishing()) ORIGINAL_FLAGS.remove(activity.getTaskId());
-    }
-
-    @Override public void onDisplayAdded(int displayId) { onDisplayRemoved(displayId); }
-    @Override public void onDisplayChanged(int displayId) { }
-    @Override public void onDisplayRemoved(int displayId) {
-        if (observer != this || !SOURCES.remove(displayId)) return;
-        if (SOURCES.isEmpty()) {
-            observer = null;
-            displays.unregisterDisplayListener(this);
-        }
-        requestRefresh();
     }
 }

@@ -14,7 +14,11 @@ public final class WaylandActivitySnapshotTest {
             static class Label { void setVisibility(int value) { } void setText(String value) { } }
             static class Surface { int getWidth() { return 0; } int getHeight() { return 0; } }
             static class Content { void constraints(Object value, float scale) { } }
-            static class Presentation { boolean isClosed() { return false; } void updateClient(Object owner,long id,boolean focused) {} }
+            static class Presentation {
+                boolean isClosed() { return false; }
+                void updateClient(Object owner,long id,boolean focused) {}
+                void detachHost(Fixture host) { host.finishAndRemoveTask(); }
+            }
             static class Session {
                 String name="Wayland";
                 boolean desktop;
@@ -52,7 +56,6 @@ public final class WaylandActivitySnapshotTest {
             int getTaskId() { return 1; }
             String getString(int id) { return "Waiting"; }
             void present(String value) { title=value; }
-            void detachHostedWindow() { finishing=true; }
             public static void verify() {
                 for (boolean pending : new boolean[]{false,true}) {
                     Fixture f=new Fixture(); f.pendingLaunch=pending; f.window=pending ? 0 : 7;

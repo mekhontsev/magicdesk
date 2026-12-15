@@ -33,11 +33,19 @@ public final class SystemBarInsetsTest {
                     Rect previous;
                     <T> T getParcelableExtra(String key,Class<T> type) { return type.cast(previous); }
                 }
+                static class HostedWindowPresentation {
+                    interface ContentHost { boolean wholeDesktopViewer(); }
+                    void host(Activity activity) {}
+                    void refreshHost(Activity activity) {}
+                }
+                static class HostedStartupWindow { static void layout(Activity activity) {} }
                 static class Activity {
                     Intent intent=new Intent(); boolean multi=true;
                     Window w=new Window(); Display display=new Display();
                     Window getWindow() { return w; } Display getDisplay() { return display; }
                     public void onConfigurationChanged(Configuration c) {}
+                    public void onWindowFocusChanged(boolean focused) {}
+                    boolean isFinishing() { return false; }
                     protected void onStart() {}
                     protected void onStop() {}
                     Intent getIntent() { return intent; }

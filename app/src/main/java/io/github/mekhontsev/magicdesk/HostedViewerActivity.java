@@ -9,8 +9,9 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager.LayoutParams;
 
-/** System bars belong to the Android window, not its current X11 or Wayland client. */
-abstract class HostedViewerActivity extends Activity {
+/** Android window policy shared by all X11 and Wayland viewers. */
+abstract class HostedViewerActivity extends Activity implements HostedWindowPresentation.ContentHost {
+    private HostedWindowPresentation owner;
     private boolean clientFullscreen, hidden, imeVisible, edgeToEdge;
     private int restoreBars, restoreBehavior;
     private final RuntimeInputCoordinator.Listener inputListener = (devices, keyboard, mouse, inventory) -> {
@@ -18,7 +19,15 @@ abstract class HostedViewerActivity extends Activity {
     };
     private int restoreSoftInputState = -1;
 
-    public abstract boolean wholeDesktopViewer();
+    final void attachViewer(HostedWindowPresentation presentation) {
+        owner = presentation;
+        owner.host(this);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && owner != null) owner.refreshHost(this);
+    }
 
     @Override protected void onStart() {
         super.onStart();
@@ -63,6 +72,9 @@ abstract class HostedViewerActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
+        if (owner != null) owner.refreshHost(this);
+        if (isFinishing()) return;
+        HostedStartupWindow.layout(this);
         RuntimeInputCoordinator.shared(this).scheduleRefresh();
         getWindow().getDecorView().requestApplyInsets();
     }

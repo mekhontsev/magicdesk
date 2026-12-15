@@ -12,13 +12,14 @@ import android.view.SurfaceView;
 import android.widget.FrameLayout;
 
 /** The same source binding, geometry and input path for an Activity or a Presentation. */
-final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManager.DisplayListener {
+final class DisplayViewerContent implements SurfaceHolder.Callback {
     private final FrameLayout mFrame;
     private final DisplayManager mDisplays;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final DisplayViewerConnection mConnection = new DisplayViewerConnection(this::connectionFailed);
     private final KeyboardShortcutStateMachine mDisplayKeys = new KeyboardShortcutStateMachine();
     private DisplayPresentations.Session mSession;
+    private DisplayConnections.Watch mSource, mOutput;
     private SurfaceView mSurface;
     private long mRenderedBinding = -1;
     private DisplayViewport mViewport;
@@ -30,12 +31,14 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
     DisplayViewerContent(FrameLayout frame) {
         mFrame = frame;
         mDisplays = frame.getContext().getSystemService(DisplayManager.class);
-        mDisplays.registerDisplayListener(this, mMain);
         mFrame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fit());
     }
 
     void bind(DisplayPresentations.Session session) {
         if (session != mSession || session != null && session.bindingGeneration != mRenderedBinding) {
+            if (mSource != null) mSource.close();
+            if (mOutput != null) mOutput.close();
+            mSource = mOutput = null;
             mSession = session;
             mRenderedBinding = session == null ? -1 : session.bindingGeneration;
             mGeometryRead = null;
@@ -44,6 +47,9 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
             mConnection.close();
             removeSurface();
             if (session != null) {
+                Runnable removed = () -> DisplayPresentations.detach(session);
+                mSource = DisplayConnections.watch(session.source.id, removed, this::refreshSourceGeometry);
+                mOutput = DisplayConnections.watch(session.output.id, removed);
                 createSurface();
                 fit();
                 attachWhenSized();
@@ -54,10 +60,7 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
 
     void resetKeys() { mDisplayKeys.reset(); }
 
-    void close() {
-        mDisplays.unregisterDisplayListener(this);
-        bind(null);
-    }
+    void close() { bind(null); }
 
     private void connectionFailed(Throwable error) {
         mAttached = false;
@@ -181,11 +184,6 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
         return false;
     }
 
-    @Override public void onDisplayAdded(int displayId) { }
-    @Override public void onDisplayChanged(int displayId) {
-        if (mSession != null && displayId == mSession.source.id) refreshSourceGeometry();
-    }
-
     private void refreshSourceGeometry() {
         if (mSession == null || mSession.closed || mSession.change != null || mGeometryRead != null) return;
         final android.view.Display display = mDisplays.getDisplay(mSession.source.id);
@@ -219,10 +217,5 @@ final class DisplayViewerContent implements SurfaceHolder.Callback, DisplayManag
                 if (mGeometryRead == read) mGeometryRead = null;
             }
         }));
-    }
-    @Override public void onDisplayRemoved(int displayId) {
-        if (mSession != null && (displayId == mSession.source.id || displayId == mSession.output.id)) {
-            DisplayPresentations.detach(mSession);
-        }
     }
 }

@@ -7,24 +7,9 @@ public final class DisplayTaskRecentsTest {
         RuntimeSourceFixture.verify("""
             static class Looper { static Looper getMainLooper() { return new Looper(); } }
             static class Handler { static int posts; Handler(Looper looper) {} void post(Runnable r) { posts++; } }
-            static class Display {
-                static final int DEFAULT_DISPLAY=0;
-                int id; boolean valid=true;
-                Display(int id) { this.id=id; }
-                int getDisplayId() { return id; } boolean isValid() { return valid; }
-            }
-            static class DisplayManager {
-                interface DisplayListener { void onDisplayAdded(int id); void onDisplayChanged(int id); void onDisplayRemoved(int id); }
-                int live;
-                void registerDisplayListener(DisplayListener listener,Handler handler) {live++;}
-                void unregisterDisplayListener(DisplayListener listener) {live--;}
-            }
             static class Context {
-                DisplayManager displays=new DisplayManager(); ActivityManager manager=new ActivityManager();
-                <T> T getSystemService(Class<T> type) { return type.cast(type==DisplayManager.class?displays:manager); }
-            }
-            static class MagicDeskApplication {
-                static Context context=new Context(); static Context applicationContext() { return context; }
+                ActivityManager manager=new ActivityManager();
+                <T> T getSystemService(Class<T> type) { return type.cast(manager); }
             }
             static class Activity extends Context {
                 int taskId=1; Display display=new Display(4); boolean finishing;
@@ -58,7 +43,7 @@ public final class DisplayTaskRecentsTest {
             static class DesktopTaskDescription { static void refresh() {} }
             static class ShellAccess { static String usefulMessage(Exception e) { return e.getMessage(); } }
             static class CompatibilityDiagnostics { static int errors; static void record(String a,String b,String c) { errors++; } }
-            """ + "static class AndroidAppTasks {" + RuntimeSourceFixture.methods("AndroidAppTasks", "info", "setExcluded") + "}"
+            """ + DisplayConnectionFixture.source() + "static class AndroidAppTasks {" + RuntimeSourceFixture.methods("AndroidAppTasks", "info", "setExcluded") + "}"
                 + "static " + RuntimeSourceFixture.nestedClass("DisplayTaskRecents", "DisplayTaskRecents") + """
             public static void verify() {
                 DisplayTaskRecents.hostChanged(); check(Handler.posts==0,"unrelated host layout scheduled global Recents work");
@@ -76,6 +61,11 @@ public final class DisplayTaskRecentsTest {
                 check(CompatibilityDiagnostics.errors==1 && DisplayTaskRecents.ORIGINAL_FLAGS.isEmpty(),"failed update committed ownership");
                 task.fail=false; DisplayTaskRecents.update(host);
                 check(task.changes.equals(List.of(true)),"source not hidden");
+                var displays=MagicDeskApplication.context.displays;
+                var viewer=DisplayConnections.watch(4, () -> {});
+                check(displays.live==1 && displays.starts==1,"Recents and Viewer need only one listener");
+                viewer.close();
+                check(displays.live==1 && DisplayTaskRecents.represented(host),"viewer released source role");
                 int reads=host.manager.reads; DisplayTaskRecents.update(host);
                 check(host.manager.reads==reads,"unchanged layout queried task metadata");
                 session.closed=true; DisplayTaskRecents.presentationChanged(session); DisplayTaskRecents.update(host);
@@ -87,13 +77,13 @@ public final class DisplayTaskRecentsTest {
                 check(task.changes.equals(List.of(true,false)),"phone move did not restore task");
                 replacement.display.id=4; task.info.displayId=4; task.info.baseIntent.flags=1;
                 DisplayTaskRecents.update(replacement);
-                DisplayTaskRecents.observer.onDisplayRemoved(4); DisplayTaskRecents.update(replacement);
+                MagicDeskApplication.context.displays.listener.onDisplayRemoved(4); DisplayTaskRecents.update(replacement);
                 check(task.changes.equals(List.of(true,false)),"original exclusion overwritten");
                 check(MagicDeskApplication.context.displays.live==0,"last source retained its display listener");
                 task.info.baseIntent.flags=0; session.closed=false;
                 DisplayTaskRecents.presentationChanged(session); DisplayTaskRecents.update(replacement);
                 check(MagicDeskApplication.context.displays.live==1,"source reuse did not renew its listener");
-                var previous=DisplayTaskRecents.observer;
+                var previous=MagicDeskApplication.context.displays.listener;
                 previous.onDisplayAdded(4); DisplayTaskRecents.update(replacement);
                 check(task.changes.equals(List.of(true,false,true,false)),"display ID reuse retained hidden role");
                 DisplayTaskRecents.presentationChanged(session);

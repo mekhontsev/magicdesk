@@ -12,7 +12,7 @@ import io.github.mekhontsev.magicdesk.wayland.WaylandSession;
 /** An Android host borrows one Wayland toplevel; it does not own the compositor. */
 public final class WaylandActivity extends HostedViewerActivity implements WaylandSessions.Listener,
         BuiltInWindowRegistry.PresentationSource, BuiltInWindowRegistry.CloseHandler, BuiltInWindowRegistry.ImmersiveSource,
-        BuiltInWindowRegistry.ApplicationSource, BuiltInWindowRegistry.DesktopPresentationListener, HostedWindowPresentation.ContentHost {
+        BuiltInWindowRegistry.ApplicationSource, BuiltInWindowRegistry.DesktopPresentationListener {
     @Override public long hostedWindowId() { return window; }
     @Override public HostedSurfaceView hostedSurface() { return surface; }
     @Override public boolean wholeDesktopViewer() { return session != null && session.desktop; }
@@ -29,7 +29,6 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
     private RecentApplicationStore.Entry identityRecipe;
     private final ApplicationIconSubscription artwork = new ApplicationIconSubscription(this, this::refreshArtwork);
     private boolean pendingLaunch;
-    private boolean detached;
 
     static Intent windowIntent(Context context, WaylandSessions.Session session, long window) {
         return BuiltInWindowIdentity.bind(new Intent(context, WaylandActivity.class)
@@ -66,7 +65,7 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
         if (session != null) {
             pendingLaunch = window == 0 && (session.recipe() != null || session.desktop);
             session.listen(this);
-            session.presentation.host(this);
+            attachViewer(session.presentation);
             session.presentation.updateClient(this, window, false);
         }
         changed();
@@ -98,7 +97,7 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
         }
         var current = windows.stream().filter(item -> item.id() == window).findFirst().orElse(null);
         if (session.stopped() || current == null) { finishAndRemoveTask(); return; }
-        if (HostedStartupWindow.temporary(this) && !current.mapped()) { detachHostedWindow(); return; }
+        if (HostedStartupWindow.temporary(this) && !current.mapped()) { session.presentation.detachHost(this); return; }
         content.constraints(current.constraints(), session.unitScale(this));
         String title = session.desktop || current.title().isBlank() ? session.name : current.title();
         present(title);
@@ -152,11 +151,9 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
     }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (isFinishing()) return;
         if (binding != null) binding.focusChanged();
-        if (focused && session != null) {
-            session.presentation.refreshHost(this);
-            changed();
-        }
+        if (focused && session != null) changed();
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (surface != null && surface.mouseNavigationButton(event)) return true;
@@ -164,15 +161,11 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
         super.onConfigurationChanged(configuration);
-        HostedStartupWindow.layout(this);
-        if (session != null) {
-            session.presentation.refreshHost(this);
-            changed();
-        }
+        if (!isFinishing() && session != null) changed();
     }
     @Override public void requestClose(boolean force) {
         if (session != null && !session.presentation.ownsHost(this)) return;
-        if (session != null && session.desktop) { finishAndRemoveTask(); return; }
+        if (wholeDesktopViewer()) { session.presentation.detachHost(this); return; }
         if (pendingLaunch && session != null) { session.close(); finishAndRemoveTask(); return; }
         if (session != null && session.ready() && session.containsWindow(window)) session.closeWindow(window, force);
         else finishAndRemoveTask();
@@ -181,10 +174,9 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
         if (session != null && session.desktop) return null;
         return new BuiltInWindowRegistry.ForceCloseAction(R.string.action_force_stop, getString(R.string.graphics_force_stop_client));
     }
-    @Override public void detachHostedWindow() { detached = true; finishAndRemoveTask(); }
     @Override public void onDestroy() {
         artwork.close();
-        boolean closingClient = isFinishing() && !detached && session != null && !session.desktop
+        boolean closingClient = isFinishing() && session != null && !session.desktop
                 && session.presentation.ownsHost(this);
         if (closingClient && pendingLaunch) session.close();
         boolean request = closingClient && session.ready() && session.containsWindow(window);
