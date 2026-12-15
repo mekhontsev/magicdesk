@@ -129,6 +129,7 @@ final class SettingsView {
     private TextView mConsoleFontSize;
     private Switch mConsoleVolumeBlackScreen;
     private TextView mGraphicsRenderer;
+    private TextView mConnectionAction;
     private android.widget.Switch mShrootVenus;
     private TextView mShellBackend;
     private TextView mMaximumAccess;
@@ -219,6 +220,11 @@ final class SettingsView {
         });
 
         addSection(content, R.string.settings_section_session);
+        mConnectionAction = new TextView(mActivity);
+        UiAppearance.text(mConnectionAction, UiColor.MUTED);
+        mConnectionAction.setTextSize(12);
+        addAction(content, R.drawable.ic_show_desktop, R.string.connection_title,
+                () -> DisplayConnectionDialog.show(mActivity, this::renderConnectionAction), mConnectionAction);
         mOpenTouchpadAutomatically = addSwitch(
                 content, R.string.settings_open_touchpad_automatically);
         mOpenTouchpadAutomatically.setOnCheckedChangeListener(
@@ -421,6 +427,11 @@ final class SettingsView {
         return new UiContentColumn(content, CONTENT_MAX_WIDTH_DP);
     }
 
+    private void renderConnectionAction() {
+        var action = DisplayConnectionAction.read(mActivity);
+        mConnectionAction.setText(action.title(mActivity));
+    }
+
     void render(
             final MagicDeskSettings.Values settings,
             final MagicDeskMcpPreferences.Values mcp,
@@ -437,6 +448,7 @@ final class SettingsView {
         }
         mRendering = true;
         final ShellBackend configuredBackend = ShellBackend.configured(mActivity);
+        renderConnectionAction();
         final RuntimeLimits.Values limits = RuntimeLimits.configured(mActivity);
         mMaximumAccess.setText(limits.access().label);
         mTermuxEnabled.setChecked(limits.termux());

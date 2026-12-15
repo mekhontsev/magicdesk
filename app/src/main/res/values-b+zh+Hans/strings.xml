@@ -1163,6 +1163,11 @@
     <string name="launcher_pin">添加到主屏幕</string>
     <string name="launcher_export_title">安装快捷方式 APK</string>
     <string name="launcher_pin_unavailable">主屏幕快捷方式不可用</string>
+    <string name="connection_title">连接外接显示器时</string>
+    <string name="connection_resume">恢复已停放的工作区</string>
+    <string name="connection_application">打开应用…</string>
+    <string name="connection_failed">显示器操作失败：%1$s</string>
+    <string name="connection_app_changed">应用已更改。请在设置中重新选择。</string>
     <string name="launcher_export_install">安装</string>
     <string name="launcher_export_update">更新</string>
     <string name="launcher_export_remove">移除启动器</string>

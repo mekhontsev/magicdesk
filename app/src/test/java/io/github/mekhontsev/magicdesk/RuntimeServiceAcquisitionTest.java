@@ -107,6 +107,12 @@ public final class RuntimeServiceAcquisitionTest {
     @Test public void displayCallbacksEndWithTheSuccessfulRegistration() throws Exception {
         RuntimeSourceFixture.verify("""
             boolean mStarted; final Object mHandler=new Object();
+            class Actions {
+                void added(int id){events.add("arrival:"+id);}
+                void removed(int id){events.add("forget:"+id);}
+                void stop(){events.add("cancel");}
+            }
+            final Actions mActions=new Actions();
             class Manager {
                 boolean reject,failStop;int added,removed;
                 void registerDisplayListener(Object o,Object h){if(reject)throw new IllegalStateException();added++;}
@@ -128,10 +134,10 @@ public final class RuntimeServiceAcquisitionTest {
                 try{f.start();throw new AssertionError();}catch(IllegalStateException expected){}
                 f.stop();f.dispatch();check(events.isEmpty() && manager.removed==0,"used rejected registration");
                 manager.reject=false;f.start();f.start();f.dispatch();
-                check(events.equals(List.of("added","recover","notice:false","changed","notice:false","removed","remove","notice:true")),
+                check(events.equals(List.of("added","recover","notice:false","arrival:7","changed","notice:false","removed","forget:7","remove","notice:true")),
                         "missing live events: "+events);
                 events.clear();manager.failStop=true;try{f.stop();throw new AssertionError();}catch(IllegalStateException expected){}
-                f.stop();f.dispatch();check(manager.added==1 && manager.removed==1 && events.isEmpty(),"late display callback");
+                f.stop();f.dispatch();check(manager.added==1 && manager.removed==1 && events.equals(List.of("cancel")),"late display callback");
             }
             """);
     }

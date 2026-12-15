@@ -48,6 +48,7 @@ final class DisplayPresentations {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<String, Session> SESSIONS = new LinkedHashMap<>();
     private static final Map<String, Session> LAST_OUTPUTS = new LinkedHashMap<>();
+    private static final ParkedOutputs PARKED = new ParkedOutputs();
     private DisplayPresentations() { }
 
     /** Launch options for the built-in Viewer; neither path acquires input or Desktop. */
@@ -222,7 +223,23 @@ final class DisplayPresentations {
 
     private static void rememberOutput(Session session) {
         if (!session.outputAttachment) return;
-        synchronized (SESSIONS) { LAST_OUTPUTS.put(session.source.uniqueId, session); }
+        synchronized (SESSIONS) {
+            LAST_OUTPUTS.put(session.source.uniqueId, session);
+            PARKED.presented(session.source, session.output);
+        }
+    }
+
+    static void displayRemoved(int id) {
+        synchronized (SESSIONS) { PARKED.removed(id); }
+    }
+
+    static void resumeParked(Context context, DesktopDisplayInfo output, BuiltInWindowLauncher.Callback callback) {
+        final DesktopDisplayInfo source;
+        synchronized (SESSIONS) { source = PARKED.previous(output); }
+        // A missing workspace is normal. Never substitute a different display, create one or take over a Viewer.
+        if (source == null || forSource(source.id) != null) { callback.onComplete(null); return; }
+        attach(context, source.id, output.id, true, source.uniqueId, output.uniqueId,
+                new AttachmentExpectation(null, source.uniqueId), false, callback);
     }
 
     private static void showSource(DesktopDisplayInfo source, BuiltInWindowLauncher.Callback callback) {

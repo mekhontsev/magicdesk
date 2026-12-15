@@ -34,7 +34,10 @@ confirmed physical modes remain usable through Android. Hardware controls vary.
 
 On the RedMagic 11 Pro, an Android home-screen shortcut opened Dolphin from
 Ubuntu and reused the same X11 session and Android task on a second launch.
-This check ran without Desktop or input control.
+HDMI arrival opened Calculator on the external display. Automatic Viewer
+resume after reconnect retained the original virtual display and task despite
+a new HDMI display ID. These checks ran without Desktop or input control;
+they do not cover wireless arrival or automatic Desktop startup.
 
 See [Compatibility](compatibility.md) for profile confidence and limitations.
 
@@ -186,6 +189,12 @@ Run these without Desktop; managed Desktop self-tests cannot prove isolation:
 - [ ] Exercise portable workspace parking, output reconnect, Viewer source
   switching and input handoff. Distinguish source removal from output loss;
   clients must remain on the same logical display while its Viewer is absent.
+- [ ] Check external connection actions with a wired and a wireless output.
+  An app should open once on arrival, never on a mode change, virtual display
+  creation or service restart. Unplug before unlocking to cancel the action.
+  For automatic resume, verify the same source identity and application task
+  after reconnect, even with a new output ID. A different monitor of the same
+  resolution must not receive the parked workspace.
 - [ ] Verify direct and portable startup on public untrusted outputs, ordinary
   mirror viewers and optional protected sources without making root a prerequisite
   for the ordinary path.

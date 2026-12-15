@@ -31,6 +31,8 @@ public final class DisplayPresentationReturnTest {
                 static final Main MAIN = new Main();
                 static final Map<String, Session> SESSIONS = new LinkedHashMap<>();
                 static final Map<String, Session> LAST_OUTPUTS = new LinkedHashMap<>();
+                static class Parking { void presented(DesktopDisplayInfo source, DesktopDisplayInfo output) {} }
+                static final Parking PARKED = new Parking();
                 static Session current;
                 static class DesktopDisplayCatalog {
                     static DesktopDisplayInfo require(int id, String uniqueId) { return new DesktopDisplayInfo(id); }
@@ -124,12 +126,14 @@ public final class DisplayPresentationReturnTest {
                     DesktopDisplayInfo(int id, String uniqueId) { this.id = id; this.uniqueId = uniqueId; }
                 }
                 static class Session {
-                    DesktopDisplayInfo source;
+                    DesktopDisplayInfo source, output;
                     boolean closed, outputAttachment = true;
                     Session(DesktopDisplayInfo source) { this.source = source; }
                 }
                 static final Map<String, Session> SESSIONS = new LinkedHashMap<>();
                 static final Map<String, Session> LAST_OUTPUTS = new LinkedHashMap<>();
+                static class Parking { void presented(DesktopDisplayInfo source, DesktopDisplayInfo output) {} }
+                static final Parking PARKED = new Parking();
                 public static void verify() {
                     var source = new DesktopDisplayInfo(2, "source");
                     var next = new DesktopDisplayInfo(3, "next");

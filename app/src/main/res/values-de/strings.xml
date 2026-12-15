@@ -1174,6 +1174,11 @@
     <string name="launcher_pin">Zum Startbildschirm hinzufügen</string>
     <string name="launcher_export_title">Verknüpfung als APK installieren</string>
     <string name="launcher_pin_unavailable">Verknüpfung nicht verfügbar</string>
+    <string name="connection_title">Beim Anschluss eines externen Displays</string>
+    <string name="connection_resume">Geparkten Arbeitsbereich fortsetzen</string>
+    <string name="connection_application">Anwendung öffnen…</string>
+    <string name="connection_failed">Anzeigeaktion fehlgeschlagen: %1$s</string>
+    <string name="connection_app_changed">Die Anwendung wurde geändert. Bitte in den Einstellungen erneut auswählen.</string>
     <string name="launcher_export_install">Installieren</string>
     <string name="launcher_export_update">Aktualisieren</string>
     <string name="launcher_export_remove">Starter entfernen</string>

@@ -269,6 +269,8 @@ public final class DisplayPresentationTransactionTest {
                         "setFullscreen", "controlInput", "rememberOutput") + """
                     static final Map<String, Session> SESSIONS = new LinkedHashMap<>();
                     static final Map<String, Session> LAST_OUTPUTS = new LinkedHashMap<>();
+                    static class Parking { void presented(DesktopDisplayInfo source, DesktopDisplayInfo output) {} }
+                    static final Parking PARKED = new Parking();
                     static void notify(Session s) { if (s.listener != null) s.listener.changed(); }
                     static void complete(Session s, Throwable e) {
                         var callbacks = new ArrayList<>(s.completions); s.completions.clear();

@@ -9,7 +9,7 @@ import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** Live source admission shared by installed launchers and pinned shortcuts. */
+/** Live source admission shared by installed launchers, pinned shortcuts and display actions. */
 final class LauncherEntries {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(r, "MagicDeskEntries"));
@@ -68,6 +68,7 @@ final class LauncherEntries {
 
     interface Lookup {
         LauncherTarget target() throws Exception;
+        default boolean accepts(DesktopApplicationShortcut shortcut) { return true; }
     }
 
     static void open(Context context, Lookup lookup, int displayId, String uniqueId,
@@ -77,6 +78,9 @@ final class LauncherEntries {
                 var target = lookup.target();
                 String output = uniqueId != null ? uniqueId : DesktopDisplayCatalog.require(displayId, null).uniqueId;
                 var shortcut = resolve(context, target);
+                if (!lookup.accepts(shortcut)) {
+                    throw new IllegalStateException(context.getString(R.string.connection_app_changed));
+                }
                 MAIN.post(() -> {
                     if (!alive.getAsBoolean()) return;
                     try {

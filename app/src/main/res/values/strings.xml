@@ -1181,6 +1181,11 @@
     <string name="launcher_pin">Add to Home screen</string>
     <string name="launcher_export_title">Install launcher APK</string>
     <string name="launcher_pin_unavailable">Home screen shortcut unavailable</string>
+    <string name="connection_title">When an external display connects</string>
+    <string name="connection_resume">Resume parked workspace</string>
+    <string name="connection_application">Open application…</string>
+    <string name="connection_failed">Display action failed: %1$s</string>
+    <string name="connection_app_changed">Application changed. Select it again in Settings.</string>
     <string name="launcher_export_install">Install</string>
     <string name="launcher_export_update">Update</string>
     <string name="launcher_export_remove">Remove launcher</string>

@@ -1200,6 +1200,11 @@
     <string name="launcher_pin">На главный экран</string>
     <string name="launcher_export_title">Установить ярлык как APK</string>
     <string name="launcher_pin_unavailable">Ярлык главного экрана недоступен</string>
+    <string name="connection_title">При подключении внешнего экрана</string>
+    <string name="connection_resume">Вернуться к припаркованному рабочему пространству</string>
+    <string name="connection_application">Открыть приложение…</string>
+    <string name="connection_failed">Не удалось выполнить действие для экрана: %1$s</string>
+    <string name="connection_app_changed">Приложение изменилось. Выберите его заново в настройках.</string>
     <string name="launcher_export_install">Установить</string>
     <string name="launcher_export_update">Обновить</string>
     <string name="launcher_export_remove">Удалить ярлык</string>

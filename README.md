@@ -463,8 +463,10 @@ lives on a retained virtual display, shown through a fullscreen viewer.
 Choose **Start portable desktop here** on the connected output. Disconnecting
 the monitor or choosing **Stop showing** parks that live workspace without
 moving or relaunching its applications. Reconnect and use **Show another
-display...** to show it again. **Control input** separately selects the source
-for phone-connected keyboards and mice.
+display...**, or select **Resume parked workspace** in **Settings → Session →
+When an external display connects** to return it automatically to the same
+output. **Control input** separately selects the source for phone-connected
+keyboards and mice.
 
 Parking is not persistence across app death. Do not use **Close desktop**,
 **Remove display** or **Exit MagicDesk** to park a workspace.

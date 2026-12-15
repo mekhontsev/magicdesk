@@ -12,6 +12,7 @@ final class RuntimeDisplayCoordinator implements DisplayManager.DisplayListener 
     private final DisplayManager mDisplayManager;
     private final Handler mHandler;
     private final Listener mListener;
+    private final ExternalDisplayActions mActions;
     private boolean mStarted;
 
     RuntimeDisplayCoordinator(
@@ -21,6 +22,7 @@ final class RuntimeDisplayCoordinator implements DisplayManager.DisplayListener 
         mDisplayManager = context.getSystemService(DisplayManager.class);
         mHandler = handler;
         mListener = listener;
+        mActions = new ExternalDisplayActions(context, handler);
     }
 
     void start() {
@@ -33,7 +35,8 @@ final class RuntimeDisplayCoordinator implements DisplayManager.DisplayListener 
     void stop() {
         if (mStarted) {
             mStarted = false;
-            mDisplayManager.unregisterDisplayListener(this);
+            try { mDisplayManager.unregisterDisplayListener(this); }
+            finally { mActions.stop(); }
         }
     }
 
@@ -49,12 +52,14 @@ final class RuntimeDisplayCoordinator implements DisplayManager.DisplayListener 
         record("added", displayId);
         SecondaryDisplayWindowing.recoverPending();
         mListener.onDisplayStateChanged(displayId, false);
+        mActions.added(displayId);
     }
 
     @Override
     public void onDisplayRemoved(final int displayId) {
         if (!mStarted) return;
         record("removed", displayId);
+        mActions.removed(displayId);
         SecondaryDisplayWindowing.onDisplayRemoved(displayId);
         mListener.onDisplayStateChanged(displayId, true);
     }

@@ -1185,6 +1185,11 @@
     <string name="launcher_pin">Ajouter à l’écran d’accueil</string>
     <string name="launcher_export_title">Installer le raccourci au format APK</string>
     <string name="launcher_pin_unavailable">Raccourci indisponible</string>
+    <string name="connection_title">À la connexion d’un écran externe</string>
+    <string name="connection_resume">Reprendre l’espace de travail mis de côté</string>
+    <string name="connection_application">Ouvrir une application…</string>
+    <string name="connection_failed">Échec de l’action sur l’écran : %1$s</string>
+    <string name="connection_app_changed">L’application a changé. Sélectionnez-la à nouveau dans les paramètres.</string>
     <string name="launcher_export_install">Installer</string>
     <string name="launcher_export_update">Mettre à jour</string>
     <string name="launcher_export_remove">Supprimer le raccourci</string>

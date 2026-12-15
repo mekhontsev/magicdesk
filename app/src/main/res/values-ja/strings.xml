@@ -1163,6 +1163,11 @@
     <string name="launcher_pin">ホーム画面に追加</string>
     <string name="launcher_export_title">ショートカットを APK としてインストール</string>
     <string name="launcher_pin_unavailable">ホーム画面のショートカットは利用できません</string>
+    <string name="connection_title">外部ディスプレイの接続時</string>
+    <string name="connection_resume">退避したワークスペースを再表示</string>
+    <string name="connection_application">アプリを開く…</string>
+    <string name="connection_failed">ディスプレイの操作に失敗しました: %1$s</string>
+    <string name="connection_app_changed">アプリが変更されました。設定で選び直してください。</string>
     <string name="launcher_export_install">インストール</string>
     <string name="launcher_export_update">更新</string>
     <string name="launcher_export_remove">ランチャーを削除</string>

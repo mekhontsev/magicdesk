@@ -75,7 +75,7 @@ public final class LauncherIdentityTest {
         assertTrue(request.contains("LauncherEntries.open(this, lookup(), getDisplay().getDisplayId()"));
         String open = RuntimeSourceFixture.methods("LauncherEntries", "open");
         RuntimeSourceFixture.assertOrder(open, "lookup.target()", "DesktopDisplayCatalog.require(displayId, null).uniqueId",
-                "resolve(context, target)", "requireIdentity(context, target)", "DesktopRuntimeBridge.resolveToolTarget",
+                "resolve(context, target)", "lookup.accepts(shortcut)", "requireIdentity(context, target)", "DesktopRuntimeBridge.resolveToolTarget",
                 "ApplicationEntryLauncher.launch", "placement, output,");
         String manifest = Files.readString(Path.of("src/main/AndroidManifest.xml"));
         assertTrue(manifest.contains("android:name=\".PinnedEntryActivity\" android:exported=\"false\""));

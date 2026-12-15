@@ -385,10 +385,23 @@ Attach connects an output to a source, not the source's lifetime to an output.
 Detach changes only presentation; **Stop showing** acts on the selected output
 for both direct virtual sources and mirrored sources. Neither action
 disconnects Android's physical or wireless display transport. Close Desktop
-and Remove Display remain separate commands. Reconnecting
-an output requires selecting its current catalog identity and attaching a viewer
-for the retained source; no numeric output ID is persisted or automatically
-reused. Mirroring an existing screen does not substitute its physical panel's
+and Remove Display remain separate commands.
+
+`RuntimeDisplayCoordinator` forwards display arrivals and removals to
+`ExternalDisplayActions`. Only new public wired or wireless outputs with a
+system identity qualify. The optional action runs once per connection, not on
+service startup or mode changes. While locked, pending arrivals share an unlock
+receiver. Unlock rechecks the output identity and the selected action. Removal
+or service shutdown invalidates pending requests.
+
+Manual and automatic presentation use the same Viewer attachment checks.
+`ParkedOutputs` remembers only the last successful binding of a live owned
+virtual source to an external output profile, in memory. Reconnection uses
+the output's current catalog identity. Resume never selects by resolution,
+creates a replacement source or transfers input. Starting a portable Desktop
+is a different action and uses the normal provisioning policy.
+
+Mirroring an existing screen does not substitute its physical panel's
 contents: a window placed over the source also appears in its mirror. Arbitrary
 phone/HDMI logical-display exchange and seamless native pointer
 crossing between outputs are not implemented by this presentation path.

@@ -1185,6 +1185,11 @@
     <string name="launcher_pin">Añadir a la pantalla de inicio</string>
     <string name="launcher_export_title">Instalar acceso directo como APK</string>
     <string name="launcher_pin_unavailable">Acceso directo no disponible</string>
+    <string name="connection_title">Al conectar una pantalla externa</string>
+    <string name="connection_resume">Reanudar el espacio de trabajo aparcado</string>
+    <string name="connection_application">Abrir aplicación…</string>
+    <string name="connection_failed">Error en la acción de pantalla: %1$s</string>
+    <string name="connection_app_changed">La aplicación ha cambiado. Vuelve a elegirla en Ajustes.</string>
     <string name="launcher_export_install">Instalar</string>
     <string name="launcher_export_update">Actualizar</string>
     <string name="launcher_export_remove">Eliminar lanzador</string>

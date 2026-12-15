@@ -86,6 +86,12 @@ public final class DesktopDisplayInfo implements Parcelable {
         return "phone".equals(source) || "internal".equals(source);
     }
 
+    boolean externalOutput() {
+        return !owned && !isDefaultDisplay() && (canHostDesktop || requiresPortableDesktop)
+                && ("wired".equals(source) || "wireless".equals(source))
+                && uniqueId != null && !uniqueId.isBlank();
+    }
+
     public boolean canRemove() {
         return owned && !isDefaultDisplay() && !isBuiltIn();
     }

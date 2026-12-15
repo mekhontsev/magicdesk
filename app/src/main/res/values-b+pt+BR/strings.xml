@@ -1185,6 +1185,11 @@
     <string name="launcher_pin">Adicionar à tela inicial</string>
     <string name="launcher_export_title">Instalar atalho como APK</string>
     <string name="launcher_pin_unavailable">Atalho da tela inicial indisponível</string>
+    <string name="connection_title">Ao conectar uma tela externa</string>
+    <string name="connection_resume">Retomar espaço de trabalho estacionado</string>
+    <string name="connection_application">Abrir aplicativo…</string>
+    <string name="connection_failed">Falha na ação da tela: %1$s</string>
+    <string name="connection_app_changed">O aplicativo mudou. Selecione-o novamente nas configurações.</string>
     <string name="launcher_export_install">Instalar</string>
     <string name="launcher_export_update">Atualizar</string>
     <string name="launcher_export_remove">Remover iniciador</string>

@@ -321,7 +321,7 @@ privileged access; ordinary interactive application launches do not.
 Selecting a row does not
 redirect input; **Control this display** does. Availability and display identity
 are checked again when an action runs.
-Newly connected or created displays are selected automatically without starting
+By default, newly connected or created displays are selected without starting
 Desktop or claiming input. On first opening, already connected external or virtual
 displays take priority over built-in screens.
 **Apps** opens the shared Start with that destination selected. Start can also
@@ -369,6 +369,21 @@ shows Desktop on the virtual source and the Viewer connection on the output.
 platform connection UI. Complete the connection there and return to MagicDesk.
 A mirroring image is not itself an active MagicDesk session: Android must first
 publish a usable secondary display, which can then be selected.
+
+**Settings → Session → When an external display connects** selects one action
+for new wired and wireless outputs. The default is **Off**. MagicDesk must be
+running with the privileged service ready. Connecting while locked defers the
+action until unlock. Changing a setting, waking an already connected display
+or creating a virtual display does not trigger a new action.
+
+- **Resume parked workspace** shows the live virtual display last presented on
+  that output. It does nothing if the source is gone or already showing
+  elsewhere. It does not create a workspace or take control of input.
+- **Start desktop** and **Start portable desktop here** use the same startup
+  rules as the display panel (Android 15+).
+- **Open application…** opens an Android app from the current profile or a
+  saved graphical Linux entry without starting Desktop. If you change the
+  Linux launch command or executor, select the entry again.
 
 The resource lifetimes are separate:
 
