@@ -35,7 +35,7 @@ public final class LauncherExportActivity extends Activity {
 
     static void open(Activity activity, DesktopApplicationRepository.Entry entry, String termuxPackage) {
         try {
-            var target = LauncherExports.capture(activity, entry, termuxPackage);
+            var target = LauncherEntries.capture(activity, entry, termuxPackage);
             activity.startActivity(new Intent(activity, LauncherExportActivity.class).putExtra("target", target.json().toString()),
                     android.app.ActivityOptions.makeBasic().setLaunchDisplayId(activity.getDisplay().getDisplayId()).toBundle());
         } catch (Exception error) {
@@ -49,7 +49,7 @@ public final class LauncherExportActivity extends Activity {
         super.onCreate(state);
         try {
             model = (Model) getLastNonConfigurationInstance();
-            if (model == null) model = new Model(getApplicationContext(), LauncherExportStore.Target.parse(
+            if (model == null) model = new Model(getApplicationContext(), LauncherTarget.parse(
                     new org.json.JSONObject(getIntent().getStringExtra("target"))));
             if (state != null) {
                 pendingRequest = state.getInt("request");
@@ -254,7 +254,7 @@ public final class LauncherExportActivity extends Activity {
 
     private static final class Model {
         final android.content.Context context;
-        final LauncherExportStore.Target target;
+        final LauncherTarget target;
         final Handler main = new Handler(Looper.getMainLooper());
         final OperationResources resources = new OperationResources();
         Runnable changed;
@@ -269,7 +269,7 @@ public final class LauncherExportActivity extends Activity {
         String removing;
         boolean forgotten;
         LauncherExports.Prepared unclaimed;
-        Model(android.content.Context context, LauncherExportStore.Target target) { this.context = context; this.target = target; }
+        Model(android.content.Context context, LauncherTarget target) { this.context = context; this.target = target; }
         boolean environment() { return target.source().equals("environment"); }
 
         void forget(String exportId) {
@@ -314,7 +314,7 @@ public final class LauncherExportActivity extends Activity {
                         prepared(prepared);
                         return;
                     }
-                    var shortcut = LauncherExports.resolve(context, target);
+                    var shortcut = LauncherEntries.resolve(context, target);
                     main.post(() -> requestArtwork(shortcut));
                 } catch (Exception failure) { failed(failure); }
             });
@@ -335,7 +335,7 @@ public final class LauncherExportActivity extends Activity {
         void packageApk(DesktopApplicationShortcut shortcut, Bitmap artwork) {
             try {
                 if (resources.isClosed()) return;
-                LauncherExports.requireIdentity(context, target);
+                LauncherEntries.requireIdentity(context, target);
                 byte[] png = LauncherExportIcon.encode(artwork, canvas -> {
                     canvas.drawColor(0xffeeeeee);
                     var icon = context.getDrawable(R.drawable.ic_file_console).mutate();

@@ -9,8 +9,8 @@ import org.junit.rules.TemporaryFolder;
 public final class LauncherExportStoreTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private LauncherExportStore store() { return new LauncherExportStore(temporary.getRoot().toPath().resolve("exports")); }
-    private static LauncherExportStore.Target target() {
-        return new LauncherExportStore.Target("termux", "/data/data/com.termux/files/usr/share/applications/gimp.desktop",
+    private static LauncherTarget target() {
+        return new LauncherTarget("termux", "/data/data/com.termux/files/usr/share/applications/gimp.desktop",
                 "com.termux", 10601, -1, 0);
     }
     private static final String CERT = "0123456789abcdef".repeat(4);
@@ -41,16 +41,16 @@ public final class LauncherExportStoreTest {
         for (int i = 1; i < LauncherExportStore.LIMIT; i++)
             Files.createFile(directory.resolve(String.format(java.util.Locale.ROOT, "%032x.json", i)));
         assertEquals(valid.id(), store().put(target(), "Renamed", CERT).id());
-        var other = new LauncherExportStore.Target("environment", "/linux", "", -1, 2000, 0);
+        var other = new LauncherTarget("environment", "/linux", "", -1, 2000, 0);
         assertThrows(java.io.IOException.class, () -> store().put(other, "New", CERT));
         assertEquals(1, store().read().size());
     }
 
     @Test public void profileExecutorAndSourceArePartOfIdentity() throws Exception {
         var a = store().put(target(), "One", CERT);
-        var b = store().put(new LauncherExportStore.Target("termux", target().path(), "com.termux", 20601, -1, 1), "Two", CERT);
-        var c = store().put(new LauncherExportStore.Target("guest", "/magicdesk-guest/abc/applications/gimp.desktop", "", -1, 2000, 0), "Three", CERT);
-        var d = store().put(new LauncherExportStore.Target("guest", c.target().path(), "", -1, 0, 0), "Four", CERT);
+        var b = store().put(new LauncherTarget("termux", target().path(), "com.termux", 20601, -1, 1), "Two", CERT);
+        var c = store().put(new LauncherTarget("guest", "/magicdesk-guest/abc/applications/gimp.desktop", "", -1, 2000, 0), "Three", CERT);
+        var d = store().put(new LauncherTarget("guest", c.target().path(), "", -1, 0, 0), "Four", CERT);
         assertEquals(4, java.util.Set.of(a.id(), b.id(), c.id(), d.id()).size());
         assertEquals(4, store().read().size());
         store().remove(b.id()); assertEquals(3, store().read().size());
@@ -73,16 +73,16 @@ public final class LauncherExportStoreTest {
     }
 
     @Test public void invalidSourceIdentityRejectedBeforeStorage() {
-        assertThrows(IllegalArgumentException.class, () -> new LauncherExportStore.Target("termux", "/a", "", -1, -1, 0));
-        assertThrows(IllegalArgumentException.class, () -> new LauncherExportStore.Target("guest", "/a", "", -1, -1, 0));
-        assertThrows(IllegalArgumentException.class, () -> new LauncherExportStore.Target("guest", "relative", "", -1, 2000, 0));
-        assertThrows(IllegalArgumentException.class, () -> new LauncherExportStore.Target("unknown", "/a", "", -1, 2000, 0));
-        assertThrows(IllegalArgumentException.class, () -> new LauncherExportStore.Target("environment", "/a", "com.termux", 10601, 2000, 0));
+        assertThrows(IllegalArgumentException.class, () -> new LauncherTarget("termux", "/a", "", -1, -1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new LauncherTarget("guest", "/a", "", -1, -1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new LauncherTarget("guest", "relative", "", -1, 2000, 0));
+        assertThrows(IllegalArgumentException.class, () -> new LauncherTarget("unknown", "/a", "", -1, 2000, 0));
+        assertThrows(IllegalArgumentException.class, () -> new LauncherTarget("environment", "/a", "com.termux", 10601, 2000, 0));
     }
 
     @Test public void privateEnvironmentCannotActAsADelegatedLauncher() throws Exception {
-        var shell=store().put(new LauncherExportStore.Target("environment","/linux/store","",-1,2000,0),"Alpine",CERT);
-        var user=store().put(new LauncherExportStore.Target("environment","/linux/store","",-1,10647,0),"Alpine",CERT);
+        var shell=store().put(new LauncherTarget("environment","/linux/store","",-1,2000,0),"Alpine",CERT);
+        var user=store().put(new LauncherTarget("environment","/linux/store","",-1,10647,0),"Alpine",CERT);
         assertNotEquals(shell.id(),user.id());
         assertTrue(user.packageName("example.host").startsWith("example.host.linux.e"));
         assertThrows(SecurityException.class,() -> LauncherExportStore.callerId("example.host",user.packageName("example.host")));

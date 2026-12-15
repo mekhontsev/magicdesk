@@ -15,11 +15,11 @@ public final class LauncherEntryActivity extends Activity {
             try {
                 var export = LauncherExports.authenticate(this, caller);
                 String uniqueId = DesktopDisplayCatalog.require(displayId, null).uniqueId;
-                var shortcut = LauncherExports.resolve(this, export.target());
+                var shortcut = LauncherEntries.resolve(this, export.target());
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     try {
-                        LauncherExports.requireIdentity(this, export.target());
+                        LauncherEntries.requireIdentity(this, export.target());
                         var target = DesktopRuntimeBridge.resolveToolTarget("auto", displayId);
                         var request = DesktopLaunchRequest.from(shortcut, DesktopLaunchArguments.empty(), export.target().path());
                         request = ApplicationEntryLauncher.present(request, target, DesktopLaunchPresentation.automatic());
@@ -31,9 +31,9 @@ public final class LauncherEntryActivity extends Activity {
         });
     }
 
-    private boolean current(LauncherExportStore.Target target) {
+    private boolean current(LauncherTarget target) {
         if (isFinishing() || isDestroyed()) return false;
-        try { LauncherExports.requireIdentity(this, target); return true; }
+        try { LauncherEntries.requireIdentity(this, target); return true; }
         catch (RuntimeException error) { runOnUiThread(() -> failed(error)); return false; }
     }
 

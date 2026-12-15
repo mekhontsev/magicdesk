@@ -13,29 +13,7 @@ import org.json.JSONObject;
 /** Private, profile-local export identities. No commands, history entries or transient display IDs. */
 final class LauncherExportStore {
     static final int LIMIT = 512;
-    record Target(String source, String path, String termuxPackage, int termuxUid, int shellUid, long profile) {
-        Target {
-            if (!List.of("termux", "guest", "desktop", "environment").contains(source) || path == null || !path.startsWith("/")
-                    || path.indexOf('\0') >= 0 || path.length() > 4096 || profile < 0
-                    || termuxPackage == null || (!termuxPackage.isEmpty() && !PackageNameValidator.isSafe(termuxPackage))
-                    || (termuxPackage.isEmpty() ? termuxUid != -1 : termuxUid < 0)
-                    || (source.equals("environment") && !termuxPackage.isEmpty())
-                    || (source.equals("termux") ? shellUid != -1 || termuxPackage.isEmpty()
-                            : shellUid != 0 && shellUid != 2000 && !((source.equals("guest") || source.equals("environment")) && shellUid >= 10000
-                                    && shellUid % 100000 >= 10000 && shellUid % 100000 <= 19999)))
-                throw new IllegalArgumentException("Invalid launcher source identity");
-        }
-        JSONObject json() throws org.json.JSONException {
-            return new JSONObject().put("source", source).put("path", path).put("termuxPackage", termuxPackage)
-                    .put("termuxUid", termuxUid).put("shellUid", shellUid).put("profile", profile);
-        }
-        static Target parse(JSONObject json) throws org.json.JSONException {
-            return new Target(json.getString("source"), json.getString("path"), json.getString("termuxPackage"),
-                    json.getInt("termuxUid"), json.getInt("shellUid"), json.getLong("profile"));
-        }
-    }
-
-    record Entry(String id, Target target, String label, String certificate) {
+    record Entry(String id, LauncherTarget target, String label, String certificate) {
         Entry {
             requireId(id);
             if (target == null || label == null || label.isBlank() || label.length() > 512 || label.indexOf('\0') >= 0
@@ -55,7 +33,7 @@ final class LauncherExportStore {
             throw new IOException("Launcher entry is unavailable; add it again from MagicDesk");
         try {
             var json = new JSONObject(new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8));
-            var entry = new Entry(json.getString("id"), Target.parse(json.getJSONObject("target")),
+            var entry = new Entry(json.getString("id"), LauncherTarget.parse(json.getJSONObject("target")),
                     json.getString("label"), json.getString("certificate"));
             if (!entry.id().equals(id)) throw new IllegalArgumentException("Launcher identity mismatch");
             return entry;
@@ -89,11 +67,11 @@ final class LauncherExportStore {
     }
 
     /** Serialized across store instances so two exports of one target cannot both create an identity. */
-    Entry put(Target target, String label, String certificate) throws IOException {
+    Entry put(LauncherTarget target, String label, String certificate) throws IOException {
         synchronized (LauncherExportStore.class) { return putLocked(target, label, certificate); }
     }
 
-    private Entry putLocked(Target target, String label, String certificate) throws IOException {
+    private Entry putLocked(LauncherTarget target, String label, String certificate) throws IOException {
         Inventory inventory = scan();
         Entry previous = inventory.entries().stream().filter(entry -> entry.target().equals(target)).findFirst().orElse(null);
         if (previous == null && inventory.occupied() >= LIMIT) throw new IOException("Too many launcher exports");

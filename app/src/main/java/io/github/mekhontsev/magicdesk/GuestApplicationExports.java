@@ -10,17 +10,17 @@ import org.json.JSONObject;
 
 /** Packages a private runtime and explicitly copies data; it grants no command-service authority. */
 final class GuestApplicationExports {
-    static LauncherExportStore.Target capture(Context context,GuestEnvironmentCatalog.Entry entry) {
+    static LauncherTarget capture(Context context,GuestEnvironmentCatalog.Entry entry) {
         var execution=new CommandExecution(context,entry.backend());
         if (entry.backend()==DesktopExecBackend.TERMUX) throw new IllegalArgumentException("A Shroot environment is required");
-        return new LauncherExportStore.Target("environment",entry.store(),"",-1,execution.uid,
+        return new LauncherTarget("environment",entry.store(),"",-1,execution.uid,
                 AppProfile.current(context).serialNumber);
     }
 
-    static LauncherExports.Prepared prepare(Context context,LauncherExportStore.Target target,OperationResources resources,boolean network) throws Exception {
+    static LauncherExports.Prepared prepare(Context context,LauncherTarget target,OperationResources resources,boolean network) throws Exception {
         if (!target.source().equals("environment") || !target.termuxPackage().isEmpty())
             throw new IllegalArgumentException("Invalid environment export");
-        LauncherExports.requireIdentity(context,target);
+        LauncherEntries.requireIdentity(context,target);
         var execution=new CommandExecution(context,target.shellUid()>=10000 ? DesktopExecBackend.APP : DesktopExecBackend.SHELL);
         if (execution.uid!=target.shellUid()) throw new SecurityException("Environment executor changed");
         var environments=GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(execution,"","list"),execution.backend);
