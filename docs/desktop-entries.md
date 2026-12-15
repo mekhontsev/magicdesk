@@ -421,19 +421,24 @@ desktop window placement matters.
 
 ## Android Launcher Exports
 
-A saved Linux catalog entry can be exported as an Android launcher application
-from its entry actions. MagicDesk builds and signs a small launcher APK locally; Android
-asks the user to install it. It then appears in ordinary Android launchers.
-Removing the export uses Android's uninstall confirmation and leaves the source
-entry intact.
+Long-press a saved Linux application in **Apps** or right-click it in **Start**.
+The two Android destinations have different lifetimes:
 
-The launcher retains the entry's source, profile and executor identity. MagicDesk
-resolves the current entry on each launch; deleting the source makes it unavailable.
-Caller extras cannot substitute a different command. This does not grant the
-external `RUN_COMMAND` permission or require MCP, HOME or Desktop. Clearing
-MagicDesk's application data removes export authorization; recreate the export
-afterward. See [external command access](run-command.md) for the separate API
-used by apps that need to submit their own commands.
+- **Add to Home screen** asks the current Android launcher to pin a shortcut.
+  This option appears when the launcher supports pinning. Remove the shortcut
+  on the home screen.
+- **Install launcher APK** creates a separate app drawer entry. MagicDesk
+  builds and signs a small APK locally. Android confirms installation and
+  uninstallation. Clearing MagicDesk's application data removes APK
+  authorization; recreate the export afterward.
+
+Both retain the entry's source, profile and executor identity. MagicDesk reads
+the current entry on each launch and uses the display where Android opened the
+launcher. Deleting the source makes it unavailable. Removing either launcher
+leaves the source intact. Caller extras cannot substitute a different command.
+Neither path grants the external `RUN_COMMAND` permission or requires MCP, HOME
+or Desktop. See [external command access](run-command.md) for apps that need
+to submit their own commands.
 
 ## Window modes
 

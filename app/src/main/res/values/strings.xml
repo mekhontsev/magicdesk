@@ -1178,7 +1178,9 @@
     <string name="clear_recent_desktop_confirmation">Clear Desktop launch history? Apps, shortcuts and running tasks will not be affected.</string>
     <string name="clear_recent_independent_confirmation">Clear independent launch history? Apps, shortcuts and running tasks will not be affected.</string>
     <string name="recent_edit_failed">Could not update history: %1$s</string>
-    <string name="launcher_export_title">Add to Android launcher</string>
+    <string name="launcher_pin">Add to Home screen</string>
+    <string name="launcher_export_title">Install launcher APK</string>
+    <string name="launcher_pin_unavailable">Home screen shortcut unavailable</string>
     <string name="launcher_export_install">Install</string>
     <string name="launcher_export_update">Update</string>
     <string name="launcher_export_remove">Remove launcher</string>

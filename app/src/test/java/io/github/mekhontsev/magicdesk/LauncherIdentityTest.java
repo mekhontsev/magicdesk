@@ -71,11 +71,17 @@ public final class LauncherIdentityTest {
         assertTrue(activity.contains("getCallingPackage()"));
         assertFalse(activity.contains("getIntent()"));
         assertTrue(activity.contains("LauncherExports.authenticate"));
-        assertTrue(activity.contains("LauncherEntries.resolve"));
-        assertTrue(activity.contains("ApplicationEntryLauncher.launch"));
-        assertTrue(activity.contains("DesktopRuntimeBridge.resolveToolTarget"));
-        assertTrue(activity.contains("DesktopDisplayCatalog.require(displayId, null).uniqueId"));
-        assertTrue(activity.contains("launch(this, request, target, uniqueId,"));
+        String request = Files.readString(RuntimeSourceFixture.sourcePath("LauncherRequestActivity"));
+        assertTrue(request.contains("LauncherEntries.open(this, lookup(), getDisplay().getDisplayId()"));
+        String open = RuntimeSourceFixture.methods("LauncherEntries", "open");
+        RuntimeSourceFixture.assertOrder(open, "lookup.target()", "DesktopDisplayCatalog.require(displayId, null).uniqueId",
+                "resolve(context, target)", "requireIdentity(context, target)", "DesktopRuntimeBridge.resolveToolTarget",
+                "ApplicationEntryLauncher.launch", "placement, output,");
+        String manifest = Files.readString(Path.of("src/main/AndroidManifest.xml"));
+        assertTrue(manifest.contains("android:name=\".PinnedEntryActivity\" android:exported=\"false\""));
+        String pin = RuntimeSourceFixture.methods("PinnedEntryActivity", "lookup");
+        RuntimeSourceFixture.assertOrder(pin, "getPinnedShortcuts()", "pin.getId().equals(id)",
+                "pin.getIntent()", "LauncherTarget.parse");
         String auth = RuntimeSourceFixture.methods("LauncherExports", "authenticate", "signedByUs");
         assertTrue(auth.contains("LauncherExportStore.callerId"));
         assertTrue(auth.contains("hasSigningCertificate"));

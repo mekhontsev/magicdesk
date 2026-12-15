@@ -325,22 +325,22 @@ compatibility still depends on its display and input policy.
 
 ### Linux Apps In Your Android Launcher
 
-Launch Mousepad, GIMP or Firefox directly from your usual **Android app drawer**,
-alongside Android apps, with the Linux application's name and icon. This is not
-just a home-screen shortcut: the app drawer opens the program directly.
-MagicDesk launches the Linux application in its own Android window.
-
 In **Apps** or Desktop's **Start**, long-press or right-click an installed Linux
-application and choose **Add to Android launcher**. MagicDesk creates and signs a
-small launcher APK locally; confirm its installation in Android. The APK is only
-a launcher, not a copy of the Linux application or its environment.
+application such as Mousepad, GIMP or Firefox:
+
+- **Add to Home screen** pins a shortcut through your Android launcher, if
+  supported. There is no APK to install.
+- **Install launcher APK** adds an entry to the Android **app drawer**.
+  MagicDesk builds and signs the small APK locally; Android confirms installation.
+
+Both open the current Linux application without copying it or its environment.
 
 Available on Android 14+ without managed Desktop. Ordinary Termux-hosted apps
 need neither root nor Shizuku, and no MCP server is required. Other environments
 retain their normal execution requirements.
 
-Uninstall the launcher entry like any Android app; the Linux application remains
-installed. If its source entry is removed, the launcher can no longer open it.
+Removing the shortcut or uninstalling the launcher APK leaves the Linux
+application installed. If its source entry is removed, neither can open it.
 See [Android launcher exports](docs/desktop-entries.md#android-launcher-exports).
 
 ### A Linux Distribution As Its Own Android App

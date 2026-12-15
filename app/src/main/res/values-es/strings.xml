@@ -1182,7 +1182,9 @@
     <string name="clear_recent_desktop_confirmation">¿Borrar el historial de inicios de Desktop? Las apps, los accesos directos y las tareas en ejecución no se verán afectados.</string>
     <string name="clear_recent_independent_confirmation">¿Borrar el historial de inicios independientes? Las apps, los accesos directos y las tareas en ejecución no se verán afectados.</string>
     <string name="recent_edit_failed">No se pudo actualizar el historial: %1$s</string>
-    <string name="launcher_export_title">Añadir al lanzador de Android</string>
+    <string name="launcher_pin">Añadir a la pantalla de inicio</string>
+    <string name="launcher_export_title">Instalar acceso directo como APK</string>
+    <string name="launcher_pin_unavailable">Acceso directo no disponible</string>
     <string name="launcher_export_install">Instalar</string>
     <string name="launcher_export_update">Actualizar</string>
     <string name="launcher_export_remove">Eliminar lanzador</string>

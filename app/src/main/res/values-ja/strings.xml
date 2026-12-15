@@ -1160,7 +1160,9 @@
     <string name="clear_recent_desktop_confirmation">Desktop の起動履歴を消去しますか？アプリ、ショートカット、実行中のタスクには影響しません。</string>
     <string name="clear_recent_independent_confirmation">独立した起動の履歴を消去しますか？アプリ、ショートカット、実行中のタスクには影響しません。</string>
     <string name="recent_edit_failed">履歴を更新できませんでした: %1$s</string>
-    <string name="launcher_export_title">Android ランチャーに追加</string>
+    <string name="launcher_pin">ホーム画面に追加</string>
+    <string name="launcher_export_title">ショートカットを APK としてインストール</string>
+    <string name="launcher_pin_unavailable">ホーム画面のショートカットは利用できません</string>
     <string name="launcher_export_install">インストール</string>
     <string name="launcher_export_update">更新</string>
     <string name="launcher_export_remove">ランチャーを削除</string>

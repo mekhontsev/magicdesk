@@ -1171,7 +1171,9 @@
     <string name="clear_recent_desktop_confirmation">Desktop-Startverlauf löschen? Apps, Verknüpfungen und laufende Aufgaben bleiben unverändert.</string>
     <string name="clear_recent_independent_confirmation">Verlauf unabhängiger Starts löschen? Apps, Verknüpfungen und laufende Aufgaben bleiben unverändert.</string>
     <string name="recent_edit_failed">Verlauf konnte nicht aktualisiert werden: %1$s</string>
-    <string name="launcher_export_title">Zum Android-Launcher hinzufügen</string>
+    <string name="launcher_pin">Zum Startbildschirm hinzufügen</string>
+    <string name="launcher_export_title">Verknüpfung als APK installieren</string>
+    <string name="launcher_pin_unavailable">Verknüpfung nicht verfügbar</string>
     <string name="launcher_export_install">Installieren</string>
     <string name="launcher_export_update">Aktualisieren</string>
     <string name="launcher_export_remove">Starter entfernen</string>

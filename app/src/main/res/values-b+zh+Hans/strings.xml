@@ -1160,7 +1160,9 @@
     <string name="clear_recent_desktop_confirmation">清除 Desktop 启动历史记录？不会影响应用、快捷方式和正在运行的任务。</string>
     <string name="clear_recent_independent_confirmation">清除独立启动历史记录？不会影响应用、快捷方式和正在运行的任务。</string>
     <string name="recent_edit_failed">无法更新历史记录：%1$s</string>
-    <string name="launcher_export_title">添加到 Android 启动器</string>
+    <string name="launcher_pin">添加到主屏幕</string>
+    <string name="launcher_export_title">安装快捷方式 APK</string>
+    <string name="launcher_pin_unavailable">主屏幕快捷方式不可用</string>
     <string name="launcher_export_install">安装</string>
     <string name="launcher_export_update">更新</string>
     <string name="launcher_export_remove">移除启动器</string>

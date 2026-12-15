@@ -1,10 +1,19 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
-/** Live source admission independent of APK packaging. */
+/** Live source admission shared by installed launchers and pinned shortcuts. */
 final class LauncherEntries {
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(r, "MagicDeskEntries"));
+
     private LauncherEntries() { }
 
     static LauncherTarget capture(Context context, DesktopApplicationRepository.Entry entry, String termuxPackage) {
@@ -12,7 +21,7 @@ final class LauncherEntries {
             throw new IllegalArgumentException("A saved Linux application is required");
         var catalog = ApplicationCatalog.get(context).snapshot();
         String path = entry.desktopFilePath;
-        String source = catalog.guest().entries().stream().anyMatch(item -> item.desktopFilePath.equals(path)) ? "guest"
+        String source = GuestSessionPreferences.guestPath(path) ? "guest"
                 : catalog.termux().entries().stream().anyMatch(item -> item.desktopFilePath.equals(path)) ? "termux" : "desktop";
         String endpoint = "";
         int termuxUid = -1;
@@ -53,7 +62,39 @@ final class LauncherEntries {
         if (!(entry instanceof DesktopApplicationShortcut shortcut) || !shortcut.hasExecLaunch()
                 || (shortcut.execBackend == DesktopExecBackend.TERMUX) != !target.termuxPackage().isEmpty()
                 || target.source().equals("guest") && (shortcut.execBackend == DesktopExecBackend.APP) != (target.shellUid() >= 10000))
-            throw new IOException("The exported Linux application is no longer available");
+            throw new IOException("The saved Linux application is no longer available");
         return shortcut;
+    }
+
+    interface Lookup {
+        LauncherTarget target() throws Exception;
+    }
+
+    static void open(Context context, Lookup lookup, int displayId, String uniqueId,
+            BooleanSupplier alive, Consumer<Throwable> complete) {
+        IO.execute(() -> {
+            try {
+                var target = lookup.target();
+                String output = uniqueId != null ? uniqueId : DesktopDisplayCatalog.require(displayId, null).uniqueId;
+                var shortcut = resolve(context, target);
+                MAIN.post(() -> {
+                    if (!alive.getAsBoolean()) return;
+                    try {
+                        requireIdentity(context, target);
+                        var placement = DesktopRuntimeBridge.resolveToolTarget("auto", displayId);
+                        var request = DesktopLaunchRequest.from(shortcut, DesktopLaunchArguments.empty(), target.path());
+                        ApplicationEntryLauncher.launch(context,
+                                ApplicationEntryLauncher.present(request, placement, DesktopLaunchPresentation.automatic()),
+                                placement, output, () -> {
+                                    if (!alive.getAsBoolean()) return false;
+                                    try { requireIdentity(context, target); return true; }
+                                    catch (RuntimeException error) { complete.accept(error); return false; }
+                                }, complete);
+                    } catch (RuntimeException error) { complete.accept(error); }
+                });
+            } catch (Exception error) {
+                MAIN.post(() -> { if (alive.getAsBoolean()) complete.accept(error); });
+            }
+        });
     }
 }

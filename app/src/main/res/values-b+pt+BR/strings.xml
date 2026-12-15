@@ -1182,7 +1182,9 @@
     <string name="clear_recent_desktop_confirmation">Limpar o histórico de inicializações do Desktop? Apps, atalhos e tarefas em execução não serão afetados.</string>
     <string name="clear_recent_independent_confirmation">Limpar o histórico de inicializações independentes? Apps, atalhos e tarefas em execução não serão afetados.</string>
     <string name="recent_edit_failed">Não foi possível atualizar o histórico: %1$s</string>
-    <string name="launcher_export_title">Adicionar ao iniciador do Android</string>
+    <string name="launcher_pin">Adicionar à tela inicial</string>
+    <string name="launcher_export_title">Instalar atalho como APK</string>
+    <string name="launcher_pin_unavailable">Atalho da tela inicial indisponível</string>
     <string name="launcher_export_install">Instalar</string>
     <string name="launcher_export_update">Atualizar</string>
     <string name="launcher_export_remove">Remover iniciador</string>

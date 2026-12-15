@@ -32,6 +32,10 @@ its reported stock fingerprint.
 The Nubia HDMI node is not shell-readable on the EEA/Z80 profiles, but the
 confirmed physical modes remain usable through Android. Hardware controls vary.
 
+On the RedMagic 11 Pro, an Android home-screen shortcut opened Dolphin from
+Ubuntu and reused the same X11 session and Android task on a second launch.
+This check ran without Desktop or input control.
+
 See [Compatibility](compatibility.md) for profile confidence and limitations.
 
 ### Android 14 Shared Services

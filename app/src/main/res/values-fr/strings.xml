@@ -1182,7 +1182,9 @@
     <string name="clear_recent_desktop_confirmation">Effacer l\'historique des lancements Desktop ? Les apps, les raccourcis et les tâches en cours ne seront pas affectés.</string>
     <string name="clear_recent_independent_confirmation">Effacer l\'historique des lancements indépendants ? Les apps, les raccourcis et les tâches en cours ne seront pas affectés.</string>
     <string name="recent_edit_failed">Impossible de mettre à jour l\'historique : %1$s</string>
-    <string name="launcher_export_title">Ajouter au lanceur Android</string>
+    <string name="launcher_pin">Ajouter à l’écran d’accueil</string>
+    <string name="launcher_export_title">Installer le raccourci au format APK</string>
+    <string name="launcher_pin_unavailable">Raccourci indisponible</string>
     <string name="launcher_export_install">Installer</string>
     <string name="launcher_export_update">Mettre à jour</string>
     <string name="launcher_export_remove">Supprimer le raccourci</string>

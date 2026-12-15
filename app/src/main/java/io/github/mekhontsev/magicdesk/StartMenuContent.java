@@ -945,9 +945,13 @@ final class StartMenuContent {
                             () -> GraphicalScaleDialog.show(mActivity, application.shortcut,
                                     application.desktopFilePath,
                                     entry.recent == null ? null : entry.recent.termuxPackage()));
-                    if (export) menu.add(R.string.launcher_export_title,
-                            () -> LauncherExportActivity.open(mActivity, application,
-                                    entry.recent == null ? null : entry.recent.termuxPackage()));
+                    if (export) {
+                        String endpoint = entry.recent == null ? null : entry.recent.termuxPackage();
+                        if (PinnedEntryActivity.supported(mActivity)) menu.add(R.string.launcher_pin,
+                                () -> PinnedEntryActivity.pin(mActivity, application, endpoint));
+                        menu.add(R.string.launcher_export_title,
+                                () -> LauncherExportActivity.open(mActivity, application, endpoint));
+                    }
                     if (removeRecent != null) menu.add(R.string.action_remove_recent, removeRecent);
                     if (application.desktopFile != null) mHost.fileActions(menu, application.desktopFile);
                     if (userShortcut) menu.add(R.string.action_delete_shortcut,
