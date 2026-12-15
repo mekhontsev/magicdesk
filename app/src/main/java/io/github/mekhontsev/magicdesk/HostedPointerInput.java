@@ -20,9 +20,8 @@ final class HostedPointerInput {
     private HostedViewport viewport = HostedViewport.EMPTY;
     private float x = .5f, y = .5f, startX, startY, previousX, previousY;
     private int buttons, physicalButtons;
-    private long buttonEpoch;
-    private boolean contact, pendingTap, syntheticButton, scrolling, relative, moved, windowGesture;
-    private long captureSerial;
+    private long dispatchEpoch;
+    private boolean contact, pendingTap, syntheticButton, scrolling, relative, windowGesture;
 
     HostedPointerInput(View view) {
         this.view = view;
@@ -51,7 +50,7 @@ final class HostedPointerInput {
         var recipient = output;
         int held = buttons;
         float atX = x, atY = y;
-        buttonEpoch++;
+        dispatchEpoch++;
         buttons = physicalButtons = 0;
         syntheticButton = false;
         forget();
@@ -68,7 +67,7 @@ final class HostedPointerInput {
 
     /** Android drag-and-drop now owns the pressed button and its eventual release. */
     void handoff() {
-        buttonEpoch++;
+        dispatchEpoch++;
         direct.forget();
         forget();
         buttons = physicalButtons = 0;
@@ -86,7 +85,7 @@ final class HostedPointerInput {
     private void forget() {
         windowGesture = false;
         view.removeCallbacks(longPress);
-        contact = pendingTap = scrolling = moved = false;
+        contact = pendingTap = scrolling = false;
     }
 
     private void longPress() {
@@ -100,19 +99,13 @@ final class HostedPointerInput {
     boolean captured(MotionEvent event, long serial) {
         if (serial == 0 || output == null || !viewport.available()) return false;
         observe(event, "captured");
-        if (event.isFromSource(InputDevice.SOURCE_TOUCHPAD)) {
-            // Captured touchpads deliver contact positions, not mouse deltas.
-            captureSerial = serial;
-            try { return event(event); }
-            finally { captureSerial = 0; }
-        }
+        // Captured touchpads deliver contact positions, not mouse deltas.
+        if (event.isFromSource(InputDevice.SOURCE_TOUCHPAD)) return pointerEvent(event, serial);
         if (!event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) return false;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_CANCEL) { release(); return true; }
         if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE) {
-            for (int i = 0; i < event.getHistorySize(); ++i)
-                relativePixels(serial, event.getHistoricalX(0, i), event.getHistoricalY(0, i));
-            relativePixels(serial, event.getX(), event.getY());
+            if (!relativeBatch(event, serial, false)) return true;
         }
         if (action == MotionEvent.ACTION_SCROLL)
             output.scroll(x, y, event.getAxisValue(MotionEvent.AXIS_HSCROLL), event.getAxisValue(MotionEvent.AXIS_VSCROLL));
@@ -121,13 +114,33 @@ final class HostedPointerInput {
         return true;
     }
 
-    private void relativePixels(long serial, float dx, float dy) {
-        if (Float.isFinite(dx) && Float.isFinite(dy) && (dx != 0 || dy != 0))
+    // A reply to any sample can retire the entire stream, including its button state.
+    private boolean relativeBatch(MotionEvent event, long serial, boolean contacts) {
+        long dispatch = dispatchEpoch;
+        int history = event.getHistorySize();
+        for (int i = 0; i <= history; i++) {
+            float px = i == history ? event.getX() : event.getHistoricalX(0, i);
+            float py = i == history ? event.getY() : event.getHistoricalY(0, i);
+            float dx = px, dy = py;
+            if (contacts) {
+                if (!Float.isFinite(px) || !Float.isFinite(py)) continue;
+                checkTap(px, py);
+                dx -= previousX; dy -= previousY;
+                previousX = px; previousY = py;
+            }
+            if ((dx == 0 && dy == 0) || !Float.isFinite(dx) || !Float.isFinite(dy)) continue;
             output.relative(serial, dx / viewport.width(), dy / viewport.height());
+            if (dispatchEpoch != dispatch) return false;
+        }
+        return true;
     }
 
     boolean event(MotionEvent event) {
         if (output == null || !viewport.available()) return false;
+        return pointerEvent(event, 0);
+    }
+
+    private boolean pointerEvent(MotionEvent event, long captureSerial) {
         if (direct.event(event, output, viewport)) return true;
         int action = event.getActionMasked();
         boolean classified = event.getClassification() == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE;
@@ -136,7 +149,8 @@ final class HostedPointerInput {
         boolean mouse = event.isFromSource(InputDevice.SOURCE_MOUSE)
                 || event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE;
         boolean rawPad = touchpad && !mouse;
-        observe(event, classified ? "scroll" : finger ? rawPad ? "touchpad" : "touch" : "pointer");
+        if (captureSerial == 0)
+            observe(event, classified ? "scroll" : finger ? rawPad ? "touchpad" : "touch" : "pointer");
 
         if (action == MotionEvent.ACTION_CANCEL) { release(); return true; }
         if (action == MotionEvent.ACTION_SCROLL) {
@@ -213,36 +227,47 @@ final class HostedPointerInput {
             previousX = cx; previousY = cy;
             scrolling = true;
         } else if (!scrolling) {
-            float px = event.getX(), py = event.getY();
-            float dx = px - startX, dy = py - startY;
-            if (dx * dx + dy * dy > slopSquared) {
-                moved = true;
-                if (pendingTap) {
-                    pendingTap = false;
-                    view.removeCallbacks(longPress);
-                    syntheticButton = !relative;
-                    if (syntheticButton) anchor(startX, startY);
-                    updateButtons();
-                }
-            }
-            if (relative) {
-                if (captureSerial != 0) relativePixels(captureSerial, px - previousX, py - previousY);
-                else {
-                    x = Math.max(0, Math.min(1, x + (px - previousX) / viewport.width()));
-                    y = Math.max(0, Math.min(1, y + (py - previousY) / viewport.height()));
-                    output.pointer(x, y);
-                }
-            } else position(px, py);
-            previousX = px; previousY = py;
+            if (relative && captureSerial != 0) {
+                if (!relativeBatch(event, captureSerial, true)) return true;
+            } else moveContact(event);
             updateButtons();
         }
         if (action == MotionEvent.ACTION_UP) {
-            boolean tap = pendingTap && !moved && !scrolling;
+            boolean tap = pendingTap && !scrolling;
             if (tap) { syntheticButton = true; updateButtons(); }
             release();
             if (tap) view.performClick();
         }
         return true;
+    }
+
+    private void checkTap(float px, float py) {
+        if (!pendingTap) return;
+        float dx = px - startX, dy = py - startY;
+        if (dx * dx + dy * dy <= slopSquared) return;
+        pendingTap = false;
+        if (relative) return;
+        view.removeCallbacks(longPress);
+        syntheticButton = true;
+        anchor(startX, startY);
+        updateButtons();
+    }
+
+    private void moveContact(MotionEvent event) {
+        // A finger can move out and back within a batch. Only send the final position.
+        if (pendingTap) {
+            int count = event.getHistorySize();
+            for (int i = 0; i < count && pendingTap; i++)
+                checkTap(event.getHistoricalX(0, i), event.getHistoricalY(0, i));
+        }
+        float px = event.getX(), py = event.getY();
+        checkTap(px, py);
+        if (relative) {
+            x = Math.max(0, Math.min(1, x + (px - previousX) / viewport.width()));
+            y = Math.max(0, Math.min(1, y + (py - previousY) / viewport.height()));
+            output.pointer(x, y);
+        } else position(px, py);
+        previousX = px; previousY = py;
     }
 
     private void cancelTouch() {
@@ -282,13 +307,13 @@ final class HostedPointerInput {
         int next = physicalButtons | (syntheticButton ? MotionEvent.BUTTON_PRIMARY : 0);
         int changed = buttons ^ next;
         if (changed == 0 || output == null) return false;
-        long dispatch = ++buttonEpoch;
+        long dispatch = ++dispatchEpoch;
         for (var button : BUTTONS) {
             int bit = mask(button);
             if ((changed & bit) == 0) continue;
             buttons ^= bit;
             output.button(x, y, button, (next & bit) != 0);
-            if (buttonEpoch != dispatch) return true;
+            if (dispatchEpoch != dispatch) return true;
         }
         buttons = next;
         return true;

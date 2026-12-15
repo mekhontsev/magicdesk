@@ -3,9 +3,35 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class HostedPointerCaptureTest {
+    @Test public void onlyConfirmedCaptureChangesDispatchAndResetsPointerState() throws Exception {
+        verify("""
+            var host=new Host(); var c=host.pointerCapture; var out=new HostedSurfaceOutput();
+            c.bind(out); c.eligible(true);
+            out.listener.accept(1); host.onPointerCaptureChange(false);
+            out.listener.accept(2); out.listener.accept(0); host.onPointerCaptureChange(true);
+            host.onPointerCaptureChange(false);
+            check(host.dispatch.isEmpty() && host.pointerInput.resets==0, "denial or late callback disturbed normal input");
+            out.listener.accept(3); host.onPointerCaptureChange(true); host.onPointerCaptureChange(true);
+            int relative=InputDevice.SOURCE_CLASS_TRACKBALL | InputDevice.SOURCE_CLASS_POSITION;
+            check(host.dispatch.equals(List.of(relative)) && host.pointerInput.resets==1, "duplicate or wrong capture mode");
+            c.eligible(false);
+            check(host.dispatch.equals(List.of(relative,0)), "focus loss waited for Android to restore buffering");
+            host.onPointerCaptureChange(false); host.onPointerCaptureChange(false);
+            check(host.pointerInput.resets==2, "late loss cancelled a new gesture");
+            c.eligible(true); out.listener.accept(4); host.onPointerCaptureChange(true);
+            host.onPointerCaptureChange(false);
+            check(host.dispatch.equals(List.of(relative,0,relative,0)) && host.pointerInput.resets==4,
+                    "platform revocation left relative dispatch enabled");
+            out.listener.accept(5); host.onPointerCaptureChange(true);
+            host.contentDrag=true; c.eligible(false); host.onPointerCaptureChange(false);
+            check(host.dispatch.equals(List.of(relative,0,relative,0,relative,0)) && host.pointerInput.resets==5,
+                    "drag handoff retained capture or released the drag button");
+            """);
+    }
+
     @Test public void captureNeedsConfirmationAndReleasesOnFocusLoss() throws Exception {
         verify("""
-            var host=new Host(); var c=new HostedPointerCapture(host); var out=new HostedSurfaceOutput();
+            var host=new Host(); var c=host.pointerCapture; var out=new HostedSurfaceOutput();
             c.bind(out); c.eligible(true); out.listener.accept(12);
             check(host.requests==1 && c.serial()==0 && out.events.isEmpty(),"request is not capture");
             c.changed(true); c.changed(true);
@@ -21,7 +47,7 @@ public final class HostedPointerCaptureTest {
 
     @Test public void replacementCannotBeCapturedByOldOutputCallbacks() throws Exception {
         verify("""
-            var host=new Host(); var c=new HostedPointerCapture(host); var old=new HostedSurfaceOutput();
+            var host=new Host(); var c=host.pointerCapture; var old=new HostedSurfaceOutput();
             c.bind(old); c.eligible(true); var callback=old.listener; callback.accept(1); c.changed(true);
             var next=new HostedSurfaceOutput(); c.bind(next); callback.accept(2);
             check(c.serial()==0 && host.requests==1 && old.listener==null,"old callback is detached and guarded");
@@ -32,7 +58,7 @@ public final class HostedPointerCaptureTest {
 
     @Test public void pendingCaptureWaitsForReadinessButNotForASecondGuestRequest() throws Exception {
         verify("""
-            var host=new Host(); var c=new HostedPointerCapture(host); var out=new HostedSurfaceOutput();
+            var host=new Host(); var c=host.pointerCapture; var out=new HostedSurfaceOutput();
             c.bind(out); out.listener.accept(1);
             c.eligible(false); c.changed(false);
             check(host.requests==0 && host.releases==0 && out.events.isEmpty(),"unready is not refusal");
@@ -47,7 +73,7 @@ public final class HostedPointerCaptureTest {
 
     @Test public void cancellationWhileWaitingForReadinessNeverCaptures() throws Exception {
         verify("""
-            var host=new Host(); var c=new HostedPointerCapture(host); var out=new HostedSurfaceOutput();
+            var host=new Host(); var c=host.pointerCapture; var out=new HostedSurfaceOutput();
             c.bind(out); out.listener.accept(1); out.listener.accept(0);
             out.listener.accept(2); c.bind(null);
             c.eligible(true);
@@ -87,10 +113,12 @@ public final class HostedPointerCaptureTest {
 
     @Test public void oldCaptureLossDoesNotDenyReplacementOrReviveAnOldBinding() throws Exception {
         verify("""
-            var host=new Host(); var c=new HostedPointerCapture(host); var a=new HostedSurfaceOutput();
+            var host=new Host(); var c=host.pointerCapture; var a=new HostedSurfaceOutput();
             var b=new HostedSurfaceOutput();
             c.eligible(true); c.bind(a); var old=a.listener; old.accept(11); host.held=true; c.changed(true);
             c.bind(b); b.listener.accept(22);
+            c.changed(true);
+            check(host.dispatch.size()==2 && host.dispatch.get(1)==0, "late confirmation revived old capture");
             check(host.requests==1 && b.events.isEmpty(), "requested while previous capture still held");
             host.held=false; c.changed(false);
             check(host.requests==2 && b.events.isEmpty(), "old loss refused replacement");
@@ -98,12 +126,13 @@ public final class HostedPointerCaptureTest {
             check(b.events.equals(List.of("22:true")) && a.events.equals(List.of("11:true","11:false")), "wrong receipt");
             c.bind(a); old.accept(33); host.held=false; c.changed(false);
             check(c.serial()==0 && host.requests==2,"stale listener reused same output");
+            check(host.dispatch.size()==4 && host.dispatch.get(3)==0,"replacement retained unbuffered input");
             """);
     }
 
     @Test public void failedOrReentrantReleaseNotifiesOnlyOriginalOwner() throws Exception {
         verify("""
-            var host=new Host(); var c=new HostedPointerCapture(host); var a=new HostedSurfaceOutput();
+            var host=new Host(); var c=host.pointerCapture; var a=new HostedSurfaceOutput();
             var b=new HostedSurfaceOutput();
             c.bind(a); c.eligible(true); a.listener.accept(1); c.changed(true);
             host.onRelease=()->c.bind(b);
@@ -118,6 +147,26 @@ public final class HostedPointerCaptureTest {
             """);
     }
 
+    @Test public void captureTransitionCannotStrandDispatchOrAcknowledgeAReplacedOutput() throws Exception {
+        verify("""
+            var host=new Host(); var c=host.pointerCapture; var out=new HostedSurfaceOutput();
+            c.bind(out); c.eligible(true); out.listener.accept(1);
+            host.pointerInput.onReset=()->c.bind(null);
+            host.onPointerCaptureChange(true);
+            check(out.events.equals(List.of("1:false")) && c.serial()==0 && host.releases==1,
+                    "reentrant teardown acknowledged a dead output");
+            check(host.dispatch.size()==2 && host.dispatch.get(1)==0, "teardown stranded dispatch");
+            c.bind(out); out.listener.accept(2);
+            var failure=new IllegalStateException("button release");
+            host.pointerInput.onReset=()->{throw failure;};
+            try { host.onPointerCaptureChange(true); throw new AssertionError("lost button error"); }
+            catch (IllegalStateException error) {check(error==failure,"wrong failure");}
+            check(out.events.equals(List.of("1:false","2:false")) && c.serial()==0 && host.releases==2,
+                    "failed transition stranded capture");
+            check(host.dispatch.size()==4 && host.dispatch.get(3)==0, "failure stranded dispatch");
+            """);
+    }
+
     private static void verify(String body) throws Exception {
         String source = java.nio.file.Files.readString(java.nio.file.Path.of(RuntimeSourceFixture.MAIN + "HostedPointerCapture.java"));
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
@@ -128,7 +177,22 @@ public final class HostedPointerCaptureTest {
                 void captureListener(java.util.function.LongConsumer value){listener=value;}
                 void pointerCapture(long serial,boolean active){events.add(serial+":"+active);}
             }
-            static class Host implements HostedPointerCapture.Host {
+            static class InputDevice {
+                static final int SOURCE_CLASS_NONE=0, SOURCE_CLASS_TRACKBALL=4, SOURCE_CLASS_POSITION=8;
+            }
+            static class DesktopAutomationEventJournal { static void record(String t,String op,boolean ok,String d){} }
+            static class View { public void onPointerCaptureChange(boolean captured){} }
+            static class Pointer {
+                int resets; Runnable onReset;
+                void release(){resets++; var action=onReset; onReset=null; if(action!=null) action.run();}
+            }
+            static class Host extends View implements HostedPointerCapture.Host {
+                final HostedPointerCapture pointerCapture=new HostedPointerCapture(this);
+                final Pointer pointerInput=new Pointer();
+                final List<Integer> dispatch=new ArrayList<>();
+                boolean contentDrag;
+                void requestUnbufferedDispatch(int classes){dispatch.add(classes);}
+            """ + RuntimeSourceFixture.methods("HostedSurfaceView", "onPointerCaptureChange", "captureActive", "releasePointer") + """
                 int requests,releases; boolean held; Runnable onRelease=()->{};
                 public boolean captured(){return held;}
                 public void request(){requests++;} public void release(){releases++;onRelease.run();}

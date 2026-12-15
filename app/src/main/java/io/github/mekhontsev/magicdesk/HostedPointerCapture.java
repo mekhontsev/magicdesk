@@ -6,6 +6,7 @@ final class HostedPointerCapture {
         void request();
         void release();
         boolean captured();
+        void captureActive(boolean active);
     }
 
     private static final class Request {
@@ -51,10 +52,7 @@ final class HostedPointerCapture {
         current.submitted = true;
         try { host.request(); }
         catch (RuntimeException | Error failure) {
-            if (request == current) {
-                try { cancel(); }
-                catch (RuntimeException | Error cleanup) { ResourceCleanup.combine(failure, cleanup); }
-            }
+            if (request == current) ResourceCleanup.rollback(failure, this::cancel);
             throw failure;
         }
     }
@@ -73,10 +71,17 @@ final class HostedPointerCapture {
             return;
         }
         if (releasing) return;
-        if (request == null || !request.submitted) { releasing = true; host.release(); return; }
-        if (!request.active) {
-            request.active = true;
-            request.owner.pointerCapture(request.serial, true);
+        Request current = request;
+        if (current == null || !current.submitted) { releasing = true; releaseHost(); return; }
+        if (current.active) return;
+        current.active = true;
+        try {
+            host.captureActive(true);
+            // Releasing held buttons can synchronously retire this output.
+            if (request == current) current.owner.pointerCapture(current.serial, true);
+        } catch (RuntimeException | Error failure) {
+            if (request == current) ResourceCleanup.rollback(failure, this::cancel);
+            throw failure;
         }
     }
 
@@ -84,21 +89,23 @@ final class HostedPointerCapture {
 
     void cancel() { end(true); }
 
-    private void end(boolean releaseHost) {
+    private void end(boolean release) {
         Request old = request;
         request = null;
         if (old == null) return;
-        if (releaseHost && old.submitted) {
-            releasing |= old.active;
-            try { host.release(); }
-            catch (RuntimeException | Error failure) {
-                // No release acknowledgement is guaranteed after a host error.
-                releasing = false;
-                try { old.owner.pointerCapture(old.serial, false); }
-                catch (RuntimeException | Error cleanup) { ResourceCleanup.combine(failure, cleanup); }
-                throw failure;
-            }
+        if (release && old.active) releasing = true;
+        ResourceCleanup.run(
+                () -> { if (old.active) host.captureActive(false); },
+                () -> { if (release && old.submitted) releaseHost(); },
+                () -> old.owner.pointerCapture(old.serial, false));
+    }
+
+    private void releaseHost() {
+        try { host.release(); }
+        catch (RuntimeException | Error failure) {
+            // No release acknowledgement is guaranteed after a host error.
+            releasing = false;
+            throw failure;
         }
-        old.owner.pointerCapture(old.serial, false);
     }
 }

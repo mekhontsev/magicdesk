@@ -257,8 +257,15 @@ sending `locked`. Leaving the region while waiting invalidates the request.
 Renewed host focus can retry a refused request; repeated focus notifications
 cannot reclaim a cursor released by the user.
 
-Relative movement retains batched samples and viewport scale without clamping
-at the screen edges, and terminates each pointer packet with `wl_pointer.frame`.
+While the current request has confirmed Android capture, the view requests
+unbuffered delivery for relative mice and touchpads. Revocation restores
+normal delivery immediately, without waiting for a platform callback.
+Duplicate and stale notifications do not reset held buttons or gestures.
+
+Relative movement preserves the order of any samples Android still batches.
+Mouse samples are deltas; touchpad samples are contact positions, differenced
+within each gesture. Both use viewport scale without clamping at the screen
+edges. Each pointer packet ends with `wl_pointer.frame`.
 Absolute positioning cannot warp a locked pointer.
 Focus loss, Surface removal, client destruction and host replacement revoke
 capture. Confinement requests remain unactivated: hiding Android's cursor does
@@ -276,7 +283,8 @@ viewer regains focus. The native `wayland-pointer-lock` and
 `wayland-nested-pointer-lock` fixtures use a Wayland client with simulated host
 acknowledgements. They cover direct and nested locks, regions, refusal, stale
 replies, persistent/one-shot lifetimes and teardown. Host tests exercise
-readiness, reattachment and input conversion, not physical mouse capture.
+readiness, reattachment, dispatch changes and batched input conversion,
+not physical mouse capture or end-to-end latency.
 
 `HostedSurfaceView` owns Android input and IME lifecycle. The Wayland adapter
 bridges `text-input-v3` preedit and committed UTF-8 text to the focused client.

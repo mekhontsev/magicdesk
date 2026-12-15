@@ -47,6 +47,13 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
             @Override public void request() { requestPointerCapture(); }
             @Override public void release() { releasePointerCapture(); }
             @Override public boolean captured() { return hasPointerCapture(); }
+            @Override public void captureActive(boolean active) {
+                // Captured mice report relative axes; captured touchpads report contacts.
+                requestUnbufferedDispatch(active
+                        ? InputDevice.SOURCE_CLASS_TRACKBALL | InputDevice.SOURCE_CLASS_POSITION
+                        : InputDevice.SOURCE_CLASS_NONE);
+                releasePointer();
+            }
         });
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -107,7 +114,6 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
 
     @Override public void onPointerCaptureChange(boolean captured) {
         super.onPointerCaptureChange(captured);
-        pointerInput.release();
         pointerCapture.changed(captured);
         DesktopAutomationEventJournal.record("hosted_input", "pointer_capture", true,
                 "captured=" + captured + " serial=" + pointerCapture.serial());

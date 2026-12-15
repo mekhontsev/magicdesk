@@ -117,16 +117,54 @@ public final class HostedPointerInputTest {
     @Test public void capturedMouseKeepsEveryDeltaAndDoesNotClampOrWarp() throws Exception {
         verify("""
             var f=new Input(); f.source=InputDevice.SOURCE_MOUSE_RELATIVE; f.tool=MotionEvent.TOOL_TYPE_MOUSE;
-            var e=f.event(2,1,2000,-100); e.historyY=new float[]{1,2};
+            var e=f.event(2,1,2000,-100);
+            e.historyX=new float[]{-500,Float.NaN,0,0}; e.historyY=new float[]{250,100,0,-750};
             check(!f.input.captured(e,0),"unconfirmed capture cannot send movement");
             check(f.input.captured(e,7),"captured event accepted");
-            check(f.out.deltas.equals(List.of("7:2,-0.1","7:2,-0.1","7:2,-0.1")),"history, scale and unclamped delta");
+            check(f.out.deltas.equals(List.of("7:-0.5,0.25","7:0,-0.75","7:2,-0.1")),"history, scale and unclamped delta");
             check(f.out.x==0 && f.out.y==0,"relative motion must not change absolute cursor");
             f.buttons=1; f.input.captured(f.event(11,1,999,999),7);
             f.input.captured(f.event(0,1,999,999),7);
             f.buttons=0; f.input.captured(f.event(12,1,999,999),7);
             check(f.out.edges.equals(List.of("PRIMARY:true","PRIMARY:false")),"balanced captured button edges");
             check(f.out.deltas.size()==3,"buttons cannot replay motion deltas");
+            """);
+    }
+
+    @Test public void interruptedRelativeBatchNeverReachesTheReplacementOutput() throws Exception {
+        verify("""
+            for (int source : new int[]{InputDevice.SOURCE_MOUSE_RELATIVE,InputDevice.SOURCE_TOUCHPAD}) {
+                var f=new Input(); f.source=source;
+                var original=new Output(){
+                    public void relative(long serial,float dx,float dy){
+                        super.relative(serial,dx,dy); f.input.bind(f.out);
+                    }
+                };
+                f.input.bind(original);
+                if (source==InputDevice.SOURCE_TOUCHPAD) f.input.captured(f.event(0,1,100,100),7);
+                f.buttons=1;
+                var move=f.event(2,1,300,300); move.historyX=new float[]{200}; move.historyY=new float[]{200};
+                f.input.captured(move,7);
+                check(original.deltas.size()==1 && f.out.deltas.isEmpty() && f.out.edges.isEmpty(),
+                        "replacement inherited a motion or button from source "+source);
+            }
+            """);
+    }
+
+    @Test public void aBatchedTouchpadExcursionIsMotionNotATap() throws Exception {
+        verify("""
+            var f=new Input(); f.source=InputDevice.SOURCE_TOUCHPAD;
+            f.input.captured(f.event(0,1,100,200),9);
+            var move=f.event(2,1,100,200);
+            move.historyX=new float[]{200,Float.NaN,200}; move.historyY=new float[]{200,300,100};
+            f.input.captured(move,9); f.input.captured(f.event(1,1,100,200),9);
+            check(f.out.edges.isEmpty() && f.view.clicks==0, "motion inside one batch became a tap");
+            check(f.out.deltas.equals(List.of("9:0.1,0","9:0,-0.1","9:-0.1,0.1")), "lost touchpad path");
+            f.input.captured(f.event(0,1,100,200),9); f.input.captured(f.event(1,1,100,200),9);
+            check(f.view.clicks==1, "stationary tap lost after movement");
+            f.send(0,1,100,200); f.input.event(move); f.send(1,1,100,200);
+            check(f.view.clicks==1 && f.out.motions==2 && f.out.deltas.size()==3,
+                    "ordinary touchpad clicked or replayed intermediate positions");
             """);
     }
 
@@ -523,7 +561,7 @@ public final class HostedPointerInputTest {
             static final int AXIS_HSCROLL=10,AXIS_VSCROLL=9,
                 AXIS_GESTURE_SCROLL_X_DISTANCE=50,AXIS_GESTURE_SCROLL_Y_DISTANCE=51;
             int action,count,source,tool,buttons,classification,device; float x,y,h,v,gx,gy;
-            float[] historyY=new float[0];
+            float[] historyX,historyY=new float[0];
             int getActionMasked(){return action;} int getPointerCount(){return count;}
             int getActionIndex(){return count-1;} int getSource(){return source;}
             int getToolType(int i){return tool;} int getClassification(){return classification;}
@@ -531,7 +569,8 @@ public final class HostedPointerInputTest {
             int getPointerId(int i){return i;}
             float getPressure(){return .5f;} float getPressure(int i){return .5f;}
             float getHistoricalPressure(int i,int h){return .4f;}
-            float getHistoricalX(int i,int h){return x;} float getHistoricalY(int i,int h){return y;}
+            float getHistoricalX(int i,int h){return historyX==null ? x : historyX[h];}
+            float getHistoricalY(int i,int h){return historyY[h];}
             boolean isFromSource(int mask){return (source & mask)==mask;}
             float getX(){return x;} float getY(){return y;}
             float getX(int i){return x;} float getY(int i){return y;}
