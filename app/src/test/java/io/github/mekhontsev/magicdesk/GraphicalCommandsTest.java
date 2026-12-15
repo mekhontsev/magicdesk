@@ -29,8 +29,13 @@ public final class GraphicalCommandsTest {
                     enum Button { PRIMARY }
                     HostedSurfaceOutput() { stage("open"); inputs++; }
                     void setSurface(Object s, int w, int h) { stage("attach"); }
-                    void focus() { } void pointer(float x, float y) { }
-                    void button(float x, float y, Button b, boolean down) { }
+                    int focus, motion, presses, releases;
+                    float x, y;
+                    void focus() { focus++; } void pointer(float x, float y) { motion++; }
+                    void button(float x, float y, Button b, boolean down) {
+                        this.x = x; this.y = y;
+                        if (down) presses++; else releases++;
+                    }
                     void key(int key, int scan, boolean down) { }
                     void scroll(float x, float y, float h, float v) { }
                     void close() {
@@ -52,6 +57,17 @@ public final class GraphicalCommandsTest {
                         check(manager.error().equals(success ? "" : fault), fault + ": wrong failure");
                         if (success) check(inputs == 1 && images == 1 && releasedInputs + releasedImages == 0,
                                 "released live output");
+                        if (success) {
+                            var output = manager.require(17L);
+                            try { output.click(null, null, HostedSurfaceOutput.Button.PRIMARY); throw new AssertionError(); }
+                            catch (IllegalArgumentException expected) { }
+                            output.click(10, 15, HostedSurfaceOutput.Button.PRIMARY);
+                            output.click(null, null, HostedSurfaceOutput.Button.PRIMARY);
+                            var i = output.input;
+                            check(i.focus == 2 && i.motion == 0 && i.presses == 2 && i.releases == 2,
+                                    "one focus and two positioned edges per click");
+                            check(i.x == .25f && i.y == .5f, "reuse the last normalized position");
+                        }
                         manager.close(); manager.close();
                         check(inputs == releasedInputs && images == releasedImages, fault + ": unbalanced release");
                     }

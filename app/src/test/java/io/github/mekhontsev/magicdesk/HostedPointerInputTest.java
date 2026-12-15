@@ -5,6 +5,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class HostedPointerInputTest {
+    @Test public void buttonAndWheelCarryTheirOwnPositionWithoutExtraMotion() throws Exception {
+        verify("""
+            var f=new Input(); f.source=InputDevice.SOURCE_MOUSE; f.tool=MotionEvent.TOOL_TYPE_MOUSE;
+            f.buttons=1; f.send(0,1,100,200);
+            check(f.out.pressX==.1f && f.out.motions==0, "DOWN is one positioned press");
+            f.send(2,1,300,400);
+            check(f.out.motions==1 && f.out.x==.3f, "drag motion");
+            f.buttons=0; f.send(1,1,500,600);
+            check(f.out.x==.5f && f.out.y==.6f && f.out.motions==1, "positioned release");
+            var wheel=f.event(8,1,700,800); wheel.v=.5f; f.input.event(wheel);
+            check(f.out.x==.7f && f.out.y==.8f && f.out.motions==1 && f.out.scrolls.size()==1,
+                "wheel anchor is not a second move");
+            """);
+    }
+
     @Test public void mouseNavigationKeysAreDuplicatesButKeyboardBackRemainsAndroidOwned() throws Exception {
         verify("""
             for (int source : new int[]{InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_MOUSE_RELATIVE}) {
@@ -467,10 +482,11 @@ public final class HostedPointerInputTest {
             }
             public void cancelContacts(){cancels++;}
             float x,y,pressX;
-            public void pointer(float x,float y) { this.x=x; this.y=y; }
-            public void button(float x,float y,Button b,boolean down) { edges.add(b+":"+down); if(down)pressX=x; }
+            int motions;
+            public void pointer(float x,float y) { this.x=x; this.y=y; motions++; }
+            public void button(float x,float y,Button b,boolean down) { this.x=x; this.y=y; edges.add(b+":"+down); if(down)pressX=x; }
             static String number(float n){return n==(int)n?""+(int)n:Float.toString(n);}
-            public void scroll(float x,float y,float h,float v) { scrolls.add(number(h)+","+number(v)); }
+            public void scroll(float x,float y,float h,float v) { this.x=x; this.y=y; scrolls.add(number(h)+","+number(v)); }
         }
         static class View {
             Runnable pending; int clicks;

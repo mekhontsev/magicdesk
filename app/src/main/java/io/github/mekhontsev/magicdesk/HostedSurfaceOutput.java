@@ -16,6 +16,7 @@ interface HostedSurfaceOutput extends AutoCloseable {
     default void captureListener(java.util.function.LongConsumer listener) { }
     default void pointerCapture(long serial, boolean captured) { }
     default void relative(long serial, float dx, float dy) { }
+    /** Button and wheel commands carry their own pointer position, including on first contact. */
     void button(float x, float y, Button button, boolean down);
     void scroll(float x, float y, float horizontal, float vertical);
     default boolean supportsTouch() { return false; }

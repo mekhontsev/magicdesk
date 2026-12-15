@@ -31,8 +31,7 @@ final class WaylandSurfaceOutput implements HostedShellOutput {
     @Override public void pointerCapture(long serial, boolean captured) { output.pointerCapture(serial, captured); }
     @Override public void relative(long serial, float dx, float dy) { output.relative(serial, dx, dy); }
     @Override public void button(float x, float y, Button button, boolean down) {
-        output.pointer(x, y);
-        output.button(switch (button) {
+        output.button(x, y, switch (button) {
             case PRIMARY -> 0;
             case MIDDLE -> 1;
             case SECONDARY -> 2;
@@ -41,9 +40,8 @@ final class WaylandSurfaceOutput implements HostedShellOutput {
         }, down);
     }
     @Override public void scroll(float x, float y, float horizontal, float vertical) {
-        output.pointer(x, y);
         // Android axes point right/up; Wayland axes point right/down.
-        output.scroll(horizontal * 15, -vertical * 15);
+        output.scroll(x, y, horizontal * 15, -vertical * 15);
     }
     @Override public void key(int androidKey, int scanCode, boolean down) { output.key(androidKey, scanCode, down); }
     @Override public boolean supportsText() { return output.supportsText(); }

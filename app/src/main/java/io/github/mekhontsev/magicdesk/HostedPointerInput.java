@@ -92,7 +92,7 @@ final class HostedPointerInput {
     private void longPress() {
         if (!contact || !pendingTap || relative || output == null) return;
         pendingTap = false;
-        position(startX, startY);
+        anchor(startX, startY);
         syntheticButton = true;
         updateButtons();
     }
@@ -141,12 +141,13 @@ final class HostedPointerInput {
         if (action == MotionEvent.ACTION_CANCEL) { release(); return true; }
         if (action == MotionEvent.ACTION_SCROLL) {
             cancelTouch();
-            if (!rawPad) position(event.getX(), event.getY());
+            if (!rawPad) anchor(event.getX(), event.getY());
             physicalButtons = event.getButtonState();
             contact = physicalButtons != 0;
-            updateButtons();
-            output.scroll(x, y, event.getAxisValue(MotionEvent.AXIS_HSCROLL),
-                    event.getAxisValue(MotionEvent.AXIS_VSCROLL));
+            boolean edge = updateButtons();
+            float h = event.getAxisValue(MotionEvent.AXIS_HSCROLL), v = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (h != 0 || v != 0) output.scroll(x, y, h, v);
+            else if (!edge && !rawPad) output.pointer(x, y);
             return true;
         }
         if (action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_ENTER
@@ -158,10 +159,10 @@ final class HostedPointerInput {
         if (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE) {
             pendingTap = syntheticButton = false;
             view.removeCallbacks(longPress);
-            if (!rawPad) position(event.getX(), event.getY());
+            if (!rawPad) anchor(event.getX(), event.getY());
             physicalButtons = event.getButtonState();
             if (action == MotionEvent.ACTION_BUTTON_PRESS) contact = true;
-            updateButtons();
+            if (!updateButtons() && !rawPad) output.pointer(x, y);
             return true;
         }
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE
@@ -176,19 +177,20 @@ final class HostedPointerInput {
             relative = rawPad;
             startX = previousX = event.getX();
             startY = previousY = event.getY();
-            if (!relative) position(startX, startY);
+            if (!relative) anchor(startX, startY);
             physicalButtons = event.getButtonState();
             pendingTap = finger && physicalButtons == 0 && !classified;
             syntheticButton = !finger && !mouse && !classified;
-            updateButtons();
+            if (!updateButtons() && !relative) output.pointer(x, y);
             if (pendingTap && !relative) view.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+            if (!classified) return true;
         }
         // Focus loss, Surface replacement and drag handoff invalidate the rest of a contact stream.
         if (!contact) return true;
         physicalButtons = event.getButtonState();
         if (mouse && !finger && !classified && !scrolling) {
-            position(event.getX(), event.getY());
-            updateButtons();
+            anchor(event.getX(), event.getY());
+            if (!updateButtons()) output.pointer(x, y);
             if (action == MotionEvent.ACTION_UP) forget();
             return true;
         }
@@ -219,7 +221,7 @@ final class HostedPointerInput {
                     pendingTap = false;
                     view.removeCallbacks(longPress);
                     syntheticButton = !relative;
-                    if (syntheticButton) position(startX, startY);
+                    if (syntheticButton) anchor(startX, startY);
                     updateButtons();
                 }
             }
@@ -248,8 +250,12 @@ final class HostedPointerInput {
         forget();
     }
 
-    private void position(float px, float py) {
+    private void anchor(float px, float py) {
         x = viewport.contentX(px); y = viewport.contentY(py);
+    }
+
+    private void position(float px, float py) {
+        anchor(px, py);
         output.pointer(x, y);
     }
 
@@ -271,19 +277,21 @@ final class HostedPointerInput {
         if (h != 0 || v != 0) output.scroll(x, y, h, v);
     }
 
-    private void updateButtons() {
+    // An edge already positions the pointer. Do not send standalone motion for it.
+    private boolean updateButtons() {
         int next = physicalButtons | (syntheticButton ? MotionEvent.BUTTON_PRIMARY : 0);
         int changed = buttons ^ next;
-        if (changed == 0 || output == null) return;
+        if (changed == 0 || output == null) return false;
         long dispatch = ++buttonEpoch;
         for (var button : BUTTONS) {
             int bit = mask(button);
             if ((changed & bit) == 0) continue;
             buttons ^= bit;
             output.button(x, y, button, (next & bit) != 0);
-            if (buttonEpoch != dispatch) return;
+            if (buttonEpoch != dispatch) return true;
         }
         buttons = next;
+        return true;
     }
 
     private static int mask(HostedSurfaceOutput.Button button) {

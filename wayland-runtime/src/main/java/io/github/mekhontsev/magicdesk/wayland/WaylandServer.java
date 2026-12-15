@@ -353,9 +353,11 @@ public final class WaylandServer extends IWaylandServer.Stub {
     @Override public void relative(long id, long serial, double dx, double dy) {
         output(id, pointer -> nativeRelative(pointer, serial, dx, dy));
     }
-    @Override public void button(long id, int button, boolean down) { output(id, pointer -> nativeButton(pointer, button, down)); }
-    @Override public void scroll(long id, double horizontal, double vertical) {
-        output(id, pointer -> nativeScroll(pointer, horizontal, vertical));
+    @Override public void button(long id, double x, double y, int button, boolean down) {
+        output(id, pointer -> nativeButton(pointer, x, y, button, down));
+    }
+    @Override public void scroll(long id, double x, double y, double horizontal, double vertical) {
+        output(id, pointer -> nativeScroll(pointer, x, y, horizontal, vertical));
     }
     @Override public void key(long id, int androidKey, int scanCode, boolean down) {
         output(id, pointer -> nativeKey(pointer, androidKey, scanCode, down));
@@ -810,8 +812,8 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private static native void nativeCancelTouch(long output);
     private static native void nativePointerCapture(long output, long serial, boolean captured);
     private static native void nativeRelative(long output, long serial, double dx, double dy);
-    private static native void nativeButton(long output, int button, boolean down);
-    private static native void nativeScroll(long output, double horizontal, double vertical);
+    private static native void nativeButton(long output, double x, double y, int button, boolean down);
+    private static native void nativeScroll(long output, double x, double y, double horizontal, double vertical);
     private static native void nativeKey(long output, int androidKey, int scanCode, boolean down);
     private static native void nativeText(long output, long editor, byte[] utf8, boolean composing, int cursor);
     private static native void nativeEditText(long output, long editor, long revision, int before, int after, byte[] text, boolean composing, int cursor);

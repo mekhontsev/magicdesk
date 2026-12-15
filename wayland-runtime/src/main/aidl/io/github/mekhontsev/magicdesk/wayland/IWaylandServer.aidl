@@ -18,8 +18,8 @@ interface IWaylandServer {
     oneway void cancelTouch(long output);
     oneway void pointerCapture(long output, long serial, boolean captured);
     oneway void relative(long output, long serial, double dx, double dy);
-    oneway void button(long output, int button, boolean down);
-    oneway void scroll(long output, double horizontal, double vertical);
+    oneway void button(long output, double x, double y, int button, boolean down);
+    oneway void scroll(long output, double x, double y, double horizontal, double vertical);
     oneway void key(long output, int androidKey, int scanCode, boolean down);
     oneway void text(long output, long editor, in byte[] utf8, boolean composing, int cursor);
     oneway void editText(long output, long editor, long revision, int before, int after, in byte[] text, boolean composing, int cursor);

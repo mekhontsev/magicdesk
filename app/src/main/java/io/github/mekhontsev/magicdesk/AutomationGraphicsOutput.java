@@ -29,10 +29,10 @@ final class AutomationGraphicsOutput {
                 public void validatePoint(float x, float y) { output.validatePoint(x, y); }
                 public void pointer(int action, float x, float y) {
                     dispatch(() -> {
-                        output.pointer(x, y);
-                        if (action == MotionEvent.ACTION_DOWN) output.button(HostedSurfaceOutput.Button.PRIMARY, true);
+                        if (action == MotionEvent.ACTION_DOWN) output.button(x, y, true);
                         else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
-                            output.button(HostedSurfaceOutput.Button.PRIMARY, false);
+                            output.button(x, y, false);
+                        else output.pointer(x, y);
                     });
                 }
                 public void key(int action, int key, int meta) {
@@ -57,12 +57,7 @@ final class AutomationGraphicsOutput {
                         case "secondary" -> HostedSurfaceOutput.Button.SECONDARY;
                         default -> throw new IllegalArgumentException("Unknown pointer button");
                     };
-                    dispatch(() -> {
-                        if (x != null) output.pointer(x, y);
-                        else output.requirePointer();
-                        try { output.button(button, true); }
-                        finally { output.button(button, false); }
-                    });
+                    dispatch(() -> output.click(x, y, button));
                 }
                 default -> throw new IllegalArgumentException("This operation does not accept a graphical output target");
             }

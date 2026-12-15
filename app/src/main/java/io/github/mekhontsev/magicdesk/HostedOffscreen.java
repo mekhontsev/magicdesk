@@ -39,29 +39,38 @@ final class HostedOffscreen implements AutoCloseable {
         void requireReady() {
             if (closed || !image.ready()) throw new IllegalStateException("Offscreen output is not ready");
         }
-        void pointer(float px, float py) {
+        private void position(float px, float py) {
             requireReady();
             validatePoint(px, py);
             positioned = true;
             x = px / image.width(); y = py / image.height();
+        }
+        void pointer(float px, float py) {
+            position(px, py);
             input.focus();
             input.pointer(x, y);
         }
-        void requirePointer() {
-            if (!positioned) throw new IllegalArgumentException("Supply x/y or move_pointer before clicking this output");
+        void button(float px, float py, boolean down) {
+            position(px, py);
+            input.focus();
+            input.button(x, y, HostedSurfaceOutput.Button.PRIMARY, down);
+        }
+        void click(Integer px, Integer py, HostedSurfaceOutput.Button button) {
+            if (px != null) position(px, py);
+            else {
+                requireReady();
+                if (!positioned) throw new IllegalArgumentException("Supply x/y or move_pointer before clicking this output");
+            }
+            input.focus();
+            try { input.button(x, y, button, true); }
+            finally { input.button(x, y, button, false); }
         }
         void validatePoint(float px, float py) {
             if (!Float.isFinite(px) || !Float.isFinite(py) || px < 0 || py < 0
                     || px >= image.width() || py >= image.height())
                 throw new IllegalArgumentException("Pointer is outside the offscreen output");
         }
-        void button(HostedSurfaceOutput.Button button, boolean down) {
-            requireReady(); input.focus(); input.button(x, y, button, down);
-        }
         void key(int key, boolean down) { requireReady(); input.focus(); input.key(key, 0, down); }
-        void scroll(float horizontal, float vertical) {
-            requireReady(); input.focus(); input.scroll(x, y, horizontal, vertical);
-        }
         @Override public void close() {
             if (closed) return;
             closed = true;

@@ -838,8 +838,12 @@ public final class WaylandSession implements AutoCloseable {
             command(() -> server.pointerCapture(id, serial, captured));
         }
         public void relative(long serial, double dx, double dy) { command(() -> server.relative(id, serial, dx, dy)); }
-        public void button(int button, boolean down) { command(() -> server.button(id, button, down)); }
-        public void scroll(double horizontal, double vertical) { command(() -> server.scroll(id, horizontal, vertical)); }
+        public void button(double x, double y, int button, boolean down) {
+            command(() -> server.button(id, x, y, button, down));
+        }
+        public void scroll(double x, double y, double horizontal, double vertical) {
+            command(() -> server.scroll(id, x, y, horizontal, vertical));
+        }
         public void key(int evdevCode, boolean down) { key(0, evdevCode, down); }
         public void key(int androidKey, int scanCode, boolean down) {
             command(() -> server.key(id, androidKey, scanCode, down));

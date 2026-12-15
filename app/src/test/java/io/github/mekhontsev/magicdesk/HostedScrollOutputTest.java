@@ -11,9 +11,7 @@ public final class HostedScrollOutputTest {
                 RuntimeSourceFixture.methods(source, "scroll") + "static final int UNIT = " + unit + ";" + """
             static class Output {
                 float x,y,h,v; int calls;
-                void pointer(float x,float y){this.x=x;this.y=y;}
-                void scroll(float h,float v){this.h=h;this.v=v;calls++;}
-                void scroll(float x,float y,float h,float v){pointer(x,y);scroll(h,v);}
+                void scroll(float x,float y,float h,float v){this.x=x;this.y=y;this.h=h;this.v=v;calls++;}
             }
             final Output output=new Output();
             public static void verify() {

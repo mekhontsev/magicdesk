@@ -584,13 +584,17 @@ JNIEXPORT void JNICALL JNI(nativeRelative)(JNIEnv *env, jclass type, jlong outpu
     mdw_output_relative((void *)(intptr_t)output, serial, dx, dy);
 }
 
-JNIEXPORT void JNICALL JNI(nativeButton)(JNIEnv *env, jclass type, jlong output, jint button, jboolean down) {
+JNIEXPORT void JNICALL JNI(nativeButton)(JNIEnv *env, jclass type, jlong output,
+        jdouble x, jdouble y, jint button, jboolean down) {
     (void)env; (void)type;
+    mdw_output_pointer((void *)(intptr_t)output, x, y);
     mdw_output_button((void *)(intptr_t)output, button, down);
 }
 
-JNIEXPORT void JNICALL JNI(nativeScroll)(JNIEnv *env, jclass type, jlong output, jdouble horizontal, jdouble vertical) {
+JNIEXPORT void JNICALL JNI(nativeScroll)(JNIEnv *env, jclass type, jlong output,
+        jdouble x, jdouble y, jdouble horizontal, jdouble vertical) {
     (void)env; (void)type;
+    mdw_output_pointer((void *)(intptr_t)output, x, y);
     mdw_output_scroll((void *)(intptr_t)output, horizontal, vertical);
 }
 
