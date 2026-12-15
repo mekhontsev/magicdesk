@@ -46,7 +46,7 @@ final class HostedWindowPresentation {
     private Host source;
     private ToolApplications.WindowPlacement placement;
     private final Map<Integer, Host> hosts = new HashMap<>();
-    private final Set<Long> recovering = new HashSet<>();
+    private final Map<Long, Launch> pending = new HashMap<>();
     private boolean closed;
     private boolean launching;
 
@@ -86,6 +86,7 @@ final class HostedWindowPresentation {
             if (connection != null && !connection.connected()) return false;
             disconnect();
             display = id;
+            placement = null;
             if (externalViewer) {
                 connection = DisplayConnections.watch(id, () -> detach(this));
                 if (!connection.connected()) return false;
@@ -174,7 +175,8 @@ final class HostedWindowPresentation {
             try {
                 var captured = ToolApplications.windowPlacement(id, task);
                 main.post(() -> {
-                    if (closed || hosts.get(task) != host || host.generation != version) return;
+                    if (closed || hosts.get(task) != host || host.generation != version
+                            || !shown(activity) || activity.getDisplay().getDisplayId() != id) return;
                     host.placement = captured;
                     applyClientSize(activity, host);
                     if (source == host) placement = captured;
@@ -186,7 +188,11 @@ final class HostedWindowPresentation {
         });
     }
 
-    void claim(long window) { if (window != 0) presented.add(window); }
+    void claim(long window) {
+        if (window == 0) return;
+        presented.add(window);
+        pending.remove(window);
+    }
     void claimSized(long window) { claim(window); clientSizes.putIfAbsent(window, new HostedWindowSizing(session.layout(window))); }
     void beginLaunch() { launching = true; }
     void endLaunch() { launching = false; session.presentationChanged(); }
@@ -277,16 +283,16 @@ final class HostedWindowPresentation {
     }
     void detachOutputs() {
         source = null; placement = null;
-        presented.clear(); recovering.clear();
+        presented.clear(); pending.clear();
         for (var host : java.util.List.copyOf(hosts.values()))
             if (host.activity.get() instanceof ContentHost || host.activity.get() == null) detach(host);
     }
     boolean isClosed() { return closed; }
     void retain(Set<Long> windows) {
-        presented.retainAll(windows); recovering.retainAll(windows); clientSizes.keySet().retainAll(windows);
+        presented.retainAll(windows); pending.keySet().retainAll(windows); clientSizes.keySet().retainAll(windows);
     }
     void close() {
-        closed = true; presented.clear(); recovering.clear(); clientSizes.clear();
+        closed = true; presented.clear(); pending.clear(); clientSizes.clear();
         hosts.forEach((task, host) -> {
             host.disconnect();
             if (host.activity.get() != null) releaseHost(task, host);
@@ -308,7 +314,7 @@ final class HostedWindowPresentation {
         if (source == host) source = null;
         session.observationChanged();
         if (session.backgroundOutput()) { session.presentationChanged(); return; }
-        if (closed || activity.isChangingConfigurations() || host.detaching || !clientCloseRequested || window == 0 || !recovering.add(window)) return;
+        if (closed || activity.isChangingConfigurations() || host.detaching || !clientCloseRequested || window == 0 || pending.containsKey(window)) return;
         final DesktopLaunchPresentation replacement;
         final Intent replacementIntent = intent(window);
         try {
@@ -316,25 +322,26 @@ final class HostedWindowPresentation {
             replacement = ToolApplications.replacementPresentation(activity, host.placement);
             SystemBarInsets.preserveCaption(activity, replacementIntent);
         } catch (RuntimeException error) {
-            recovering.remove(window);
             session.presentationFailed(error);
             return;
         }
         // Let teardown finish, then use the current catalog. No guessed client-response delay.
+        var launch = new Launch(window);
         main.post(() -> {
-            if (!recovering.remove(window) || closed || !session.ready()
-                    || !session.containsWindow(window)
-                    || session.hostTaskId(window) >= 0) return;
+            if (pending.get(window) != launch) return;
+            if (!session.ready() || !session.containsWindow(window) || session.hostTaskId(window) >= 0) {
+                pending.remove(window);
+                return;
+            }
             if (!ShellAccess.isReady()) {
-                session.presentationFailed(new IllegalStateException("Cannot restore the closed application host automatically"));
+                launch.onComplete(new IllegalStateException("Cannot restore the closed application host automatically"));
                 return;
             }
             presented.add(window);
             var captured = host.placement;
             try {
-                ToolApplications.open(context, replacementIntent, captured.target(), captured.uniqueId(),
-                        replacement, error -> presentationCompleted(window, error));
-            } catch (RuntimeException error) { presentationCompleted(window, error); }
+                ToolApplications.open(context, replacementIntent, captured.target(), captured.uniqueId(), replacement, launch);
+            } catch (RuntimeException error) { launch.onComplete(error); }
         });
     }
 
@@ -377,7 +384,7 @@ final class HostedWindowPresentation {
         if (!live && (placement == null || !ShellAccess.isReady())) return false;
         presented.add(window);
         var intent = intent(window);
-        BuiltInWindowLauncher.Callback done = error -> presentationCompleted(window, error);
+        var done = new Launch(window);
         try {
             if (live) {
                 float scale = session.unitScale(activity);
@@ -390,10 +397,18 @@ final class HostedWindowPresentation {
         return true;
     }
 
-    private void presentationCompleted(long window, Throwable error) {
-        // A client can finish while its Android replacement is still being launched.
-        if (error != null && !closed && session.ready() && session.containsWindow(window)) {
-            session.presentationFailed(error);
+    /** A late completion must not release or fail the next launch with the same window ID. */
+    private final class Launch implements BuiltInWindowLauncher.Callback {
+        private final long window;
+
+        Launch(long window) {
+            this.window = window;
+            pending.put(window, this);
+        }
+
+        @Override public void onComplete(Throwable error) {
+            if (pending.remove(window, this) && error != null && session.ready() && session.containsWindow(window))
+                session.presentationFailed(error);
         }
     }
 }

@@ -64,7 +64,7 @@ public final class HostedWindowSizingTest {
             }
             static class ToolApplications {
                 static class Target { boolean desktop=true; int displayId=7; }
-                record WindowPlacement(Target target) { }
+                record WindowPlacement(Target target,String uniqueId) { }
             }
             static class DesktopRuntimeBridge {
                 static Rect work=new Rect(0,0,1920,1016);
@@ -88,7 +88,7 @@ public final class HostedWindowSizingTest {
             public static void verify() {
                 var activity=new Activity();
                 var target=new ToolApplications.Target();
-                var placement=new ToolApplications.WindowPlacement(target);
+                var placement=new ToolApplications.WindowPlacement(target,"first");
                 var sizing=new HostedWindowSizing();
                 var layout=new HostedWindowLayout(420,398);
                 Runnable changed=()->{};
@@ -146,6 +146,21 @@ public final class HostedWindowSizingTest {
                 DesktopRuntimeBridge.work=new Rect(100,100,400,400);
                 new HostedWindowSizing().apply(activity,placement,new HostedWindowLayout(420,398),1,changed);
                 check(MagicDeskRuntime.last.equals(DesktopRuntimeBridge.work),"limited work area clamps size and position");
+                MagicDeskRuntime.complete();
+                var moving=new HostedWindowSizing();
+                moving.apply(activity,placement,layout,1,()->{throw new AssertionError("obsolete resize callback");});
+                var stale=MagicDeskRuntime.pending;
+                MagicDeskRuntime.pending=null;
+                var replacement=new ToolApplications.WindowPlacement(target,"second");
+                moving.apply(activity,replacement,layout,1.5f,changed);
+                check(MagicDeskRuntime.pending!=null,"reused ID blocked by former display's pending resize");
+                var failed=new MagicDeskRuntime.Result();
+                failed.success=false;
+                stale.accept(failed);
+                activity.bounds=MagicDeskRuntime.last;
+                MagicDeskRuntime.complete();
+                moving.apply(activity,replacement,new HostedWindowLayout(100,100),1,changed);
+                check(MagicDeskRuntime.pending!=null,"stale error disabled sizing on replacement display");
                 MagicDeskRuntime.complete();
             }
             """);

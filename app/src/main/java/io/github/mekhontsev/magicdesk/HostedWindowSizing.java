@@ -11,6 +11,7 @@ final class HostedWindowSizing {
     private boolean initialized, pending, manualSize;
     private int initialWidth, initialHeight;
     private Rect settled, submitted;
+    private ToolApplications.WindowPlacement destination;
 
     HostedWindowSizing() { }
     HostedWindowSizing(HostedWindowLayout offer) {
@@ -20,8 +21,17 @@ final class HostedWindowSizing {
 
     void apply(Activity activity, ToolApplications.WindowPlacement placement,
             HostedWindowLayout layout, float scale, Runnable changed) {
-        if (manualSize || pending || placement == null || !placement.target().desktop
-                || layout.width() < 1 || layout.height() < 1) return;
+        if (manualSize || placement == null) return;
+        // Client limits and manual sizing follow the window. Bounds receipts belong
+        // to one workspace and must not suspend fitting on a different display.
+        if (destination != null && (destination.target().displayId != placement.target().displayId
+                || destination.target().desktop != placement.target().desktop
+                || !java.util.Objects.equals(destination.uniqueId(), placement.uniqueId()))) {
+            settled = submitted = null;
+            pending = false;
+        }
+        destination = placement;
+        if (pending || !placement.target().desktop || layout.width() < 1 || layout.height() < 1) return;
         if (!activity.isInMultiWindowMode() || activity.isFinishing() || activity.isDestroyed()) return;
         var published = activity.getWindow().getDecorView().getRootWindowInsets();
         if (published == null) return;
@@ -63,6 +73,7 @@ final class HostedWindowSizing {
         submitted = target;
         pending = true;
         MagicDeskRuntime.setWindowBounds(display, activity.getTaskId(), target, result -> {
+            if (submitted != target) return;
             pending = false;
             if (!result.success) {
                 manualSize = true;

@@ -213,7 +213,8 @@ public final class HostedWindowPresentationTest {
                 check(displays.live==0,"individual clients acquired a removal policy");
                 client.display=0; owner.refreshHost(client); Handler.drain();
                 check(session.changes==1 && !client.finishing,"old placement published after client move");
-                owner.hostRemoved(client,1,false);
+                owner.hostRemoved(client,1,true); Handler.drain();
+                check(ToolApplications.restoredDisplay==0,"client recovery did not follow new placement");
                 var late=new ContentActivity(16,3);
                 owner.host(late);
                 session.background=true;
@@ -323,9 +324,15 @@ public final class HostedWindowPresentationTest {
                 check(late != null, "replacement launch is in flight");
                 retained.windows = List.of(new X11Sessions.Window(1));
                 retainedPresentation.retain(Set.of(1L));
+                retained.windows = List.of(new X11Sessions.Window(1), new X11Sessions.Window(2));
+                retainedPresentation.host(other); Handler.drain();
+                retainedPresentation.hostRemoved(other, 2, true); Handler.drain();
+                var newer = ToolApplications.pending;
                 late.onComplete(new IOException("task vanished during launch"));
                 check(retained.failures == 0 && retained.state() == X11Sessions.State.READY,
-                        "closed client cancels replacement failure without affecting its surviving sibling");
+                        "closed client cancels replacement failure despite ID reuse");
+                check(newer != late, "client ID reuse did not launch a new replacement");
+                newer.onComplete(null);
 
                 retainedPresentation.host(other); Handler.drain();
                 retainedPresentation.hostRemoved(other, 1, true); Handler.drain();
