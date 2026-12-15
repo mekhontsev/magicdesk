@@ -66,6 +66,7 @@ public final class X11Session implements AutoCloseable {
     private int dpi;
     private int colorScheme = -1;
     private int refreshRate = 60;
+    private boolean primarySync;
     private int nextInspection;
     private int nextShell;
     private ShellBinding shell;
@@ -98,13 +99,13 @@ public final class X11Session implements AutoCloseable {
             @Override public void onDragEvent(int operation, int output, int offer, boolean accepted) {
                 listener.onDragEvent(operation, output, offer, accepted);
             }
-        }, (owner, operation, channel, serial, offer, output, window, x, y, type, descriptor) -> {
+        }, (owner, operation, channel, serial, offer, output, window, flag, x, y, type, descriptor) -> {
             final ParcelFileDescriptor copy;
             try { copy = descriptor == null ? null : ParcelFileDescriptor.dup(descriptor.getFileDescriptor()); }
             catch (java.io.IOException error) { throw new IllegalStateException("Cannot retain content descriptor", error); }
             Runnable send = () -> {
                 try (copy) {
-                    if (owner.isOpen() && connected) nativeData(nativeHandle, operation, channel, serial, offer, output, window, x, y,
+                    if (owner.isOpen() && connected) nativeData(nativeHandle, operation, channel, serial, offer, output, window, flag, x, y,
                             type, copy == null ? -1 : copy.getFd());
                 } catch (java.io.IOException error) { android.util.Log.w("X11Content", "Descriptor close failed", error); }
             };
@@ -130,9 +131,9 @@ public final class X11Session implements AutoCloseable {
                 }
                 connected = true;
                 dataExchange = newExchange();
-                nativeData(nativeHandle, X11DataExchange.ENABLE, 0, 0, 0, 0, 0, 0, 0, "", -1);
+                nativeData(nativeHandle, X11DataExchange.ENABLE, 0, 0, 0, 0, 0, false, 0, 0, "", -1);
                 if (dpi != 0) nativeDpi(nativeHandle, dpi);
-                nativeRefreshRate(nativeHandle, refreshRate);
+                nativeRefreshRate(nativeHandle, refreshRate, primarySync);
                 if (colorScheme >= 0) nativeColorScheme(nativeHandle, colorScheme);
                 windows.clear();
                 nativeObserveWindows(nativeHandle);
@@ -167,12 +168,13 @@ public final class X11Session implements AutoCloseable {
         });
     }
 
-    public void setRefreshRate(int hz) {
+    public void setRefreshRate(int hz, boolean sync) {
         if (hz < 24 || hz > 240) throw new IllegalArgumentException("Invalid X11 refresh rate");
         post(() -> {
-            if (refreshRate == hz) return;
+            if (refreshRate == hz && primarySync == sync) return;
             refreshRate = hz;
-            if (connected) nativeRefreshRate(nativeHandle, hz);
+            primarySync = sync;
+            if (connected) nativeRefreshRate(nativeHandle, hz, sync);
         });
     }
 
@@ -491,10 +493,12 @@ public final class X11Session implements AutoCloseable {
                 if (surface != null) {
                     this.width = width;
                     this.height = height;
-                    if (connected && !borrowed()) nativeResize(nativeHandle, id, window, width, height);
                 }
                 presentation.invalidate("X11 Surface replaced");
                 nativeSurface(nativeHandle, id, surface, false);
+                // Publish the target before asking the X server for its first frame.
+                if (surface != null && connected && !borrowed())
+                    nativeResize(nativeHandle, id, window, width, height);
                 return null;
             }, true);
         }
@@ -733,13 +737,13 @@ public final class X11Session implements AutoCloseable {
     private static native void nativeInspectWindow(long handle, int serial, int window, int limit);
     private static native void nativeCloseWindow(long handle, int window, boolean force);
     private static native void nativeDpi(long handle, int dpi);
-    private static native void nativeRefreshRate(long handle, int hz);
+    private static native void nativeRefreshRate(long handle, int hz, boolean primarySync);
     private static native void nativeColorScheme(long handle, int value);
     private static native void nativeConfirmWindowState(long handle, int window, int requestSerial, boolean fullscreen);
     private static native void nativeConfirmMaximized(long handle, int window, int requestSerial, int axes);
     private static native void nativeConfirmInteraction(long handle, int window, int requestSerial, int flags);
     private static native void nativeText(long handle, int output, int window, String text);
     private static native void nativeData(long handle, int operation, int channel, int serial, int offer,
-            int output, int window, int x, int y, String type, int descriptor);
+            int output, int window, boolean flag, float x, float y, String type, int descriptor);
     private static native void nativeDestroy(long handle);
 }

@@ -13,6 +13,7 @@ final class X11DisplayRefresh implements DisplayManager.DisplayListener, AutoClo
     private X11Session screen;
     private int displayId = Display.INVALID_DISPLAY;
     private int published;
+    private boolean primarySync;
 
     X11DisplayRefresh(Context context) { displays = context.getSystemService(DisplayManager.class); }
 
@@ -30,9 +31,11 @@ final class X11DisplayRefresh implements DisplayManager.DisplayListener, AutoClo
         Display display = displayId < 0 ? null : displays.getDisplay(displayId);
         int hz = display == null ? 60 : Math.round(display.getRefreshRate());
         if (hz < 24 || hz > 240) hz = 60;
-        if (published != hz) {
-            screen.setRefreshRate(hz);
+        boolean sync = displayId == Display.DEFAULT_DISPLAY && display != null && display.getState() == Display.STATE_ON;
+        if (published != hz || primarySync != sync) {
+            screen.setRefreshRate(hz, sync);
             published = hz;
+            primarySync = sync;
         }
     }
 

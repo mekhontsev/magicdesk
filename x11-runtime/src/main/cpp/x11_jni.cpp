@@ -384,8 +384,8 @@ extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeDpi)(JNIEnv*, jclass, jlo
     lorieSetScreenDpi(((Connection*)ptr)->native, dpi);
 }
 
-extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeRefreshRate)(JNIEnv*, jclass, jlong ptr, jint hz) {
-    lorieSetScreenRefresh(((Connection*)ptr)->native, hz);
+extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeRefreshRate)(JNIEnv*, jclass, jlong ptr, jint hz, jboolean primarySync) {
+    lorieSetScreenRefresh(((Connection*)ptr)->native, hz, primarySync);
 }
 
 extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeColorScheme)(JNIEnv*, jclass, jlong ptr, jint value) {
@@ -421,11 +421,11 @@ extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeText)(JNIEnv* env, jclass
 }
 
 extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeData)(JNIEnv* env, jclass, jlong ptr,
-        jint operation, jint channel, jint serial, jint offer, jint output, jint window, jint x, jint y,
+        jint operation, jint channel, jint serial, jint offer, jint output, jint window, jboolean flag, jfloat x, jfloat y,
         jstring mime, jint descriptor) {
     const char* type = mime ? env->GetStringUTFChars(mime, nullptr) : nullptr;
     if (mime && !type) return;
-    lorieConnectionData(((Connection*)ptr)->native, operation, channel, serial, offer, output, window, x, y, type, descriptor);
+    lorieConnectionData(((Connection*)ptr)->native, operation, channel, serial, offer, output, window, flag, x, y, type, descriptor);
     if (type) env->ReleaseStringUTFChars(mime, type);
 }
 

@@ -28,7 +28,7 @@ public final class X11DataExchange implements AutoCloseable {
 
     interface Sender {
         void send(X11DataExchange owner, int operation, int channel, int serial, int offer, int output, int window,
-                int x, int y, String type, ParcelFileDescriptor descriptor);
+                boolean flag, float x, float y, String type, ParcelFileDescriptor descriptor);
     }
 
     public interface Listener {
@@ -78,7 +78,7 @@ public final class X11DataExchange implements AutoCloseable {
         this.handler = handler; this.callbacks = callbacks; this.listener = listener; this.sender = sender;
     }
 
-    public void clipboardActive(boolean active) { send(ENABLE, 0, 0, 0, 0, 0, active ? 1 : 0, 0, "", null); }
+    public void clipboardActive(boolean active) { send(ENABLE, 0, 0, 0, 0, 0, active, 0, 0, "", null); }
 
     public synchronized int publish(int channel, HostedDataSource source) {
         if (closed) throw new IllegalStateException("X11 exchange closed");
@@ -87,7 +87,7 @@ public final class X11DataExchange implements AutoCloseable {
         int id = nextId();
         published[channel] = new Published(id, source);
         try (ParcelFileDescriptor fd = HostedDataSource.bytes(String.join("\n", types).getBytes(StandardCharsets.US_ASCII))) {
-            send(OFFER, channel, 0, id, 0, 0, 0, 0, "", fd);
+            send(OFFER, channel, 0, id, 0, 0, false, 0, 0, "", fd);
         } catch (IOException e) { throw new IllegalStateException("Cannot publish X11 offer", e); }
         return id;
     }
@@ -95,9 +95,7 @@ public final class X11DataExchange implements AutoCloseable {
     public void drag(int operation, int offer, int output, long window, float x, float y, boolean sameServer) {
         if (operation < ENTER || operation > BEGIN || !Float.isFinite(x) || !Float.isFinite(y))
             throw new IllegalArgumentException("Invalid drag event");
-        send(operation, DRAG, 0, offer, output, (int)window,
-                operation == ENTER || operation == FINISH ? (sameServer ? 1 : 0) : Math.round(x * 10000),
-                Math.round(y * 10000), "", null);
+        send(operation, DRAG, 0, offer, output, (int)window, sameServer, x, y, "", null);
     }
 
     private synchronized int nextId() {
@@ -124,7 +122,7 @@ public final class X11DataExchange implements AutoCloseable {
             close();
             return result;
         }
-        send(READ, offer.channel, id, offer.id, 0, 0, 0, 0, type, null);
+        send(READ, offer.channel, id, offer.id, 0, 0, false, 0, 0, type, null);
         return result;
     }
 
@@ -171,14 +169,14 @@ public final class X11DataExchange implements AutoCloseable {
             Runnable request = () -> {
                 try (ParcelFileDescriptor data = value != null && value.id == offer && value.source.types().contains(type)
                         ? value.source.open(type) : null) {
-                    send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, data);
+                    send(REPLY, channel, serial, offer, 0, 0, false, 0, 0, type, data);
                 } catch (IOException | RuntimeException error) {
                     android.util.Log.w("X11Content", "Selection transfer failed", error);
-                    send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, null);
+                    send(REPLY, channel, serial, offer, 0, 0, false, 0, 0, type, null);
                 }
             };
             try { io.execute(request); }
-            catch (RejectedExecutionException error) { send(REPLY, channel, serial, offer, 0, 0, 0, 0, type, null); }
+            catch (RejectedExecutionException error) { send(REPLY, channel, serial, offer, 0, 0, false, 0, 0, type, null); }
         } else {
             closeFd(fd);
             callbacks.execute(() -> { if (!closed) listener.onDragEvent(operation, output, offer, x != 0); });
@@ -186,13 +184,13 @@ public final class X11DataExchange implements AutoCloseable {
     }
 
     private void send(int operation, int channel, int serial, int offer, int output, int window,
-            int x, int y, String type, ParcelFileDescriptor descriptor) {
+            boolean flag, float x, float y, String type, ParcelFileDescriptor descriptor) {
         trace("send", operation, channel, serial, offer, output, window, x, y);
-        if (!closed) sender.send(this, operation, channel, serial, offer, output, window, x, y, type, descriptor);
+        if (!closed) sender.send(this, operation, channel, serial, offer, output, window, flag, x, y, type, descriptor);
     }
 
     private static void trace(String direction, int operation, int channel, int serial, int offer,
-            int output, int window, int x, int y) {
+            int output, int window, float x, float y) {
         if (android.util.Log.isLoggable("X11Content", android.util.Log.DEBUG))
             android.util.Log.d("X11Content", direction + " op=" + operation + " channel=" + channel
                     + " serial=" + serial + " offer=" + offer + " output=" + output

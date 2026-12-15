@@ -6,25 +6,27 @@ import static org.junit.Assert.*;
 public final class X11ScreenHostsTest {
     @Test public void refreshFollowsOnlyTheElectedDisplayAndReleasesTheListener() throws Exception {
         RuntimeSourceFixture.verify("""
-                record Display(float rate) {
-                    static final int INVALID_DISPLAY = -1;
+                record Display(float rate, int state) {
+                    static final int INVALID_DISPLAY = -1, DEFAULT_DISPLAY = 0, STATE_ON = 2;
                     float getRefreshRate() { return rate; }
+                    int getState() { return state; }
                 }
                 static class Handler { Handler(Object ignored) {} }
                 static class Looper { static Object getMainLooper() { return null; } }
                 static class X11Session {
                     List<Integer> rates = new ArrayList<>();
-                    void setRefreshRate(int hz) { rates.add(hz); }
+                    void setRefreshRate(int hz, boolean primary) { rates.add(primary ? -hz : hz); }
                 }
                 static class Manager {
-                    int listeners, samples; float rate = 119.98f;
+                    int listeners, samples, state = 2; float rate = 119.98f;
                     void registerDisplayListener(Object l, Handler h) { listeners++; }
                     void unregisterDisplayListener(Object l) { listeners--; }
-                    Display getDisplay(int id) { samples++; return rate == 0 ? null : new Display(rate); }
+                    Display getDisplay(int id) { samples++; return rate == 0 ? null : new Display(rate, state); }
                 }
                 final Manager displays = new Manager();
                 X11Session screen;
                 int displayId = -1, published;
+                boolean primarySync;
                 public static void verify() {
                     var f = new Fixture();
                     var s = new X11Session();
@@ -33,9 +35,13 @@ public final class X11ScreenHostsTest {
                     check(f.displays.samples == 1, "sampled unrelated display");
                     f.onDisplayChanged(7); f.displays.rate = 90;
                     f.onDisplayChanged(7); f.displays.rate = 0; f.onDisplayRemoved(7);
+                    f.displays.rate = 60; f.observe(s, 0);
+                    f.displays.state = 1; f.onDisplayChanged(0);
+                    f.displays.state = 2; f.onDisplayChanged(0);
+                    f.observe(s, 7);
                     f.observe(s, -1); f.observe(s, -1); f.close();
                     check(f.displays.listeners == 0, "retained listener");
-                    check(s.rates.equals(List.of(60,120,90,60)), "unexpected rates: " + s.rates);
+                    check(s.rates.equals(List.of(60,120,90,60,-60,60,-60,60)), "unexpected rates: " + s.rates);
                 }
                 """ + RuntimeSourceFixture.methods("X11DisplayRefresh",
                         "observe", "sample", "onDisplayChanged", "onDisplayRemoved", "close"));
