@@ -1,5 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
+import java.util.List;
+import static org.junit.Assert.assertNotEquals;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
@@ -113,12 +116,22 @@ public final class TmuxSessionProviderTest {
         assertEquals(create, GuestTmux.Target.decode(create.encode()));
         assertThrows(IllegalArgumentException.class, () -> GuestTmux.Target.decode(new String[]{"$1", "-1", "bad"}));
         for (var backend : DesktopExecBackend.values()) {
-            var guest = new GuestEnvironmentCatalog.Entry("a", "id", "src", "/store with spaces", backend);
-            String prefix = GuestEnvironmentCatalog.storeCommand(guest, "exec");
+            var entry = new GuestEnvironmentCatalog.Entry("a", "id", "src", "/store with spaces", backend);
+            var guest = new GuestEnvironmentCatalog.Account(entry, "");
+            String prefix = GuestEnvironmentCatalog.storeCommand(entry, "exec");
             assertTrue(GuestTmux.query(guest).startsWith(prefix + " '--network' 'none' "));
             assertTrue(attach.command(guest).startsWith(prefix + " '--' "));
             assertTrue(attach.command(guest).contains("#{session_created}"));
             assertTrue(create.command(guest).contains("new-session -s"));
+            var alice = new GuestEnvironmentCatalog.Account(entry, "alice");
+            var bob = new GuestEnvironmentCatalog.Account(entry, "bob");
+            assertNotEquals(alice, bob);
+            for (var account : List.of(alice, bob)) {
+                var asUser = prefix + " '--user' '" + account.user() + "' ";
+                assertTrue(GuestTmux.query(account).startsWith(asUser + "'--network' 'none' "));
+                assertTrue(attach.command(account).startsWith(asUser + "'--' "));
+                assertTrue(create.command(account).startsWith(asUser + "'--' "));
+            }
         }
     }
     @Test public void explicitEndRecordsRequestBeforeExecutionAndDistinguishesFailure() throws Exception {

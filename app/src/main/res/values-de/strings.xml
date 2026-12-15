@@ -1248,7 +1248,9 @@
     <string name="console_notification_settings">Benachrichtigungseinstellungen für das Terminal</string>
     <string name="console_path_unknown">Der Pfad ist in dieser Sitzung nicht verfügbar.</string>
     <string name="guest_session_options">Startoptionen…</string>
-    <string name="guest_start_services">Systemdienste starten</string>
+    <string name="session_console">Startoptionen des Terminals</string>
+    <string name="session_new_default">Dieses Konto als Standard verwenden</string>
+    <string name="guest_default_user_failed">Linux-Standardbenutzer konnte nicht festgelegt werden: %1$s</string>
     <string name="settings_home_launcher">MagicDesk als Startbildschirm-App anbieten</string>
     <string name="settings_home_destination">Startbildschirm ohne geöffneten Desktop</string>
     <string name="settings_home_start_menu">Startmenü</string>

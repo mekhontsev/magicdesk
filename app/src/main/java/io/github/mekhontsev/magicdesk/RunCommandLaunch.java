@@ -24,16 +24,18 @@ final class RunCommandLaunch {
             var entry = GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(executor, "", cancellation, "list"), executor.backend).stream()
                     .filter(value -> value.id().equals(request.environmentId())).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Unknown Shroot environmentId"));
+            var session = request.session().over(GuestLaunchSettings.sessions(context, executor, entry.store()).defaults());
             if (background) {
-                var plan = new GuestLaunchPlan(new GuestEnvironment(entry.store(), "", "", true),
+                var plan = new GuestLaunchPlan(new GuestEnvironment(entry.store(), "", session.user(), true),
                         request.directory(), List.of("/bin/sh", "-c", script));
-                resolvedCommand = String.join(" ", plan.arguments().stream().map(ShellCommandLine::quote).toList());
+                // A background request returns the program's exit status and owns its stdin, not an init session.
+                resolvedCommand = ShellCommandLine.words(plan.arguments());
                 resolvedDirectory = "";
             } else {
                 var shortcut = LinuxLaunchRecipe.build("RUN_COMMAND", new LinuxLaunchRecipe.Environment(
                         LinuxLaunchRecipe.Kind.MANAGED_GUEST, entry.store(), executor.backend, ""),
-                        script, request.directory(), "", graphical ? LinuxLaunchRecipe.Presentation.APPLICATION
-                                : LinuxLaunchRecipe.Presentation.TERMINAL, protocol);
+                        script, request.directory(), session.user(), graphical ? LinuxLaunchRecipe.Presentation.APPLICATION
+                                : LinuxLaunchRecipe.Presentation.TERMINAL, protocol, session.boot());
                 specification = DesktopLaunchRequest.from(shortcut).prepareExec().exec;
                 resolvedCommand = specification.command;
                 resolvedDirectory = specification.workingDirectory;

@@ -115,7 +115,10 @@ final class DesktopEntryFile {
                 || "true".equalsIgnoreCase(values.get("Hidden"))
                 || "true".equalsIgnoreCase(values.get("NoDisplay"))) return null;
         // Installed Linux entries are commands, never Android launch descriptors.
+        boolean managedTerminal = backend.equals("termux") && "true".equals(values.get("X-MagicDesk-UserShortcut"))
+                && "true".equalsIgnoreCase(values.get("Terminal"));
         values.keySet().removeIf(key -> key.startsWith("X-MagicDesk-")
+                && !(managedTerminal && key.startsWith("X-MagicDesk-Shroot"))
                 && !key.equals("X-MagicDesk-Graphics") && !key.equals("X-MagicDesk-GraphicsMode")
                 && !key.equals("X-MagicDesk-GraphicsConnection")
                 && !key.equals("X-MagicDesk-KeyboardDirectory") && !key.equals("X-MagicDesk-FileEnvironment"));
@@ -160,6 +163,15 @@ final class DesktopEntryFile {
                 .append("Name=").append(escape(shortcut.name)).append('\n');
         append(encoded, "Icon", shortcut.icon);
         append(encoded, "Exec", shortcut.exec);
+        if (shortcut.guest != null) {
+            var guest = shortcut.guest;
+            append(encoded, "X-MagicDesk-ShrootBinding", guest.binding(shortcut.exec));
+            append(encoded, "X-MagicDesk-ShrootStore", guest.store());
+            append(encoded, "X-MagicDesk-ShrootCommand", guest.command());
+            append(encoded, "X-MagicDesk-ShrootDirectory", guest.directory());
+            append(encoded, "X-MagicDesk-ShrootUser", guest.user());
+            if (guest.magicDesk()) append(encoded, "X-MagicDesk-ShrootBridge", "true");
+        }
         append(encoded, "Path", shortcut.workingDirectory);
         append(encoded, "MimeType", shortcut.mimeTypes.encode());
         if (shortcut.application != null) {
@@ -362,7 +374,7 @@ final class DesktopEntryFile {
                         : AppLaunchTarget.explicit(
                                 packageName, activity, action);
             }
-            return new DesktopApplicationShortcut(
+            var shortcut = new DesktopApplicationShortcut(
                     name,
                     value(values, "Icon"),
                     exec,
@@ -387,6 +399,11 @@ final class DesktopEntryFile {
                                             value(values, "StartupWMClass"), value(values, "X-MagicDesk-FileEnvironment"),
                                             GraphicalConnectionMode.parse(value(values, "X-MagicDesk-GraphicsConnection"))))
                                     .withLiteralExec(!protocol.isEmpty() || syntax.equals("argv"));
+            if (!values.containsKey("X-MagicDesk-ShrootStore")) return shortcut;
+            var guest = new GuestShortcut(value(values, "X-MagicDesk-ShrootStore"),
+                    value(values, "X-MagicDesk-ShrootCommand"), value(values, "X-MagicDesk-ShrootDirectory"),
+                    value(values, "X-MagicDesk-ShrootUser"), "true".equals(value(values, "X-MagicDesk-ShrootBridge")), null);
+            return guest.binding(exec).equals(value(values, "X-MagicDesk-ShrootBinding")) ? shortcut.withGuest(guest) : shortcut;
         } catch (IllegalArgumentException error) {
             return null;
         }

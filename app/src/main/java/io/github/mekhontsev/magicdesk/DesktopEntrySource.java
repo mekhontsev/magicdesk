@@ -26,10 +26,10 @@ enum DesktopEntrySource {
 
     DesktopEntry read(Context context, String path) throws IOException {
         if (this == GUEST) return find(ApplicationCatalog.loadGuest(context, false), path).configured(context);
-        if (this != DESKTOP) return find(load(context), path).shortcut;
+        if (this != DESKTOP) return find(load(context), path).configured(context);
         DesktopEntry entry = DesktopEntryFile.read(ShellAccess.getShellFileInfo(path));
         if (entry == null) throw new IllegalArgumentException("unsupported or invalid .desktop file");
-        return entry;
+        return entry instanceof DesktopApplicationShortcut app ? app.configured(context, path) : entry;
     }
 
     static DesktopApplicationRepository.Entry find(List<DesktopApplicationRepository.Entry> entries, String path) {

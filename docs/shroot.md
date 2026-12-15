@@ -108,7 +108,9 @@ its lock settings. Android's lock and the user's KDE settings are unchanged.
 `--create-user NAME` creates a guest account with a **locked** password. To
 use it for a desktop that locks, set its password inside Linux as guest root
 with `passwd NAME`, then choose that user in [Launch options](#systemd-openrc-and-runit).
-Creating another account does not change the user of an already running desktop.
+In the graphical installer, **Use this account by default** selects the new
+account for MagicDesk launches only after installation succeeds. Creating an
+account does not grant passwordless sudo or change an existing session.
 
 **DNS:** **Current network** copies the executor's Android DNS addresses once;
 it does not follow later Wi-Fi or VPN changes. For Android Private DNS, choose
@@ -218,6 +220,12 @@ then **New session** to open a Linux login shell. If Termux integration is
 enabled and standalone Shroot is installed there, the picker can also ask
 Termux to open its own environments without copying them into MagicDesk.
 
+Choose **Environment defaults** in the same menu to set the Linux user and
+whether new sessions should [start system services](#systemd-openrc-and-runit).
+MagicDesk saves these choices for the selected executor and store, not for
+every distribution with the same name. They do not change manual `shroot`
+commands, installation or maintenance.
+
 Alternatively, in **MagicDesk Console**:
 
 ```sh
@@ -311,18 +319,27 @@ Linux APK connects through [Connect to MagicDesk](linux-applications.md#optional
 
 ### Systemd, OpenRC and runit
 
-The installer prepares a distribution; ordinary launches start the selected
-program directly. To start it **with the distribution's system services**, open
-**Launch options**: long-press an application or desktop in **Apps**, or
-select an environment in **New session > Shroot environments** for its terminal.
+By default, MagicDesk starts the program directly as the image's configured
+user. Set **Environment defaults** under **New session > Shroot environments**
+after selecting the environment. To override just one launch entry:
+
+- For the console, choose **Terminal launch options** in that same menu.
+- For an application or desktop, long-press its entry in **Apps** and choose
+  **Launch options**.
+
+The two settings inherit independently:
 
 - **Linux user** selects the account for the program, desktop or terminal.
+  Leave it blank to inherit, or enter a name or UID, optionally with a group
+  (for example `alice` or `1000:1000`). This does not change the Android UID.
   For a Plasma desktop that locks, choose an account whose password you know.
 - **Start system services** boots the installed systemd, OpenRC or runit, then
   runs the program as the chosen user. For example, enable it on the Ubuntu
-  Xfce entry to use Snap services from that desktop.
+  Xfce entry to use Snap services from that desktop. **Do not start services**
+  selects a direct launch even when the environment default is to boot.
+  It does not stop any running services.
 
-Options are saved per entry and apply to its **next new session**. Reopening
+Changes apply to the **next new session**. Reopening
 a window or attaching to tmux does not apply them. Start a service boot in an
 idle environment; a second entry does not join an existing init session.
 The boot uses a private guest network by default; a saved offline or bridge

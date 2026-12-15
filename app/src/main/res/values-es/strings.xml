@@ -1260,7 +1260,9 @@
     <string name="console_notification_settings">Ajustes de notificaciones del terminal</string>
     <string name="console_path_unknown">La ruta no está disponible en esta sesión.</string>
     <string name="guest_session_options">Opciones de inicio…</string>
-    <string name="guest_start_services">Iniciar servicios del sistema</string>
+    <string name="session_console">Opciones de inicio del terminal</string>
+    <string name="session_new_default">Usar esta cuenta de forma predeterminada</string>
+    <string name="guest_default_user_failed">No se pudo establecer el usuario predeterminado de Linux: %1$s</string>
     <string name="settings_home_launcher">Mostrar MagicDesk como aplicación de inicio</string>
     <string name="settings_home_destination">Inicio cuando no hay un escritorio abierto</string>
     <string name="settings_home_start_menu">Menú Inicio</string>

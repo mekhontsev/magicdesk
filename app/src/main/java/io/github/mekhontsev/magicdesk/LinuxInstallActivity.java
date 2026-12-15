@@ -53,6 +53,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
     private String mFonts = "";
     private String mProtocol = "both";
     private String mUser = "";
+    private boolean mUseAccount = true;
     private String mPackages = "";
     private boolean mAdvanced;
     private boolean mLogVisible;
@@ -332,7 +333,14 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
             summaryRow(R.string.linux_install_protocol, getString(protocolTitle(mProtocol)));
         }
         if (mDistribution.packageOptions()) summaryRow(R.string.linux_install_fonts, fontLabel(mFonts));
-        if (!mUser.isEmpty()) summaryRow(R.string.linux_install_user, mUser);
+        if (!mUser.isEmpty()) {
+            summaryRow(R.string.linux_install_user, mUser);
+            var use = new android.widget.CheckBox(this);
+            use.setText(R.string.session_new_default);
+            use.setChecked(mUseAccount);
+            use.setOnCheckedChangeListener((button, checked) -> mUseAccount = checked);
+            mContent.addView(use, cardParams());
+        }
         if (mDistribution.packageOptions() && !mPackages.isEmpty()) summaryRow(R.string.linux_install_packages, mPackages);
         final TextView note = new TextView(this);
         note.setText(R.string.linux_install_summary_note);
@@ -397,7 +405,8 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
 
     private void start(boolean resume) {
         try {
-            observe(LinuxInstallOperation.start(mExecution, mName, arguments(resume)));
+            observe(LinuxInstallOperation.start(getApplicationContext(), mExecution, mName, arguments(resume),
+                    mUseAccount ? mUser : ""));
         } catch (RuntimeException error) { startFailed(error); }
     }
 
@@ -437,7 +446,8 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         detail.setPadding(0, mUi.dp(4), 0, mUi.dp(12));
         detail.setText(switch (state) {
             case RUNNING -> getString(R.string.linux_install_running_detail);
-            case COMPLETED -> getString(R.string.linux_install_done_detail);
+            case COMPLETED -> operation.error().isEmpty() ? getString(R.string.linux_install_done_detail)
+                    : getString(R.string.linux_install_done_detail) + "\n" + operation.error();
             case CANCELLED -> getString(R.string.linux_install_cancelled_detail);
             case FAILED -> !operation.error().isEmpty() ? operation.error()
                     : operation.hasResult()
@@ -502,7 +512,8 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
 
     private void retry(LinuxInstallOperation operation, List<String> arguments) {
         try {
-            observe(LinuxInstallOperation.start(operation.execution, operation.name, arguments));
+            observe(LinuxInstallOperation.start(getApplicationContext(), operation.execution, operation.name, arguments,
+                    operation.defaultUser));
         } catch (RuntimeException error) {
             UiDialogs.builder(this).setMessage(ShellAccess.usefulMessage(error))
                     .setPositiveButton(R.string.action_close, null).show();

@@ -1,0 +1,9 @@
+<resources>
+    <string name="session_user">Linux 用户</string>
+    <string name="session_image_user">镜像默认值</string>
+    <string name="session_inherit">继承：%1$s</string>
+    <string name="session_start">启动系统服务</string>
+    <string name="session_direct">不启动服务</string>
+    <string name="session_invalid_user">Linux 用户或组无效</string>
+    <string name="session_defaults">环境默认设置</string>
+</resources>

@@ -28,7 +28,9 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
     private static LinuxInstallOperation sCurrent;
 
     final CommandExecution execution;
+    private final android.content.Context mContext;
     final String name;
+    final String defaultUser;
     final List<String> arguments;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final CopyOnWriteArrayList<Listener> mListeners = new CopyOnWriteArrayList<>();
@@ -45,22 +47,25 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
     private boolean mNotifyPosted;
     private boolean mProgressChanged;
 
-    private LinuxInstallOperation(CommandExecution execution, String name, List<String> arguments) {
+    private LinuxInstallOperation(android.content.Context context, CommandExecution execution, String name,
+            List<String> arguments, String defaultUser) {
+        mContext = context.getApplicationContext();
         this.execution = execution;
         this.name = name;
+        this.defaultUser = GuestSessionOptions.account(defaultUser);
         this.arguments = List.copyOf(arguments);
     }
 
     static synchronized LinuxInstallOperation current() { return sCurrent; }
 
     /** Runs the executor's downloaded ShrootKit; the previous finished operation, if any, is replaced. */
-    static synchronized LinuxInstallOperation start(CommandExecution execution, String name,
-            List<String> arguments) {
+    static synchronized LinuxInstallOperation start(android.content.Context context, CommandExecution execution,
+            String name, List<String> arguments, String defaultUser) {
         if (sCurrent != null && sCurrent.state() == State.RUNNING) {
             throw new IllegalStateException("A Linux installation is already running");
         }
         if (execution.backend == DesktopExecBackend.TERMUX) throw new IllegalArgumentException("Shroot requires User or Shell");
-        final var operation = new LinuxInstallOperation(execution, name, arguments);
+        final var operation = new LinuxInstallOperation(context, execution, name, arguments, defaultUser);
         final String command = command(execution.shell(),
                 LinuxInstallCatalog.installer(execution), arguments);
         final Closeable run = execution.start(command, "", null, operation,
@@ -86,14 +91,35 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
     }
 
     private void finish(int exitCode, String error) {
+        boolean select;
         synchronized (this) {
             // A cancellation and a completion that was already running can both arrive.
             if (mState != State.RUNNING) return;
             flushLine(mLine);
             flushLine(mLogLine);
+            select = !defaultUser.isEmpty() && outcome(mCancelRequested, mResult, exitCode, error) == State.COMPLETED;
+        }
+        // Resolve the installed store, not its reusable name. No guest launch or shell on the UI thread.
+        GuestSessionSettings settings = null;
+        String warning = "";
+        if (select) {
+            try {
+                var store = GuestEnvironment.absolute(GuestEnvironmentOperations.read(execution, "", "path", name),
+                        "environment store");
+                settings = GuestLaunchSettings.sessions(mContext, execution, store);
+            } catch (IOException | RuntimeException e) {
+                warning = mContext.getString(R.string.guest_default_user_failed, ShellAccess.usefulMessage(e));
+            }
+        }
+        synchronized (this) {
+            if (mState != State.RUNNING) return;
             mExitCode = exitCode;
             mError = error;
             mState = outcome(mCancelRequested, mResult, exitCode, error);
+            if (mState == State.COMPLETED) {
+                if (settings != null) settings.selectUser(defaultUser);
+                mError = warning;
+            }
             mRun = null;
         }
         notifyListeners(true);

@@ -19,6 +19,11 @@ to run. Closing the terminal window retains its session; **End session** stops
 that session, and the notification's **Stop** action stops the application's
 owned service and processes. Android process and battery policies still apply.
 
+In the capsule's terminal menu, **Environment defaults** sets the Linux account
+and [service startup](shroot.md#systemd-openrc-and-runit) for the next terminal.
+These settings belong to the capsule, independently of the source environment
+in MagicDesk. They do not change the capsule's Android UID or connection grants.
+
 The phone Control Panel shows **Process limit**. When it is on, Android can
 stop child processes in larger Linux workloads. Tap the status (or the warning
 when packaging a capsule) for the system setting. Changing it affects all
@@ -87,7 +92,9 @@ environment, then **Shared folders**.
 
 **Linux to Android.** Choose **Share Linux folder** and enter an existing
 directory, for example `~/Projects` or `/home/alex/Documents`. The optional
-Linux user determines permissions and the meaning of `~`. Leave **Read and
+Linux user determines permissions and the meaning of `~`. A new share starts
+with the environment's default account. Changing that default does not change
+the account of a published folder. Leave **Read and
 write** unchecked for read-only access. The directory appears in Android's
 system file picker under the environment's name. Apps can request individual
 files or a subtree through the picker; publishing does not grant every app access.

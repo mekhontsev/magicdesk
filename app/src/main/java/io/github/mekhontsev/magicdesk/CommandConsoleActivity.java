@@ -123,15 +123,20 @@ public final class CommandConsoleActivity extends Activity
     }
 
     static Intent createEnvironmentIntent(Context context,GuestEnvironmentCatalog.Entry entry) {
-        return createEnvironmentIntent(context, entry, null);
+        var options = GuestSessionPreferences.console(context, entry).resolve();
+        return createEnvironmentIntent(context, new GuestEnvironmentCatalog.Account(entry, options.user()), options.boot(), null);
     }
 
-    static Intent createEnvironmentIntent(Context context, GuestEnvironmentCatalog.Entry entry, GuestTmux.Target target) {
-        var options = target == null ? GuestSessionPreferences.load(context, entry.backend(), GuestSessionPreferences.console(entry))
-                : GuestSessionOptions.DIRECT;
-        var intent = createPreparedCommandIntent(context, target == null ? GuestEnvironmentCatalog.login(entry, options)
-                : target.command(entry), "", entry.backend())
-                .putExtra("guestSessionUser", options.user()).putExtra("guestSessionBoot", options.boot())
+    static Intent createGuestTmuxIntent(Context context, GuestEnvironmentCatalog.Account account, GuestTmux.Target target) {
+        return createEnvironmentIntent(context, account, false, target);
+    }
+
+    private static Intent createEnvironmentIntent(Context context, GuestEnvironmentCatalog.Account account,
+            boolean boot, GuestTmux.Target target) {
+        var entry = account.entry();
+        var intent = createPreparedCommandIntent(context, target == null ? account.login(boot) : target.command(account),
+                "", entry.backend())
+                .putExtra("guestSessionUser", account.user()).putExtra("guestSessionBoot", boot)
                 .putExtra("guestEnvironment",new String[]{entry.name(),entry.id(),entry.source(),entry.store()});
         return target == null ? intent : intent.putExtra("guestTmuxTarget", target.encode());
     }
@@ -141,7 +146,7 @@ public final class CommandConsoleActivity extends Activity
         return fields == null ? null : GuestTmux.Target.decode(fields).name();
     }
 
-    private static GuestEnvironmentCatalog.Entry initialEnvironment(Intent request,DesktopExecBackend backend,String command) {
+    private static GuestEnvironmentCatalog.Account initialEnvironment(Intent request,DesktopExecBackend backend,String command) {
         String[] fields=request.getStringArrayExtra("guestEnvironment");
         if (fields==null || fields.length!=4 || java.util.Arrays.asList(fields).contains(null)) return null;
         try {
@@ -149,9 +154,10 @@ public final class CommandConsoleActivity extends Activity
             var entry=new GuestEnvironmentCatalog.Entry(fields[0],java.util.UUID.fromString(fields[1]).toString(),
                     fields[2],GuestEnvironment.absolute(fields[3],"environment store"),backend);
             String[] target = request.getStringArrayExtra("guestTmuxTarget");
-            var options = new GuestSessionOptions(request.getStringExtra("guestSessionUser"), request.getBooleanExtra("guestSessionBoot", false));
-            String expected = target == null ? GuestEnvironmentCatalog.login(entry, options) : GuestTmux.Target.decode(target).command(entry);
-            return expected.equals(command) ? entry : null;
+            var account = new GuestEnvironmentCatalog.Account(entry, request.getStringExtra("guestSessionUser"));
+            String expected = target == null ? account.login(request.getBooleanExtra("guestSessionBoot", false))
+                    : GuestTmux.Target.decode(target).command(account);
+            return expected.equals(command) ? account : null;
         } catch (IllegalArgumentException invalidPresentation) { return null; }
     }
 
@@ -411,7 +417,8 @@ public final class CommandConsoleActivity extends Activity
         var session=mSession;
         if (session!=null) mActions.withActionDirectory(session,directory ->
                 DesktopCommandApplicationDialog.show(this,new DesktopCommandApplicationDialog.InitialValues(
-                        "", "", session.backend(), directory, session.initialEnvironment),null));
+                        "", "", session.backend(), directory, session.initialEnvironment == null
+                                ? null : session.initialEnvironment.entry()),null));
     }
 
     private void selectSession(Intent request) {

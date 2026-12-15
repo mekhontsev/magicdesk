@@ -1236,7 +1236,9 @@
     <string name="console_notification_settings">终端通知设置</string>
     <string name="console_path_unknown">此会话无法访问该路径。</string>
     <string name="guest_session_options">启动选项…</string>
-    <string name="guest_start_services">启动系统服务</string>
+    <string name="session_console">终端启动选项</string>
+    <string name="session_new_default">默认使用此账户</string>
+    <string name="guest_default_user_failed">无法设置默认 Linux 用户：%1$s</string>
     <string name="settings_home_launcher">将 MagicDesk 列为主屏幕应用</string>
     <string name="settings_home_destination">未打开桌面时的主屏幕</string>
     <string name="settings_home_start_menu">开始菜单</string>

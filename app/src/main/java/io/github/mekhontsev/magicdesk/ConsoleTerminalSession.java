@@ -17,7 +17,7 @@ import java.util.concurrent.RejectedExecutionException;
 
 /** One interactive PTY and emulator, independent of display and Activity lifetime. */
 final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Session {
-    GuestEnvironmentCatalog.Entry initialEnvironment;
+    GuestEnvironmentCatalog.Account initialEnvironment;
     String guestTmuxName; // Last observed name; null for ordinary guest shells.
     interface Listener {
         void onScreenChanged();

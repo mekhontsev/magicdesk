@@ -24,12 +24,12 @@ final class ConsolePathBrowser {
             done
             """;
     private final CommandExecution owner;
-    private final GuestEnvironmentCatalog.Entry guest;
+    private final GuestEnvironmentCatalog.Account guest;
     private final OperationResources resources;
 
     ConsolePathBrowser(ConsoleTerminalSession terminal,OperationResources resources) throws IOException {
         owner=terminal.actionTransport().execution; guest=terminal.initialEnvironment; this.resources=resources;
-        if (guest!=null && guest.backend()!=owner.backend) throw new IOException("Environment executor changed");
+        if (guest!=null && guest.entry().backend()!=owner.backend) throw new IOException("Environment executor changed");
     }
 
     static String paneDirectory(CommandExecution owner,long pid,OperationResources resources) throws IOException {
@@ -37,18 +37,18 @@ final class ConsolePathBrowser {
         return paneDirectory(owner, null, "client_pid", Long.toString(pid), resources);
     }
 
-    static String paneDirectory(CommandExecution owner, GuestEnvironmentCatalog.Entry guest, PtyEndpoint terminal,
+    static String paneDirectory(CommandExecution owner, GuestEnvironmentCatalog.Account guest, PtyEndpoint terminal,
             OperationResources resources) throws IOException {
         return paneDirectory(owner, guest, "client_tty", terminal.tty(), resources);
     }
 
-    private static String paneDirectory(CommandExecution owner, GuestEnvironmentCatalog.Entry guest, String field,
+    private static String paneDirectory(CommandExecution owner, GuestEnvironmentCatalog.Account guest, String field,
             String identity, OperationResources resources) throws IOException {
         String script = "pane=$(tmux list-clients -F '#{" + field + "} #{pane_id}' | "
                 + "while read -r client pane; do [ \"$client\" != " + ShellCommandLine.quote(identity)
                 + " ] || { printf '%s' \"$pane\"; break; }; done); "
                 + "[ -n \"$pane\" ] && tmux display-message -p -t \"$pane\" '#{pane_current_path}'";
-        if (guest != null) script = GuestEnvironmentCatalog.storeCommand(guest, "exec", "--network", "none", "--",
+        if (guest != null) script = guest.exec("--network", "none", "--",
                 "/bin/sh", "-c", "exec </dev/null\n" + script);
         try (var slot=resources.reserve(); var shell=owner.session("",false)) {
             slot.attach(shell::close);
@@ -72,7 +72,7 @@ final class ConsolePathBrowser {
         if (resources.isClosed()) throw new IOException("Closed terminal window");
         String absolute=ShellFilePathPolicy.normalizeShellAbsolute(path);
         String command=guest==null ? "sh -c "+ShellCommandLine.quote(script)+" sh "+ShellCommandLine.quote(absolute)
-                : GuestEnvironmentCatalog.storeCommand(guest,"exec","--network","none","--","/bin/sh","-c",script,"sh",absolute);
+                : guest.exec("--network","none","--","/bin/sh","-c",script,"sh",absolute);
         try (var slot=resources.reserve(); var shell=owner.session("",false)) {
             slot.attach(shell::close);
             var result=shell.execute(command,sink);

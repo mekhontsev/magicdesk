@@ -224,7 +224,9 @@
     <string name="command_app_guest_directory">Working directory inside Linux</string>
     <string name="command_app_linux_user">Linux user (optional)</string>
     <string name="guest_session_options">Launch options…</string>
-    <string name="guest_start_services">Start system services</string>
+    <string name="session_console">Terminal launch options</string>
+    <string name="session_new_default">Use this account by default</string>
+    <string name="guest_default_user_failed">Could not set the default Linux user: %1$s</string>
     <string name="command_app_linux_user_hint">Launcher default</string>
     <string name="command_app_presentation">Open as</string>
     <string name="command_app_graphics">Graphics protocol</string>

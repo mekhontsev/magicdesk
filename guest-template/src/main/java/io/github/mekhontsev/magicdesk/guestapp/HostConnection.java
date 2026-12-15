@@ -22,8 +22,13 @@ final class HostConnection implements Closeable {
     private final IBinder.DeathRecipient died = this::close;
     private boolean closed;
     private ILinuxConnection connection;
-    private List<String> arguments = List.of();
-    private boolean scoped,internet;
+    private Grant grant = Grant.NONE;
+
+    record Grant(List<String> arguments, boolean automation, boolean internet, boolean x11) {
+        static final Grant NONE = new Grant(List.of(), false, false, false);
+
+        boolean scoped() { return automation || internet; }
+    }
 
     HostConnection(Context context, Runnable ended) throws Exception {
         try (var input = context.getAssets().open("environment.json")) {
@@ -76,22 +81,17 @@ final class HostConnection implements Closeable {
                 java.nio.file.Files.write(directory.resolve("Xauthority"),auth);
                 authority=directory.toString();
             }
-            arguments = LinuxConnectionContract.launchArguments(description.getInt("format"), values,
-                    authority);
-            internet=values.containsKey("internetEndpoint");
-            scoped=internet || values.containsKey("automationEndpoint");
+            grant = new Grant(LinuxConnectionContract.launchArguments(description.getInt("format"), values, authority),
+                    values.containsKey("automationEndpoint"), values.containsKey("internetEndpoint"), authority != null);
         }
     }
 
-    synchronized List<String> arguments() { return closed ? List.of() : arguments; }
-    synchronized boolean ready() { return !closed && !arguments.isEmpty(); }
-    synchronized boolean sessionScoped() { return !closed && scoped; }
-    synchronized boolean internet() { return !closed && internet; }
+    synchronized Grant grant() { return grant; }
 
     @Override public void close() {
         synchronized (this) {
             if (closed) return;
-            closed = true; arguments = List.of(); connection = null;
+            closed = true; grant = Grant.NONE; connection = null;
         }
         resources.close();
     }

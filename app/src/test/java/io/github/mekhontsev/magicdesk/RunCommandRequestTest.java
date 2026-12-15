@@ -58,6 +58,32 @@ public class RunCommandRequestTest {
         interactive.remove("stdin"); interactive.put("displayId", 3);
         assertEquals(3, RunCommandRequest.parse(interactive.toString()).displayId());
     }
+    @Test public void shrootOverridesResolveIndependentlyAndBackgroundOwnsStdin() throws Exception {
+        var defaults = new GuestSessionOptions("alice", true);
+        var json = shell().put("backend", "shroot").put("environmentId", "2e17c23d-f6c7-4c7b-b47a-74127b3a5bab");
+        assertEquals(new GuestSessionOptions("alice", false), RunCommandRequest.parse(json.toString()).session().over(defaults));
+        json.put("startServices", true);
+        assertThrows(IllegalArgumentException.class, () -> RunCommandRequest.parse(json.toString()));
+        json.remove("startServices");
+        json.put("mode", "terminal");
+        assertEquals(defaults, RunCommandRequest.parse(json.toString()).session().over(defaults));
+        json.put("linuxUser", "1001:1002");
+        assertEquals(new GuestSessionOptions("1001:1002", true), RunCommandRequest.parse(json.toString()).session().over(defaults));
+        json.put("mode", "wayland").put("startServices", false);
+        assertEquals(new GuestSessionOptions("1001:1002", false), RunCommandRequest.parse(json.toString()).session().over(defaults));
+    }
+
+    @Test public void rejectsMisplacedAndInvalidGuestSessionFields() throws Exception {
+        for (String key : new String[]{"linuxUser", "startServices"})
+            assertThrows(IllegalArgumentException.class, () -> RunCommandRequest.parse(shell().put(key, false).toString()));
+        var json = shell().put("backend", "shroot").put("environmentId", "2e17c23d-f6c7-4c7b-b47a-74127b3a5bab")
+                .put("mode", "x11");
+        for (String value : new String[]{"", " ", "a;b", "bob:"})
+            assertThrows(IllegalArgumentException.class, () -> RunCommandRequest.parse(json.put("linuxUser", value).toString()));
+        json.remove("linuxUser");
+        assertThrows(IllegalArgumentException.class, () -> RunCommandRequest.parse(json.put("startServices", "false").toString()));
+    }
+
     @Test public void requestSizeAndArgumentCountAreBounded() throws Exception {
         String huge = shell().put("stdin", "x".repeat(65536)).toString();
         assertThrows(Exception.class, () -> RunCommandRequest.parse(huge));

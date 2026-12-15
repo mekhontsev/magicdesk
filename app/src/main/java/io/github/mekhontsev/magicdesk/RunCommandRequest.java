@@ -10,11 +10,12 @@ import org.json.JSONObject;
 /** Versioned external contract; arguments are data, never an implicit shell program. */
 record RunCommandRequest(String backend, int executorUid, String termuxPackage, String environmentId,
         String program, List<String> arguments, Map<String, String> environment, String directory,
-        String stdin, String mode, int displayId, int timeoutMillis, String keyboardDirectory) {
+        String stdin, String mode, int displayId, int timeoutMillis, String keyboardDirectory, GuestSessionOptions session) {
     static final int MAX_REQUEST_BYTES = 65536;
     static final int MAX_OUTPUT_BYTES = 16384;
     private static final Set<String> FIELDS = Set.of("version", "backend", "executorUid", "termuxPackage",
-            "environmentId", "program", "arguments", "environment", "cwd", "stdin", "mode", "displayId", "timeoutMillis", "keyboardDirectory");
+            "environmentId", "linuxUser", "startServices", "program", "arguments", "environment", "cwd", "stdin",
+            "mode", "displayId", "timeoutMillis", "keyboardDirectory");
 
     static RunCommandRequest parse(String source) throws Exception {
         if (source == null || source.length() > MAX_REQUEST_BYTES
@@ -77,7 +78,25 @@ record RunCommandRequest(String backend, int executorUid, String termuxPackage, 
         }
         int timeout = integer(json, "timeoutMillis", 60000);
         if (timeout < 1000 || timeout > 86400000) throw new IllegalArgumentException("timeoutMillis must be 1000..86400000");
-        return new RunCommandRequest(backend, uid, termux, guest, program, List.copyOf(args), Map.copyOf(env), cwd, stdin, mode, display, timeout, keyboard);
+        return new RunCommandRequest(backend, uid, termux, guest, program, List.copyOf(args), Map.copyOf(env),
+                cwd, stdin, mode, display, timeout, keyboard, session(json, backend, mode));
+    }
+
+    private static GuestSessionOptions session(JSONObject json, String backend, String mode) throws Exception {
+        if (!backend.equals("shroot")) {
+            if (json.has("linuxUser") || json.has("startServices"))
+                throw new IllegalArgumentException("linuxUser and startServices require Shroot");
+            return GuestSessionOptions.INHERIT;
+        }
+        String user = string(json, "linuxUser", "");
+        if (json.has("linuxUser") && user.isBlank()) throw new IllegalArgumentException("Expected a Linux account");
+        boolean background = mode.equals("background");
+        if (!json.has("startServices")) return new GuestSessionOptions(user,
+                background ? GuestSessionOptions.Services.DIRECT : GuestSessionOptions.Services.INHERIT);
+        if (!(json.get("startServices") instanceof Boolean boot))
+            throw new IllegalArgumentException("startServices must be a boolean");
+        if (background && boot) throw new IllegalArgumentException("Starting services requires an interactive mode");
+        return new GuestSessionOptions(user, boot);
     }
 
     String script() {

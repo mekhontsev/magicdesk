@@ -1,0 +1,9 @@
+<resources>
+    <string name="session_user">Linux ユーザー</string>
+    <string name="session_image_user">イメージの既定値</string>
+    <string name="session_inherit">継承：%1$s</string>
+    <string name="session_start">システムサービスを起動</string>
+    <string name="session_direct">サービスを起動しない</string>
+    <string name="session_invalid_user">Linux ユーザーまたはグループが無効です</string>
+    <string name="session_defaults">環境の既定値</string>
+</resources>

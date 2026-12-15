@@ -58,6 +58,8 @@ Extras:
 | `executorUid` | Required for app/Shell/Shroot: the actual executor UID. Shell accepts `2000` or `0`; app accepts only MagicDesk\'s UID. Omit for Termux. |
 | `termuxPackage` | Required only for Termux, e.g. `com.termux`. |
 | `environmentId` | Required only for Shroot; stable UUID from `shroot list` (JSON). |
+| `linuxUser` | Shroot only. Optional Linux name or UID, optionally with a group, e.g. `1000:1000`. Does not select the Android executor. |
+| `startServices` | Shroot only. Boolean: boot the guest's services or launch directly. Background commands always run directly and reject `true`. |
 | `program` | Required absolute executable path in the selected environment. |
 | `arguments` | String array, at most 256 items. No implicit shell expansion. |
 | `environment` | Up to 128 string-valued environment overrides for the program. |
@@ -73,7 +75,9 @@ NUL-free. The example explicitly selects Android's system shell; MagicDesk does
 not rewrite requested executable paths. Its own Android command wrappers and
 interactive consoles use the bundled mksh, not `/system/bin/sh`.
 For Shroot, paths and environment variables apply inside the selected
-installed environment; no implicit distribution is used. Its ordinary launch
+installed environment; no implicit distribution is used. Omitted account and
+interactive service settings inherit the [environment defaults](shroot.md#systemd-openrc-and-runit),
+not the console's overrides. Its ordinary launch
 recipe supplies graphics, audio and file integration. Graphical Termux commands
 use the existing Termux X11/Wayland setup. Raw Android shell GUI commands still
 need suitable Linux programs and keyboard data; selecting a graphical mode does

@@ -1260,7 +1260,9 @@
     <string name="console_notification_settings">Configurações de notificações do terminal</string>
     <string name="console_path_unknown">Caminho indisponível nesta sessão.</string>
     <string name="guest_session_options">Opções de inicialização…</string>
-    <string name="guest_start_services">Iniciar serviços do sistema</string>
+    <string name="session_console">Opções de inicialização do terminal</string>
+    <string name="session_new_default">Usar esta conta por padrão</string>
+    <string name="guest_default_user_failed">Não foi possível definir o usuário padrão do Linux: %1$s</string>
     <string name="settings_home_launcher">Listar o MagicDesk como app de início</string>
     <string name="settings_home_destination">Início quando não há uma área de trabalho aberta</string>
     <string name="settings_home_start_menu">Menu Iniciar</string>

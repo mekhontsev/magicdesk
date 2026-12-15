@@ -26,7 +26,7 @@ public class GuestApplicationRecordsTest {
                 var item = GuestApplicationRecords.parse(new JSONArray().put(record).toString(), backend).entries().get(0);
                 assertFalse(item.shortcut.exec.contains("shrootkit-init"));
                 for (boolean boot : new boolean[]{false, true}) {
-                    var spec = item.guestLaunch.apply(new GuestSessionOptions("alice", boot));
+                    var spec = item.shortcut.guest.apply(item.shortcut, new GuestSessionOptions("alice", boot));
                     assertEquals(backend, spec.execBackend);
                     assertTrue(spec.exec.contains("alice"));
                     assertEquals(boot, spec.exec.contains("shrootkit-init"));

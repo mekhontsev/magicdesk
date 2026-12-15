@@ -28,8 +28,8 @@ final class DesktopLaunchCoordinator {
         }
         try {
             return launch(DesktopLaunchRequest.from(
-                    shortcut, arguments, desktopFilePath));
-        } catch (IllegalArgumentException error) {
+                    shortcut.configured(mContext.context(), desktopFilePath), arguments, desktopFilePath));
+        } catch (IllegalArgumentException | IllegalStateException error) {
             return false;
         }
     }

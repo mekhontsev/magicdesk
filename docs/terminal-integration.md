@@ -188,9 +188,11 @@ Shroot entries retain their executor, for example **Debian (User)** or
 **Debian (Shell)**. Selecting an environment never changes the launch identity.
 Choose **New session → Shroot environments → environment → tmux sessions** to
 attach to a session or start a named one inside that Shroot environment. Discovery
-uses its configured guest account and default tmux socket; it does not scan
-other stores or custom sockets. A guest client is identified by its slave PTY
-inside that store. Its files and command shortcuts stay in the selected environment.
+uses the [terminal's Linux account](shroot.md#systemd-openrc-and-runit) and
+its default tmux socket; it does not scan other accounts, stores or custom
+sockets. A guest client is identified by its slave PTY and account inside that
+store. The file browser and tmux operations keep the account captured by the
+open terminal even if defaults change. Neither starts another init session.
 Row actions include Rename, Detach and explicit, confirmed termination. A local name belongs
 to the retained terminal and takes precedence over OSC titles; tmux names belong
 to the tmux server. Ordinary Termux app tabs are not exposed by its command API.

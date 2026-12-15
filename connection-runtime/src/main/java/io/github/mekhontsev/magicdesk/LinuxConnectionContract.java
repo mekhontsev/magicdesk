@@ -10,6 +10,8 @@ public final class LinuxConnectionContract {
     public static final String PIPEWIRE_PATH = "/tmp/magicdesk-audio/pipewire";
     public static final String PULSE_PATH = "/tmp/magicdesk-audio/pulse";
     public static final String WAYLAND_PATH = "/tmp/magicdesk-wayland/wayland-0";
+    public static final String WEB_ENDPOINT = "/tmp/magicdesk-web.sock";
+    public static final String XAUTHORITY = "/tmp/magicdesk-xauthority/Xauthority";
 
     public static List<String> launchArguments(int format, Map<String, String> endpoints) {
         return launchArguments(format, endpoints, null);
@@ -28,8 +30,8 @@ public final class LinuxConnectionContract {
                 "--env", "PULSE_SERVER=unix:" + PULSE_PATH));
         }
         if (endpoints.containsKey("internetEndpoint")) {
-            arguments.addAll(List.of("--socket-path","/tmp/magicdesk-web.sock",endpoint(endpoints.get("internetEndpoint")),
-                    "--env","MAGICDESK_WEB_ENDPOINT=/tmp/magicdesk-web.sock"));
+            arguments.addAll(List.of("--socket-path",WEB_ENDPOINT,endpoint(endpoints.get("internetEndpoint")),
+                    "--env","MAGICDESK_WEB_ENDPOINT=" + WEB_ENDPOINT));
         }
         if (endpoints.containsKey("automationEndpoint") || endpoints.containsKey("automationToken")) {
             String token=endpoints.get("automationToken");
@@ -55,7 +57,7 @@ public final class LinuxConnectionContract {
                             "--socket-resource-abstract", socket, graphics,
                             "--bind-ro-create", authorityDirectory, "/tmp/magicdesk-xauthority",
                             "--env", "DISPLAY=:" + display,
-                            "--env", "XAUTHORITY=/tmp/magicdesk-xauthority/Xauthority"));
+                            "--env", "XAUTHORITY=" + XAUTHORITY));
                 }
                 default -> throw new IllegalArgumentException("Unsupported graphics protocol");
             }

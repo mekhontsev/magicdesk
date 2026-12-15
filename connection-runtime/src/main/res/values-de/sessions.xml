@@ -1,0 +1,9 @@
+<resources>
+    <string name="session_user">Linux-Benutzer</string>
+    <string name="session_image_user">Standard des Abbilds</string>
+    <string name="session_inherit">Übernehmen: %1$s</string>
+    <string name="session_start">Systemdienste starten</string>
+    <string name="session_direct">Dienste nicht starten</string>
+    <string name="session_invalid_user">Ungültiger Linux-Benutzer oder ungültige Gruppe</string>
+    <string name="session_defaults">Umgebungsstandards</string>
+</resources>

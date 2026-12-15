@@ -12,7 +12,15 @@ final class GuestLaunchSettings {
     final Path store;
     private final String directory,base;
     static String scope(Context context,GuestEnvironmentCatalog.Entry entry) {
-        return new CommandExecution(context,entry.backend()).scope+":"+entry.store();
+        return scope(new CommandExecution(context,entry.backend()), entry.store());
+    }
+
+    static String scope(CommandExecution execution, String store) {
+        return execution.scope + ":" + Path.of(store).normalize();
+    }
+
+    static GuestSessionSettings sessions(Context context, CommandExecution execution, String store) {
+        return new GuestSessionSettings(context, scope(execution, store));
     }
     GuestLaunchSettings(Context context,String scope) throws IOException {
         String[] parts=scope.split(":",3);

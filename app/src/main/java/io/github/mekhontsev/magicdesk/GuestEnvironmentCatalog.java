@@ -15,12 +15,30 @@ final class GuestEnvironmentCatalog {
         @Override public String toString() { return name; }
         String label(Context context) { return name + " (" + context.getString(backend.title()) + ")"; }
     }
+
+    /** Captured by the terminal. Helpers must use the same account, never start another init. */
+    record Account(Entry entry, String user) {
+        Account { user = GuestSessionOptions.account(user); }
+
+        String login(boolean boot) {
+            if (!boot) return user.isEmpty() ? storeCommand(entry, "login") : storeCommand(entry, "login", "--user", user);
+            var plan = new GuestLaunchPlan(new GuestEnvironment(entry.store(), "", user, true), "", List.of());
+            return plan.invocation(entry.backend().shrootCli(), "", true);
+        }
+
+        String exec(String... arguments) {
+            if (user.isEmpty()) return storeCommand(entry, "exec", arguments);
+            var args = new ArrayList<>(List.of("--user", user));
+            args.addAll(List.of(arguments));
+            return storeCommand(entry, "exec", args.toArray(String[]::new));
+        }
+    }
     interface Loaded { void complete(List<Entry> entries, Throwable error); }
 
     static String command(String... arguments) {
         var words = new ArrayList<>(List.of(GuestLaunchPlan.TOOL));
         words.addAll(List.of(arguments));
-        return String.join(" ", words.stream().map(ShellCommandLine::quote).toList());
+        return ShellCommandLine.words(words);
     }
 
     static List<Entry> parse(String json, DesktopExecBackend backend) throws IOException, JSONException {
@@ -103,16 +121,8 @@ final class GuestEnvironmentCatalog {
     static String storeCommand(Entry entry, String operation, String... args) {
         var words = new ArrayList<>(List.of(GuestLaunchPlan.TOOL, operation, entry.store()));
         words.addAll(List.of(args));
-        return String.join(" ", words.stream().map(ShellCommandLine::quote).toList());
+        return ShellCommandLine.words(words);
     }
 
-    static String login(Entry entry) {
-        return storeCommand(entry, "login");
-    }
-    static String login(Entry entry, GuestSessionOptions options) {
-        if (!options.boot()) return options.user().isEmpty() ? login(entry) : storeCommand(entry, "login", "--user", options.user());
-        var plan = new GuestLaunchPlan(new GuestEnvironment(entry.store(), "", options.user(), true), "", List.of());
-        return options.invocation(plan, entry.backend().shrootCli(), "");
-    }
     private GuestEnvironmentCatalog() { }
 }

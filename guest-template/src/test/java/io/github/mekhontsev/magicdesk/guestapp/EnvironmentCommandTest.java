@@ -1,6 +1,8 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
 import org.junit.Test;
+import io.github.mekhontsev.magicdesk.GuestSessionOptions;
+import io.github.mekhontsev.magicdesk.LinuxConnectionContract;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -8,6 +10,54 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 
 public class EnvironmentCommandTest {
+    @Test public void loginForwardsOnlyGrantedServicesAcrossInit() {
+        assertTrue(EnvironmentCommand.login(HostConnection.Grant.NONE, true).isEmpty());
+        var x = new HostConnection.Grant(List.of(), false, false, true);
+        assertTrue(EnvironmentCommand.login(x, false).isEmpty());
+        String x11 = EnvironmentCommand.login(x, true).get(2);
+        assertTrue(x11.contains("XAUTHORITY=" + LinuxConnectionContract.XAUTHORITY));
+        assertFalse(x11.contains("--connected-login"));
+        assertFalse(x11.contains("WEB_ENDPOINT"));
+        var web = new HostConnection.Grant(List.of(), false, true, false);
+        String internet = EnvironmentCommand.login(web, true).get(2);
+        assertTrue(internet.contains("MAGICDESK_WEB_ENDPOINT=" + LinuxConnectionContract.WEB_ENDPOINT));
+        assertTrue(internet.contains("--connected-login"));
+        assertFalse(internet.contains("XAUTHORITY"));
+        var automation = new HostConnection.Grant(List.of(), true, false, false);
+        assertEquals(EnvironmentCommand.login(web, false), EnvironmentCommand.login(automation, true));
+    }
+
+    @Test public void initUsesGuestRootOnceAndNeverStartsAfterFailedAccountLookup() throws Exception {
+        Path directory=Files.createTempDirectory("guest-init-");
+        Path helper=directory.resolve("runtime");
+        String shell=Files.isExecutable(Path.of("/bin/sh")) ? "/bin/sh" : "/system/bin/sh";
+        try {
+            Files.writeString(helper, "#!"+shell+"\ncase \"$6\" in\n"
+                    + " alice) shift 6; [ \"$1 $2 $3 $4 $5\" = '--network none --cwd / --' ] || exit 9; printf 101:102;;\n"
+                    + " 0:0) printf '%s\\n' \"$@\";;\n *) exit 15;;\nesac\n");
+            assertTrue(helper.toFile().setExecutable(true));
+            for (String user : List.of("alice", "missing")) {
+                var command=EnvironmentCommand.terminal(helper.toString(), "/private/linux",
+                        List.of("--network", "none"), new GuestSessionOptions(user,true), List.of());
+                Process child=new ProcessBuilder(shell, "-c", command).redirectErrorStream(true).start();
+                try {
+                    assertTrue(child.waitFor(5,TimeUnit.SECONDS));
+                    var output=new String(child.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+                            .lines().toList();
+                    if (user.equals("missing")) {
+                        assertEquals(15, child.exitValue());
+                        assertTrue(output.isEmpty());
+                    } else {
+                        assertEquals(0,child.exitValue());
+                        assertEquals(List.of("exec","/private/linux","--user","0:0","--cwd","/","--network","none","--"),
+                                output.subList(2,11));
+                        assertEquals(List.of("sh","101:102",""),output.subList(output.size()-3,output.size()));
+                    }
+                } finally { child.destroyForcibly(); }
+            }
+        } finally { Files.deleteIfExists(helper); Files.deleteIfExists(directory); }
+    }
+
     @Test public void ptyChildUsesItsRealParentAndPreservesArguments() throws Exception {
         Path directory=Files.createTempDirectory("guest-command-");
         Path helper=directory.resolve("runtime's entry");
@@ -18,7 +68,8 @@ public class EnvironmentCommandTest {
             assertTrue(helper.toFile().setExecutable(true));
             String store="/private/Linux's data";
             var arguments=List.of("--env","VALUE=has spaces; $(false)","--socket-abstract","/tmp/audio","magicdesk-0123456789abcdef");
-            String command=EnvironmentCommand.terminal(helper.toString(),store,arguments);
+            String command=EnvironmentCommand.terminal(helper.toString(),store,arguments,
+                    GuestSessionOptions.DIRECT,List.of());
             Process child=new ProcessBuilder(shell,"-c",command).redirectErrorStream(true)
                     .redirectOutput(outputFile.toFile()).start();
             try {

@@ -109,6 +109,8 @@ public class AndroidFoldersActivity extends Activity {
         var path=new android.widget.EditText(this);
         path.setSingleLine(); path.setHint(R.string.folder_path); fields.addView(path);
         var user=new android.widget.EditText(this);
+        // A publication captures its account; never reinterpret an existing grant after a settings change.
+        user.setText(new io.github.mekhontsev.magicdesk.GuestSessionSettings(this, scope).defaults().user());
         user.setSingleLine(); user.setHint(R.string.folder_user); fields.addView(user);
         var write=new android.widget.CheckBox(this);
         write.setText(R.string.folder_rw); fields.addView(write);

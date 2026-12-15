@@ -1,14 +1,15 @@
 package io.github.mekhontsev.magicdesk.documents;
 
 import java.util.UUID;
+import io.github.mekhontsev.magicdesk.GuestSessionOptions;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** One explicit export. Revocation retires the UUID even when the path is published again. */
 record LinuxShare(String id, String scope, String label, String directory, String user, boolean writable, long inode) {
     LinuxShare {
-        if (!UUID.fromString(id).toString().equals(id) || scope.isEmpty() || label.isBlank()
-                || !user.isEmpty() && !user.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*(:[0-9]+)?"))
+        user = GuestSessionOptions.account(user);
+        if (!UUID.fromString(id).toString().equals(id) || scope.isEmpty() || label.isBlank())
             throw new IllegalArgumentException("Invalid Linux folder or user");
         if (!directory.equals("~")) {
             if (!(directory.startsWith("/") || directory.startsWith("~/")))

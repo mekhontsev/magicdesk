@@ -5,7 +5,10 @@ public final class ShellCommandLine {
 
     static boolean isVariableName(String name) { return VARIABLE.matcher(name).matches(); }
 
-    private ShellCommandLine() {
+    private ShellCommandLine() { }
+
+    public static String words(java.util.List<String> arguments) {
+        return String.join(" ", arguments.stream().map(ShellCommandLine::quote).toList());
     }
 
     public static String quote(final String value) {

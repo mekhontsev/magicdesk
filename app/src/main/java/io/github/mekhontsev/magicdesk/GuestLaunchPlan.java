@@ -62,13 +62,34 @@ public record GuestLaunchPlan(GuestEnvironment environment, String directory, Li
         if (!directory.isEmpty()) result.addAll(List.of("--cwd", directory));
         if (environment.image() && !environment.home().isEmpty()) result.addAll(List.of("--env", "HOME=" + environment.home()));
         if (!environment.user().isEmpty()) result.addAll(List.of("--user", environment.user()));
+        addSessionArguments(result);
+        return List.copyOf(result);
+    }
+
+    private void addSessionArguments(List<String> result) {
         if (magicDesk) result.add("--magicdesk");
         result.addAll(network.arguments());
-        return List.copyOf(result);
     }
 
     public static void requireIdentity(int uid) {
         if (uid != 2000 && uid != 0 && !(uid >= 10000 && uid % 100000 >= 10000 && uid % 100000 <= 19999))
             throw new IllegalStateException("Shroot is unavailable for the selected executor");
+    }
+
+    String invocation(Cli cli, String attachments, boolean boot) {
+        if (!boot) return "exec " + prefix(cli) + attachments + " -- " + ShellCommandLine.words(command);
+        if (!environment.image() || cli == Cli.STANDALONE && magicDesk)
+            throw new IllegalArgumentException("Boot requires a managed Shroot store and a compatible launcher");
+        var args = new ArrayList<String>();
+        addSessionArguments(args);
+        if (network.mode() == GuestNetworkProfile.Mode.HOST)
+            args.addAll(List.of(cli == Cli.STANDALONE ? "--network" : "--magicdesk-fallback-network", "bridge"));
+        return GuestSessionCommand.boot(cli.launcher(), environment.store(), environment.user(),
+                " " + ShellCommandLine.words(args) + attachments, directory, command);
+    }
+
+    private String prefix(Cli cli) {
+        var args = launcherArguments(cli);
+        return cli.launcher() + " " + ShellCommandLine.words(args.subList(1, args.size()));
     }
 }

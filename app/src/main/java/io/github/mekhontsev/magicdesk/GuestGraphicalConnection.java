@@ -35,10 +35,10 @@ final class GuestGraphicalConnection {
     }
 
     static String invocation(GuestLaunchPlan plan, GraphicalProtocol protocol, boolean files) {
-        return invocation(plan, protocol, files, GuestSessionOptions.DIRECT);
+        return invocation(plan, protocol, files, false);
     }
 
-    static String invocation(GuestLaunchPlan plan, GraphicalProtocol protocol, boolean files, GuestSessionOptions options) {
+    static String invocation(GuestLaunchPlan plan, GraphicalProtocol protocol, boolean files, boolean boot) {
         String endpoint = "\"${MAGICDESK_GRAPHICS_ENDPOINT:?Missing graphical endpoint}\"";
         String source = protocol == GraphicalProtocol.WAYLAND ? ShellCommandLine.quote(WAYLAND_PATH)
                 : "\"/tmp/.X11-unix/X${DISPLAY#:}\"";
@@ -53,7 +53,7 @@ final class GuestGraphicalConnection {
         String attachments = fileOptions
                 + (protocol == GraphicalProtocol.X11 ? " --socket-resource-path " : " --socket-path ") + source + " " + endpoint
                 + (protocol == GraphicalProtocol.X11 ? " --socket-resource-abstract " + source + " " + endpoint : "");
-        return "set -eu; " + options.invocation(plan, GuestLaunchPlan.Cli.MAGICDESK, attachments);
+        return "set -eu; " + plan.invocation(GuestLaunchPlan.Cli.MAGICDESK, attachments, boot);
     }
     private GuestGraphicalConnection() { }
 }

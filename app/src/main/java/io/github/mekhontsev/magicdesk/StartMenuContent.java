@@ -938,9 +938,16 @@ final class StartMenuContent {
                             application.shortcut.hasExecLaunch(), mHost.automation());
                     StartLaunchControls.addMenuItems(menu, destination(), presentation(),
                             (target, selected) -> mHost.open(entry, target, selected));
-                    if (application.guestLaunch != null || entry.recent != null && GuestSessionPreferences.guestPath(application.desktopFilePath))
-                        menu.add(R.string.guest_session_options, () -> GuestSessionPreferences.show(mActivity,
-                                application.shortcut.name, application.shortcut.execBackend, application.desktopFilePath));
+                    if (application.shortcut.guest != null && !application.desktopFilePath.isEmpty())
+                        menu.add(R.string.guest_session_options, () -> {
+                            try {
+                                application.shortcut.guest.preferences(mActivity, application.shortcut.execBackend,
+                                        application.desktopFilePath).show(mActivity, application.shortcut.name);
+                            } catch (IllegalStateException unavailable) {
+                                android.widget.Toast.makeText(mActivity, ShellAccess.usefulMessage(unavailable),
+                                        android.widget.Toast.LENGTH_LONG).show();
+                            }
+                        });
                     if (scale) menu.add(R.string.app_presentation_scale,
                             () -> GraphicalScaleDialog.show(mActivity, application.shortcut,
                                     application.desktopFilePath,

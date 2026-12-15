@@ -133,12 +133,14 @@ public final class EnvironmentActivity extends Activity {
         menu.add(0,10,7,R.string.capsule_export);
         menu.add(0,8,7,io.github.mekhontsev.magicdesk.connections.R.string.folder_title);
         if (internet) menu.add(0,9,8,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
+        menu.add(0,11,3,io.github.mekhontsev.magicdesk.connections.R.string.session_defaults);
         return true;
     }
     @Override public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(1).setEnabled(service!=null && !service.installed() && !service.active());
         menu.findItem(2).setEnabled(service!=null && service.installed() && !service.active());
         menu.findItem(3).setEnabled(service!=null && service.active());
+        menu.findItem(11).setEnabled(service!=null && service.installed());
         menu.findItem(7).setEnabled(service!=null && service.installed() && !service.active());
         menu.findItem(10).setEnabled(menu.findItem(7).isEnabled());
         menu.findItem(5).setEnabled(service!=null && service.canConnectHost());
@@ -167,6 +169,7 @@ public final class EnvironmentActivity extends Activity {
                 .putExtra(io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.SCOPE,
                         io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT));
         else if (item.getItemId()==9) startActivity(new Intent(this,io.github.mekhontsev.magicdesk.NetworkSettingsActivity.class));
+        else if (id==11) EnvironmentCommand.settings(this).showDefaults(new AlertDialog.Builder(this).setTitle(item.getTitle()));
         else return super.onOptionsItemSelected(item);
         return true;
     }

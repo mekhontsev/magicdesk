@@ -1236,7 +1236,9 @@
     <string name="console_notification_settings">端末の通知設定</string>
     <string name="console_path_unknown">このセッションではパスを使用できません。</string>
     <string name="guest_session_options">起動オプション…</string>
-    <string name="guest_start_services">システムサービスを起動</string>
+    <string name="session_console">ターミナルの起動オプション</string>
+    <string name="session_new_default">このアカウントを既定にする</string>
+    <string name="guest_default_user_failed">既定の Linux ユーザーを設定できませんでした: %1$s</string>
     <string name="settings_home_launcher">MagicDesk をホームアプリの一覧に表示</string>
     <string name="settings_home_destination">デスクトップが開いていないときのホーム</string>
     <string name="settings_home_start_menu">スタートメニュー</string>

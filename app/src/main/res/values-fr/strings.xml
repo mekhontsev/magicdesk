@@ -1260,7 +1260,9 @@
     <string name="console_notification_settings">Paramètres des notifications du terminal</string>
     <string name="console_path_unknown">Chemin indisponible dans cette session.</string>
     <string name="guest_session_options">Options de lancement…</string>
-    <string name="guest_start_services">Démarrer les services système</string>
+    <string name="session_console">Options de lancement du terminal</string>
+    <string name="session_new_default">Utiliser ce compte par défaut</string>
+    <string name="guest_default_user_failed">Impossible de définir l’utilisateur Linux par défaut : %1$s</string>
     <string name="settings_home_launcher">Proposer MagicDesk comme application d’accueil</string>
     <string name="settings_home_destination">Accueil sans bureau ouvert</string>
     <string name="settings_home_start_menu">Menu Démarrer</string>

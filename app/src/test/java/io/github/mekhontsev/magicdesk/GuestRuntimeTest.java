@@ -104,7 +104,7 @@ public class GuestRuntimeTest {
         assertTrue(cli.toFile().setExecutable(true));
         var plan = new GuestLaunchPlan(new GuestEnvironment("/store", "", "", true), "/test dir",
                 List.of("/bin/echo", "one two"));
-        var invocation = new GuestSessionOptions("", true).invocation(plan, GuestLaunchPlan.Cli.STANDALONE, "");
+        var invocation = plan.invocation(GuestLaunchPlan.Cli.STANDALONE, "", true);
         var pb = new ProcessBuilder("sh", "-ec", invocation).redirectErrorStream(true);
         pb.environment().put("PATH", dir + ":" + System.getenv("PATH"));
         assertTrue(FixtureCommand.output(pb, 1, 5000).contains("--resume"));
@@ -120,6 +120,21 @@ public class GuestRuntimeTest {
         var current = Files.writeString(dir.resolve("shrootkit-init"), "#!/bin/sh\necho current\n" + args + "exit 23\n");
         assertTrue(current.toFile().setExecutable(true));
         assertEquals("current\n" + passed, FixtureCommand.output(pb, 23, 5000));
+    }
+
+    @Test public void accountLookupDoesNotClaimNetworkOrSessionResources() {
+        var plan = new GuestLaunchPlan(new GuestEnvironment("/store", "", "alice", true), "/work",
+                List.of("/bin/sh"), true, new GuestNetworkProfile(GuestNetworkProfile.Mode.BRIDGE,
+                        List.of("127.0.0.1:8000:80/tcp"), List.of()));
+        var invocation = plan.invocation(GuestLaunchPlan.Cli.MAGICDESK, " --env HELPER=once", true);
+        int launch = invocation.indexOf("exec \"$MAGICDESK_ANDROID_SHELL\"");
+        assertTrue(launch > 0);
+        String probe = invocation.substring(0, launch);
+        assertTrue(probe.contains("--user 'alice' --network none --cwd /"));
+        for (String resource : List.of("--magicdesk", "127.0.0.1:8000:80/tcp", "HELPER=once", "/work")) {
+            assertFalse(probe.contains(resource));
+            assertTrue(invocation.substring(launch).contains(resource));
+        }
     }
 
     @Test public void rejectsIncompleteAndAmbiguousPlans() {
@@ -305,7 +320,7 @@ public class GuestRuntimeTest {
             var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "", "", true),
                     "/", "application", protocol);
             var builder = new ProcessBuilder("sh", "-c", GuestGraphicalConnection.invocation(
-                    plan, protocol, true, new GuestSessionOptions("", boot)));
+                    plan, protocol, true, boot));
             builder.environment().putAll(java.util.Map.of("LOG", log.toString(), "DISPLAY", ":1",
                     "MAGICDESK_GRAPHICS_ENDPOINT", "endpoint", "MAGICDESK_GUEST_LIBRARIES", "/host/with 'space",
                     "MAGICDESK_TOOLS", tools.toString(), "MAGICDESK_ANDROID_SHELL", "sh",

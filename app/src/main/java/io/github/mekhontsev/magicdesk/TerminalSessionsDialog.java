@@ -265,36 +265,44 @@ final class TerminalSessionsDialog {
     }
 
     private void guestActions(GuestEnvironmentCatalog.Entry entry) {
-        var actions = new java.util.ArrayList<>(List.of(R.string.terminal_new, R.string.guest_session_options, R.string.console_tmux_sessions, R.string.guest_launches));
+        int defaults = io.github.mekhontsev.magicdesk.connections.R.string.session_defaults;
+        int console = R.string.session_console;
+        var actions = new java.util.ArrayList<>(List.of(R.string.terminal_new, defaults, console,
+                R.string.console_tmux_sessions, R.string.guest_launches));
         if (entry.backend() != DesktopExecBackend.TERMUX) actions.addAll(List.of(R.string.guest_install_application,
                 io.github.mekhontsev.magicdesk.connections.R.string.folder_title,
                 io.github.mekhontsev.magicdesk.connections.R.string.net_title));
         UiDialogs.builder(activity).setTitle(entry.label(activity))
                 .setItems(actions.stream().map(activity::getString).toArray(String[]::new), (dialog, index) -> {
                     int action = actions.get(index);
-                    if (action == R.string.terminal_new) openIntent(CommandConsoleActivity.createEnvironmentIntent(activity, entry));
-                    else if (action == R.string.guest_session_options) GuestSessionPreferences.show(activity,
-                            entry.label(activity), entry.backend(), GuestSessionPreferences.console(entry));
-                    else if (action == R.string.console_tmux_sessions) guestTmux(entry);
-                    else if (action == R.string.guest_launches) GuestLaunchesDialog.show(activity, entry);
-                    else if (action == R.string.guest_install_application) LauncherExportActivity.openEnvironment(activity, entry);
-                    else if (action == io.github.mekhontsev.magicdesk.connections.R.string.folder_title) GuestFolders.show(activity, entry);
-                    else GuestNetworkSettings.show(activity, entry);
+                    try {
+                        if (action == R.string.terminal_new) openIntent(CommandConsoleActivity.createEnvironmentIntent(activity, entry));
+                        else if (action == defaults) GuestSessionPreferences.console(activity, entry)
+                                .showDefaults(activity, activity.getString(defaults) + ": " + entry.name());
+                        else if (action == console) GuestSessionPreferences.console(activity, entry)
+                                .show(activity, activity.getString(console) + ": " + entry.name());
+                        else if (action == R.string.console_tmux_sessions) guestTmux(new GuestEnvironmentCatalog.Account(
+                                entry, GuestSessionPreferences.console(activity, entry).resolve().user()));
+                        else if (action == R.string.guest_launches) GuestLaunchesDialog.show(activity, entry);
+                        else if (action == R.string.guest_install_application) LauncherExportActivity.openEnvironment(activity, entry);
+                        else if (action == io.github.mekhontsev.magicdesk.connections.R.string.folder_title) GuestFolders.show(activity, entry);
+                        else GuestNetworkSettings.show(activity, entry);
+                    } catch (IllegalStateException unavailable) { result(unavailable); }
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    private void guestTmux(GuestEnvironmentCatalog.Entry entry) {
-        String title = entry.label(activity) + " : tmux";
+    private void guestTmux(GuestEnvironmentCatalog.Account account) {
+        String title = (account.user().isEmpty() ? "" : account.user() + "@") + account.entry().label(activity) + " : tmux";
         var loading = UiDialogs.builder(activity).setTitle(title).setMessage(R.string.console_tmux_loading)
                 .setNegativeButton(android.R.string.cancel, null).show();
         try {
-            var request = GuestTmux.list(activity, entry, (snapshot, error) -> activity.runOnUiThread(() -> {
+            var request = GuestTmux.list(activity, account, (snapshot, error) -> activity.runOnUiThread(() -> {
                 if (!loading.isShowing() || activity.isFinishing() || activity.isDestroyed()) return;
                 if (error != null || !snapshot.available) {
                     loading.setMessage(error == null ? snapshot.detail : ShellAccess.usefulMessage(error));
                     return;
                 }
-                ConsoleTerminalRegistry.observeGuestTmux(entry, snapshot);
+                ConsoleTerminalRegistry.observeGuestTmux(account, snapshot);
                 loading.dismiss();
                 var picker = UiDialogs.builder(activity).setTitle(title);
                 if (snapshot.sessions.isEmpty()) picker.setMessage(R.string.terminal_no_sessions);
@@ -302,21 +310,21 @@ final class TerminalSessionsDialog {
                         + activity.getResources().getQuantityString(R.plurals.terminal_tmux_clients,
                                 session.attachedClients, session.attachedClients)).toArray(String[]::new), (dialog, index) -> {
                             var session = snapshot.sessions.get(index);
-                            openGuestTmux(entry, session);
+                            openGuestTmux(account, session);
                         });
                 picker.setPositiveButton(R.string.console_tmux_new_session, (dialog, button) -> editName(title, "",
-                        name -> openIntent(CommandConsoleActivity.createEnvironmentIntent(activity, entry, GuestTmux.Target.create(name)))))
-                        .setNeutralButton(R.string.action_refresh, (dialog, button) -> guestTmux(entry))
+                        name -> openIntent(CommandConsoleActivity.createGuestTmuxIntent(activity, account, GuestTmux.Target.create(name)))))
+                        .setNeutralButton(R.string.action_refresh, (dialog, button) -> guestTmux(account))
                         .setNegativeButton(android.R.string.cancel, null).show();
             }));
             loading.setOnDismissListener(ignored -> { try { request.close(); } catch (java.io.IOException ignoredError) { } });
         } catch (RuntimeException error) { loading.setMessage(ShellAccess.usefulMessage(error)); }
     }
 
-    private void openGuestTmux(GuestEnvironmentCatalog.Entry entry, TmuxSessionProvider.Session selected) {
+    private void openGuestTmux(GuestEnvironmentCatalog.Account account, TmuxSessionProvider.Session selected) {
         var slot = queries.reserve();
         try {
-            slot.attach(GuestTmux.list(activity, entry, (catalog, error) -> {
+            slot.attach(GuestTmux.list(activity, account, (catalog, error) -> {
                 slot.close();
                 if (queries.isClosed() || activity.isFinishing() || activity.isDestroyed()) return;
                 if (error != null) { result(error); return; }
@@ -324,9 +332,9 @@ final class TerminalSessionsDialog {
                 if (live == null) {
                     result(new IllegalStateException("tmux session no longer exists")); return;
                 }
-                var client = ConsoleTerminalRegistry.observeGuestTmux(entry, catalog).get(live.id);
+                var client = ConsoleTerminalRegistry.observeGuestTmux(account, catalog).get(live.id);
                 openIntent(client != null ? CommandConsoleActivity.attachIntent(activity, client)
-                        : CommandConsoleActivity.createEnvironmentIntent(activity, entry, GuestTmux.Target.attach(live)));
+                        : CommandConsoleActivity.createGuestTmuxIntent(activity, account, GuestTmux.Target.attach(live)));
             }));
         } catch (RuntimeException error) { slot.close(); result(error); }
     }

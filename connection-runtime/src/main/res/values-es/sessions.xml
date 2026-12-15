@@ -1,0 +1,9 @@
+<resources>
+    <string name="session_user">Usuario de Linux</string>
+    <string name="session_image_user">Predeterminado de la imagen</string>
+    <string name="session_inherit">Heredar: %1$s</string>
+    <string name="session_start">Iniciar los servicios del sistema</string>
+    <string name="session_direct">No iniciar servicios</string>
+    <string name="session_invalid_user">Usuario o grupo de Linux no válido</string>
+    <string name="session_defaults">Valores predeterminados del entorno</string>
+</resources>

@@ -155,7 +155,7 @@ final class ConsoleTerminalRegistry {
         }
     }
 
-    static java.util.Map<String, Snapshot> observeGuestTmux(GuestEnvironmentCatalog.Entry guest, TmuxSessionProvider.Snapshot catalog) {
+    static java.util.Map<String, Snapshot> observeGuestTmux(GuestEnvironmentCatalog.Account guest, TmuxSessionProvider.Snapshot catalog) {
         var clients = new java.util.HashMap<String, Snapshot>();
         for (var terminal : list()) {
             var entry = find(terminal.id);
@@ -174,7 +174,7 @@ final class ConsoleTerminalRegistry {
         return clients;
     }
 
-    static GuestEnvironmentCatalog.Entry guestTmuxEnvironment(String id) {
+    static GuestEnvironmentCatalog.Account guestTmuxEnvironment(String id) {
         var entry = find(id);
         return entry == null || entry.session.guestTmuxName == null ? null : entry.session.initialEnvironment;
     }
@@ -277,7 +277,8 @@ final class ConsoleTerminalRegistry {
     record OutputTarget(DesktopExecBackend backend, PtyEndpoint endpoint) { }
 
     static GuestEnvironmentCatalog.Entry environment(String id) {
-        var entry=find(id); return entry==null ? null : entry.session.initialEnvironment;
+        var entry = find(id);
+        return entry == null || entry.session.initialEnvironment == null ? null : entry.session.initialEnvironment.entry();
     }
 
     static OutputTarget outputTarget(String id) throws java.io.IOException {
@@ -676,8 +677,8 @@ final class ConsoleTerminalRegistry {
                     terminal.backend().wireName,
                     terminal.foregroundProcess(), userTitle, tmuxSessionId, tmuxCreatedSeconds,
                     !tmuxSessionId.isEmpty() ? tmuxName : terminal.initialEnvironment == null
-                            ? "" : terminal.guestTmuxName == null ? terminal.initialEnvironment.name()
-                            : terminal.initialEnvironment.name() + " / " + (terminal.guestTmuxName.isEmpty()
+                            ? "" : terminal.guestTmuxName == null ? terminal.initialEnvironment.entry().name()
+                            : terminal.initialEnvironment.entry().name() + " / " + (terminal.guestTmuxName.isEmpty()
                                     ? "tmux" : TerminalTaskLabel.named(terminal.guestTmuxName, "tmux")), number);
         }
     }

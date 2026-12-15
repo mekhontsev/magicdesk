@@ -14,6 +14,7 @@ final class DesktopApplicationShortcut extends DesktopEntry {
     final DesktopMimeTypes mimeTypes;
     final GraphicalLaunchOptions graphics;
     final boolean literalExec;
+    final GuestShortcut guest;
 
     DesktopApplicationShortcut(
             final String name,
@@ -106,7 +107,7 @@ final class DesktopApplicationShortcut extends DesktopEntry {
             final String appShortcutId) {
         this(name, icon, exec, launchTarget, intentUri, launchMode,
                 defaultLaunch, execBackend, terminal, workingDirectory,
-                mimeTypes, appShortcutId, null, null, false);
+                mimeTypes, appShortcutId, null, null, false, null);
     }
 
     private DesktopApplicationShortcut(
@@ -116,7 +117,7 @@ final class DesktopApplicationShortcut extends DesktopEntry {
             final DesktopExecBackend execBackend, final boolean terminal,
             final String workingDirectory, final DesktopMimeTypes mimeTypes,
             final String appShortcutId, final AppIdentity application, final GraphicalLaunchOptions graphics,
-            final boolean literalExec) {
+            final boolean literalExec, GuestShortcut guest) {
         super(name, icon, exec);
         if (application != null && (launchTarget == null
                 || !application.packageName.equals(launchTarget.packageName))) {
@@ -124,6 +125,7 @@ final class DesktopApplicationShortcut extends DesktopEntry {
         }
         this.application = application;
         this.graphics = graphics;
+        this.guest = guest;
         this.literalExec = graphics != null || literalExec;
         this.appShortcutId = appShortcutId == null ? "" : appShortcutId;
         if ((intentUri == null || intentUri.isEmpty())
@@ -171,7 +173,7 @@ final class DesktopApplicationShortcut extends DesktopEntry {
     DesktopApplicationShortcut withApplication(final AppIdentity identity) {
         return new DesktopApplicationShortcut(name, icon, exec, launchTarget,
                 intentUri, launchMode, defaultLaunch, execBackend, terminal,
-                workingDirectory, mimeTypes, appShortcutId, identity, graphics, literalExec);
+                workingDirectory, mimeTypes, appShortcutId, identity, graphics, literalExec, guest);
     }
 
     AppIdentity androidRecipient(AppProfile local) {
@@ -182,13 +184,41 @@ final class DesktopApplicationShortcut extends DesktopEntry {
     DesktopApplicationShortcut withGraphics(GraphicalLaunchOptions value) {
         return new DesktopApplicationShortcut(name, icon, exec, launchTarget,
                 intentUri, launchMode, defaultLaunch, execBackend, terminal,
-                workingDirectory, mimeTypes, appShortcutId, application, value, value != null || literalExec);
+                workingDirectory, mimeTypes, appShortcutId, application, value, value != null || literalExec, guest);
     }
 
     DesktopApplicationShortcut withLiteralExec(boolean value) {
         return new DesktopApplicationShortcut(name, icon, exec, launchTarget,
                 intentUri, launchMode, defaultLaunch, execBackend, terminal,
-                workingDirectory, mimeTypes, appShortcutId, application, graphics, value);
+                workingDirectory, mimeTypes, appShortcutId, application, graphics, value, guest);
+    }
+
+    DesktopApplicationShortcut withGuest(GuestShortcut source) {
+        return withGuest(source, this);
+    }
+
+    DesktopApplicationShortcut withGuest(GuestShortcut source, DesktopApplicationShortcut rendered) {
+        return withGuest(source, rendered, icon, graphics == null ? "" : graphics.startupClass());
+    }
+
+    DesktopApplicationShortcut withGuestIcon(String image, String startupClass) {
+        return withGuest(guest, this, image, startupClass);
+    }
+
+    private DesktopApplicationShortcut withGuest(GuestShortcut source, DesktopApplicationShortcut rendered,
+            String image, String startupClass) {
+        if (source == null || !hasExecLaunch() || !literalExec || terminal == (rendered.graphics != null))
+            throw new IllegalArgumentException("Invalid Shroot shortcut");
+        var options = rendered.graphics;
+        if (options != null && !options.startupClass().equals(startupClass))
+            options = new GraphicalLaunchOptions(options.protocol(), options.desktop(), options.keyboardDirectory(),
+                    startupClass, options.fileEnvironment(), options.connectionMode());
+        return new DesktopApplicationShortcut(name, image, rendered.exec, launchTarget, intentUri, launchMode, defaultLaunch,
+                execBackend, terminal, workingDirectory, mimeTypes, appShortcutId, application, options, true, source);
+    }
+
+    DesktopApplicationShortcut configured(android.content.Context context, String path) {
+        return guest == null ? this : guest.apply(this, guest.preferences(context, execBackend, path).resolve());
     }
 
     boolean hasAppShortcutLaunch() {

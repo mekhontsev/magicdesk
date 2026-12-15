@@ -77,6 +77,12 @@ the terminal/application/desktop, user and directory controls. Named environment
 also publish installed application entries to Start; see
 [Shroot environments](shroot.md#named-environments). The selected store
 identity belongs to the recipe, not to a global current distribution.
+For managed Shroot entries, **Launch options** can override the recipe's user
+and the [environment defaults](shroot.md#systemd-openrc-and-runit). The
+resolved account and service startup are part of the command checked for
+graphical reuse and display auto-launch approval. The `X-MagicDesk-Shroot*`
+fields describe the saved recipe. Replacing `Exec` in a text editor makes it
+an ordinary command; MagicDesk does not parse shell code to infer a recipe.
 
 Long-press or right-click a user-created Termux shortcut in Start and select
 **Delete shortcut**. Confirmation removes the `.desktop` file and its entries

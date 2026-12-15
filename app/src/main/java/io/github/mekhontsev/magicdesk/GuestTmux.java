@@ -2,9 +2,9 @@ package io.github.mekhontsev.magicdesk;
 
 /** A tmux client in one explicitly selected Shroot store, never the host's tmux server. */
 final class GuestTmux {
-    static java.io.Closeable list(android.content.Context context, GuestEnvironmentCatalog.Entry guest,
+    static java.io.Closeable list(android.content.Context context, GuestEnvironmentCatalog.Account guest,
             TmuxSessionProvider.Callback callback) {
-        var execution = new CommandExecution(context, guest.backend());
+        var execution = new CommandExecution(context, guest.entry().backend());
         var resources = new OperationResources();
         var handler = new android.os.Handler(android.os.Looper.getMainLooper());
         // EVENT_WAIT: guest catalog response; abort the query if the guest server stops responding.
@@ -33,8 +33,8 @@ final class GuestTmux {
         return resources;
     }
 
-    static String query(GuestEnvironmentCatalog.Entry guest) {
-        return GuestEnvironmentCatalog.storeCommand(guest, "exec", "--network", "none", "--", "/bin/sh", "-c",
+    static String query(GuestEnvironmentCatalog.Account guest) {
+        return guest.exec("--network", "none", "--", "/bin/sh", "-c",
                 "exec </dev/null\n" + TmuxSessionProvider.SESSIONS_COMMAND
                         + "rows=$(tmux -u list-clients -F 'TTY\t#{client_tty}\t#{session_id}') || exit 1\nprintf '%s\\n' \"$rows\"");
     }
@@ -58,13 +58,13 @@ final class GuestTmux {
                 return new Target(fields[0], Long.parseLong(fields[1]), fields[2]);
             throw new IllegalArgumentException("invalid tmux target");
         }
-        String command(GuestEnvironmentCatalog.Entry guest) {
+        String command(GuestEnvironmentCatalog.Account guest) {
             String action = id == null ? "exec tmux -T hyperlinks new-session -s " + ShellCommandLine.quote(name)
                     : TmuxSessionProvider.sessionCommand(new TmuxSessionProvider.Session(id, "", 0, 0, created),
                             TmuxSessionProvider.attachCommand(id));
             // tmux sends both terminal FDs to its server, possibly in a different launch.
             // Reopen the actual slave in the guest, not the /dev/tty alias or inherited host FDs.
-            return GuestEnvironmentCatalog.storeCommand(guest, "exec", "--", "/bin/sh", "-c",
+            return guest.exec("--", "/bin/sh", "-c",
                     "terminal=$(tty) || exit 1\nexec 0<>\"$terminal\" 1>&0\n" + action);
         }
     }

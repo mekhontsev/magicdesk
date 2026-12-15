@@ -6,9 +6,7 @@ public record GuestEnvironment(String store, String home, String user, boolean i
     public GuestEnvironment {
         store = absolute(store, "environment store");
         home = image && (home == null || home.isEmpty()) ? "" : absolute(home, "guest home");
-        user = user == null ? "" : user.trim();
-        if (!user.isEmpty() && !user.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\$?(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\$?)?"))
-            throw new IllegalArgumentException("Invalid guest user or group");
+        user = GuestSessionOptions.account(user);
     }
 
     static String absolute(String value, String label) {

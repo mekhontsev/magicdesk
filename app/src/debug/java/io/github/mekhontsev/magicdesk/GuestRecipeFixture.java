@@ -4,7 +4,7 @@ package io.github.mekhontsev.magicdesk;
 public final class GuestRecipeFixture {
     static DesktopApplicationShortcut shortcut(String name, String store, String keyboard, String command, GraphicalProtocol protocol) {
         var plan = GuestGraphicalConnection.plan(new GuestEnvironment(store, "/tmp", ""), "/", command, protocol);
-        return LinuxLaunchRecipe.graphicalGuest(name, plan, DesktopExecBackend.SHELL, keyboard, false, protocol, GuestSessionOptions.DIRECT);
+        return LinuxLaunchRecipe.graphicalGuest(name, plan, DesktopExecBackend.SHELL, keyboard, false, protocol, false);
     }
 
     public static void main(String[] args) {

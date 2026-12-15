@@ -1,0 +1,9 @@
+<resources>
+    <string name="session_user">Пользователь Linux</string>
+    <string name="session_image_user">Как в образе</string>
+    <string name="session_inherit">Наследовать: %1$s</string>
+    <string name="session_start">Запускать системные службы</string>
+    <string name="session_direct">Не запускать службы</string>
+    <string name="session_invalid_user">Неверное имя пользователя или группы Linux</string>
+    <string name="session_defaults">Настройки окружения по умолчанию</string>
+</resources>
