@@ -35,7 +35,7 @@ static bool minimum_client_size, bounded_client_size;
 static bool interaction, touch_interaction;
 static bool dma_client;
 static bool dma_cursor;
-static bool pointer_lock_test;
+static bool pointer_lock_test, nested_lock;
 static bool single_pixel;
 static bool idle_feedback, idle_feedback_family;
 static bool pacing;
@@ -72,6 +72,9 @@ struct Client {
     struct zwp_linux_dmabuf_v1 *dma;
     struct xdg_wm_base *shell;
     struct wl_surface *surface;
+    struct wl_subcompositor *subcompositor;
+    struct wl_surface *layers[2], *entered;
+    struct wl_subsurface *roles[2];
     struct xdg_surface *xdg_surface;
     struct xdg_toplevel *toplevel;
     struct wl_seat *seat;
@@ -80,7 +83,7 @@ struct Client {
     struct zwp_relative_pointer_manager_v1 *relative_manager;
     struct zwp_relative_pointer_v1 *relative;
     struct zwp_locked_pointer_v1 *lock;
-    int locks, unlocks, relative_events;
+    int locks, unlocks, relative_events, unlocked_moves;
     bool pointer_locked, relative_pending;
     struct wl_keyboard *keyboard;
     struct zwp_text_input_manager_v3 *text_manager;
@@ -177,8 +180,8 @@ static const struct zwp_text_input_v3_listener text_listener = {
 };
 
 static void locked(void *data, struct zwp_locked_pointer_v1 *lock) {
-    (void)lock;
     struct Client *client = data;
+    assert(client->lock == lock && !client->pointer_locked && client->entered == client->surface);
     client->pointer_locked = true;
     ++client->locks;
 }
@@ -196,6 +199,13 @@ static void relative_motion(void *data, struct zwp_relative_pointer_v1 *relative
     (void)relative;
     struct Client *client = data;
     assert(hi || lo);
+    if (nested_lock && !client->locks) {
+        // Absolute motion still produces ordinary relative events before lock.
+        assert(client->entered == client->layers[1] && !client->pointer_locked);
+        assert(dx == wl_fixed_from_int(client->unlocked_moves ? -1 : 1) && dy == 0);
+        ++client->unlocked_moves;
+        return;
+    }
     assert(client->pointer_locked && dx == raw_dx && dy == raw_dy);
     assert(fabs(wl_fixed_to_double(dx) - 10) < .001 && fabs(wl_fixed_to_double(dy) + 15) < .001);
     ++client->relative_events;
@@ -234,19 +244,49 @@ static void cursor_step(void *data, struct wl_callback *callback, uint32_t seria
 
 static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial,
         struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y) {
-    (void)pointer; (void)serial;
     struct Client *client = data;
-    assert(surface == client->surface);
+    client->entered = surface;
+    if (nested_lock && surface == client->layers[0]) {
+        assert(wl_fixed_to_double(x) == 32 && wl_fixed_to_double(y) == 9);
+        return;
+    }
+    if (nested_lock && surface == client->layers[1]) {
+        assert(wl_fixed_to_double(x) == 7 && wl_fixed_to_double(y) == 5);
+    } else {
+        assert(surface == client->surface);
+        assert(fabs(wl_fixed_to_double(x) - (pacing ? client->width * .25 : bounded_client_size ? 300 : minimum_client_size ? 40 : interaction ? 10 : fixed_client_size ? 40 : 20)) < .01
+            && fabs(wl_fixed_to_double(y) - (pacing ? client->height * .25 : bounded_client_size ? 75 : minimum_client_size ? 60 : interaction ? 7.5 : fixed_client_size ? 30 : 15)) < .01);
+    }
     if (pointer_lock_test && !client->lock) {
+        assert(!nested_lock || surface == client->layers[1]);
         assert(client->constraints && client->relative_manager);
         client->relative = zwp_relative_pointer_manager_v1_get_relative_pointer(client->relative_manager, pointer);
         zwp_relative_pointer_v1_add_listener(client->relative, &relative_listener, client);
-        client->lock = zwp_pointer_constraints_v1_lock_pointer(client->constraints, surface, pointer,
-            NULL, ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+        struct wl_region *region = NULL;
+        if (nested_lock) {
+            region = wl_compositor_create_region(client->compositor);
+            wl_region_add(region, 7, 5, 1, 1); // The point in the child, not in the parent.
+        }
+        client->lock = zwp_pointer_constraints_v1_lock_pointer(client->constraints, client->surface, pointer,
+            region, ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
         zwp_locked_pointer_v1_add_listener(client->lock, &lock_listener, client);
+        if (nested_lock) {
+            wl_region_destroy(region);
+            xdg_toplevel_set_app_id(client->toplevel, "pointer-outside");
+            struct wl_region *empty = wl_compositor_create_region(client->compositor);
+            zwp_locked_pointer_v1_set_region(client->lock, empty);
+            wl_region_destroy(empty);
+            wl_surface_commit(client->surface);
+            xdg_toplevel_set_app_id(client->toplevel, "pointer-empty");
+            struct zwp_confined_pointer_v1 *child = zwp_pointer_constraints_v1_confine_pointer(
+                client->constraints, surface, pointer, NULL, ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+            zwp_locked_pointer_v1_set_region(client->lock, NULL);
+            wl_surface_commit(client->surface);
+            xdg_toplevel_set_app_id(client->toplevel, "pointer-confined");
+            zwp_confined_pointer_v1_destroy(child);
+        }
+        xdg_toplevel_set_app_id(client->toplevel, "pointer-requested");
     }
-    assert(fabs(wl_fixed_to_double(x) - (pacing ? client->width * .25 : bounded_client_size ? 300 : minimum_client_size ? 40 : interaction ? 10 : fixed_client_size ? 40 : 20)) < .01
-        && fabs(wl_fixed_to_double(y) - (pacing ? client->height * .25 : bounded_client_size ? 75 : minimum_client_size ? 60 : interaction ? 7.5 : fixed_client_size ? 30 : 15)) < .01);
     if (interaction) {
         client->cursor = wl_compositor_create_surface(client->compositor);
         wl_pointer_set_cursor(pointer, serial, client->cursor, 1, 2);
@@ -285,7 +325,8 @@ static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t seria
     }
 }
 static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface) {
-    (void)data; (void)pointer; (void)serial; (void)surface;
+    (void)pointer; (void)serial; (void)surface;
+    ((struct Client *)data)->entered = NULL;
 }
 static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time, wl_fixed_t x, wl_fixed_t y) {
     (void)data; (void)pointer; (void)time; (void)x; (void)y;
@@ -461,6 +502,8 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     }
     if (!strcmp(interface, "wl_compositor"))
         client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    else if (nested_lock && !strcmp(interface, "wl_subcompositor"))
+        client->subcompositor = wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
     else if (!strcmp(interface, "wl_shm"))
         client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     else if (!strcmp(interface, "wp_presentation")) {
@@ -637,9 +680,29 @@ static void animate(struct Client *client) {
     wl_callback_add_listener(wl_surface_frame(client->surface), &frame_listener, client);
     wl_surface_commit(client->surface);
 }
+static void nested_layers(struct Client *client) {
+    // Both layers accept the pointer, but only (20,15) is in the parent's lock region.
+    struct wl_region *input = wl_compositor_create_region(client->compositor);
+    wl_region_add(input, 20, 15, 1, 1);
+    wl_surface_set_input_region(client->surface, input);
+    wl_region_destroy(input);
+    for (int i = 0; i < 2; ++i) {
+        struct wl_surface *layer = client->layers[i] = wl_compositor_create_surface(client->compositor);
+        client->roles[i] = wl_subcompositor_get_subsurface(client->subcompositor, layer,
+            i ? client->layers[0] : client->surface);
+        wl_subsurface_set_position(client->roles[i], i ? 5 : 8, i ? 4 : 6);
+        struct ShmBuffer shm = {0};
+        acquire_shm(client, &shm, i ? 16 : 44, i ? 12 : 32, false);
+        wl_surface_attach(layer, shm.buffer, 0, 0);
+        munmap(shm.pixels, (size_t)shm.width * shm.height * 4);
+    }
+    wl_surface_commit(client->layers[1]);
+    wl_surface_commit(client->layers[0]);
+}
 static void configure(void *data, struct xdg_surface *surface, uint32_t serial) {
     struct Client *client = data;
     xdg_surface_ack_configure(surface, serial);
+    if (nested_lock && !client->layers[0]) nested_layers(client);
     struct wl_buffer *buffer = client_buffer(client);
     if (single_pixel || dma_client) wl_buffer_add_listener(buffer, &buffer_listener, NULL);
     wl_surface_attach(client->surface, buffer, 0, 0);
@@ -683,6 +746,7 @@ static void toplevel_close(void *data, struct xdg_toplevel *toplevel) {
         assert(client->navigation_down[index] == 1 && client->navigation_up[index] == 1);
     if (interaction) assert(client->committed && client->fullscreen && client->maximized && client->width == 40 && client->height == 30);
     if (pointer_lock_test) assert(client->locks == 3 && client->unlocks == 2 && client->relative_events == 3 && !client->pointer_locked);
+    if (nested_lock) assert(client->unlocked_moves == 2);
     client->closed = true;
 }
 static const struct xdg_toplevel_listener toplevel_listener = {
@@ -732,6 +796,13 @@ static void run_client(const char *socket) {
     if (client.text_manager) zwp_text_input_manager_v3_destroy(client.text_manager);
     xdg_toplevel_destroy(client.toplevel);
     xdg_surface_destroy(client.xdg_surface);
+    if (nested_lock) {
+        for (int i = 1; i >= 0; --i) {
+            wl_subsurface_destroy(client.roles[i]);
+            wl_surface_destroy(client.layers[i]);
+        }
+        wl_subcompositor_destroy(client.subcompositor);
+    }
     wl_surface_destroy(client.surface);
     for (size_t i = 0; i < 2; ++i) release_shm(&client.reusable[i]);
     wl_pointer_destroy(client.pointer);
@@ -785,9 +856,15 @@ static void window_event(void *data, uint64_t id, const MdwWindow *window) {
     host->mapped = window->mapped;
     if (window->mapped) {
         assert(!strcmp(window->title, "MagicDesk Wayland fixture"));
+        if (nested_lock && (!strcmp(window->app_id, "pointer-outside") || !strcmp(window->app_id, "pointer-empty") ||
+                !strcmp(window->app_id, "pointer-confined"))) {
+            assert(!host->capture_requests);
+            return;
+        }
         assert(!strcmp(window->app_id, "io.magicdesk.fixture") || (interaction && !strcmp(window->app_id, "io.magicdesk.committed")) ||
             (idle_feedback && !strcmp(window->app_id, "io.magicdesk.feedback.done")) ||
-            (pointer_lock_test && (!strcmp(window->app_id, "pointer-moved") || !strcmp(window->app_id, "pointer-unlocked"))));
+            (pointer_lock_test && (!strcmp(window->app_id, "pointer-requested") ||
+                !strcmp(window->app_id, "pointer-moved") || !strcmp(window->app_id, "pointer-unlocked"))));
     }
 }
 
@@ -904,7 +981,8 @@ int main(int argc, char **argv) {
     single_pixel = argc == 2 && !strcmp(argv[1], "--single-pixel");
     idle_feedback_family = argc == 2 && !strcmp(argv[1], "--idle-feedback-family");
     idle_feedback = idle_feedback_family || (argc == 2 && !strcmp(argv[1], "--idle-feedback"));
-    pointer_lock_test = argc == 2 && !strcmp(argv[1], "--pointer-lock");
+    nested_lock = argc == 2 && !strcmp(argv[1], "--nested-pointer-lock");
+    pointer_lock_test = nested_lock || (argc == 2 && !strcmp(argv[1], "--pointer-lock"));
     minimum_client_size = argc == 2 && !strcmp(argv[1], "--minimum-size");
     bounded_client_size = argc == 2 && !strcmp(argv[1], "--bounded-size");
     int offered_height = bounded_client_size ? 20 : minimum_client_size ? 120 : 60;
@@ -946,7 +1024,7 @@ int main(int argc, char **argv) {
     bool detached = false, closing = false, deferred = false, resumed = false;
     bool input_sent = false, text_sent = false, correction_sent = false, minimize_seen = false;
     bool idle_checked = !idle_feedback;
-    int capture_stage = 0;
+    enum { REQUEST, FIRST, MOVED, UNLOCKED, RESUME, ONESHOT, FINAL_MOVE, FINAL_UNLOCK } capture_stage = REQUEST;
     uint64_t old_capture = 0;
     uint64_t composing_editor = 0;
     while (!host.destroyed) {
@@ -1067,8 +1145,30 @@ int main(int argc, char **argv) {
             }
         }
         if (pointer_lock_test && input_sent && !closing) {
-            if ((capture_stage == 0 || capture_stage == 2 || (capture_stage == 3 && host.capture_requests == 3)) && host.capture_serial
-                    && host.capture_serial != old_capture) {
+            if (capture_stage == REQUEST && !strcmp(host.app_id, "pointer-requested")) {
+                old_capture = host.capture_serial;
+                assert(old_capture && host.capture_requests == 1);
+                if (nested_lock) {
+                    // Cross the region within the same child, then change child.
+                    assert(mdw_output_pointer(output, 21.0 / 80, .25));
+                    assert(!host.capture_serial && !mdw_output_pointer_capture(output, old_capture, true));
+                    assert(mdw_output_pointer(output, .25, .25));
+                    assert(host.capture_serial && host.capture_serial != old_capture);
+                    old_capture = host.capture_serial;
+                    assert(mdw_output_pointer(output, .5, .25));
+                    assert(!host.capture_serial && !mdw_output_pointer_capture(output, old_capture, true));
+                    assert(mdw_output_pointer(output, .25, .25));
+                } else {
+                    assert(mdw_output_pointer_capture(output, old_capture, false));
+                    assert(mdw_output_pointer(output, .25, .25));
+                    assert(!host.capture_serial && host.capture_requests == 1);
+                    assert(mdw_output_focus(output, true));
+                }
+                assert(host.capture_serial && host.capture_serial != old_capture);
+                capture_stage = FIRST;
+            }
+            if ((capture_stage == FIRST || capture_stage == RESUME || capture_stage == ONESHOT)
+                    && host.capture_serial && host.capture_serial != old_capture) {
                 uint64_t serial = host.capture_serial;
                 assert(!mdw_output_relative(output, serial, .125, -.25));
                 assert(!mdw_output_pointer_capture(output, old_capture, true));
@@ -1079,20 +1179,26 @@ int main(int argc, char **argv) {
                 // A delayed absolute sample (including button positioning) cannot unlock or warp.
                 assert(mdw_output_pointer(output, .9, .9));
                 old_capture = serial;
-                capture_stage = capture_stage == 3 ? 5 : capture_stage + 1;
-            } else if ((capture_stage == 1 || capture_stage == 5) && !strcmp(host.app_id, "pointer-moved")) {
+                capture_stage = capture_stage == FIRST ? MOVED : capture_stage == RESUME ? ONESHOT : FINAL_MOVE;
+            } else if ((capture_stage == MOVED || capture_stage == FINAL_MOVE) && !strcmp(host.app_id, "pointer-moved")) {
+                if (capture_stage == MOVED && !nested_lock) {
+                    // Reasserting focus must not undo release of an already active capture.
+                    assert(mdw_output_pointer_capture(output, old_capture, false));
+                    assert(mdw_output_focus(output, true));
+                    assert(mdw_output_pointer(output, .25, .25));
+                    assert(!host.capture_serial);
+                }
                 assert(mdw_output_focus(output, false));
                 assert(host.capture_serial == 0);
                 assert(!mdw_output_relative(output, old_capture, 1, 1));
                 assert(!mdw_output_pointer_capture(output, old_capture, true));
-                if (capture_stage == 1) capture_stage = 7;
-                else capture_stage = 6;
-            } else if (capture_stage == 7 && !strcmp(host.app_id, "pointer-unlocked")) {
+                capture_stage = capture_stage == MOVED ? UNLOCKED : FINAL_UNLOCK;
+            } else if (capture_stage == UNLOCKED && !strcmp(host.app_id, "pointer-unlocked")) {
                 assert(mdw_output_focus(output, true));
                 assert(mdw_output_pointer(output, .25, .25));
-                capture_stage = 2;
-            } else if (capture_stage == 6 && !strcmp(host.app_id, "pointer-unlocked")) {
-                assert(host.capture_requests == 3 && host.capture_releases == 3);
+                capture_stage = RESUME;
+            } else if (capture_stage == FINAL_UNLOCK && !strcmp(host.app_id, "pointer-unlocked")) {
+                assert(host.capture_requests == (nested_lock ? 5 : 4) && host.capture_releases == host.capture_requests);
                 assert(mdw_window_close(server, host.window));
                 closing = true;
             }

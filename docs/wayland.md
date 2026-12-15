@@ -245,9 +245,18 @@ window to apply the change. Applications decide how to display text selection
 handles. Stylus input and Android drag-and-drop use the pointer route.
 
 Relative-pointer events and pointer-constraints locks use wlroots' protocol
-implementations. `wayland_pointer` owns the focused surface's request and its
-lifetime; `HostedPointerCapture` owns the Android capture lease. A request is
-activated only after Android confirms capture for that exact output/request.
+implementations. `wayland_pointer` selects the nearest constraint on the entered
+surface or its `wl_subsurface` ancestors. It uses committed offsets and the
+constrained surface's input and lock regions. A child's own constraint takes
+precedence. This search never crosses a popup or toplevel boundary.
+
+`HostedPointerCapture` waits for a focused, usable Android view before requesting
+capture. Only confirmation for the current output and request can activate a
+lock. The compositor rechecks the target and gives it pointer focus before
+sending `locked`. Leaving the region while waiting invalidates the request.
+Renewed host focus can retry a refused request; repeated focus notifications
+cannot reclaim a cursor released by the user.
+
 Relative movement retains batched samples and viewport scale without clamping
 at the screen edges, and terminates each pointer packet with `wl_pointer.frame`.
 Absolute positioning cannot warp a locked pointer.
@@ -263,9 +272,11 @@ forwards the focused inner client's pointer lock to its parent window, including
 Xwayland games, and releases only the automatically acquired grab when that
 client unlocks. Right Ctrl remains a manual override, not a prerequisite for
 games. Persistent parent constraints allow capture to resume after the Android
-viewer regains focus. The native `wayland-pointer-lock` fixture covers
-acknowledgement, stale requests, persistent/one-shot locks and teardown; shared
-host tests cover capture eligibility and mouse/touchpad event conversion.
+viewer regains focus. The native `wayland-pointer-lock` and
+`wayland-nested-pointer-lock` fixtures use a Wayland client with simulated host
+acknowledgements. They cover direct and nested locks, regions, refusal, stale
+replies, persistent/one-shot lifetimes and teardown. Host tests exercise
+readiness, reattachment and input conversion, not physical mouse capture.
 
 `HostedSurfaceView` owns Android input and IME lifecycle. The Wayland adapter
 bridges `text-input-v3` preedit and committed UTF-8 text to the focused client.
@@ -599,6 +610,9 @@ wlroots is pinned upstream source, not a fork or an Android Gradle dependency.
 `wlroots-android-shm.patch` selects the local Android shared-memory adapter while
 retaining upstream's implementation on other platforms. `wlroots-android-libs.patch`
 uses Bionic's clock functions in libc instead of requiring a separate librt.
+`wlroots-pointer-region.patch` applies the initial constraint region immediately,
+keeps later region changes double-buffered, and distinguishes an empty region
+from a null region (the full surface input area).
 Patch application is checked and idempotent; an incompatible upstream change
 fails the build.
 The Android POSIX shared-memory adapter uses memfd. Read/write plus read-only FD pairs use an

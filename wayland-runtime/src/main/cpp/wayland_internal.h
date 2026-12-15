@@ -86,6 +86,8 @@ bool mdw_cursor_init(MdwServer *server);
 bool mdw_pointer_init(MdwServer *server);
 void mdw_pointer_finish(MdwServer *server);
 void mdw_pointer_refresh(MdwServer *server);
+void mdw_pointer_moved(MdwServer *server);
+void mdw_pointer_refocus(MdwServer *server);
 bool mdw_pointer_locked(MdwServer *server, MdwOutput *output);
 bool mdw_pointer_capture(MdwServer *server, MdwOutput *output, uint64_t serial, bool captured);
 bool mdw_pointer_relative(MdwServer *server, MdwOutput *output, uint64_t serial, double dx, double dy);

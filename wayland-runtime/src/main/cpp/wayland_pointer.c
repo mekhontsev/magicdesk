@@ -1,10 +1,15 @@
 #include "wayland_internal.h"
-#include <math.h>
 #include <stdlib.h>
 #include <time.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_subcompositor.h>
+
+struct LockTarget {
+    struct wlr_pointer_constraint_v1 *constraint;
+    double x, y;
+};
 
 struct MdwPointer {
     MdwServer *server;
@@ -14,7 +19,7 @@ struct MdwPointer {
     MdwOutput *owner;
     struct wl_listener created, focus, destroyed, region;
     uint64_t next_serial, serial;
-    bool active, declined;
+    enum { READY, REQUESTED, ACTIVE, REFUSED, RELEASED } state;
 };
 
 static void listen(struct wl_signal *signal, struct wl_listener *listener,
@@ -31,7 +36,7 @@ static void publish(struct MdwPointer *pointer, uint64_t serial) {
 
 static void clear(struct MdwPointer *pointer, bool deactivate) {
     struct wlr_pointer_constraint_v1 *constraint = pointer->constraint;
-    bool active = pointer->active;
+    bool active = pointer->state == ACTIVE;
     if (constraint) {
         wl_list_remove(&pointer->destroyed.link);
         wl_list_remove(&pointer->region.link);
@@ -40,16 +45,12 @@ static void clear(struct MdwPointer *pointer, bool deactivate) {
     pointer->constraint = NULL;
     pointer->owner = NULL;
     pointer->serial = 0;
-    pointer->active = pointer->declined = false;
+    pointer->state = READY;
     // Deactivation can synchronously destroy a one-shot constraint.
     if (active && deactivate) wlr_pointer_constraint_v1_send_deactivated(constraint);
 }
 
-static void destroyed(struct wl_listener *listener, void *data) {
-    (void)data;
-    struct MdwPointer *pointer = wl_container_of(listener, pointer, destroyed);
-    clear(pointer, false);
-}
+static void destroyed(struct wl_listener *listener, void *data);
 
 static void region_changed(struct wl_listener *listener, void *data) {
     (void)data;
@@ -57,32 +58,96 @@ static void region_changed(struct wl_listener *listener, void *data) {
     mdw_pointer_refresh(pointer->server);
 }
 
-void mdw_pointer_refresh(MdwServer *server) {
-    struct MdwPointer *pointer = server->pointer;
-    if (!pointer) return;
+static struct LockTarget lock_target(struct MdwPointer *pointer, struct wlr_pointer_constraint_v1 *removed) {
+    MdwServer *server = pointer->server;
+    if (!server->pointer_owner || server->pointer_owner != server->keyboard_owner) return (struct LockTarget){0};
     struct wlr_seat_pointer_state *seat = &server->seat->pointer_state;
-    MdwOutput *owner = server->pointer_owner;
-    struct wlr_pointer_constraint_v1 *constraint = owner && owner == server->keyboard_owner && seat->focused_surface
-        ? wlr_pointer_constraints_v1_constraint_for_surface(pointer->constraints, seat->focused_surface, server->seat) : NULL;
-    // Android capture supplies relative motion and hides its cursor. Confinement
-    // needs a separate visible-cursor policy; leave those requests unactivated.
-    if (constraint && constraint->type != WLR_POINTER_CONSTRAINT_V1_LOCKED) constraint = NULL;
-    if (pointer->constraint != constraint || (constraint && pointer->owner != owner)) {
+    struct wlr_surface *surface = seat->focused_surface;
+    double x = seat->sx, y = seat->sy;
+    // A client can present its locked surface through nested subsurfaces.
+    // Only traverse that role, never popup or transient parents.
+    while (surface && surface->mapped) {
+        struct wlr_pointer_constraint_v1 *constraint =
+            wlr_pointer_constraints_v1_constraint_for_surface(pointer->constraints, surface, server->seat);
+        if (constraint && constraint != removed) {
+            return (struct LockTarget){constraint, x, y};
+        }
+        struct wlr_subsurface *sub = wlr_subsurface_try_from_wlr_surface(surface);
+        if (!sub) break;
+        x += sub->current.x;
+        y += sub->current.y;
+        surface = sub->parent;
+    }
+    return (struct LockTarget){0};
+}
+
+static bool inside(struct LockTarget target) {
+    struct wlr_surface *surface = target.constraint->surface;
+    return target.x >= 0 && target.x < surface->current.width &&
+        target.y >= 0 && target.y < surface->current.height &&
+        pixman_region32_contains_point(&target.constraint->region, (int)target.x, (int)target.y, NULL);
+}
+
+static bool awaiting_lock(const struct MdwPointer *pointer) {
+    // Visible confinement shadows an ancestor lock, but cannot use hidden Android capture.
+    return pointer->constraint && pointer->constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED &&
+        (pointer->state == READY || pointer->state == REQUESTED);
+}
+
+static struct LockTarget refresh(struct MdwPointer *pointer, struct wlr_pointer_constraint_v1 *removed) {
+    MdwServer *server = pointer->server;
+    struct LockTarget target = lock_target(pointer, removed);
+    if (pointer->constraint != target.constraint || (target.constraint && pointer->owner != server->pointer_owner)) {
+        bool transfer = target.constraint && target.constraint == pointer->constraint;
         clear(pointer, true);
-        // Re-query after a previous one-shot constraint may have been destroyed.
-        constraint = constraint ? wlr_pointer_constraints_v1_constraint_for_surface(
-            pointer->constraints, seat->focused_surface, server->seat) : NULL;
-        if (constraint) {
-            pointer->constraint = constraint;
-            pointer->owner = owner;
-            listen(&constraint->events.destroy, &pointer->destroyed, destroyed);
-            listen(&constraint->events.set_region, &pointer->region, region_changed);
+        if (transfer) target = lock_target(pointer, removed); // A one-shot may have expired.
+        if (target.constraint) {
+            pointer->constraint = target.constraint;
+            pointer->owner = server->pointer_owner;
+            listen(&target.constraint->events.destroy, &pointer->destroyed, destroyed);
+            listen(&target.constraint->events.set_region, &pointer->region, region_changed);
         }
     }
-    if (!constraint || pointer->active || pointer->declined || pointer->serial || !server->events.pointer_capture) return;
-    if (!pixman_region32_contains_point(&constraint->region, (int)floor(seat->sx), (int)floor(seat->sy), NULL)) return;
-    pointer->serial = ++pointer->next_serial;
-    publish(pointer, pointer->serial);
+    if (!awaiting_lock(pointer)) return target;
+    bool request = server->events.pointer_capture && inside(target);
+    if (request != (pointer->state == REQUESTED)) {
+        pointer->state = request ? REQUESTED : READY;
+        pointer->serial = request ? ++pointer->next_serial : 0;
+        publish(pointer, pointer->serial);
+    }
+    return target;
+}
+
+static void destroyed(struct wl_listener *listener, void *data) {
+    struct MdwPointer *pointer = wl_container_of(listener, pointer, destroyed);
+    struct wlr_pointer_constraint_v1 *removed = data;
+    bool released = pointer->state == RELEASED;
+    clear(pointer, false);
+    // wlroots still lists the dying constraint during this notification.
+    if (!released && removed->surface->mapped && wlr_subsurface_try_from_wlr_surface(removed->surface))
+        refresh(pointer, removed);
+}
+
+void mdw_pointer_refresh(MdwServer *server) {
+    struct MdwPointer *pointer = server->pointer;
+    if (pointer && !wl_list_empty(&pointer->constraints->constraints)) refresh(pointer, NULL);
+}
+
+void mdw_pointer_moved(MdwServer *server) {
+    // Focus and constraint events select the target. Motion within the same
+    // surface only matters while a lock can enter or leave its region.
+    struct MdwPointer *pointer = server->pointer;
+    if (pointer && awaiting_lock(pointer)) refresh(pointer, NULL);
+}
+
+void mdw_pointer_refocus(MdwServer *server) {
+    struct MdwPointer *pointer = server->pointer;
+    // A repeated focus notification can retry a rejection, but must not
+    // reclaim a cursor the user released while the window remained focused.
+    if (pointer && pointer->state == REFUSED) {
+        pointer->state = READY;
+        refresh(pointer, NULL);
+    }
 }
 
 static void created(struct wl_listener *listener, void *data) {
@@ -99,26 +164,34 @@ static void focus_changed(struct wl_listener *listener, void *data) {
 
 bool mdw_pointer_locked(MdwServer *server, MdwOutput *output) {
     struct MdwPointer *pointer = server->pointer;
-    return pointer && pointer->owner == output && pointer->active;
+    return pointer && pointer->owner == output && pointer->state == ACTIVE;
 }
 
 bool mdw_pointer_capture(MdwServer *server, MdwOutput *output, uint64_t serial, bool captured) {
     struct MdwPointer *pointer = server->pointer;
     if (!pointer || !serial || serial != pointer->serial || output != pointer->owner) return false;
     if (captured) {
-        if (!pointer->active) {
-            pointer->active = true;
-            wlr_pointer_constraint_v1_send_activated(pointer->constraint);
+        if (pointer->state == ACTIVE) return true;
+        // Acknowledgements are asynchronous. Recheck the committed geometry
+        // and give the locked surface pointer focus before sending locked.
+        struct LockTarget target = refresh(pointer, NULL);
+        if (serial != pointer->serial) return false;
+        if (server->seat->pointer_state.focused_surface != target.constraint->surface) {
+            wlr_seat_pointer_notify_enter(server->seat, target.constraint->surface, target.x, target.y);
+            if (serial != pointer->serial) return false;
         }
-    } else {
-        bool active = pointer->active;
-        pointer->active = false;
-        pointer->declined = true;
-        pointer->serial = 0;
-        publish(pointer, 0);
-        if (active) wlr_pointer_constraint_v1_send_deactivated(pointer->constraint);
+        if (server->seat->pointer_state.focused_surface == target.constraint->surface) {
+            pointer->state = ACTIVE;
+            wlr_pointer_constraint_v1_send_activated(target.constraint);
+            return true;
+        }
     }
-    return true;
+    bool active = pointer->state == ACTIVE;
+    pointer->state = active ? RELEASED : REFUSED;
+    pointer->serial = 0;
+    publish(pointer, 0);
+    if (active) wlr_pointer_constraint_v1_send_deactivated(pointer->constraint);
+    return !captured;
 }
 
 void mdw_pointer_motion(MdwServer *server, double dx, double dy) {

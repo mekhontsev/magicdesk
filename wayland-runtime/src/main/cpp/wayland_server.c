@@ -996,7 +996,10 @@ bool mdw_output_focus(MdwOutput *output, bool focused) {
     if (!accepts_input(output)) return false;
     claim_pointer(output);
     if (!output->view->keyboard_allowed) return true;
-    if (server->keyboard_owner == output) return true;
+    if (server->keyboard_owner == output) {
+        mdw_pointer_refocus(server);
+        return true;
+    }
     // Android roots are presentation handles, not new Wayland focus domains.
     if (server->keyboard_owner && server->keyboard_owner->view == output->view) {
         memcpy(output->keys, server->keyboard_owner->keys, sizeof(output->keys));
@@ -1038,13 +1041,14 @@ bool mdw_output_pointer(MdwOutput *output, double x, double y) {
     struct wlr_surface *surface = scene_surface ? scene_surface->surface : NULL;
     if (surface) {
         struct wlr_seat_pointer_state *state = &output->server->seat->pointer_state;
-        if (surface == state->focused_surface)
+        bool same_surface = surface == state->focused_surface;
+        if (same_surface)
             mdw_pointer_motion(output->server, local_x - state->sx, local_y - state->sy);
         wlr_seat_pointer_notify_enter(output->server->seat, surface, local_x, local_y);
         wlr_seat_pointer_notify_motion(output->server->seat, time_msec(), local_x, local_y);
+        if (same_surface) mdw_pointer_moved(output->server);
     } else wlr_seat_pointer_notify_clear_focus(output->server->seat);
     wlr_seat_pointer_notify_frame(output->server->seat);
-    mdw_pointer_refresh(output->server);
     return surface != NULL;
 }
 

@@ -87,20 +87,21 @@ ExternalProject_Add(wlroots
             -DDESTINATION=${MDW_DEPENDENCY_PREFIX}/licenses/wlroots
             -P ${CMAKE_CURRENT_SOURCE_DIR}/collect-license.cmake)
 
-ExternalProject_Add_Step(wlroots android_shm
-    COMMAND ${CMAKE_COMMAND} -DSOURCE=<SOURCE_DIR>
-        -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-libs.patch
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/apply-patch.cmake
-    COMMAND ${CMAKE_COMMAND} -DSOURCE=<SOURCE_DIR>
-        -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-shm.patch
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/apply-patch.cmake
+set(wlroots_patches
+    ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-libs.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-shm.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-pointer-region.patch)
+foreach(patch IN LISTS wlroots_patches)
+    list(APPEND apply_wlroots_patches COMMAND ${CMAKE_COMMAND} -DSOURCE=<SOURCE_DIR>
+        -DPATCH=${patch} -P ${CMAKE_CURRENT_SOURCE_DIR}/apply-patch.cmake)
+endforeach()
+ExternalProject_Add_Step(wlroots prepare_sources
+    ${apply_wlroots_patches}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_CURRENT_SOURCE_DIR}/android-shm.c <SOURCE_DIR>/util/android-shm.c
     DEPENDEES patch
     DEPENDERS configure
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/android-shm.c
-        ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-libs.patch
-        ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-shm.patch
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/android-shm.c ${wlroots_patches}
         ${CMAKE_CURRENT_SOURCE_DIR}/apply-patch.cmake)
 
 ExternalProject_Get_Property(wlroots SOURCE_DIR)

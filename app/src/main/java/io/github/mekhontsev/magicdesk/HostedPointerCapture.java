@@ -41,8 +41,9 @@ final class HostedPointerCapture {
 
     private void submit() {
         Request current = request;
-        if (current == null || current.submitted) return;
-        if (!eligible) { end(false); return; }
+        // A guest can ask before the first viewport or window focus. Keep its
+        // serial until the host is ready, the guest withdraws it or we unbind.
+        if (!eligible || current == null || current.submitted) return;
         // Android reports the View's state, not a guest serial. Do not assign
         // the old capture's pending loss notification to the new request.
         if (releasing && host.captured()) return;
@@ -59,14 +60,16 @@ final class HostedPointerCapture {
     }
 
     void eligible(boolean value) {
+        if (eligible == value) return;
         eligible = value;
-        if (!value) cancel();
+        if (value) submit();
+        else cancel();
     }
 
     void changed(boolean captured) {
         if (!captured) {
             if (releasing) { releasing = false; submit(); }
-            else end(false);
+            else if (request != null && request.submitted) end(false);
             return;
         }
         if (releasing) return;

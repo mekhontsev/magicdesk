@@ -835,6 +835,10 @@ public final class WaylandSession implements AutoCloseable {
             if (captureListener != null) captureListener.accept(serial);
         }
         public void pointerCapture(long serial, boolean captured) {
+            // A rebind can precede the server's revocation callback. Do not
+            // replay a finished request or echo a withdrawal back over Binder.
+            if (serial == 0 || serial != captureSerial) return;
+            if (!captured) captureSerial = 0;
             command(() -> server.pointerCapture(id, serial, captured));
         }
         public void relative(long serial, double dx, double dy) { command(() -> server.relative(id, serial, dx, dy)); }
