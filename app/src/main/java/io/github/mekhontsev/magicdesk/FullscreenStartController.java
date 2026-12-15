@@ -171,12 +171,9 @@ final class FullscreenStartController implements StartMenuContent.Host {
         }
         return entries;
     }
-    @Override public List<StartMenuEntry> entries(int section) {
-        final List<StartMenuEntry> entries = new java.util.ArrayList<>(StartMenuContent.Host.super.entries(section));
-        if (section == StartMenuContent.MENU_APPS) {
-            entries.add(0, StartMenuEntry.terminals(mActivity.getString(R.string.terminal_sessions)));
-        }
-        return entries;
+    @Override public void addApplications(List<StartMenuEntry> entries) {
+        entries.add(StartMenuEntry.terminals(mActivity.getString(R.string.terminal_sessions)));
+        StartMenuContent.Host.super.addApplications(entries);
     }
     @Override public String runningAppsError() { return mRunningError; }
     @Override public void onSectionShown(final int section) {

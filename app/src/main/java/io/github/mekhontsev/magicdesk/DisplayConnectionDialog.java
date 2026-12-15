@@ -87,7 +87,9 @@ final class DisplayConnectionDialog {
             List<StartMenuEntry> items = List.of();
             @Override public void run() {
                 var snapshot = catalog.snapshot();
-                items = snapshot.applications(catalog.profileEntries().local(), desktop).stream()
+                var applications = new java.util.ArrayList<StartMenuEntry>();
+                snapshot.addApplications(applications, catalog.profileEntries().local(), desktop);
+                items = ApplicationCatalog.sortedUnique(applications).stream()
                         .filter(item -> item.app != null ? item.app.reference != null
                                 : item.desktopApplication.shortcut.graphics != null
                                 && !item.desktopApplication.desktopFilePath.isBlank()).toList();

@@ -51,6 +51,41 @@ public class GuestApplicationRecordsTest {
         assertEquals(user.shortcut.exec, shell.shortcut.exec);
     }
 
+    @Test public void startFiltersByExecutorAndImmutableIdEvenAfterRenameOrRemoval() throws Exception {
+        String program = "Name=Editor\nExec=editor\nTerminal=true\n";
+        String records = new JSONArray()
+                .put(entry(A, "work", "/applications/edit.desktop", program))
+                .put(entry(A, "work", "/applications/edit2.desktop", program)).toString();
+        var user = GuestApplicationRecords.parse(records, DesktopExecBackend.APP).entries().stream()
+                .map(StartMenuEntry::desktopApplication).toList();
+        var shell = StartMenuEntry.desktopApplication(parseShell(records).entries().get(0));
+        var catalog = java.util.List.of(shell, user.get(0), user.get(1));
+        var linux = StartEntrySource.choices(catalog, "own", "LINUX");
+        assertEquals(catalog, linux.selected().filter(catalog, "own"));
+        assertEquals(2, linux.environments().size());
+        var chosen = linux.environments().stream().filter(c -> c.environment().backend() == DesktopExecBackend.APP)
+                .findFirst().orElseThrow();
+        assertEquals(user, chosen.filter(catalog, "own"));
+        assertEquals("Editor", chosen.label(user.get(0)));
+        assertEquals("Editor (work)", linux.selected().label(user.get(0)));
+        assertEquals("Editor (work)", chosen.label(shell));
+        String key = chosen.key();
+        assertEquals(chosen, StartEntrySource.choices(catalog, "own", key).selected());
+        var one = StartEntrySource.choices(user, "own", key);
+        assertEquals(1, one.environments().size());
+        assertEquals(chosen, one.selected());
+        assertEquals(StartEntrySource.ALL, StartEntrySource.choices(java.util.List.of(shell), "own", key).selected());
+        var replacement = GuestApplicationRecords.parse(new JSONArray()
+                .put(entry(B, "work", "/applications/edit.desktop", program)).toString(),
+                DesktopExecBackend.APP).entries().stream().map(StartMenuEntry::desktopApplication).toList();
+        assertEquals(StartEntrySource.ALL, StartEntrySource.choices(replacement, "own", key).selected());
+        var renamed = StartMenuEntry.desktopApplication(GuestApplicationRecords.parse(
+                new JSONArray().put(entry(A, "personal", "/applications/edit.desktop", program)).toString(),
+                DesktopExecBackend.APP).entries().get(0));
+        assertEquals("personal", StartEntrySource.choices(java.util.List.of(shell, renamed), "own", key)
+                .selected().environment().name());
+    }
+
     @Test public void identitiesAreEnvironmentScopedAndRecipesUseImmutableStores() throws Exception {
         var records = new JSONArray();
         for (String id : new String[]{A, B}) records.put(entry(id, "linux", "/usr/share/applications/editor.desktop",

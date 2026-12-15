@@ -41,8 +41,7 @@ final class GuestApplicationRecords {
                                 : linux.graphics != null && linux.graphics.desktop() ? LinuxLaunchRecipe.Presentation.DESKTOP
                                 : LinuxLaunchRecipe.Presentation.APPLICATION, linux.graphics == null ? GraphicalProtocol.X11 : linux.graphics.protocol());
                 var shortcut = recipe.withGuestIcon(id, linux.graphics == null ? "" : linux.graphics.startupClass());
-                entries.add(new DesktopApplicationRepository.Entry(shortcut, "/magicdesk-guest/" + backend.wireName + "/"
-                        + environment.id() + "/applications/" + desktopId, null, false, linux.exec));
+                entries.add(DesktopApplicationRepository.Entry.guest(shortcut, environment, desktopId, linux.name, linux.exec));
             } catch (org.json.JSONException | java.io.IOException | IllegalArgumentException failure) {
                 errors.add(context + ": " + failure.getMessage());
             }

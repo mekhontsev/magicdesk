@@ -73,7 +73,8 @@ public final class ApplicationCatalogTest {
         final String entries = RuntimeSourceFixture.methods("StartMenuContent", "entries");
         assertFalse(entries.contains(".ready()"));
         final String body = RuntimeSourceFixture.methods("StartMenuContent", "renderBody");
-        RuntimeSourceFixture.assertOrder(body, "mCatalog.snapshot().android()", "mMode == MENU_APPS",
+        RuntimeSourceFixture.assertOrder(body, "mCatalog.snapshot()", "snapshot.android()", "mMode == MENU_APPS",
+                "mVisibleSource.needsAndroid()",
                 "sectionMode(ShellComposition.Section.ANDROID)", "!mSearchController.hasResults()",
                 "!androidApps.ready() && waitingForAndroid", "R.string.apps_loading", "renderSearchResults()");
     }

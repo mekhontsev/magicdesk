@@ -32,15 +32,13 @@ final class ApplicationCatalog {
     record Snapshot(ApplicationCatalogSource.Snapshot<AppItem> android,
             ApplicationCatalogSource.Snapshot<DesktopApplicationRepository.Entry> termux,
             ApplicationCatalogSource.Snapshot<DesktopApplicationRepository.Entry> guest) {
-        List<StartMenuEntry> applications(List<AppItem> apps,
+        void addApplications(List<StartMenuEntry> entries, List<AppItem> apps,
                 List<DesktopApplicationRepository.Entry> desktop) {
-            final List<StartMenuEntry> entries = new ArrayList<>();
             for (AppItem app : apps) entries.add(StartMenuEntry.app(app));
             for (var entry : desktop) if (entry.shortcut.hasExecLaunch())
                 entries.add(StartMenuEntry.desktopApplication(entry));
             for (var entry : termux.entries()) entries.add(StartMenuEntry.desktopApplication(entry));
             for (var entry : guest.entries()) entries.add(StartMenuEntry.desktopApplication(entry));
-            return sortedUnique(entries);
         }
     }
 

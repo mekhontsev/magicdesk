@@ -281,6 +281,10 @@ For Termux applications, enable Termux external commands, grant MagicDesk
 `RUN_COMMAND`, and install `xkeyboard-config` plus your graphical applications.
 Use **Refresh** after installing packages.
 
+Tap the active **Apps** tab to browse by source, such as Android, Termux or
+Linux. If several Linux environments provide apps, you can pick one by name.
+Search always covers all sources. Choose **All apps** to restore the full list.
+
 Choose the destination and window mode as for Android applications. Launching an
 existing entry returns to its window; **New window**, at the end of the context
 menu, requests another instance for the selected Open action only,

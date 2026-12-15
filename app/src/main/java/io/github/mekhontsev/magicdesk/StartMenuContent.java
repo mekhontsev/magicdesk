@@ -34,9 +34,8 @@ final class StartMenuContent {
         default boolean hasRunningSection() { return false; }
         default List<StartMenuEntry> runningEntries() { return List.of(); }
         default String runningAppsError() { return ""; }
-        default List<StartMenuEntry> entries(int section) {
-            if (section == MENU_RUNNING) return runningEntries();
-            return catalog().applications(apps(), desktopApplications());
+        default void addApplications(List<StartMenuEntry> entries) {
+            catalog().addApplications(entries, apps(), desktopApplications());
         }
         default void onSectionShown(int section) { }
         DesktopAutomationUiRegistry automation();
@@ -69,6 +68,9 @@ final class StartMenuContent {
 
     private LinearLayout mPanel;
     private LinearLayout mTabs;
+    private Button mAppsTab;
+    private final StartSourceSelector mSources;
+    private StartEntrySource mVisibleSource = StartEntrySource.ALL;
     private LinearLayout mBody;
     private EditText mSearch;
     private LinearLayout mSearchRow;
@@ -107,6 +109,7 @@ final class StartMenuContent {
         mMode = scope == StartMenuScope.APPLICATIONS ? MENU_APPS : MENU_RECENT;
         if (mAppearance.sections().stream().noneMatch(section -> sectionMode(section) == mMode)) mMode = firstAppsMode();
         mActivity = activity;
+        mSources = new StartSourceSelector(activity, scope);
         mCatalog = ApplicationCatalog.get(activity);
         mUi = ui;
         mSearchController = new StartSearchController(
@@ -275,20 +278,21 @@ final class StartMenuContent {
 
     void render() {
         if (mTabs == null) return;
+        mSources.dismiss();
+        mAppsTab = null;
         mTabs.removeAllViews();
         for (var section : mAppearance.sections()) {
             if (section == ShellComposition.Section.RUNNING && !mHost.hasRunningSection()) continue;
             if (section == ShellComposition.Section.TOOLS && mScope != StartMenuScope.DESKTOP) continue;
-            int title = switch (section) {
-                case RECENT -> R.string.section_recent; case APPS -> R.string.section_apps;
-                case ANDROID -> R.string.start_section_android; case MAGICDESK -> R.string.start_section_magicdesk;
-                case TERMUX -> R.string.start_section_termux; case LINUX -> R.string.start_section_linux;
-                case SHORTCUTS -> R.string.start_section_shortcuts;
-                case RUNNING -> R.string.section_running; case TOOLS -> R.string.section_tools;
-            };
+            int title = StartSourceSelector.title(section);
             final var params = new LinearLayout.LayoutParams(-2, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
             params.setMargins(dp(2), 0, dp(2), 0);
-            mTabs.addView(createTab(title, sectionMode(section)), params);
+            Button tab = createTab(title, sectionMode(section));
+            if (section == ShellComposition.Section.APPS && mMode == MENU_APPS) {
+                mAppsTab = tab;
+                mSources.attach(tab, mUi, this::applicationEntries, this::sourceChanged);
+            }
+            mTabs.addView(tab, params);
         }
         final boolean utility = isUtilityMode(mMode);
         mSearchRow.setVisibility(utility ? View.GONE : View.VISIBLE);
@@ -319,6 +323,14 @@ final class StartMenuContent {
         else mCatalog.refreshApplications();
     }
 
+    private void sourceChanged() {
+        mEntriesView = null;
+        mPage = 0;
+        mSearchSelection = 0;
+        if (mSearch.length() != 0) mSearch.getText().clear();
+        else renderBody();
+    }
+
     boolean isUtilityVisible() {
         return isUtilityMode(mMode);
     }
@@ -343,6 +355,13 @@ final class StartMenuContent {
         render();
     }
 
+    private List<StartMenuEntry> applicationEntries() {
+        List<StartMenuEntry> result = new ArrayList<>();
+        mHost.addApplications(result);
+        result.addAll(mCatalog.profileEntries().other());
+        return result;
+    }
+
     private List<StartMenuEntry> entries(int section, boolean search) {
         if (!search && section >= SOURCE_MODE) {
             var wanted = ShellComposition.Section.values()[section - SOURCE_MODE];
@@ -352,25 +371,18 @@ final class StartMenuContent {
         if (!search && section == MENU_RUNNING) return mHost.runningEntries();
         if (!search && section == MENU_RECENT) return RecentApplications.entries(mLaunchControls.recentScope())
                 .stream().map(entry -> StartMenuEntry.recent(entry, mHost.apps())).toList();
-        List<StartMenuEntry> result = new ArrayList<>(mHost.entries(search ? MENU_APPS : section));
-        if (search || section == MENU_APPS) {
-            java.util.Set<String> keys = new java.util.HashSet<>();
-            for (StartMenuEntry entry : result) keys.add(entry.stableKey());
-            for (var entry : mCatalog.profileEntries().other()) {
-                if (keys.add(entry.stableKey())) result.add(entry);
-            }
-            if (search) for (var recent : RecentApplications.entries(mLaunchControls.recentScope())) {
+        List<StartMenuEntry> result = applicationEntries();
+        if (search) {
+            for (var recent : RecentApplications.entries(mLaunchControls.recentScope())) {
                 boolean inCatalog = !recent.sourcePath().isEmpty() && result.stream().anyMatch(entry ->
                         entry.desktopApplication != null && entry.desktopApplication.desktopFilePath.equals(recent.sourcePath()));
                 boolean androidApp = recent.shortcut().defaultLaunch && result.stream().anyMatch(entry ->
                         entry.app != null && entry.app.reference != null && entry.app.reference.equals(
                                 AppReference.forTarget(recent.shortcut().application, recent.shortcut().launchTarget)));
-                StartMenuEntry entry = StartMenuEntry.recent(recent, mHost.apps());
-                if (!inCatalog && !androidApp && keys.add(entry.stableKey())) result.add(entry);
+                if (!inCatalog && !androidApp) result.add(StartMenuEntry.recent(recent, mHost.apps()));
             }
-            return ApplicationCatalog.sortedUnique(result);
         }
-        return result;
+        return ApplicationCatalog.sortedUnique(result);
     }
 
     private void destinationChanged() {
@@ -389,6 +401,7 @@ final class StartMenuContent {
                 && previous.android().ready() == next.android().ready()
                 && previous.termux().entries() == next.termux().entries()
                 && previous.guest().entries() == next.guest().entries()
+                && (mMode != MENU_APPS || mSources.pending(previous) == mSources.pending(next))
                 && (next.android().ready() || (previous.android().loading() == next.android().loading()
                         && previous.android().error().equals(next.android().error())))) {
             return;
@@ -403,6 +416,7 @@ final class StartMenuContent {
         mCatalog.unsubscribe(mCatalogListener);
         RecentApplications.unsubscribe(mRecentChanged);
         mLaunchControls.dismiss();
+        mSources.dismiss();
         mSearch.setShowSoftInputOnFocus(false);
         mSearchController.pause();
     }
@@ -414,6 +428,7 @@ final class StartMenuContent {
         mCatalog.unsubscribe(mCatalogListener);
         RecentApplications.unsubscribe(mRecentChanged);
         mLaunchControls.dismiss();
+        mSources.dismiss();
         mSearchController.close();
         mEntriesView = null;
         mVisibleEntries = List.of();
@@ -468,15 +483,23 @@ final class StartMenuContent {
         mEntriesView = null;
         mBody.removeAllViews();
 
-        final var androidApps = mCatalog.snapshot().android();
+        final var snapshot = mCatalog.snapshot();
+        final var androidApps = snapshot.android();
         boolean browsing = mSearchQuery.trim().isEmpty();
-        final List<StartMenuEntry> menuApps = browsing ? entries(mMode, false) : List.of();
+        boolean pendingSource = browsing && mMode == MENU_APPS && mSources.pending(snapshot);
+        List<StartMenuEntry> menuApps = browsing && !pendingSource ? entries(mMode, false) : List.of();
+        mVisibleSource = StartEntrySource.ALL;
+        if (mMode == MENU_APPS && mAppsTab != null) {
+            mVisibleSource = mSources.bind(mAppsTab, menuApps);
+            menuApps = mVisibleSource.filter(menuApps, mActivity.getPackageName());
+            mHost.automation().register(mAppsTab, "start.tab.apps", "tab", mAppsTab.getText());
+        }
         boolean waitingForAndroid = browsing
-                ? mMode == MENU_APPS || mMode == sectionMode(ShellComposition.Section.ANDROID)
+                ? (mMode == MENU_APPS && mVisibleSource.needsAndroid()) || mMode == sectionMode(ShellComposition.Section.ANDROID)
                 : !mSearchController.hasResults();
-        if (mMode != MENU_RUNNING && !androidApps.ready() && waitingForAndroid) {
+        if (pendingSource || (mMode != MENU_RUNNING && !androidApps.ready() && waitingForAndroid)) {
             final TextView status = new TextView(mActivity);
-            status.setText(androidApps.error().isEmpty()
+            status.setText(pendingSource || androidApps.error().isEmpty()
                     ? mActivity.getString(R.string.apps_loading) : androidApps.error());
             UiAppearance.text(status, UiColor.MUTED);
             status.setTextSize(14);
@@ -856,17 +879,18 @@ final class StartMenuContent {
     }
 
     private void bindEntry(View view, EntryViews views, StartMenuEntry entry, boolean selected) {
-        views.name().setText(entry.label);
+        String label = mVisibleSource.label(entry);
+        views.name().setText(label);
         if (views.detail() != null) views.detail().setText(entry.detail);
         bindIcon(views.icon(), entry);
         view.setSelected(selected);
-        view.setContentDescription(entry.label + ", " + entry.detail);
+        view.setContentDescription(label + ", " + entry.detail);
         view.setOnClickListener(v -> openSearchResult(entry));
         mHost.clearAppContext(view);
         view.setOnLongClickListener(null); view.setOnContextClickListener(null);
         bindContextMenu(view, entry);
         mHost.automation().register(view, "start.app." + DesktopAutomationUiRegistry.identitySegment(entry.stableKey()),
-                "application", entry.label, entry.app == null ? "" : entry.app.packageName, entry.task == null ? -1 : entry.task.taskId);
+                "application", label, entry.app == null ? "" : entry.app.packageName, entry.task == null ? -1 : entry.task.taskId);
     }
 
     private int searchIcon(final StartMenuEntry result) {

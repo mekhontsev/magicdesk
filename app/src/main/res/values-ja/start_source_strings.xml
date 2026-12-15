@@ -21,4 +21,6 @@
     <string name="settings_page_developer">開発者向けオプション</string>
     <string name="start_section_android">Android</string>
     <string name="start_section_shortcuts">デスクトップのショートカット</string>
+    <string name="start_all_apps">すべてのアプリ</string>
+    <string name="start_all_linux_apps">すべての Linux アプリ</string>
 </resources>

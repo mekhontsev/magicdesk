@@ -21,4 +21,6 @@
     <string name="settings_page_developer">开发者选项</string>
     <string name="start_section_android">安卓</string>
     <string name="start_section_shortcuts">桌面快捷方式</string>
+    <string name="start_all_apps">全部应用</string>
+    <string name="start_all_linux_apps">全部 Linux 应用</string>
 </resources>

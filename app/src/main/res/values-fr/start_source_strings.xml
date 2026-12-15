@@ -21,4 +21,6 @@
     <string name="settings_page_developer">Options pour les développeurs</string>
     <string name="start_section_android">Android</string>
     <string name="start_section_shortcuts">Raccourcis du bureau</string>
+    <string name="start_all_apps">Toutes les applications</string>
+    <string name="start_all_linux_apps">Toutes les applications Linux</string>
 </resources>

@@ -21,4 +21,6 @@
     <string name="settings_page_developer">Для разработчиков</string>
     <string name="start_section_android">Android</string>
     <string name="start_section_shortcuts">Ярлыки рабочего стола</string>
+    <string name="start_all_apps">Все приложения</string>
+    <string name="start_all_linux_apps">Все приложения Linux</string>
 </resources>

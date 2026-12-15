@@ -94,6 +94,8 @@ final class DesktopApplicationRepository {
         final DesktopFile desktopFile;
         final boolean userShortcut;
         final String summary;
+        final GuestEnvironmentCatalog.Entry environment;
+        final String localName;
 
         Entry(
                 final DesktopApplicationShortcut shortcut,
@@ -111,11 +113,25 @@ final class DesktopApplicationRepository {
 
         Entry(DesktopApplicationShortcut shortcut, String desktopFilePath,
                 DesktopFile desktopFile, boolean userShortcut, String summary) {
+            this(shortcut, desktopFilePath, desktopFile, userShortcut, summary, null, shortcut.name);
+        }
+
+        static Entry guest(DesktopApplicationShortcut shortcut, GuestEnvironmentCatalog.Entry environment,
+                String desktopId, String localName, String summary) {
+            String path = "/magicdesk-guest/" + environment.backend().wireName + "/"
+                    + environment.id() + "/applications/" + desktopId;
+            return new Entry(shortcut, path, null, false, summary, environment, localName);
+        }
+
+        private Entry(DesktopApplicationShortcut shortcut, String desktopFilePath, DesktopFile desktopFile,
+                boolean userShortcut, String summary, GuestEnvironmentCatalog.Entry environment, String localName) {
             this.shortcut = shortcut;
             this.desktopFilePath = desktopFilePath;
             this.desktopFile = desktopFile;
             this.userShortcut = userShortcut;
             this.summary = summary;
+            this.environment = environment;
+            this.localName = localName;
         }
 
         DesktopApplicationShortcut configured(android.content.Context context) {

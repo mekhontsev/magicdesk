@@ -38,6 +38,41 @@ public final class StartSourcesTest {
         assertFalse(ShellComposition.Start.validSections(List.of(ShellComposition.Section.TOOLS)));
     }
 
+    @Test public void onlyTheRequestedColdSourceBlocksBrowsing() {
+        var loading = new ApplicationCatalogSource.Snapshot<DesktopApplicationRepository.Entry>(
+                List.of(), false, true, "");
+        var refreshing = new ApplicationCatalogSource.Snapshot<DesktopApplicationRepository.Entry>(
+                List.of(), true, true, "");
+        var empty = new ApplicationCatalogSource.Snapshot<DesktopApplicationRepository.Entry>(
+                List.of(), true, false, "");
+        var android = new ApplicationCatalogSource.Snapshot<AppItem>(List.of(), false, true, "");
+        var snapshot = new ApplicationCatalog.Snapshot(android, refreshing, loading);
+        assertTrue(StartEntrySource.pending("LINUX", snapshot));
+        assertTrue(StartEntrySource.pending("LINUX:app:id", snapshot));
+        assertFalse(StartEntrySource.pending("TERMUX", snapshot));
+        assertFalse(StartEntrySource.pending("APPS", snapshot));
+        var completed = new ApplicationCatalog.Snapshot(android, loading, empty);
+        assertTrue(StartEntrySource.pending("TERMUX", completed));
+        assertFalse(StartEntrySource.pending("LINUX:app:id", completed));
+        assertFalse(new StartEntrySource(ShellComposition.Section.LINUX, null).needsAndroid());
+        assertTrue(StartEntrySource.ALL.needsAndroid());
+    }
+
+    @Test public void browsingFiltersKeepOrderAndLeaveTheSharedCatalogIntact() {
+        var mail = app("example.mail");
+        var own = StartMenuEntry.terminals("Console");
+        var other = app("example.other");
+        var backup = command(DesktopExecBackend.SHELL, "/Desktop/backup.desktop");
+        var catalog = List.of(mail, own, other, backup);
+        var choices = StartEntrySource.choices(catalog, "magicdesk", "ANDROID");
+        assertEquals(List.of("APPS", "ANDROID", "MAGICDESK", "SHORTCUTS"),
+                choices.sources().stream().map(StartEntrySource::key).toList());
+        assertEquals(List.of(mail, other), choices.selected().filter(catalog, "magicdesk"));
+        assertSame(catalog, StartEntrySource.ALL.filter(catalog, "magicdesk"));
+        for (String missing : List.of("TERMUX", "LINUX", "unknown"))
+            assertEquals(StartEntrySource.ALL, StartEntrySource.choices(catalog, "magicdesk", missing).selected());
+    }
+
     @Test public void distinctSettingsPagesAreDistinctLaunchEntriesEvenWithoutDesktopFiles() {
         var page = AndroidSettingsPages.PAGES.get(0);
         var other = AndroidSettingsPages.PAGES.get(1);
