@@ -26,7 +26,7 @@ public final class GuestFolders extends AndroidFoldersActivity {
         String[] options = {getString(R.string.hardware_off),
                 getString(io.github.mekhontsev.magicdesk.connections.R.string.folder_ro),
                 getString(io.github.mekhontsev.magicdesk.connections.R.string.folder_rw)};
-        new AlertDialog.Builder(this).setTitle(R.string.phone_storage_scope)
+        UiDialogs.builder(this).setTitle(R.string.phone_storage_scope)
                 .setSingleChoiceItems(options, current.ordinal(), null)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
@@ -47,7 +47,7 @@ public final class GuestFolders extends AndroidFoldersActivity {
     }
 
     private void requestAccess() {
-        new AlertDialog.Builder(this).setTitle(R.string.phone_storage)
+        UiDialogs.builder(this).setTitle(R.string.phone_storage)
                 .setMessage(R.string.phone_storage_permission)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
