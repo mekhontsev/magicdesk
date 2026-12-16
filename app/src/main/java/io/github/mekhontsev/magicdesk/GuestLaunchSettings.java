@@ -40,6 +40,17 @@ final class GuestLaunchSettings {
                 "/.new.XXXXXXXX) || exit 1; trap 'rm -f -- \"$t\"' EXIT; printf '%s' "+
                 ShellCommandLine.quote(data)+" > \"$t\" && mv -f -- \"$t\" "+base+suffix+")");
     }
+    AndroidStorageEnvironment.Access phoneStorage() throws IOException {
+        try (var session=execution.session("",false)) {
+            String mode=run(session,"if [ -f "+base+".storage ]; then cat -- "+base+".storage; else echo OFF; fi");
+            return AndroidStorageEnvironment.Access.valueOf(mode.trim());
+        }
+    }
+    void phoneStorage(AndroidStorageEnvironment.Access access) throws IOException {
+        try (var session=execution.session("",false)) {
+            write(session,".storage",access==AndroidStorageEnvironment.Access.OFF ? null : access.name()+"\n");
+        }
+    }
     GuestNetworkProfile network() throws IOException {
         try (var session=execution.session("",false)) {
             String value=run(session,"if [ -f "+base+".network ]; then cat -- "+base+".network; else printf 'host\\nend\\n'; fi");
@@ -61,7 +72,7 @@ final class GuestLaunchSettings {
                     md_launch_store=${md_store%/}
                     case "$md_launch_store/" in /*/../*|*/./*|*//*|[!/]*) md_launch_store=$(realpath -- "$md_store") || exit 1;; esac
                     md_launch_file="$md_launch_root$md_launch_store"
-                """+GuestFolderPublication.folderArguments()+"""
+                """+GuestFolderPublication.folderArguments()+AndroidStorageEnvironment.shrootArguments()+"""
                     if [ -f "$md_launch_file.network" ]; then
                         md_end=
                         {

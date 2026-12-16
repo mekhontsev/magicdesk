@@ -1256,6 +1256,9 @@
     <string name="console_notification_settings">Configurações de notificações do terminal</string>
     <string name="console_path_unknown">Caminho indisponível nesta sessão.</string>
     <string name="guest_session_options">Opções de inicialização…</string>
+    <string name="phone_storage">Armazenamento do telefone</string>
+    <string name="phone_storage_scope">Compartilhar todo o armazenamento compartilhado principal em /sdcard com as novas sessões deste ambiente?</string>
+    <string name="phone_storage_permission">O Android exige acesso a todos os arquivos para esta opção. Após conceder o acesso, volte e escolha o modo novamente. Para uma única pasta, use Conectar pasta do Android.</string>
     <string name="guest_start_services">Iniciar serviços do sistema</string>
     <string name="settings_home_launcher">Listar o MagicDesk como app de início</string>
     <string name="settings_home_destination">Início quando não há uma área de trabalho aberta</string>

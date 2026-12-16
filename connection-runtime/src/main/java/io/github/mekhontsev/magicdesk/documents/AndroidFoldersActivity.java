@@ -46,6 +46,7 @@ public class AndroidFoldersActivity extends Activity {
         toolbar.setSubtitle(label);
         toolbar.setNavigationIcon(android.R.drawable.ic_menu_close_clear_cancel);
         toolbar.setNavigationContentDescription(android.R.string.cancel); toolbar.setNavigationOnClickListener(v -> finish());
+        configureToolbar(toolbar,scope);
         layout.addView(toolbar); list=new ListView(this);
         layout.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         add=new Button(this); add.setText(R.string.folder_connect); add.setOnClickListener(v -> pick()); layout.addView(add);
@@ -75,6 +76,8 @@ public class AndroidFoldersActivity extends Activity {
         }
         refresh();
     }
+    /** Add actions specific to the owner of this environment. */
+    protected void configureToolbar(android.widget.Toolbar toolbar,String scope) { }
     /** Publish the committed configuration to the selected executor. Runs on the IO worker. */
     protected void changed(String scope) throws Exception { }
     private record Row(String path, String detail, FolderMounts.Mount mount, LinuxShare publication) { }
@@ -177,7 +180,7 @@ public class AndroidFoldersActivity extends Activity {
         dialog.setOnDismissListener(d -> accessDialog=null);
         dialog.show();
     }
-    private <T> void work(Callable<T> task,Consumer<T> done) {
+    protected final <T> void work(Callable<T> task,Consumer<T> done) {
         add.setEnabled(false); share.setEnabled(false); list.setEnabled(false);
         worker.execute(() -> {
             try { var value=task.call(); runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) {

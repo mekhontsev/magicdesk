@@ -1244,6 +1244,9 @@
     <string name="console_notification_settings">Benachrichtigungseinstellungen für das Terminal</string>
     <string name="console_path_unknown">Der Pfad ist in dieser Sitzung nicht verfügbar.</string>
     <string name="guest_session_options">Startoptionen…</string>
+    <string name="phone_storage">Telefonspeicher</string>
+    <string name="phone_storage_scope">Den gesamten gemeinsamen Hauptspeicher für neue Sitzungen dieser Umgebung unter /sdcard freigeben?</string>
+    <string name="phone_storage_permission">Android benötigt dafür Zugriff auf alle Dateien. Kehren Sie nach der Freigabe hierher zurück und wählen Sie den Modus erneut. Für einen einzelnen Ordner wählen Sie „Android-Ordner verbinden“.</string>
     <string name="guest_start_services">Systemdienste starten</string>
     <string name="settings_home_launcher">MagicDesk als Startbildschirm-App anbieten</string>
     <string name="settings_home_destination">Startbildschirm ohne geöffneten Desktop</string>

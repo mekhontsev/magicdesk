@@ -85,6 +85,19 @@ In a Linux APK, choose **Shared folders** from the terminal menu. In MagicDesk
 choose **Console > New session > Shroot environments**, select the User or Shell
 environment, then **Shared folders**.
 
+**Phone storage in a named environment.** In the **Shared folders** menu,
+choose **Phone storage** to mount the device’s primary shared storage at
+`/sdcard`, including `/sdcard/Download`. The setting starts off for each
+environment. Choose **Read only** or **Read and write** for new sessions.
+Use **Off** to stop adding the mount. Existing sessions keep their mounts.
+
+For User, Android requires all-files access for the app. Grant it only if you
+need the entire shared volume, then return and select the access mode again.
+The grant alone does not enable any mount. Shell uses its own access. A
+new console without access omits the mount. Open a new console after changing
+Android permissions. Android restrictions on private app directories still
+apply. For one folder, use **Connect Android folder** without all-files access.
+
 **Linux to Android.** Choose **Share Linux folder** and enter an existing
 directory, for example `~/Projects` or `/home/alex/Documents`. The optional
 Linux user determines permissions and the meaning of `~`. Leave **Read and

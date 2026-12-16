@@ -1232,6 +1232,9 @@
     <string name="console_notification_settings">终端通知设置</string>
     <string name="console_path_unknown">此会话无法访问该路径。</string>
     <string name="guest_session_options">启动选项…</string>
+    <string name="phone_storage">手机存储</string>
+    <string name="phone_storage_scope">将手机的整个共享存储空间挂载到此环境新会话的 /sdcard？</string>
+    <string name="phone_storage_permission">此选项需要 Android 的所有文件访问权限。授权后请返回这里重新选择模式。只需一个目录时，请使用“连接 Android 文件夹”。</string>
     <string name="guest_start_services">启动系统服务</string>
     <string name="settings_home_launcher">将 MagicDesk 列为主屏幕应用</string>
     <string name="settings_home_destination">未打开桌面时的主屏幕</string>

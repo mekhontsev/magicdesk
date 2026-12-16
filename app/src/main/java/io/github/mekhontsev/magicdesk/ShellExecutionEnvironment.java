@@ -86,6 +86,7 @@ final class ShellExecutionEnvironment {
             environment.remove("ENV");
         }
         CommandShellEnvironment.apply(environment);
+        AndroidStorageEnvironment.apply(environment, uid);
         environment.put(FrameworkWindowGeometry.ENVIRONMENT_KEY,
                 FrameworkWindowGeometry.enabled() ? "1" : "0");
     }

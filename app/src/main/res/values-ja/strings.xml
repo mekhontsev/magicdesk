@@ -1232,6 +1232,9 @@
     <string name="console_notification_settings">端末の通知設定</string>
     <string name="console_path_unknown">このセッションではパスを使用できません。</string>
     <string name="guest_session_options">起動オプション…</string>
+    <string name="phone_storage">端末のストレージ</string>
+    <string name="phone_storage_scope">この環境の新しいセッションで、端末のメイン共有ストレージ全体を /sdcard にマウントしますか？</string>
+    <string name="phone_storage_permission">この機能には Android のすべてのファイルへのアクセス権が必要です。許可した後、この画面に戻り、再度モードを選択してください。特定のフォルダだけを共有する場合は「Android フォルダを接続」を選択してください。</string>
     <string name="guest_start_services">システムサービスを起動</string>
     <string name="settings_home_launcher">MagicDesk をホームアプリの一覧に表示</string>
     <string name="settings_home_destination">デスクトップが開いていないときのホーム</string>

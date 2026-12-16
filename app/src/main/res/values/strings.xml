@@ -224,6 +224,9 @@
     <string name="command_app_guest_directory">Working directory inside Linux</string>
     <string name="command_app_linux_user">Linux user (optional)</string>
     <string name="guest_session_options">Launch options…</string>
+    <string name="phone_storage">Phone storage</string>
+    <string name="phone_storage_scope">Share all primary shared storage at /sdcard with new sessions of this environment?</string>
+    <string name="phone_storage_permission">Android requires all-files access for this option. After granting access, return here and choose a mode again. For a single folder, use Connect Android folder instead.</string>
     <string name="guest_start_services">Start system services</string>
     <string name="command_app_linux_user_hint">Launcher default</string>
     <string name="command_app_presentation">Open as</string>

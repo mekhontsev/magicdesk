@@ -1256,6 +1256,9 @@
     <string name="console_notification_settings">Paramètres des notifications du terminal</string>
     <string name="console_path_unknown">Chemin indisponible dans cette session.</string>
     <string name="guest_session_options">Options de lancement…</string>
+    <string name="phone_storage">Stockage du téléphone</string>
+    <string name="phone_storage_scope">Partager tout le stockage partagé principal sous /sdcard avec les nouvelles sessions de cet environnement ?</string>
+    <string name="phone_storage_permission">Android exige l’accès à tous les fichiers pour cette option. Après autorisation, revenez ici et choisissez à nouveau le mode. Pour un seul dossier, choisissez « Connecter un dossier Android ».</string>
     <string name="guest_start_services">Démarrer les services système</string>
     <string name="settings_home_launcher">Proposer MagicDesk comme application d’accueil</string>
     <string name="settings_home_destination">Accueil sans bureau ouvert</string>
