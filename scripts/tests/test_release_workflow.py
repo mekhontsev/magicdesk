@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 import textwrap
 import unittest
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -261,15 +262,24 @@ class WorkflowBoundaryTest(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         step = workflow.split("      - name: Prepare stable development assets\n", 1)[1].split("      - name:", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        for base_version, present in (("2.3", True), ("2.3.0.1", True), ("2.3", False)):
-            with self.subTest(base_version=base_version, present=present), tempfile.TemporaryDirectory() as temporary:
+        shroot = "1234567890" * 4
+        for base_version, present, embedded in (("2.3", True, shroot[:7]), ("2.3.0.1", True, shroot[:7]),
+                                                ("2.3", False, shroot[:7]), ("2.3", True, "badcafe")):
+            with self.subTest(base_version=base_version, present=present, embedded=embedded), \
+                    tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 download = root / "download"
                 download.mkdir()
                 version = base_version + "-dev.17.abcdef0"
-                (download / f"MagicDesk-{version}.apk").write_bytes(b"verified APK")
+                apk = download / f"MagicDesk-{version}.apk"
+                with zipfile.ZipFile(apk, "w") as package:
+                    package.writestr("lib/arm64-v8a/libshroot_cli.so", f"\x001.2.0+dev.g{embedded}\x00")
                 contents = f"# MagicDesk {base_version}\n\n- Implemented changes.\n"
                 with tarfile.open(download / "MagicDesk-source.tar.gz", "w:gz") as archive:
+                    revisions = f"MagicDesk/native/shroot/ {shroot}\n".encode()
+                    member = tarfile.TarInfo("MagicDesk/SOURCE_REVISIONS.txt")
+                    member.size = len(revisions)
+                    archive.addfile(member, io.BytesIO(revisions))
                     if present:
                         body = contents.encode("utf-8")
                         member = tarfile.TarInfo(f"MagicDesk/docs/releases/{base_version}.md")
@@ -285,16 +295,20 @@ class WorkflowBoundaryTest(unittest.TestCase):
                 }
                 result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
                                         cwd=root, env=environment, text=True, capture_output=True)
-                if not present:
+                if not present or embedded != shroot[:7]:
                     self.assertNotEqual(0, result.returncode)
                     self.assertFalse((root / "output").exists())
+                    if embedded != shroot[:7]:
+                        self.assertIn("Bundled Shroot does not match", result.stdout)
                     continue
                 self.assertEqual(0, result.returncode, result.stderr)
                 notes = (root / "development-notes.md").read_text(encoding="utf-8")
                 self.assertIn("preliminary", notes)
                 self.assertIn(version, notes)
                 self.assertTrue(notes.endswith(contents))
-                self.assertEqual(b"verified APK", (root / "dist/MagicDesk-development.apk").read_bytes())
+                self.assertIn(f"/shroot/commit/{shroot}", notes)
+                self.assertIn(f"shroot={shroot}\n", (root / "dist/BUILD.txt").read_text())
+                self.assertEqual(apk.read_bytes(), (root / "dist/MagicDesk-development.apk").read_bytes())
 
     def test_development_publication_uses_only_develop(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

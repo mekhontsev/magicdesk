@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host checks for shared nested-system readiness and TCP/UDP fixtures."""
 import _bootstrap
+from contextlib import ExitStack
 from pathlib import Path
 import io
 import errno
@@ -286,16 +287,20 @@ class BootHelpers(unittest.TestCase):
 
     def test_k3s_state_preparation_tracks_partial_creation(self):
         from k3s_fixture import prepare_node_state
-        suite, created = Mock(), []
-        suite.guest.return_value = ['shroot', '--store', '/selected']
+        suite = Mock()
+        prefix = ['shroot', '--store', '/selected', '--user', '0:0', '--env', 'PATH=' + GUEST_PATH]
         suite.observe.return_value = dict(exitCode=1, output='K3S_STATE_DIR /etc/rancher\nmkdir failed\n')
         with self.assertRaises(AssertionError):
-            prepare_node_state(suite, '/selected', created)
-        self.assertEqual([('/selected', '/etc/rancher')], created)
-        suite.guest.assert_called_once_with('/selected', '--user', '0:0', '--env', 'PATH=' + GUEST_PATH)
+            with ExitStack() as mounts:
+                prepare_node_state(suite, prefix, mounts)
+        self.assertEqual(prefix, suite.observe.call_args.args[0][:len(prefix)])
+        suite.command.assert_called_once_with([*prefix, '--', '/bin/sh', '-ec', 'exec "$@"',
+                                               'k3s', 'rmdir', '/etc/rancher'])
+        suite.command.reset_mock()
         suite.observe.return_value = dict(exitCode=0, output='')
-        prepare_node_state(suite, '/existing', created)
-        self.assertEqual([('/selected', '/etc/rancher')], created)
+        with ExitStack() as mounts:
+            prepare_node_state(suite, prefix, mounts)
+        suite.command.assert_not_called()
 
     def test_k3s_backups_stay_out_of_init_discovery(self):
         location = runpy.run_path(str((_bootstrap.SOURCE / 'tests/shroot/fixtures/k3s-boot.py')))['backup_location']

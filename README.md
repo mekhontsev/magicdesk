@@ -9,7 +9,7 @@ application launchers and automation connect the same tools whether or not a
 managed Desktop is running.
 
 **MagicDesk requires ARM64 Android 14+. Managed Desktop requires Android 15+.
-Running Linux with the bundled Shroot requires a Linux 5.15+ host kernel.**
+Running Linux with the bundled Shroot requires a [Linux 5.4+ host kernel](docs/shroot.md#requirements).**
 
 - **Android Desktop:** [set up Desktop](docs/getting-started.md#prepare-and-start-desktop),
   choose a display in Phone Control Panel and tap **Start desktop**. This uses

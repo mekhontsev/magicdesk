@@ -9,9 +9,12 @@ def baseVersionCode = providers.gradleProperty(
 def versionSuffix = providers.gradleProperty(
         'MAGICDESK_VERSION_SUFFIX').orNull
 // Stable source identity distinguishes local APKs sharing a version number.
-apply from: rootProject.file('gradle/x11-source.gradle')
+apply from: rootProject.file('gradle/source-revision.gradle')
+ext.magicDeskShrootVersionSuffix = versionSuffix?.startsWith('dev.')
+        ? '+dev.g' + magicDeskSourceRevision('native/shroot').take(7) : ''
 def sourceDigest = java.security.MessageDigest.getInstance('SHA-256')
-sourceDigest.update(magicDeskX11SourceRevision.getBytes('UTF-8'))
+sourceDigest.update(magicDeskSourceRevision('vendor/magicdesk-x11').getBytes('UTF-8'))
+sourceDigest.update(magicDeskShrootVersionSuffix.getBytes('UTF-8'))
 def sourceFiles = rootProject.fileTree('.') {
     include 'app/src/main/**', 'app/src/debug/**', 'hidden-api-stubs/src/main/**', 'gradle/**', 'native/**'
     // Native working trees may contain generated binaries and complete guest root filesystems.

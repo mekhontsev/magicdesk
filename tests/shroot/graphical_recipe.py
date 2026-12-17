@@ -34,9 +34,10 @@ def native_recipe_tools(command, cleanup, runtime):
 def compile_recipe(classes):
     repo = source_root()
     modules = {
-        'connection-runtime': ('LinuxConnectionContract', 'GuestNetworkProfile'),
+        'connection-runtime': ('LinuxConnectionContract', 'GuestNetworkProfile', 'GuestSessionOptions',
+                               'GuestSessionCommand', 'ShellCommandLine'),
         'app': ('LinuxGraphicalEnvironment', 'GuestGraphicalConnection', 'GuestLaunchPlan',
-                'GuestEnvironment', 'GuestSessionOptions', 'GraphicalProtocol', 'ShellCommandLine', 'LinuxAudioEnvironment', 'GamepadWire'),
+                'GuestEnvironment', 'GraphicalProtocol', 'LinuxAudioEnvironment', 'GamepadWire'),
     }
     sources = [Path(__file__).with_name('GraphicalRecipe.java'),
                *(repo / module / 'src/main/java/io/github/mekhontsev/magicdesk' / (name + '.java')

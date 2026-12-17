@@ -63,11 +63,15 @@ class MatrixFixtureTest(unittest.TestCase):
     def test_graphical_recipe_runs_on_the_host_jdk(self):
         with tempfile.TemporaryDirectory() as directory:
             installed_desktop.compile_recipe(Path(directory))
-            argv = ['java', '-cp', directory, 'io.github.mekhontsev.magicdesk.GraphicalRecipe',
-                    'managed', 'wayland', '/test/store', '/usr/bin/true']
-            recipe = subprocess.check_output(argv, text=True, timeout=10)
+            launcher = ['java', '-cp', directory, 'io.github.mekhontsev.magicdesk.GraphicalRecipe']
+            args = ['wayland', '/test/store', '/usr/bin/true']
+            recipe = subprocess.check_output([*launcher, 'managed', *args], text=True, timeout=10)
             self.assertIn('/test/store', recipe)
             self.assertIn('/tmp/magicdesk-wayland/wayland-0', recipe)
+            self.assertNotIn('shrootkit-init', recipe)
+            boot = subprocess.check_output([*launcher, 'boot', *args, 'alice'], text=True, timeout=10)
+            self.assertIn('shrootkit-init --session', boot)
+            self.assertLess(boot.index('alice'), boot.index('--user 0:0'))
 
     @unittest.skipUnless(sys.platform != 'win32' and shutil.which('bash'), 'POSIX guest command execution')
     def test_session_commands_have_stdin_without_inheriting_controller_input(self):
@@ -423,22 +427,31 @@ assert controller['execute']('probe', command) == 7
         output = ''.join(call.args[0] for call in console().write.call_args_list)
         self.assertIn('K3S_BOOT_CLEANUP False', output)
 
+    @staticmethod
+    def image_suite(*responses):
+        suite = Suite.__new__(Suite)
+        suite.image = '/image'
+        suite.command = Mock(side_effect=responses)
+        return suite
+
     def test_init_retirement_selects_only_its_exact_launch(self):
-        suite = Mock()
-        suite.image_command.side_effect = lambda *args: ['/image', *args]
-        suite.command.side_effect = [json.dumps(dict(label='other', launchId='untouched')) + '\n' +
-                                    json.dumps(dict(label='fixture', launchId='owned')), '']
+        suite = self.image_suite(json.dumps(dict(label='other', launchId='untouched')) + '\n' +
+                                 json.dumps(dict(label='fixture', launchId='owned')), '')
         init_fixture.stop_init_launch(suite, '/store', 'fixture')
         self.assertEqual([['/image', 'launches', '/store'], ['/image', 'stop', '/store', 'owned']],
                          [call.args[0] for call in suite.command.call_args_list])
 
     def test_init_retirement_does_not_guess_between_duplicate_labels(self):
-        suite = Mock()
-        suite.command.return_value = '\n'.join(json.dumps(dict(label='fixture', launchId=identity))
-                                                for identity in ('one', 'two'))
-        with self.assertRaises(AssertionError):
+        suite = self.image_suite('\n'.join(json.dumps(dict(label='fixture', launchId=identity))
+                                           for identity in ('one', 'two')))
+        with self.assertRaisesRegex(AssertionError, 'Ambiguous fixture label'):
             init_fixture.stop_init_launch(suite, '/store', 'fixture')
         suite.command.assert_called_once()
+
+    def test_init_retirement_accepts_an_already_exited_launch(self):
+        suite = self.image_suite('')
+        init_fixture.stop_init_launch(suite, '/store', 'fixture')
+        suite.command.assert_called_once_with(['/image', 'launches', '/store'], quiet=True)
 
     def test_retained_session_keeps_its_identity_and_helpers(self):
         for mode in ('app', 'shell'):
@@ -460,9 +473,7 @@ assert controller['execute']('probe', command) == 7
                 owner.execute.assert_not_called()
 
     def test_raw_store_never_resolves_a_name(self):
-        suite = Suite.__new__(Suite)
-        suite.image = '/image'
-        suite.command = Mock(side_effect=['', '{"format":17}', ''])
+        suite = self.image_suite('', '{"format":17}', '')
         result = suite.installed_environment('steamos', '/borrowed/store')
         self.assertEqual('/borrowed/store', result['store'])
         self.assertEqual([], result['launches'])

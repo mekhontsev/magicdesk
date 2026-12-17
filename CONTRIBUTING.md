@@ -143,8 +143,13 @@ CI checks out the two recorded commits. Local builds use the working trees,
 so inspect each with `git -C PATH status`. Ordinary MagicDesk staging ignores
 both checkouts to keep independent development out of APK updates.
 
-Select a verified Shroot release for an engine update. Set `ref` to its
-local tag reference (e.g. `refs/tags/v1.2.0`). For recipe qualification, use
+For a development build, set `ref` to the exact Shroot `develop` commit
+that passed Native CI and was published as the development prerelease.
+The signed development APK identifies that commit in `shroot --version`
+and the prerelease's `BUILD.txt`. CI builds the pinned sources, never a
+moving branch or downloaded binary. For a numbered MagicDesk release,
+select a verified Shroot release tag instead (e.g. `refs/tags/v1.2.0`).
+For recipe qualification, use
 `path=vendor/shrootkit` instead and select its published tag or commit.
 Stage the revision without switching either checkout:
 

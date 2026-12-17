@@ -293,11 +293,20 @@ jobs:
           version=${version%.apk}
           test -n "$version"
 
+          shroot=$(tar -xOzf download/MagicDesk-source.tar.gz MagicDesk/SOURCE_REVISIONS.txt |
+            awk '$1 == "MagicDesk/native/shroot/" {print $2}')
+          [[ "$shroot" =~ ^[0-9a-f]{40}$ ]]
+          if ! unzip -p "$source_apk" lib/arm64-v8a/libshroot_cli.so |
+              LC_ALL=C grep -aF "+dev.g${shroot:0:7}" >/dev/null; then
+            echo "::error::Bundled Shroot does not match the development source revision $shroot"
+            exit 1
+          fi
+
           mkdir -p dist
           cp "$source_apk" dist/MagicDesk-development.apk
           cp download/MagicDesk-source.tar.gz dist/MagicDesk-development-source.tar.gz
-          printf 'version=%s\ncommit=%s\nrun=%s\n' \
-            "$version" "$GITHUB_SHA" "$GITHUB_RUN_ID" \
+          printf 'version=%s\ncommit=%s\nrun=%s\nshroot=%s\n' \
+            "$version" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$shroot" \
             > dist/BUILD.txt
           (
             cd dist
@@ -309,6 +318,7 @@ jobs:
 
           - Version: \`$version\`
           - Commit: [\`${GITHUB_SHA:0:7}\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)
+          - Shroot: [\`${shroot:0:7}\`]($GITHUB_SERVER_URL/mekhontsev/shroot/commit/$shroot)
           - CI run: [\`$GITHUB_RUN_NUMBER\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
 
           The APK uses the same signing certificate as official MagicDesk releases.

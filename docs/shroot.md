@@ -13,8 +13,8 @@ or a managed MagicDesk Desktop.
 ## Requirements
 
 MagicDesk requires Android 14 or later. The bundled Shroot runs on ARM64
-with Linux 5.15 or later. The selected executor must have access to the
-[required kernel operations](https://github.com/mekhontsev/shroot/blob/v1.2.0/kernel-compatibility.md).
+with Linux 5.4 or later. The selected executor must have access to the
+[required kernel operations](https://github.com/mekhontsev/shroot/blob/339c7a91c2287fb86d74c73d47613db70389a0af/kernel-compatibility.md).
 To check your device, run `shroot --probe` in the
 [MagicDesk Console](getting-started.md#open-the-android-shell-console) you
 intend to use. A managed Desktop is optional and requires Android 15 or later.

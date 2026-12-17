@@ -14,9 +14,9 @@ branch for engine changes, not a detached HEAD. MagicDesk owns the Android
 adapters, Linux Capsule packaging and Android integration tests. ShrootKit
 owns installer recipes and their host tests in `vendor/shrootkit`.
 
-These projects advance independently. A push to one is not a reason to change
-the others. Integrate a verified Shroot release when MagicDesk needs it;
-update the ShrootKit test revision separately for recipe qualification.
+These projects advance independently. Pin a CI-verified Shroot development
+commit for MagicDesk development builds and a verified Shroot release for
+numbered releases. Update the ShrootKit test revision separately for recipe qualification.
 Publish each selected revision upstream before publishing its MagicDesk pin.
 
 Local builds and tests use the working checkouts; CI uses the recorded commits.

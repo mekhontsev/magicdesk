@@ -152,11 +152,13 @@ def configureGuest = tasks.register('configureGuestRuntime', Exec) {
     }
     inputs.properties nativeInputs
     inputs.property 'guestFixtures', guestFixtures
+    inputs.property 'shrootVersionSuffix', magicDeskShrootVersionSuffix
     outputs.file new File(guestBuild, 'build.ninja')
     doFirst {
         commandLine(['cmake', '-S', rootProject.file('native/shroot'), '-B', guestBuild,
                 '-G', 'Ninja', "-DANDROID_PLATFORM_LEVEL=${android.defaultConfig.minSdk}",
                 "-DSHROOT_BUILD_TESTS=${guestFixtures}", '-DSHROOT_BUILD_CURL_TOOL=ON',
+                "-DSHROOT_VERSION_SUFFIX=${magicDeskShrootVersionSuffix}",
                 '-DSHROOT_CURL_TOOL_CA_PATH=/apex/com.android.conscrypt/cacerts'] + cmakeAndroidTarget())
     }
 }
