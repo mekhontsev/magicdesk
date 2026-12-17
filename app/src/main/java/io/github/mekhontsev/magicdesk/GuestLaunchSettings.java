@@ -1,16 +1,17 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
+import io.github.mekhontsev.magicdesk.documents.PhoneStorage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.UUID;
 
 /** Each executor owns its launch files; their identity follows the store, not its display name. */
-final class GuestLaunchSettings {
+final class GuestLaunchSettings implements PhoneStorage.Settings {
     static final String DIR=".magicdesk-launch";
     final CommandExecution execution;
     final Path store;
-    private final String directory,base;
+    private final String directory,base,storageSuffix;
     static String scope(Context context,GuestEnvironmentCatalog.Entry entry) {
         return scope(new CommandExecution(context,entry.backend()), entry.store());
     }
@@ -36,6 +37,8 @@ final class GuestLaunchSettings {
         if (!execution.scope.equals(parts[0]+":"+parts[1])) throw new IOException("Linux executor identity changed");
         directory=ShellCommandLine.quote(execution.home+"/"+DIR+store.getParent());
         base=directory+"/"+store.getFileName();
+        // Shell has one HOME across Android profiles. Consent belongs to the client package.
+        storageSuffix=".storage."+context.getApplicationInfo().uid;
     }
     private static String run(ShellCommandSession session,String command) throws IOException {
         var r=session.execute(command);
@@ -48,6 +51,46 @@ final class GuestLaunchSettings {
                 "/.new.XXXXXXXX) || exit 1; trap 'rm -f -- \"$t\"' EXIT; printf '%s' "+
                 ShellCommandLine.quote(data)+" > \"$t\" && mv -f -- \"$t\" "+base+suffix+")");
     }
+    @Override public boolean needsAppGrant() { return execution.backend == DesktopExecBackend.APP; }
+
+    private static final String READ_STORAGE = """
+            md_access=OFF
+            if [ -f "$md_storage_file" ]; then
+                md_extra=
+                { IFS= read -r md_access && ! IFS= read -r md_extra && [ -z "$md_extra" ]; } < "$md_storage_file" ||
+                    { echo 'Incomplete phone storage setting' >&2; exit 1; }
+                case "$md_access" in
+                    READ_ONLY|READ_WRITE) ;;
+                    *) echo 'Invalid phone storage setting' >&2; exit 1 ;;
+                esac
+            fi
+            """;
+
+    @Override public PhoneStorage phoneStorage() throws IOException {
+        try (var session=execution.session("",false)) {
+            String mode=run(session,"(md_storage_file="+base+storageSuffix+"\n"+READ_STORAGE+"echo \"$md_access\")");
+            return PhoneStorage.valueOf(mode.strip());
+        }
+    }
+
+    @Override public void phoneStorage(PhoneStorage mode) throws IOException {
+        try (var session=execution.session("",false)) {
+            write(session,storageSuffix,mode==PhoneStorage.OFF ? null : mode.name()+"\n");
+        }
+    }
+
+    private static String storageArguments() {
+        return """
+                md_storage_file="$md_launch_file.storage.${MAGICDESK_COMMAND_UID:?Open a new MagicDesk console}"
+                """+READ_STORAGE+"""
+                case "$md_access" in
+                    READ_ONLY) set -- --magicdesk-phone-storage %s %s "$@" ;;
+                    READ_WRITE) set -- --magicdesk-phone-storage %s %s "$@" ;;
+                esac
+                """.formatted(PhoneStorage.READ_ONLY.option, PhoneStorage.TARGET,
+                        PhoneStorage.READ_WRITE.option, PhoneStorage.TARGET);
+    }
+
     GuestNetworkProfile network() throws IOException {
         try (var session=execution.session("",false)) {
             String value=run(session,"if [ -f "+base+".network ]; then cat -- "+base+".network; else printf 'host\\nend\\n'; fi");
@@ -69,7 +112,7 @@ final class GuestLaunchSettings {
                     md_launch_store=${md_store%/}
                     case "$md_launch_store/" in /*/../*|*/./*|*//*|[!/]*) md_launch_store=$(realpath -- "$md_store") || exit 1;; esac
                     md_launch_file="$md_launch_root$md_launch_store"
-                """+GuestFolderPublication.folderArguments()+"""
+                """+GuestFolderPublication.folderArguments()+storageArguments()+"""
                     if [ -f "$md_launch_file.network" ]; then
                         md_end=
                         {

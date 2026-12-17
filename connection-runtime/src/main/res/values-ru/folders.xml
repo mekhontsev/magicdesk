@@ -1,4 +1,9 @@
 <resources>
+    <string name="folder_storage">Память телефона (/sdcard)</string>
+    <string name="folder_storage_off">Отключено</string>
+    <string name="folder_storage_permission">Android разрешит приложению читать и изменять файлы в общей памяти, даже если для Linux выбрано только чтение. Отключение /sdcard не отзывает это разрешение. Для доступа к одной папке выберите «Подключить папку Android».</string>
+    <string name="folder_storage_settings">Открыть настройки</string>
+    <string name="folder_storage_denied">Разрешите этому приложению доступ ко всем файлам или отключите /sdcard в разделе «Общие папки».</string>
     <string name="folder_title">Общие папки</string>
     <string name="folder_connect">Подключить папку Android</string>
     <string name="folder_publish">Открыть доступ к папке Linux</string>

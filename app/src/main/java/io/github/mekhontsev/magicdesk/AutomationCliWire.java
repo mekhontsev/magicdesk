@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 /** Native clients transport arguments and bytes; the APK owns CLI syntax and command schemas. */
 final class AutomationCliWire {
     static final int MAGIC = 0x8d444301;
-    static final int LEASE = 1, INVOKE = 2;
+    static final int LEASE = 1, INVOKE = 2, PHONE_STORAGE = 3;
     static final int READ = 1, OUT = 2, ERR = 3, EXIT = 4;
 
     static String read(DataInputStream in, int limit) throws IOException {

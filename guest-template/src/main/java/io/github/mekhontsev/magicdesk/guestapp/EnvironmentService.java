@@ -159,12 +159,14 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
             Exception failure=null;
             try {
                 String nativeDir=getApplicationInfo().nativeLibraryDir;
+                var bindings=new java.util.ArrayList<>(grant.arguments());
+                bindings.addAll(io.github.mekhontsev.magicdesk.documents.PhoneStorage.capsule(this)
+                        .phoneStorage().arguments(this));
                 var folders=io.github.mekhontsev.magicdesk.documents.FolderMountLease.open(this,
                         io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, android.os.Process.myUid(),
                         (name,uid,timeout,receiver) -> new io.github.mekhontsev.magicdesk.UnixSocketEndpoint(
                                 name,uid,timeout,receiver,getCacheDir().toPath()));
                 resources.reserve().attach(folders);
-                var bindings=new java.util.ArrayList<>(grant.arguments());
                 bindings.addAll(folders.arguments());
                 var profile=io.github.mekhontsev.magicdesk.StandaloneNetwork.read(this);
                 if (grant.internet() && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)

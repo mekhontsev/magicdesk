@@ -1,4 +1,9 @@
 <resources>
+    <string name="folder_storage">Almacenamiento del teléfono (/sdcard)</string>
+    <string name="folder_storage_off">Desactivado</string>
+    <string name="folder_storage_permission">Android dará a esta aplicación acceso de lectura y escritura al almacenamiento compartido, incluso si eliges solo lectura para Linux. Desactivar /sdcard no revoca este permiso. Para compartir una sola carpeta, elige «Conectar carpeta de Android».</string>
+    <string name="folder_storage_settings">Abrir ajustes</string>
+    <string name="folder_storage_denied">Permite el acceso a todos los archivos o desactiva /sdcard en Carpetas compartidas.</string>
     <string name="folder_title">Carpetas compartidas</string>
     <string name="folder_connect">Conectar carpeta de Android</string>
     <string name="folder_publish">Compartir carpeta de Linux</string>

@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.widget.SimpleAdapter;
 import io.github.mekhontsev.magicdesk.connections.R;
 import android.widget.Button;
@@ -18,6 +19,7 @@ import java.util.function.Consumer;
 /** Non-exported. The calling environment, not a global "current Linux", owns the selection. */
 public class AndroidFoldersActivity extends Activity {
     public static final String SCOPE="scope", LABEL="label";
+    private static final int PICK_TREE=1, REQUEST_STORAGE=2;
     private final java.util.concurrent.ExecutorService worker=Executors.newSingleThreadExecutor();
     private FolderMounts catalog;
     private String scope;
@@ -32,6 +34,7 @@ public class AndroidFoldersActivity extends Activity {
     private int offered;
     private boolean writeSelected;
     private AlertDialog accessDialog;
+    private PhoneStorage pendingStorage;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -55,41 +58,42 @@ public class AndroidFoldersActivity extends Activity {
             v.setPadding(bars.left,bars.top,bars.right,bars.bottom); return insets;
         });
         setContentView(layout);
-        list.setOnItemClickListener((parent,v,pos,id) -> {
-            Row row=rows.get(pos);
-            boolean mounted=row.mount()!=null;
-            int action=mounted ? R.string.folder_forget : R.string.folder_stop;
-            int message=mounted ? R.string.folder_forget_message : R.string.folder_stop_message;
-            new AlertDialog.Builder(this).setTitle(action).setMessage(getString(message,row.path()))
-                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton(action,(dialog,i) ->
-                        work(() -> {
-                            if (mounted) { catalog.forget(row.mount()); changed(scope); }
-                            else provider.unpublish(row.publication());
-                            return true;
-                        },ok -> refresh())).show();
-        });
+        list.setOnItemClickListener((parent,v,pos,id) -> rows.get(pos).select().run());
         if (state!=null) {
             pending=state.getParcelable("tree",Uri.class); offered=state.getInt("offered");
             pendingName=state.getString("name");
             writeSelected=state.getBoolean("writeSelected");
+            String mode=state.getString("storage");
+            if (mode!=null) pendingStorage=PhoneStorage.valueOf(mode);
         }
-        refresh();
+        if (pendingStorage==null) refresh();
     }
     /** Publish the committed configuration to the selected executor. Runs on the IO worker. */
     protected void changed(String scope) throws Exception { }
-    private record Row(String path, String detail, FolderMounts.Mount mount, LinuxShare publication) { }
+    protected PhoneStorage.Settings storageSettings(String scope) throws java.io.IOException {
+        return PhoneStorage.capsule(this);
+    }
+
+    private record Row(String path, String detail, Runnable select) { }
 
     private void refresh() {
         work(() -> {
             var entries=new java.util.ArrayList<Row>();
+            entries.add(storageRow());
             for (var status:catalog.status(scope)) {
                 var mount=status.mount();
                 entries.add(new Row(mount.target(), "Android → Linux · " + getString(!status.available()
-                        ? R.string.folder_unavailable : mount.writable() ? R.string.folder_rw : R.string.folder_ro),mount,null));
+                        ? R.string.folder_unavailable : mount.writable() ? R.string.folder_rw : R.string.folder_ro),
+                        () -> confirmRemoval(mount.target(),R.string.folder_forget,R.string.folder_forget_message,() -> {
+                            catalog.forget(mount); changed(scope); return null;
+                        })));
             }
             for (var root:provider.shares(scope)) {
                 String path=(root.user().isEmpty() ? "" : root.user()+": ")+root.directory();
-                entries.add(new Row(path,"Linux → Android · "+getString(root.writable() ? R.string.folder_rw : R.string.folder_ro),null,root));
+                entries.add(new Row(path,"Linux → Android · "+getString(root.writable() ? R.string.folder_rw : R.string.folder_ro),
+                        () -> confirmRemoval(path,R.string.folder_stop,R.string.folder_stop_message,() -> {
+                            provider.unpublish(root); return null;
+                        })));
             }
             return entries;
         }, entries -> {
@@ -98,6 +102,82 @@ public class AndroidFoldersActivity extends Activity {
             list.setAdapter(new SimpleAdapter(this,labels,android.R.layout.simple_list_item_2,
                     new String[]{"path","mode"},new int[]{android.R.id.text1,android.R.id.text2}));
             if (pending!=null) access();
+        });
+    }
+
+    private void confirmRemoval(String path,int action,int message,Callable<Void> remove) {
+        new AlertDialog.Builder(this).setTitle(action).setMessage(getString(message,path))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(action,(dialog,i) -> work(remove,unused -> refresh())).show();
+    }
+
+    private String storageLabel(PhoneStorage mode) {
+        return getString(switch (mode) {
+            case OFF -> R.string.folder_storage_off;
+            case READ_ONLY -> R.string.folder_ro;
+            case READ_WRITE -> R.string.folder_rw;
+        });
+    }
+
+    private Row storageRow() {
+        String title=getString(R.string.folder_storage);
+        try {
+            var settings=storageSettings(scope);
+            PhoneStorage mode=settings.phoneStorage();
+            String detail=storageLabel(mode);
+            if (settings.missingGrant(mode)) detail+=" · "+getString(R.string.folder_unavailable);
+            return new Row(title,detail,() -> chooseStorage(settings,mode));
+        } catch (java.io.IOException | IllegalStateException | IllegalArgumentException error) {
+            // A bad launch record must not block removal of this mount or management of other grants.
+            return new Row(title,getString(R.string.folder_unavailable),() -> new AlertDialog.Builder(this)
+                    .setTitle(title).setMessage(error.getMessage())
+                    .setPositiveButton(R.string.folder_storage_off,(d,i) -> saveStorage(PhoneStorage.OFF))
+                    .setNegativeButton(android.R.string.cancel,null).show());
+        }
+    }
+
+    private void chooseStorage(PhoneStorage.Settings settings,PhoneStorage current) {
+        var choices=List.of(PhoneStorage.OFF,PhoneStorage.READ_ONLY,PhoneStorage.READ_WRITE);
+        String[] labels=choices.stream().map(this::storageLabel).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle(R.string.folder_storage)
+                .setSingleChoiceItems(labels,choices.indexOf(current),null)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(android.R.string.ok,(dialog,i) -> {
+                    int selected=((AlertDialog)dialog).getListView().getCheckedItemPosition();
+                    var mode=choices.get(selected);
+                    if (settings.missingGrant(mode)) requestStorage(mode);
+                    else if (mode!=current) saveStorage(mode);
+                    else refresh();
+                }).show();
+    }
+
+    private void requestStorage(PhoneStorage mode) {
+        new AlertDialog.Builder(this).setTitle(R.string.folder_storage)
+                .setMessage(R.string.folder_storage_permission)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.folder_storage_settings,(dialog,i) -> {
+                    pendingStorage=mode;
+                    try {
+                        startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.fromParts("package",getPackageName(),null)),REQUEST_STORAGE);
+                    } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                        pendingStorage=null;
+                        error(unavailable);
+                    }
+                }).show();
+    }
+
+    private void saveStorage(PhoneStorage mode) {
+        work(() -> {
+            var settings=storageSettings(scope);
+            if (settings.missingGrant(mode))
+                throw new java.io.IOException(getString(R.string.folder_storage_denied));
+            settings.phoneStorage(mode);
+            return storageLabel(mode);
+        },label -> {
+            android.widget.Toast.makeText(this,getString(R.string.folder_next,PhoneStorage.TARGET+": "+label),
+                    android.widget.Toast.LENGTH_LONG).show();
+            refresh();
         });
     }
 
@@ -130,12 +210,20 @@ public class AndroidFoldersActivity extends Activity {
 
     private void pick() {
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                FolderMounts.READ|FolderMounts.WRITE|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),1); }
+                FolderMounts.READ|FolderMounts.WRITE|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),PICK_TREE); }
         catch (RuntimeException e) { error(e); }
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if (request!=1) return;
+        if (request==REQUEST_STORAGE) {
+            var mode=pendingStorage;
+            pendingStorage=null;
+            // Android Settings does not return the permission in the activity result.
+            if (mode!=null && PhoneStorage.granted()) saveStorage(mode);
+            else refresh();
+            return;
+        }
+        if (request!=PICK_TREE) return;
         if (result!=RESULT_OK || data==null || data.getData()==null) return;
         if ((data.getFlags()&(FolderMounts.READ|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)) !=
                 (FolderMounts.READ|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)) {
@@ -199,6 +287,7 @@ public class AndroidFoldersActivity extends Activity {
         state.putParcelable("tree",pending); state.putInt("offered",offered);
         state.putString("name",pendingName);
         state.putBoolean("writeSelected",writeSelected);
+        if (pendingStorage!=null) state.putString("storage",pendingStorage.name());
     }
     @Override protected void onDestroy() {
         if (accessDialog!=null) accessDialog.dismiss();

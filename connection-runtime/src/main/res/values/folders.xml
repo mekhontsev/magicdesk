@@ -1,4 +1,9 @@
 <resources>
+    <string name="folder_storage">Phone storage (/sdcard)</string>
+    <string name="folder_storage_off">Off</string>
+    <string name="folder_storage_permission">Android grants this app read and write access to shared storage, even if you select read only for Linux. Turning off /sdcard does not revoke that permission. To share just one folder, use Connect Android folder instead.</string>
+    <string name="folder_storage_settings">Open settings</string>
+    <string name="folder_storage_denied">Allow all files access for this app or turn off /sdcard in Shared folders.</string>
     <string name="folder_title">Shared folders</string>
     <string name="folder_connect">Connect Android folder</string>
     <string name="folder_publish">Share Linux folder</string>

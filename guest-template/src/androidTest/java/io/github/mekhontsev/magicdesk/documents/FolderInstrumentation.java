@@ -20,7 +20,8 @@ public final class FolderInstrumentation extends Instrumentation {
     @Override public void onStart() {
         var report=new Bundle();
         try {
-            String outcome=options.containsKey("publication") ? publication(options.getString("publication"))
+            String outcome=options.containsKey("storage") ? storage(options.getString("storage"))
+                    : options.containsKey("publication") ? publication(options.getString("publication"))
                     : options.containsKey("online") ? io.github.mekhontsev.magicdesk.guestapp.NetworkQualification.verify(
                     getTargetContext(),Boolean.parseBoolean(options.getString("online")),options.getString("rootfs")) : test();
             report.putString("stream","PASS "+outcome+"\n"); finish(Activity.RESULT_OK,report);
@@ -28,6 +29,42 @@ public final class FolderInstrumentation extends Instrumentation {
         catch (Throwable e) { report.putString("stream",android.util.Log.getStackTraceString(e)); finish(Activity.RESULT_CANCELED,report); }
     }
     private static void check(boolean ok,String message) { if (!ok) throw new AssertionError(message); }
+
+    private String storage(String expected) throws Exception {
+        var app=getTargetContext();
+        check(expected.equals("granted") || expected.equals("denied"),"unknown storage phase");
+        boolean granted=expected.equals("granted");
+        check(PhoneStorage.granted()==granted,"unexpected Android permission");
+        check(PhoneStorage.primary(app,false).getCanonicalFile().equals(
+                new java.io.File("/sdcard").getCanonicalFile()),"Shell source must use the client profile");
+        var settings=PhoneStorage.capsule(app);
+        check(settings.needsAppGrant(),"capsule requires its own permission");
+        check(settings.phoneStorage()==PhoneStorage.OFF,"requires default storage settings");
+        check(settings.phoneStorage().arguments(app).isEmpty(),"default mount");
+        try {
+            for (var mode:java.util.List.of(PhoneStorage.READ_ONLY,PhoneStorage.READ_WRITE)) {
+                settings.phoneStorage(mode);
+                var saved=PhoneStorage.capsule(app).phoneStorage();
+                check(saved==mode,"mode round trip");
+                if (granted) {
+                    var args=saved.arguments(app);
+                    check(args.size()==3 && args.get(0).equals(mode==PhoneStorage.READ_ONLY ?
+                            "--bind-ro-create" : "--bind-create") && args.get(2).equals("/sdcard"),"bind arguments");
+                    check(new java.io.File(args.get(1)).getCanonicalFile().equals(
+                            new java.io.File("/sdcard").getCanonicalFile()),"wrong profile");
+                } else {
+                    try {
+                        saved.arguments(app);
+                        throw new AssertionError("configured mount ignored without grant");
+                    } catch (IOException denied) {
+                        check(denied.getMessage().contains("/sdcard"),"actionable denial");
+                    }
+                }
+            }
+        } finally { settings.phoneStorage(PhoneStorage.OFF); }
+        check(PhoneStorage.capsule(app).phoneStorage().arguments(app).isEmpty(),"cannot disable mount");
+        return "phone storage "+expected+", both modes and disconnect";
+    }
     private static ByteBuffer bytes(int size) { return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN); }
     private static ByteBuffer call(LocalSocket socket,int op,long ino,byte[] body,int expected) throws Exception {
         var req=bytes(40+body.length); req.putInt(req.capacity()).putInt(op).putLong(71).putLong(ino);

@@ -1,4 +1,9 @@
 <resources>
+    <string name="folder_storage">手机存储空间 (/sdcard)</string>
+    <string name="folder_storage_off">关闭</string>
+    <string name="folder_storage_permission">即使为 Linux 选择只读，Android 也会授予此应用读写共享存储空间的权限。关闭 /sdcard 不会撤销该权限。如只需共享一个文件夹，请选择“连接 Android 文件夹”。</string>
+    <string name="folder_storage_settings">打开设置</string>
+    <string name="folder_storage_denied">请允许此应用访问所有文件，或在“共享文件夹”中关闭 /sdcard。</string>
     <string name="folder_title">共享文件夹</string>
     <string name="folder_connect">连接 Android 文件夹</string>
     <string name="folder_publish">共享 Linux 文件夹</string>

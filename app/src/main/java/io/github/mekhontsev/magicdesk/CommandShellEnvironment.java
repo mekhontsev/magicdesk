@@ -16,18 +16,20 @@ final class CommandShellEnvironment {
 
     private CommandShellEnvironment() { }
 
-    static void configure(String endpoint, String apk, String libraries) throws IOException {
-        configure(endpoint, apk, libraries, Path.of(ShellExecutionEnvironment.prepareToolsDirectory()), false);
+    static void configure(String endpoint, String apk, android.content.pm.ApplicationInfo client) throws IOException {
+        configure(endpoint, apk, client, Path.of(ShellExecutionEnvironment.prepareToolsDirectory()), false);
     }
 
     static void configureLocal(android.content.Context context, String endpoint) throws IOException {
         var paths = RuntimeDataPaths.selected(android.system.Os.getuid(), context.getDataDir().toPath());
         paths.prepare();
-        configure(endpoint, context.getApplicationInfo().sourceDir, context.getApplicationInfo().nativeLibraryDir,
+        configure(endpoint, context.getApplicationInfo().sourceDir, context.getApplicationInfo(),
                 paths.tools(), true);
     }
 
-    private static void configure(String endpoint, String apk, String libraries, Path directory, boolean interpreted) throws IOException {
+    private static void configure(String endpoint, String apk, android.content.pm.ApplicationInfo client,
+            Path directory, boolean interpreted) throws IOException {
+        String libraries=client.nativeLibraryDir;
         if (endpoint == null || !endpoint.contains(":") || apk == null || !apk.startsWith("/")) {
             throw new IllegalArgumentException("Invalid command environment");
         }
@@ -45,7 +47,8 @@ final class CommandShellEnvironment {
             }
         }
         Files.deleteIfExists(directory.resolve("magicdesk-guest"));
-        sValues = new Values(endpoint, apk, libraries, interpreted ? directory.resolve("functions").toString() : null);
+        sValues = new Values(endpoint, apk, libraries, Integer.toString(client.uid),
+                interpreted ? directory.resolve("functions").toString() : null);
     }
 
     static void apply(Map<String, String> environment) {
@@ -54,6 +57,7 @@ final class CommandShellEnvironment {
         environment.remove(MagicDeskCli.ENDPOINT_ENV);
         environment.remove(APK_ENV);
         environment.remove("MAGICDESK_COMMAND_BUILD");
+        environment.remove("MAGICDESK_COMMAND_UID");
         environment.remove("MAGICDESK_COMMAND_CLIENT");
         environment.remove("MAGICDESK_COMMAND_BRIDGE");
         environment.remove(GuestRuntimeCommand.LIBRARIES_ENV);
@@ -62,6 +66,7 @@ final class CommandShellEnvironment {
         if (values == null) return;
         environment.put(MagicDeskCli.ENDPOINT_ENV, values.endpoint);
         environment.put("MAGICDESK_COMMAND_BUILD", BuildConfig.SOURCE_ID);
+        environment.put("MAGICDESK_COMMAND_UID", values.clientUid);
         environment.put("MAGICDESK_COMMAND_CLIENT", values.libraries + "/libmagicdesk_command_client.so");
         environment.put("MAGICDESK_COMMAND_BRIDGE", values.libraries + "/libmagicdesk_command_bridge.so");
         environment.put(APK_ENV, values.apk);
@@ -99,5 +104,5 @@ final class CommandShellEnvironment {
                 + ") || exit 1\nexport PATH=\"${HOME:?}/.local/libexec/magicdesk:$PATH\"\n";
     }
 
-    private record Values(String endpoint, String apk, String libraries, String functions) { }
+    private record Values(String endpoint, String apk, String libraries, String clientUid, String functions) { }
 }

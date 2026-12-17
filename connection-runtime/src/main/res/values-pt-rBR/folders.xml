@@ -1,4 +1,9 @@
 <resources>
+    <string name="folder_storage">Armazenamento do telefone (/sdcard)</string>
+    <string name="folder_storage_off">Desativado</string>
+    <string name="folder_storage_permission">O Android permite que este app leia e grave no armazenamento compartilhado mesmo que você escolha somente leitura para o Linux. Desativar /sdcard não revoga essa permissão. Para compartilhar uma única pasta, use “Conectar pasta do Android”.</string>
+    <string name="folder_storage_settings">Abrir configurações</string>
+    <string name="folder_storage_denied">Permita que o app acesse todos os arquivos ou desative /sdcard em Pastas compartilhadas.</string>
     <string name="folder_title">Pastas compartilhadas</string>
     <string name="folder_connect">Conectar pasta do Android</string>
     <string name="folder_publish">Compartilhar pasta do Linux</string>

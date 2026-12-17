@@ -272,6 +272,16 @@ invocation before building the other (output names are shared):
 
 In the Android Shell, set `source=io.github.mekhontsev.magicdesk.guesttemplate`
 and `runner=io.github.mekhontsev.magicdesk.documents.FolderInstrumentation`.
+On a fresh source fixture, test **Phone storage** with the package's Android
+all-files permission disabled. Repeat with the permission enabled for this
+fixture only, then revoke it. Both phases check the two access modes and
+disconnect, without editing files in shared storage:
+
+```sh
+am instrument -w -e storage denied "$source.test/$runner"
+am instrument -w -e storage granted "$source.test/$runner"
+```
+
 Run each phase separately and require `PASS`:
 
 ```sh

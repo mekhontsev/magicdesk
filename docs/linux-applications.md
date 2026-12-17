@@ -133,6 +133,23 @@ Provider capabilities determine which edits are possible. Atomic replacement,
 recursive deletion through `rmdir`, Unix ownership and executable files are not
 provided. A provider returning a non-seekable descriptor may not support random IO.
 
+**Phone storage (`/sdcard`).** For a single folder, prefer **Connect Android
+folder**. To use the primary shared storage of the current Android profile,
+including Download, select **Phone storage (/sdcard)** and choose **Read only**
+or **Read and write**. The setting is off by default and applies to new sessions
+of this environment. It mounts the storage directly, without a document provider.
+
+User environments require Android's **All files access** for MagicDesk. Each
+Linux Capsule needs its own grant. Android grants the entire app read and write
+access, even when the Linux mount is read-only. **Off** removes the mount from
+future launches; revoke the app permission separately in Android Settings.
+Shell uses the existing command service's access, not an app permission.
+Android restrictions on private files still apply.
+
+If the selected storage is unavailable, the launch fails rather than writing to
+a local Linux directory under the same name. Restore access or choose **Off**.
+The mounted files and permission are not included in Linux backups.
+
 ## Optional MagicDesk Connection
 
 To show a graphical program from a separate Linux APK:

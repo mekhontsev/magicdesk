@@ -2,10 +2,25 @@
 #include "wire.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+/* The authenticated app supplies its profile's path, never a descriptor.
+ * The calling executor still has to be able to access it itself. */
+static int phone_storage(char path[PATH_MAX], int writable) {
+    int fd = md_command_connect(getenv("MAGICDESK_COMMAND_ENDPOINT"), getenv("MAGICDESK_COMMAND_BUILD"),
+                                MD_COMMAND_PHONE_STORAGE);
+    if (fd < 0) return fd;
+    int r = md_command_number(fd, getuid());
+    if (!r) r = md_command_read_text(fd, path, PATH_MAX);
+    close(fd);
+    if (r) return r;
+    if (path[0] != '/') return -EACCES;
+    return access(path, R_OK | X_OK | (writable ? W_OK : 0)) ? -errno : 0;
+}
 
 /* Application adapter only. Shroot receives ordinary attachments, environment
  * and an opaque owner FD; registration never enters its syscall engine. */
@@ -26,12 +41,25 @@ int md_command_shroot(int argc, char **argv) {
     if (!command) return 125;
     int count = 0, enabled = 0, at = prefix, explicit_network = 0, defaults = 0;
     char *fallback_network = NULL;
+    char storage[PATH_MAX];
+    int storage_access = 0;
     for (int i = 0; i < prefix; ++i) command[count++] = argv[i];
     while (at < argc && strcmp(argv[at], "--")) {
         const char *option = argv[at++];
         if (!strcmp(option, "--magicdesk")) {
             if (enabled) { free(command); return 2; }
             enabled = 1; continue;
+        }
+        if (!strcmp(option, "--magicdesk-phone-storage")) {
+            if (storage_access || at + 2 > argc || strcmp(argv[at+1], "/sdcard")
+                    || (strcmp(argv[at], "--bind-ro-create") && strcmp(argv[at], "--bind-create"))) {
+                free(command); return 2;
+            }
+            storage_access = !strcmp(argv[at], "--bind-create") ? W_OK : R_OK;
+            command[count++] = argv[at++];
+            command[count++] = storage;
+            command[count++] = argv[at++];
+            continue;
         }
         if (!strcmp(option,"--magicdesk-fallback-network")) {
             if (at == argc || fallback_network) { free(command); return 2; }
@@ -62,6 +90,15 @@ int md_command_shroot(int argc, char **argv) {
     } else if (!explicit_network && fallback_network) {
         command[count++]="--network";
         command[count++]=fallback_network;
+    }
+    if (storage_access) {
+        int result = phone_storage(storage, storage_access == W_OK);
+        if (result) {
+            fprintf(stderr, "Phone storage unavailable (%s). Check access or turn off /sdcard in Shared folders.\n",
+                    strerror(-result));
+            free(command);
+            return 125;
+        }
     }
     char *authority = NULL, *endpoint = NULL, *build = NULL;
     const char *x11 = getenv("MAGICDESK_X11_AUTHORITY");

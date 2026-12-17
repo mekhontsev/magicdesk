@@ -136,7 +136,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override public void configureCommandEnvironment(String endpoint, String apk) {
-        try { CommandShellEnvironment.configure(endpoint, apk, mContext.getApplicationInfo().nativeLibraryDir); }
+        try { CommandShellEnvironment.configure(endpoint, apk, mContext.getApplicationInfo()); }
         catch (IOException error) { throw FailureDiagnostics.binderFailure("Cannot prepare shell commands", error); }
     }
 

@@ -265,7 +265,9 @@ Choose **Shared folders** on a User or Shell environment in **Shroot environment
 **Connect Android folder** mounts a selection under `/mnt/android` in new
 sessions. **Share Linux folder** makes an existing Linux directory available
 in Android's file picker. Shell folders need the original command service
-identity; User folders do not. See [Shared folders](linux-applications.md#shared-folders)
+identity; User folders do not. **Phone storage (/sdcard)** is a separate,
+optional native mount of the current profile's shared storage. See
+[Shared folders](linux-applications.md#shared-folders)
 for access modes, revocation and sharing between capsules.
 
 To move or back up a distribution, stop its launches first. In the owning

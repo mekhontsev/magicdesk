@@ -1,4 +1,9 @@
 <resources>
+    <string name="folder_storage">端末のストレージ (/sdcard)</string>
+    <string name="folder_storage_off">オフ</string>
+    <string name="folder_storage_permission">Linux で読み取り専用を選んでも、Android はこのアプリに共有ストレージの読み書きを許可します。/sdcard をオフにしても許可は取り消されません。特定のフォルダだけを共有するには「Android フォルダを接続」を選んでください。</string>
+    <string name="folder_storage_settings">設定を開く</string>
+    <string name="folder_storage_denied">このアプリにすべてのファイルへのアクセスを許可するか、共有フォルダで /sdcard をオフにしてください。</string>
     <string name="folder_title">共有フォルダ</string>
     <string name="folder_connect">Android フォルダを接続</string>
     <string name="folder_publish">Linux フォルダを共有</string>

@@ -1,4 +1,9 @@
 <resources>
+    <string name="folder_storage">Telefonspeicher (/sdcard)</string>
+    <string name="folder_storage_off">Aus</string>
+    <string name="folder_storage_permission">Android gewährt dieser App Lese- und Schreibzugriff auf den gemeinsamen Speicher, auch wenn Linux nur lesen darf. Das Ausschalten von /sdcard entzieht diese Berechtigung nicht. Für einen einzigen Ordner wählen Sie stattdessen „Android-Ordner verbinden“.</string>
+    <string name="folder_storage_settings">Einstellungen öffnen</string>
+    <string name="folder_storage_denied">Gewähren Sie der App Zugriff auf alle Dateien oder deaktivieren Sie /sdcard unter „Freigegebene Ordner“.</string>
     <string name="folder_title">Freigegebene Ordner</string>
     <string name="folder_connect">Android-Ordner verbinden</string>
     <string name="folder_publish">Linux-Ordner freigeben</string>

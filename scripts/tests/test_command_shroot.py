@@ -50,30 +50,39 @@ class ShrootAdapter(unittest.TestCase):
     def delegated(self, args, binary=None):
         return self.with_lease(lambda endpoint: self.run_adapter(args, endpoint, binary))
 
-    def with_lease(self, invoke):
+    def handshake(self, client, operation, storage):
+        client.settimeout(10)
+        def read(size):
+            value = b''
+            while len(value) < size:
+                part = client.recv(size - len(value))
+                if not part:
+                    raise AssertionError('short handshake')
+                value += part
+            return value
+        def number():
+            return struct.unpack('!I', read(4))[0]
+        self.assertEqual(number(), 0x8d444301)
+        self.assertEqual(number(), operation)
+        self.assertEqual(read(number()), b'M' * 43)
+        self.assertEqual(read(number()), b'fixture')
+        if operation == 3:
+            self.assertEqual(number(), os.getuid())
+            client.sendall(struct.pack('!I', len(storage)) + storage)
+        else:
+            client.sendall(struct.pack('!II', 0, 43) + b'D' * 43)
+        self.assertEqual(client.recv(1), b'', 'channel outlived launch')
+
+    def with_lease(self, invoke, storage=None, lease=True):
         errors = []
+        operations = ([3] if storage is not None else []) + ([1] if lease else [])
         with socket.socket() as server:
             server.bind(('127.0.0.1', 0)); server.listen(); server.settimeout(10)
             def serve():
                 try:
-                    with server.accept()[0] as client:
-                        client.settimeout(10)
-                        def read(size):
-                            value = b''
-                            while len(value) < size:
-                                part = client.recv(size - len(value))
-                                if not part:
-                                    raise AssertionError('short handshake')
-                                value += part
-                            return value
-                        def number():
-                            return struct.unpack('!I', read(4))[0]
-                        self.assertEqual(number(), 0x8d444301)
-                        self.assertEqual(number(), 1)
-                        self.assertEqual(read(number()), b'M' * 43)
-                        self.assertEqual(read(number()), b'fixture')
-                        client.sendall(struct.pack('!II', 0, 43) + b'D' * 43)
-                        self.assertEqual(client.recv(1), b'', 'lease outlived launch')
+                    for operation in operations:
+                        with server.accept()[0] as client:
+                            self.handshake(client, operation, storage)
                 except BaseException as error:
                     errors.append(error)
             thread = threading.Thread(target=serve)
@@ -128,6 +137,35 @@ class ShrootAdapter(unittest.TestCase):
                 self.assertTrue(value['endpoint'].endswith('D' * 43))
                 self.assertEqual(args[args.index('--path-prefix') + 1], '/run/magicdesk')
                 self.assertEqual(args[args.index('--bind-ro-create') + 1:][:2], [str(self.root), '/run/magicdesk'])
+
+    def test_storage_is_resolved_for_each_launch_before_delegation(self):
+        source = self.root / "shared storage '"
+        source.mkdir()
+        for flag, delegate in [('--bind-ro-create', False), ('--bind-create', True)]:
+            args = ['exec', '/store', '--magicdesk-phone-storage', flag, '/sdcard']
+            if delegate:
+                args.append('--magicdesk')
+            args.extend(['--', '/bin/echo', '--magicdesk-phone-storage'])
+            result = self.with_lease(lambda endpoint: self.run_adapter(args, endpoint),
+                                     storage=os.fsencode(source), lease=delegate)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            value = json.loads(result.stdout)
+            self.assertEqual(value['owner'], delegate)
+            self.assertEqual(value['args'][2:5], [flag, str(source), '/sdcard'])
+            self.assertEqual(value['args'][-3:], args[-3:])
+        for bad in (b'', b'relative', b'/invalid\x00extra', os.fsencode(source / 'absent')):
+            result = self.with_lease(lambda endpoint: self.run_adapter(args, endpoint),
+                                     storage=bad, lease=False)
+            self.assertEqual(result.returncode, 125)
+            self.assertIn('/sdcard', result.stderr)
+            self.assertEqual(result.stdout, '')
+        self.assertEqual(self.run_adapter(args).returncode, 125)
+
+    def test_storage_adapter_rejects_malformed_and_duplicate_options(self):
+        marker = ['--magicdesk-phone-storage', '--bind-create', '/sdcard']
+        for options in (marker[:1], marker[:2], marker * 2, [marker[0], '--env', '/sdcard'],
+                        [marker[0], marker[1], '/other']):
+            self.assertEqual(self.run_adapter(['login', '/store', *options]).returncode, 2)
 
     def test_guest_argument_is_not_an_integration_option(self):
         result = self.run_adapter(['--store', '/store', '--', '/bin/echo', '--magicdesk'])
