@@ -85,6 +85,6 @@ final class ThemeBundleFormat {
             hash.update(ByteBuffer.allocate(8).putLong(entry.bytes()).array());
             hash.update(entry.sha256().getBytes(StandardCharsets.US_ASCII));
         }
-        return ThemeBundleFiles.hex(hash.digest());
+        return Hex.encode(hash.digest());
     }
 }

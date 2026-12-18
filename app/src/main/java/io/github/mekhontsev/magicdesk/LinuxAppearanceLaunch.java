@@ -21,7 +21,7 @@ final class LinuxAppearanceLaunch {
         new SecureRandom().nextBytes(secret);
         Map<String, String> values = new LinkedHashMap<>();
         values.put(SOCKET, "magicdesk-appearance-" + UUID.randomUUID());
-        values.put("MAGICDESK_APPEARANCE_TOKEN", java.util.HexFormat.of().formatHex(secret));
+        values.put("MAGICDESK_APPEARANCE_TOKEN", Hex.encode(secret));
         values.put("MAGICDESK_COLOR_SCHEME", Integer.toString(
                 io.github.mekhontsev.magicdesk.hosted.HostedColorScheme.require(scheme)));
         environment = java.util.Collections.unmodifiableMap(values);

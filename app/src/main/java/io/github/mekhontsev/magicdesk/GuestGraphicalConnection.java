@@ -46,6 +46,7 @@ final class GuestGraphicalConnection {
                 + " --env \"MAGICDESK_AUTOMATION_SOCKET=${MAGICDESK_AUTOMATION_SOCKET:-}\""
                 + " --env \"MAGICDESK_AUTOMATION_TOKEN=${MAGICDESK_AUTOMATION_TOKEN:-}\""
                 + " --env MAGICDESK_AUTOMATION_HELPER=" + SETTINGS_HELPER
+                + AndroidWindowEnvironment.guestArguments(HELPERS, protocol)
                 + " --env \"MAGICDESK_APPEARANCE_SOCKET=${MAGICDESK_APPEARANCE_SOCKET:-}\""
                 + " --env \"MAGICDESK_APPEARANCE_TOKEN=${MAGICDESK_APPEARANCE_TOKEN:-}\""
                 + " --env \"MAGICDESK_GUEST_FILES_SOCKET=$MAGICDESK_GUEST_FILES_SOCKET\""

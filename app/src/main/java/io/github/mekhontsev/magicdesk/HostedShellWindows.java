@@ -74,8 +74,8 @@ final class HostedShellWindows implements AutoCloseable {
 
     CompletableFuture<Void> presented(long id) {
         var entry = windows.get(id);
-        return entry == null ? CompletableFuture.failedFuture(new IllegalStateException("Shell surface is not hosted"))
-                : entry.receipt.copy();
+        return entry == null ? FutureResults.failed(new IllegalStateException("Shell surface is not hosted"))
+                : FutureResults.view(entry.receipt);
     }
 
     private void reconcile() {

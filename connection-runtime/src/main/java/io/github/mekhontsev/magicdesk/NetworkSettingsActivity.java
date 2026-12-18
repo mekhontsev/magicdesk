@@ -46,7 +46,7 @@ public class NetworkSettingsActivity extends Activity {
         setContentView(layout);
         if (state!=null && state.containsKey("mode")) {
             modes.check(switch(state.getString("mode","host")) { case "bridge" -> managed; case "none" -> offline; default -> host; });
-            for (var row:state.getParcelableArrayList("rows",Bundle.class))
+            for (var row:TypedExtras.list(state, "rows",Bundle.class))
                 add(row.getString("host"),row.getString("guest"),row.getBoolean("external"),row.getBoolean("udp"));
             loaded=true;
         } else {

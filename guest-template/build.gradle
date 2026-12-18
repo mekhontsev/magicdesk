@@ -1,23 +1,19 @@
 plugins { id 'com.android.application' }
 
+apply from: file('../gradle/android-runtime.gradle')
+
 configurations.matching { it.name in ['releaseRuntimeClasspath', 'releaseCompileClasspath',
                                       'debugRuntimeClasspath', 'debugCompileClasspath'] }.configureEach {
     exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
 }
 android {
     namespace = 'io.github.mekhontsev.magicdesk.guestapp'
-    compileSdk = 37
     defaultConfig {
         applicationId = 'io.github.mekhontsev.magicdesk.guesttemplate'
-        minSdk = 34
         targetSdk = 37
         testInstrumentationRunner = 'io.github.mekhontsev.magicdesk.documents.FolderInstrumentation'
         versionCode = providers.gradleProperty('magicDeskVersionCode').get().toInteger()
         versionName = providers.gradleProperty('magicDeskVersionName').get()
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { jniLibs { useLegacyPackaging = true } }
     buildTypes {
@@ -46,9 +42,9 @@ def folderRootfs = providers.gradleProperty('magicDeskFolderRootfs')
 if (folderRootfs.isPresent()) {
     def fixture = layout.buildDirectory.dir('generated/folderFixture').get()
     def prepare = tasks.register('prepareFolderFixture', Sync) {
-        dependsOn ':app:packageGuestRuntime', ':app:buildMagicDeskGuestFiles'
+        dependsOn ':app:packageGuestRuntime', ':app:buildMagicDeskGuestFiles', ':app:buildMagicDeskDescriptors'
         from(project(':app').layout.buildDirectory.dir('generated/magicdeskNative')) {
-            include 'arm64-v8a/libshroot*.so', 'arm64-v8a/libmagicdesk_guest_files.so'
+            include 'arm64-v8a/libshroot*.so', 'arm64-v8a/libmagicdesk_guest_files.so', 'arm64-v8a/libmagicdesk_descriptors.so'
             into 'jniLibs'
         }
         from(rootProject.file(folderRootfs.get())) {

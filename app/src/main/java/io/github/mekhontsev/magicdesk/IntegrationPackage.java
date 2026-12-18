@@ -57,7 +57,7 @@ enum IntegrationPackage {
         static final Map<IntegrationPackage, String> PACKAGES = snapshot(CONFIGURED, name -> {
             try {
                 MagicDeskApplication.applicationContext().getPackageManager().getPackageInfo(name,
-                        PackageManager.PackageInfoFlags.of(0));
+                        0);
                 return true;
             } catch (PackageManager.NameNotFoundException error) {
                 return false;

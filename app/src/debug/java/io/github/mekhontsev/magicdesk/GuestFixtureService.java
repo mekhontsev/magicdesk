@@ -29,7 +29,8 @@ public final class GuestFixtureService extends Service {
         startForeground(NOTIFICATION, new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("Shroot tests").setOngoing(true).build(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                android.os.Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        : ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE);
         String id = intent == null ? null : intent.getStringExtra("runId");
         if (id == null || !id.matches("[A-Za-z0-9_-]{1,64}")) {
             if (runs.isEmpty()) stopSelfResult(latestStartId);

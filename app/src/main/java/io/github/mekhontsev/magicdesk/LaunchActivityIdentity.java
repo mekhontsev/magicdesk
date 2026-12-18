@@ -46,7 +46,7 @@ final class LaunchActivityIdentity {
         try {
             final ActivityInfo info = packageManager.getActivityInfo(
                     requestedComponent,
-                    PackageManager.ComponentInfoFlags.of(0));
+                    0);
             if (info.targetActivity != null
                     && !info.targetActivity.isEmpty()) {
                 resolvedComponent = ComponentName.createRelative(

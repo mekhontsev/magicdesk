@@ -1,6 +1,6 @@
 # Privilege Boundaries
 
-The APK baseline is Android 14; managed Desktop requires Android 15. Ordinary
+The APK baseline is Android 11; managed Desktop requires Android 15. Ordinary
 UI, shared services, Desktop ownership and client authorization are separate
 boundaries. A missing Desktop capability does not disable an independent tool.
 
@@ -27,7 +27,8 @@ boundaries. A missing Desktop capability does not disable an independent tool.
 | Embedded Wayland servers and clients | User route: app-UID compositor and clients, including routed Shroot connections. Termux route: selected Termux UID and private named socket. Shell route: app-UID compositor and one inherited connection, or explicit Shroot routes for independent clients. Root chroot route: app-UID compositor and a session-owned broker under the already-selected root executor, with verified anonymous-buffer admission. No renderer elevation or global SELinux changes. |
 | MCP request | Listener token and grants, followed by the operation's service and Android permission checks |
 | External `RUN_COMMAND` | Explicit Android permission plus the local external-command opt-in; verified caller identity and the selected executor's prerequisites. Separate from MCP grants. Delegate only to trusted apps; see [External command API](run-command.md). |
-| Built-in CLI | Application commands use a private inherited channel with the same service prerequisites and implementation as MCP. Local `download` runs entirely under the caller's UID without that channel or privilege delegation. |
+| [Android windows in Linux](graphics.md#android-windows-in-linux) | The user approves an app in the focused viewer. The Linux client can see that window and send it input. It receives no privileged command channel. |
+| Built-in CLI | Application commands use a private inherited channel with the same service prerequisites and implementation as MCP. The bundled [`curl`](automation.md#http-requests) runs under the caller's UID without this channel. |
 | Explicit Linux command access | Launch-scoped delegation of that CLI through `--magicdesk` or `magicdesk-connect`. Linux programs retain their own UID; privileged commands use the already-selected service. No implicit elevation, system-directory mapping, or guest-kernel prerequisite for native Termux/PRoot. |
 | Optional Kernel Fixes APK | Separate application with an explicit root workflow; never a main-APK dependency |
 
@@ -56,7 +57,7 @@ is no libsu dependency, automatic backend fallback, or root requirement.
 not a separate service implementation. Select its package `com.hamondev.shevery`
 under **Settings > Integrations > Shizuku manager package**, keeping **Privileged
 service** set to **Shizuku**. Package changes apply after Exit and reopen;
-[setup instructions](getting-started.md#install) cover manager replacement.
+[setup instructions](getting-started.md#privileged-service) cover manager replacement.
 The effective UID and access limits apply equally to either manager.
 
 The package fields also accept an ordered list separated by semicolons. The

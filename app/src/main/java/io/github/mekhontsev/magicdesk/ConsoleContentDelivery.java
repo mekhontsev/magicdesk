@@ -31,7 +31,7 @@ final class ConsoleContentDelivery {
     static CompletableFuture<String> prepare(ConsoleTerminalSession session, List<Uri> uris,
             String text, String fileName) {
         if (uris.isEmpty() && fileName.isEmpty()) return CompletableFuture.completedFuture(text);
-        if (session.files() == null) return CompletableFuture.failedFuture(new IOException("File channel is unavailable"));
+        if (session.files() == null) return FutureResults.failed(new IOException("File channel is unavailable"));
         return session.files().importContent(uris, fileName, text).thenApply(items -> {
             String paths = session.files().shellPaths(items.stream().map(ConsoleSessionFiles.Item::path).toList());
             if (paths.isEmpty()) throw new java.util.concurrent.CompletionException(new IOException("Session files closed"));

@@ -292,8 +292,8 @@ final class DesktopPanelWindowController {
                     bounds.left(), bounds.top(), safeTitle(title));
         }
 
-        @Override public java.util.concurrent.CompletableFuture<Void> ready() { return ready.copy(); }
-        @Override public java.util.concurrent.CompletableFuture<Void> ended() { return ended.copy(); }
+        @Override public java.util.concurrent.CompletableFuture<Void> ready() { return FutureResults.view(ready); }
+        @Override public java.util.concurrent.CompletableFuture<Void> ended() { return FutureResults.view(ended); }
 
         @Override public java.util.concurrent.CompletableFuture<Void> present(ShellBounds bounds, HostedShellFrame frame) {
             if (closed || !added) throw new IllegalStateException("Shell window is not attached");

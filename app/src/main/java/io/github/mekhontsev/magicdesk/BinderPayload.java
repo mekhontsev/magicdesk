@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.os.BadParcelableException;
 import android.os.Parcel;
 import android.os.Parcelable;
 import java.nio.charset.StandardCharsets;
@@ -23,16 +22,14 @@ public final class BinderPayload implements Parcelable {
     }
 
     @Override public void writeToParcel(Parcel dest, int flags) {
-        dest.writeBlob(bytes);
+        ParcelBlob.write(dest, bytes);
     }
 
     @Override public int describeContents() { return CONTENTS_FILE_DESCRIPTOR; }
 
     public static final Creator<BinderPayload> CREATOR = new Creator<>() {
         @Override public BinderPayload createFromParcel(Parcel source) {
-            byte[] bytes = source.readBlob();
-            if (bytes == null) throw new BadParcelableException("Missing Binder payload");
-            return new BinderPayload(bytes);
+            return new BinderPayload(ParcelBlob.read(source));
         }
 
         @Override public BinderPayload[] newArray(int size) { return new BinderPayload[size]; }

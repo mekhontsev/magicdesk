@@ -147,13 +147,17 @@ int main(int argc, char **argv) {
     assert(!mdg_device_linear_dmabuf(NULL));
     assert(!mdg_image_linear_dmabuf(device, NULL, NULL));
     assert(!mdg_image_linear_dmabuf(device, &(MdgLinearDmaBuf){.fd = -1}, NULL));
+    MdgImage *previous = mdg_image_create(device, 8, 8);
+    uint64_t previous_id = mdg_image_allocation(previous);
+    assert(previous_id);
+    mdg_image_unref(previous);
     MdgImage *target = mdg_image_create(device, 8, 8);
-    assert(target);
+    assert(mdg_image_allocation(target) && mdg_image_allocation(target) != previous_id);
     static const uint8_t source[] = {
         255,0,0,255, 0,255,0,255,
         0,0,255,255, 255,255,255,255};
     MdgImage *texture = mdg_image_cpu(device, 2, 2, 8, MDG_RGBA, source);
-    assert(texture);
+    assert(texture && !mdg_image_allocation(texture));
     assert(!mdg_image_cpu(device, 2, 2, SIZE_MAX, MDG_RGBA, source));
     uint8_t rows[24];
     memset(rows, 0x5a, sizeof(rows));

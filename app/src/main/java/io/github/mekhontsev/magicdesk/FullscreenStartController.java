@@ -9,8 +9,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.Toast;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 
 import java.util.Collections;
 import java.util.List;
@@ -18,7 +16,7 @@ import java.util.List;
 /** Fullscreen Start, hosted either by HOME or by the independent Apps Activity. */
 final class FullscreenStartController implements StartMenuContent.Host {
     enum HostMode { APPS, LAUNCHER, SESSION_HOME }
-    private final Activity mActivity;
+    private final BackActionActivity mActivity;
     private final int mDisplayId;
     private final boolean mHome;
     private final HostMode mMode;
@@ -36,7 +34,6 @@ final class FullscreenStartController implements StartMenuContent.Host {
     private boolean mRunningLoading;
     private int mRunningGeneration;
     private boolean mStarted;
-    private final OnBackInvokedCallback mBackCallback = this::back;
 
     private void back() {
         // Back clears navigation within Start but never finishes HOME.
@@ -47,15 +44,14 @@ final class FullscreenStartController implements StartMenuContent.Host {
         }
     }
 
-    FullscreenStartController(final Activity activity, final HostMode mode) {
+    FullscreenStartController(final BackActionActivity activity, final HostMode mode) {
         mActivity = activity;
         mCatalog = ApplicationCatalog.get(activity);
         mMode = mode;
         mHome = mode != HostMode.APPS;
         mDisplayId = activity.getDisplay().getDisplayId();
         if (mHome) { activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER); }
-        activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT, mBackCallback);
+        activity.setBackAction(this::back);
         mRoot = new FrameLayout(activity);
         activity.setContentView(mRoot, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -100,8 +96,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
     }
 
     void destroy() {
-        ResourceCleanup.run(() -> DesktopRuntimeBridge.unregisterUiWindow(mActivity.getWindow()), mStart::release,
-                () -> mActivity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mBackCallback));
+        ResourceCleanup.run(() -> DesktopRuntimeBridge.unregisterUiWindow(mActivity.getWindow()), mStart::release);
     }
 
     private void showHome() {

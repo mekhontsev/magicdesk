@@ -1,26 +1,21 @@
 # Getting Started
 
-MagicDesk has independent tools and automation on Android 14+, with managed
-Desktop on Android 15+. These instructions describe the current development
-build. See [Compatibility](compatibility.md) for tested devices and
-[runtime API levels](runtime-api-levels.md) for per-service coverage and remaining
-device checks.
+These instructions describe the current development build for ARM64 phones
+and tablets running Android 11 or later. **Desktop** means the Android
+workspace managed by MagicDesk. A **Linux desktop** such as Xfce or Plasma
+runs in its own viewer and does not require Desktop.
 
-- [Install](#install)
-- [Open Tools](#open-tools)
-- [Open The Android Shell Console](#open-the-android-shell-console)
-- [User and Shell console commands](#user-and-shell-console-commands)
-- [Open Linux Applications](#open-linux-applications)
-- [Install Linux With Shroot](#install-linux-with-shroot)
-- [Choose Or Create A Display](#choose-or-create-a-display)
-- [Control Display Input](#control-display-input)
-- [Prepare And Start Desktop](#prepare-and-start-desktop)
-- [Customize Appearance](#customize-appearance)
-- [Close, Exit And Recovery](#close-exit-and-recovery)
-- [Scale And Output](#scale-and-output)
-- [Automation](#automation)
-- [Updates And Removal](#updates-and-removal)
-- [Problems](#problems)
+| What do you want to do? | Start here |
+| --- | --- |
+| Set up MagicDesk | [Install](#install) and [open tools](#open-tools) |
+| Use a terminal | [Open a console](#open-the-android-shell-console) and [see the bundled commands](#user-and-shell-console-commands) |
+| Run Linux | [Install Linux](#install-linux-with-shroot), [launch an installed environment](#launch-installed-linux) or [connect Termux](#open-linux-applications) |
+| Manage an installation | [Use the console](#install-from-the-console) or [resume or refresh an installation](#resume-or-refresh-an-installation) |
+| Run an Android app in a Linux desktop | [Open Android Apps](#open-android-apps-in-linux) |
+| Manage Android windows on Android 15+ | [Set up the privileged service](#privileged-service) and [start Desktop](#prepare-and-start-desktop) |
+| Use another screen | [Choose a display](#choose-or-create-a-display), [control input](#control-display-input) and [adjust scale](#scale-and-output) |
+| Configure your workspace | [Appearance](#customize-appearance) and [automation](#automation) |
+| Manage sessions and updates | [Close, exit and recover](#close-exit-and-recovery), [update or uninstall](#updates-and-removal) and [troubleshoot](#problems) |
 
 ## Install
 
@@ -29,7 +24,15 @@ or the [development APK](https://github.com/mekhontsev/magicdesk/releases/downlo
 then open MagicDesk. Phone Control Panel is the starting point for tools,
 display selection and Desktop.
 
-For shell-backed operations:
+For Linux alone, go straight to [Install Linux](#install-linux-with-shroot)
+and choose **MagicDesk user**. No privileged service is needed. See
+[compatibility](compatibility.md) for tested devices and
+[runtime requirements](runtime-api-levels.md) for individual features.
+
+### Privileged Service
+
+Set this up for managed Desktop, the Shell console, Android apps inside
+Linux and other operations that require Android Shell access.
 
 1. Install official [Shizuku](https://github.com/RikkaApps/Shizuku/releases).
 2. Start its server using a method from the
@@ -52,30 +55,28 @@ Alternatively, on a rooted phone, choose **Settings > Integrations > Privileged
 service > Root (su)** and restart MagicDesk. Approve its request in the root
 manager. **Settings > Limits > Maximum access** defaults to **Shell** (UID 2000)
 for either direct root or root-backed Shizuku. Choose **Root** to permit UID 0,
-or **App only** to disable privileged startup. These changes apply after full
-Exit and reopen; Termux and Desktop have independent Limits switches. No root is required for the
-normal Shizuku path. See [Privilege boundaries](privilege-modes.md).
+or **App only** to disable privileged startup. Exit and reopen MagicDesk
+to apply the change. Termux and Desktop have independent switches under
+**Limits**. See [Privilege boundaries](privilege-modes.md).
 
-MagicDesk does not start Shizuku or Shevery itself or require root. After a reboot,
-the selected server may need restarting, depending on its startup method. Missing shell
-access does not prevent ordinary UI or independently authorized Termux
-sessions from opening.
+After a reboot you may need to restart Shizuku or Shevery yourself.
+The User console and authorized Termux sessions still work without it.
 
-Beside the current status, **Process limit** shows whether Android restricts
-child processes. Tap it for details. The **Access**, **Termux** and **Desktop**
-summaries remain on their own row. Access reports the connected service as shell, root
-or none, with an explicit authorization action. Termux distinguishes missing
-prerequisites, an available service and a verified command connection; see
-[Linux application setup](#open-linux-applications).
-Desktop checks windowing setup and any pending Android restart. Its dialog
-explains the requirements and opens setup only when requested. It does not
-require an already started session, and an app restart
-does not undo completed device setup. A missing privileged service or Desktop
-setup does not invalidate a ready Termux integration.
-**Limited** means the framework does not advertise its Desktop provider;
-MagicDesk can still use supported freeform operations, but system captions and
-window controls may be incomplete. The dialog and Diagnostics explain that
-capability separately from missing setup.
+### Check Readiness
+
+Tap a status in Phone Control Panel for details. Each check is independent:
+Termux can be ready even when Desktop is unavailable.
+
+| Status | What it tells you |
+| --- | --- |
+| **Access** | Whether the privileged service is connected and running as Shell or root. Tap to authorize it. |
+| **Termux** | Whether setup is complete and a command has returned a result. [Check the connection](#open-linux-applications) if it shows **Available** instead of **Ready**. |
+| **Desktop** | Whether window setup is complete or Android needs a restart. You do not need to start a session to check. |
+| **Process limit** | Whether Android restricts child processes. Check here if Linux programs disappear unexpectedly. |
+
+**Limited** means the framework does not advertise a Desktop provider.
+Freeform windows may still work, but system captions and controls can be
+incomplete. This is separate from unfinished device setup.
 
 ## Open Tools
 
@@ -86,10 +87,10 @@ offers **New session** even when no sessions exist.
 Open **Apps** in the control panel, then choose an application or **Terminal
 sessions**. The selector beside Start search defaults to **Current**, the screen
 containing Start. Select another display there to launch on it.
-Without shell/root access, Apps can select displays exposed to MagicDesk by
-Android and retains saved **Recent** entries. Android decides whether each app
-may launch on the destination. Global running-task queries and transfers of
-existing tasks require the privileged service.
+Without Shell or root, you can still select displays exposed by Android and
+open saved **Recent** entries. Android decides whether an app can launch
+on the selected display. Listing all running tasks or moving existing tasks
+requires the privileged service.
 
 Outside managed Desktop, independent launches default to fullscreen. An
 explicit **Window** selection can request freeform on the selected screen
@@ -129,7 +130,7 @@ See [Workstation tools](workstation-tools.md).
    configured privileged service, normally UID 2000.
 
 This guide calls either session **MagicDesk Console**. **User** needs no privileged
-service. If **Shell** is missing, complete the [privileged-service setup](#install).
+service. If **Shell** is missing, complete the [privileged-service setup](#privileged-service).
 Shell remains named **Shell** when its actual access is root; Control Panel shows
 that access separately. You do not need to start MagicDesk Desktop.
 
@@ -219,28 +220,36 @@ See [Embedded X11](x11.md), [Embedded Wayland](wayland.md) and
 
 ## Install Linux With Shroot
 
-Shroot runs ARM64 Linux distributions and OCI images through MagicDesk's
-User or Shell executor. It needs neither Termux nor Android root; User also
-needs no Shizuku or Shevery. Its kernel
-requirements are checked when launched; unsupported kernels do not disable
-MagicDesk's other tools. Use trusted images: environments under the same Android
-UID do not isolate mutually untrusted programs. To give a distribution its own
-Android UID, install it as a [Linux Capsule](linux-applications.md).
+Shroot runs ARM64 distributions on the phone's [Linux kernel](shroot.md#requirements).
+You do not need Termux or Android root. Use trusted images: distributions
+under the same Android UID are not isolated from each other. For a separate
+Android UID, install the distribution as a [Linux Capsule](linux-applications.md).
 
-Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
-**Shell**, then run:
+1. In Phone Control Panel, tap **Install Linux**.
+2. Under **Run as**, choose **MagicDesk user** for an app-owned installation
+   or **Shell** to use the [privileged service](#privileged-service).
+   Each has its own Linux library.
+3. Choose a distribution. Select **Linux apps** for individual windows or
+   a desktop such as **Xfce desktop** for a full workspace. To open Android
+   apps inside Linux, choose a full desktop.
+4. Review the environment name and graphics settings, then tap **Install**.
+   When installation finishes, [launch Linux from Apps](#launch-installed-linux).
+
+### Install From the Console
+
+The wizard and the console use the same [ShrootKit recipes](shroot.md#linux-installer).
+For additional options, open [MagicDesk Console](#open-the-android-shell-console),
+select **User** or **Shell**, then run these commands **outside Linux**:
 
 ```sh
 curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
     sh ~/shrootkit
 ```
 
-This downloads the [latest ShrootKit release](https://github.com/mekhontsev/shrootkit/releases/latest)
-without changing installed Linux environments. User uses MagicDesk's private app data directory as `~`.
-Shell UID 2000 uses `/data/local/tmp/magicdesk/`; Shell with UID 0 uses
-`/data/local/tmp/magicdesk/root`. Linux installations live in `~/linux`.
-Run resume and management commands with the same executor as the installation.
-Download before executing so the script can read your answers from the terminal; do not pipe it into `sh`.
+The first command downloads the [latest ShrootKit release](https://github.com/mekhontsev/shrootkit/releases/latest).
+The second runs it interactively. Do not pipe the download into `sh`: the
+installer reads your answers from the terminal. Use the same
+[console and library](shroot.md#requirements) to manage the installation later.
 
 Choose a distribution, environment name, GUI profile, graphics driver,
 compiler job count, language and optional user. Installation and
@@ -260,8 +269,10 @@ with software rendering otherwise.
 See [SteamOS recovery image](shroot.md#steamos-recovery-image) for storage
 requirements and the `steamos` guest account.
 
-To refresh the recipe after an APK update or finish an interrupted install,
-download the matching installer again. In the original executor, use
+### Resume or Refresh an Installation
+
+To finish an interrupted installation, use the saved installer. To update
+the recipes first, repeat just the `curl` command above. In the original console, use
 `shroot list` to find the environment name, then run
 `sh ~/shrootkit --name NAME --resume`, replacing `NAME` with that name.
 This updates the guest helpers and reruns package setup without importing
@@ -310,6 +321,25 @@ To add a desktop to an existing environment, explicitly resume package setup,
 for example `sh ~/shrootkit --name debian --resume --gui xfce`, then refresh
 Start again. Existing environment names are never silently replaced;
 `--resume` without `--gui` preserves the installed GUI configuration.
+
+## Open Android Apps in Linux
+
+Use a full X11 or Wayland desktop hosted by MagicDesk, including a native
+Termux desktop. This feature needs the [privileged service](#privileged-service),
+but not managed Desktop or a change of Android launcher.
+
+1. With the Linux viewer in focus, open **Android Apps** in the Linux menu
+   or run `magicdesk-android` in a terminal **inside that desktop**.
+2. Choose the app in the Android prompt. Only approve a desktop you trust:
+   its programs can see the window and send input to it.
+3. Move, resize and switch windows with the Linux window manager. If the
+   app allows only one task, MagicDesk can ask to move the existing task
+   instead of opening a second copy.
+
+Closing the Linux window ends a new task or returns a borrowed one to Android.
+Closing the viewer leaves the desktop session running. For missing menu
+entries, device requirements and limits, see
+[Android windows in Linux](graphics.md#android-windows-in-linux).
 
 ## Choose Or Create A Display
 
@@ -433,7 +463,8 @@ alone never changes Android's keyboard preference.
 
 ## Prepare And Start Desktop
 
-Only managed Desktop needs this preparation:
+Only managed Desktop needs this preparation. Connect the
+[privileged service](#privileged-service) first.
 
 1. On Android 15+, open **Settings > Device setup**.
 2. Under **Window setup**, choose **Use current settings** to try the desktop
@@ -667,4 +698,4 @@ package names. Review the report before posting.
 Desktop self-tests require an awake, unlocked Android 15+ phone, no other
 Desktop session, and no user interaction during the run. Their guard/report
 window shows progress and can stop the exact run. They do not validate
-independent Android 14 tools. See the [validation plan](testing-backlog.md).
+independent tools on Android 11-14. See the [validation plan](testing-backlog.md).

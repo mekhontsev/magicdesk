@@ -298,6 +298,21 @@ public final class LinuxLaunchRecipeTest {
         return arguments(shortcut, launcher, java.util.Map.of());
     }
 
+    @Test public void windowRequestsDoNotDependOnAutomationOrReachIndividualApps() throws Exception {
+        var env = java.util.Map.of("MAGICDESK_ANDROID", "/apk/helper dir/android",
+                "MAGICDESK_WINDOW_SOCKET", "only-windows", "MAGICDESK_WINDOW_TOKEN", "nonce");
+        var desktop = arguments(recipe("desktop", "", LinuxLaunchRecipe.Presentation.DESKTOP),
+                unixHome().resolve("proot-distro"), env);
+        assertTrue(desktop.contains("/apk/helper dir/android:/tmp/magicdesk-android"));
+        assertTrue(desktop.contains("MAGICDESK_ANDROID=/tmp/magicdesk-android"));
+        assertTrue(desktop.contains("MAGICDESK_WINDOW_SOCKET=only-windows"));
+        assertTrue(desktop.contains("MAGICDESK_WINDOW_TOKEN=nonce"));
+        assertFalse(desktop.stream().anyMatch(a -> a.startsWith("MAGICDESK_AUTOMATION_")));
+        var app = arguments(recipe("app", "", LinuxLaunchRecipe.Presentation.APPLICATION),
+                unixHome().resolve("proot-distro"), env);
+        assertFalse(app.stream().anyMatch(a -> a.startsWith("MAGICDESK_WINDOW_") || a.startsWith("MAGICDESK_ANDROID=")));
+    }
+
     @Test public void automationHelpersAreMappedTogetherInsideProotOnly() throws Exception {
         var shortcut = recipe("app", "", LinuxLaunchRecipe.Presentation.APPLICATION);
         var args = arguments(shortcut, unixHome().resolve("proot-distro"), java.util.Map.of(

@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -20,7 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** An ordinary, independently placed window onto another logical display. */
-public final class DisplayViewerActivity extends Activity implements DisplayPresentations.Listener {
+public final class DisplayViewerActivity extends BackActionActivity implements DisplayPresentations.Listener {
     private static final String SESSION = "display_viewer_session";
     private DisplayViewerContent mContent;
     private DisplayPresentations.Session mSession;
@@ -109,11 +108,10 @@ public final class DisplayViewerActivity extends Activity implements DisplayPres
         mFrame.addView(mChooseSource, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         root.addView(mFrame, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
-                    if (mSession != null && mSession.fullscreen) DisplayPresentations.setFullscreen(mSession, false);
-                    else finishAndRemoveTask();
-                });
+        setBackAction(() -> {
+            if (mSession != null && mSession.fullscreen) DisplayPresentations.setFullscreen(mSession, false);
+            else finishAndRemoveTask();
+        });
         changed();
     }
 

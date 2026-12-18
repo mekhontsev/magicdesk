@@ -150,7 +150,7 @@ final class AutomationFileTransfers {
         final FileIdentity file = FileIdentity.parse(transfer.getJSONObject("file"));
         if (offset < acknowledged && data.length <= acknowledged - offset) {
             try (InputStream stream = mStorage.read(file, offset)) {
-                if (!Arrays.equals(data, stream.readNBytes(data.length))) {
+                if (!Arrays.equals(data, ByteStreams.readUpTo(stream, data.length))) {
                     throw new IllegalArgumentException("retry contains different bytes");
                 }
             }
@@ -197,7 +197,7 @@ final class AutomationFileTransfers {
         verifySnapshot(file);
         final byte[] data;
         try (InputStream stream = mStorage.read(file, offset)) {
-            data = stream.readNBytes((int) Math.min(length, file.size - offset));
+            data = ByteStreams.readUpTo(stream, (int) Math.min(length, file.size - offset));
         }
         if (data.length != Math.min(length, file.size - offset)) throw new IOException("file shortened during download");
         verifySnapshot(file);

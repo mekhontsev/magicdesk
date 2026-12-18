@@ -1,27 +1,24 @@
 # Compatibility and issue reports
 
-The APK minimum is Android 14 / API 34. Managed Desktop requires Android 15 /
-API 35. Independent tools, automation and display resources have separate
-runtime prerequisites. Android 14 has partial shared-service coverage on Samsung
-SM-A528B, not managed Desktop coverage; see the [API-level contract](runtime-api-levels.md).
+MagicDesk requires ARM64 and Android 11 (API 30) or later. Managed Desktop
+requires Android 15 (API 35) or later. Linux desktops, terminals and automation
+have [their own requirements](runtime-api-levels.md#supported-contract).
+Android 11-13 still need device tests. Android 14 has
+[partial coverage on the Samsung Galaxy A52s](testing-backlog.md#android-14-shared-services).
 
-The core is vendor-independent: shared Android adapters own tasks, input routing,
-IME policy, HOME, displays, files and automation. Vendor extensions are not
-required for that architecture, and their presence is not proof of a working
-device. Actual release/firmware coverage must be evaluated per subsystem.
+- [Tested firmware](#tested-firmware) and [support levels](#support-levels)
+- [Known limitations](#known-limitations) and [error behavior](#error-behavior)
+- [Create a report](#creating-a-report) or [test a new firmware](#onboarding-a-new-firmware)
 
-MagicDesk's managed Desktop targets capable Android 15+ firmware through one APK and one common
-desktop runtime. The standard Android driver supports phone, simulated, and
-already connected secondary-display sessions. A platform-driver boundary
-separates that baseline from optional firmware integration. A device
-branded ZTE is not automatically treated as Nubia-compatible; until its
-firmware interfaces are verified, it uses the standard Android driver.
-Likewise, Nubia hardware running an AOSP-derived custom ROM uses the standard
-Android provider for every component whose firmware API is absent. Passive
-runtime probes may retain an independently available Nubia projection,
-pointer, background-work, internal-audio, diagnostics, or hardware-control
-component. Vendor branding alone is not a baseline requirement and never
-enables the complete Nubia integration.
+## Platform and Firmware
+
+The standard Android driver supports phone, simulated and already connected
+secondary displays. MagicDesk selects firmware extensions by the interfaces
+they provide, not by the device name. A ZTE device does not automatically use
+the Nubia driver. On a Nubia phone with a custom ROM, MagicDesk uses standard
+Android behavior where the vendor API is absent. Projection, pointer control,
+background work, internal audio, diagnostics and hardware controls are
+detected separately.
 
 Honor's geometry adapter requires both a readable freeform scale in `TaskInfo`
 and the transaction methods for writing scale and caller-calculated bounds.
@@ -329,7 +326,8 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
   require root. Secure display creation does not guarantee DRM service policy,
   HDCP compatibility or playback on a particular receiver. Protected Viewer
   surfaces may be black in screenshots and recordings. `TRUSTED` and `SECURE`
-  are independent Android properties.
+  are independent Android properties. [Android windows inside Linux](graphics.md#android-windows-in-linux)
+  use a non-secure display and cannot show protected content.
 - A display without Android's `TRUSTED` flag cannot directly host MagicDesk's
   organizer task areas. On public external outputs, **Start desktop** therefore
   uses a trusted portable workspace automatically. Its fullscreen Viewer uses

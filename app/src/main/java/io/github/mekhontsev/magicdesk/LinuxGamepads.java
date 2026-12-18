@@ -260,7 +260,7 @@ final class LinuxGamepads implements Closeable, InputManager.InputDeviceListener
                     if (effect.slot == pad.slot && effect.start <= now)
                         amplitude = Math.max(amplitude, Math.max(effect.strong, effect.weak));
             try {
-                var vibrator = pad.device.getVibratorManager().getDefaultVibrator();
+                var vibrator = pad.vibrator;
                 if (amplitude == 0) vibrator.cancel();
                 else {
                     int strength = vibrator.hasAmplitudeControl()

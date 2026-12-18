@@ -137,6 +137,7 @@ public final class RuntimeNotificationContractTest {
     @Test public void remoteDimensionsPreservePhoneSizesAndRelativeLayout() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class TypedValue { static final int COMPLEX_UNIT_PX = 0; }
+                static class Build { static class VERSION { static int SDK_INT = 31; } }
                 static class Configuration {
                     int direction;
                     int getLayoutDirection() { return direction; }
@@ -213,6 +214,10 @@ public final class RuntimeNotificationContractTest {
                         check(content.values.get("2:left")== (direction==1 ? 26 : 0),"RTL left");
                         check(content.values.get("2:right")== (direction==1 ? 0 : 26),"RTL right");
                     }
+                    Build.VERSION.SDK_INT = 30;
+                    var legacy = new RemoteViews(); copyDimensions(root, legacy);
+                    check(!legacy.values.containsKey("4:width") && legacy.values.get("4:left")==39
+                            && legacy.values.get("3:text")==52.5f,"API 30 keeps XML sizes, text and padding");
                 }
                 """ + RuntimeSourceFixture.methods("RuntimeNotificationContent", "copyDimensions"));
     }

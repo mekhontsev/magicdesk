@@ -33,9 +33,9 @@ static bool initialize(struct Presenter *presenter, bool software) {
     if (!presenter->surface) presenter->surface = mdg_surface_create(presenter->device, presenter->window);
     return presenter->surface != NULL;
 }
-static MdgImage *import(struct Presenter *presenter, AHardwareBuffer *buffer) {
-    uint64_t id;
-    if (AHardwareBuffer_getId(buffer, &id)) return NULL;
+/* A presenter borrows frames from exactly one producer for its lifetime. */
+static MdgImage *import(struct Presenter *presenter, AHardwareBuffer *buffer, uint64_t id) {
+    if (!id) return NULL;
     for (unsigned i = 0; i < CACHE_SIZE; ++i)
         if (presenter->buffers[i] == id) return presenter->images[i];
     MdgImage *image = mdg_image_hardware(presenter->device, buffer);
@@ -74,7 +74,7 @@ static bool compose(struct Presenter *presenter, MdgImage *source, unsigned widt
     return mdg_pass_submit_when_ready(pass) && mdg_surface_present(presenter->surface);
 }
 JNIEXPORT jboolean JNICALL JNI(nativePresent)(JNIEnv *env, jclass type, jlong handle,
-        jobject hardware, jint descriptor, jint fence, jint width, jint height) {
+        jobject hardware, jlong allocation, jint descriptor, jint fence, jint width, jint height) {
     (void)type;
     struct Presenter *presenter = (void *)(intptr_t)handle;
     if (!presenter || width < 1 || height < 1 || width > 4096 || height > 4096) return false;
@@ -93,7 +93,7 @@ JNIEXPORT jboolean JNICALL JNI(nativePresent)(JNIEnv *env, jclass type, jlong ha
     bool ok = false;
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         if (initialize(presenter, attempt != 0)) {
-            MdgImage *image = buffer ? import(presenter, buffer)
+            MdgImage *image = buffer ? import(presenter, buffer, (uint64_t)allocation)
                 : mdg_image_cpu(presenter->device, width, height, (size_t)width * 4, MDG_RGBA, pixels);
             if (image) {
                 int acquire = fence < 0 ? -1 : fcntl(fence, F_DUPFD_CLOEXEC, 0);

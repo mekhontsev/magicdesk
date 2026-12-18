@@ -6,6 +6,7 @@ public final class FrameworkActivityLaunchApiTest {
     @Test public void existingTaskPlacementChangesGeometryAtomicallyButFocusOnlyReorders() throws Exception {
         RuntimeSourceFixture.verify("""
                 record Rect(int value) { }
+                static class Build { static class VERSION { static int SDK_INT = 35; } }
                 static class ActivityOptions { Object toBundle() { return this; } }
                 static ActivityOptions options(int display, boolean fullscreen, Rect bounds) {
                     if (display < 0) throw new IllegalArgumentException("invalid display");
@@ -19,7 +20,8 @@ public final class FrameworkActivityLaunchApiTest {
                         Plan(Rect r) { logicalBounds = r; }
                         Rect displayBounds() { return logicalBounds; }
                     }
-                    static Plan capture(Object task) { return new Plan(HiddenTaskApi.readBounds(task)); }
+                    static int captures;
+                    static Plan capture(Object task) { captures++; return new Plan(HiddenTaskApi.readBounds(task)); }
                     static Plan plan(Object task, Rect bounds) { return new Plan(bounds); }
                 }
                 static class HiddenTaskApi {
@@ -42,7 +44,8 @@ public final class FrameworkActivityLaunchApiTest {
                         changes++; HiddenTaskApi.mode = 5;
                     }
                 }
-                """ + RuntimeSourceFixture.methods("FrameworkActivityLaunchApi", "moveTask") + """
+                """ + RuntimeSourceFixture.methods("FrameworkActivityLaunchApi", "moveTask", "startExisting")
+                        .replace("android.os.Build", "Build") + """
                 public static void verify() throws Exception {
                     moveTask(new Object(),12,7,7,0,null);
                     check(HiddenTaskApi.starts == 1 && TaskDisplayAreaLaunchCommand.changes == 0, "focus mutated geometry");
@@ -66,6 +69,15 @@ public final class FrameworkActivityLaunchApiTest {
                     try { moveTask(new Object(),12,7,7,0,null); throw new AssertionError("rejected focus succeeded"); }
                     catch (IllegalStateException expected) { }
                     check(HiddenTaskApi.starts == 3, "focus failure replayed");
+                    HiddenTaskApi.result = 0;
+                    for (int sdk = 30; sdk <= 35; sdk++) {
+                        Build.VERSION.SDK_INT = sdk;
+                        int before = HiddenTaskApi.starts, changes = TaskDisplayAreaLaunchCommand.changes;
+                        moveTask(new Object(),12,7,8,0,new Rect(51));
+                        check(HiddenTaskApi.starts == before + (sdk < 34 ? 1 : 0), "unexpected task start " + sdk);
+                        check(TaskDisplayAreaLaunchCommand.changes == changes + (sdk >= 34 ? 1 : 0), "wrong transfer " + sdk);
+                    }
+                    check(FrameworkWindowGeometry.captures == 2, "read geometry outside same-display comparison");
                 }
                 """);
     }

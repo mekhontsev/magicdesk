@@ -66,7 +66,7 @@ final class GuestEnvironmentOperations {
                     output.write(bytes, offset, count);
                 });
                 if (result.exitCode() != 0) throw new IOException(result.stderr());
-                return output.toString(StandardCharsets.UTF_8).trim();
+                return ByteStreams.utf8(output).trim();
             } finally {
                 if (cancellation != null) cancellation.setOnCancelListener(null);
             }

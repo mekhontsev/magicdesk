@@ -12,7 +12,7 @@ final class ConsoleCopyText {
     static String asParagraph(final String text) {
         final StringBuilder result = new StringBuilder();
         boolean first = true, previousBlank = false, previousLiteral = false, fenced = false;
-        for (final String raw : text.lines().toList()) {
+        for (final String raw : new java.io.BufferedReader(new java.io.StringReader(text)).lines().toList()) {
             final String line = raw.strip();
             final boolean blank = line.isEmpty();
             final boolean fence = line.startsWith("```") || line.startsWith("~~~");

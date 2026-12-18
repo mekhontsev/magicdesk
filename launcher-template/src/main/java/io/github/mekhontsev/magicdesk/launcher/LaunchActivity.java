@@ -14,7 +14,7 @@ public final class LaunchActivity extends Activity {
         if (state != null) return;
         try {
             String host = getPackageManager().getApplicationInfo(getPackageName(),
-                    PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA))
+                    PackageManager.GET_META_DATA)
                     .metaData.getString("magicdesk.package");
             var options = ActivityOptions.makeBasic().setLaunchDisplayId(getDisplay().getDisplayId());
             startActivityForResult(new Intent().setClassName(host, host + ".LauncherEntryActivity"), 1,

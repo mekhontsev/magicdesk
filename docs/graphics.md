@@ -3,7 +3,19 @@
 `hosted-runtime/src/main/cpp/graphics` owns the shared X11/Wayland composition
 backend. It uses Android's Vulkan driver when the required capabilities are
 available and retains a software backend. It does not require Desktop, root,
-Termux, a DRM device, or EGL. The Android baseline is API 34.
+Termux, a DRM device, or EGL. The Android baseline is API 30.
+
+- [Renderer and GPU settings](#renderer-and-gpu-settings)
+- [Boundaries](#boundaries) and [hosted process handoff](#hosted-process-handoff)
+- [Android windows in Linux](#android-windows-in-linux)
+- [Application startup](#application-startup) and [rendering](#rendering)
+- [Viewers and offscreen sessions](#viewers-and-offscreen-sessions)
+- [Linux buffer import](#linux-buffer-import)
+- [Protocol adapters](#protocol-adapters)
+- [Completion and failure](#completion-and-failure)
+- [Validation](#validation)
+
+## Renderer and GPU Settings
 
 **Settings > Linux graphics > Renderer** selects **Automatic** (default) or
 **Software** for new X11 and Wayland sessions. Software bypasses Vulkan
@@ -49,13 +61,6 @@ Report collection never loads or calls a graphics driver, starts a probe process
 or enumerates additional devices. It is not a complete driver inventory or a
 guest Mesa report; compositor initialization does not prove presentation support.
 
-- [Boundaries](#boundaries)
-- [Offscreen Sessions](#offscreen-sessions)
-- [Linux Buffer Import](#linux-buffer-import)
-- [Protocol Adapters](#protocol-adapters)
-- [Completion And Failure](#completion-and-failure)
-- [Validation](#validation)
-
 ## Boundaries
 
 App-side launches pass `GraphicalLaunchOptions` directly to both session backends.
@@ -66,6 +71,70 @@ a persisted shortcut retains those options without creating a history entry.
 `GraphicalPreferences` owns the app-private renderer default. Each launch captures
 an immutable `HostedRenderer` and passes it to the native device and every
 borrowed output; render workers never read preferences or a global current mode.
+
+### Hosted Process Handoff
+
+The host registers a receiver for the lifetime of a pending launch, before
+starting the process. It requires both the selected executor UID and the
+per-launch nonce, never just a matching package or session name. On API 34+
+the sender opts into attributed broadcasts. On API 30-33 a package-directed
+broadcast only routes a `Messenger` handshake. Both sides check Android's
+`Message.sendingUid`: the helper verifies the host before sending its own
+payload, and the host verifies the executor. Closing admission invalidates
+late announcements. This applies to X11, Wayland and executor-owned sockets.
+
+### Android Windows In Linux
+
+In the visible viewer of a full Linux desktop, look for **Android Apps** in
+the Linux menu or run `magicdesk-android` in a terminal in that desktop. The
+launcher is installed in the session runtime directory, not in the user's
+home. If a desktop replaces its inherited PATH or application search path,
+run `"$MAGICDESK_ANDROID"` from the same session. Use the display of the
+running desktop: for example, the Wayland socket inside KWin, not the socket
+KWin uses to display its own output on Android.
+
+1. Select an Android application in the MagicDesk viewer. The Android prompt
+   identifies the package and asks to share that window with the Linux
+   desktop. A request from Linux cannot specify an arbitrary Android Intent,
+   task, profile or display. Only share windows with a trusted session:
+   its programs can see the pixels and send input.
+2. Android runs the app on a private, non-secure virtual display. The client
+   is an X11 toplevel or Wayland xdg-toplevel, not an Android freeform window.
+   The Linux window manager controls decorations, placement, stacking and
+   focus. On Wayland, a compositor without server decorations may require
+   its window management shortcuts. No Android HOME or WMShell is involved.
+3. If an app only supports a single task, approve moving that task instead.
+   Selecting it again in the same session requests activation from the window
+   manager. Wayland activation requires compositor support and a launch token.
+   Closing the Linux window normally returns a borrowed task behind the
+   viewer on its original display, or on the phone if that display is gone.
+   A task created for the window ends with it. An app that exits cannot be
+   restored. Disconnecting just the whole-desktop viewer retains the session.
+
+The command is provided by MagicDesk, not by a distribution or by Shroot.
+Native Termux and guest sessions use the same client. The launch endpoint
+is scoped to a desktop session, not a Linux application or Capsule. It is
+independent of AT-SPI. Approval requires a focused viewer, the current Android
+profile and the privileged service. Failure of display, placement or input
+support does not grant another identity or make Linux depend on that service.
+Loss of the owning service can destroy the private display. Reopen the app
+after reconnecting; a replacement service cannot inherit the old window grant.
+Secure video is not exported. The existing viewer clipboard and file grants
+are unchanged; the window protocol does not provide a shell or filesystem.
+
+Each authorized connection owns one task observation and one display.
+The host checks the top task before attaching output and ends the connection
+if the selected task, package or profile changes. A focus loss cancels held
+input. Detaching the viewer or receiving a client visibility suspension drops
+the frame producer, not the task. There is no frame polling. An ImageReader
+copies the latest Android image into a three-slot shared XRGB pool, with a
+generation on every release. X11 uses local MIT-SHM 1.2; Wayland uses
+`wl_shm`. Replaced pools cannot release slots in a new generation. This path
+is not zero-copy. The buffer limit is 4,194,304 pixels per frame. Wayland
+reduces the integer buffer scale before exceeding it. Adjacent resizes in a
+single read share one display reconfiguration; input preserves its position
+relative to size changes. Up to four clients, including pending requests,
+share a session worker.
 
 ### Application Startup
 
@@ -561,8 +630,11 @@ capabilities; an advertised layout still requires a compatible client allocation
 or a sealed RGBA memfd for software-only storage. One outstanding frame per
 output limits producer work. The wlroots buffer remains locked until the host
 finishes reading it. `HostedFramePresenter` owns the Android output worker,
-generation checks and imported-buffer cache. It draws the source into Android's
-swapchain; this is a GPU copy, not direct scanout or CPU readback. Android's WSI
+generation checks and imported-buffer cache. Within a producer, a serial
+identifies each allocation across repeated Binder deliveries, independent
+of descriptor numbers, dimensions or the address of a wrapper. The presenter
+draws the source into Android's swapchain; this is a GPU copy, not direct
+scanout or CPU readback. Android's WSI
 acquire fence is waited on that worker; it is not exported as a cross-process
 semaphore. Session control and input remain independent of the output queue.
 
@@ -590,6 +662,16 @@ and Wayland (nested Weston): disconnect and reopen, two viewers of one session,
 deliberate moves to another display or the phone, offscreen handoff, and loss of
 a separate output while the virtual source stays live. Individual clients follow Android
 to the phone. These checks do not exercise physical HDMI hotplug.
+
+Android windows inside Linux have Android 16 coverage with an authorized
+UID 2000 service, native Termux (Xfwm and Weston) and Ubuntu (X11 and Plasma
+Wayland). Checks include concurrent windows, input and resizing, minimizing
+and reactivating a window, and returning a borrowed task with its state intact.
+Reopening the Termux X11 viewer on the phone after detaching it from a wired
+2560x1440 output retained the Android task without a managed Desktop.
+These checks use injected input, not a physical mouse. The API 30-33
+`Messenger` handshake was also exercised between real Termux and MagicDesk
+processes on Android 16; this is not device coverage of those releases.
 
 Offscreen checks on RM11 / Android 16 cover Termux X11 and Wayland, Alpine/Shroot
 and Ubuntu/PRoot clients, captured frames, pointer/keyboard input, client close

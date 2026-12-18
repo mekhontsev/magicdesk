@@ -126,7 +126,7 @@ final class GuestEnvironmentLibrary {
                     String name=names.get(key.name());
                     if (errors.containsKey(name)) items.get(key).put("error",errors.get(name));
                     var bytes=artwork.get(name);
-                    if (bytes!=null) items.get(key).put("artwork",java.util.HexFormat.of().formatHex(bytes));
+                    if (bytes!=null) items.get(key).put("artwork",Hex.encode(bytes));
                 }
             } catch (InterruptedException cancelled) { throw cancelled; }
             catch (Exception error) {

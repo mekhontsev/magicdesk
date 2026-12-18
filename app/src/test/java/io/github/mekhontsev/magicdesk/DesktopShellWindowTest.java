@@ -241,7 +241,7 @@ public final class DesktopShellWindowTest {
                 + RuntimeSourceFixture.methods("DesktopPanelWindowController", "borrowShellSurface", "prepareTrustedHost", "clearHost")
                 + RuntimeSourceFixture.nestedClass("DesktopPanelWindowController", "ShellWindow")
                         .replace(" implements HostedShellWindows.Window", " implements AutoCloseable")
-                        .replace("@Override public java.util.concurrent.CompletableFuture", "public java.util.concurrent.CompletableFuture"), "ShellBounds", "ResourceCleanup");
+                        .replace("@Override public java.util.concurrent.CompletableFuture", "public java.util.concurrent.CompletableFuture"), "ShellBounds", "ResourceCleanup", "FutureResults");
     }
 
     @Test public void failingViewStillEndsBothLeasesAndReleasesHostRegistration() throws Exception {

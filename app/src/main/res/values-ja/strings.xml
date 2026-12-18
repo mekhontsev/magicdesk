@@ -1269,7 +1269,13 @@
     <string name="linux_install_executor">実行ユーザー</string>
     <string name="linux_install_executor_user">MagicDesk ユーザー</string>
     <string name="linux_install_executor_shell">Shell</string>
-    <string name="linux_install_executor_shell_unavailable">先に特権サービスを開始してください</string>
+    <string name="linux_shell_required">先に特権サービスを開始してください</string>
+    <string name="linux_window_choose">Linux で Android アプリを開く</string>
+    <string name="linux_window_consent">この Linux デスクトップに %1$s（%2$s）の Android ウィンドウの表示と操作を許可しますか？</string>
+    <string name="linux_window_allow">このウィンドウを許可</string>
+    <string name="linux_window_transfer">%1$s（%2$s）はすでに開いています。現在のウィンドウをこの Linux デスクトップに移し、アプリの表示と操作を許可しますか？Linux のウィンドウを閉じるとアプリは Android に戻ります。</string>
+    <string name="linux_window_move">Linux に移動</string>
+    <string name="linux_window_error">Android ウィンドウを開けません: %1$s</string>
     <string name="linux_install_distribution">ディストリビューション</string>
     <string name="linux_install_choose_desktop">インストールする内容を選択</string>
     <string name="linux_install_choose_desktop_detail">Linux アプリはそれぞれのウィンドウで開きます。デスクトップ全体は 1 つのウィンドウまたはディスプレイで開きます。</string>

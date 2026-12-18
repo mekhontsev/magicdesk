@@ -15,8 +15,10 @@ import io.github.mekhontsev.magicdesk.x11.IX11Server;
 import io.github.mekhontsev.magicdesk.x11.X11Session;
 import io.github.mekhontsev.magicdesk.x11.X11DataExchange;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessAdmission;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
+import io.github.mekhontsev.magicdesk.x11.X11Server;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -83,6 +85,8 @@ final class X11Sessions {
         synchronized (SESSIONS) { SESSIONS.put(session.id(), session); }
         try {
             MagicDeskRuntime.startTools(app, false);
+            session.admission.attach(new HostedProcessHandoff(app, X11Server.ACTION,
+                    HostedProcessAdmission.server(execution.serverUid, session.launch.token), session::announced));
             MAIN.postDelayed(session.timeout, START_TIMEOUT_MILLIS);
             WORK.execute(() -> {
                 if (session.stopped()) return;
@@ -133,36 +137,6 @@ final class X11Sessions {
     static int count() { synchronized (SESSIONS) { return SESSIONS.size(); } }
     static void closeAll() { ResourceCleanup.all(list(), Session::close, null); }
     static void prepareForExit() { ResourceCleanup.all(list(), session -> session.presentation.close(), null); }
-
-    static void handoff(String method, String token, Bundle extras, int uid) throws RemoteException {
-        if (extras == null || token == null) throw new SecurityException("Missing X11 owner handshake");
-        Session session = find(extras.getString("session"));
-        if (session == null || uid != session.execution.serverUid || !MessageDigest.isEqual(
-                token.getBytes(StandardCharsets.UTF_8), session.launch.token.getBytes(StandardCharsets.UTF_8)))
-            throw new SecurityException("X11 startup is no longer owned");
-        IBinder binder = extras.getBinder("server");
-        if (binder == null) throw new SecurityException("Missing X11 server");
-        synchronized (session) {
-            if (session.stopped()) throw new SecurityException("X11 session has ended");
-            if ("attach".equals(method)) {
-                if (session.server != null) throw new SecurityException("X11 server is already attached");
-                var server = IX11Server.Stub.asInterface(binder);
-                try { session.attachment.attach(binder, () -> server.retain(session.lifetime)); }
-                catch (RemoteException | RuntimeException error) { session.fail(error); throw error; }
-                session.server = server;
-                return;
-            }
-            if (!"ready".equals(method) || session.server == null
-                    || !binder.equals(session.server.asBinder())) throw new SecurityException("Unknown X11 server");
-            if (!session.connecting && session.state == State.STARTING) {
-                String display = extras.getString("display", "");
-                session.launch.clientCommand(display, "true");
-                session.connecting = true;
-                session.display = display;
-                WORK.execute(session::connect);
-            }
-        }
-    }
 
     static final class Session implements HostedWindowPresentation.Session {
         final String name;
@@ -278,6 +252,7 @@ final class X11Sessions {
         private IX11Server server;
         private boolean connecting;
         private final OperationResources resources = new OperationResources();
+        private final OperationResources.Slot admission = resources.reserve();
         private volatile X11Session renderer;
         private volatile State state = State.STARTING;
         private volatile String error = "";
@@ -324,6 +299,31 @@ final class X11Sessions {
                 DesktopAutomationEventJournal.record("x11", "application_tray_gone", true, "session=" + id());
                 close();
             }
+        }
+
+        private synchronized void announced(Bundle extras) {
+            if (stopped() || !id().equals(extras.getString("session"))) return;
+            try {
+                IBinder binder = extras.getBinder("server");
+                if (binder == null) throw new SecurityException("Missing X11 server");
+                String phase = extras.getString("phase");
+                if ("attach".equals(phase)) {
+                    if (server != null) throw new SecurityException("X11 server is already attached");
+                    var process = IX11Server.Stub.asInterface(binder);
+                    attachment.attach(binder, () -> process.retain(lifetime));
+                    server = process;
+                } else if ("ready".equals(phase)) {
+                    if (server == null || !binder.equals(server.asBinder()))
+                        throw new SecurityException("Unknown X11 server");
+                    if (connecting || state != State.STARTING) return;
+                    String reported = extras.getString("display", "");
+                    launch.clientCommand(reported, "true");
+                    connecting = true;
+                    display = reported;
+                    admission.close();
+                    WORK.execute(this::connect);
+                }
+            } catch (RemoteException | RuntimeException error) { fail(error); }
         }
 
         private synchronized IX11Server attachedServer() { return stopped() ? null : server; }
@@ -559,7 +559,7 @@ final class X11Sessions {
         private void launchCommand(String command, String directory, boolean startup) {
             var client = new HostedClientCommand(resources, "X11", startup,
                     (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)));
-            client.start(WORK, completion -> execution.startClient(
+            client.start(WORK, completion -> execution.startClient(launch.directory,
                     launch.clientCommand(display, command, clientEndpoint), directory, name, completion));
         }
 
@@ -710,6 +710,7 @@ final class X11Sessions {
                     presentation::close, offscreen::close,
                     () -> ResourceCleanup.all(list(), Session::changed, null)));
             // Revoke admission first: a delayed RUN_COMMAND request must fail before creating X sockets.
+            admission.close();
             boolean stopServer = attachment.detach();
             WORK.execute(() -> {
                 try { resources.close(); }

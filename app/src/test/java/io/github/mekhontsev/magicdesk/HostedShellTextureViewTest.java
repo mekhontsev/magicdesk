@@ -115,7 +115,7 @@ public final class HostedShellTextureViewTest {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 "static " + source.substring(source.indexOf("final class HostedShellTextureView")) + STUBS
                 + "public static void verify() throws Exception { " + body + " }",
-                "HostedShellFrame", "ShellBounds", "HostedViewport", "ShellFrameAdmission", "ResourceCleanup");
+                "HostedShellFrame", "ShellBounds", "HostedViewport", "ShellFrameAdmission", "ResourceCleanup", "FutureResults");
     }
 
     private static final String STUBS = """

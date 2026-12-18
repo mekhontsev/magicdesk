@@ -40,7 +40,7 @@ trap 'exit 143' TERM
 cmake "-DINPUT=$project_dir/native/magicdesk_guest_session.sh" \
     "-DOUTPUT=$work/magicdesk_guest_session.inc" -P "$project_dir/native/embed-guest-session.cmake"
 
-for fixture in magicdesk_hosted_keycodes_test magicdesk_guest_files_test magicdesk_process_signal_test magicdesk_screenrecord_test magicdesk_pty_working_directory_test magicdesk_pty_lifecycle_test magicdesk_pty_peer_output_test magicdesk_pipe_shell_test magicdesk_web_relay_test magicdesk_virtual_mouse_test magicdesk_virtual_mouse_setup_test; do
+for fixture in magicdesk_android_window_test magicdesk_hosted_keycodes_test magicdesk_guest_files_test magicdesk_process_signal_test magicdesk_screenrecord_test magicdesk_pty_working_directory_test magicdesk_pty_lifecycle_test magicdesk_pty_peer_output_test magicdesk_pipe_shell_test magicdesk_web_relay_test magicdesk_virtual_mouse_test magicdesk_virtual_mouse_setup_test; do
     printf 'Compile: %s (%s)\n' "$fixture" "$compiler"
     "$compiler" -std=c17 -D_GNU_SOURCE -O2 -Wall -Wextra -UNDEBUG \
         -I"$work" "$project_dir/native/tests/$fixture.c" -o "$work/$fixture"
@@ -88,6 +88,7 @@ timeout --kill-after=2s 15s ./magicdesk_virtual_mouse_test
 timeout --kill-after=2s 15s ./magicdesk_virtual_mouse_setup_test
 timeout --kill-after=2s 15s ./magicdesk_guest_files_test
 timeout --kill-after=2s 15s ./magicdesk_hosted_keycodes_test
+timeout --kill-after=2s 15s ./magicdesk_android_window_test
 timeout --kill-after=2s 15s ./x11_window_icon_test
 timeout --kill-after=2s 15s ./x11_density_settings_test
 timeout --kill-after=2s 15s ./x11_command_fifo_test

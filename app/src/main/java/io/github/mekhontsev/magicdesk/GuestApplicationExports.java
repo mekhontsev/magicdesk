@@ -52,7 +52,7 @@ final class GuestApplicationExports {
             for (String file : GuestRuntimeArtifacts.FILES)
                 if (!file.equals("libmagicdesk_command_client.so")) libraries.put(file,nativeDir.resolve(file));
             for (String file : java.util.List.of("libmagicdesk_mksh.so","libmagicdesk_pty_bridge.so",
-                    "libmagicdesk_linux_settings.so","libmagicdesk_guest_files.so"))
+                    "libmagicdesk_linux_settings.so", "libmagicdesk_guest_files.so", "libmagicdesk_descriptors.so"))
                 libraries.put(file,nativeDir.resolve(file));
             byte[] icon=icon(context,GuestAppearance.read(execution,source).logo());
             byte[] config=new JSONObject().put("format",1).put("sourceId",source.id()).put("name",source.name())
@@ -61,7 +61,7 @@ final class GuestApplicationExports {
                  var offline=network ? null : context.getAssets().open("launcher/guest-offline-manifest.bin")) {
                 String target=entry.packageName(context.getPackageName());
                 LauncherApk.assemble(template,LauncherManifest.capsule(target,source.name()),icon,libraries,config,notices(context),
-                        offline==null ? null : offline.readAllBytes(),unsigned);
+                        offline==null ? null : ByteStreams.readAll(offline),unsigned);
             }
             requireActive(resources);
             return GeneratedContentProvider.export(context,"Linux-application.apk",output -> {
@@ -86,7 +86,7 @@ final class GuestApplicationExports {
         for (String directory : java.util.List.of("licenses/guest-images","licenses/mksh","licenses/magicdesk","licenses/dbus"))
             collectNotices(context,directory,result);
         try (var input=context.getAssets().open("termux-terminal-emulator/LICENSE")) {
-            result.put("assets/licenses/terminal-emulator.txt",input.readAllBytes());
+            result.put("assets/licenses/terminal-emulator.txt",ByteStreams.readAll(input));
         }
         result.put("assets/licenses/sources.txt",("MagicDesk: https://github.com/mekhontsev/magicdesk\n"
                 +"Build source: "+BuildConfig.SOURCE_ID+"\nShroot: https://github.com/mekhontsev/shroot\n")
@@ -102,7 +102,7 @@ final class GuestApplicationExports {
             String[] children=context.getAssets().list(path);
             if (children!=null && children.length>0) { collectNotices(context,path,result); continue; }
             try (var input=context.getAssets().open(path)) {
-                byte[] bytes=input.readNBytes(1024*1024+1);
+                byte[] bytes=ByteStreams.readUpTo(input, 1024*1024+1);
                 if (bytes.length>1024*1024) throw new IOException("Runtime notice is too large");
                 result.put("assets/"+path,bytes);
             }

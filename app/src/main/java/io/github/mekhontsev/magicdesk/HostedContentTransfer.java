@@ -76,7 +76,7 @@ final class HostedContentTransfer {
             try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
                  var bytes = new java.io.ByteArrayOutputStream()) {
                 ContentStreamCopy.copy(input, bytes, stopped, MAX_TEXT);
-                return bytes.toString(formats.charset(type));
+                return bytes.toString(formats.charset(type).name());
             }
         }
     }

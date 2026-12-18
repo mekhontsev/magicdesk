@@ -28,10 +28,16 @@ final class FrameworkPrivilegedProcessApi {
         if (holder == null) throw new IllegalStateException(authority + " provider unavailable");
         try {
             final Object provider = holder.getClass().getField("provider").get(holder);
-            final AttributionSource caller = new AttributionSource.Builder(android.os.Process.myUid())
-                    .setPackageName(android.os.Process.myUid() == 2000 ? "com.android.shell" : "root").build();
-            return (Bundle) Class.forName("android.content.IContentProvider")
-                    .getMethod("call", AttributionSource.class, String.class, String.class, String.class, Bundle.class)
+            final Class<?> api = Class.forName("android.content.IContentProvider");
+            int uid = android.os.Process.myUid();
+            String name = uid == 2000 ? "com.android.shell" : "root";
+            if (android.os.Build.VERSION.SDK_INT < 31) {
+                return (Bundle) api.getMethod("call", String.class, String.class, String.class,
+                                String.class, String.class, Bundle.class)
+                        .invoke(provider, name, null, authority, method, argument, request);
+            }
+            final AttributionSource caller = new AttributionSource.Builder(uid).setPackageName(name).build();
+            return (Bundle) api.getMethod("call", AttributionSource.class, String.class, String.class, String.class, Bundle.class)
                     .invoke(provider, caller, authority, method, argument, request);
         } finally {
             managerApi.getMethod("removeContentProviderExternalAsUser", String.class, IBinder.class, int.class)

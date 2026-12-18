@@ -1,10 +1,9 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.os.Bundle;
 
 /** Shared Start UI lifecycle, independent of Desktop admission. */
-abstract class FullscreenStartActivity extends Activity {
+abstract class FullscreenStartActivity extends BackActionActivity {
     FullscreenStartController mStart;
 
     abstract FullscreenStartController.HostMode hostMode();

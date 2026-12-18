@@ -54,7 +54,7 @@ final class FileHandlerRepository {
     private static List<Target> queryAndroidTargets(
             final PackageManager packages, final Intent source) {
         final List<ResolveInfo> matches = packages.queryIntentActivities(
-                source, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY));
+                source, PackageManager.MATCH_DEFAULT_ONLY);
         final Map<ComponentName, Target> unique = new LinkedHashMap<>();
         for (final ResolveInfo match : matches) {
             final ActivityInfo activity = match.activityInfo;
@@ -96,7 +96,7 @@ final class FileHandlerRepository {
     private static Target preferredTarget(
             final PackageManager packages, final Intent source, final List<Target> targets) {
         final ResolveInfo resolved = packages.resolveActivity(
-                source, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY));
+                source, PackageManager.MATCH_DEFAULT_ONLY);
         if (resolved == null || resolved.activityInfo == null) {
             return null;
         }

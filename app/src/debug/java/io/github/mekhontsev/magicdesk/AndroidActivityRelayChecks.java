@@ -19,7 +19,7 @@ final class AndroidActivityRelayChecks {
             try {
                 var request = AndroidActivityRelayStore.claim(id).request;
                 Intent launch = request.launchIntent();
-                Intent target = chooser ? launch.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class) : launch;
+                Intent target = chooser ? TypedExtras.get(launch, Intent.EXTRA_INTENT, Intent.class) : launch;
                 require(target != null && (target.getFlags() & taskFlags) == 0 && (launch.getFlags() & taskFlags) == 0,
                         "Activity result relay retained a task-creation flag (chooser=" + chooser + ")");
                 require((target.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0

@@ -22,13 +22,13 @@ publication path as imported documents:
 | [Cupertino](../app/src/main/assets/themes/cupertino.json) | Translucent top status bar, floating magnifying dock with dot indicators and paged Start. |
 | [Glass Dock](../app/src/main/assets/themes/glass-dock.json) | Translucent floating dock and grid-style Start; initially dark. |
 | [Two Panels](../app/src/main/assets/themes/two-panels.json) | Top status panel with Start, plus a separate bottom task dock. |
-| [Contours](../app/src/main/assets/themes/contours.json) | Animated AGSL contour wallpaper and translucent bottom panel. |
+| [Contours](../app/src/main/assets/themes/contours.json) | Animated contour wallpaper on Android 13+, a [static poster](#agsl-wallpapers) on older releases and a translucent bottom panel. |
 | [Horizon](../app/src/main/assets/themes/horizon.json) | Inset bottom panel with network and media volume indicators when space permits. |
 
-Secondary controls adapt to available width. Start, tasks, open tasks and quick
-controls remain available. These bundled themes contain no external assets or
-service requirements; blur follows system availability. The linked files are the actual
-bundled documents and can be edited and imported as JSON. All include light and
+Secondary controls adapt to available width. Start, running tasks and quick
+controls remain available. These themes require no external assets or services.
+If [blur](#backdrops) is unavailable, panels retain their chosen opacity.
+You can edit and import the linked JSON files. All include light and
 dark presentation, using explicit color variants, the fixed base or Android's
 semantic palette. Material and Cupertino initially follow Android's light/dark mode.
 Material is inspired by [MaterialDesk](https://github.com/y9hack337/MaterialDesk);
@@ -191,8 +191,7 @@ scale is 0-2 and border width 0-3 dp.
 The root `backdrop` supplies the common background for native shell panels and
 popup backgrounds through their Window bindings. App modals created through
 `UiDialogs.builder` use the owner's scoped palette and backdrop for both native
-controls and custom content, including lazily created list rows. Appearance settings itself is a
-full-width Settings page with a bounded content column. The backdrop contains
+controls and custom content, including lazily created list rows. The backdrop contains
 `opacity` (0.15-1, default 1) and `blurRadiusDp` (integer
 0-64, default 0). A panel's optional `style.backdrop` object overrides that
 background; omitting it inherits the common backdrop, including later changes.
@@ -205,7 +204,7 @@ own icons, text or other content. Opacity likewise affects only the background.
 Radius 0 turns blur off. The requested dp radius is converted using the host's
 density and capped at 150 physical pixels.
 
-System blur support is optional and can change while a surface is open. When it
+System blur is optional from Android 12 and can change while a surface is open. When it
 is unavailable or disabled, the background retains the chosen opacity without
 blur; the stored appearance does not change. Standard system blur capability
 signals control the effect. MagicDesk neither forces blur on nor substitutes
@@ -217,8 +216,9 @@ not add a platform, privilege, HOME or input prerequisite to Appearance.
 
 `palette.source` is `fixed` (default) or `system`. Fixed palettes use MagicDesk's
 light/dark base, with optional `palette.highContrast` (default false). System
-palettes use public Android 14+ semantic color resources; high contrast applies
-only to the fixed base.
+palettes use Android 14+ semantic color resources. Android 12 and 13 supply a
+system accent over the light/dark base. Android 11 uses the base without a
+system accent. High contrast applies only to the fixed base.
 `palette.mode` selects `system`, `light`, or `dark` for either source and never
 changes Android's theme. When omitted, fixed colors use the root `preset`'s tone
 (dark by default); system colors follow Android. A root `preset` of `contrast`
@@ -436,7 +436,7 @@ for independent backgrounds. Neither action changes Android's system wallpaper.
 ### AGSL Wallpapers
 
 `resources.shader` selects a single-pass Android `RuntimeShader` wallpaper.
-It works throughout the supported API range (Android 14+); rendering needs a
+Android 11 and 12 use its poster. On Android 13+ rendering needs a
 hardware-accelerated Android host, not shell access, Termux or a Linux session.
 `resources.wallpaper`, when provided alongside a shader, must be a static image
 and becomes its poster. Otherwise `fallbackColor` supplies a solid poster

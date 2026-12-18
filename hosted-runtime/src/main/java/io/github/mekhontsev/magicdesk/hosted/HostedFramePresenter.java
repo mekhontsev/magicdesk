@@ -58,7 +58,8 @@ public final class HostedFramePresenter implements AutoCloseable {
             try {
                 if (closed.get() || surface == 0 || generation != requestedGeneration || generation != surfaceGeneration) return;
                 if (frame == null) { nativeClear(surface); return; }
-                submitted = nativePresent(surface, frame.buffer, frame.pixels == null ? -1 : frame.pixels.getFd(),
+                submitted = nativePresent(surface, frame.buffer, frame.allocation,
+                        frame.pixels == null ? -1 : frame.pixels.getFd(),
                         frame.fence == null ? -1 : frame.fence.getFd(), frame.width, frame.height);
             } finally {
                 HostedFrame.close(frame);
@@ -81,6 +82,7 @@ public final class HostedFramePresenter implements AutoCloseable {
 
     private static native long nativeAcquire(Surface surface, boolean softwareOnly);
     private static native void nativeRelease(long surface);
-    private static native boolean nativePresent(long surface, HardwareBuffer buffer, int descriptor, int fence, int width, int height);
+    private static native boolean nativePresent(long surface, HardwareBuffer buffer, long allocation,
+            int descriptor, int fence, int width, int height);
     private static native void nativeClear(long surface);
 }

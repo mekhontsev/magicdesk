@@ -12,6 +12,7 @@ import android.widget.FrameLayout;
 import android.widget.PopupWindow;
 
 /** Public-API fixture for paint and input outside a freeform parent task. */
+@android.annotation.TargetApi(35)
 public final class DebugDependentWindowActivity extends Activity {
     private PopupWindow popup;
     private HostedDependentWindow embedded;
@@ -20,6 +21,10 @@ public final class DebugDependentWindowActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!RuntimeCapabilities.supportsDesktop(android.os.Build.VERSION.SDK_INT)) {
+            finish();
+            return;
+        }
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.CYAN);
         SurfaceView anchor = new SurfaceView(this);

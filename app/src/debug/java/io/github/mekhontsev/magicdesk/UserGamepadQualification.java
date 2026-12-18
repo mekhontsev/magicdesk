@@ -29,10 +29,10 @@ public final class UserGamepadQualification {
                     client.connect(new LocalSocketAddress(address.group(), LocalSocketAddress.Namespace.ABSTRACT));
                     client.setSoTimeout(5000);
                     var input = client.getInputStream();
-                    if (!Arrays.equals(input.readNBytes(GamepadWire.HEADER), GamepadWire.packet(GamepadWire.READY, 0, 0).array()))
+                    if (!Arrays.equals(ByteStreams.readUpTo(input, GamepadWire.HEADER), GamepadWire.packet(GamepadWire.READY, 0, 0).array()))
                         throw new AssertionError("Expected the ready frame for an empty device set");
                     gamepads.close();
-                    byte[] tail = input.readNBytes(GamepadWire.HEADER + 1);
+                    byte[] tail = ByteStreams.readUpTo(input, GamepadWire.HEADER + 1);
                     if (tail.length != 0 && !Arrays.equals(tail, GamepadWire.packet(GamepadWire.NEUTRAL, 0, 0).array()))
                         throw new AssertionError("Unexpected data after revocation");
                 }

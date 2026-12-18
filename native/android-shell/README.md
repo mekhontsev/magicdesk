@@ -12,7 +12,7 @@ Android/Bionic configuration based on AOSP's `external/mksh/Android.bp`, enablin
 `HAVE_PERSISTENT_HISTORY`. It produces a stripped PIE executable named
 `libmagicdesk_mksh.so` for Android's native-library packaging, with 16 KiB ELF
 segment alignment. It is executed, never loaded into ART. The Gradle owner
-supplies the APK minimum API (34) and the existing arm64 toolchain. POSIX `sh`,
+supplies the APK's [minimum API](../../docs/runtime-api-levels.md) and arm64 toolchain. POSIX `sh`,
 `sed`, `sort`, `tr` and `patch` are build-host tools supplied by Linux or Termux.
 `MAGICDESK_BUILD_SHELL` selects an absolute host shell path, overriding discovery.
 `generate-table.cmake` places its companion tools first on `PATH` before invoking

@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <vulkan/vulkan.h>
 #include "vtest_server.h"
+#include "../magicdesk_fd_message.h"
 
 static uid_t allowed_uid;
 
@@ -41,20 +42,11 @@ int md_venus_accept(int listener) {
     struct timeval timeout = {.tv_sec = 2};
     if (peer_is(control, getuid()) && !setsockopt(control, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))) {
         char tag;
-        struct iovec iov = {&tag, sizeof(tag)};
-        union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } data;
-        struct msghdr msg = {.msg_iov = &iov, .msg_iovlen = 1, .msg_control = data.bytes,
-                             .msg_controllen = sizeof(data.bytes)};
-        ssize_t n = recvmsg(control, &msg, MSG_CMSG_CLOEXEC);
-        for (struct cmsghdr *c = n < 0 ? NULL : CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
-            if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
-            size_t count = (c->cmsg_len - CMSG_LEN(0)) / sizeof(int);
-            for (size_t i = 0; i < count; ++i) {
-                int fd; memcpy(&fd, CMSG_DATA(c) + i * sizeof(fd), sizeof(fd));
-                if (n == 1 && tag == 1 && !(msg.msg_flags & (MSG_CTRUNC | MSG_TRUNC)) && count == 1
-                        && client < 0 && fd < FD_SETSIZE && peer_is(fd, allowed_uid)) client = fd;
-                else close(fd);
-            }
+        int fd, count;
+        ssize_t n = md_recv_fds(control, &tag, 1, 0, &fd, 1, &count);
+        if (count == 1) {
+            if (n == 1 && tag == 1 && fd < FD_SETSIZE && peer_is(fd, allowed_uid)) client = fd;
+            else close(fd);
         }
     }
     close(control);

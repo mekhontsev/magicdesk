@@ -126,17 +126,7 @@ final class ThemeBundleFiles {
         catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
 
-    static String sha256(byte[] bytes) { return hex(digest().digest(bytes)); }
-
-    static String hex(byte[] bytes) {
-        char[] text = new char[bytes.length * 2];
-        String alphabet = "0123456789abcdef";
-        for (int i = 0; i < bytes.length; i++) {
-            text[i * 2] = alphabet.charAt((bytes[i] & 255) >>> 4);
-            text[i * 2 + 1] = alphabet.charAt(bytes[i] & 15);
-        }
-        return new String(text);
-    }
+    static String sha256(byte[] bytes) { return Hex.encode(digest().digest(bytes)); }
 
     static void permissions(Path path, boolean directory, boolean writable) throws IOException {
         // Android can expose POSIX attributes while its file-store query is unsupported.

@@ -31,12 +31,15 @@ public final class SystemBarInsetsTest {
                 }
                 static class Intent {
                     Rect previous;
-                    <T> T getParcelableExtra(String key,Class<T> type) { return type.cast(previous); }
+                }
+                static class TypedExtras {
+                    static <T> T get(Intent intent,String key,Class<T> type) { return type.cast(intent.previous); }
                 }
                 static class HostedWindowPresentation {
                     interface ContentHost { boolean wholeDesktopViewer(); }
                     void host(Activity activity) {}
                     void refreshHost(Activity activity) {}
+                    void viewerChanged() {}
                 }
                 static class HostedStartupWindow { static void layout(Activity activity) {} }
                 static class HostedUiScale {

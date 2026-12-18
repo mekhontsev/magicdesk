@@ -153,7 +153,7 @@ public final class MagicDeskCli {
     }
 
     private static String readText(InputStream input) throws IOException {
-        final byte[] bytes = input.readNBytes(AutomationCommandWire.REQUEST_LIMIT + 1);
+        final byte[] bytes = ByteStreams.readUpTo(input, AutomationCommandWire.REQUEST_LIMIT + 1);
         if (bytes.length > AutomationCommandWire.REQUEST_LIMIT) throw new IOException("Arguments exceed size limit");
         return AutomationCommandWire.decodeText(bytes);
     }

@@ -5,6 +5,7 @@ import org.junit.Test;
 public final class DisplayNamesTest {
     @Test public void productLabelsFallBackToSystemNamesWithoutRequiringMetadata() throws Exception {
         RuntimeSourceFixture.verify("""
+                static class Build { static class VERSION { static int SDK_INT = 31; } }
                 record DeviceProductInfo(String getName) {}
                 record Display(String getName, DeviceProductInfo getDeviceProductInfo) {}
                 """ + RuntimeSourceFixture.methods("DisplayNames", "name") + """
@@ -23,6 +24,8 @@ public final class DisplayNamesTest {
                     Display display = new Display("HDMI Screen", new DeviceProductInfo("Monitor"));
                     name(display);
                     check(display.getName().equals("HDMI Screen"), "system identity changed");
+                    Build.VERSION.SDK_INT = 30;
+                    check(name(display).equals("HDMI Screen"), "API 30 requires the system name");
                 }
                 """);
     }

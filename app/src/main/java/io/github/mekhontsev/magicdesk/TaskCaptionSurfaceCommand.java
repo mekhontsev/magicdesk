@@ -115,7 +115,7 @@ public final class TaskCaptionSurfaceCommand {
         final Matcher header = SurfaceLayerDump.HEADER.matcher("");
         final Matcher caption = CAPTION.matcher("");
         final Matcher visibility = VISIBILITY.matcher("");
-        for (var lines = (dump == null ? "" : dump).lines().iterator(); lines.hasNext();) {
+        for (var lines = new java.io.BufferedReader(new java.io.StringReader((dump == null ? "" : dump))).lines().iterator(); lines.hasNext();) {
             final String line = lines.next();
             final boolean section = SurfaceLayerDump.isSectionBoundary(line);
             final boolean layer = header.reset(line).matches();

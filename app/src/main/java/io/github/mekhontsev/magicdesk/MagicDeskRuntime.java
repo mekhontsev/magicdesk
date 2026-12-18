@@ -156,7 +156,7 @@ public final class MagicDeskRuntime {
         try {
             return backend.releaseDesktopWorkspace(workspace);
         } catch (RuntimeException | Error error) {
-            return CompletableFuture.failedFuture(error);
+            return FutureResults.failed(error);
         }
     }
 

@@ -892,7 +892,7 @@ selection of readable ordinary files receives read-only URIs for drops into
 other Android applications. Mixed selections are never exported as a subset.
 On Android 15+, local-only selections use `DRAG_FLAG_GLOBAL_SAME_APPLICATION`,
 so files and folders can cross MagicDesk windows without exposing a label-only
-drag to other applications. On Android 14, those selections stay within the
+drag to other applications. On Android 11-14, those selections stay within the
 source window. Files passes Android's actual drag-start result
 back to the gesture owner. The built-in Console
 can be prefilled with the current directory. Process-local file drags dropped

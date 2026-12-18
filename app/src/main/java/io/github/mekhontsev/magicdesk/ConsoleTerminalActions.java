@@ -232,10 +232,7 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
 
     void showNotificationSettings() {
         TerminalNotifications.ensureChannel(mActivity);
-        if (mActivity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            mActivity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
-        } else {
+        if (!NotificationPermission.requestIfNeeded(mActivity, 1)) {
             ExternalActivityNavigation.open(mActivity, new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, mActivity.getPackageName())
                     .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, TerminalNotifications.CHANNEL));

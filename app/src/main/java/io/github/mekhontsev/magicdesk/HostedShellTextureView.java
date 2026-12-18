@@ -45,7 +45,7 @@ final class HostedShellTextureView extends TextureView implements TextureView.Su
         frame = java.util.Objects.requireNonNull(next);
         pending = new CompletableFuture<>();
         invalidatePresentation();
-        return pending.copy();
+        return FutureResults.view(pending);
     }
 
     private void invalidatePresentation() {

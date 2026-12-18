@@ -56,7 +56,7 @@ store or resume does not establish that a clean install works.
 
 ## Runtime Contracts
 
-The APK requires Android 14 / API 34; managed Desktop requires Android 15 /
+The APK requires Android 11 / API 30; managed Desktop requires Android 15 /
 API 35. Do not change either minimum without an explicit decision. Before
 changing shared startup or prerequisites, read [Runtime Layers](docs/architecture.md#runtime-layers)
 and [Runtime API levels](docs/runtime-api-levels.md).
@@ -64,7 +64,7 @@ and [Runtime API levels](docs/runtime-api-levels.md).
 - MCP, files, content, profiles, shell execution and Termux sessions are shared
   services. Ordinary tool placement and virtual display creation must not
   acquire HOME, provision Desktop, initialize its coordinators or require
-  WMShell Desktop. On API 34 reject Desktop and its self-tests before display
+  WMShell Desktop. Below API 35 reject Desktop and its self-tests before display
   preparation or HOME changes.
 - Use `ToolApplications` and `ToolLaunchTarget` for built-in placement and
   `DisplayOperations` for display resources. Displays, viewers and Desktop
@@ -102,7 +102,8 @@ sources from format 17 through native schema admission, not syscall paths.
 ### Hosted Graphics
 
 Before changing graphics boundaries read [hosted graphics](docs/graphics.md),
-[X11](docs/x11.md), [Wayland](docs/wayland.md) and the [X11 embedding contract](vendor/magicdesk-x11/docs/embedding.md).
+[X11](docs/x11.md), [Wayland](docs/wayland.md) and the X11 embedding contract
+in `vendor/magicdesk-x11/docs/embedding.md`.
 The chosen executor supplies programs. Protocol runtimes own server and
 protocol semantics; `hosted-runtime` owns shared rendering and presentation.
 Shell-hosted servers run as the app UID. The authorized command service

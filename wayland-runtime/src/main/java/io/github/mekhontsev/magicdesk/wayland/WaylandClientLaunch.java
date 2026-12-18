@@ -1,15 +1,16 @@
 package io.github.mekhontsev.magicdesk.wayland;
 
-import android.content.BroadcastReceiver;
+import io.github.mekhontsev.magicdesk.FutureResults;
+
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
+import android.os.Bundle;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessAdmission;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class WaylandClientLaunch implements AutoCloseable {
     private final Context context;
     private final ParcelFileDescriptor connection;
-    private final ClientAdmission admission;
+    private final HostedProcessAdmission admission;
+    private final HostedProcessHandoff receiver;
     private final int clientUid;
     private final String action;
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -35,20 +37,15 @@ public final class WaylandClientLaunch implements AutoCloseable {
             handler.post(() -> finish(null));
         }
     };
-    private final BroadcastReceiver receiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context source, Intent intent) {
-            if (closed.get()) return;
-            String token = intent.getStringExtra("token");
-            if (!admission.accept(getSentFromUid(), token == null ? null : token.getBytes(StandardCharsets.US_ASCII))) return;
-            try {
-                var extras = intent.getExtras();
-                var client = extras == null ? null : IWaylandClient.Stub.asInterface(extras.getBinder("client"));
-                if (client == null) throw new IOException("Missing Wayland client Binder");
-                client.deliver(connection, receipt);
-                connection.close();
-            } catch (IOException | android.os.RemoteException | RuntimeException error) { finish(error); }
-        }
-    };
+    private void deliver(Bundle extras) {
+        if (closed.get()) return;
+        try {
+            var client = IWaylandClient.Stub.asInterface(extras.getBinder("client"));
+            if (client == null) throw new IOException("Missing Wayland client Binder");
+            client.deliver(connection, receipt);
+            connection.close();
+        } catch (IOException | android.os.RemoteException | RuntimeException error) { finish(error); }
+    }
 
     public WaylandClientLaunch(Context context, ParcelFileDescriptor connection, int clientUid) throws IOException {
         this.context = context.getApplicationContext();
@@ -56,8 +53,8 @@ public final class WaylandClientLaunch implements AutoCloseable {
         this.clientUid = clientUid;
         action = context.getPackageName() + ".WAYLAND_CLIENT_" + UUID.randomUUID();
         try {
-            admission = new ClientAdmission(clientUid);
-            this.context.registerReceiver(receiver, new IntentFilter(action), null, handler, Context.RECEIVER_EXPORTED);
+            admission = HostedProcessAdmission.transfer(clientUid);
+            receiver = new HostedProcessHandoff(context, action, admission, this::deliver);
         } catch (RuntimeException error) {
             connection.close();
             throw error;
@@ -78,7 +75,7 @@ public final class WaylandClientLaunch implements AutoCloseable {
         return List.copyOf(result);
     }
 
-    public CompletionStage<Void> transferred() { return transferred.minimalCompletionStage(); }
+    public CompletionStage<Void> transferred() { return FutureResults.view(transferred); }
 
     @Override public void close() {
         closed.set(true);
@@ -90,7 +87,7 @@ public final class WaylandClientLaunch implements AutoCloseable {
         finished = true;
         closed.set(true);
         handler.removeCallbacks(deadline);
-        context.unregisterReceiver(receiver);
+        receiver.close();
         try { connection.close(); } catch (IOException ignored) { }
         if (error == null) transferred.complete(null);
         else transferred.completeExceptionally(error);

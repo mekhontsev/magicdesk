@@ -57,8 +57,9 @@ passes to its caller. `WaylandSession.connect()` requests it asynchronously thro
 the UID-checked Binder owner; cancelled, expired and stale replies close their FD.
 The caller owns a successfully completed descriptor and must close it or transfer
 it to `WaylandClientLaunch`. That one-shot owner admits the selected client UID and
-a 256-bit nonce from an identity-sharing Android broadcast. The connection and
-receipt cross Binder; no cross-UID Unix-socket connection is required.
+a 256-bit nonce through the [shared admission path](graphics.md#hosted-process-handoff).
+The connection and receipt cross Binder; no cross-UID Unix-socket connection
+is required.
 `WaylandClientMain` runs under the explicitly selected executor package identity,
 checks the descriptor sender UID, then replaces itself with the native helper.
 The helper closes unrelated descriptors and exports `WAYLAND_SOCKET` before
@@ -553,7 +554,7 @@ or Wayland and the client executor. Wayland startup commands open toplevels usin
 the manager's verified Android destination. The window picker can open an
 existing toplevel; closing the manager retains the session. For automation
 without an Android Activity or virtual display, select
-[offscreen output](graphics.md#offscreen-sessions) instead of opening a viewer.
+[offscreen output](graphics.md#viewers-and-offscreen-sessions) instead of opening a viewer.
 Both protocols offer
 whole-desktop presentation and the same **Interface scale** control. The preference
 adjusts each display's automatic scale and updates the output and client
@@ -567,9 +568,10 @@ For a nested desktop, select **Nested Linux desktop** in the manager, or set
 `X-MagicDesk-GraphicsMode=desktop` in a Wayland recipe. Supply a compositor
 command with a Wayland backend and software rendering, for example Weston 16:
 `weston --backend=wayland --renderer=pixman --shell=desktop-shell.so`.
-The guest compositor owns its internal windows. Closing the Android viewer
-retains the session; reopening it borrows the existing toplevel. This mode does
-not itself install or start an arbitrary desktop environment. `graphics.start`
+The guest compositor owns its internal windows, including any
+[Android apps opened inside the desktop](getting-started.md#open-android-apps-in-linux).
+Closing the Android viewer retains the session; reopening it borrows the
+existing toplevel. The session still needs a desktop command. `graphics.start`
 accepts `wholeDesktop=true`; `graphics.open_window` accepts window ID zero for
 such a session. Ordinary Wayland sessions require a real native window ID.
 
@@ -593,7 +595,7 @@ the catalog; none of those grants selects the execution UID.
 ## Build
 
 The Gradle build compiles the pinned runtime on Linux with NDK 27.3.13750724,
-or on the phone with Termux Clang. Both target ARM64/API 34 and use the same
+or on the phone with Termux Clang. Both target ARM64/API 30 and use the same
 Meson cross definition. Build tools include CMake 3.24+, Ninja, make, pkg-config,
 Bison, Flex, a host C compiler and Expat development files for the host scanner.
 Meson can be installed in a build-local environment:
@@ -613,7 +615,7 @@ The protocol scanner is built from the same pinned Wayland source for the
 build machine, separately from the target libraries. Its native pkg-config
 search is separate from the private Android dependency prefix. Meson does not
 run target executables while configuring Android libraries. Non-system
-libraries are position-independent static archives for API 34.
+libraries are position-independent static archives for API 30.
 
 wlroots is pinned upstream source, not a fork or an Android Gradle dependency.
 `wlroots-android-shm.patch` selects the local Android shared-memory adapter while
@@ -877,7 +879,7 @@ am instrument --no-restart -w -e display DISPLAY_ID -e command 'GUEST_LAUNCH_COM
 With `-e ime true`, select the debug-only `HostedFixtureIme` first; the test uses
 Android's real keyboard connection and visible IME insets. Restore the previously
 selected keyboard afterwards. Without that argument it exercises controlled inset
-delivery. The Qt fixture is `tests/toolkits/editor.qml` (`-e entryY 95`), launched
+delivery. The Qt fixture is [`editor.qml`](../wayland-runtime/tests/toolkits/editor.qml) (`-e entryY 95`), launched
 with `QT_QPA_PLATFORM=wayland` and `QT_WAYLAND_TEXT_INPUT_PROTOCOL=zwp_text_input_v3`.
 Optional `-e guestStore STORE -e keyboard XKB_DIRECTORY` selects the packaged
 guest runtime through the existing shell launch recipe instead of Termux.
@@ -904,7 +906,7 @@ The Debian 6.8.2 guest fixture exercises real Android IME composition, Unicode,
 caret geometry, privacy and dialogs with this one omission reported separately;
 its clipboard and clean-close workflow also passes without Desktop or Termux.
 
-`tests/toolkits/interaction.qml` exercises Qt Quick through its Vulkan renderer:
+[`interaction.qml`](../wayland-runtime/tests/toolkits/interaction.qml) exercises Qt Quick through its Vulkan renderer:
 animation, pointer input, text entry, menus and separate popup windows. On RM11/API
 36, Qt 6 with Mesa Turnip submits linear DMA-BUFs successfully. Termux GTK4's
 software renderer also presents correctly; its installed build has no Vulkan

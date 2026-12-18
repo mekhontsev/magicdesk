@@ -264,7 +264,7 @@ retains ownership of its output, family and session and must react to that end.
 `HostedFamilyWindows` connects individual X11 and Wayland application hosts to
 this placement path. `HostedChildWindowPolicy` automatically admits managed
 individual applications on API 35+; independent applications, whole-desktop
-viewers and API-34 hosts retain in-window presentation.
+viewers and API 30-34 hosts retain in-window presentation.
 The controller reads the existing Desktop task publication, not another observer.
 Task ownership, anchor layout and protocol geometry trigger reconciliation.
 

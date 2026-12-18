@@ -92,6 +92,8 @@ void mdg_image_unref(MdgImage *image);
 unsigned mdg_image_width(const MdgImage *image);
 unsigned mdg_image_height(const MdgImage *image);
 AHardwareBuffer *mdg_image_buffer(MdgImage *image); /* Borrowed. */
+/* Stable within the producing device; zero for images not allocated by mdg_image_create. */
+uint64_t mdg_image_allocation(const MdgImage *image);
 bool mdg_image_read(MdgImage *image, void *rgba, size_t stride);
 bool mdg_map(MdgImage *image, bool write, void **pixels, size_t *stride);
 void mdg_unmap(MdgImage *image);

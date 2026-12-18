@@ -40,12 +40,9 @@ public final class StandaloneDesktopLaunchContextTest {
                         if (!uniqueId.equals("display:" + id)) throw new IOException("stale display");
                     }
                 }
-                static class ShellAccess {
-                    static Object getShortcutLaunchIntent(String p, String s) { return null; }
-                }
                 static class OrdinaryActivityLaunch {
                     static void requirePresentation(Presentation p) { }
-                    static void send(Object token, int d, Presentation p) { throw new AssertionError("not a shortcut"); }
+                    static void shortcut(AndroidShortcutSpec s, int d, Presentation p) { throw new AssertionError("not a shortcut"); }
                 }
                 static class InteractiveActivityLaunch {
                     static int calls, display; static Delivery delivery;

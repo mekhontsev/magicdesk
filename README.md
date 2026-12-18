@@ -2,22 +2,25 @@
 
 **An open-source Android workstation.**
 
-MagicDesk combines native Android app windows, Linux graphical applications,
-terminals and independent workspaces on multiple displays. Use the phone,
-an external monitor, or a computer connected through scrcpy. Files, clipboard,
-application launchers and automation connect the same tools whether or not a
-managed Desktop is running.
+Run Linux apps in Android windows or open Android apps inside a Linux desktop.
+Work on your phone, an external monitor, or a computer connected through scrcpy.
+MagicDesk runs on **ARM64 devices with Android 11 or later**.
 
-**MagicDesk requires ARM64 Android 14+. Managed Desktop requires Android 15+.
-Running Linux with the bundled Shroot requires a [Linux 5.4+ host kernel](docs/shroot.md#requirements).**
+- **[Install Linux](#install-linux)** from Phone Control Panel. Run individual
+  apps or a whole desktop without Shizuku, root or a VM. The bundled Shroot
+  needs a [Linux 5.4+ host kernel](docs/shroot.md#requirements).
+- **[Open Android apps inside Linux](#android-apps-in-linux)** from a desktop
+  hosted by MagicDesk, including a native Termux desktop. You choose and
+  approve each app on Android.
+- **[Start a managed Android Desktop](docs/getting-started.md#prepare-and-start-desktop)**
+  on Android 15+ to arrange Android and Linux windows across displays.
+- **[Create a Linux Capsule](#a-linux-distribution-as-its-own-android-app)** to
+  give a distribution its own Android UID, files and terminal. The installed
+  app runs independently of MagicDesk.
 
-- **Android Desktop:** [set up Desktop](docs/getting-started.md#prepare-and-start-desktop),
-  choose a display in Phone Control Panel and tap **Start desktop**. This uses
-  Shizuku, a compatible provider such as Shevery, or direct root.
-- **Linux inside MagicDesk:** open a **User** console to [install a distribution](#install-linux)
-  and run its programs without Shizuku, Android root or managed Desktop.
-- **Standalone Linux Capsule:** [package an installed distribution as an Android app](#a-linux-distribution-as-its-own-android-app).
-  It gets its own Android UID, files and terminal and runs without MagicDesk or a VM.
+Managed Desktop and Android windows inside Linux need the
+[privileged service](#shizuku-or-direct-root). Linux sessions under **User**
+or **Termux** do not.
 
 [Latest release](https://github.com/mekhontsev/magicdesk/releases/latest) |
 [Development APK](https://github.com/mekhontsev/magicdesk/releases/download/development/MagicDesk-development.apk) |
@@ -214,23 +217,22 @@ code. To give a distribution its own Android UID, create a
 
 #### Install Linux
 
-Open MagicDesk, tap the terminal icon beside **Settings**, then choose
-**New session > User** or **Shell**. The installer uses that console's Linux
-library; use the same executor when resuming. Run the commands below in that
-console, outside the guest. No MagicDesk Desktop session is needed; see
-[opening the Android shell console](docs/getting-started.md#open-the-android-shell-console)
-for access setup and other terminal types.
+Open **Install Linux** in Phone Control Panel. Choose **MagicDesk user**,
+a distribution and either **Linux apps** for individual windows or a full
+desktop such as Xfce. Tap **Install**. See the [installation guide](docs/getting-started.md#install-linux-with-shroot)
+for other options.
 
-[ShrootKit](https://github.com/mekhontsev/shrootkit) publishes the Linux recipes
-independently of the APK. Download the installer before running it so it can read your answers:
+**From the console:** tap the terminal icon beside **Settings** and select
+**New session > User** or **Shell**. Run the same [ShrootKit](https://github.com/mekhontsev/shrootkit)
+installer in that console, outside Linux:
 
 ```sh
 curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
     sh ~/shrootkit
 ```
 
-To refresh the recipes without updating MagicDesk, repeat the `curl` command.
-Downloading the installer does not change existing Linux environments.
+ShrootKit updates independently of the APK. Repeat just the `curl` command
+to refresh the installer without changing any installed environments.
 
 The same [installer works with standalone Shroot](docs/shroot.md#linux-installer)
 in Termux or on ARM64 Linux. There it uses the host's `curl` and Shroot library,
@@ -254,8 +256,8 @@ See the [installer guide](docs/shroot.md#linux-installer) for desktop choices,
 image sources, graphics and network settings.
 
 **Update an existing environment:** updating the APK does not replace
-`shrootkit-init` inside Linux. Download the matching installer as above, then
-run these commands in the same **User** or **Shell** console used to install it:
+`shrootkit-init` inside Linux. After refreshing the installer, run these
+commands in the **User** or **Shell** console that owns the environment:
 
 ```sh
 shroot list
@@ -297,7 +299,7 @@ confirmation; force close is separate.
 See [desktop entries](docs/desktop-entries.md), [audio](docs/audio.md),
 [X11](docs/x11.md) and [Wayland](docs/wayland.md).
 
-### Whole Linux Desktops Too
+### Whole Linux Desktops
 
 **Linux graphics** manages retained sessions and their viewers. X11 hosts a
 window manager and screen; Wayland hosts a nested compositor. Closing a desktop
@@ -326,6 +328,23 @@ choose **Apps**, and keep **Current** as the destination. Do not start MagicDesk
 Desktop for this workflow. Android's host desktop manages the ordinary windows;
 compatibility still depends on its display and input policy.
 
+### Android Apps In Linux
+
+In a full X11 or Wayland desktop hosted by MagicDesk, search the Linux menu
+for **Android Apps** or run `magicdesk-android` in its terminal. Choose an app
+in the MagicDesk viewer and approve that window. The Linux window manager
+handles placement, resizing and switching. The app itself runs on Android.
+
+If the app cannot open another instance, MagicDesk offers to move its existing
+window. Closing the Linux window returns a borrowed task to Android. Closing
+the whole viewer instead leaves the session running.
+
+This works with native Termux desktops as well as Linux guests. It requires a
+connected privileged service and firmware that allows private virtual displays,
+task placement and input. Only use it with a desktop you trust.
+See [how to open a window](docs/getting-started.md#open-android-apps-in-linux)
+and [requirements and limits](docs/graphics.md#android-windows-in-linux).
+
 ### Linux Apps In Your Android Launcher
 
 In **Apps** or Desktop's **Start**, long-press or right-click an installed Linux
@@ -338,7 +357,7 @@ application such as Mousepad, GIMP or Firefox:
 
 Both open the current Linux application without copying it or its environment.
 
-Available on Android 14+ without managed Desktop. Ordinary Termux-hosted apps
+Available on Android 11+ without managed Desktop. Ordinary Termux-hosted apps
 need neither root nor Shizuku, and no MCP server is required. Other environments
 retain their normal execution requirements.
 
@@ -424,18 +443,17 @@ Whole Linux desktops keep their panels inside their viewer. See
 
 ## Shizuku Or Direct Root
 
-The default manager list is
-`com.hamondev.shevery;moe.shizuku.privileged.api`.
-MagicDesk selects the first installed package at startup; it does not switch
-providers during a session. Existing saved lists are retained. Configure the
-semicolon-separated list in **Settings > Integrations**, then Exit and reopen.
-See [provider setup](docs/getting-started.md#install).
+Use [Shizuku or Shevery](docs/getting-started.md#privileged-service) to start
+the privileged service without rooting the device. MagicDesk selects the first
+installed manager in **Settings > Integrations** at startup. It does not switch
+providers during a session.
 
-Rooted devices may instead select **Privileged service > Root (su)**.
-Both transports start the same service. **Limits > Maximum access** chooses
-Root, Shell (default UID 2000), or App only. Root does not elevate a shell
-provider; Shell restricts a root-backed provider. App only skips privileged
-startup while authorized Termux tools remain independent.
+On rooted devices, **Privileged service > Root (su)** starts the same service.
+**Limits > Maximum access** controls what it can use:
+
+- **Shell** (default) limits even a root-backed service to UID 2000.
+- **Root** allows UID 0 only if the provider already has it.
+- **App only** skips privileged startup. Authorized Termux tools still work.
 
 Backend, package-list and limit changes apply on the next app start. See
 [privilege boundaries](docs/privilege-modes.md).
@@ -533,6 +551,7 @@ See [contribution workflow](CONTRIBUTING.md#branches-and-releases).
 | Termux terminals and graphics | Termux external commands, `RUN_COMMAND`; graphics also need XKB data |
 | Files, Shell console, privileged capture and actions | Authorized shell/root service and operation-specific capabilities |
 | Linux environments with Shroot | [Kernel and executor requirements](docs/shroot.md#requirements). User needs only app access; Shell needs the privileged service. |
+| Android windows inside Linux | Full desktop session, visible viewer, privileged service and per-window consent |
 | Managed Desktop | Android 15+, privileged service, setup and working framework windowing |
 | External output | Hardware/firmware exposing a usable Android secondary display |
 
@@ -542,8 +561,8 @@ Desktop, complete **Settings > Device setup**, then select the display and
 **Start desktop**. Reboot only if setup requests it, and restart Shizuku afterward.
 
 Follow [Getting started](docs/getting-started.md) for the complete sequence.
-Android 14 has partial shared-service device coverage; Linux graphics on that
-release still need verification. See [compatibility](docs/compatibility.md) and
+Android 11-13 still need device validation. Android 14 has partial shared-service
+coverage. See [compatibility](docs/compatibility.md) and
 [API boundaries](docs/runtime-api-levels.md).
 
 ## Input And Optional Features
@@ -588,7 +607,7 @@ unrelated tools.
 
 Pointer equivalents are available in taskbar/window context menus and Quick
 controls. These are managed Desktop bindings; an independently controlled
-[whole Linux desktop](#whole-linux-desktops-too) receives its own window shortcuts.
+[whole Linux desktop](#whole-linux-desktops) receives its own window shortcuts.
 
 ## Security
 

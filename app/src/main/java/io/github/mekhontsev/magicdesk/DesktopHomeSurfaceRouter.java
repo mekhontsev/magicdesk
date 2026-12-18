@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -71,47 +70,25 @@ final class DesktopHomeSurfaceRouter {
         if (selection == null) {
             throw new IllegalArgumentException("HOME surface is required");
         }
-        apply(
-                selection.primary != Surface.SYSTEM
-                        ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                        : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                selection.secondaryHome
-                        ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                        : PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
+        apply(selection.primary != Surface.SYSTEM, selection.secondaryHome);
     }
 
     static void disableHomeSurfaces() throws IOException {
-        apply(
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
+        apply(false, false);
     }
 
-    private static void apply(
-            final int phoneState,
-            final int secondaryState) throws IOException {
+    private static int state(boolean enabled) {
+        return enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+    }
+
+    private static void apply(boolean phone, boolean secondary) throws IOException {
         final Context context = MagicDeskApplication.applicationContext();
-        final PackageManager manager = context.getPackageManager();
-        final ComponentName phone = new ComponentName(
-                context, PhoneHomeActivity.class);
-        final ComponentName secondary = new ComponentName(
-                context, DesktopActivity.class);
         // Keep HOME identities stable throughout the lease. Replacing the
         // primary component invalidates Android's preferred Activity while
         // its package can still hold ROLE_HOME, exposing a launcher chooser.
-        if (manager.getComponentEnabledSetting(phone) == phoneState
-                && manager.getComponentEnabledSetting(secondary) == secondaryState) {
-            return;
-        }
         try {
-            manager.setComponentEnabledSettings(Arrays.asList(
-                    new PackageManager.ComponentEnabledSetting(
-                            phone,
-                            phoneState,
-                            PackageManager.DONT_KILL_APP),
-                    new PackageManager.ComponentEnabledSetting(
-                            secondary,
-                            secondaryState,
-                            PackageManager.DONT_KILL_APP)));
+            HomeComponents.set(context.getPackageManager(), new ComponentName(context, PhoneHomeActivity.class), state(phone),
+                    new ComponentName(context, DesktopActivity.class), state(secondary));
         } catch (RuntimeException error) {
             throw new IOException(
                     "could not select HOME surfaces", error);

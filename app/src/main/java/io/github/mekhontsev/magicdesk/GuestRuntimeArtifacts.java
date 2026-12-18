@@ -12,7 +12,6 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -53,7 +52,7 @@ public final class GuestRuntimeArtifacts {
         }
         Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid runtime store");
-        Path target = root.resolve(HexFormat.of().formatHex(digest.digest()));
+        Path target = root.resolve(Hex.encode(digest.digest()));
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             verify(target, hashes);
             return target;
@@ -124,7 +123,7 @@ public final class GuestRuntimeArtifacts {
                 digest.update(bytes, 0, n);
             }
         }
-        return HexFormat.of().formatHex(digest.digest());
+        return Hex.encode(digest.digest());
     }
 
     private static MessageDigest sha256() {

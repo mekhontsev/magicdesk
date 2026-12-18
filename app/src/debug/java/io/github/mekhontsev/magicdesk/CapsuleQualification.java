@@ -131,7 +131,7 @@ public final class CapsuleQualification extends Instrumentation {
         byte[] marker="ready\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         try (var input=process.getOutputStream()) {
             var ready=CompletableFuture.supplyAsync(()->{
-                try (var output=process.getInputStream()) { return output.readNBytes(marker.length); }
+                try (var output=process.getInputStream()) { return ByteStreams.readUpTo(output, marker.length); }
                 catch (IOException error) { throw new UncheckedIOException(error); }
             });
             // EVENT_WAIT: exactly the guest's readiness marker; expiry ends the process before waiting on its reader.

@@ -126,9 +126,7 @@ final class ShellDisplayViewer extends IDisplayViewer.Stub {
                 SystemClock.uptimeMillis(), 0, key.getFlags() | KeyEvent.FLAG_CANCELED));
     }
 
-    @Override public synchronized void close() {
-        if (mClosed) return;
-        mClosed = true;
+    @Override public synchronized void releaseInput() {
         RuntimeException failure = null;
         try {
             if (mTouch != null) {
@@ -144,14 +142,20 @@ final class ShellDisplayViewer extends IDisplayViewer.Stub {
                     if (failure == null) failure = error; else failure.addSuppressed(error);
                 }
             }
-        } finally {
-            mKeys.clear();
+        } finally { mKeys.clear(); }
+        if (failure != null) throw failure;
+    }
+
+    @Override public synchronized void close() {
+        if (mClosed) return;
+        mClosed = true;
+        try { releaseInput(); }
+        finally {
             try { mPresentation.close(); }
             finally {
                 if (mSurface != null) { mSurface.release(); mSurface = null; }
                 mOwner.unlinkToDeath(mDeath, 0);
             }
         }
-        if (failure != null) throw failure;
     }
 }

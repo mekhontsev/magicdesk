@@ -1,10 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -185,13 +183,7 @@ public final class ControlActivity extends Activity
     }
 
     private void continueStartup() {
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(
-                    new String[] {Manifest.permission.POST_NOTIFICATIONS},
-                    REQUEST_NOTIFICATIONS);
-            return;
-        }
+        if (NotificationPermission.requestIfNeeded(this, REQUEST_NOTIFICATIONS)) return;
         finishStartup();
     }
 

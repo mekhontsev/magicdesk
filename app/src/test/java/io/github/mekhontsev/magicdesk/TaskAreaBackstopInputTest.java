@@ -114,12 +114,6 @@ public final class TaskAreaBackstopInputTest {
                         events.add("flags");
                     }
                 }
-                static class OnBackInvokedDispatcher {
-                    static final int PRIORITY_DEFAULT = 0;
-                    void registerOnBackInvokedCallback(int priority, Runnable action) {
-                        events.add("back");
-                    }
-                }
                 static class Color { static final int TRANSPARENT = 0; }
                 static class View {
                     static final int IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS = 4;
@@ -138,9 +132,7 @@ public final class TaskAreaBackstopInputTest {
                     Intent getIntent() { return intent; }
                     void finishAndRemoveTask() { finished = true; }
                     Window getWindow() { return new Window(); }
-                    OnBackInvokedDispatcher getOnBackInvokedDispatcher() {
-                        return new OnBackInvokedDispatcher();
-                    }
+                    void setBackAction(Runnable action) { events.add("back"); }
                     void setContentView(View view) { content = true; events.add("content"); }
                 }
                 static class Anchor extends Activity {

@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
+import android.os.Bundle;
 import android.os.UserHandle;
 
 import java.util.Collections;
@@ -83,12 +84,24 @@ final class ShellShortcutGateway {
         return shortcut.getActivity();
     }
 
+    static void launch(Context context, String packageName, String shortcutId, Bundle options) {
+        if (packageName == null || packageName.trim().isEmpty())
+            throw new IllegalArgumentException("shortcut package is required");
+        AndroidShortcutSpec.requireId(shortcutId);
+        // The launcher service validates availability and starts the publisher's intents atomically.
+        launcherApps(context).startShortcut(packageName.trim(), shortcutId, null, options,
+                FrameworkUserApi.clientUserHandle(context));
+    }
+
+    /** Managed Desktop needs a token for the organizer transaction. */
     static PendingIntent launchIntent(
             final Context context,
             final ShortcutInfo shortcut) {
         if (shortcut == null) {
             throw new IllegalArgumentException("shortcut is required");
         }
+        if (android.os.Build.VERSION.SDK_INT < 31)
+            throw new UnsupportedOperationException("Shortcut launch tokens require Android 12");
         final PendingIntent pendingIntent = launcherApps(context)
                 .getShortcutIntent(
                 shortcut.getPackage(),

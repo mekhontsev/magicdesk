@@ -33,9 +33,22 @@ public final class DisplayMirrorLeaseRegistryTest {
                 static class Entry {
                     final IBinder owner;
                     final Display display = new Display();
-                    int unlinks;
+                    WindowTaskLease task;
+                    int unlinks, unwatches;
+                    void unwatch() { unwatches++; }
                     void unlink() { unlinks++; }
                     Entry(IBinder owner) { this.owner = owner; }
+                }
+                static class WindowTaskLease {
+                    final Entry entry;
+                    boolean fail;
+                    int attempts;
+                    WindowTaskLease(Entry entry) { this.entry = entry; }
+                    void returnTask(DesktopDisplayInfo[] catalog) throws ReflectiveOperationException {
+                        attempts++;
+                        check(entry.unwatches > 0 && entry.display.releases == 0, "return out of order");
+                        if (fail) throw new ReflectiveOperationException();
+                    }
                 }
                 static class DesktopDisplayInfo {
                     final int id; final String uniqueId, source = "virtual";
@@ -64,7 +77,8 @@ public final class DisplayMirrorLeaseRegistryTest {
                 final Map<Integer, Entry> mDisplays = new LinkedHashMap<>();
                 final List<ShellDisplayViewer> mViewers = new ArrayList<>();
                 boolean mClosed;
-                DesktopDisplayInfo[] list() {
+                DesktopDisplayInfo[] list() { return catalog(null); }
+                DesktopDisplayInfo[] catalog(IBinder owner) {
                     return new DesktopDisplayInfo[]{new DesktopDisplayInfo(0), new DesktopDisplayInfo(1),
                             new DesktopDisplayInfo(2), new DesktopDisplayInfo(3)};
                 }
@@ -79,6 +93,15 @@ public final class DisplayMirrorLeaseRegistryTest {
                 }
                 public static void verify() {
                     Fixture f = new Fixture(); Owner owner = new Owner();
+                    Entry borrowed = new Entry(owner);
+                    var lease = borrowed.task = new WindowTaskLease(borrowed);
+                    lease.fail = true;
+                    rejects(() -> f.release(borrowed));
+                    check(borrowed.display.releases == 0 && borrowed.task == lease, "lost a borrowed task");
+                    lease.fail = false;
+                    f.release(borrowed);
+                    check(borrowed.task == null && lease.attempts == 2 && borrowed.display.releases == 1,
+                            "retry did not return task before removing source");
                     Entry first = new Entry(owner), second = new Entry(owner);
                     f.mDisplays.put(1, first); f.mDisplays.put(2, second);
                     var primary = f.open(1, 0, true, owner);
@@ -111,7 +134,7 @@ public final class DisplayMirrorLeaseRegistryTest {
                     rejects(() -> f.open(3, 0, false, owner));
                 }
                 """ + RuntimeSourceFixture.topLevelMethods("ShellVirtualDisplays",
-                        "openViewer", "closeViewer", "close", "requireOpen"),
+                        "openViewer", "closeViewer", "close", "release", "requireOpen"),
                 "DisplayPresentationGraph", "ResourceCleanup");
     }
 }

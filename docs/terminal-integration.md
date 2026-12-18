@@ -6,6 +6,7 @@ uses the authorized service, including when that service runs as root. Termux
 uses the selected Termux package. All features here work without Desktop.
 Terminal output is untrusted data, not authorization to execute an action.
 
+- [Open a console](getting-started.md#open-the-android-shell-console) and [list of bundled commands](getting-started.md#user-and-shell-console-commands)
 - [Implementation Boundaries](#implementation-boundaries)
 - [Interaction](#interaction)
 - [Sessions](#sessions)

@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import android.app.UiAutomation;
 import android.content.Context;
+import android.os.Build;
 import android.os.Looper;
 import android.view.InputEvent;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -35,16 +36,21 @@ final class FrameworkUiAutomationApi {
             final Class<?> connectionType = Class.forName("android.app.IUiAutomationConnection");
             final Object connection = Class.forName("android.app.UiAutomationConnection")
                     .getConstructor().newInstance();
-            automation = context != null
+            automation = context != null && Build.VERSION.SDK_INT >= 34
                     ? (UiAutomation) UiAutomation.class.getConstructor(Context.class, connectionType)
                             .newInstance(context, connection)
                     : (UiAutomation) UiAutomation.class.getConstructor(Looper.class, connectionType)
                             .newInstance(Looper.getMainLooper(), connection);
             EventDrivenWaits.noteFrameworkWait(EventDrivenWaits.Reason.UI_AUTOMATION_CONNECTION);
-            UiAutomation.class.getMethod("connectWithTimeout", int.class, long.class).invoke(
-                    automation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES, 5000L);
+            int flags = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES;
+            if (Build.VERSION.SDK_INT >= 31) {
+                UiAutomation.class.getMethod("connectWithTimeout", int.class, long.class)
+                        .invoke(automation, flags, 5000L);
+            } else {
+                UiAutomation.class.getMethod("connect", int.class).invoke(automation, flags);
+            }
             return automation;
-        } catch (ReflectiveOperationException error) {
+        } catch (ReflectiveOperationException | RuntimeException error) {
             if (automation != null) {
                 try { disconnect(automation); }
                 catch (RuntimeException cleanup) { error.addSuppressed(cleanup); }
@@ -53,6 +59,25 @@ final class FrameworkUiAutomationApi {
                     ? ((InvocationTargetException) error).getTargetException() : error;
             throw new IllegalStateException("Android UI automation unavailable; another automation client "
                     + "may already own the connection: " + cause.getMessage(), cause);
+        }
+    }
+
+    static boolean clearCache(UiAutomation automation) {
+        if (Build.VERSION.SDK_INT >= 34) return automation.clearCache();
+        try {
+            Class<?> client = Class.forName("android.view.accessibility.AccessibilityInteractionClient");
+            if (Build.VERSION.SDK_INT < 33) {
+                client.getMethod("clearCache").invoke(client.getMethod("getInstance").invoke(null));
+            } else {
+                // Android 13 moved the cache from the process to the connection.
+                Object id = UiAutomation.class.getMethod("getConnectionId").invoke(automation);
+                Object cache = client.getMethod("getCache", int.class).invoke(null, id);
+                if (cache == null) return false;
+                cache.getClass().getMethod("clear").invoke(cache);
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return false;
         }
     }
 
@@ -77,8 +102,9 @@ final class FrameworkUiAutomationApi {
         try {
             // A gesture must not pause for each window animation. Completion is observed separately.
             EventDrivenWaits.noteFrameworkWait(EventDrivenWaits.Reason.UI_AUTOMATION_INPUT);
-            final boolean accepted = (Boolean) UiAutomation.class.getMethod("injectInputEvent",
-                    InputEvent.class, boolean.class, boolean.class).invoke(automation, event, true, false);
+            final boolean accepted = Build.VERSION.SDK_INT < 31 ? automation.injectInputEvent(event, true)
+                    : (Boolean) UiAutomation.class.getMethod("injectInputEvent",
+                            InputEvent.class, boolean.class, boolean.class).invoke(automation, event, true, false);
             if (!accepted) throw new IllegalStateException("Android rejected input injection");
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Android input injection failed", error);

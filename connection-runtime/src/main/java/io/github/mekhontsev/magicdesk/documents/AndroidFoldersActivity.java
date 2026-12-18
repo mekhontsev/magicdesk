@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.documents;
 
+import io.github.mekhontsev.magicdesk.TypedExtras;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -60,7 +62,7 @@ public class AndroidFoldersActivity extends Activity {
         setContentView(layout);
         list.setOnItemClickListener((parent,v,pos,id) -> rows.get(pos).select().run());
         if (state!=null) {
-            pending=state.getParcelable("tree",Uri.class); offered=state.getInt("offered");
+            pending=TypedExtras.get(state, "tree",Uri.class); offered=state.getInt("offered");
             pendingName=state.getString("name");
             writeSelected=state.getBoolean("writeSelected");
             String mode=state.getString("storage");

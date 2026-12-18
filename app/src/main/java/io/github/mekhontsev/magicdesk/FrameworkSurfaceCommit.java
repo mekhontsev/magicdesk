@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.os.Build;
 import android.view.SurfaceControl;
 
 import java.util.concurrent.CountDownLatch;
@@ -10,6 +11,9 @@ final class FrameworkSurfaceCommit {
     private FrameworkSurfaceCommit() {}
 
     static void apply(final SurfaceControl.Transaction transaction, final String operation) {
+        if (Build.VERSION.SDK_INT < 33) {
+            throw new UnsupportedOperationException(operation + " requires compositor commit receipts");
+        }
         final CountDownLatch committed = new CountDownLatch(1);
         transaction.addTransactionCommittedListener(Runnable::run, committed::countDown);
         transaction.apply();

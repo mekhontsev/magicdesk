@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+@android.annotation.TargetApi(35)
 final class DesktopWidgetPickerController {
     interface Listener {
         void onWidgetSelected(AppWidgetProviderInfo info);

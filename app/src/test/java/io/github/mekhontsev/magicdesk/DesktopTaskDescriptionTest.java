@@ -142,6 +142,7 @@ public final class DesktopTaskDescriptionTest {
                 static class TaskDescription {
                     String label; Object icon; int primary,background;
                     TaskDescription() { }
+                    TaskDescription(String label,int icon,int primary) { this.label=label; this.icon=icon; this.primary=primary; }
                     TaskDescription(String label,Bitmap icon,int primary) { this.label=label; this.icon=icon; this.primary=primary; }
                     static class Builder {
                         TaskDescription value=new TaskDescription();
@@ -166,17 +167,17 @@ public final class DesktopTaskDescriptionTest {
                 }
                 """ + RuntimeSourceFixture.methods("FrameworkTaskDescriptionApi", "publish") + """
                 public static void verify() {
-                    for(int sdk:new int[]{34,35,36,37}) {
+                    for(int sdk:new int[]{30,31,32,33,34,35,36,37}) {
                         Build.VERSION.SDK_INT=sdk;
                         Activity activity=new Activity();
                         publish(activity,"Files",7,null,0xff123456,0xffabcdef);
                         check(activity.calls==1 && activity.value.icon.equals(7),"resource icon publication");
-                        check(activity.value.primary==0xff123456 && activity.value.background==0xffabcdef,"resource colors");
+                        check(activity.value.primary==0xff123456 && activity.value.background==(sdk>=33?0xffabcdef:0),"resource colors");
                         Bitmap icon=new Bitmap();
                         publish(activity,"GIMP",0,icon,0xff334455,0xffeeeeee);
-                        check(activity.calls==(sdk>=37?2:3),"bitmap publication count");
+                        check(activity.calls==(sdk<33||sdk>=37?2:3),"bitmap publication count");
                         check(activity.value.icon==icon && activity.value.label.equals("GIMP"),"bitmap/label lost");
-                        check(activity.value.primary==0xff334455 && activity.value.background==0xffeeeeee,"bitmap colors");
+                        check(activity.value.primary==0xff334455 && activity.value.background==(sdk>=33?0xffeeeeee:0),"bitmap colors");
                     }
                 }
                 """);

@@ -178,8 +178,7 @@ final class ChargeSeparationController {
             final ApplicationInfo application =
                     context.getPackageManager().getApplicationInfo(
                             SYSTEM_PACKAGE,
-                            PackageManager.ApplicationInfoFlags.of(
-                                    PackageManager.MATCH_SYSTEM_ONLY));
+                                    PackageManager.MATCH_SYSTEM_ONLY);
             return (application.flags
                     & (ApplicationInfo.FLAG_SYSTEM
                     | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;

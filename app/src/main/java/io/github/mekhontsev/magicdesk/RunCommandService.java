@@ -49,8 +49,10 @@ public final class RunCommandService extends Service {
         try {
             if (intent == null || !(getPackageName() + ".RUN_COMMAND").equals(intent.getAction()))
                 throw new IllegalArgumentException("Unknown command action");
-            PendingIntent requested = intent.getParcelableExtra("result", PendingIntent.class);
-            if (intent.hasExtra("result") && (requested == null || requested.isImmutable()))
+            PendingIntent requested = TypedExtras.get(intent, "result", PendingIntent.class);
+            // Android 11 does not expose mutability. An immutable token ignores the fill-in result.
+            if (intent.hasExtra("result") && (requested == null
+                    || android.os.Build.VERSION.SDK_INT >= 31 && requested.isImmutable()))
                 throw new IllegalArgumentException("Result must be a mutable PendingIntent");
             callback = requested;
             if (!RunCommandPreferences.enabled(this)) throw new SecurityException("External commands are disabled");
@@ -198,6 +200,6 @@ public final class RunCommandService extends Service {
             truncated |= status.isOverflow();
         }
         synchronized Captured snapshot() { return new Captured(text(), truncated); }
-        synchronized String text() { return bytes.toString(java.nio.charset.StandardCharsets.UTF_8); }
+        synchronized String text() { return ByteStreams.utf8(bytes); }
     }
 }

@@ -1,6 +1,6 @@
 # Linux Audio
 
-Linux playback is a shared Android 14+ service, independent of Desktop, display
+Linux playback is a shared Android 11+ service, independent of Desktop, display
 placement, X11, Wayland and the selected Linux launcher. `LinuxAudio` acquires a
 launch-scoped capability; `LinuxAudioService` hosts one PipeWire graph in the
 private `:audio` app process. Failure to prepare audio is recorded without

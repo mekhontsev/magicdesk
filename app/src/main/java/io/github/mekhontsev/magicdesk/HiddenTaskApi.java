@@ -10,6 +10,7 @@ import android.view.Display;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,33 @@ import java.util.Map;
 final class HiddenTaskApi {
     private HiddenTaskApi() {
     }
+
+    // Keep only class metadata, never a service instance or an observed task list.
+    private static volatile InventoryMethods sInventory;
+
+    private record InventoryMethods(Class<?> type, Method tasks, Method roots, Method displayRoots) {
+        static InventoryMethods resolve(Object service) {
+            Class<?> type = service.getClass();
+            InventoryMethods cached = sInventory;
+            if (cached != null && cached.type == type) return cached;
+            Method tasks = find(type, "getTasks", int.class, boolean.class, boolean.class, int.class);
+            if (tasks == null) tasks = find(type, "getTasks", int.class, boolean.class, boolean.class);
+            if (tasks == null) tasks = find(type, "getTasks", int.class);
+            Method roots = find(type, "getAllRootTaskInfos");
+            Method displayRoots = find(type, "getAllRootTaskInfosOnDisplay", int.class);
+            return sInventory = new InventoryMethods(type, tasks,
+                    roots != null ? roots : find(type, "getAllStackInfos"),
+                    displayRoots != null ? displayRoots : find(type, "getAllStackInfosOnDisplay", int.class));
+        }
+
+        private static Method find(Class<?> type, String name, Class<?>... parameters) {
+            try { return type.getMethod(name, parameters); }
+            catch (NoSuchMethodException absent) { return null; }
+        }
+    }
+
+    /** Android 11 exposes ordering through StackInfo, not a task with an organizer token. */
+    private record StackHierarchy(int id, int[] children) {}
 
     static void moveTaskToFront(Object service, int taskId, Bundle options)
             throws ReflectiveOperationException {
@@ -50,23 +78,27 @@ final class HiddenTaskApi {
             final int maxTasks) throws ReflectiveOperationException {
         // Task identity uses Intent filter fields, never arbitrary app extras.
         // Retaining extras can exhaust the shared Binder buffer during reads.
-        final Object result = service.getClass()
-                .getMethod(
-                        "getTasks",
-                        Integer.TYPE,
-                        Boolean.TYPE,
-                        Boolean.TYPE,
-                        Integer.TYPE)
-                .invoke(
-                        service,
-                        Integer.valueOf(maxTasks),
-                        Boolean.FALSE,
-                        Boolean.FALSE,
-                        Integer.valueOf(displayId));
-        if (!(result instanceof List)) {
+        final Method tasks = InventoryMethods.resolve(service).tasks;
+        if (tasks == null) throw new NoSuchMethodException("No running task inventory");
+        final int arity = tasks.getParameterCount();
+        final boolean filter = arity != 4 && displayId != Display.INVALID_DISPLAY;
+        // A global sample may be entirely occupied by tasks on other displays.
+        final int limit = filter ? Integer.MAX_VALUE : maxTasks;
+        final Object result = switch (arity) {
+            case 4 -> tasks.invoke(service, limit, false, false, displayId);
+            case 3 -> tasks.invoke(service, limit, false, false);
+            default -> tasks.invoke(service, limit);
+        };
+        if (!(result instanceof List<?> all)) {
             throw new IllegalStateException("getTasks returned no task list");
         }
-        return (List<?>) result;
+        if (!filter) return all;
+        final List<Object> selected = new ArrayList<>();
+        for (Object task : all) {
+            if (selected.size() >= maxTasks) break;
+            if (getIntField(task, "displayId") == displayId) selected.add(task);
+        }
+        return selected;
     }
 
     static List<?> getAllTasks(final Object service)
@@ -145,20 +177,20 @@ final class HiddenTaskApi {
     static List<?> getRootTaskInfos(
             final Object service,
             final int displayId) throws ReflectiveOperationException {
-        final Object result;
-        if (displayId == Display.INVALID_DISPLAY) {
-            result = service.getClass()
-                    .getMethod("getAllRootTaskInfos")
-                    .invoke(service);
-        } else {
-            result = service.getClass()
-                    .getMethod("getAllRootTaskInfosOnDisplay", Integer.TYPE)
-                    .invoke(service, Integer.valueOf(displayId));
-        }
-        if (!(result instanceof List)) {
+        final InventoryMethods api = InventoryMethods.resolve(service);
+        final boolean all = displayId == Display.INVALID_DISPLAY;
+        final Method roots = all ? api.roots : api.displayRoots;
+        if (roots == null) throw new NoSuchMethodException("No task hierarchy for display " + displayId);
+        final Object result = all ? roots.invoke(service) : roots.invoke(service, displayId);
+        if (!(result instanceof List<?> entries)) {
             throw new IllegalStateException("root task inventory unavailable for display " + displayId);
         }
-        return (List<?>) result;
+        if (!roots.getName().startsWith("getAllStackInfos")) return entries;
+        final List<StackHierarchy> stacks = new ArrayList<>(entries.size());
+        for (Object stack : entries) {
+            stacks.add(new StackHierarchy(getIntField(stack, "stackId"), (int[]) getField(stack, "taskIds")));
+        }
+        return stacks;
     }
 
     static List<?> getRecentTasks(final Object service, final int userId)
@@ -276,6 +308,7 @@ final class HiddenTaskApi {
 
     static int getTaskId(final Object task)
             throws ReflectiveOperationException {
+        if (task instanceof StackHierarchy stack) return stack.id;
         return getIntField(task, "taskId");
     }
 
@@ -292,7 +325,7 @@ final class HiddenTaskApi {
 
     static int[] getRootTaskChildTaskIds(final Object rootTask)
             throws ReflectiveOperationException {
-        final Object value = getField(rootTask, "childTaskIds");
+        final Object value = rootTask instanceof StackHierarchy stack ? stack.children : getField(rootTask, "childTaskIds");
         if (value == null) {
             return new int[0];
         }
@@ -301,11 +334,6 @@ final class HiddenTaskApi {
                     "root task child ids have an unexpected type");
         }
         return (int[]) value;
-    }
-
-    static int getTaskEffectiveUid(final Object task)
-            throws ReflectiveOperationException {
-        return getIntField(task, "effectiveUid");
     }
 
     static boolean isTaskVisible(final Object task)

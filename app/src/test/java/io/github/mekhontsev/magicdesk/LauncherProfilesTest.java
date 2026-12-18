@@ -7,6 +7,10 @@ import static org.junit.Assert.*;
 public final class LauncherProfilesTest {
     @Test public void exactLaunchesNeverSubstituteSiblingEntriesOrRepeatPackageQueries() throws Exception {
         RuntimeSourceFixture.verify("""
+                static class android { static class os { static class Build { static class VERSION { static int SDK_INT = 31; } } } }
+                static class DisplayMetrics { static final int DENSITY_XHIGH = 320; }
+                static class Renderer { int render(int value) { return value; } }
+                final Renderer mIconRenderer = new Renderer();
                 record AppLaunchTarget(String packageName, String activityClassName) {
                     static AppLaunchTarget packageDefault(String pkg) { return new AppLaunchTarget(pkg, ""); }
                     String stableKey() { return packageName + activityClassName; }
@@ -28,7 +32,12 @@ public final class LauncherProfilesTest {
                 }
                 static class LauncherActivityInfo {
                     final ActivityInfo activity = new ActivityInfo();
-                    ActivityInfo getActivityInfo() { return activity; }
+                    int icons;
+                    int getIcon(int density) { icons++; return 3; }
+                    ActivityInfo getActivityInfo() {
+                        check(android.os.Build.VERSION.SDK_INT >= 31, "queried unavailable ActivityInfo");
+                        return activity;
+                    }
                     ApplicationInfo getApplicationInfo() { return activity.applicationInfo; }
                     String getLabel() { return "Launcher label"; }
                 }
@@ -72,9 +81,14 @@ public final class LauncherProfilesTest {
                     check(exact.launchTarget.equals(tool) && exact.label.equals("Activity label"), "lost component");
                     check(f.mPackageManager.componentReads == 1 && f.mPackageManager.activity.applicationInfo.labelReads == 1,
                             "read package fallback despite activity label");
+                    check(f.launcher.icons == 0, "queried launcher icon despite ActivityInfo");
+                    android.os.Build.VERSION.SDK_INT = 30;
+                    check(f.findOrLoad(List.of(), app, false).label.equals("Launcher label"), "Android 11 label");
+                    check(f.launcher.icons == 1 && f.mPackageManager.componentReads == 1 && f.mPackageManager.packageReads == 1,
+                            "Android 11 looked up metadata outside the launcher profile");
                 }
                 """ + RuntimeSourceFixture.methods("LauncherAppRepository", "findOrLoad", "findApplication", "loadPackage",
-                        "explicitItem"));
+                        "activityInfo", "explicitItem"));
     }
 
     @Test public void identicalPackagesKeepSeparateStartKeysAndDoNotEnterLocalTaskActions() {

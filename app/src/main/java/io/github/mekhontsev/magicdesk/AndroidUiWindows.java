@@ -23,7 +23,7 @@ final class AndroidUiWindows implements AutoCloseable {
     }
 
     static AndroidUiWindows read(UiAutomation automation) {
-        final boolean cleared = automation.clearCache();
+        final boolean cleared = FrameworkUiAutomationApi.clearCache(automation);
         final var all = automation.getWindowsOnAllDisplays();
         final List<Window> windows = new ArrayList<>();
         for (int i = 0; i < all.size(); i++) {

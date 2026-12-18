@@ -1,4 +1,6 @@
 package io.github.mekhontsev.magicdesk.wayland;
+
+import io.github.mekhontsev.magicdesk.FutureResults;
 import io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu;
 import io.github.mekhontsev.magicdesk.hosted.HostedTrayItem;
 import io.github.mekhontsev.magicdesk.hosted.FramePresentation;
@@ -647,7 +649,7 @@ public final class WaylandSession implements AutoCloseable {
         public List<WaylandShellSurface> surfaces() { return released.get() ? List.of() : surfaces; }
         public WaylandViewGeometry geometry(long surface) { return released.get() ? null : geometries.get(surface); }
         public boolean isClosed() { return released.get(); }
-        public CompletableFuture<Void> ready() { return ready.copy(); }
+        public CompletableFuture<Void> ready() { return FutureResults.view(ready); }
 
         public void display(int displayId) {
             handler.post(() -> {

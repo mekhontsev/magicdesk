@@ -106,6 +106,7 @@ public final class HostScriptsTest {
         expected.add("magicdesk_virtual_mouse_setup_test:cwd");
         expected.add("magicdesk_guest_files_test:cwd");
         expected.add("magicdesk_hosted_keycodes_test:cwd");
+        expected.add("magicdesk_android_window_test:cwd");
         expected.add("x11_window_icon_test:cwd");
         expected.add("x11_density_settings_test:cwd");
         expected.add("x11_command_fifo_test:cwd");

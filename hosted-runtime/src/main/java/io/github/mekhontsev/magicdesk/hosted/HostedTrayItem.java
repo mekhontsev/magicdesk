@@ -4,8 +4,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
@@ -31,9 +29,9 @@ public record HostedTrayItem(int id, int status, int flags, String itemId, Strin
     public HostedTrayItem {
         if (id == 0 || status < PASSIVE || status > ATTENTION || (flags & ~(ITEM_IS_MENU | HAS_MENU)) != 0
                 || icon == null) throw new IllegalArgumentException("Invalid Linux tray item");
-        text(itemId, ID_BYTES);
-        text(title, TEXT_BYTES);
-        text(tooltip, TOOLTIP_BYTES);
+        HostedWireText.require(itemId, ID_BYTES, true);
+        HostedWireText.require(title, TEXT_BYTES, true);
+        HostedWireText.require(tooltip, TOOLTIP_BYTES, true);
         switch (iconFormat) {
             case ICON_NONE -> {
                 if (iconWidth != 0 || iconHeight != 0 || icon.length != 0)
@@ -95,10 +93,10 @@ public record HostedTrayItem(int id, int status, int flags, String itemId, Strin
     public byte[] encode() {
         ByteArrayOutputStream output = new ByteArrayOutputStream(64 + icon.length);
         ByteBuffer header = ByteBuffer.allocate(6).putInt(id).put((byte) status).put((byte) flags);
-        output.writeBytes(header.array());
-        write(output, itemId, 1);
-        write(output, title, 2);
-        write(output, tooltip, 2);
+        output.write(header.array(), 0, header.capacity());
+        HostedWireText.write(output, itemId, 1);
+        HostedWireText.write(output, title, 2);
+        HostedWireText.write(output, tooltip, 2);
         output.write(iconFormat);
         byte[] payload = iconFormat == ICON_ARGB
                 ? ByteBuffer.allocate(4 + icon.length).putShort((short) iconWidth).putShort((short) iconHeight)
@@ -106,7 +104,7 @@ public record HostedTrayItem(int id, int status, int flags, String itemId, Strin
                 : icon;
         output.write(payload.length >> 8);
         output.write(payload.length);
-        output.writeBytes(payload);
+        output.write(payload, 0, payload.length);
         return output.toByteArray();
     }
 
@@ -115,7 +113,7 @@ public record HostedTrayItem(int id, int status, int flags, String itemId, Strin
         try {
             ByteBuffer input = ByteBuffer.wrap(payload);
             int id = input.getInt(), status = input.get() & 0xff, flags = input.get() & 0xff;
-            String itemId = text(input, 1), title = text(input, 2), tooltip = text(input, 2);
+            String itemId = HostedWireText.read(input, 1), title = HostedWireText.read(input, 2), tooltip = HostedWireText.read(input, 2);
             int format = input.get() & 0xff, length = input.getShort() & 0xffff;
             if (length > input.remaining()) throw new IOException("Truncated Linux tray icon");
             int width = 0, height = 0;
@@ -132,29 +130,5 @@ public record HostedTrayItem(int id, int status, int flags, String itemId, Strin
         } catch (BufferUnderflowException | IllegalArgumentException error) {
             throw new IOException("Malformed Linux tray item", error);
         }
-    }
-
-    static String text(ByteBuffer input, int width) throws IOException {
-        int length = width == 2 ? input.getShort() & 0xffff : input.get() & 0xff;
-        if (length > input.remaining()) throw new BufferUnderflowException();
-        ByteBuffer bytes = input.slice(input.position(), length);
-        input.position(input.position() + length);
-        try {
-            return StandardCharsets.UTF_8.newDecoder().decode(bytes).toString();
-        } catch (CharacterCodingException error) {
-            throw new IOException("Linux tray text is not UTF-8", error);
-        }
-    }
-
-    static void write(ByteArrayOutputStream output, String value, int width) {
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        if (width == 2) output.write(bytes.length >> 8);
-        output.write(bytes.length);
-        output.writeBytes(bytes);
-    }
-
-    static void text(String value, int limit) {
-        if (value == null || value.indexOf('\0') >= 0 || value.getBytes(StandardCharsets.UTF_8).length > limit)
-            throw new IllegalArgumentException("Invalid Linux tray text");
     }
 }

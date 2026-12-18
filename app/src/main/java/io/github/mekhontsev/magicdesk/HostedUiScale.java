@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
+import android.os.Build;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 
@@ -22,7 +23,7 @@ final class HostedUiScale {
         var resources = context.getResources();
         int density = resources.getConfiguration().densityDpi;
         int width, height;
-        if (context.isUiContext()) {
+        if (hasWindow(context)) {
             var metrics = context.getSystemService(WindowManager.class).getMaximumWindowMetrics();
             var bounds = metrics.getBounds();
             // Captions, the IME and the current task bounds belong to the window, not the monitor.
@@ -39,6 +40,12 @@ final class HostedUiScale {
         width = Math.max(1, width);
         height = Math.max(1, height);
         return new Area(width, height, resolve(density, width, height));
+    }
+
+    private static boolean hasWindow(Context context) {
+        if (Build.VERSION.SDK_INT >= 31) return context.isUiContext();
+        try { return context.getDisplay() != null; }
+        catch (UnsupportedOperationException notDisplayBound) { return false; }
     }
 
     static float resolve(int density, int width, int height) {

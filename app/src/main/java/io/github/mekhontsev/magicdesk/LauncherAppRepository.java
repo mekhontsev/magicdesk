@@ -83,9 +83,8 @@ final class LauncherAppRepository {
                     ? packageName : labelChars.toString();
             final ApplicationInfo applicationInfo =
                     launcherInfo.getApplicationInfo();
-            final ActivityInfo activityInfo =
-                    launcherInfo.getActivityInfo();
-            final Drawable icon = local ? loadIcon(activityInfo, applicationInfo)
+            final ActivityInfo activityInfo = activityInfo(launcherInfo);
+            final Drawable icon = local && activityInfo != null ? loadIcon(activityInfo, applicationInfo)
                     : mIconRenderer.render(launcherInfo.getBadgedIcon(DisplayMetrics.DENSITY_XHIGH));
             result.add(new AppItem(
                     profile,
@@ -136,7 +135,7 @@ final class LauncherAppRepository {
         final ApplicationInfo info;
         final CharSequence label;
         if (launcher != null) {
-            activity = launcher.getActivityInfo();
+            activity = activityInfo(launcher);
             info = launcher.getApplicationInfo();
             label = launcher.getLabel();
         } else {
@@ -151,7 +150,14 @@ final class LauncherAppRepository {
         }
         return new AppItem(mProfile, label == null || label.length() == 0 ? packageName : label.toString(),
                 packageName, universalFreeform, fullscreenPreference(activity, info),
-                loadIcon(activity, info), AppLaunchTarget.packageDefault(packageName));
+                launcher != null && activity == null
+                        ? mIconRenderer.render(launcher.getIcon(DisplayMetrics.DENSITY_XHIGH))
+                        : loadIcon(activity, info), AppLaunchTarget.packageDefault(packageName));
+    }
+
+    private static ActivityInfo activityInfo(LauncherActivityInfo launcher) {
+        // Avoid a second package query per application or looking up a work profile in the owner.
+        return android.os.Build.VERSION.SDK_INT >= 31 ? launcher.getActivityInfo() : null;
     }
 
     AppItem findOrLoad(

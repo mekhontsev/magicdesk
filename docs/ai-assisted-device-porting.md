@@ -27,7 +27,7 @@ Use this track when the device owner cannot build MagicDesk. The owner and AI
 can still produce a useful, bounded handoff:
 
 1. Install the current signed development APK.
-2. Identify the layer: independent tools/automation start at API 34; Desktop at
+2. Identify the layer: independent tools/automation start at API 30; Desktop at
    API 35. Authorize shell-backed services, and complete Device Setup only for
    Desktop, using the normal UID 2000 runtime.
 3. Reproduce one problem and collect the refreshed compatibility report.

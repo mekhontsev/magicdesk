@@ -57,18 +57,17 @@ final class AndroidIntegrationGateway {
             AppProfile.requireCurrent(mContext, action.application);
         }
         final int displayId = placement.displayId;
-        if (action.kind == AndroidDesktopAction.Kind.SHORTCUT
-                || action.kind == AndroidDesktopAction.Kind.PENDING_INTENT
-                        && action.pendingIntent.isActivity()
-                || action.kind == AndroidDesktopAction.Kind.REQUEST
-                        && action.request.kind == AndroidIntegrationRequest.Kind.ACTIVITY) {
-            requireLaunchTarget(placement, action.presentation);
-        }
+        final boolean activity = switch (action.kind) {
+            case SHORTCUT -> true;
+            case PENDING_INTENT -> FrameworkActivityLaunchApi.isActivity(action.pendingIntent);
+            case REQUEST -> action.request.kind == AndroidIntegrationRequest.Kind.ACTIVITY;
+        };
+        if (activity) requireLaunchTarget(placement, action.presentation);
         final DesktopAutomationResult result;
         if (action.kind == AndroidDesktopAction.Kind.SHORTCUT) {
             result = executeShortcut(action, placement);
         } else if (action.kind == AndroidDesktopAction.Kind.PENDING_INTENT) {
-            result = executePendingIntent(action, placement);
+            result = executePendingIntent(action, placement, activity);
         } else if (action.request.kind
                 == AndroidIntegrationRequest.Kind.ACTIVITY) {
             result = launchActivity(action.request, placement);
@@ -96,7 +95,7 @@ final class AndroidIntegrationGateway {
                                     .put("foreground",
                                             action.request.foregroundService));
         }
-        AndroidActivityCompatibilityHistory.record(action, result);
+        if (activity) AndroidActivityCompatibilityHistory.record(action, result);
         DesktopAutomationEventJournal.record(
                 "android-action",
                 action.id,
@@ -666,10 +665,10 @@ final class AndroidIntegrationGateway {
 
     private DesktopAutomationResult executePendingIntent(
             final AndroidDesktopAction action,
-            final ToolLaunchTarget placement) throws IOException, JSONException {
+            final ToolLaunchTarget placement, boolean activity) throws IOException, JSONException {
         final int displayId = placement.displayId;
         final PendingIntent pendingIntent = action.pendingIntent;
-        if (!pendingIntent.isActivity()) {
+        if (!activity) {
             try {
                 pendingIntent.send();
                 return DesktopAutomationResult.success(
@@ -762,8 +761,7 @@ final class AndroidIntegrationGateway {
         final AndroidShortcutSpec shortcut = action.shortcut;
         AppProfile.requireCurrent(mContext, shortcut.application);
         if (!placement.desktop) {
-            OrdinaryActivityLaunch.send(ShellAccess.getShortcutLaunchIntent(
-                    shortcut.publisher.packageName, shortcut.shortcutId), displayId, action.presentation);
+            OrdinaryActivityLaunch.shortcut(shortcut, displayId, action.presentation);
             return OrdinaryActivityLaunch.accepted(displayId, action.presentation, new JSONObject()
                     .put("package", shortcut.publisher.packageName)
                     .put("appIdentity", shortcut.application.persistentKey())

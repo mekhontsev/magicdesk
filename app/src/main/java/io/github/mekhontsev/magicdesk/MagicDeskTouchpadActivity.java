@@ -26,13 +26,11 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.Toast;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 
 import java.lang.ref.WeakReference;
 
 /** Phone-side touch surface for every external MagicDesk display. */
-public final class MagicDeskTouchpadActivity extends Activity {
+public final class MagicDeskTouchpadActivity extends BackActionActivity {
     private static final String TAG = "MagicDeskTouchpad";
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
     private static final String EXTRA_TARGET_DISPLAY_ID =
@@ -52,7 +50,6 @@ public final class MagicDeskTouchpadActivity extends Activity {
     private ImageButton mKeyboardButton;
     private boolean mKeyboardPending;
     private ScrollView mHelpView;
-    private OnBackInvokedCallback mBackCallback;
     private PopupWindow mTouchSurface;
     private boolean mStarted;
     private final java.util.List<View> mDesktopActions = new java.util.ArrayList<>();
@@ -205,10 +202,7 @@ public final class MagicDeskTouchpadActivity extends Activity {
         mTouchSurface.setIsLaidOutInScreen(true);
         mTouchSurface.setIsClippedToScreen(true);
         mTouchSurface.setAnimationStyle(0);
-        mBackCallback = this::handleBack;
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                mBackCallback);
+        setBackAction(this::handleBack);
     }
 
     @Override
@@ -291,11 +285,6 @@ public final class MagicDeskTouchpadActivity extends Activity {
     protected void onDestroy() {
         if (mTouchSurface != null) {
             mTouchSurface.dismiss();
-        }
-        if (mBackCallback != null) {
-            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
-                    mBackCallback);
-            mBackCallback = null;
         }
         super.onDestroy();
     }

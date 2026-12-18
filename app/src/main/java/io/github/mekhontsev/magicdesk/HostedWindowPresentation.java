@@ -49,6 +49,13 @@ final class HostedWindowPresentation {
     private final Map<Long, Launch> pending = new HashMap<>();
     private boolean closed;
     private boolean launching;
+    private final Set<Runnable> viewerListeners = new HashSet<>();
+
+    void watchViewer(Runnable listener) { viewerListeners.add(listener); }
+    void unwatchViewer(Runnable listener) { viewerListeners.remove(listener); }
+    void viewerChanged() {
+        if (!viewerListeners.isEmpty()) java.util.List.copyOf(viewerListeners).forEach(Runnable::run);
+    }
 
     private final class Host implements View.OnLayoutChangeListener, View.OnAttachStateChangeListener {
         long generation;
@@ -168,7 +175,7 @@ final class HostedWindowPresentation {
         if (activity instanceof ContentHost content) host.observe(content.hostedSurface());
         session.observationChanged();
         // A whole desktop borrows an output; it never needs Android client replacement geometry.
-        if (desktop) return;
+        if (desktop) { viewerChanged(); return; }
         int task = activity.getTaskId();
         long version = ++host.generation;
         TaskCommandQueue.execute(() -> {
@@ -276,6 +283,7 @@ final class HostedWindowPresentation {
         if (source == host) { source = null; placement = null; }
         Activity activity = host.activity.get();
         if (activity != null && !activity.isFinishing()) activity.finishAndRemoveTask();
+        viewerChanged();
         session.observationChanged();
     }
     boolean hasOutputs() {
@@ -298,6 +306,7 @@ final class HostedWindowPresentation {
             if (host.activity.get() != null) releaseHost(task, host);
         });
         hosts.clear(); source = null; placement = null;
+        viewerChanged();
         session.observationChanged();
     }
 
@@ -312,6 +321,7 @@ final class HostedWindowPresentation {
         }
         releaseHost(task, host);
         if (source == host) source = null;
+        viewerChanged();
         session.observationChanged();
         if (session.backgroundOutput()) { session.presentationChanged(); return; }
         if (closed || activity.isChangingConfigurations() || host.detaching || !clientCloseRequested || window == 0 || pending.containsKey(window)) return;

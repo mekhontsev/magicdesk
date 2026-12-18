@@ -1,5 +1,12 @@
 # Third-Party Notices
 
+## Java library desugaring
+
+The Android build uses Google's [desugar_jdk_libs](https://github.com/google/desugar_jdk_libs)
+(`desugar_jdk_libs_nio` 2.1.5) to provide Java library APIs on earlier Android
+versions. MagicDesk and exported Linux Capsules include the corresponding
+[GPL v2 with Classpath Exception](LICENSES/desugar_jdk_libs.txt).
+
 ## Shroot system Vulkan
 
 The optional Venus session uses Mesa 26.2.5's ARM64 glibc Vulkan ICD,
@@ -75,12 +82,20 @@ MagicDesk's local `x11-runtime` module. X11 and Wayland use MagicDesk's shared
 
 - Upstream: https://github.com/termux/termux-x11
 - License: GNU GPL version 3; see
-  [`vendor/magicdesk-x11/LICENSE`](vendor/magicdesk-x11/LICENSE).
+  [`vendor/magicdesk-x11/LICENSE`](https://github.com/mekhontsev/magicdesk-x11/blob/757c6b3c02cb69756a9b4328350c0918687a204a/LICENSE).
 - X server and graphics dependencies retain their individual copyright and
   license notices. The library packages their `COPYING` and `LICENSE` files
   under `assets/licenses/magicdesk-x11` in the APK.
 - Corresponding source archives include the fork, recursively pinned native
   dependencies, modifications and build scripts; see [licensing](docs/licensing.md).
+
+## Android windows in Linux
+
+The X11 client builds libxcb and xcb-proto 1.17.0 from
+[pinned sources](native/android-window/xcb.cmake), with libXau from the
+embedded X11 tree. The APK includes their notices in
+`assets/licenses/android-window` and `assets/licenses/magicdesk-x11/libxau`.
+The Wayland client shares the dependencies and notices of Embedded Wayland.
 
 ## Guest Runtime SQLite
 

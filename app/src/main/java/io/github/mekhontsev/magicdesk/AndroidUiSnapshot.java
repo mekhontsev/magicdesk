@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.os.Build;
+
 import android.app.UiAutomation;
 import android.graphics.Rect;
 import android.os.Bundle;
@@ -100,7 +102,8 @@ final class AndroidUiSnapshot implements AutoCloseable {
             data.put("rootAvailable", false);
             return;
         }
-        final AccessibilityNodeInfo root = subtree == null ? window.getRoot(0) : new AccessibilityNodeInfo(subtree);
+        final AccessibilityNodeInfo root = subtree != null ? new AccessibilityNodeInfo(subtree)
+                : Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
         data.put("rootAvailable", root != null);
         if (root == null) { mHierarchyComplete = false; return; }
         final ArrayDeque<Pending> pending = new ArrayDeque<>();
@@ -137,7 +140,8 @@ final class AndroidUiSnapshot implements AutoCloseable {
                     }
                     for (int i = 0; i < node.getChildCount(); i++) {
                         if (exhausted() || mVisited + pending.size() >= scanLimit()) { mHierarchyComplete = false; break; }
-                        final AccessibilityNodeInfo child = node.getChild(i, 0);
+                        final AccessibilityNodeInfo child = Build.VERSION.SDK_INT >= 33
+                                ? node.getChild(i, 0) : node.getChild(i);
                         if (child == null) mHierarchyComplete = false;
                         else pending.addLast(new Pending(child, elementId, next.depth + 1));
                     }
@@ -155,7 +159,7 @@ final class AndroidUiSnapshot implements AutoCloseable {
         node.getBoundsInScreen(bounds);
         return new JSONObject().put("windowId", node.getWindowId())
                 .put("package", raw(node.getPackageName())).put("className", raw(node.getClassName()))
-                .put("resourceId", raw(node.getViewIdResourceName())).put("uniqueId", raw(node.getUniqueId()))
+                .put("resourceId", raw(node.getViewIdResourceName())).put("uniqueId", uniqueId(node))
                 .put("text", node.isPassword() ? JSONObject.NULL : raw(node.getText()))
                 .put("description", node.isPassword() ? JSONObject.NULL : raw(node.getContentDescription()))
                 .put("childCount", node.getChildCount())
@@ -311,9 +315,13 @@ final class AndroidUiSnapshot implements AutoCloseable {
 
     private static Object taskIdValue(Integer taskId) { return taskId == null || taskId < 0 ? JSONObject.NULL : taskId; }
 
+    private static String uniqueId(AccessibilityNodeInfo node) {
+        return Build.VERSION.SDK_INT >= 33 ? raw(node.getUniqueId()) : "";
+    }
+
     private static AndroidUiIdentity identity(final AccessibilityNodeInfo node) {
         return new AndroidUiIdentity(raw(node.getPackageName()), raw(node.getClassName()),
-                raw(node.getViewIdResourceName()), raw(node.getUniqueId()), node.getWindowId(), node.isEditable(),
+                raw(node.getViewIdResourceName()), uniqueId(node), node.getWindowId(), node.isEditable(),
                 node.isPassword() ? "" : raw(node.getText()), node.isPassword() ? "" : raw(node.getContentDescription()));
     }
 

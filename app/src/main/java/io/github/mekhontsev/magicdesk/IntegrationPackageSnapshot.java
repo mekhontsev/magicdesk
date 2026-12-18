@@ -25,7 +25,7 @@ record IntegrationPackageSnapshot(String key, String selectedPackage, String con
         try {
             final PackageManager packages = context.getPackageManager();
             final PackageInfo info = packages.getPackageInfo(selectedPackage,
-                    PackageManager.PackageInfoFlags.of(0));
+                    0);
             String label = "";
             String error = "";
             try {

@@ -15,7 +15,7 @@ final class ParcelInventory {
             data.writeTypedArray(entries, flags);
             final boolean external = data.dataSize() > IBinder.getSuggestedMaxIpcSizeBytes() / 2;
             dest.writeBoolean(external);
-            if (external) dest.writeBlob(data.marshall());
+            if (external) ParcelBlob.write(dest, data.marshall());
             else dest.appendFrom(data, 0, data.dataSize());
         } finally {
             data.recycle();
@@ -24,8 +24,7 @@ final class ParcelInventory {
 
     static <T> T[] read(Parcel source, Parcelable.Creator<T> creator) {
         if (!source.readBoolean()) return readEntries(source, creator);
-        final byte[] bytes = source.readBlob();
-        if (bytes == null) throw new BadParcelableException("Missing inventory payload");
+        final byte[] bytes = ParcelBlob.read(source);
         final Parcel data = Parcel.obtain();
         try {
             data.unmarshall(bytes, 0, bytes.length);

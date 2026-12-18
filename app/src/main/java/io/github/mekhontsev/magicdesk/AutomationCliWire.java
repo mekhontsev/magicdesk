@@ -43,8 +43,8 @@ final class AutomationCliWire {
             if (argv[i].indexOf('\0') >= 0) throw new IOException("NUL in CLI argument");
         }
         final int[] remainingOutput = {AutomationCommandWire.RESPONSE_LIMIT};
-        var stdout = new PrintStream(output(out, OUT, remainingOutput), true, StandardCharsets.UTF_8);
-        var stderr = new PrintStream(output(out, ERR, remainingOutput), true, StandardCharsets.UTF_8);
+        var stdout = new PrintStream(output(out, OUT, remainingOutput), true, StandardCharsets.UTF_8.name());
+        var stderr = new PrintStream(output(out, ERR, remainingOutput), true, StandardCharsets.UTF_8.name());
         int status = MagicDeskCli.runApplication(argv, value -> {
             if (!value.equals("-") && !value.startsWith("@")) return value;
             out.writeInt(READ);

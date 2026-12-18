@@ -1,20 +1,16 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Toast;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 
 /** Built-in window for application-specific desktop presentation settings. */
-public final class AppPresentationSettingsActivity extends Activity
+public final class AppPresentationSettingsActivity extends BackActionActivity
         implements AppPresentationSettingsView.Actions {
     private static final String EXTRA_APPLICATION = "application";
     private static final String STATE_LIST_SELECTION = "listSelection";
 
-    private final OnBackInvokedCallback mBackCallback = this::handleBack;
     private AppPresentationSettingsView mView;
     private AppIdentity mApplication;
     private boolean mReturnToList;
@@ -42,9 +38,7 @@ public final class AppPresentationSettingsActivity extends Activity
                 R.string.app_presentation_profiles_title,
                 R.mipmap.ic_launcher);
         BuiltInWindowRegistry.register(this);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                mBackCallback);
+        setBackAction(this::handleBack);
         renderIntent(getIntent(), savedInstanceState);
     }
 
@@ -65,8 +59,6 @@ public final class AppPresentationSettingsActivity extends Activity
 
     @Override
     protected void onDestroy() {
-        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
-                mBackCallback);
         BuiltInWindowRegistry.unregister(this);
         super.onDestroy();
     }

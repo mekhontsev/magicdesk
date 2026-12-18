@@ -31,6 +31,7 @@ public final class ShellPanelInstrumentation extends Instrumentation {
     @Override public void onStart() {
         final Bundle result = new Bundle();
         try {
+            RuntimeCapabilities.requireDesktop();
             if (mDisplayId < 0) throw new IllegalArgumentException("Explicit Desktop display required");
             if (mAction.equals("trust")) {
                 final CompletableFuture<TaskRepository.ActionResult> ready = new CompletableFuture<>();
@@ -90,6 +91,7 @@ public final class ShellPanelInstrumentation extends Instrumentation {
         return panels;
     }
 
+    @android.annotation.TargetApi(35)
     private static final class SparsePanel extends View {
         private final Paint paint = new Paint();
         private final Region region = new Region();

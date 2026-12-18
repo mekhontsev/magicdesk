@@ -58,6 +58,7 @@ public final class ProtectedVirtualDisplayTest {
                 }
                 static class Display {
                     static final int FLAG_SECURE = 4;
+                    static final int FLAG_PRIVATE = 16;
                     final int flags;
                     Display(int flags) { this.flags = flags; }
                     int getFlags() { return flags; }
@@ -94,41 +95,41 @@ public final class ProtectedVirtualDisplayTest {
                 }
                 static boolean canCreateProtectedDisplay(Context c) { return c.allowed; }
                 static boolean canCreateAlwaysUnlockedDisplay(Context c) { return c.unlockedAllowed; }
-                static int displayConstant(String n) { return 8; }
+                final int mAlwaysUnlocked = 8;
                 static int virtualFlag(String n) { return 8; }
-                static int creationFlags() { return 1; }
+                static int creationFlags(boolean privateWindow) { return privateWindow ? Display.FLAG_PRIVATE : 1; }
                 public static void verify() throws Exception {
                     Fixture api = new Fixture(); Context context = new Context();
                     VirtualDisplaySpec secure = new VirtualDisplaySpec(800, 600, 160, true);
-                    try { api.create(context, secure); throw new AssertionError("permission ignored"); }
+                    try { api.create(context, secure, false); throw new AssertionError("permission ignored"); }
                     catch (SecurityException expected) { }
                     check(ImageReader.creations == 0 && manager.creations == 0, "resources allocated before permission check");
-                    OwnedDisplay normal = api.create(context, new VirtualDisplaySpec(800, 600, 160));
+                    OwnedDisplay normal = api.create(context, new VirtualDisplaySpec(800, 600, 160), false);
                     check(normal.display.display.flags == 1 && normal.sink.format == PixelFormat.RGBA_8888,
                             "ordinary creation changed without permission");
                     context.allowed = true;
-                    OwnedDisplay protectedDisplay = api.create(context, secure);
+                    OwnedDisplay protectedDisplay = api.create(context, secure, false);
                     check(protectedDisplay.display.display.flags == 5, "secure display flag omitted");
                     check(protectedDisplay.sink.format == ImageFormat.PRIVATE && protectedDisplay.sink.usage == 16640,
                             "protected source has a CPU-readable sink");
                     manager.dropSecure = true;
-                    try { api.create(context, secure); throw new AssertionError("silent protection downgrade"); }
+                    try { api.create(context, secure, false); throw new AssertionError("silent protection downgrade"); }
                     catch (IllegalStateException expected) { }
                     check(manager.last.released && ImageReader.last.closed, "rejected display resources leaked");
                     VirtualDisplaySpec unlocked = new VirtualDisplaySpec(800, 600, 160).withAlwaysUnlocked(true);
                     int previous = manager.creations;
-                    try { api.create(context, unlocked); throw new AssertionError("unlock permission ignored"); }
+                    try { api.create(context, unlocked, false); throw new AssertionError("unlock permission ignored"); }
                     catch(SecurityException expected) { }
                     check(manager.creations == previous, "unlocked display allocated before permission check");
                     context.unlockedAllowed = true;
-                    OwnedDisplay background = api.create(context, unlocked);
+                    OwnedDisplay background = api.create(context, unlocked, false);
                     check(background.display.display.flags == 9, "unlock flag lost or conflated with secure");
                     manager.dropUnlocked = true;
-                    try { api.create(context, unlocked); throw new AssertionError("silent keyguard policy downgrade"); }
+                    try { api.create(context, unlocked, false); throw new AssertionError("silent keyguard policy downgrade"); }
                     catch(IllegalStateException expected) { }
                     check(manager.last.released && ImageReader.last.closed, "unlocked failure leaked resources");
                     VirtualDisplay.rejectRelease = true;
-                    try { api.create(context, unlocked); throw new AssertionError("silent keyguard policy downgrade"); }
+                    try { api.create(context, unlocked, false); throw new AssertionError("silent keyguard policy downgrade"); }
                     catch (IllegalStateException expected) {
                         check(expected.getMessage().contains("always-unlocked"), "cleanup masked the creation failure");
                         check(expected.getSuppressed().length == 1, "missing cleanup failure");

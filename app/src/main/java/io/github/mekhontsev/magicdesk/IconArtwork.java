@@ -22,7 +22,7 @@ final class IconArtwork {
     }
     static byte[] svg(byte[] bytes,Format format) throws IOException {
         if (format==Format.SVGZ) try (var gzip=new GZIPInputStream(new ByteArrayInputStream(bytes))) {
-            bytes=gzip.readNBytes(MAX_XML+1);
+            bytes=ByteStreams.readUpTo(gzip, MAX_XML+1);
         }
         if (bytes.length>MAX_XML || !hasSvg(bytes)) throw new IOException("Invalid SVG artwork");
         return bytes;

@@ -267,7 +267,8 @@ static void frame_event(void *context, MdwOutput *output, const MdwFrame *frame)
     if ((*env)->ExceptionCheck(env)) return;
     jlong pointer = (jlong)(intptr_t)output;
     if (!frame) {
-        (*env)->CallVoidMethod(env, bridge->owner, bridge->frame, pointer, NULL, (jint)-1, (jint)-1, (jint)0, (jint)0);
+        (*env)->CallVoidMethod(env, bridge->owner, bridge->frame, pointer, NULL, (jlong)0,
+            (jint)-1, (jint)-1, (jint)0, (jint)0);
         return;
     }
     bool wanted = (*env)->CallBooleanMethod(env, bridge->owner, bridge->wanted, pointer);
@@ -283,8 +284,9 @@ static void frame_event(void *context, MdwOutput *output, const MdwFrame *frame)
         error_event(bridge, "Cannot export Wayland completion fence");
         return;
     }
-    (*env)->CallVoidMethod(env, bridge->owner, bridge->frame, pointer, hardware, (jint)descriptor, (jint)fence,
-        (jint)frame->width, (jint)frame->height);
+    (*env)->CallVoidMethod(env, bridge->owner, bridge->frame, pointer, hardware,
+        hardware ? (jlong)mdg_image_allocation(frame->image) : (jlong)0,
+        (jint)descriptor, (jint)fence, (jint)frame->width, (jint)frame->height);
     if (hardware) (*env)->DeleteLocalRef(env, hardware);
 }
 
@@ -336,7 +338,7 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
         {"onShell", "(J[BZZIIIJJIIIIIZ)V", &bridge->shell},
         {"onGeometry", "(JJZIIIIZ[IZ)V", &bridge->geometry},
         {"onToplevelAction", "(JI)V", &bridge->toplevel_action},
-        {"onFrame", "(JLandroid/hardware/HardwareBuffer;IIII)V", &bridge->frame},
+        {"onFrame", "(JLandroid/hardware/HardwareBuffer;JIIII)V", &bridge->frame},
         {"frameWanted", "(J)Z", &bridge->wanted},
         {"canRender", "(J)Z", &bridge->can_render},
         {"onFrameTiming", "(JJ)V", &bridge->frame_timing},

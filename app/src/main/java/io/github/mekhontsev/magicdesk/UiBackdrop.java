@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.os.Build;
 import android.view.View;
 import android.view.Window;
 import java.util.ArrayList;
@@ -10,9 +11,10 @@ final class UiBackdrop {
     private static final WeakHashMap<Binding, Boolean> BINDINGS = new WeakHashMap<>();
 
     static void bind(Window window, UiAppearance.Paint paint) {
+        window.setBackgroundDrawable(paint);
+        if (Build.VERSION.SDK_INT < 31) return;
         final View view = window.getDecorView();
         if (view.getTag(R.id.appearance_backdrop) instanceof Binding previous) previous.close();
-        window.setBackgroundDrawable(paint);
         final Binding binding = new Binding(window, paint);
         view.setTag(R.id.appearance_backdrop, binding);
         view.addOnAttachStateChangeListener(binding);
@@ -68,6 +70,7 @@ final class UiBackdrop {
         }
 
         private void radius(int value) {
+            if (Build.VERSION.SDK_INT < 31) return;
             try { window.setBackgroundBlurRadius(value); }
             catch (RuntimeException unavailable) { /* Optional system effect leaves the translucent fill intact. */ }
         }

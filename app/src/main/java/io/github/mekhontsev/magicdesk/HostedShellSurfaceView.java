@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 
 /** One bounded shell child window. Its owner supplies placement, trust and keyboard policy. */
 @android.annotation.SuppressLint("ViewConstructor") // A borrowed output is required; not an XML View.
+@android.annotation.TargetApi(35)
 final class HostedShellSurfaceView extends FrameLayout implements AutoCloseable {
     private final HostedSurfaceView content;
     private final HostedShellOutput output;
@@ -107,7 +108,7 @@ final class HostedShellSurfaceView extends FrameLayout implements AutoCloseable 
         invalidatePresentation();
         if (previous != null) previous.completeExceptionally(
                 new java.util.concurrent.CancellationException("Shell presentation replaced"));
-        return completion.copy();
+        return FutureResults.view(completion);
     }
 
     private void synchronizeLayout() {

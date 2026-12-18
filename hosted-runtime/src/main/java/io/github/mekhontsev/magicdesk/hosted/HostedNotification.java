@@ -3,8 +3,6 @@ package io.github.mekhontsev.magicdesk.hosted;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,12 +26,12 @@ public record HostedNotification(int id, int urgency, int flags, int timeout, St
         if (id == 0 || urgency < LOW || urgency > CRITICAL || (flags & ~(RESIDENT | DEFAULT_ACTION | SILENT)) != 0
                 || keys == null || labels == null || keys.size() != labels.size() || keys.size() > BUTTONS)
             throw new IllegalArgumentException("Invalid Linux notification");
-        text(app, APP_BYTES, true);
-        text(summary, SUMMARY_BYTES, true);
-        text(body, BODY_BYTES, true);
+        HostedWireText.require(app, APP_BYTES, true);
+        HostedWireText.require(summary, SUMMARY_BYTES, true);
+        HostedWireText.require(body, BODY_BYTES, true);
         for (int index = 0; index < keys.size(); index++) {
-            text(keys.get(index), ACTION_BYTES, false);
-            text(labels.get(index), ACTION_BYTES, false);
+            HostedWireText.require(keys.get(index), ACTION_BYTES, false);
+            HostedWireText.require(labels.get(index), ACTION_BYTES, false);
             if (DEFAULT_KEY.equals(keys.get(index))) throw new IllegalArgumentException("Default action is not a button");
         }
         keys = List.copyOf(keys);
@@ -65,7 +63,7 @@ public record HostedNotification(int id, int urgency, int flags, int timeout, St
 
     /** An invoked action key from Android: a button key or {@link #DEFAULT_KEY}. */
     public static String requireActionKey(String key) {
-        text(key, ACTION_BYTES, false);
+        HostedWireText.require(key, ACTION_BYTES, false);
         return key;
     }
 
@@ -74,36 +72,18 @@ public record HostedNotification(int id, int urgency, int flags, int timeout, St
         try {
             ByteBuffer input = ByteBuffer.wrap(payload);
             int id = input.getInt(), urgency = input.get() & 0xff, flags = input.get() & 0xff, timeout = input.getInt();
-            String app = text(input, 2), summary = text(input, 2), body = text(input, 2);
+            String app = HostedWireText.read(input, 2), summary = HostedWireText.read(input, 2), body = HostedWireText.read(input, 2);
             int count = input.get() & 0xff;
             if (count > BUTTONS) throw new IOException("Too many Linux notification actions");
             List<String> keys = new ArrayList<>(count), labels = new ArrayList<>(count);
             for (int index = 0; index < count; index++) {
-                keys.add(text(input, 1));
-                labels.add(text(input, 1));
+                keys.add(HostedWireText.read(input, 1));
+                labels.add(HostedWireText.read(input, 1));
             }
             if (input.hasRemaining()) throw new IOException("Trailing Linux notification data");
             return new HostedNotification(id, urgency, flags, timeout, app, summary, body, keys, labels);
         } catch (BufferUnderflowException | IllegalArgumentException error) {
             throw new IOException("Malformed Linux notification", error);
         }
-    }
-
-    private static String text(ByteBuffer input, int width) throws IOException {
-        int length = width == 2 ? input.getShort() & 0xffff : input.get() & 0xff;
-        if (length > input.remaining()) throw new BufferUnderflowException();
-        ByteBuffer bytes = input.slice(input.position(), length);
-        input.position(input.position() + length);
-        try {
-            return StandardCharsets.UTF_8.newDecoder().decode(bytes).toString();
-        } catch (CharacterCodingException error) {
-            throw new IOException("Linux notification text is not UTF-8", error);
-        }
-    }
-
-    private static void text(String value, int limit, boolean empty) {
-        if (value == null || (!empty && value.isEmpty()) || value.indexOf('\0') >= 0
-                || value.getBytes(StandardCharsets.UTF_8).length > limit)
-            throw new IllegalArgumentException("Invalid Linux notification text");
     }
 }

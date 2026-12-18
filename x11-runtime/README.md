@@ -1,7 +1,7 @@
 # MagicDesk X11 Runtime
 
-MagicDesk's Android library for embedded X11, supporting API 34+. It owns Java,
-Binder and JNI integration and builds `libXlorie.so` from the pinned native engine
+MagicDesk's embedded X11 library requires [Android 11 / API 30 or later](../docs/runtime-api-levels.md).
+It owns Java, Binder and JNI integration and builds `libXlorie.so` from the pinned native engine
 in [vendor/magicdesk-x11](../vendor/magicdesk-x11).
 
 ## Scope
@@ -14,7 +14,7 @@ and URI grants. Neither Desktop nor HOME is a module prerequisite.
 
 The server runs under the selected Termux UID or MagicDesk's app UID; client
 commands can use a separate authorized executor. Rendering always uses the
-host app UID. The native [embedding contract](../vendor/magicdesk-x11/docs/embedding.md)
+host app UID. The native [embedding contract](https://github.com/mekhontsev/magicdesk-x11/blob/757c6b3c02cb69756a9b4328350c0918687a204a/docs/embedding.md)
 is independent of Java classes and Android application policy.
 
 See [Embedded X11](../docs/x11.md) for lifecycle, startup protocol, host boundaries,
@@ -31,8 +31,8 @@ From the repository root:
 sh scripts/verify-native.sh
 ```
 
-Build checks do not replace device testing; embedded X11 coverage on Android 14
-remains pending. See the [verification procedure](../docs/x11.md#verification).
+Embedded X11 still needs device testing on Android 11-14.
+See the [verification procedure](../docs/x11.md#verification).
 
 ## Licensing
 

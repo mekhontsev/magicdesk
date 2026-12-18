@@ -25,6 +25,6 @@ record LauncherSigningIdentity(PrivateKey key, X509Certificate certificate) {
     }
 
     String fingerprint() throws Exception {
-        return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));
+        return Hex.encode(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));
     }
 }

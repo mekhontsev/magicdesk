@@ -202,7 +202,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
                 new LinearLayout.LayoutParams(0, -2, 1));
         final boolean shell = ShellAccess.isReady();
         final var shellChoice = choice(getString(R.string.linux_install_executor_shell),
-                shell ? null : getString(R.string.linux_install_executor_shell_unavailable),
+                shell ? null : getString(R.string.linux_shell_required),
                 mBackend == DesktopExecBackend.SHELL, shell, () -> selectExecutor(DesktopExecBackend.SHELL));
         final var shellParams = new LinearLayout.LayoutParams(0, -2, 1);
         shellParams.setMarginStart(mUi.dp(8));

@@ -1,21 +1,22 @@
 # Command Client
 
-Standalone static ARM64 Bionic executables, targeting the APK's API-34 baseline.
+The client and bridge are static ARM64 Bionic executables. Both use the
+[APK's minimum API level](../../docs/runtime-api-levels.md#native-build-boundary).
 No JNI, guest syscall adapter, D-Bus, libc loader or command catalog is embedded.
 
-- `client` transfers argv to the app's CLI parser and streams stdout/stderr/status.
+- [Client](main.c) transfers argv to the app's CLI parser and streams stdout/stderr/status.
   File/stdin argument requests read the caller's environment. The server never
   substitutes Android paths for guest files.
-- `bridge` wraps one native host invocation, preserving UID, PTY and process
+- [Bridge](bridge.c) wraps one native host invocation, preserving UID, PTY and process
   group. A registration socket owns its temporary key. Child exit, cancellation
   or wrapper death closes the channel; a bounded cancellation grace ends in
   SIGKILL. It does not turn daemonized descendants into managed sessions.
-- `shroot` adapts the application's `--magicdesk` launch option. It registers
+- The bridge's [Shroot adapter](shroot.c) handles `--magicdesk`. It registers
   access, then execs Shroot with ordinary directory/environment options and an
   opaque owner descriptor. The supervisor retains that descriptor until its
   complete guest tree ends; the guest never inherits it. Command authorization
   and wire framing do not enter Shroot.
-- `wire` supplies bounded loopback framing and one-shot lease registration to
+- The [wire protocol](wire.c) supplies bounded loopback framing and one-shot lease registration to
   the application's bridge and client.
 
 The endpoint/build are inherited only from a prepared MagicDesk command

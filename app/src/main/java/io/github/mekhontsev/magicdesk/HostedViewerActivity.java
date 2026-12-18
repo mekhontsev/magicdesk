@@ -14,7 +14,7 @@ abstract class HostedViewerActivity extends Activity implements HostedWindowPres
     private HostedWindowPresentation owner;
     private HostedUiScale.Area area;
     private int areaDisplayId;
-    private boolean clientFullscreen, hidden, imeVisible, edgeToEdge;
+    private boolean clientFullscreen, hidden, imeVisible, edgeToEdge, started;
     private int restoreBars, restoreBehavior;
     private final RuntimeInputCoordinator.Listener inputListener = (devices, keyboard, mouse, inventory) -> {
         if (keyboard) updateKeyboard(devices.hardwareKeyboard);
@@ -42,14 +42,21 @@ abstract class HostedViewerActivity extends Activity implements HostedWindowPres
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused && owner != null) owner.refreshHost(this);
+        else if (owner != null) owner.viewerChanged();
     }
+
+    final boolean viewerVisible() { return started && wholeDesktopViewer(); }
 
     @Override protected void onStart() {
         super.onStart();
+        started = true;
+        if (owner != null) owner.viewerChanged();
         updateKeyboard(RuntimeInputCoordinator.shared(this).subscribe(inputListener).hardwareKeyboard);
     }
 
     @Override protected void onStop() {
+        started = false;
+        if (owner != null) owner.viewerChanged();
         RuntimeInputCoordinator.shared(this).unsubscribe(inputListener);
         updateKeyboard(false);
         super.onStop();

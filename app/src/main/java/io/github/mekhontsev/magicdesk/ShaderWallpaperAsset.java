@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.Map;
 
 /** Immutable inputs; each output creates its own mutable Android shader on a worker. */
+@android.annotation.TargetApi(33)
 final class ShaderWallpaperAsset {
     final ShaderWallpaper spec;
     private final Map<String, Bitmap> textures;

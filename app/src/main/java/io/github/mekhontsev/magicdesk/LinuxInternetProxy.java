@@ -115,8 +115,8 @@ final class LinuxInternetProxy implements Closeable {
         var devices=NetworkInterface.getNetworkInterfaces();
         if (devices==null) return true;
         while (devices.hasMoreElements()) for (var link:devices.nextElement().getInterfaceAddresses()) {
-            if (!(link.getAddress() instanceof Inet4Address)) continue;
-            if (new android.net.IpPrefix(link.getAddress(),link.getNetworkPrefixLength()).contains(address)) return true;
+            if (link.getAddress() instanceof Inet4Address local
+                    && !PublicWebRequest.offLink(address, local, link.getNetworkPrefixLength())) return true;
         }
         return false;
     }

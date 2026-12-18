@@ -1,16 +1,12 @@
 plugins { id 'com.android.application' }
+
+apply from: file('../../gradle/android-runtime.gradle')
 android {
     namespace = 'io.github.mekhontsev.magicdesk.commandtest'
-    compileSdk = 37
     defaultConfig {
         applicationId = 'io.github.mekhontsev.magicdesk.commandtest'
-        minSdk = 34
         targetSdk = 37
         versionCode = 1
         versionName = '1'
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }

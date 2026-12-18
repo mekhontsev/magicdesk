@@ -1,5 +1,7 @@
 plugins { id 'com.android.library' }
 
+apply from: file('../gradle/android-runtime.gradle')
+
 def termux = System.getenv('PREFIX')?.startsWith('/data/data/') && file("${System.getenv('PREFIX')}/bin/clang").isFile()
 def jniDirectory = layout.buildDirectory.dir('jniLibs').get().asFile
 def dependencyDirectory = layout.buildDirectory.dir('dependencies').get().asFile
@@ -22,32 +24,28 @@ def readelf = providers.provider {
 
 android {
     namespace 'io.github.mekhontsev.magicdesk.wayland'
-    compileSdk 37
     ndkVersion '27.3.13750724'
     defaultConfig {
-        minSdk 34
         ndk { abiFilters 'arm64-v8a' }
         consumerProguardFiles 'consumer-rules.pro'
     }
     buildFeatures { aidl true }
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
     sourceSets.main.jniLibs.srcDir jniDirectory
     sourceSets.main.assets.srcDir licenseAssets
 }
 
 dependencies {
     api project(':hosted-runtime')
+    implementation project(':connection-runtime')
     testImplementation 'junit:junit:4.13.2'
 }
 
 def verifyRuntime = tasks.register('verifyRuntime', Exec) {
     doFirst {
         if (!new File(runtimePrefix, 'lib/libmagicdesk_wayland_executor.so').isFile()
-            || !new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so').isFile())
-            throw new GradleException('The Wayland runtime must contain both ARM64 libraries and their licenses.')
+            || !new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so').isFile()
+            || !new File(runtimePrefix, 'lib/libmagicdesk_window_wayland.so').isFile())
+            throw new GradleException('The Wayland runtime must contain the executor, both clients and their licenses.')
         for (def dependency : ['wlroots', 'wayland', 'protocols', 'pixman', 'drm', 'xkbcommon', 'ffi']) {
             if (fileTree(new File(runtimePrefix, "licenses/${dependency}")).isEmpty())
                 throw new GradleException("The Wayland runtime is missing license notices for ${dependency}.")
@@ -63,42 +61,40 @@ def verifyClient = tasks.register('verifyClient', Exec) {
                 "-DREADELF=${readelf.get()}", '-P', file('native-deps/verify-runtime.cmake')
     }
 }
+def verifyWindow = tasks.register('verifyWindow', Exec) {
+    dependsOn verifyRuntime
+    doFirst {
+        commandLine 'cmake', "-DLIBRARY=${runtimePrefix}/lib/libmagicdesk_window_wayland.so",
+                '-DSTATIC_CLIENT=ON', "-DREADELF=${readelf.get()}", '-P', file('native-deps/verify-runtime.cmake')
+    }
+}
 def collectLicenses = tasks.register('collectLicenses', Sync) {
     dependsOn verifyRuntime
     from new File(runtimePrefix, 'licenses')
     into new File(licenseAssets, 'licenses/wayland')
 }
 def packageNative = tasks.register('packageNative', Sync) {
-    dependsOn verifyClient
+    dependsOn verifyClient, verifyWindow
     from new File(runtimePrefix, 'lib/libmagicdesk_wayland_executor.so')
     from new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so')
+    from new File(runtimePrefix, 'lib/libmagicdesk_window_wayland.so')
     into new File(jniDirectory, 'arm64-v8a')
 }
 tasks.named('preBuild').configure { dependsOn packageNative, collectLicenses }
 
 if (!suppliedRuntime.isPresent()) {
     apply from: rootProject.file('gradle/native-target.gradle')
-    def linkFlags = nativeTargetFiles.sharedLinkFlags
+    def target = nativeTargetFiles.cmakeTarget
     def configureDependencies = tasks.register('configureDependencies', Exec) {
         inputs.files fileTree('native-deps')
         inputs.property 'meson', meson
         outputs.file new File(dependencyDirectory, 'build.ninja')
-        inputs.property 'termux', termux
-        if (termux) inputs.property 'linkFlags', linkFlags
-        else inputs.property 'ndkDirectory', ndkDirectory.map { it.path }
+        inputs.property 'target', target
         doFirst {
             if (!termux && System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('win'))
                 throw new GradleException('Build the Wayland runtime on Linux/Termux first and set magicDeskWaylandRuntime to its exported directory. See docs/wayland.md.')
-            def target = termux ? [
-                    '-DCMAKE_C_COMPILER=clang', '-DCMAKE_C_FLAGS=--target=aarch64-linux-android34',
-                    '-DCMAKE_EXE_LINKER_FLAGS=-fno-termux-rpath',
-                    "-DCMAKE_SHARED_LINKER_FLAGS=${linkFlags.get()}"
-            ] : [
-                    "-DCMAKE_TOOLCHAIN_FILE=${ndkDirectory.get()}/build/cmake/android.toolchain.cmake",
-                    '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-34'
-            ]
             commandLine(['cmake', '-S', file('native-deps'), '-B', dependencyDirectory,
-                    '-G', 'Ninja', "-DMESON=${meson}"] + target)
+                    '-G', 'Ninja', "-DMESON=${meson}"] + target.get())
         }
     }
     def buildDependencies = tasks.register('buildDependencies', Exec) {
@@ -109,9 +105,10 @@ if (!suppliedRuntime.isPresent()) {
 }
 
 tasks.register('exportRuntime', Sync) {
-    dependsOn verifyClient
+    dependsOn verifyClient, verifyWindow
     from(runtimePrefix) {
-        include 'lib/libmagicdesk_wayland_executor.so', 'lib/libmagicdesk_wayland_client.so', 'licenses/**'
+        include 'lib/libmagicdesk_wayland_executor.so', 'lib/libmagicdesk_wayland_client.so',
+                'lib/libmagicdesk_window_wayland.so', 'licenses/**'
     }
     into layout.buildDirectory.dir('runtime')
 }

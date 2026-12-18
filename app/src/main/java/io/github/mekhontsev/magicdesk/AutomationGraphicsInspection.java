@@ -14,7 +14,7 @@ final class AutomationGraphicsInspection {
         private final java.util.List<CompletableFuture<?>> pending = new java.util.ArrayList<>();
         private boolean closed;
         synchronized <T> CompletableFuture<T> start(Supplier<CompletableFuture<T>> action) {
-            if (closed) return CompletableFuture.failedFuture(new java.util.concurrent.CancellationException());
+            if (closed) return FutureResults.failed(new java.util.concurrent.CancellationException());
             var request = action.get();
             pending.add(request);
             return request;
@@ -117,7 +117,7 @@ final class AutomationGraphicsInspection {
                         return current;
                     } catch (JSONException error) { throw new IllegalStateException(error); }
                 });
-            } catch (JSONException error) { return java.util.concurrent.CompletableFuture.failedFuture(error); }
+            } catch (JSONException error) { return FutureResults.failed(error); }
         });
         return result;
     }

@@ -1,25 +1,27 @@
 # Documentation
 
-Choose a guide by task. User guides describe the current product; architecture
-references describe ownership and invariants; fixture guides describe how to
-verify them. The [validation matrix](testing-backlog.md) contains outstanding
-coverage, not a chronological development log.
+Start with [setup](getting-started.md) or check the
+[Android version and access each feature needs](runtime-api-levels.md#supported-contract).
+Managed Desktop is optional for terminals, Linux desktops and Android apps
+running inside them.
 
 ## Use MagicDesk
 
 | Task | Guide |
 | --- | --- |
-| Install, configure and launch applications | [Getting started](getting-started.md) |
+| Set up the Android desktop | [Prepare and start Desktop](getting-started.md#prepare-and-start-desktop) |
 | Files, content, task management and independent tools | [Workstation tools](workstation-tools.md) |
 | Consoles, retained sessions and tmux | [Terminal integration](terminal-integration.md) |
-| Install Linux, run applications and containers | [Linux in MagicDesk](shroot.md) |
+| Install Linux, run applications and containers | [Install Linux](getting-started.md#install-linux-with-shroot) and [Shroot in MagicDesk](shroot.md) |
+| Run a Linux desktop or individual Linux apps | [Installed distributions](getting-started.md#launch-installed-linux) or [Termux](getting-started.md#open-linux-applications) |
+| Open an Android app in a Linux desktop | [Android Apps](getting-started.md#open-android-apps-in-linux) |
 | Install a distro as its own Android app; grant folders, web access or automation | [Linux Capsules](linux-applications.md) |
 | Compare Shroot, PRoot and native execution | [Shroot benchmarks and measurement scope](https://github.com/mekhontsev/shroot/blob/develop/tests/performance.md) |
 | Launch recipes and shortcuts | [Desktop entries](desktop-entries.md) |
 | Themes, panels, wallpapers and customization | [Native appearance](appearance.md) |
 | Diagnose firmware behavior and report a problem | [Compatibility](compatibility.md) |
 
-## Integrate And Automate
+## Integrate and Automate
 
 | Interface | Guide |
 | --- | --- |
@@ -33,7 +35,7 @@ coverage, not a chronological development log.
 | Linux theme/settings propagation | [Linux appearance](linux-appearance.md) |
 | Native and Linux shell surfaces | [Shell layout](shell-layout.md) |
 
-## Develop And Review
+## Develop and Review
 
 Start with [contributing](../CONTRIBUTING.md) and the
 [architecture overview](architecture.md). Detailed ownership references:
@@ -59,7 +61,7 @@ For verification, choose the owner of the behavior:
 | Standalone native engine | [Shroot fixture guide](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md) |
 | An application on a particular distribution and executor | [Distribution matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md) and [supporting receipts](https://github.com/mekhontsev/shroot/blob/develop/tests/distribution-evidence.md) |
 
-## Evidence And Project Policy
+## Evidence and Project Policy
 
 - [Device-porting workflow](ai-assisted-device-porting.md)
 - [KWin and Weston package adaptation: scope, tests and limits](../tests/shroot/compositor-adaptation.md)
@@ -70,7 +72,7 @@ For verification, choose the owner of the behavior:
 - [Artwork](artwork.md), [licensing](licensing.md),
   [third-party notices](../THIRD_PARTY_NOTICES.md), [security](../SECURITY.md)
 
-Version-specific notes live in `docs/releases/VERSION.md`. Maintain the next
+Version-specific notes live in [`docs/releases/`](releases/). Maintain the next
 version's file on `develop` with concise, implemented changes. CI includes it
 from the verified source archive in the rolling prerelease, marked as preliminary;
 the same file becomes the numbered release notes. `scripts/start-next-version.sh`

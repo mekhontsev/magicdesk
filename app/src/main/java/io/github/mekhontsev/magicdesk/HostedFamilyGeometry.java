@@ -5,9 +5,9 @@ import java.util.List;
 /** Protocol-local dependent bounds, relative to the owner's content origin. */
 record HostedFamilyGeometry(int width, int height, ShellBounds paint, boolean inputComplete, List<ShellBounds> input) {
     HostedFamilyGeometry {
+        input = List.copyOf(input);
         if (width < 0 || height < 0 || paint == null || !inputComplete && !input.isEmpty())
             throw new IllegalArgumentException("Invalid dependent family geometry");
-        input = List.copyOf(input);
     }
 
     ShellBounds place(int hostWidth, int hostHeight) {

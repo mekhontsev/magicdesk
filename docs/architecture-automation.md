@@ -50,7 +50,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   automation therefore cannot grow a second Start, taskbar, or menu policy.
 ### Android UI And Input
 
-- `AndroidUiAutomation` provides independent Android UI automation on API 34+.
+- `AndroidUiAutomation` provides independent Android UI automation on API 30+.
   `ShellUiAutomationHandle` owns a Binder lifetime token; `ShellUiAutomation`
   connects one `UiAutomation` lazily under shell identity. The focused
   `FrameworkUiAutomationApi` owns hidden construction, connection, window-to-task
@@ -71,7 +71,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   moved windows require fresh handles. Retained text reads stay immutable.
   Exact selectors search up to 4096 candidates before projecting bounded text
   previews; shared `UiText` pages retained text independently of traversal.
-  Password values and lengths remain redacted. Public API 34 cache invalidation
+  Password values and lengths remain redacted. Framework cache invalidation
   precedes each capture; event generations distinguish concurrent changes from
   stable traversal. Missing, unstable or truncated traversal cannot prove absence.
   Accessibility events wake UI waits without another task observer or a periodic
@@ -166,8 +166,8 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   prerequisite for shell execution. The channel has bounded messages/workers,
   no polling, and closes with the runtime. Process restart invalidates old
   channels. The CLI never retries an indeterminate action.
-- `native/command-client` supplies a static argument/byte transport and an
-  invocation wrapper independently of guest execution. `AutomationCliWire`
+- The [native command client](../native/command-client/README.md) transports
+  arguments and streams independently of guest execution. `AutomationCliWire`
   invokes the same Java CLI parser, including caller-side file/stdin reads.
   `AutomationCommandLeases` revokes delegated keys on registration-connection
   EOF or runtime shutdown; captured executor replacement rejects stale requests.

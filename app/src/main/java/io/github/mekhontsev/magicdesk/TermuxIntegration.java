@@ -76,7 +76,7 @@ final class TermuxIntegration {
         final PackageManager packages = context.getPackageManager();
         final android.content.pm.ApplicationInfo app;
         try {
-            app = packages.getApplicationInfo(selected, PackageManager.ApplicationInfoFlags.of(0));
+            app = packages.getApplicationInfo(selected, 0);
         } catch (PackageManager.NameNotFoundException error) {
             return new Endpoint(selected, enabled, false, null, "", -1, false,
                     "Selected Termux package is not installed");
@@ -84,7 +84,7 @@ final class TermuxIntegration {
         final String home = app.dataDir + "/files/home";
         final List<ResolveInfo> matches = packages.queryIntentServices(
                 new Intent(ACTION_RUN_COMMAND).setPackage(selected),
-                PackageManager.ResolveInfoFlags.of(0));
+                0);
         if (matches.size() != 1) {
             return new Endpoint(selected, enabled, true, null, home, app.uid, false,
                     "Expected one compatible RUN_COMMAND service, found " + matches.size());

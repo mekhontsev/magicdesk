@@ -4,7 +4,8 @@ import android.content.*;
 import android.os.*;
 import java.io.Closeable;
 import java.io.IOException;
-import java.util.UUID;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessAdmission;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -18,22 +19,17 @@ final class ExecutorEndpointBroker implements Closeable {
 
     ExecutorEndpointBroker(Context context, CommandExecution commands, Consumer<Throwable> failed) throws IOException {
         if (commands.termux == null) { factory = commands.endpointFactory(); return; }
-        String nonce = UUID.randomUUID().toString();
+        var admission = HostedProcessAdmission.transfer(commands.uid);
         CompletableFuture<IExecutorUnixEndpoints> ready = new CompletableFuture<>();
-        BroadcastReceiver receiver = new BroadcastReceiver() {
-            @Override public void onReceive(Context ignored, Intent intent) {
-                if (getSentFromUid() != commands.uid || !nonce.equals(intent.getStringExtra("nonce"))) return;
-                var extras = intent.getExtras();
-                IBinder binder = extras == null ? null : extras.getBinder("endpoints");
-                if (binder != null) ready.complete(IExecutorUnixEndpoints.Stub.asInterface(binder));
-            }
-        };
-        context.registerReceiver(receiver, new IntentFilter(ExecutorUnixEndpointsMain.ACTION), Context.RECEIVER_EXPORTED);
-        try {
+        try (var receiver = new HostedProcessHandoff(context, ExecutorUnixEndpointsMain.ACTION, admission, extras -> {
+            IBinder binder = extras.getBinder("endpoints");
+            if (binder == null) ready.completeExceptionally(new IOException("Missing endpoint broker"));
+            else ready.complete(IExecutorUnixEndpoints.Stub.asInterface(binder));
+        })) {
             String command = "exec env -u LD_PRELOAD -u LD_LIBRARY_PATH CLASSPATH=" + q(context.getApplicationInfo().sourceDir)
                     + " /system/bin/app_process -Xnoimage-dex2oat / --nice-name=magicdesk-unix-admission "
                     + ExecutorUnixEndpointsMain.class.getName() + " " + q(context.getPackageName())
-                    + " " + q(commands.termux.packageName) + " " + q(nonce);
+                    + " " + q(commands.termux.packageName) + " " + q(admission.token);
             var slot = resources.reserve();
             slot.attach(commands.start(command, "", "Linux service admission", null, (code, output, error) -> {
                 IOException failure = new IOException("Executor admission exited: " + code, error);
@@ -57,7 +53,7 @@ final class ExecutorEndpointBroker implements Closeable {
             if (closed.get()) throw new IOException("Executor admission closed during startup");
         } catch (IOException | RemoteException | RuntimeException error) {
             close(); throw new IOException("Cannot prepare executor admission", error);
-        } finally { context.unregisterReceiver(receiver); }
+        }
     }
     @Override public void close() { if (closed.compareAndSet(false, true)) resources.close(); }
     private static String q(String s) { return ShellCommandLine.quote(s); }

@@ -164,9 +164,37 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
     @Override public DesktopDisplayInfo createVirtualDisplay(final int width,
             final int height, final int densityDpi, final boolean protectedContent,
-            final boolean alwaysUnlocked, final IBinder ownerToken) {
+            final boolean alwaysUnlocked, final boolean privateWindow, final IBinder ownerToken) {
+        if (privateWindow && (protectedContent || alwaysUnlocked))
+            throw new IllegalArgumentException("Invalid window display policy");
         return mVirtualDisplays.create(new VirtualDisplaySpec(width, height, densityDpi, protectedContent)
-                .withAlwaysUnlocked(alwaysUnlocked), ownerToken);
+                .withAlwaysUnlocked(alwaysUnlocked), privateWindow, ownerToken);
+    }
+
+    @Override public void resizeWindowDisplay(int displayId, String uniqueId, IBinder ownerToken,
+            int width, int height, int densityDpi) {
+        mVirtualDisplays.resizeWindow(displayId, uniqueId, ownerToken, new VirtualDisplaySpec(width, height, densityDpi));
+    }
+
+    @Override public void startWindowActivity(int displayId, String uniqueId, IBinder ownerToken,
+            android.content.ComponentName activity, int sourceDisplayId, String sourceUniqueId, int taskId,
+            IWindowDisplayObserver observer) {
+        mVirtualDisplays.watchWindow(displayId, uniqueId, ownerToken, observer);
+        if (taskId >= 0) {
+            mVirtualDisplays.borrowWindow(displayId, uniqueId, ownerToken, activity, sourceDisplayId,
+                    sourceUniqueId, taskId);
+            return;
+        }
+        // A PendingIntent retains the creator's UID. Android can report success but
+        // launch on the phone if that UID cannot access the private display.
+        Intent intent = Intent.makeMainActivity(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try {
+            FrameworkUserApi.startShellActivity(intent, FrameworkUserApi.clientUserId(mContext),
+                    FrameworkActivityLaunchApi.options(displayId, true, null).toBundle());
+        } catch (ReflectiveOperationException error) {
+            throw FailureDiagnostics.binderFailure("cannot place window Activity", error);
+        }
     }
 
     @Override public boolean canCreateAlwaysUnlockedDisplay() {
@@ -407,10 +435,13 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public android.app.PendingIntent getShortcutLaunchIntent(
-            final String packageName, final String shortcutId) {
-        return ShellShortcutGateway.launchIntent(mContext, ShellShortcutGateway.require(
-                mContext, packageName, shortcutId, FrameworkUserApi.clientUserHandle(mContext)));
+    public void launchShortcutOnDisplay(String packageName, String shortcutId, int displayId, Rect bounds) {
+        try {
+            ShellShortcutGateway.launch(mContext, packageName, shortcutId,
+                    FrameworkActivityLaunchApi.options(displayId, bounds == null, bounds).toBundle());
+        } catch (ReflectiveOperationException error) {
+            throw FailureDiagnostics.binderFailure("shell shortcut placement failed", error);
+        }
     }
 
     @Override

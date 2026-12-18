@@ -52,11 +52,13 @@ public final class HostedUiScaleTest {
                 + RuntimeSourceFixture.nestedClass("HostedUiScale", "HostedUiScale")
                 + "static " + RuntimeSourceFixture.nestedClass("AppPresentationProfile", "AppPresentationProfile")
                 + "static " + RuntimeSourceFixture.nestedClass("X11ScreenHosts", "X11ScreenHosts") + """
+            static class Build { static class VERSION { static int SDK_INT = 31; } }
             static class Context {
                 boolean ui = true;
                 final Resources resources = new Resources();
                 final WindowManager windows = new WindowManager();
                 boolean isUiContext() { return ui; }
+                Object getDisplay() { if (!ui) throw new UnsupportedOperationException(); return this; }
                 Resources getResources() { return resources; }
                 <T> T getSystemService(Class<T> type) {
                     check(ui, "background launch must not request a visual service");
@@ -130,6 +132,10 @@ public final class HostedUiScaleTest {
                 context.resources.configuration.densityDpi = 520;
                 context.resources.display.heightPixels = 2688;
                 check(HostedUiScale.measure(context).automatic() == phone.automatic(), "launch without an Android host");
+                Build.VERSION.SDK_INT = 30;
+                check(HostedUiScale.measure(context).automatic() == phone.automatic(), "API 30 background launch");
+                context.ui = true;
+                check(HostedUiScale.measure(context).height() == 840, "API 30 window context insets");
             }
             """);
     }

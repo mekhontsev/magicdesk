@@ -23,7 +23,9 @@ final class FrameworkWindowCommitBarrier {
             // input-window acknowledgement. Its deadline is framework-owned
             // and global, not a guessed delay or a per-display token callback.
             final Object windowManager = FrameworkWindowServiceApi.get();
-            windowManager.getClass().getMethod("syncInputTransactions", Boolean.TYPE)
+            if (android.os.Build.VERSION.SDK_INT == 30)
+                windowManager.getClass().getMethod("syncInputTransactions").invoke(windowManager);
+            else windowManager.getClass().getMethod("syncInputTransactions", Boolean.TYPE)
                     .invoke(windowManager, Boolean.TRUE);
             sLastError = "none";
         } catch (ReflectiveOperationException | RuntimeException error) {

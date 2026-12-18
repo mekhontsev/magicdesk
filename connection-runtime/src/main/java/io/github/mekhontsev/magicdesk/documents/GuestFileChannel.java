@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.documents;
 
+import io.github.mekhontsev.magicdesk.ByteStreams;
+
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import java.io.Closeable;
@@ -49,7 +51,7 @@ public final class GuestFileChannel implements Closeable {
         }
         try {
             // EVENT_WAIT: guest authorization/file reply; socket expiry rejects or disconnects the peer.
-            byte[] supplied = candidate.getInputStream().readNBytes(64);
+            byte[] supplied = ByteStreams.readUpTo(candidate.getInputStream(), 64);
             if (!MessageDigest.isEqual(token, supplied)) return false;
             // The receipt and publication are one protocol step relative to file requests.
             synchronized (requests) {
@@ -121,10 +123,18 @@ public final class GuestFileChannel implements Closeable {
         try { socket.close(); } catch (IOException ignored) { }
     }
 
-    /** Owns an admitted FD through public android.system APIs (also available on API 34). */
+    private static final class Receiver {
+        static {
+            // Hosted app_process servers do not have an APK native library path.
+            String path = System.getenv("MAGICDESK_DESCRIPTOR_LIBRARY");
+            if (path == null) System.loadLibrary("magicdesk_descriptors");
+            else System.load(path);
+        }
+        static native int receive(int socket) throws IOException;
+    }
+
     public static final class Connection implements Closeable {
-        // Linux UAPI constants omitted from the public OsConstants surface.
-        private static final int MSG_CMSG_CLOEXEC = 0x40000000, SCM_RIGHTS = 1;
+        private boolean receiving, closing;
         final ParcelFileDescriptor descriptor;
         final java.io.InputStream input;
         final java.io.OutputStream output;
@@ -154,35 +164,29 @@ public final class GuestFileChannel implements Closeable {
         public java.io.InputStream getInputStream() { return input; }
         public java.io.OutputStream getOutputStream() { return output; }
         public ParcelFileDescriptor receiveFile() throws IOException {
-            var reply = receive();
-            if (reply.status == 0 && reply.descriptors.length == 1) return reply.descriptors[0];
-            for (var fd : reply.descriptors) discard(fd);
-            if (reply.status > 0) throw new Rejected("Guest cannot open file (errno " + reply.status + ")", reply.status);
-            throw new IOException("Expected one guest file descriptor");
-        }
-        private record Reply(int status, ParcelFileDescriptor[] descriptors) { }
-        private Reply receive() throws IOException {
-            var data = java.nio.ByteBuffer.allocate(1);
-            var message = new android.system.StructMsghdr(null, new java.nio.ByteBuffer[] {data}, null, 0);
-            var fds = new java.util.ArrayList<ParcelFileDescriptor>();
-            try {
-                int count = Os.recvmsg(descriptor.getFileDescriptor(), message, MSG_CMSG_CLOEXEC);
-                if (message.msg_control != null) for (var control : message.msg_control) {
-                    if (control.cmsg_level != android.system.OsConstants.SOL_SOCKET || control.cmsg_type != SCM_RIGHTS) continue;
-                    var bytes = java.nio.ByteBuffer.wrap(control.cmsg_data).order(java.nio.ByteOrder.nativeOrder());
-                    while (bytes.remaining() >= 4) fds.add(ParcelFileDescriptor.adoptFd(bytes.getInt()));
-                }
-                if ((message.msg_flags & android.system.OsConstants.MSG_CTRUNC) != 0) throw new IOException("Truncated guest file descriptors");
-                return new Reply(count == 1 ? data.get(0) & 255 : -1, fds.toArray(ParcelFileDescriptor[]::new));
-            } catch (android.system.ErrnoException | IOException | RuntimeException error) {
-                for (var fd : fds) discard(fd);
-                throw new IOException("Cannot receive guest file descriptor", error);
+            synchronized (this) {
+                if (closing || receiving) throw new IOException("File channel unavailable");
+                receiving = true;
             }
+            int fd;
+            try {
+                fd = Receiver.receive(descriptor.getFd());
+            } finally {
+                synchronized (this) {
+                    receiving = false;
+                    if (closing) discard(descriptor);
+                }
+            }
+            if (fd < 0) throw new Rejected("Guest cannot open file (errno " + -fd + ")", -fd);
+            return ParcelFileDescriptor.adoptFd(fd);
         }
-        @Override public void close() throws IOException {
+        @Override public synchronized void close() throws IOException {
+            if (closing) return;
+            closing = true;
+            // Interrupt recvmsg without letting the kernel reuse the raw FD before JNI returns.
             try { Os.shutdown(descriptor.getFileDescriptor(), android.system.OsConstants.SHUT_RDWR); }
             catch (android.system.ErrnoException ignored) { }
-            descriptor.close();
+            if (!receiving) descriptor.close();
         }
     }
 }

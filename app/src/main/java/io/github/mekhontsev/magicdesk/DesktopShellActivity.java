@@ -25,8 +25,6 @@ import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -39,7 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public abstract class DesktopShellActivity extends Activity
+public abstract class DesktopShellActivity extends BackActionActivity
         implements MagicDeskSessionHost,
         DisplayProfileController.Host {
     private static final String TAG = "MagicDesk";
@@ -90,14 +88,11 @@ public abstract class DesktopShellActivity extends Activity
     private DesktopInputController mInputController;
     private DesktopSystemActionsController mSystemActions;
     private DesktopLaunchCoordinator mLaunchCoordinator;
-    private final OnBackInvokedCallback mDesktopBackCallback =
-            this::handleDesktopBack;
     private boolean mDesktopWindowFocusable = true;
     private boolean mDesktopHostReady;
     private boolean mDesktopUiWindowsReleased;
     private boolean mHomeDelegate;
     private boolean mHomeDelegateReady;
-    private boolean mDesktopBackCallbackRegistered;
     private int mInputFocusRefreshGeneration;
     private boolean mTaskbarVisible = true;
     private boolean mTaskbarAutoHide;
@@ -111,7 +106,7 @@ public abstract class DesktopShellActivity extends Activity
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (!acceptsHomeIntent(getIntent())) {
+        if (!RuntimeCapabilities.supportsDesktop(android.os.Build.VERSION.SDK_INT) || !acceptsHomeIntent(getIntent())) {
             finishAndRemoveTask();
             return;
         }
@@ -206,7 +201,7 @@ public abstract class DesktopShellActivity extends Activity
             // Only the registered host owns the desktop UI and session.
             mHomeDelegate = true;
             DesktopHomeSurfaceRouter.configureDelegateWindow(getWindow());
-            registerDesktopBackCallback();
+            setBackAction(this::handleDesktopBack);
             MagicDeskRuntime.configureDesktopHomeDelegate(displayId, getTaskId(),
                     FrameworkActivityInputApi.requireActivityToken(this), result -> {
                         if (isFinishing() || isDestroyed() || !hasRequiredHomeLease()) {
@@ -333,7 +328,7 @@ public abstract class DesktopShellActivity extends Activity
         mSystemActions = new DesktopSystemActionsController(this);
         mLaunchCoordinator = new DesktopLaunchCoordinator(
                 new DesktopSessionLaunchContext(this));
-        registerDesktopBackCallback();
+        setBackAction(this::handleDesktopBack);
         setDesktopWindowFocusable(true);
         setContentView(createDesktopContentView());
         observeDesktopHomeReady();
@@ -423,7 +418,7 @@ public abstract class DesktopShellActivity extends Activity
         }
         mLastApps = Collections.emptyList();
         mDesktopHostReady = false;
-        ResourceCleanup.run(this::unregisterDesktopBackCallback,
+        ResourceCleanup.run(
                 () -> { if (mNotifications != null) mNotifications.stop(); },
                 () -> { if (mTaskSnapshots != null) mTaskSnapshots.release(); },
                 () -> { if (mDesktopWorkspaceController != null) mDesktopWorkspaceController.release(); },
@@ -756,25 +751,6 @@ public abstract class DesktopShellActivity extends Activity
             refreshDisplayProfile();
         }
         refreshTaskSnapshot();
-    }
-
-    private void registerDesktopBackCallback() {
-        if (mDesktopBackCallbackRegistered) {
-            return;
-        }
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                mDesktopBackCallback);
-        mDesktopBackCallbackRegistered = true;
-    }
-
-    private void unregisterDesktopBackCallback() {
-        if (!mDesktopBackCallbackRegistered) {
-            return;
-        }
-        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
-                mDesktopBackCallback);
-        mDesktopBackCallbackRegistered = false;
     }
 
     private void handleDesktopBack() {

@@ -2,7 +2,7 @@
 
 Files, Console, Termux and X11/Wayland sessions are shared tools, not
 Desktop-owned services.
-The APK baseline is Android 14; managed Desktop requires Android 15. Independent launches default
+The APK baseline is Android 11; managed Desktop requires Android 15. Independent launches default
 to fullscreen on the phone or selected display. The launcher's explicit
 [window mode](desktop-entries.md#window-modes) can request freeform where the
 firmware supports it; an active Desktop manages windows on its own display. Service requirements and
@@ -95,7 +95,7 @@ contract. Hold `Ctrl` when starting an internal drag to copy instead of move.
 Conflicting copies receive a numeric suffix rather than silently replacing
 existing data.
 
-On Android 14, local-only drags such as directories stay in their source window.
+On Android 11-14, local-only drags such as directories stay in their source window.
 Android 15+ permits those selections to cross MagicDesk windows using the
 same-application drag flag. Exportable file-URI drags have their own grant path.
 

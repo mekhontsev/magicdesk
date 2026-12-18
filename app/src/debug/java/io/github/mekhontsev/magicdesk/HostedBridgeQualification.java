@@ -87,7 +87,7 @@ final class HostedBridgeQualification {
         name = name();
         try (var bridge = new GuestFileBridge(name, TOKEN); var peer = connect(name)) {
             peer.getOutputStream().write('1');
-            var thread = inMethod(before, "GuestFiles-admission", InputStream.class, "readNBytes");
+            var thread = inMethod(before, "GuestFiles-admission", ByteStreams.class, "readUpTo");
             bridge.close();
             IOException cancelled = mustFail(bridge::awaitReady);
             if (!(cancelled.getCause() instanceof java.util.concurrent.ExecutionException))
@@ -154,14 +154,14 @@ final class HostedBridgeQualification {
 
     /** A scheme frame: kind 1, a big-endian 16-bit length of 1 and the scheme (native/linux-settings/main.c). */
     private static void checkScheme(InputStream in, int scheme, String failure) throws IOException {
-        if (!java.util.Arrays.equals(in.readNBytes(4), new byte[] {1, 0, 1, (byte) scheme})) throw new AssertionError(failure);
+        if (!java.util.Arrays.equals(ByteStreams.readUpTo(in, 4), new byte[] {1, 0, 1, (byte) scheme})) throw new AssertionError(failure);
     }
 
     private static void checkRequest(InputStream in, int opcode, String path) throws IOException {
         var request = new DataInputStream(in);
         var bytes = path.getBytes(StandardCharsets.UTF_8);
         if (request.readUnsignedByte() != opcode || request.readInt() != bytes.length ||
-                !java.util.Arrays.equals(bytes, request.readNBytes(bytes.length))) throw new AssertionError("unexpected file request");
+                !java.util.Arrays.equals(bytes, ByteStreams.readUpTo(request, bytes.length))) throw new AssertionError("unexpected file request");
     }
 
     private static void fileRequests(GuestFileBridge bridge, InputStream in, OutputStream out) throws Exception {

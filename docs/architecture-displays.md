@@ -122,7 +122,7 @@ and not inherited from creation preferences. The current privileged service must
 hold `CAPTURE_SECURE_VIDEO_OUTPUT`; this is a permission query, not a vendor or
 UID selector and never triggers per-operation elevation. Missing permission
 rejects creation before allocating resources. Ordinary UID-2000 displays and
-independent API-34 services retain their existing prerequisites.
+independent API-30+ services retain their existing prerequisites.
 
 `FrameworkVirtualDisplayApi` creates such a source with `SECURE` and a PRIVATE
 ImageReader with GPU-sampled/protected usage. Detach returns to that same

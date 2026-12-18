@@ -20,7 +20,8 @@ final class FrameworkPackageInstallerApi {
     static PackageInstaller.SessionParams replacementParams(final String packageName) {
         final var params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(packageName);
-        params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         try {
             // Android adds REPLACE_EXISTING for app installers, but shell must request it explicitly.
             final var flags = PackageInstaller.SessionParams.class.getField("installFlags");

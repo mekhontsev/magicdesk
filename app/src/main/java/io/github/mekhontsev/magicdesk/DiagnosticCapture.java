@@ -44,7 +44,7 @@ final class DiagnosticCapture {
     }
 
     String text() {
-        if (retained == null) return bytes.toString(StandardCharsets.UTF_8);
+        if (retained == null) return ByteStreams.utf8(bytes);
         final int start = retained.length / 2;
         final byte[] ordered = new byte[retained.length - start];
         final int first = retained.length - tail;

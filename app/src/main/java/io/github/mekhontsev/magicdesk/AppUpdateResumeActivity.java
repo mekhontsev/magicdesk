@@ -37,10 +37,8 @@ public final class AppUpdateResumeActivity extends Activity {
         String failure = "";
         try {
             var power = AppUpdatePowerState.fromBundle(bundle, android.os.SystemClock.elapsedRealtime());
-            long remaining = bundle.getLong("resumeDeadline") - android.os.SystemClock.uptimeMillis();
-            if (remaining <= 0) throw new IllegalStateException("update resume expired");
-            // EVENT_WAIT: focused panel's drawn window; expiry cancels a not-yet-applied request.
-            restored.orTimeout(remaining, java.util.concurrent.TimeUnit.MILLISECONDS);
+            long deadline = bundle.getLong("resumeDeadline");
+            if (deadline <= android.os.SystemClock.uptimeMillis()) throw new IllegalStateException("update resume expired");
             AutomationMainThread.submit(() -> {
                 if (restored.isDone()) return null;
                 AutomationCommandRuntime.get(context).commands.restoreUpdatePower(power);
@@ -50,8 +48,8 @@ public final class AppUpdateResumeActivity extends Activity {
             }).whenComplete((unused, error) -> {
                 if (error != null) restored.completeExceptionally(error);
             });
-            // EVENT_WAIT: orTimeout above bounds frame confirmation. Keep Binder IPC on this worker.
-            restored.get();
+            // EVENT_WAIT: focused panel's drawn window; expiry cancels a not-yet-applied request.
+            restored.get(deadline - android.os.SystemClock.uptimeMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (Exception error) {
             restored.cancel(false);
             if (error instanceof InterruptedException) Thread.currentThread().interrupt();

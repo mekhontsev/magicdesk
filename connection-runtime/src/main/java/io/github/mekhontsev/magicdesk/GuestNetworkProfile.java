@@ -87,7 +87,7 @@ public record GuestNetworkProfile(Mode mode, List<String> publications, List<Str
     }
     public static GuestNetworkProfile fromSettings(String value) {
         if (value==null) return HOST;
-        var lines=value.lines().toList();
+        var lines=new java.io.BufferedReader(new java.io.StringReader(value)).lines().toList();
         if (lines.size()<2 || lines.size()>MAX_PORTS+2 || !lines.get(lines.size()-1).equals("end"))
             throw new IllegalArgumentException("Incomplete network settings");
         return forSettings(Mode.valueOf(lines.get(0).toUpperCase(java.util.Locale.ROOT)),

@@ -29,7 +29,7 @@ final class ShizukuServiceLauncher implements ShellServiceLauncher {
         boolean installed;
         try {
             context.getPackageManager().getPackageInfo(IntegrationPackage.SHIZUKU.selected(),
-                    PackageManager.PackageInfoFlags.of(0));
+                    0);
             installed = true;
         } catch (PackageManager.NameNotFoundException error) { installed = false; }
         try {

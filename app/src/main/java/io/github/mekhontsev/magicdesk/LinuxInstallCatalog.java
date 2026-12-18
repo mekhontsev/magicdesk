@@ -87,7 +87,7 @@ final class LinuxInstallCatalog {
                         return;
                     }
                     try {
-                        callback.loaded(parse(listing.toString(StandardCharsets.UTF_8)), null);
+                        callback.loaded(parse(ByteStreams.utf8(listing)), null);
                     } catch (org.json.JSONException | IllegalArgumentException invalid) {
                         callback.loaded(null, new IOException("Invalid ShrootKit listing: " + invalid.getMessage(), invalid));
                     }

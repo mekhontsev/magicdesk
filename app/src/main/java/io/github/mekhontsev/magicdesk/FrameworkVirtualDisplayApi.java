@@ -8,6 +8,7 @@ import android.graphics.ImageFormat;
 import android.hardware.HardwareBuffer;
 import android.media.Image;
 import android.media.ImageReader;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -22,7 +23,7 @@ final class FrameworkVirtualDisplayApi {
     private static final String UNLOCKED_DISPLAY_PERMISSION = "android.permission.ADD_ALWAYS_UNLOCKED_DISPLAY";
 
     static boolean canCreateAlwaysUnlockedDisplay(final Context context) {
-        return context.checkPermission(UNLOCKED_DISPLAY_PERMISSION,
+        return Build.VERSION.SDK_INT >= 33 && context.checkPermission(UNLOCKED_DISPLAY_PERMISSION,
                 android.os.Process.myPid(), android.os.Process.myUid())
                 == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
@@ -40,19 +41,30 @@ final class FrameworkVirtualDisplayApi {
     private final int mOverlay = displayConstant("TYPE_OVERLAY");
     private final int mVirtual = displayConstant("TYPE_VIRTUAL");
     private final int mTrusted = displayConstant("FLAG_TRUSTED");
-    private static int creationFlags() throws ReflectiveOperationException {
-        // Desktop launches its HOME root explicitly; do not request SystemUI navigation.
-        return DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-            | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-            | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+    private final int mAlwaysUnlocked = Build.VERSION.SDK_INT >= 33 ? displayConstant("FLAG_ALWAYS_UNLOCKED") : 0;
+
+    private static boolean independentPower() { return Build.VERSION.SDK_INT >= 31; }
+
+    private static int creationFlags(boolean privateWindow) throws ReflectiveOperationException {
+        int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
             | virtualFlag("VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH")
             | virtualFlag("VIRTUAL_DISPLAY_FLAG_TRUSTED")
-            | virtualFlag("VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP");
+            | (independentPower() ? virtualFlag("VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP") : 0);
+        if (!privateWindow) {
+            // Desktop launches its HOME root explicitly; do not request SystemUI navigation.
+            return flags | DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION;
+        }
+        // A window must not move its task to the phone when its backing display vanishes.
+        flags |= virtualFlag("VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL");
+        if (Build.VERSION.SDK_INT >= 34) flags |= virtualFlag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS")
+                | virtualFlag("VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED");
+        return flags;
     }
 
     FrameworkVirtualDisplayApi() throws ReflectiveOperationException { }
 
-    OwnedDisplay create(final Context context, final VirtualDisplaySpec spec)
+    OwnedDisplay create(final Context context, final VirtualDisplaySpec spec, boolean privateWindow)
             throws ReflectiveOperationException {
         final DisplayManager manager = context.getSystemService(DisplayManager.class);
         if (manager == null) { throw new IllegalStateException("display service unavailable"); }
@@ -64,8 +76,7 @@ final class FrameworkVirtualDisplayApi {
             throw new SecurityException("Always-unlocked displays require " + UNLOCKED_DISPLAY_PERMISSION
                     + " in the current privileged service");
         }
-        final int unlockedFlag = spec.alwaysUnlocked ? displayConstant("FLAG_ALWAYS_UNLOCKED") : 0;
-        final int flags = creationFlags() | (spec.protectedContent
+        final int flags = creationFlags(privateWindow) | (spec.protectedContent
                 ? DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE : 0)
                 | (spec.alwaysUnlocked ? virtualFlag("VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED") : 0);
         // A secure source must never return to a CPU-readable consumer on Detach.
@@ -82,10 +93,14 @@ final class FrameworkVirtualDisplayApi {
                     "MagicDesk", spec.width, spec.height, spec.densityDpi,
                     output.getSurface(), flags);
             if (display == null) { throw new IllegalStateException("Android did not create the virtual display"); }
+            if (privateWindow && (display.getDisplay().getFlags() & (Display.FLAG_PRIVATE | Display.FLAG_SECURE))
+                    != Display.FLAG_PRIVATE) {
+                throw new IllegalStateException("Android did not create a private unprotected window display");
+            }
             if (spec.protectedContent && (display.getDisplay().getFlags() & Display.FLAG_SECURE) == 0) {
                 throw new IllegalStateException("Android did not create a secure virtual display");
             }
-            if (spec.alwaysUnlocked && (display.getDisplay().getFlags() & unlockedFlag) == 0) {
+            if (spec.alwaysUnlocked && (display.getDisplay().getFlags() & mAlwaysUnlocked) == 0) {
                 throw new IllegalStateException("Android did not create an always-unlocked display");
             }
             return new OwnedDisplay(context, display, output);
@@ -116,7 +131,15 @@ final class FrameworkVirtualDisplayApi {
 
         Display getDisplay() { return mDisplay.getDisplay(); }
 
+        synchronized void resize(VirtualDisplaySpec spec) {
+            if (mReleased) throw new IllegalStateException("virtual display was removed");
+            mDisplay.resize(spec.width, spec.height, spec.densityDpi);
+        }
+
         synchronized AutoCloseable keepAwake() {
+            if (!independentPower()) {
+                throw new UnsupportedOperationException("Independent display power requires Android 12");
+            }
             acquirePresentation();
             return new AutoCloseable() {
                 private boolean closed;
@@ -167,7 +190,8 @@ final class FrameworkVirtualDisplayApi {
 
         private synchronized void acquirePresentation() {
             if (mReleased) throw new IllegalStateException("virtual display was removed");
-            if (mPresentations == 0) keepPresentationAwake();
+            // Android 11 has only the phone's power group. Attaching a viewer must not hold it awake.
+            if (mPresentations == 0 && independentPower()) keepPresentationAwake();
             mPresentations++;
         }
 
@@ -239,7 +263,7 @@ final class FrameworkVirtualDisplayApi {
                 source, metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
                 supported, DesktopDisplayInfo.requiresPortableDesktop(id, source, publicDisplay, trusted),
                 owned, (display.getFlags() & Display.FLAG_SECURE) != 0,
-                (display.getFlags() & displayConstant("FLAG_ALWAYS_UNLOCKED")) != 0);
+                (display.getFlags() & mAlwaysUnlocked) != 0);
     }
 
     private static int displayConstant(final String name) throws ReflectiveOperationException {

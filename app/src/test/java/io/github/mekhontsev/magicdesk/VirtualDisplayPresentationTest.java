@@ -5,6 +5,7 @@ import org.junit.Test;
 public final class VirtualDisplayPresentationTest {
     @Test public void presentationPowerIsReleasedOnDetachAndSurfaceFailure() throws Exception {
         RuntimeSourceFixture.verify("""
+                static class Build { static class VERSION { static int SDK_INT = 31; } }
                 static class android {
                     static class view {
                         static class Surface { boolean isValid() { return true; } }
@@ -88,8 +89,17 @@ public final class VirtualDisplayPresentationTest {
                     mirror.close(); mirror.close();
                     check(!f.mPresentationWakeLock.held && f.mPresentations == 0 && mirrorCloses[0] == 1,
                             "mirror power/cleanup was not released exactly once");
+                    Build.VERSION.SDK_INT = 30;
+                    primary = f.direct();
+                    primary.attach(viewer, null);
+                    check(f.mDisplay.surface == viewer && !f.mPresentationWakeLock.held, "kept phone awake");
+                    try { f.keepAwake(); throw new AssertionError("independent power was promised"); }
+                    catch (UnsupportedOperationException expected) { }
+                    primary.close();
+                    check(f.mPresentations == 0 && f.mDisplay.surface == f.mOutput.sink, "Android 11 detachment");
                 }
                 """ + RuntimeSourceFixture.methods("FrameworkVirtualDisplayApi", "present", "detachViewer",
-                        "presentation", "acquirePresentation", "releasePresentation", "releasePresentationWakeLock"));
+                        "presentation", "acquirePresentation", "releasePresentation", "releasePresentationWakeLock",
+                        "independentPower", "keepAwake"));
     }
 }

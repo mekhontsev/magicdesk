@@ -215,7 +215,7 @@ public final class CommandConsoleActivity extends Activity
                 oldRight,
                 oldBottom) -> maybeStartSession());
         final Intent restored = savedInstanceState == null ? null
-                : savedInstanceState.getParcelable(STATE_SESSION, Intent.class);
+                : TypedExtras.get(savedInstanceState, STATE_SESSION, Intent.class);
         final Intent request = restored == null ? getIntent() : restored;
         if (restored != null) restoreSession(restored);
         else if (request.getBooleanExtra(EXTRA_EMPTY, false)) onTerminalDetached();
@@ -253,8 +253,12 @@ public final class CommandConsoleActivity extends Activity
 
     private void openBlackScreen() {
         var request = new java.util.concurrent.CompletableFuture<Boolean>();
+        var handler = new android.os.Handler(getMainLooper());
+        Runnable expire = () -> request.completeExceptionally(new java.util.concurrent.TimeoutException());
         // EVENT_WAIT: the phone panel applies black mode; expiry cancels pending activation.
-        request.orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).whenComplete((active, error) -> {
+        handler.postDelayed(expire, 5_000);
+        request.whenComplete((active, error) -> {
+            handler.removeCallbacks(expire);
             if (error != null) runOnUiThread(() -> Toast.makeText(this,
                     ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show());
         });

@@ -6,7 +6,7 @@ policies, active vendor integrations, their owners, and known limitations.
 Test runs and their results belong in compatibility reports, not this inventory.
 
 Android 15 / API 35 is the managed-Desktop baseline; the APK and independent
-services have an Android 14 / API 34 floor. Shared Android mechanisms include
+services have an Android 11 / API 30 floor. Shared Android mechanisms include
 hidden framework APIs used through the shared privileged service, with UID 2000
 as the baseline. Shizuku and direct root are startup transports, not separate
 vendor implementations. These are not necessarily public application SDK APIs. Linux

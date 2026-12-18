@@ -18,9 +18,6 @@ public final class AppPresentationActivityCompletionTest {
                 static class DesktopTaskDescription { static void apply(Object c, int title, int icon) {} }
                 static class R { static class string { static int app_presentation_profiles_title; } static class mipmap { static int ic_launcher; } }
                 static class BuiltInWindowRegistry { static void register(Object activity) {} }
-                static class OnBackInvokedDispatcher {
-                    static int PRIORITY_DEFAULT; void registerOnBackInvokedCallback(int p, Object cb) {}
-                }
                 static class Toast { static final int LENGTH_LONG = 1; static Toast makeText(Object c, String m, int d) { return new Toast(); } void show() {} }
                 static class Base {
                     protected void onCreate(Bundle state) {} protected void onSaveInstanceState(Bundle state) {}
@@ -29,9 +26,9 @@ public final class AppPresentationActivityCompletionTest {
                 static class Screen extends Base {
                     static final String EXTRA_APPLICATION = "application", STATE_LIST_SELECTION = "listSelection";
                     AppIdentity mApplication; boolean mApplying, mReturnToList, finished;
-                    Object mBackCallback; Intent intent;
+                    Runnable mBackCallback; Intent intent;
                     Intent getIntent() { return intent; } void setIntent(Intent value) { intent = value; }
-                    OnBackInvokedDispatcher getOnBackInvokedDispatcher() { return new OnBackInvokedDispatcher(); }
+                    void setBackAction(Runnable action) { mBackCallback = action; }
                     void finish() { finished = true; }
                     void renderList() { mApplication = null; mReturnToList = false; }
                     void renderPackage(AppIdentity a) { mApplication = a; }
@@ -47,10 +44,10 @@ public final class AppPresentationActivityCompletionTest {
                     Screen first = new Screen(); first.intent = new Intent(null); first.onCreate(null);
                     first.openProfile(a); Screen next = recreate(first);
                     check(a.equals(next.mApplication), "selected profile lost on recreation");
-                    next.handleBack(); check(!next.finished && next.mApplication == null, "Back must return to list");
+                    next.mBackCallback.run(); check(!next.finished && next.mApplication == null, "Back must return to list");
                     first.onNewIntent(new Intent(a.persistentKey())); next = recreate(first);
                     check(a.equals(next.mApplication), "external profile lost on recreation");
-                    next.handleBack(); check(next.finished, "external profile must not introduce a list");
+                    next.mBackCallback.run(); check(next.finished, "external profile must not introduce a list");
                 }
                 """);
     }

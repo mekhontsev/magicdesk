@@ -77,8 +77,8 @@ final class HostedDependentWindow implements AutoCloseable {
     }
 
     /** Attachment is not a renderer-frame or InputDispatcher readiness receipt. */
-    CompletableFuture<Void> ready() { return ready.copy(); }
-    CompletableFuture<Void> ended() { return ended.copy(); }
+    CompletableFuture<Void> ready() { return FutureResults.view(ready); }
+    CompletableFuture<Void> ended() { return FutureResults.view(ended); }
 
     void placementChanged(Runnable callback) { placementChanged = callback; }
 

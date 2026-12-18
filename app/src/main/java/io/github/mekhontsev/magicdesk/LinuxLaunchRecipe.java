@@ -83,6 +83,7 @@ final class LinuxLaunchRecipe {
                 + " --env MAGICDESK_AUTOMATION_HELPER=/tmp/magicdesk-automation/libmagicdesk_linux_settings.so"
                 + " --env \"MAGICDESK_AUTOMATION_SOCKET=$MAGICDESK_AUTOMATION_SOCKET\""
                 + " --env \"MAGICDESK_AUTOMATION_TOKEN=$MAGICDESK_AUTOMATION_TOKEN\" \"$@\"; fi; "
+                + (presentation == Presentation.DESKTOP ? AndroidWindowEnvironment.prootArguments() : "")
                 + "if [ -n \"${MAGICDESK_AUDIO_PIPEWIRE:-}\" ] && [ -n \"${MAGICDESK_AUDIO_PULSE:-}\" ]; then "
                 + "set -- " + LinuxAudioEnvironment.prootArguments() + " \"$@\"; fi; "
                 + TerminalFilesEnvironment.prootArguments() + "exec proot-distro login --isolated \"$@\"; }; ");

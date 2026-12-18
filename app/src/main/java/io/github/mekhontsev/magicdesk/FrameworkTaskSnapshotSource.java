@@ -23,7 +23,8 @@ final class FrameworkTaskSnapshotSource {
     static Set<Integer> readApplicationUids(Object service, int displayId) throws ReflectiveOperationException {
         final Set<Integer> uids = new java.util.LinkedHashSet<>();
         for (Object task : HiddenTaskApi.getTasks(service, displayId)) {
-            final int uid = HiddenTaskApi.getTaskEffectiveUid(task);
+            // Task owner and top activity can differ; neither observation requires the other.
+            final int uid = readInt(task, "effectiveUid", -1);
             if (uid >= 10000) uids.add(uid);
             final Object info = readField(task, "topActivityInfo");
             if (info instanceof ActivityInfo activity && activity.applicationInfo != null

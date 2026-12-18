@@ -29,7 +29,7 @@ final class AndroidActivityCompatibilityHistory {
     static void record(
             final AndroidDesktopAction action,
             final DesktopAutomationResult result) {
-        if (action == null || result == null || !launchesActivity(action)) {
+        if (action == null || result == null) {
             return;
         }
         final JSONObject entry = new JSONObject();
@@ -109,16 +109,6 @@ final class AndroidActivityCompatibilityHistory {
             report.append(entries.optJSONObject(index)).append('\n');
         }
         return report.append('\n').toString();
-    }
-
-    private static boolean launchesActivity(final AndroidDesktopAction action) {
-        if (action.kind == AndroidDesktopAction.Kind.PENDING_INTENT) {
-            return action.pendingIntent.isActivity();
-        }
-        if (action.kind == AndroidDesktopAction.Kind.SHORTCUT) {
-            return true;
-        }
-        return action.request.kind == AndroidIntegrationRequest.Kind.ACTIVITY;
     }
 
     private static JSONObject describeIntent(final Intent intent)

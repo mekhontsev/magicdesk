@@ -9,7 +9,7 @@ import java.nio.file.Path;
 final class SystemCpuReader {
     static SystemCpuSnapshot read() throws IOException {
         try (var input = Files.newInputStream(Path.of("/proc/stat"))) {
-            return parse(new String(input.readNBytes(4096), StandardCharsets.UTF_8).split("\n", 2)[0]);
+            return parse(new String(ByteStreams.readUpTo(input, 4096), StandardCharsets.UTF_8).split("\n", 2)[0]);
         }
     }
     static SystemCpuSnapshot parse(String line) throws IOException {

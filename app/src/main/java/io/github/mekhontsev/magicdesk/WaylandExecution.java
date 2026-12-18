@@ -28,6 +28,7 @@ final class WaylandExecution {
     private final GraphicalConnectionMode connectionMode;
     private final HostedUiScale.Area initialArea;
     private LinuxLaunchServices services;
+    private final boolean desktop;
 
     LinuxGamepads gamepads() { return services == null ? null : services.gamepads; }
 
@@ -43,6 +44,7 @@ final class WaylandExecution {
         if (connectionMode == GraphicalConnectionMode.ROUTED && commands.termux != null)
             throw new IllegalArgumentException("Routed connections require a User or Shell executor");
         this.fileEnvironment = fileEnvironment;
+        this.desktop = desktop;
         guestFiles = new HostedGuestFiles(context.getApplicationInfo().nativeLibraryDir, !fileEnvironment.isEmpty());
         appearance = new LinuxAppearanceLaunch(context.getApplicationInfo().nativeLibraryDir, !desktop,
                 !fileEnvironment.isEmpty(), LinuxAppearance.read(context));
@@ -52,7 +54,7 @@ final class WaylandExecution {
         var random = new java.security.SecureRandom();
         byte[] secret = new byte[32];
         random.nextBytes(secret);
-        token = java.util.HexFormat.of().formatHex(secret);
+        token = Hex.encode(secret);
         String parent = commands.termux == null ? context.getCacheDir() + "/w" : commands.home + "/.cache/w";
         directory = HostedSocketDirectory.checked(HostedSocketDirectory.create(parent, random),
                 needsBroker() ? "/wayland-2147483647" : "/wayland-0");
@@ -60,7 +62,7 @@ final class WaylandExecution {
 
     Closeable startServer(int scalePercent, CommandExecution.Completion completion) throws IOException {
         services = LinuxLaunchServices.prepare(context, commands, id, fileEnvironment,
-                hasRoutedEndpoint() ? GraphicalProtocol.WAYLAND : null);
+                GraphicalProtocol.WAYLAND, hasRoutedEndpoint(), desktop);
         return services.start(done -> startServerProcess(scalePercent, done), completion);
     }
 
@@ -93,7 +95,8 @@ final class WaylandExecution {
             environment.forEach((key, value) -> invocation.append(' ').append(key).append('=').append(q(value)));
             arguments.forEach(value -> invocation.append(' ').append(q(value)));
             String command = "set -eu\numask 077\nmkdir -p " + q(Path.of(directory).getParent().toString())
-                    + "\nmkdir " + q(directory) + "\ntrap " + q("rm -rf -- " + q(directory + "/content") + "; rm -f -- " + q(directory + "/wayland-0")
+                    + "\nmkdir " + q(directory) + "\ntrap " + q("rm -rf -- " + q(directory + "/content")
+                            + " " + q(directory + "/android") + "; rm -f -- " + q(directory + "/wayland-0")
                             + " " + q(directory + "/wayland-0.lock") + "; rmdir -- " + q(directory))
                     + " EXIT\n" + invocation;
             return commands.start(command, "", id, null, completion);
@@ -143,7 +146,7 @@ final class WaylandExecution {
         }
         if (!hasNamedEndpoint() || socket == null || !socket.matches("wayland-[0-9]+"))
             throw new IllegalArgumentException("No accessible Wayland socket");
-        String script = services.exports() + "unset DISPLAY WAYLAND_SOCKET\nexport XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR=" + q(directory)
+        String script = services.exports(directory) + "unset DISPLAY WAYLAND_SOCKET\nexport XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR=" + q(directory)
                 + " WAYLAND_DISPLAY=" + q(socket) + " MAGICDESK_WAYLAND_RUNTIME=" + q(directory)
                 + guestFiles.exports() + appearance.exports() + "\n" + services.command(appearance.command(command, shell()), shell());
         return commands.start(script, workingDirectory, id + "-client", null, completion);

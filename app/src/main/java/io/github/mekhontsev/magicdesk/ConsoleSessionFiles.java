@@ -59,7 +59,7 @@ final class ConsoleSessionFiles implements Closeable {
         try {
             var execution = new CommandExecution(context, backend);
             byte[] secret = new byte[32]; new java.security.SecureRandom().nextBytes(secret);
-            String token = java.util.HexFormat.of().formatHex(secret);
+            String token = Hex.encode(secret);
             GuestFileBridge channel = backend == DesktopExecBackend.TERMUX
                     ? GuestFileBridge.loopback(token) : new GuestFileBridge("", token);
             String endpoint;
@@ -202,7 +202,7 @@ final class ConsoleSessionFiles implements Closeable {
 
     java.util.concurrent.CompletableFuture<List<Item>> importContent(List<Uri> uris, String name, String text) {
         List<Uri> sources = List.copyOf(uris);
-        if (!begin()) return java.util.concurrent.CompletableFuture.failedFuture(
+        if (!begin()) return FutureResults.failed(
                 new IOException(state().error().isEmpty() ? "Session files are busy or closed" : state().error()));
         return requests.submit(stopped -> {
             var imported = new ArrayList<Item>();
@@ -222,7 +222,7 @@ final class ConsoleSessionFiles implements Closeable {
         }, null).thenCompose(done -> {
             finish(done.failure);
             return done.failure == null ? java.util.concurrent.CompletableFuture.completedFuture(done.value)
-                    : java.util.concurrent.CompletableFuture.failedFuture(done.failure);
+                    : FutureResults.failed(done.failure);
         });
     }
 

@@ -37,9 +37,18 @@ final class FrameworkWindowingApi {
         return CurrentHolder.INSTANCE;
     }
 
+    /** Ordinary task placement does not require the Desktop organizer operations. */
+    static FrameworkWindowingApi placement() {
+        return PlacementHolder.INSTANCE;
+    }
+
     static FrameworkWindowingApi inspect(
             final Class<?> tokenClass,
             final Class<?> transactionClass) {
+        return inspect(tokenClass, transactionClass, true);
+    }
+
+    static FrameworkWindowingApi inspect(Class<?> tokenClass, Class<?> transactionClass, boolean desktop) {
         try {
             final Map<String, Method> methods = new LinkedHashMap<>();
             methods.put("setWindowingMode", transactionClass.getMethod(
@@ -48,6 +57,10 @@ final class FrameworkWindowingApi {
                     "setBounds", tokenClass, Rect.class));
             methods.put("reorder", transactionClass.getMethod(
                     "reorder", tokenClass, Boolean.TYPE));
+            if (!desktop) {
+                addOptional(methods, "startTask", transactionClass, Integer.TYPE, Bundle.class);
+                return new FrameworkWindowingApi(tokenClass, transactionClass, methods, "");
+            }
             methods.put("reorderParents", transactionClass.getMethod(
                     "reorder", tokenClass, Boolean.TYPE, Boolean.TYPE));
             methods.put("reparent", transactionClass.getMethod(
@@ -82,6 +95,8 @@ final class FrameworkWindowingApi {
     boolean supportsDensityOverride() {
         return available() && mMethods.containsKey("setDensityDpi");
     }
+
+    boolean canStartTask() { return available() && mMethods.containsKey("startTask"); }
 
     String error() {
         return mError;
@@ -245,11 +260,11 @@ final class FrameworkWindowingApi {
         }
     }
 
-    private static FrameworkWindowingApi detect() {
+    private static FrameworkWindowingApi detect(boolean desktop) {
         try {
             return inspect(
                     Class.forName(TOKEN_CLASS),
-                    Class.forName(TRANSACTION_CLASS));
+                    Class.forName(TRANSACTION_CLASS), desktop);
         } catch (ReflectiveOperationException | LinkageError
                 | RuntimeException error) {
             return unavailable(null, null, error);
@@ -270,6 +285,10 @@ final class FrameworkWindowingApi {
     }
 
     private static final class CurrentHolder {
-        static final FrameworkWindowingApi INSTANCE = detect();
+        static final FrameworkWindowingApi INSTANCE = detect(true);
+    }
+
+    private static final class PlacementHolder {
+        static final FrameworkWindowingApi INSTANCE = detect(false);
     }
 }

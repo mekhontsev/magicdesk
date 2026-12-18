@@ -6,6 +6,8 @@ Privileged execution, retained Linux graphics and recording lifetimes. These ser
 
 - [Embedded Linux Graphics](#embedded-linux-graphics)
 - [Privileged Service Runtime](#privileged-service-runtime)
+- [Command Environment](#command-environment)
+- [Linux Installer](#linux-installer)
 - [Desktop Display Recording](#desktop-display-recording)
 - [Desktop Entry Execution](#desktop-entry-execution)
 
@@ -34,22 +36,32 @@ used by MCP consoles, rather than starting untracked background processes.
 `OperationResources` handles completion-before-registration and cancellation;
 completed resources are removed, and dependents close before their server.
 Android placement goes through `ToolApplications`.
+
 `WaylandSessions` owns the corresponding compositor admission, client transports
 and toplevel catalog. Termux clients connect to a private named socket; Shell
 clients default to a connection FD, and prepared root guests use a session-owned
 named-socket broker. Explicit guest-runtime recipes select routed admission for
-either protocol: `UnixSocketEndpoint` in `connection-runtime` accepts connections under the captured
-executor UID, `GraphicalSocketEndpoint` transfers owned descriptors, and
-`HostedSocketAdmission` delivers them to the protocol loop. Binder carries FD
+either protocol: `UnixSocketEndpoint` in `connection-runtime` accepts connections
+under the captured executor UID. `ExecutorSocketEndpoint` checks the sender
+and lends the descriptor to the receiver during the callback.
+`HostedSocketAdmission` delivers connections to the protocol loop. Binder carries FD
 admission, not protocol bytes or shared buffers. X11 still requires its cookie.
 These owners neither elevate renderers nor proxy socket IO.
-Independent [Linux application packages](linux-applications.md) reuse this
+The server's event loop owns wlroots state, while borrowed outputs and their
+Android presenters have independent lifetimes. Closing a whole-desktop viewer
+retains the Wayland compositor or X11 server.
+
+[Linux Capsules](linux-applications.md) reuse this
 admission boundary through an explicit, revocable consent grant. They retain
 their own UID, executable bundle, PTY and private store; borrowed graphics/audio
 never delegate MagicDesk's command executor or filesystem authority.
-The server's event loop owns wlroots state, while borrowed
-outputs and their Android presenters have independent lifetimes. Nested-desktop
-viewers retain their compositor after closing, like X11 whole-screen viewers.
+
+In the opposite direction, [Android windows in Linux](graphics.md#android-windows-in-linux)
+use a session-scoped `AndroidWindowService`. Each new window needs a separate
+user grant. `AndroidWindow` binds it to one Android task and private display;
+the Linux client owns the X11 or Wayland window. Detaching a viewer suspends
+frame delivery without ending the task. This path does not start managed Desktop.
+
 Read-only Termux and guest `.desktop` catalogs feed shared Start content and
 MCP/CLI discovery through `ApplicationCatalog`. `DesktopEntrySource` separates
 their authorities from arbitrary file access: Termux uses its selected service;
@@ -624,14 +636,11 @@ Shell and root identities use separate data roots so a
 root-backed service session cannot leave ownership that breaks a later
 shell-backed session.
 
-`MagicDeskCli` dispatches local `download` before inspecting the automation
-catalog or connecting to the inherited command channel. `DownloadCommand` owns
-CLI arguments and throttled terminal progress; `HttpDownload` owns streaming,
-optional SHA-256 verification and atomic destination replacement. `HttpGet`
-owns bounded HTTP connections and redirect validation for these downloads.
-Shroot's native registry owner supplies its own HTTPS acquisition, authentication
-and content-addressed cache. Downloads run under the caller's UID without app initialization,
-Desktop, Termux, MCP or guest-runtime capabilities.
+`AndroidShell` exposes the bundled `sh`, `mksh` and [`curl`](automation.md#http-requests)
+executables in both User and Shell consoles. HTTP requests run under the
+caller's UID and do not use the CLI command channel. The [Linux installer](shroot.md#linux-installer)
+uses `curl` to fetch ShrootKit. Shroot handles its own registry authentication,
+OCI downloads and content-addressed cache.
 
 ### Framework Calls
 
@@ -644,6 +653,22 @@ poll.
 Framework commands that need hidden signatures run from the shell UserService
 through `app_process` with the main APK on the class path. `hidden-api-stubs`
 exists only for compilation; it is not packaged in the APK.
+
+## Linux Installer
+
+The [installation wizard](getting-started.md#install-linux-with-shroot)
+uses the same `~/shrootkit` path as the selected User or Shell console.
+`LinuxInstallCatalog` fetches the latest release with the bundled `curl` and
+reads the available distributions and desktop profiles from `--list-json`.
+The APK does not maintain a second recipe list.
+
+`LinuxInstallOperation` runs the selected options with `--events --yes`.
+The operation owns the process and log; closing `LinuxInstallActivity`
+only detaches the UI. A successful installation must finish without cancellation
+or transport errors, emit a final `result ok` record and exit with status zero.
+**Retry** uses `--resume` only when ShrootKit reports
+`resume=yes`. An existing directory alone does not establish that the
+installation can be resumed.
 
 ## Desktop Display Recording
 

@@ -5,6 +5,7 @@ import android.view.Window;
 import android.view.WindowManager;
 
 /** Borrows the system wallpaper layer for this window only. */
+@android.annotation.TargetApi(35)
 final class AndroidWallpaperWindow implements AutoCloseable {
     private static final int WALLPAPER = WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER;
     private final Window window;

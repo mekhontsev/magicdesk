@@ -21,6 +21,7 @@ typedef struct {
 
 struct MdgImage {
     MdgDevice *device;
+    uint64_t allocation;
     unsigned references, width, height;
     size_t stride;
     MdgFormat format;
@@ -47,6 +48,7 @@ struct MdgPass {
 };
 struct MdgDevice {
     void *gpu;
+    uint64_t last_allocation;
     char name[256];
     char description[512];
     MdgStats stats;

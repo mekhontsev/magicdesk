@@ -73,7 +73,7 @@ final class ShellBackgroundWork implements AutoCloseable {
             try {
                 mProtection.retain(lease, Set.of(appUid));
                 if (mPlatform != PlatformBackgroundWork.NONE) {
-                    lease.observation = FrameworkTaskObservationSource.observeApplicationUids(displayId, mHandler,
+                    lease.observation = FrameworkTaskEvents.observeApplicationUids(displayId, mHandler,
                             uids -> retain(lease, uids), error -> fail(lease, error));
                 }
             } catch (Exception error) {

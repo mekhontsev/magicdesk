@@ -217,7 +217,7 @@ public final class DesktopSelfTestResult {
         if (context == null) return null;
         final AtomicFile file = new AtomicFile(new File(context.getFilesDir(), RESULT_FILE));
         try (FileInputStream input = file.openRead()) {
-            final byte[] bytes = input.readNBytes(MAX_RESULT_BYTES + 1);
+            final byte[] bytes = ByteStreams.readUpTo(input, MAX_RESULT_BYTES + 1);
             if (bytes.length > MAX_RESULT_BYTES) throw new IOException("test result exceeds limit");
             final JSONObject value = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             if (!includeReport) {

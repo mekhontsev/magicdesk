@@ -38,7 +38,7 @@ final class KeyChord {
         ResourceCleanup.rethrowUnchecked(failure);
     }
 
-    private static int modifier(final int key) {
+    static int modifier(final int key) {
         return switch (key) {
             case KeyEvent.KEYCODE_CTRL_LEFT -> KeyEvent.META_CTRL_LEFT_ON;
             case KeyEvent.KEYCODE_CTRL_RIGHT -> KeyEvent.META_CTRL_RIGHT_ON;

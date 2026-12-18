@@ -2,9 +2,8 @@ package io.github.mekhontsev.magicdesk.x11;
 
 import io.github.mekhontsev.magicdesk.hosted.HostedTrayMenu;
 import io.github.mekhontsev.magicdesk.hosted.HostedTrayItem;
-import android.app.BroadcastOptions;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import android.content.Context;
-import android.content.Intent;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
@@ -27,7 +26,6 @@ public final class X11Server extends IX11Server.Stub {
     private final Context context;
     private final HostedAppearanceBridge appearance = HostedAppearanceBridge.fromEnvironment(new LinuxRequests());
     private final String hostPackage, session, token;
-    private final int hostUid;
     private final String[] arguments;
     private final HostedServerLifecycle lifecycle;
     private IX11Owner owner;
@@ -44,8 +42,7 @@ public final class X11Server extends IX11Server.Stub {
         session = required("MAGICDESK_X11_SESSION");
         token = required("MAGICDESK_X11_TOKEN");
         context = HostedProcessContext.create(required("MAGICDESK_X11_EXECUTOR"));
-        hostUid = context.getPackageManager().getPackageUid(hostPackage, 0);
-        lifecycle = new HostedServerLifecycle(hostUid);
+        lifecycle = new HostedServerLifecycle(context.getPackageManager().getPackageUid(hostPackage, 0));
         System.load(required("MAGICDESK_X11_LIBRARY"));
     }
 
@@ -224,8 +221,7 @@ public final class X11Server extends IX11Server.Stub {
         extras.putString("token", token);
         extras.putString("phase", phase);
         extras.putString("display", display);
-        context.sendBroadcast(new Intent(ACTION).setPackage(hostPackage).putExtras(extras), null,
-                BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        HostedProcessHandoff.send(context, hostPackage, lifecycle.ownerUid(), ACTION, extras);
     }
 
     private static String required(String name) {

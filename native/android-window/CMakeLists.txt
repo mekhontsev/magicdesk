@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.24)
+project(MagicDeskAndroidWindow LANGUAGES C)
+include(xcb.cmake)
+include(client.cmake)
+md_android_window(x11)
+target_link_libraries(android-window-x11 PRIVATE window-xcb)

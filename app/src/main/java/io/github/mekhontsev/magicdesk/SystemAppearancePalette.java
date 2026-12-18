@@ -43,6 +43,15 @@ final class SystemAppearancePalette implements ComponentCallbacks {
     private Map<UiColor, Integer> read(boolean night) {
         var result = new EnumMap<UiColor, Integer>(UiColor.class);
         result.putAll(ShellAppearance.preset(night ? "dark" : "light").palette().colors());
+        if (android.os.Build.VERSION.SDK_INT < 34) {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                put(result, UiColor.ACCENT, night, android.R.color.system_accent1_200, android.R.color.system_accent1_600);
+                put(result, UiColor.ON_ACCENT, night, android.R.color.system_accent1_800, android.R.color.system_accent1_0);
+                put(result, UiColor.ACCENT_CONTAINER, night, android.R.color.system_accent1_700, android.R.color.system_accent1_100);
+                put(result, UiColor.ON_ACCENT_CONTAINER, night, android.R.color.system_accent1_100, android.R.color.system_accent1_900);
+            }
+            return Map.copyOf(result);
+        }
         put(result, UiColor.BACKGROUND, night, android.R.color.system_surface_dark, android.R.color.system_surface_light);
         put(result, UiColor.PANEL, night, android.R.color.system_surface_container_dark, android.R.color.system_surface_container_light);
         put(result, UiColor.SURFACE, night, android.R.color.system_surface_container_dark, android.R.color.system_surface_container_light);

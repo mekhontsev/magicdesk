@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.AlertDialog;
 import android.app.LocaleConfig;
@@ -22,14 +21,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-public final class SettingsActivity extends Activity
+public final class SettingsActivity extends BackActionActivity
         implements SettingsView.Actions {
     private static final int LOCAL_NETWORK_PERMISSION_REQUEST = 1;
     private static final String CHILD_PROCESS_SETTING = "showChildProcessSetting";
     private SettingsView mView;
     private AppearanceSettings mAppearance;
     private android.view.View mSettingsContent;
-    private final android.window.OnBackInvokedCallback mAppearanceBack = this::closeAppearance;
     private boolean mSystemSettingBusy;
     private final ShellAccess.StateListener mShellStateListener = state ->
             runOnUiThread(this::render);
@@ -90,7 +88,6 @@ public final class SettingsActivity extends Activity
 
     @Override
     protected void onDestroy() {
-        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mAppearanceBack);
         if (mAppearance != null) mAppearance.close();
         ShellAccess.removeStateListener(mShellStateListener);
         BuiltInWindowRegistry.unregister(this);
@@ -100,13 +97,12 @@ public final class SettingsActivity extends Activity
     @Override public void configureAppearance() {
         if (mAppearance.isOpen()) return;
         setContentView(mAppearance.createPage(this::closeAppearance));
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, mAppearanceBack);
+        setBackAction(this::closeAppearance);
     }
 
     private void closeAppearance() {
         mAppearance.dismissPage();
-        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mAppearanceBack);
+        setBackAction(null);
         setContentView(mSettingsContent);
     }
 
@@ -116,8 +112,10 @@ public final class SettingsActivity extends Activity
     }
 
     @Override public void configureLanguage() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
         final LocaleManager manager = getSystemService(LocaleManager.class);
         final LocaleList configured = new LocaleConfig(this).getSupportedLocales();
+        if (manager == null || configured == null) return;
         final List<Locale> supported = new ArrayList<>();
         for (int index = 0; index < configured.size(); index++) supported.add(configured.get(index));
         // LocaleConfig does not guarantee ordering; keep native names in a stable order.

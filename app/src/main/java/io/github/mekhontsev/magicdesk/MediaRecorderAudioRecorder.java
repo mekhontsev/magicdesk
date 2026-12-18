@@ -136,7 +136,7 @@ public final class MediaRecorderAudioRecorder
                     boundApplicationField.set(activityThread, bindData);
                     identityInstalled = true;
                 }
-                return new MediaRecorder(context);
+                return android.os.Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(context) : new MediaRecorder();
             } catch (ReflectiveOperationException | RuntimeException error) {
                 throw new IOException("cannot initialize audio recorder", error);
             } finally {

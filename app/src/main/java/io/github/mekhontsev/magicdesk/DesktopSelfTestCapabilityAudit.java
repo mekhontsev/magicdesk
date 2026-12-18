@@ -231,8 +231,7 @@ public final class DesktopSelfTestCapabilityAudit {
         try {
             context.getPackageManager().getActivityInfo(
                     new ComponentName(packageName, className),
-                    PackageManager.ComponentInfoFlags.of(
-                            PackageManager.MATCH_DISABLED_COMPONENTS));
+                            PackageManager.MATCH_DISABLED_COMPONENTS);
             available = true;
         } catch (PackageManager.NameNotFoundException error) {
             detail += " missing";

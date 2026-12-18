@@ -101,6 +101,6 @@ public final class ShellDisplayRecordingSessionContractTest {
     public void diagnosticFileReadsAreBoundedBeforeAllocation() throws Exception {
         final String source = source();
         assertFalse(source.contains("Files.readAllBytes("));
-        assertTrue(source.contains("input.readNBytes(2_048)"));
+        assertTrue(source.contains("ByteStreams.readUpTo(input, 2_048)"));
     }
 }

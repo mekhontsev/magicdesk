@@ -36,7 +36,7 @@ final class SystemBarInsets {
 
     static void addToPadding(View view, boolean includeIme, Activity host, Predicate<WindowInsets> edgeToEdge) {
         Rect previous = host == null ? null
-                : host.getIntent().getParcelableExtra(CAPTION_HANDOFF, Rect.class);
+                : TypedExtras.get(host.getIntent(), CAPTION_HANDOFF, Rect.class);
         final CaptionInsetsHandoff handoff = new CaptionInsetsHandoff(previous == null ? Insets.NONE
                 : Insets.of(Math.max(0, previous.left), Math.max(0, previous.top),
                         Math.max(0, previous.right), Math.max(0, previous.bottom)));

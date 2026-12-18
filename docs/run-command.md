@@ -1,6 +1,6 @@
 # External Commands
 
-Android applications can execute commands through MagicDesk on Android 14+.
+Android applications can execute commands through MagicDesk on Android 11+.
 This API uses an explicit Android service Intent, not MCP, HTTP or a token.
 Desktop is optional. It does not acquire HOME, create displays or claim input.
 

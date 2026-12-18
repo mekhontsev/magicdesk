@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+@android.annotation.TargetApi(35)
 final class DesktopWorkspaceController {
     private static final String TAG = "MagicDeskWorkspace";
 

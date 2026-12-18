@@ -3,9 +3,8 @@ import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
 import io.github.mekhontsev.magicdesk.hosted.HostedFrame;
 
-import android.app.BroadcastOptions;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import android.content.Context;
-import android.content.Intent;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
@@ -572,12 +571,14 @@ public final class WaylandServer extends IWaylandServer.Stub {
         return output != null && output.credit.canRender();
     }
 
-    private void onFrame(long pointer, HardwareBuffer buffer, int descriptor, int fence, int width, int height) {
+    private void onFrame(long pointer, HardwareBuffer buffer, long allocation,
+            int descriptor, int fence, int width, int height) {
         try (buffer;
              ParcelFileDescriptor pixels = descriptor < 0 ? null : ParcelFileDescriptor.adoptFd(descriptor);
              ParcelFileDescriptor acquire = fence < 0 ? null : ParcelFileDescriptor.adoptFd(fence)) {
             Output output = nativeOutputs.get(pointer);
-            HostedFrame frame = pixels == null && buffer == null ? null : new HostedFrame(buffer, pixels, acquire, width, height);
+            HostedFrame frame = pixels == null && buffer == null ? null
+                    : new HostedFrame(buffer, allocation, pixels, acquire, width, height);
             if (output != null) owner.frame(output.id, frame == null ? 0 : output.credit.pending(), output.generation, frame);
         } catch (RemoteException | IOException error) { requestStop(); }
     }
@@ -777,8 +778,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
             if (label == null) throw new IllegalStateException("Cannot identify compositor shared-memory access");
             extras.putString("memoryLabel", label);
         }
-        context.sendBroadcast(new Intent(ACTION).setPackage(hostPackage).putExtras(extras), null,
-                BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        HostedProcessHandoff.send(context, hostPackage, lifecycle.ownerUid(), ACTION, extras);
     }
 
     private static String required(String name) {

@@ -27,7 +27,7 @@ properties of that local path, not Honor's animation selection or
 scaled-surface behavior.
 Unit fixtures cover the adapter contract independently of either device.
 
-The APK minimum remains API 34 and managed Desktop requires API 35. Honor's
+The APK minimum is API 30 and managed Desktop requires API 35. Honor's
 interface detection does not change these boundaries; see
 [runtime API levels](runtime-api-levels.md).
 

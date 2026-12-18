@@ -412,7 +412,7 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
             return "no screenrecord log";
         }
         try (InputStream input = Files.newInputStream(new File(mVideoLogPath).toPath())) {
-            return new String(input.readNBytes(2_048), StandardCharsets.UTF_8).trim();
+            return new String(ByteStreams.readUpTo(input, 2_048), StandardCharsets.UTF_8).trim();
         } catch (IOException error) {
             return usefulMessage(error);
         }

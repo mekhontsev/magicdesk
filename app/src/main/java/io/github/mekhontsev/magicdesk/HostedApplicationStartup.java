@@ -55,8 +55,10 @@ final class HostedApplicationStartup {
                 InteractiveActivityLaunch.requireDestination(host.context(), destination.displayId, host.destinationUniqueId());
                 var display = host.context().getSystemService(DisplayManager.class).getDisplay(destination.displayId);
                 if (display == null) throw new IllegalStateException("Launch display has disconnected");
-                Context context = host.context().createWindowContext(display,
-                        android.view.WindowManager.LayoutParams.TYPE_APPLICATION, null);
+                int type = android.view.WindowManager.LayoutParams.TYPE_APPLICATION;
+                Context context = android.os.Build.VERSION.SDK_INT >= 31
+                        ? host.context().createWindowContext(display, type, null)
+                        : host.context().createDisplayContext(display).createWindowContext(type, null);
                 var recipe = request.sourceShortcut == null ? null
                         : RecentApplications.describe(context, request.sourceShortcut, request.desktopFilePath);
                 if (recipe != null) RecentApplications.requireEnvironment(context, recipe);

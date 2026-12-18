@@ -84,7 +84,7 @@ public final class GuestFilesInstrumentation extends Instrumentation {
             var independent = setup.execute(words(read.arguments()));
             require(independent.exitCode() == 0 && independent.output().equals(new String(body, StandardCharsets.UTF_8)), "independent guest read");
             try (var input = new ParcelFileDescriptor.AutoCloseInputStream(exchange.open(uri))) {
-                require(java.util.Arrays.equals(body, input.readAllBytes()), "descriptor export");
+                require(java.util.Arrays.equals(body, ByteStreams.readAll(input)), "descriptor export");
             }
             exchange.close();
             var cleanup = new GuestLaunchPlan(identity, "", List.of("/bin/sh", "-c", "test ! -e " + ShellCommandLine.quote(path)));

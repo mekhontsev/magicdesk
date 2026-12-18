@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /** One non-interactive, display-sized parent for app-relative surfaces in a Desktop residency. */
+@android.annotation.TargetApi(35)
 final class DesktopSurfaceParent implements AutoCloseable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final LinkedHashSet<Lease> leases = new LinkedHashSet<>();
@@ -96,8 +97,8 @@ final class DesktopSurfaceParent implements AutoCloseable {
     final class Lease implements AutoCloseable {
         private final CompletableFuture<AttachedSurfaceControl> ready = new CompletableFuture<>();
         private final CompletableFuture<Void> ended = new CompletableFuture<>();
-        CompletableFuture<AttachedSurfaceControl> ready() { return ready.copy(); }
-        CompletableFuture<Void> ended() { return ended.copy(); }
+        CompletableFuture<AttachedSurfaceControl> ready() { return FutureResults.view(ready); }
+        CompletableFuture<Void> ended() { return FutureResults.view(ended); }
 
         private void end(Throwable error) {
             if (!leases.remove(this)) return;

@@ -60,7 +60,7 @@ public final class GraphicsSessionTeardownTest {
                 Owner offscreen = () -> events.add("offscreen"), renderer = () -> events.add("renderer");
                 Owner resources = () -> events.add("resources");
                 Owner notifications = () -> events.add("notifications"), tray = () -> events.add("tray");
-                void unregister() { events.add("admission"); throw new IllegalArgumentException("admission"); }
+                Owner admission = () -> { events.add("admission"); throw new IllegalArgumentException("admission"); };
                 void changed() { events.add("changed"); }
                 public static void verify() {
                     var old = new Fixture(); var replacement = new Fixture();

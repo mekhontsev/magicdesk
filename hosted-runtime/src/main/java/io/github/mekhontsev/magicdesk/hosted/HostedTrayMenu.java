@@ -23,7 +23,7 @@ public record HostedTrayMenu(int item, List<Entry> entries) {
             if (depth < 0 || depth >= DEPTH || (flags & ~FLAGS) != 0
                     || ((flags & SEPARATOR) != 0 && flags != SEPARATOR))
                 throw new IllegalArgumentException("Invalid Linux tray menu entry");
-            HostedTrayItem.text(label, LABEL_BYTES);
+            HostedWireText.require(label, LABEL_BYTES, true);
         }
 
         public boolean has(int flag) { return (flags & flag) != 0; }
@@ -46,11 +46,13 @@ public record HostedTrayMenu(int item, List<Entry> entries) {
 
     public byte[] encode() {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        output.writeBytes(ByteBuffer.allocate(6).putInt(item).putShort((short) entries.size()).array());
+        ByteBuffer header = ByteBuffer.allocate(6);
+        output.write(header.putInt(item).putShort((short) entries.size()).array(), 0, header.capacity());
         for (Entry entry : entries) {
-            output.writeBytes(ByteBuffer.allocate(6).putInt(entry.id()).put((byte) entry.depth())
-                    .put((byte) entry.flags()).array());
-            HostedTrayItem.write(output, entry.label(), 1);
+            header.clear();
+            header.putInt(entry.id()).put((byte) entry.depth()).put((byte) entry.flags());
+            output.write(header.array(), 0, header.capacity());
+            HostedWireText.write(output, entry.label(), 1);
         }
         return output.toByteArray();
     }
@@ -64,7 +66,7 @@ public record HostedTrayMenu(int item, List<Entry> entries) {
             List<Entry> entries = new ArrayList<>(count);
             for (int index = 0; index < count; index++) {
                 int id = input.getInt(), depth = input.get() & 0xff, flags = input.get() & 0xff;
-                entries.add(new Entry(id, depth, flags, HostedTrayItem.text(input, 1)));
+                entries.add(new Entry(id, depth, flags, HostedWireText.read(input, 1)));
             }
             if (input.hasRemaining()) throw new IOException("Trailing Linux tray menu data");
             return new HostedTrayMenu(item, entries);

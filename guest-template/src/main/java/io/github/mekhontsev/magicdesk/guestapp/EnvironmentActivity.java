@@ -1,5 +1,9 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
+import io.github.mekhontsev.magicdesk.NotificationPermission;
+
+import io.github.mekhontsev.magicdesk.TypedExtras;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
@@ -69,11 +73,11 @@ public final class EnvironmentActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        pending=state==null ? getIntent().getData() : state.getParcelable("pending",Uri.class);
+        pending=state==null ? getIntent().getData() : TypedExtras.get(state, "pending",Uri.class);
         if (state!=null && state.containsKey("archiveAction"))
             pendingAction=EnvironmentService.Archive.valueOf(state.getString("archiveAction"));
         waitingForArchive=state!=null && state.getBoolean("waitingForArchive");
-        pendingConnection=state==null ? null : state.getParcelable("connection",Intent.class);
+        pendingConnection=state==null ? null : TypedExtras.get(state, "connection",Intent.class);
         pendingConnectionResult=state!=null && state.getBoolean("connectionResult");
         var layout=new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL);
         var toolbar=new android.widget.Toolbar(this);
@@ -100,8 +104,7 @@ public final class EnvironmentActivity extends Activity {
         setContentView(layout);
         Intent intent=new Intent(this,EnvironmentService.class);
         startForegroundService(intent); bound=bindService(intent,connection,BIND_AUTO_CREATE);
-        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},2);
+        NotificationPermission.requestIfNeeded(this, 2);
     }
     private void refresh() {
         if (service==null) return;

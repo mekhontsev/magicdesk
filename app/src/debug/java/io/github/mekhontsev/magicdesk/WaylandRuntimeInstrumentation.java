@@ -2,10 +2,9 @@ package io.github.mekhontsev.magicdesk;
 
 import android.app.Activity;
 import android.app.Instrumentation;
-import android.content.BroadcastReceiver;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessAdmission;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.graphics.PixelFormat;
 import android.media.ImageReader;
 import android.os.Bundle;
@@ -143,20 +142,16 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
                 destroyed.completeExceptionally(error);
             }
         };
-        BroadcastReceiver receiver = new BroadcastReceiver() {
-            @Override public void onReceive(Context source, Intent intent) {
-                if (getSentFromUid() != execution.uid || !id.equals(intent.getStringExtra("session"))
-                        || !token.equals(intent.getStringExtra("token"))) return;
-                try {
-                    var extras = intent.getExtras();
-                    var server = IWaylandServer.Stub.asInterface(extras.getBinder("server"));
-                    if ("attach".equals(intent.getStringExtra("phase")) && session.get() == null)
-                        session.set(new WaylandSession(server, execution.uid, renderer, listener));
-                    else if ("ready".equals(intent.getStringExtra("phase")) && session.get() != null) ready.complete(null);
-                } catch (Exception error) { ready.completeExceptionally(error); }
-            }
-        };
-        context.registerReceiver(receiver, new IntentFilter(WaylandServer.ACTION), null, main, Context.RECEIVER_EXPORTED);
+        var receiver = new HostedProcessHandoff(context, WaylandServer.ACTION,
+                HostedProcessAdmission.server(execution.uid, token), extras -> {
+            if (!id.equals(extras.getString("session"))) return;
+            try {
+                var server = IWaylandServer.Stub.asInterface(extras.getBinder("server"));
+                if ("attach".equals(extras.getString("phase")) && session.get() == null)
+                    session.set(new WaylandSession(server, execution.uid, renderer, listener));
+                else if ("ready".equals(extras.getString("phase")) && session.get() != null) ready.complete(null);
+            } catch (Exception error) { ready.completeExceptionally(error); }
+        });
         String command = "set -eu\numask 077\nmkdir -p " + q(directory) + "\n"
                 + "trap " + q("rm -f -- " + q(directory + "/wayland-0") + " " + q(directory + "/wayland-0.lock")
                         + "; rmdir -- " + q(directory)) + " EXIT\n"
@@ -249,7 +244,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
             session.get().close();
             serverExit.get(15, TimeUnit.SECONDS);
         } finally {
-            context.unregisterReceiver(receiver);
+            receiver.close();
             if (session.get() != null) session.get().close();
         }
     }
@@ -618,6 +613,7 @@ public final class WaylandRuntimeInstrumentation extends Instrumentation {
         @SuppressWarnings("unchecked")
         @android.annotation.SuppressLint("ClickableViewAccessibility") // Counts without consuming; HostedSurfaceView owns clicks.
         private void exerciseChrome(long surface) throws Exception {
+            RuntimeCapabilities.requireDesktop();
             var panels = new AtomicReference<DesktopPanelWindowController>();
             var view = new AtomicReference<HostedShellSurfaceView>();
             var lease = new AtomicReference<DesktopPanelWindowController.ShellWindow>();

@@ -127,8 +127,14 @@ public final class HardwareKeyboardLayoutCommandTest {
 
     @Test public void everyFrameworkReadUsesTheSuppliedProfileIncludingDescriptorFallback() throws Exception {
         RuntimeSourceFixture.verify("""
+            static class android { static class os { static class Build { static class VERSION { static int SDK_INT; } } } }
             record InputMethodInfo(String getId) {}
-            static class InputMethodSubtype { String getPhysicalKeyboardHintLayoutType(){return "";} }
+            static class InputMethodSubtype {
+                String getPhysicalKeyboardHintLayoutType() {
+                    check(android.os.Build.VERSION.SDK_INT >= 34, "unavailable physical keyboard hint");
+                    return "";
+                }
+            }
             static class InputDevice {}
             record ImeSubtypeState(InputMethodInfo inputMethod, InputMethodSubtype subtype) {}
             record ImeState(InputMethodInfo ime, InputMethodSubtype subtype, List<ImeSubtypeState> layoutMappings) {}
@@ -155,7 +161,8 @@ public final class HardwareKeyboardLayoutCommandTest {
             static Locale preferredLocale(InputMethodSubtype s,List<Locale> l){return l.get(0);}
             static ResolvedLayout findBestLayout(List<ResolvedLayout> l,Locale locale,String type){return null;}
             public static void verify() throws Exception {
-                for (int id : new int[]{0,12}) {
+                for (int sdk : new int[]{30, 34}) for (int id : new int[]{0,12}) {
+                    android.os.Build.VERSION.SDK_INT = sdk;
                     profile=id;reads.clear();
                     var ime=getImeState(new FrameworkInputMethodCatalogApi(),id);
                     var list=resolveConfiguredLayouts(new FrameworkKeyboardLayoutApi(),new InputDevice(),ime,id);

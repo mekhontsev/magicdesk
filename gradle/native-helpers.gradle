@@ -46,14 +46,20 @@ def resolveNativeCompilerCommand = {
             + 'ANDROID_NDK_HOME')
 }
 
+def executable = ['-fPIE', '-pie']
+def staticExecutable = ['-static', '-fno-pie', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections']
+def jniLibrary = ['-shared', '-fPIC', '-Wl,-z,defs', '-Wl,-z,max-page-size=16384']
+def jniHeaders = termuxNativeHost ? ['include', 'include/linux'].collect {
+    new File(System.getProperty('java.home'), it)
+} : []
 def registerNativeHelper = { String taskName, String sourceName,
-        String outputName, boolean staticExecutable = false, List includeDirs = [] ->
+        String outputName, List flags = executable, List includeDirs = [] ->
     def source = rootProject.file("native/${sourceName}")
     def output = new File(nativeOutputRoot, "arm64-v8a/${outputName}")
     tasks.register(taskName, Exec) {
         inputs.file(source)
         inputs.properties nativeInputs
-        inputs.property('staticExecutable', staticExecutable)
+        inputs.property('flags', flags)
         outputs.file(output)
         doFirst {
             output.parentFile.mkdirs()
@@ -61,9 +67,7 @@ def registerNativeHelper = { String taskName, String sourceName,
             def link = termuxNativeHost ? termuxLinkOptions.get() : []
             commandLine resolveNativeCompilerCommand() + link + [
                     '-std=c17', '-O2', '-Wall', '-Wextra', '-Werror',
-                    '-Wl,-z,noexecstack', '-o', output.absolutePath] +
-                    (staticExecutable ? ['-static', '-fno-pie', '-ffunction-sections', '-fdata-sections',
-                                         '-Wl,--gc-sections'] : ['-fPIE', '-pie']) +
+                    '-Wl,-z,noexecstack', '-o', output.absolutePath] + flags +
                     includeDirs.collectMany { ['-I', it.absolutePath] } + sources
         }
     }
@@ -76,7 +80,7 @@ def uinputTask = registerNativeHelper(
 def ptyTask = registerNativeHelper(
         'buildMagicDeskPtyBridge',
         'magicdesk_pty_bridge.c',
-        'libmagicdesk_pty_bridge.so', true)
+        'libmagicdesk_pty_bridge.so', staticExecutable)
 ptyTask.configure {
     inputs.file(rootProject.file('native/magicdesk_exec_status.h'))
     inputs.file(rootProject.file('native/magicdesk_deadline.h'))
@@ -101,7 +105,16 @@ def screenrecordTask = registerNativeHelper(
 screenrecordTask.configure { inputs.file(rootProject.file('native/magicdesk_deadline.h')) }
 def guestSessionInclude = layout.buildDirectory.dir('generated/guestSession').get().asFile
 def guestFilesTask = registerNativeHelper(
-        'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', true, [guestSessionInclude])
+        'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', staticExecutable, [guestSessionInclude])
+def descriptorsTask = registerNativeHelper('buildMagicDeskDescriptors', 'magicdesk_descriptors.c',
+        'libmagicdesk_descriptors.so', jniLibrary, jniHeaders)
+descriptorsTask.configure { inputs.file(rootProject.file('native/magicdesk_fd_message.h')) }
+def windowFrames = registerNativeHelper('buildAndroidWindowFrames', 'android-window/frames.c',
+        'libmagicdesk_window_frames.so', jniLibrary, jniHeaders)
+windowFrames.configure {
+    inputs.files rootProject.file('native/android-window/pixels.h'), rootProject.file('native/android-window/window.h'),
+            rootProject.file('hosted-runtime/src/main/cpp/android_keycodes.h')
+}
 def embedGuestSession = tasks.register('embedGuestSession', Exec) {
     def source = rootProject.file('native/magicdesk_guest_session.sh')
     def generator = rootProject.file('native/embed-guest-session.cmake')
@@ -297,6 +310,33 @@ def packageSettingsLicenses = tasks.register('packageLinuxSettingsLicenses', Syn
     into new File(settingsLicenses, 'licenses/dbus')
 }
 
+def windowBuild = layout.buildDirectory.dir('androidWindow').get().asFile
+def windowLicenses = layout.buildDirectory.dir('androidWindowLicenses').get().asFile
+android.sourceSets.main.assets.srcDir windowLicenses
+def configureWindow = tasks.register('configureAndroidWindow', Exec) {
+    inputs.properties nativeInputs
+    inputs.files rootProject.fileTree('native/android-window') { include '*.cmake', 'CMakeLists.txt' }
+    outputs.file new File(windowBuild, 'build.ninja')
+    doFirst {
+        commandLine(['cmake', '-S', rootProject.file('native/android-window'), '-B', windowBuild,
+                '-G', 'Ninja'] + cmakeAndroidTarget())
+    }
+}
+def buildWindow = tasks.register('buildAndroidWindow', Exec) {
+    dependsOn configureWindow
+    commandLine 'cmake', '--build', windowBuild, '--parallel', '3'
+}
+def packageWindow = tasks.register('packageAndroidWindow', Copy) {
+    dependsOn buildWindow
+    from new File(windowBuild, 'libmagicdesk_window_x11.so')
+    into new File(nativeOutputRoot, 'arm64-v8a')
+}
+def packageWindowLicenses = tasks.register('packageAndroidWindowLicenses', Sync) {
+    dependsOn configureWindow
+    from new File(windowBuild, 'licenses')
+    into new File(windowLicenses, 'licenses/android-window')
+}
+
 def venusBuild = layout.buildDirectory.dir('venus').get().asFile
 def configureVenus = tasks.register('configureVenus', Exec) {
     inputs.files rootProject.fileTree('native/venus')
@@ -317,6 +357,6 @@ def packageVenus = tasks.register('packageVenus', Copy) {
     into new File(nativeOutputRoot, 'arm64-v8a')
 }
 tasks.named('preBuild').configure {
-    dependsOn packageVenus
+    dependsOn packageVenus, descriptorsTask, windowFrames, packageWindow, packageWindowLicenses
     dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
 }

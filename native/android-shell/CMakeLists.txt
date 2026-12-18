@@ -52,7 +52,7 @@ target_compile_options(android_shell PRIVATE -Os -fPIE -fwrapv -fno-strict-alias
     -fno-asynchronous-unwind-tables -Wall -Wno-deprecated-declarations)
 target_link_options(android_shell PRIVATE -pie -Wl,-z,noexecstack -Wl,-z,max-page-size=16384 -Wl,-s)
 
-# Fixed Android/Bionic API-34+ configuration, based on AOSP's mksh Android.bp.
+# Fixed Android/Bionic configuration, based on AOSP's mksh Android.bp.
 # No configure-time target executables or platform-private libraries.
 # ENOEXEC text scripts re-enter this executable, never a firmware shell.
 target_compile_definitions(android_shell PRIVATE

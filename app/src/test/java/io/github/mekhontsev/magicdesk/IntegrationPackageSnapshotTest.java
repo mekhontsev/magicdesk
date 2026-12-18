@@ -115,14 +115,11 @@ public final class IntegrationPackageSnapshotTest {
             }
             static class PackageManager {
                 static class NameNotFoundException extends Exception {}
-                record PackageInfoFlags(long flags) {
-                    static PackageInfoFlags of(long flags) { return new PackageInfoFlags(flags); }
-                }
                 final List<String> reads = new ArrayList<>();
                 final PackageInfo info = new PackageInfo();
                 Exception failure; boolean failLabel;
-                PackageInfo getPackageInfo(String name, PackageInfoFlags flags) throws NameNotFoundException {
-                    reads.add(name); check(flags.flags == 0, "unexpected query flags");
+                PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
+                    reads.add(name); check(flags == 0, "unexpected query flags");
                     if (failure instanceof NameNotFoundException missing) throw missing;
                     if (failure instanceof RuntimeException denied) throw denied;
                     return info;

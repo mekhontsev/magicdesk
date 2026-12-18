@@ -23,6 +23,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /** Per-output playback host. No input, focus or window transactions. */
+@android.annotation.TargetApi(35)
 final class WallpaperView extends FrameLayout {
     private interface Playback { void close(); }
 

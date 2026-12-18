@@ -42,12 +42,12 @@ final class X11Execution {
 
     Closeable startServer(X11LaunchSpec spec, boolean routed, CommandExecution.Completion completion) throws IOException {
         services = LinuxLaunchServices.prepare(context, commands, spec.id, spec.fileEnvironment,
-                routed ? GraphicalProtocol.X11 : null);
+                GraphicalProtocol.X11, routed, spec.desktop);
         return services.start(callback -> startServerProcess(spec, callback), completion);
     }
 
-    Closeable startClient(String command, String directory, String name, CommandExecution.Completion completion) {
-        return commands.start(services.exports() + command, directory, name, null, services.observe(completion));
+    Closeable startClient(String runtime, String command, String directory, String name, CommandExecution.Completion completion) {
+        return commands.start(services.exports(runtime) + command, directory, name, null, services.observe(completion));
     }
 
     private Closeable startServerProcess(X11LaunchSpec spec, CommandExecution.Completion completion) throws IOException {

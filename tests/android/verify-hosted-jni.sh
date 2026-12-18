@@ -9,7 +9,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/classes"
 javac -d "$scratch/classes" "$root"/tests/android/jni/*.java
-"$sdk/build-tools/37.0.0/d8" --min-api 34 --lib "$android" --output "$scratch/probe.zip" \
+"$sdk/build-tools/37.0.0/d8" --min-api 30 --lib "$android" --output "$scratch/probe.zip" \
     "$scratch"/classes/io/github/mekhontsev/magicdesk/*/*.class
 chmod 400 "$scratch/probe.zip"
 unzip -q "$apk" lib/arm64-v8a/libXlorie.so lib/arm64-v8a/libmagicdesk_wayland_executor.so -d "$scratch"

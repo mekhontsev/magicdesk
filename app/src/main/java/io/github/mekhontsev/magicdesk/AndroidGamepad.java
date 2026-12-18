@@ -25,6 +25,7 @@ final class AndroidGamepad {
     private final int[] values = new int[GamepadWire.AXES];
     private final int[] nextValues = new int[GamepadWire.AXES];
     final boolean rumble;
+    final android.os.Vibrator vibrator;
 
     static boolean accepts(InputDevice device) {
         return device != null && !device.isVirtual() && (device.supportsSource(InputDevice.SOURCE_GAMEPAD)
@@ -43,7 +44,9 @@ final class AndroidGamepad {
         add(first(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE), 2, false);
         add(first(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS), 5, false);
         add(MotionEvent.AXIS_HAT_X, 16, true); add(MotionEvent.AXIS_HAT_Y, 17, true);
-        rumble = device.getVibratorManager().getDefaultVibrator().hasVibrator();
+        vibrator = android.os.Build.VERSION.SDK_INT >= 31
+                ? device.getVibratorManager().getDefaultVibrator() : device.getVibrator();
+        rumble = vibrator.hasVibrator();
     }
 
     private InputDevice.MotionRange range(int axis) {
@@ -118,7 +121,7 @@ final class AndroidGamepad {
 
     void neutralize() {
         java.util.Arrays.fill(pressed, false); java.util.Arrays.fill(values, 0);
-        if (rumble) try { device.getVibratorManager().cancel(); }
+        if (rumble) try { vibrator.cancel(); }
         catch (RuntimeException error) {
             android.util.Log.d("MagicDeskGamepads", "Controller vibration unavailable", error);
         }

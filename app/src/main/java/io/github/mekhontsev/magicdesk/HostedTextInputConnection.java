@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.os.Build;
 import android.text.InputType;
 import android.text.Selection;
 import android.text.TextUtils;
@@ -18,7 +19,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /** Android owns the composition; the guest owns committed text and its selection. */
-final class HostedTextInputConnection extends BaseInputConnection {
+class HostedTextInputConnection extends BaseInputConnection {
     private final HostedSurfaceOutput output;
     private final HostedTextState editor;
     private final BooleanSupplier allowed;
@@ -43,7 +44,14 @@ final class HostedTextInputConnection extends BaseInputConnection {
         }
     }
 
-    HostedTextInputConnection(View view, HostedSurfaceOutput output, BooleanSupplier allowed,
+    static HostedTextInputConnection create(View view, HostedSurfaceOutput output, BooleanSupplier allowed,
+            Predicate<KeyEvent> keys, EditorInfo info, HostedTextInputConnection previous) {
+        if (Build.VERSION.SDK_INT >= 33) return new WithSnapshots(view, output, allowed, keys, info, previous);
+        if (Build.VERSION.SDK_INT >= 31) return new WithSurroundingText(view, output, allowed, keys, info, previous);
+        return new HostedTextInputConnection(view, output, allowed, keys, info, previous);
+    }
+
+    private HostedTextInputConnection(View view, HostedSurfaceOutput output, BooleanSupplier allowed,
             Predicate<KeyEvent> keys, EditorInfo info, HostedTextInputConnection previous) {
         super(view, true);
         this.view = view;
@@ -240,7 +248,7 @@ final class HostedTextInputConnection extends BaseInputConnection {
     }
 
     private record Context(String text, int anchor, int cursor, int composingStart, int composingEnd) { }
-    private Context context() {
+    final Context context() {
         return context(output.textState());
     }
     private Context context(HostedTextState state) {
@@ -271,23 +279,38 @@ final class HostedTextInputConnection extends BaseInputConnection {
     @Override public CharSequence getSelectedText(int flags) {
         var c = context(); return c.anchor == c.cursor ? null : c.text.substring(Math.min(c.anchor, c.cursor), Math.max(c.anchor, c.cursor));
     }
-    @Override public SurroundingText getSurroundingText(int before, int after, int flags) {
-        var c = context();
-        int low = Math.min(c.anchor, c.cursor), high = Math.max(c.anchor, c.cursor);
-        int start = low - Math.min(Math.max(0, before), low);
-        int end = high + Math.min(Math.max(0, after), c.text.length() - high);
-        return new SurroundingText(c.text.substring(start, end), c.anchor - start, c.cursor - start, start);
+    // Android inspects InputConnection methods. Keep absent return types out of older classes.
+    @android.annotation.TargetApi(31)
+    private static class WithSurroundingText extends HostedTextInputConnection {
+        WithSurroundingText(View view, HostedSurfaceOutput output, BooleanSupplier allowed,
+                Predicate<KeyEvent> keys, EditorInfo info, HostedTextInputConnection previous) {
+            super(view, output, allowed, keys, info, previous);
+        }
+        @Override public SurroundingText getSurroundingText(int before, int after, int flags) {
+            var c = context();
+            int low = Math.min(c.anchor, c.cursor), high = Math.max(c.anchor, c.cursor);
+            int start = low - Math.min(Math.max(0, before), low);
+            int end = high + Math.min(Math.max(0, after), c.text.length() - high);
+            return new SurroundingText(c.text.substring(start, end), c.anchor - start, c.cursor - start, start);
+        }
+    }
+    @android.annotation.TargetApi(33)
+    private static final class WithSnapshots extends WithSurroundingText {
+        WithSnapshots(View view, HostedSurfaceOutput output, BooleanSupplier allowed,
+                Predicate<KeyEvent> keys, EditorInfo info, HostedTextInputConnection previous) {
+            super(view, output, allowed, keys, info, previous);
+        }
+        @Override public TextSnapshot takeSnapshot() {
+            var c = context();
+            return new TextSnapshot(new SurroundingText(c.text, c.anchor, c.cursor, 0), c.composingStart, c.composingEnd,
+                    TextUtils.getCapsMode(c.text, c.cursor, InputType.TYPE_TEXT_FLAG_CAP_SENTENCES));
+        }
     }
     @Override public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
         var c = context(); var text = new ExtractedText();
         text.text = c.text; text.selectionStart = c.anchor; text.selectionEnd = c.cursor;
         text.partialStartOffset = text.partialEndOffset = -1;
         return text;
-    }
-    @Override public TextSnapshot takeSnapshot() {
-        var c = context();
-        return new TextSnapshot(new SurroundingText(c.text, c.anchor, c.cursor, 0), c.composingStart, c.composingEnd,
-                TextUtils.getCapsMode(c.text, c.cursor, InputType.TYPE_TEXT_FLAG_CAP_SENTENCES));
     }
     @Override public int getCursorCapsMode(int modes) { var c = context(); return TextUtils.getCapsMode(c.text, c.cursor, modes); }
     @Override public boolean setSelection(int start, int end) {
@@ -328,10 +351,13 @@ final class HostedTextInputConnection extends BaseInputConnection {
         manager.updateSelection(view, c.anchor, c.cursor, c.composingStart, c.composingEnd);
         // Caret updates and guest acknowledgements must not cancel queued IME edits.
         boolean corrected = binding.edits.takeCorrection();
-        if (!c.equals(binding.publishedContext)
-                && (corrected || state == null || !state.inputMethodChange()))
-            manager.invalidateInput(view);
+        boolean refresh = !c.equals(binding.publishedContext)
+                && (corrected || state == null || !state.inputMethodChange());
         binding.publishedContext = c;
+        if (refresh) {
+            if (Build.VERSION.SDK_INT >= 33) manager.invalidateInput(view);
+            else manager.restartInput(view);
+        }
         cursorChanged();
     }
     @Override public boolean requestCursorUpdates(int mode) { return requestCursorUpdates(mode, 0); }

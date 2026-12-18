@@ -3,6 +3,7 @@ package io.github.mekhontsev.magicdesk;
 import static org.junit.Assert.*;
 import java.io.*;
 import java.net.InetAddress;
+import java.net.Inet4Address;
 import java.nio.charset.StandardCharsets;
 import org.junit.Test;
 
@@ -28,6 +29,20 @@ public class PublicWebRequestTest {
                 "Long: "+"x".repeat(16384)})
             assertThrows(IOException.class,()->parse("GET http://mirror.example HTTP/1.1\r\n"+header+"\r\n\r\n"));
     }
+    @Test public void publicIpsOnLocalLinksAreNotProxyTargets() throws Exception {
+        var local = (Inet4Address) InetAddress.getByName("8.8.8.1");
+        var adjacent = InetAddress.getByName("8.9.9.9");
+        var neighbor = InetAddress.getByName("8.8.8.2");
+        assertFalse(PublicWebRequest.offLink(adjacent, local, 0));
+        assertFalse(PublicWebRequest.offLink(adjacent, local, 15));
+        assertTrue(PublicWebRequest.offLink(adjacent, local, 16));
+        assertFalse(PublicWebRequest.offLink(neighbor, local, 24));
+        assertTrue(PublicWebRequest.offLink(neighbor, local, 32));
+        assertFalse(PublicWebRequest.offLink(local, local, 32));
+        assertFalse(PublicWebRequest.offLink(adjacent, local, -1));
+        assertFalse(PublicWebRequest.offLink(adjacent, local, 33));
+    }
+
     @Test public void localAndSpecialAddressesCannotBeOrigins() throws Exception {
         for (var ip:new String[]{"0.0.0.0","127.0.0.2","10.0.0.1","100.127.255.255","169.254.169.254","172.31.1.1",
                 "192.168.7.1","192.0.2.5","198.19.0.1","198.51.100.1","203.0.113.5","224.0.0.1","255.255.255.255",

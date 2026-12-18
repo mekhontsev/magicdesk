@@ -60,8 +60,14 @@ final class OrdinaryActivityLaunch {
 
     static void send(final PendingIntent token, final int displayId,
             final DesktopLaunchPresentation presentation) throws IOException {
-        // Published shortcuts and notification tokens remain owned by their creator.
+        // Notification tokens remain owned by their creator.
         ShellAccess.sendActivityOnDisplay(token, displayId, windowBounds(displayId, presentation));
+    }
+
+    static void shortcut(AndroidShortcutSpec shortcut, int displayId, DesktopLaunchPresentation presentation)
+            throws IOException {
+        ShellAccess.launchShortcutOnDisplay(shortcut.publisher.packageName, shortcut.shortcutId,
+                displayId, windowBounds(displayId, presentation));
     }
 
     static DesktopAutomationResult accepted(final int displayId,

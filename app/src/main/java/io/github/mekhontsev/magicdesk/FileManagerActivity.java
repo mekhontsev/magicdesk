@@ -18,8 +18,6 @@ import android.view.ViewConfiguration;
 import android.widget.EditText;
 import android.widget.PopupWindow;
 import android.widget.Toast;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -34,7 +32,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
-public final class FileManagerActivity extends Activity
+public final class FileManagerActivity extends BackActionActivity
         implements FileManagerView.Listener,
         ShellAccess.StateListener {
     static final String EXTRA_PATH =
@@ -77,7 +75,6 @@ public final class FileManagerActivity extends Activity
     private int mDirectoryObserverGeneration;
     private FileOpenWithController mOpenWith;
     private PopupWindow mItemMenu;
-    private OnBackInvokedCallback mBackCallback;
     private String mCurrentPath = DEFAULT_PATH;
     private String mSelectionAnchorPath;
     private ItemActivationPolicy mItemActivation;
@@ -216,10 +213,7 @@ public final class FileManagerActivity extends Activity
         if (savedInstanceState == null || savedInstanceState.getBoolean(STATE_SAVE_PENDING, true)) {
             readPendingSave(getIntent());
         }
-        mBackCallback = this::onBack;
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                mBackCallback);
+        setBackAction(this::onBack);
         ShellAccess.addStateListener(this);
     }
 
@@ -254,11 +248,6 @@ public final class FileManagerActivity extends Activity
         if (mItemMenu != null) {
             mItemMenu.dismiss();
             mItemMenu = null;
-        }
-        if (mBackCallback != null) {
-            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
-                    mBackCallback);
-            mBackCallback = null;
         }
         if (mImporter != null) {
             mImporter.close();

@@ -41,7 +41,7 @@ final class LauncherApk {
                 String name = entry.getName();
                 if (entry.isDirectory() || name.startsWith("META-INF/")) continue;
                 if (!names.add(name) || names.size() > 64) throw new IOException("Invalid launcher template entries");
-                byte[] data = input.readNBytes(MAX_BYTES - size + 1);
+                byte[] data = ByteStreams.readUpTo(input, MAX_BYTES - size + 1);
                 size += data.length;
                 if (size > MAX_BYTES) throw new IOException("Launcher template is too large");
                 if (name.equals("AndroidManifest.xml")) data = LauncherManifest.replace(data, Map.of(
@@ -115,7 +115,7 @@ final class LauncherApk {
                 if (entry.isDirectory() || name.startsWith("META-INF/")) continue;
                 if (!names.add(name) || names.size() > 128 || name.startsWith("lib/")
                         || name.equals("assets/environment.json")) throw new IOException("Invalid runtime template");
-                byte[] bytes = input.readNBytes(MAX_BYTES - size + 1);
+                byte[] bytes = ByteStreams.readUpTo(input, MAX_BYTES - size + 1);
                 size += bytes.length;
                 if (size > MAX_BYTES) throw new IOException("Runtime template is too large");
                 if (name.equals("AndroidManifest.xml")) bytes=LauncherManifest.replace(manifest==null ? bytes : manifest, markers);
@@ -238,7 +238,7 @@ final class LauncherApk {
     private static byte[] sequence(byte[] bytes) { return field(field(bytes)); }
     private static byte[] concat(byte[]... parts) {
         var output = new ByteArrayOutputStream();
-        for (byte[] part : parts) output.writeBytes(part);
+        for (byte[] part : parts) output.write(part, 0, part.length);
         return output.toByteArray();
     }
     private LauncherApk() { }

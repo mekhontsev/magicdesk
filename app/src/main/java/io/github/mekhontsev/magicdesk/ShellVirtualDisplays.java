@@ -31,18 +31,19 @@ final class ShellVirtualDisplays implements AutoCloseable {
         return entry.display.keepAwake();
     }
 
-    synchronized DesktopDisplayInfo create(final VirtualDisplaySpec spec, final IBinder owner) {
+    synchronized DesktopDisplayInfo create(final VirtualDisplaySpec spec, boolean privateWindow, final IBinder owner) {
         requireOpen();
         if (owner == null) {
             throw new IllegalArgumentException("virtual display owner is required");
         }
         try {
             final FrameworkVirtualDisplayApi api = FrameworkRuntime.current().virtualDisplays();
-            final FrameworkVirtualDisplayApi.OwnedDisplay display = api.create(ShellIdentityContext.create(mContext), spec);
+            final FrameworkVirtualDisplayApi.OwnedDisplay display =
+                    api.create(ShellIdentityContext.create(mContext), spec, privateWindow);
             try {
                 final DesktopDisplayInfo info = api.describe(display.getDisplay(), true);
                 final IBinder.DeathRecipient death = () -> releaseOwner(info.id, owner);
-                final Entry entry = new Entry(display, owner, death);
+                final Entry entry = new Entry(display, owner, death, privateWindow);
                 owner.linkToDeath(death, 0);
                 try { mDisplays.put(info.id, entry); }
                 catch (RuntimeException | Error error) {
@@ -61,6 +62,10 @@ final class ShellVirtualDisplays implements AutoCloseable {
     }
 
     synchronized DesktopDisplayInfo[] list() {
+        return catalog(null);
+    }
+
+    private DesktopDisplayInfo[] catalog(IBinder owner) {
         try {
             final DisplayManager manager = ShellIdentityContext.create(mContext)
                     .getSystemService(DisplayManager.class);
@@ -70,17 +75,20 @@ final class ShellVirtualDisplays implements AutoCloseable {
             final Display[] displays = manager.getDisplays();
             final DesktopDisplayInfo[] result = new DesktopDisplayInfo[displays.length];
             final FrameworkVirtualDisplayApi api = FrameworkRuntime.current().virtualDisplays();
-            for (int i = 0; i < displays.length; i++) {
-                result[i] = api.describe(displays[i], mDisplays.containsKey(displays[i].getDisplayId()));
+            int count = 0;
+            for (Display display : displays) {
+                Entry entry = mDisplays.get(display.getDisplayId());
+                if (entry != null && entry.privateWindow && !entry.owner.equals(owner)) continue;
+                result[count++] = api.describe(display, entry != null);
             }
-            return result;
+            return count == result.length ? result : java.util.Arrays.copyOf(result, count);
         } catch (ReflectiveOperationException
                 | android.content.pm.PackageManager.NameNotFoundException error) {
             throw new IllegalStateException("cannot read display catalog: " + error, error);
         }
     }
 
-    synchronized void remove(final int displayId, final String uniqueId, final IBinder owner) {
+    private Entry requireOwned(final int displayId, final String uniqueId, final IBinder owner) {
         final Entry entry = mDisplays.get(displayId);
         if (entry == null || !entry.owner.equals(owner)) {
             throw new IllegalArgumentException("display is not owned by this client");
@@ -93,8 +101,54 @@ final class ShellVirtualDisplays implements AutoCloseable {
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("cannot verify virtual display identity", error);
         }
-        closeViewer(displayId);
+        return entry;
+    }
+
+    synchronized void resizeWindow(int displayId, String uniqueId, IBinder owner, VirtualDisplaySpec spec) {
+        Entry entry = requireOwned(displayId, uniqueId, owner);
+        if (!entry.privateWindow) throw new IllegalArgumentException("not a private window display");
+        entry.display.resize(spec);
+    }
+
+    synchronized void watchWindow(int displayId, String uniqueId, IBinder owner, IWindowDisplayObserver observer) {
+        Entry entry = requireOwned(displayId, uniqueId, owner);
+        if (!entry.privateWindow || entry.observation != null) throw new IllegalStateException("Invalid window watch");
+        try {
+            entry.observation = WindowTaskObservation.open(displayId, observer);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Cannot observe window tasks", error);
+        }
+    }
+
+    synchronized void borrowWindow(int displayId, String uniqueId, IBinder owner, android.content.ComponentName activity,
+            int sourceDisplayId, String sourceUniqueId, int taskId) {
+        Entry entry = requireOwned(displayId, uniqueId, owner);
+        if (!entry.privateWindow || entry.observation == null || entry.task != null || sourceDisplayId == displayId)
+            throw new IllegalStateException("Invalid window transfer");
+        try {
+            DesktopDisplayCatalog.require(list(), sourceDisplayId, sourceUniqueId);
+            entry.task = new WindowTaskLease(displayId, sourceDisplayId, sourceUniqueId, taskId,
+                    FrameworkUserApi.clientUserId(mContext), activity);
+            entry.task.moveIn();
+        } catch (ReflectiveOperationException | java.io.IOException error) {
+            throw new IllegalStateException("Cannot transfer application window", error);
+        }
+    }
+
+    private void release(Entry entry) {
+        entry.unwatch();
+        if (entry.task != null) {
+            try { entry.task.returnTask(list()); }
+            catch (ReflectiveOperationException error) { throw new IllegalStateException("Cannot return application", error); }
+            entry.task = null;
+        }
         entry.display.release();
+    }
+
+    synchronized void remove(final int displayId, final String uniqueId, final IBinder owner) {
+        final Entry entry = requireOwned(displayId, uniqueId, owner);
+        closeViewer(displayId);
+        release(entry);
         mDisplays.remove(displayId);
         entry.unlink();
     }
@@ -102,8 +156,8 @@ final class ShellVirtualDisplays implements AutoCloseable {
     private synchronized void releaseOwner(final int id, final IBinder owner) {
         final Entry entry = mDisplays.get(id);
         if (entry != null && entry.owner.equals(owner)) {
+            ResourceCleanup.run(() -> closeViewer(id), () -> release(entry));
             mDisplays.remove(id);
-            ResourceCleanup.run(() -> closeViewer(id), entry.display::release);
         }
     }
 
@@ -113,7 +167,7 @@ final class ShellVirtualDisplays implements AutoCloseable {
         try {
             ResourceCleanup.run(() -> ResourceCleanup.all(mViewers, ShellDisplayViewer::close, null),
                     () -> ResourceCleanup.all(mDisplays.values(),
-                            entry -> ResourceCleanup.run(entry.display::release, entry::unlink), null));
+                            entry -> ResourceCleanup.run(() -> release(entry), entry::unlink), null));
         } finally {
             mViewers.clear();
             mDisplays.clear();
@@ -134,7 +188,7 @@ final class ShellVirtualDisplays implements AutoCloseable {
         if (direct && entry == null) throw new IllegalArgumentException("direct output requires an owned virtual source");
         DesktopDisplayInfo source = null;
         DesktopDisplayInfo output = null;
-        final DesktopDisplayInfo[] catalog = list();
+        final DesktopDisplayInfo[] catalog = catalog(displayOwner);
         for (DesktopDisplayInfo display : catalog) {
             if (display.id == sourceId && display.uniqueId.equals(sourceUniqueId)) source = display;
             if (display.id == outputId && display.uniqueId.equals(outputUniqueId)) output = display;
@@ -190,12 +244,27 @@ final class ShellVirtualDisplays implements AutoCloseable {
         final FrameworkVirtualDisplayApi.OwnedDisplay display;
         final IBinder owner;
         final IBinder.DeathRecipient death;
+        final boolean privateWindow;
+        java.io.Closeable observation;
+        WindowTaskLease task;
         Entry(final FrameworkVirtualDisplayApi.OwnedDisplay display,
-                final IBinder owner, final IBinder.DeathRecipient death) {
+                final IBinder owner, final IBinder.DeathRecipient death, boolean privateWindow) {
             this.display = display;
             this.owner = owner;
             this.death = death;
+            this.privateWindow = privateWindow;
         }
-        void unlink() { owner.unlinkToDeath(death, 0); }
+        void unwatch() {
+            if (observation == null) return;
+            try { observation.close(); }
+            catch (java.io.IOException | RuntimeException error) {
+                android.util.Log.w("MagicDeskDisplays", "Window task listener cleanup failed", error);
+            }
+            observation = null;
+        }
+        void unlink() {
+            unwatch();
+            owner.unlinkToDeath(death, 0);
+        }
     }
 }

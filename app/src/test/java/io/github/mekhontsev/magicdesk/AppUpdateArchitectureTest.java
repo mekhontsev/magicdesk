@@ -88,7 +88,9 @@ public final class AppUpdateArchitectureTest {
         final String framework = source("FrameworkUserApi");
         assertTrue(framework.contains("\"startActivityAsUser\""));
         assertTrue(framework.contains(".invoke(service, null, \"com.android.shell\""));
-        assertTrue(framework.contains("-1, 0, null, null, userId)"));
+        assertTrue(source("ShellAppUpdateService").contains(".putExtra(\"updateResume\", resume), mUserId)"));
+        assertTrue(framework.contains("startShellActivity(intent, userId, null);"));
+        assertTrue(framework.contains("-1, 0, null, options, userId)"));
         assertTrue(framework.contains("\"isStartResultSuccessful\""));
     }
 

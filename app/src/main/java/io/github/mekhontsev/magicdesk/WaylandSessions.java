@@ -1,9 +1,10 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.content.BroadcastReceiver;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessAdmission;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -12,8 +13,6 @@ import io.github.mekhontsev.magicdesk.wayland.WaylandClientLaunch;
 import io.github.mekhontsev.magicdesk.wayland.WaylandServer;
 import io.github.mekhontsev.magicdesk.wayland.WaylandSession;
 import java.io.IOException;
-import java.security.MessageDigest;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -130,7 +129,7 @@ final class WaylandSessions {
         private volatile WaylandSession renderer;
         private volatile String state = "STARTING", error = "";
         private IBinder serverIdentity;
-        private boolean registered;
+        private final OperationResources.Slot admission = resources.reserve();
         private final Runnable timeout = () -> fail(new IOException("Wayland server startup deadline expired"));
         private String startupCommand, startupDirectory;
         private String socket;
@@ -139,39 +138,33 @@ final class WaylandSessions {
         private final boolean application;
         final boolean desktop;
         final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
-        private final BroadcastReceiver admission = new BroadcastReceiver() {
-            @Override public void onReceive(Context source, Intent intent) {
-                if (stopped() || getSentFromUid() != execution.serverUid
-                        || !id().equals(intent.getStringExtra("session"))) return;
-                String token = intent.getStringExtra("token");
-                if (token == null || !MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
-                        execution.token.getBytes(StandardCharsets.UTF_8))) return;
-                try {
-                    var extras = intent.getExtras();
-                    IBinder binder = extras == null ? null : extras.getBinder("server");
-                    if (binder == null) throw new SecurityException("Missing Wayland server Binder");
-                    String phase = intent.getStringExtra("phase");
-                    if ("attach".equals(phase)) {
-                        if (serverIdentity != null) throw new SecurityException("Wayland server already attached");
-                        serverIdentity = binder;
-                        renderer = new WaylandSession(IWaylandServer.Stub.asInterface(binder), execution.serverUid,
-                                execution.renderer, Session.this);
-                    } else if ("ready".equals(phase)) {
-                        if (!binder.equals(serverIdentity) || renderer == null || !state.equals("STARTING"))
-                            throw new SecurityException("Unknown Wayland readiness announcement");
-                        socket = intent.getStringExtra("display");
-                        if (socket == null || !socket.matches("wayland-[0-9]+"))
-                            throw new SecurityException("Invalid Wayland socket name");
-                        GraphicalDiagnostics.record(context, GraphicalDiagnostics.Protocol.WAYLAND,
-                                execution.renderer, intent.getStringExtra("rendererDescription"));
-                        unregister();
-                        if (execution.hasRoutedEndpoint()) startRoutedEndpoint();
-                        else if (execution.needsBroker()) startBroker(intent.getStringExtra("memoryLabel"));
-                        else clientEndpointReady(socket);
-                    }
-                } catch (android.os.RemoteException | RuntimeException failure) { fail(failure); }
-            }
-        };
+
+        private void announced(Bundle extras) {
+            if (stopped() || !id().equals(extras.getString("session"))) return;
+            try {
+                IBinder binder = extras.getBinder("server");
+                if (binder == null) throw new SecurityException("Missing Wayland server Binder");
+                String phase = extras.getString("phase");
+                if ("attach".equals(phase)) {
+                    if (serverIdentity != null) throw new SecurityException("Wayland server already attached");
+                    serverIdentity = binder;
+                    renderer = new WaylandSession(IWaylandServer.Stub.asInterface(binder), execution.serverUid,
+                            execution.renderer, Session.this);
+                } else if ("ready".equals(phase)) {
+                    if (!binder.equals(serverIdentity) || renderer == null || !state.equals("STARTING"))
+                        throw new SecurityException("Unknown Wayland readiness announcement");
+                    socket = extras.getString("display");
+                    if (socket == null || !socket.matches("wayland-[0-9]+"))
+                        throw new SecurityException("Invalid Wayland socket name");
+                    GraphicalDiagnostics.record(context, GraphicalDiagnostics.Protocol.WAYLAND,
+                            execution.renderer, extras.getString("rendererDescription"));
+                    admission.close();
+                    if (execution.hasRoutedEndpoint()) startRoutedEndpoint();
+                    else if (execution.needsBroker()) startBroker(extras.getString("memoryLabel"));
+                    else clientEndpointReady(socket);
+                }
+            } catch (android.os.RemoteException | RuntimeException failure) { fail(failure); }
+        }
 
         private void clientEndpointReady(String endpoint) {
             if (execution.commands.uid != 2000) { publishClientEndpoint(endpoint); return; }
@@ -264,8 +257,8 @@ final class WaylandSessions {
             startupDirectory = directory;
             try {
                 MagicDeskRuntime.startTools(context, false);
-                context.registerReceiver(admission, new IntentFilter(WaylandServer.ACTION), null, MAIN, Context.RECEIVER_EXPORTED);
-                registered = true;
+                admission.attach(new HostedProcessHandoff(context, WaylandServer.ACTION,
+                        HostedProcessAdmission.server(execution.serverUid, execution.token), this::announced));
                 // EVENT_WAIT: authenticated server readiness; expiry releases startup resources.
                 MAIN.postDelayed(timeout, 60_000);
                 var process = resources.reserve();
@@ -537,14 +530,13 @@ final class WaylandSessions {
             if (Looper.myLooper() == Looper.getMainLooper()) end("CLOSED", "");
             else MAIN.post(() -> end("CLOSED", ""));
         }
-        private void unregister() { if (registered) { registered = false; context.unregisterReceiver(admission); } }
         private void end(String next, String message) {
             if (stopped()) return;
             state = next; error = message;
             synchronized (SESSIONS) { SESSIONS.remove(id(), this); }
             MAIN.removeCallbacks(timeout);
             ResourceCleanup.run(notifications::close, tray::close, presentation::close, offscreen::close,
-                    this::unregister, () -> {
+                    admission::close, () -> {
                 var connection = renderer;
                 renderer = null;
                 if (connection != null) connection.close();

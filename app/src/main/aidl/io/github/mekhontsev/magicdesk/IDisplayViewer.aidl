@@ -12,4 +12,5 @@ interface IDisplayViewer {
     boolean motion(in MotionEvent event);
     boolean key(in KeyEvent event);
     void close();
+    void releaseInput();
 }

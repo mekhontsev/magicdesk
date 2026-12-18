@@ -57,23 +57,68 @@ public final class DesktopHomeSurfacePolicyTest {
         RuntimeSourceFixture.verify("""
                 enum Surface { SYSTEM, LAUNCHER, DESKTOP }
                 record Selection(Surface primary, boolean secondaryHome) {}
+                static class Build { static class VERSION { static int SDK_INT; } }
+                static class ComponentName { int state; }
+                static ComponentName phone = new ComponentName(), secondary = new ComponentName();
                 static class PackageManager {
                     static final int COMPONENT_ENABLED_STATE_ENABLED = 1;
                     static final int COMPONENT_ENABLED_STATE_DISABLED = 2;
+                    static final int DONT_KILL_APP = 1;
+                    int batches, writes, fail;
+                    record ComponentEnabledSetting(ComponentName name, int state, int flags) {}
+                    int getComponentEnabledSetting(ComponentName name) { return name.state; }
+                    void setComponentEnabledSettings(List<ComponentEnabledSetting> pair) {
+                        check(Build.VERSION.SDK_INT >= 33 && pair.size() == 2, "batch");
+                        batches++;
+                        for (var item : pair) {
+                            check(item.flags == DONT_KILL_APP, "batch flags");
+                            item.name.state = item.state;
+                        }
+                    }
+                    void setComponentEnabledSetting(ComponentName name, int state, int flags) {
+                        check(Build.VERSION.SDK_INT < 33 && flags == DONT_KILL_APP, "legacy write");
+                        if (++writes == fail) throw new SecurityException();
+                        name.state = state;
+                        check(phone.state != 1 || secondary.state == 1, "partial HOME registration");
+                    }
                 }
-                static int phone, secondary;
-                static void apply(int p, int s) { phone = p; secondary = s; }
+                static PackageManager manager = new PackageManager();
+                static void apply(int state) { set(manager, phone, state, secondary, state); }
+                static void apply(boolean p, boolean s) { set(manager, phone, state(p), secondary, state(s)); }
                 public static void verify() throws Exception {
+                    Build.VERSION.SDK_INT = 33;
                     for (Surface surface : List.of(Surface.LAUNCHER, Surface.DESKTOP,
                             Surface.LAUNCHER, Surface.DESKTOP)) {
                         select(new Selection(surface, true));
-                        check(phone == 1 && secondary == 1, "workspace change replaced HOME");
+                        check(phone.state == 1 && secondary.state == 1 && manager.batches == 1,
+                                "workspace change replaced HOME");
                     }
                     disableHomeSurfaces();
-                    check(phone == 2 && secondary == 2, "last close retained a HOME candidate");
+                    check(phone.state == 2 && secondary.state == 2 && manager.batches == 2, "last close");
+                    select(new Selection(Surface.SYSTEM, true));
+                    check(phone.state == 2 && secondary.state == 1 && manager.batches == 3, "secondary alone");
+                    disableHomeSurfaces();
+                    Build.VERSION.SDK_INT = 30;
+                    manager.fail = 2;
+                    try { apply(1); throw new AssertionError("missing failure"); }
+                    catch (SecurityException expected) {}
+                    check(phone.state == 2 && secondary.state == 2 && manager.writes == 3, "rollback");
+                    apply(1);
+                    apply(1);
+                    check(phone.state == 1 && secondary.state == 1 && manager.writes == 5, "activation");
+                    manager.fail = 7;
+                    try { apply(0); throw new AssertionError("missing failure"); }
+                    catch (SecurityException expected) {}
+                    check(phone.state == 1 && secondary.state == 1 && manager.writes == 8, "restore");
+                    apply(0);
+                    check(phone.state == 0 && secondary.state == 0 && manager.writes == 10, "default");
+                    secondary.state = 1;
+                    apply(1);
+                    check(phone.state == 1 && manager.writes == 11, "rewrote existing secondary");
                 }
-                """ + RuntimeSourceFixture.methods("DesktopHomeSurfaceRouter",
-                        "select", "disableHomeSurfaces"));
+                """ + RuntimeSourceFixture.methods("HomeComponents", "set", "commit")
+                        + RuntimeSourceFixture.methods("DesktopHomeSurfaceRouter",
+                        "select", "disableHomeSurfaces", "state"));
     }
 
     @Test public void noWorkspaceRequiresNoMagicDeskHome() {

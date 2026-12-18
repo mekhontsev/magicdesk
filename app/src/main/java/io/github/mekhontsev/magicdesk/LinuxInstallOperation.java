@@ -151,7 +151,7 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
 
     private void flushLine(ByteArrayOutputStream buffer) {
         if (buffer.size() == 0) return;
-        String line = buffer.toString(StandardCharsets.UTF_8);
+        String line = ByteStreams.utf8(buffer);
         buffer.reset();
         final Event event = buffer == mLine ? Event.parse(line) : null;
         if (event == null) {

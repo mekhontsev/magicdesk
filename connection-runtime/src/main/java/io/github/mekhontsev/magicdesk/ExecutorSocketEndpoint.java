@@ -19,7 +19,7 @@ public final class ExecutorSocketEndpoint implements Closeable {
 
     public ExecutorSocketEndpoint(int uid, int ioTimeoutMillis, Factory factory, Sink sink, Consumer<Throwable> failure) throws IOException {
         byte[] nonce = new byte[32]; new java.security.SecureRandom().nextBytes(nonce);
-        name = "magicdesk-" + java.util.HexFormat.of().formatHex(nonce);
+        name = "magicdesk-" + Hex.encode(nonce);
         died = () -> fail(new IOException("Unix endpoint service died"), failure);
         var receiver = new IUnixConnectionReceiver.Stub() {
             @Override public void accepted(long serial, ParcelFileDescriptor socket) {

@@ -47,7 +47,7 @@ final class ShellScriptFile {
             if (!attr.isRegularFile() || attr.size() != bytes.length || !mode.equals(attr.permissions()))
                 return false;
             try (var input = Files.newInputStream(target, LinkOption.NOFOLLOW_LINKS)) {
-                return Arrays.equals(input.readNBytes(bytes.length), bytes) && input.read() == -1;
+                return Arrays.equals(ByteStreams.readUpTo(input, bytes.length), bytes) && input.read() == -1;
             }
         } catch (NoSuchFileException missing) {
             return false;

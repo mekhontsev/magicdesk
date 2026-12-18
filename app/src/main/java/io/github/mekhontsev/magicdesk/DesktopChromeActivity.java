@@ -65,7 +65,8 @@ public final class DesktopChromeActivity extends Activity {
         final Display display = getDisplay();
         mDisplayId = display == null
                 ? Display.INVALID_DISPLAY : display.getDisplayId();
-        if (requestedDisplayId == Display.INVALID_DISPLAY
+        if (!RuntimeCapabilities.supportsDesktop(android.os.Build.VERSION.SDK_INT)
+                || requestedDisplayId == Display.INVALID_DISPLAY
                 || requestedDisplayId != mDisplayId) {
             finishAndRemoveTask();
             overridePendingTransition(0, 0);
@@ -192,6 +193,7 @@ public final class DesktopChromeActivity extends Activity {
     }
     private static ShellBounds bounds(Rect r) { return new ShellBounds(r.left, r.top, r.right, r.bottom); }
 
+    @android.annotation.TargetApi(35)
     private final class NativePanel extends FrameLayout {
         DesktopTaskbarHost.Panel definition;
         final UiPanelWindow decoration;

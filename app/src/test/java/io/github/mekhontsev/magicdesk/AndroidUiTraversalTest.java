@@ -18,6 +18,7 @@ public final class AndroidUiTraversalTest {
                     int length() { return values.size(); }
                 }
                 static class Rect {}
+                static class Build { static class VERSION { static int SDK_INT = 33; } }
                 static class SystemClock { static long now; static long uptimeMillis() { return now; } }
                 static class AccessibilityNodeInfo {
                     final List<AccessibilityNodeInfo> children=new ArrayList<>();
@@ -26,6 +27,7 @@ public final class AndroidUiTraversalTest {
                     AccessibilityNodeInfo(AccessibilityNodeInfo n) { text=n.text; children.addAll(n.children); }
                     int getChildCount() { return children.size(); }
                     AccessibilityNodeInfo getChild(int i,int flags) { childReads++; return children.get(i); }
+                    AccessibilityNodeInfo getChild(int i) { check(Build.VERSION.SDK_INT<33,"legacy child call"); childReads++; return children.get(i); }
                     void recycle() { if(++recycled!=1) throw new AssertionError("double recycle"); }
                 }
                 static class AccessibilityWindowInfo {
@@ -36,6 +38,7 @@ public final class AndroidUiTraversalTest {
                     String getTitle() { return "Window"; }
                     void getBoundsInScreen(Rect r) {}
                     AccessibilityNodeInfo getRoot(int flags) { return root; }
+                    AccessibilityNodeInfo getRoot() { check(Build.VERSION.SDK_INT<33,"legacy root call"); return root; }
                 }
                 record UiSelector(String text) {
                     boolean matches(JSONObject node) { return text.equals(node.values.get("text")); }
@@ -99,6 +102,9 @@ public final class AndroidUiTraversalTest {
                     check(!f.stable() && !f.complete(),"concurrent event is not a stable result");
                     f.observedBetween(5,5); f.mCacheCleared=false;
                     check(!f.stable(),"cache invalidation failure is unknown freshness");
+                    Build.VERSION.SDK_INT=30;
+                    root=rows(4); f=capture(root,2,"row 3");
+                    check(f.complete() && f.nodes.length()==1 && root.childReads==4, "legacy accessibility traversal");
                     var longText=new AccessibilityNodeInfo("x".repeat(600));
                     f=capture(longText,2,longText.text);
                     check(f.nodes.length()==1 && f.mTextTruncated && f.complete(),"match precedes preview");

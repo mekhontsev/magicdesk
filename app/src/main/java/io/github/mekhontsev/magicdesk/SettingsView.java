@@ -155,7 +155,8 @@ final class SettingsView {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         addAction(content, R.drawable.ic_quick_controls, R.string.appearance_title, mActions::configureAppearance);
-        addAction(content, R.drawable.ic_keyboard, R.string.settings_language, mActions::configureLanguage);
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            addAction(content, R.drawable.ic_keyboard, R.string.settings_language, mActions::configureLanguage);
         addSection(content, R.string.settings_section_desktop);
         mDesktopSettingsStatus = addNotice(content, R.string.capability_access_required);
         mRequestHomeRole = addSwitch(content, R.string.settings_request_home_role);

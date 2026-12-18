@@ -30,7 +30,7 @@ final class FreedesktopIcons {
     static FreedesktopIcons guest(String store,GuestEnvironmentLibrary.Images invoke) throws Exception {
         var roots=new ArrayList<String>();
         for (String line:invoke.invoke("application-roots",store).split("\n"))
-            if (!line.isEmpty()) roots.add(new String(HexFormat.of().parseHex(line),StandardCharsets.UTF_8));
+            if (!line.isEmpty()) roots.add(new String(Hex.decode(line),StandardCharsets.UTF_8));
         return new FreedesktopIcons(ResourceFiles.store(store,invoke),roots,null);
     }
 

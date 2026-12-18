@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 
 /** Read-only resource lookup in one captured filesystem. Each group returns its first match. */
@@ -35,7 +34,7 @@ interface ResourceFiles {
             try {
                 int index=Integer.parseInt(line.substring(0,colon));
                 if (index<0 || index>=groups.get(i).size()) throw new IOException("Unknown file candidate");
-                result.add(new Hit(index,HexFormat.of().parseHex(line,colon+1,line.length())));
+                result.add(new Hit(index,Hex.decode(line,colon+1,line.length())));
             } catch (IllegalArgumentException bad) { throw new IOException("Malformed file reply",bad); }
         }
         return result;
@@ -48,6 +47,6 @@ interface ResourceFiles {
             buffer.write(bytes,offset,count);
         });
         if (reply.exitCode()!=0) throw new IOException("Resource query failed: "+reply.exitCode());
-        return buffer.toString(StandardCharsets.UTF_8);
+        return ByteStreams.utf8(buffer);
     }
 }

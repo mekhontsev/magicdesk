@@ -74,8 +74,7 @@ public final class AndroidActivityResolution implements Parcelable {
             try {
                 final ActivityInfo activity = packageManager.getActivityInfo(
                                 intent.getComponent(),
-                                PackageManager.ComponentInfoFlags.of(
-                                        PackageManager.MATCH_DISABLED_COMPONENTS));
+                                        PackageManager.MATCH_DISABLED_COMPONENTS);
                 return new AndroidActivityResolution(
                         CONCRETE,
                         intent.getComponent(),
@@ -176,7 +175,7 @@ public final class AndroidActivityResolution implements Parcelable {
         try {
             final PackageInfo packageInfo = packageManager.getPackageInfo(
                     packageName,
-                    PackageManager.PackageInfoFlags.of(0));
+                    0);
             return packageInfo.getLongVersionCode();
         } catch (PackageManager.NameNotFoundException error) {
             return -1;

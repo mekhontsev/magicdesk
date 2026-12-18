@@ -7,7 +7,7 @@ import java.nio.file.Path;
 public class CapsuleQualificationTest {
     @Test(timeout=15000) public void stalledGuestCanBeStoppedWithoutWaitingForItsReader() throws Exception {
         String source=Path.of("src/debug/java/io/github/mekhontsev/magicdesk/CapsuleQualification.java").toAbsolutePath().toString();
-        RuntimeSourceFixture.verify(RuntimeSourceFixture.nestedClass(source,"ReadyCheck")
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", RuntimeSourceFixture.nestedClass(source,"ReadyCheck")
                 +RuntimeSourceFixture.methods(source,"withReadyGuest","logTail")+"""
                 static Process start(String script) throws IOException {
                     String sh=Files.isExecutable(Path.of("/bin/sh")) ? "/bin/sh" : "/system/bin/sh";
@@ -31,6 +31,6 @@ public class CapsuleQualificationTest {
                         check(tail.length()==16384 && tail.endsWith("EOF"),"diagnostic tail");
                     } finally { Files.delete(log); }
                 }
-                """);
+                """, "ByteStreams");
     }
 }

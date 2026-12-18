@@ -64,7 +64,7 @@ final class DesktopHomeSurfaceHost implements AutoCloseable {
         }
 
         @Override public CompletableFuture<Void> ready() { return CompletableFuture.completedFuture(null); }
-        @Override public CompletableFuture<Void> ended() { return ended.copy(); }
+        @Override public CompletableFuture<Void> ended() { return FutureResults.view(ended); }
 
         @Override public CompletableFuture<Void> present(ShellBounds bounds, HostedShellFrame frame) {
             checkThread();

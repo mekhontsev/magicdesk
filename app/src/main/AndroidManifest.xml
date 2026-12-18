@@ -143,12 +143,6 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <receiver android:name=".X11SessionReceiver" android:exported="true">
-            <intent-filter>
-                <action android:name="io.github.mekhontsev.magicdesk.x11.SERVER_READY" />
-            </intent-filter>
-        </receiver>
-
         <provider
             android:name=".DesktopFileProvider"
             android:authorities="${applicationId}.desktop-files"

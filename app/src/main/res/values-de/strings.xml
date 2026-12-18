@@ -1281,7 +1281,13 @@
     <string name="linux_install_executor">Ausführen als</string>
     <string name="linux_install_executor_user">MagicDesk-Benutzer</string>
     <string name="linux_install_executor_shell">Shell</string>
-    <string name="linux_install_executor_shell_unavailable">Starte zuerst den privilegierten Dienst</string>
+    <string name="linux_shell_required">Starte zuerst den privilegierten Dienst</string>
+    <string name="linux_window_choose">Android-App in Linux öffnen</string>
+    <string name="linux_window_consent">Darf dieser Linux-Desktop das Android-Fenster von %1$s (%2$s) anzeigen und steuern?</string>
+    <string name="linux_window_allow">Dieses Fenster zulassen</string>
+    <string name="linux_window_transfer">%1$s (%2$s) ist bereits geöffnet. Das Fenster auf diesen Linux-Desktop verschieben und ihm erlauben, die App anzuzeigen und zu steuern? Beim Schließen des Linux-Fensters kehrt die App zu Android zurück.</string>
+    <string name="linux_window_move">Nach Linux verschieben</string>
+    <string name="linux_window_error">Android-Fenster kann nicht geöffnet werden: %1$s</string>
     <string name="linux_install_distribution">Distribution</string>
     <string name="linux_install_choose_desktop">Auswählen, was installiert wird</string>
     <string name="linux_install_choose_desktop_detail">Linux-Apps öffnen sich in eigenen Fenstern. Ein vollständiger Desktop öffnet sich in einem Fenster oder auf einem Bildschirm.</string>

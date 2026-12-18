@@ -197,12 +197,41 @@ public final class DesktopHomeStartupGuardTest {
 
     @Test
     public void independentSecondaryHomeStateSharesTheAtomicComponentBatch() throws Exception {
-        final String source = Files.readString(Path.of(
-                "src/main/java/io/github/mekhontsev/magicdesk/DesktopHomeSurfaceRouter.java"));
-        assertTrue(source.contains("context, DesktopActivity.class"));
-        assertTrue(source.contains("getComponentEnabledSetting(secondary) == secondaryState"));
-        assertTrue(source.matches("(?s).*new PackageManager.ComponentEnabledSetting\\("
-                + "\\s*secondary,\\s*secondaryState,\\s*PackageManager.DONT_KILL_APP\\).*"));
+        RuntimeSourceFixture.verify("""
+                static class Build { static class VERSION { static int SDK_INT = 35; } }
+                static class PhoneHomeActivity {}
+                static class DesktopActivity {}
+                record ComponentName(Context context, Class<?> activity) {}
+                record Context(PackageManager getPackageManager) {}
+                static final PackageManager manager = new PackageManager();
+                static class MagicDeskApplication {
+                    static Context applicationContext() { return new Context(manager); }
+                }
+                static class PackageManager {
+                    static final int COMPONENT_ENABLED_STATE_ENABLED = 1, COMPONENT_ENABLED_STATE_DISABLED = 2,
+                            DONT_KILL_APP = 1;
+                    record ComponentEnabledSetting(ComponentName name, int state, int flags) {}
+                    int batches;
+                    int getComponentEnabledSetting(ComponentName name) { return 1; }
+                    void setComponentEnabledSetting(ComponentName name, int state, int flags) {
+                        throw new AssertionError("non-atomic HOME write");
+                    }
+                    void setComponentEnabledSettings(List<ComponentEnabledSetting> pair) {
+                        batches++;
+                        var context = MagicDeskApplication.applicationContext();
+                        check(pair.equals(List.of(
+                                new ComponentEnabledSetting(new ComponentName(context, PhoneHomeActivity.class), 1, 1),
+                                new ComponentEnabledSetting(new ComponentName(context, DesktopActivity.class), 2, 1))),
+                                "wrong HOME components, flags or secondary state");
+                    }
+                }
+                public static void verify() throws Exception {
+                    apply(true, false);
+                    check(manager.batches == 1, "mismatched secondary did not update");
+                }
+                static class HomeComponents {
+                """ + RuntimeSourceFixture.methods("HomeComponents", "set", "commit") + "}"
+                + RuntimeSourceFixture.methods("DesktopHomeSurfaceRouter", "state", "apply"));
     }
 
     @Test

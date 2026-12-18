@@ -106,7 +106,7 @@ final class SystemMonitorReader {
     }
     private static String read(Path file, int limit) throws IOException {
         try (var in = Files.newInputStream(file)) {
-            return new String(in.readNBytes(limit), StandardCharsets.UTF_8);
+            return new String(ByteStreams.readUpTo(in, limit), StandardCharsets.UTF_8);
         }
     }
     private SystemMonitorReader() { }

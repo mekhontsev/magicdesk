@@ -49,10 +49,10 @@ enum DesktopTaskInstancePolicy {
         try {
             if (intent.getComponent() != null) {
                 info = packageManager.getActivityInfo(intent.getComponent(),
-                        PackageManager.ComponentInfoFlags.of(0));
+                        0);
             } else {
                 final ResolveInfo resolved = packageManager.resolveActivity(intent,
-                        PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY));
+                        PackageManager.MATCH_DEFAULT_ONLY);
                 info = resolved == null ? null : resolved.activityInfo;
             }
         } catch (PackageManager.NameNotFoundException error) {

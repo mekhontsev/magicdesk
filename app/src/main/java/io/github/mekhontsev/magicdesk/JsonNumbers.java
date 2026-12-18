@@ -22,7 +22,10 @@ final class JsonNumbers {
     static long exactLong(Object value, String name) {
         if (!(value instanceof Number number)) throw new IllegalArgumentException(name + " must be an integer");
         try {
-            if (number instanceof BigInteger integer) return integer.longValueExact();
+            if (number instanceof BigInteger integer) {
+                if (integer.bitLength() > 63) throw new ArithmeticException("Integer outside signed long range");
+                return integer.longValue();
+            }
             if (number instanceof BigDecimal decimal) return decimal.longValueExact();
             if (integralType(number)) return number.longValue();
             if (number instanceof Double || number instanceof Float) {

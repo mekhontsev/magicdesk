@@ -30,7 +30,7 @@ def main():
         instrumentation = f'<instrumentation android:name="{runner}" android:targetPackage="{package}"/>'
         manifest = directory / "AndroidManifest.xml"
         manifest.write_text(f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}">'
-                            '<uses-sdk android:minSdkVersion="34" android:targetSdkVersion="37"/>'
+                            '<uses-sdk android:minSdkVersion="30" android:targetSdkVersion="37"/>'
                             f'{permissions}<queries><package android:name="{peer if online else host}"/></queries>'
                             f'<application android:debuggable="true" android:extractNativeLibs="true">{app}</application>'
                             f'{instrumentation}</manifest>')

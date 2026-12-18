@@ -1293,7 +1293,13 @@
     <string name="linux_install_executor">Executar como</string>
     <string name="linux_install_executor_user">Usuário do MagicDesk</string>
     <string name="linux_install_executor_shell">Shell</string>
-    <string name="linux_install_executor_shell_unavailable">Inicie primeiro o serviço privilegiado</string>
+    <string name="linux_shell_required">Inicie primeiro o serviço privilegiado</string>
+    <string name="linux_window_choose">Abrir um aplicativo Android no Linux</string>
+    <string name="linux_window_consent">Permitir que esta área de trabalho do Linux veja e controle a janela do Android de %1$s (%2$s)?</string>
+    <string name="linux_window_allow">Permitir esta janela</string>
+    <string name="linux_window_transfer">%1$s (%2$s) já está aberto. Mover a janela para esta área de trabalho do Linux e permitir que ela veja e controle o aplicativo? Ao fechar a janela no Linux, o aplicativo voltará para o Android.</string>
+    <string name="linux_window_move">Mover para o Linux</string>
+    <string name="linux_window_error">Não foi possível abrir a janela do Android: %1$s</string>
     <string name="linux_install_distribution">Distribuição</string>
     <string name="linux_install_choose_desktop">Escolha o que instalar</string>
     <string name="linux_install_choose_desktop_detail">Os apps Linux abrem em janelas próprias. Um desktop completo abre em uma janela ou tela.</string>

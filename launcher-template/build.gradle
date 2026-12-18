@@ -1,5 +1,7 @@
 plugins { id 'com.android.application' }
 
+apply from: file('../gradle/android-runtime.gradle')
+
 // AGP's built-in Kotlin support adds stdlib even to Java-only applications.
 configurations.matching { it.name in ['releaseRuntimeClasspath', 'releaseCompileClasspath',
                                       'debugRuntimeClasspath', 'debugCompileClasspath'] }.configureEach {
@@ -8,17 +10,11 @@ configurations.matching { it.name in ['releaseRuntimeClasspath', 'releaseCompile
 
 android {
     namespace = 'io.github.mekhontsev.magicdesk.launcher'
-    compileSdk = 37
     defaultConfig {
         applicationId = 'io.github.mekhontsev.magicdesk.launchertemplate'
-        minSdk = 34
         targetSdk = 37
         versionCode = 1
         versionName = '1'
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 

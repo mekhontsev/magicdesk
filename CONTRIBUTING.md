@@ -64,7 +64,7 @@ integration matrix uses the revision pinned at `vendor/shrootkit`, not the movin
 
 ## Compatibility Direction
 
-The APK minimum is Android 14 / API 34; managed Desktop requires Android 15 /
+The APK minimum is Android 11 / API 30; managed Desktop requires Android 15 /
 API 35. Preserve independent tools and automation without Desktop setup or
 HOME ownership. Read [Runtime API levels](docs/runtime-api-levels.md) before
 changing shared prerequisites or using newer APIs.
@@ -112,7 +112,7 @@ sdk.dir=/absolute/path/to/android-sdk
 
 Termux builds use `$PREFIX/bin/clang` and `$PREFIX/bin/llvm-strip`, not the
 NDK's desktop tools. The helpers and hosted graphics libraries link against
-the NDK's ARM64 startup objects and API 34 stubs, independently of the phone's
+the NDK's ARM64 startup objects and API 30 stubs, independently of the phone's
 system libraries and Termux's target API. Native helpers also use that
 NDK's static libc, libm and libdl archives.
 If the pinned installation lacks those files or is absent, Gradle selects
@@ -128,9 +128,9 @@ ARM64 runtime can be reused through `-PmagicDeskWaylandRuntime=/path/to/runtime`
 See [Wayland build details](docs/wayland.md#build).
 
 The current native helpers are ARM64-only. Both helper compiler paths target the
-APK's minimum SDK, API 34. Device coverage is per helper: the virtual mouse/uinput
+APK's minimum SDK, API 30. Device coverage is per helper: the virtual mouse/uinput
 path is verified on Samsung SM-A528B/API 34; PTY and graphical runtime validation
-at that floor remains pending.
+on Android 11 remains pending.
 Build verification is not emulator coverage; an x86_64 emulator
 matrix needs matching helper binaries. See the API-level document for the
 remaining validation contract.
@@ -202,7 +202,7 @@ To audit an explicit SDK floor without changing the APK, install Android SDK
 Command-line Tools (latest) and run:
 
 ```sh
-python scripts/audit-android-api.py --min-sdk 34
+python scripts/audit-android-api.py --min-sdk 30
 ```
 
 The command compiles the current debug sources, generates Lint's Gradle model,
@@ -232,7 +232,7 @@ one-shot command termination and window-dump parsing on ART.
 Debug and pull-request builds do not require release-signing credentials.
 
 Choose device verification by the changed layer. Shared tools and automation
-need their actual workflows without Desktop; Android 14 cannot run Desktop
+need their actual workflows without Desktop; Android 11-14 cannot run Desktop
 self-tests. Window/focus work needs phone and simulated self-tests, and shared
 area/display ownership also needs wired coverage. A simulated display on newer
 Android does not emulate an older OS. Documentation-only changes need link,
@@ -258,7 +258,7 @@ adb -s SERIAL shell sh /data/local/tmp/magicdesk-start-shizuku-shell.sh com.hamo
 ```
 
 This selects the installed manager, not another service identity. Use the same
-package in MagicDesk's integration settings; see [setup](docs/getting-started.md#install).
+package in MagicDesk's integration settings; see [setup](docs/getting-started.md#privileged-service).
 
 To test the Standard Android platform driver on ZTE/nubia hardware, build:
 

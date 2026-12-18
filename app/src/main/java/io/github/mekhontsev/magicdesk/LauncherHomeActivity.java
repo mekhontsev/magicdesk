@@ -29,11 +29,8 @@ public class LauncherHomeActivity extends FullscreenStartActivity {
 
     static void register(Context context, boolean enabled) {
         final int state = enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
-        context.getPackageManager().setComponentEnabledSettings(java.util.List.of(
-                new PackageManager.ComponentEnabledSetting(new ComponentName(context, LauncherHomeActivity.class),
-                        state, PackageManager.DONT_KILL_APP),
-                new PackageManager.ComponentEnabledSetting(new ComponentName(context, LauncherSecondaryHomeActivity.class),
-                        state, PackageManager.DONT_KILL_APP)));
+        HomeComponents.set(context.getPackageManager(), new ComponentName(context, LauncherHomeActivity.class), state,
+                new ComponentName(context, LauncherSecondaryHomeActivity.class), state);
     }
 
     @Override FullscreenStartController.HostMode hostMode() {

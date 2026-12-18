@@ -3,9 +3,9 @@ package io.github.mekhontsev.magicdesk;
 /** Host services decorate launches. The native CLI owns command syntax and catalog output. */
 public final class GuestRuntimeCommand {
     public static final String LIBRARIES_ENV = "MAGICDESK_GUEST_LIBRARIES";
-    static final String PREPARE = """
+    static final String PREPARE = String.format(java.util.Locale.ROOT, """
             md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" %s) || exit $?
-            """.formatted(AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
+            """, AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
                     "\"$md_guest\" \"${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime\" \"$md_root\" \"${1-}\"")) + """
             eval "$md_prepared"
             """;

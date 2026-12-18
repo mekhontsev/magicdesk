@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.BroadcastOptions;
-import android.content.Intent;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,9 +22,8 @@ public final class ExecutorUnixEndpointsMain {
         handler.postDelayed(endpoint::expireUnretained, 30_000);
         Bundle extras = new Bundle();
         extras.putBinder("endpoints", endpoint);
-        extras.putString("nonce", args[2]);
-        context.sendBroadcast(new Intent(ACTION).setPackage(args[0]).putExtras(extras), null,
-                BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        extras.putString("token", args[2]);
+        HostedProcessHandoff.send(context, args[0], ownerUid, ACTION, extras);
         Looper.loop();
     }
 }

@@ -113,7 +113,7 @@ public final class DebugContentExchangeActivity extends Activity {
                     byte[] bytes = new byte[65536];
                     for (int count; (count = input.read(bytes)) >= 0;) { digest.update(bytes, 0, count); size += count; }
                 }
-                report.append(" bytes=").append(size).append(" sha256=").append(java.util.HexFormat.of().formatHex(digest.digest()));
+                report.append(" bytes=").append(size).append(" sha256=").append(Hex.encode(digest.digest()));
             }
             result(report.toString());
         } catch (Exception error) { result("ERROR " + error); }

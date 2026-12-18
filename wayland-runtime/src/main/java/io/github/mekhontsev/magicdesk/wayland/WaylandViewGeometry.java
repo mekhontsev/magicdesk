@@ -23,9 +23,10 @@ public record WaylandViewGeometry(long id, long revision, boolean mapped, Rect p
 
     public WaylandViewGeometry {
         Objects.requireNonNull(paint);
-        if (id <= 0 || revision <= 0 || input.size() > MAX_INPUT_RECTS || (!inputComplete && !input.isEmpty()))
+        if (id <= 0 || revision <= 0 || input.size() > MAX_INPUT_RECTS)
             throw new IllegalArgumentException("Invalid Wayland view geometry");
         input = List.copyOf(input);
+        if (!inputComplete && !input.isEmpty()) throw new IllegalArgumentException("Partial Wayland input region");
     }
 
     public boolean acceptsInput(int x, int y) {

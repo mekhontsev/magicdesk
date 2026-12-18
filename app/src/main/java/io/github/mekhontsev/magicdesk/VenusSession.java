@@ -78,7 +78,7 @@ final class VenusSession implements Closeable {
                     if (bytes[i] != '\n') {
                         if (line.size() < 512) line.write(bytes[i]);
                     } else {
-                        String value = line.toString(StandardCharsets.UTF_8);
+                        String value = ByteStreams.utf8(line);
                         line.reset();
                         if (value.startsWith("HOST ")) host = value.substring(5);
                         if (value.equals("READY")) ready.complete(host);

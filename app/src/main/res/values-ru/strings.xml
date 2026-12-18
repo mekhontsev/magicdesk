@@ -1305,7 +1305,7 @@
     <string name="linux_install_executor">Запуск от имени</string>
     <string name="linux_install_executor_user">Пользователь MagicDesk</string>
     <string name="linux_install_executor_shell">Shell</string>
-    <string name="linux_install_executor_shell_unavailable">Сначала запустите привилегированную службу</string>
+    <string name="linux_shell_required">Сначала запустите привилегированную службу</string>
     <string name="linux_install_distribution">Дистрибутив</string>
     <string name="linux_install_choose_desktop">Выберите, что установить</string>
     <string name="linux_install_choose_desktop_detail">Приложения Linux открываются в отдельных окнах. Полный рабочий стол — в одном окне или на дисплее.</string>
@@ -1387,4 +1387,10 @@
     <string name="linux_install_stage_build">Сборка графических компонентов</string>
     <string name="linux_install_stage_complete">Готово</string>
     <string name="linux_install_no_result">Установщик завершился без результата (код %1$d). Подробности ниже.</string>
+    <string name="linux_window_choose">Открыть Android-приложение в Linux</string>
+    <string name="linux_window_consent">Разрешить этому рабочему столу Linux видеть окно Android-приложения %1$s (%2$s) и управлять им?</string>
+    <string name="linux_window_allow">Разрешить для этого окна</string>
+    <string name="linux_window_transfer">%1$s (%2$s) уже открыто. Перенести текущее окно на этот рабочий стол Linux и разрешить ему видеть приложение и управлять им? При закрытии окна в Linux приложение вернётся в Android.</string>
+    <string name="linux_window_move">Перенести в Linux</string>
+    <string name="linux_window_error">Не удалось открыть окно Android: %1$s</string>
 </resources>

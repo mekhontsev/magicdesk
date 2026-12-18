@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "fd_stream.h"
+#include "../../../native/magicdesk_fd_message.h"
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
@@ -39,6 +40,39 @@ static void malformed(bool denied) {
     close(sockets[0]); close(sockets[1]);
 }
 
+static void file_replies(void) {
+    int sockets[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sockets) == 0);
+    int before = descriptors();
+    int file = -1;
+    for (int count = 0; count <= 3; ++count) {
+        for (int denied = 0; denied <= 1; ++denied) {
+            MdhFdStream reply = {.used = 1};
+            reply.bytes[0] = denied ? EACCES : 0;
+            for (int i = 0; i < count; ++i) {
+                reply.fds[i] = open("/dev/null", O_RDONLY);
+                assert(reply.fds[i] >= 0);
+            }
+            reply.count = count;
+            assert(mdh_stream_send(&reply, sockets[0]) == 0 && !reply.used && !reply.count);
+            file = -1;
+            int result = md_receive_file(sockets[1], &file);
+            if (count == 1 && !denied) {
+                assert(result == 0 && file >= 0 && fcntl(file, F_GETFD) == FD_CLOEXEC);
+                close(file);
+            } else if (!count && denied) {
+                assert(result == EACCES && file == -1);
+            } else {
+                assert(result == -1 && errno == (count > 1 ? EMSGSIZE : EPROTO) && file == -1);
+            }
+            assert(descriptors() == before);
+        }
+    }
+    close(sockets[0]);
+    assert(md_receive_file(sockets[1], &file) == -1 && errno == EPROTO);
+    close(sockets[1]);
+}
+
 int main(void) {
     int baseline = descriptors(), sockets[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sockets) == 0);
@@ -75,7 +109,7 @@ int main(void) {
     char reply[5]; assert(read(sockets[0], reply, sizeof(reply)) == 5 && !memcmp(reply, "reply", 5));
     mdh_stream_clear(&send); mdh_stream_clear(&receive);
     close(sockets[0]); close(sockets[1]);
-    malformed(false); malformed(true);
+    malformed(false); malformed(true); file_replies();
     assert(descriptors() == baseline);
     puts("FD stream: partial writes, backpressure, ordered single FD delivery, EOF, rejection and truncation cleanup passed");
 }

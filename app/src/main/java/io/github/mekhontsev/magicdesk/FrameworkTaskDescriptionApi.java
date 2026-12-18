@@ -13,6 +13,12 @@ final class FrameworkTaskDescriptionApi {
     @SuppressWarnings("deprecation")
     static void publish(Activity activity, String label, int resource, Bitmap bitmap,
             int primary, int background) {
+        if (Build.VERSION.SDK_INT < 33) {
+            activity.setTaskDescription(bitmap == null
+                    ? new TaskDescription(label, resource, primary)
+                    : new TaskDescription(label, bitmap, primary));
+            return;
+        }
         TaskDescription.Builder builder = new TaskDescription.Builder()
                 .setLabel(label).setPrimaryColor(primary).setBackgroundColor(background);
         if (bitmap == null) {
@@ -20,7 +26,7 @@ final class FrameworkTaskDescriptionApi {
         } else if (Build.VERSION.SDK_INT >= 37) {
             activity.setTaskDescription(builder.setIcon(Icon.createWithBitmap(bitmap)).build());
         } else {
-            // API 34-36 cannot combine a bitmap and background in one public constructor.
+            // API 33-36 cannot combine a bitmap and background in one public constructor.
             // The bitmap constructor leaves background unset; Activity preserves the published color.
             activity.setTaskDescription(builder.build());
             activity.setTaskDescription(new TaskDescription(label, bitmap, primary));

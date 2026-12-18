@@ -1,0 +1,14 @@
+// The APK, its app_process entry points and generated APKs share one runtime floor.
+android {
+    compileSdk = 37
+    defaultConfig { minSdk = 30 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled = true
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+}

@@ -68,8 +68,8 @@ the successful Miracast direct-pointer path.
   component layout, native motion/backdrops, media lifetime, shader bindings,
   shared signal subscriptions, stale callbacks and CPU counter resets. Native
   graphics/driver behavior still requires device checks.
-- Lint and assembly validate the APK's API 34 minimum and module boundaries.
-  Native artifacts target API 34; device coverage remains per helper, not implied
+- Lint and assembly validate the APK's API 30 minimum and module boundaries.
+  Native artifacts target API 30; device coverage remains per helper, not implied
   by the build. See
   [Runtime API levels](runtime-api-levels.md).
 - Linux CI builds artifacts and runs native protocol/PTY
@@ -117,6 +117,13 @@ partial coverage is not current-build acceptance.
 
 Run these without Desktop; managed Desktop self-tests cannot prove isolation:
 
+- [ ] On API 30-33 hardware, verify app-only startup, the pre-34 Binder
+  handoff under each executor, X11/Wayland and PTY sessions, capsule startup,
+  theme fallbacks and permission denial. Check display power and task return
+  separately on API 30. Kernel capabilities are independent of Android version.
+- [ ] Check Android windows in Linux with a physical keyboard and mouse,
+  protected content and loss of the privileged service during an active
+  grant. Linux must stay live and a new service must require fresh consent.
 - [ ] On actual API 34, verify cold app/MCP startup and early Desktop/self-test
   rejection without HOME or display-policy changes.
 - [ ] Verify Shizuku loss/reconnect while ordinary UI and authorized Termux

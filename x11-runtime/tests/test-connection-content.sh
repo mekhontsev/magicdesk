@@ -12,7 +12,7 @@ x11="$root/x11-runtime/$common"
 host="$root/hosted-runtime/$common"
 mkdir "$tmp/classes"
 javac -cp "$platform:$x11:$host" -d "$tmp/classes" "$root/x11-runtime/tests/ConnectionContent.java"
-"$d8" --min-api 34 --lib "$platform" --classpath "$x11" --classpath "$host" \
+"$d8" --min-api 30 --lib "$platform" --classpath "$x11" --classpath "$host" \
     --output "$tmp/test.zip" "$tmp/classes/io/github/mekhontsev/magicdesk/x11/"*.class
 apk=${1:-$root/app/build/outputs/apk/debug/app-debug.apk}
 install -m 400 "$apk" "$tmp/app.apk"

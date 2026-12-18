@@ -1,8 +1,16 @@
 find_program(READELF NAMES llvm-readelf readelf REQUIRED)
 execute_process(COMMAND ${CMAKE_COMMAND} -E env LC_ALL=C ${READELF} -h -d "${LIBRARY}"
     OUTPUT_VARIABLE dynamic COMMAND_ERROR_IS_FATAL ANY)
-if(NOT dynamic MATCHES "Class:[ \t]+ELF64" OR NOT dynamic MATCHES "Machine:[ \t]+AArch64"
-        OR NOT dynamic MATCHES "Type:[ \t]+DYN")
+if(NOT dynamic MATCHES "Class:[ \t]+ELF64" OR NOT dynamic MATCHES "Machine:[ \t]+AArch64")
+    message(FATAL_ERROR "Runtime must target ARM64: ${LIBRARY}")
+endif()
+if(STATIC_CLIENT)
+    if(NOT dynamic MATCHES "Type:[ \t]+EXEC" OR dynamic MATCHES "\\((NEEDED|RPATH|RUNPATH)\\)")
+        message(FATAL_ERROR "Guest window client must be static: ${LIBRARY}")
+    endif()
+    return()
+endif()
+if(NOT dynamic MATCHES "Type:[ \t]+DYN")
     message(FATAL_ERROR "Runtime must be an ARM64 Android shared library or PIE: ${LIBRARY}")
 endif()
 if(dynamic MATCHES "\\((RPATH|RUNPATH)\\)")

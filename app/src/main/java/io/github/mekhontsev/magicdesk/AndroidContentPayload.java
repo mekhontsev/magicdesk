@@ -218,11 +218,11 @@ final class AndroidContentPayload {
                 charSequenceExtra(intent, Intent.EXTRA_TITLE));
         final List<Uri> streams;
         if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
-            streams = intent.getParcelableArrayListExtra(
+            streams = TypedExtras.list(intent,
                     Intent.EXTRA_STREAM, Uri.class);
         } else {
             streams = Collections.singletonList(
-                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class));
+                    TypedExtras.get(intent, Intent.EXTRA_STREAM, Uri.class));
         }
         return mergeSendContent(clipPayload, streams, intent.getType(),
                 subject, sharedText, sharedHtml);

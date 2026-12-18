@@ -93,8 +93,8 @@ public final class GeneratedContentInstrumentationChecks {
             if (!(count == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE).equals(share.getAction())
                     || (share.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
                     || share.hasExtra(Intent.EXTRA_TEXT)
-                    || !(count == 1 ? selected.get(0).equals(share.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class))
-                                    : selected.equals(share.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class)))
+                    || !(count == 1 ? selected.get(0).equals(TypedExtras.get(share, Intent.EXTRA_STREAM, Uri.class))
+                                    : selected.equals(TypedExtras.list(share, Intent.EXTRA_STREAM, Uri.class)))
                     || !selected.equals(AndroidContentPayload.fromSendIntent(share).uris())) {
                 throw new AssertionError("Stream projection changed at " + count + " items");
             }
@@ -206,7 +206,7 @@ public final class GeneratedContentInstrumentationChecks {
                 catch (IOException expected) { require("retry".equals(expected.getMessage()), "wrong failure: " + expected); }
                 for (int i = 0; i < 2; i++)
                     try (var in = new ParcelFileDescriptor.AutoCloseInputStream(offer.open(HostedContentFormats.FILES))) {
-                        require(new String(in.readAllBytes(), StandardCharsets.UTF_8).equals("file:///a\r\nfile:///b\r\n"), "guest receipts");
+                        require(new String(ByteStreams.readAll(in), StandardCharsets.UTF_8).equals("file:///a\r\nfile:///b\r\n"), "guest receipts");
                     }
                 require(calls.equals(List.of("a", "b", "b")), "repeated guest import: " + calls);
                 verifyGuestExportFailure(context, offer, first);

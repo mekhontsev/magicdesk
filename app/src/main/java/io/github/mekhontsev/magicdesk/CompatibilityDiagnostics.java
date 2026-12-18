@@ -97,7 +97,7 @@ public final class CompatibilityDiagnostics {
             Context userContext = AppProfile.current(context).owns(failure.userId)
                     ? context : FrameworkUserApi.contextForUser(context, failure.userId);
             PackageInfo info = userContext.getPackageManager().getPackageInfo(
-                    failure.packageName(), PackageManager.PackageInfoFlags.of(0));
+                    failure.packageName(), 0);
             version = info.versionName + " (" + info.getLongVersionCode() + ")";
         } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
             // Missing package metadata must not discard the crash itself.

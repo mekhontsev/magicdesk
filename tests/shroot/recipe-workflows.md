@@ -229,7 +229,7 @@ watcher changes, window reload, integrated terminal, GDB variable update and
 normal close. Browser GUI acceptance additionally requires rendered pixels,
 actual keyboard/pointer input, download and portal selection, not only a
 healthy browser process. The current desktop/container receipts and explicit
-limits are in [SVC integration evidence](../../native/shroot/tests/svc-rewriting.md#desktop-and-container-acceptance).
+limits are in [SVC integration evidence](https://github.com/mekhontsev/shroot/blob/develop/tests/svc-rewriting.md#desktop-and-container-acceptance).
 
 ## Named Environment Workflows
 

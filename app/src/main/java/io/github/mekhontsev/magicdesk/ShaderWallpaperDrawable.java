@@ -11,6 +11,7 @@ import android.view.Choreographer;
 import java.util.function.Consumer;
 
 /** A borrowed Android render target. Frames update uniforms from memory, never device services. */
+@android.annotation.TargetApi(33)
 final class ShaderWallpaperDrawable extends Drawable implements Choreographer.FrameCallback {
     private final RuntimeShader shader;
     private final Paint paint = new Paint();

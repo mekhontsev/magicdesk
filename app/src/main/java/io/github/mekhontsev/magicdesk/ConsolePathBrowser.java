@@ -65,7 +65,7 @@ final class ConsolePathBrowser {
             if (out.size()+n>256) throw new IOException("Invalid hostname");
             out.write(b,o,n);
         });
-        return out.toString(StandardCharsets.UTF_8).strip();
+        return ByteStreams.utf8(out).strip();
     }
 
     void read(String path,String script,ShellCommandOutput.Sink sink) throws IOException {

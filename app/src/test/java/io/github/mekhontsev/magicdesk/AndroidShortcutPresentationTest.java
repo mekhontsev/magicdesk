@@ -11,9 +11,7 @@ import org.junit.Test;
 
 public final class AndroidShortcutPresentationTest {
     @Test public void shellListsAndOpensShortcutsInItsClientsProfile() throws Exception {
-        String methods = RuntimeSourceFixture.methods("ShellCommandService", "queryAppShortcuts", "getShortcutLaunchIntent")
-                .replace("android.app.PendingIntent", "PendingIntent")
-                .replace("android.os.Process", "Process");
+        String methods = RuntimeSourceFixture.methods("ShellCommandService", "queryAppShortcuts", "launchShortcutOnDisplay");
         RuntimeSourceFixture.verify("""
                 record UserHandle(int id) {
                     static UserHandle getUserHandleForUid(int uid) { return new UserHandle(uid / 100000); }
@@ -25,8 +23,19 @@ public final class AndroidShortcutPresentationTest {
                     String getId() { return "compose"; }
                     boolean isEnabled() { return true; }
                 }
-                record PendingIntent(UserHandle user) {}
+                record Rect() {}
+                record Bundle(int display, boolean fullscreen, Rect bounds) { Bundle toBundle() { return this; } }
+                static class FrameworkActivityLaunchApi {
+                    static Bundle options(int display, boolean fullscreen, Rect bounds) throws ReflectiveOperationException {
+                        return new Bundle(display, fullscreen, bounds);
+                    }
+                }
+                static class FailureDiagnostics {
+                    static RuntimeException binderFailure(String m, Exception error) { return new IllegalStateException(m,error); }
+                }
                 static class LauncherApps {
+                    static UserHandle user;
+                    static Bundle last;
                     static class ShortcutQuery {
                         ShortcutQuery setQueryFlags(int flags) { return this; }
                         ShortcutQuery setPackage(String pkg) { return this; }
@@ -35,8 +44,9 @@ public final class AndroidShortcutPresentationTest {
                     List<ShortcutInfo> getShortcuts(ShortcutQuery q, UserHandle u) {
                         return List.of(new ShortcutInfo(u));
                     }
-                    PendingIntent getShortcutIntent(String p, String id, Object b, UserHandle u) {
-                        return new PendingIntent(u);
+                    void startShortcut(String p, String id, Rect source, Bundle options, UserHandle u) {
+                        check(p.equals("notes") && id.equals("compose") && source==null, "wrong shortcut");
+                        user=u; last=options;
                     }
                 }
                 static class AndroidShortcutSpec { static void requireId(String id) {} }
@@ -47,7 +57,7 @@ public final class AndroidShortcutPresentationTest {
                 static class ShellShortcutGateway {
                     static final int QUERY_FLAGS = 1;
                     static LauncherApps launcherApps(Context c) { return new LauncherApps(); }
-                """ + RuntimeSourceFixture.methods("ShellShortcutGateway", "query", "require", "launchIntent") + """
+                """ + RuntimeSourceFixture.methods("ShellShortcutGateway", "query", "launch") + """
                 }
                 static final Context mContext = new Context();
                 """ + methods + """
@@ -55,7 +65,12 @@ public final class AndroidShortcutPresentationTest {
                     var adapter = new Fixture();
                     var client = new UserHandle(10);
                     check(adapter.queryAppShortcuts("notes")[0].getUserHandle().equals(client), "listed shell profile");
-                    check(adapter.getShortcutLaunchIntent("notes", "compose").user().equals(client), "opened shell profile");
+                    adapter.launchShortcutOnDisplay("notes", "compose", 8, null);
+                    check(LauncherApps.user.equals(client), "opened shell profile");
+                    check(LauncherApps.last.equals(new Bundle(8,true,null)), "lost fullscreen placement");
+                    var bounds = new Rect();
+                    adapter.launchShortcutOnDisplay("notes", "compose", 2, bounds);
+                    check(LauncherApps.last.equals(new Bundle(2,false,bounds)), "lost window placement");
                 }
                 """);
     }
@@ -91,7 +106,7 @@ public final class AndroidShortcutPresentationTest {
                 "static void requireShortcutPresentation("));
         final int validate = execute.indexOf("requireShortcutPresentation(action.presentation)");
         assertTrue(validate >= 0);
-        assertTrue(validate < execute.indexOf("ShellAccess.getShortcutLaunchIntent("));
+        assertTrue(validate < execute.indexOf("OrdinaryActivityLaunch.shortcut("));
         assertTrue(validate < execute.indexOf("DesktopRuntimeBridge.invokeAppActionObserved("));
         final String invoke = source.substring(source.indexOf(
                 "DesktopAutomationResult invokeAppAction("), source.indexOf(

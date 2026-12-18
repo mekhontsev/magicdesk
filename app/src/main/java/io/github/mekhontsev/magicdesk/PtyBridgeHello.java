@@ -8,7 +8,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.HexFormat;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -23,7 +22,7 @@ final class PtyBridgeHello {
     static String newToken() {
         byte[] nonce = new byte[32];
         RANDOM.nextBytes(nonce);
-        return HexFormat.of().formatHex(nonce);
+        return Hex.encode(nonce);
     }
 
     static Reader socket(Socket socket, int timeoutMillis, LongSupplier clock) throws IOException {

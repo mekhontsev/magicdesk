@@ -18,6 +18,7 @@ final class X11LaunchSpec {
     final String temporaryDirectory;
     final String keyboardDirectory;
     final String fileEnvironment;
+    final boolean desktop;
     final HostedGuestFiles guestFiles;
     final io.github.mekhontsev.magicdesk.hosted.HostedRenderer renderer;
     final LinuxAppearanceLaunch appearance;
@@ -35,6 +36,7 @@ final class X11LaunchSpec {
         random.nextBytes(secret);
         random.nextBytes(cookie);
         this.fileEnvironment = fileEnvironment;
+        desktop = !application;
         this.shell = shell;
         this.renderer = java.util.Objects.requireNonNull(renderer);
         appearance = new LinuxAppearanceLaunch(nativeLibraryDirectory, application, !fileEnvironment.isEmpty(), colorScheme);
@@ -72,7 +74,7 @@ final class X11LaunchSpec {
         serverCommand = "set -eu\numask 077\n"
                 + "mkdir -p " + q(runtimeParent) + "\n"
                 + "mkdir " + q(directory) + "\n"
-                + "trap 'rm -rf -- \"$runtime/content\"; rm -f -- \"$auth\"; rmdir -- \"$runtime\"' EXIT\n"
+                + "trap 'rm -rf -- \"$runtime/content\" \"$runtime/android\"; rm -f -- \"$auth\"; rmdir -- \"$runtime\"' EXIT\n"
                 + "runtime=" + q(directory) + "\nauth=" + q(authorityFile) + "\n"
                 + "base64 -d > \"$auth\"\n"
                 + (!fileEnvironment.isEmpty() ? "chmod 755 \"$runtime\"; chmod 444 \"$auth\"\n" : "")

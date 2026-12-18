@@ -141,8 +141,7 @@ public final class HardwareKeyboardLayoutCommand {
             ResolvedLayout resolved = findBestLayout(
                     resolvedLayouts,
                     localeOf(mapping.subtype),
-                    mapping.subtype
-                            .getPhysicalKeyboardHintLayoutType());
+                    android.os.Build.VERSION.SDK_INT >= 34 ? mapping.subtype.getPhysicalKeyboardHintLayoutType() : null);
             if (resolved == null) {
                 final String configuredDescriptor =
                         inputManager.selectedDescriptor(
@@ -293,6 +292,7 @@ public final class HardwareKeyboardLayoutCommand {
         if (locale != null && !locale.isEmpty()) {
             return Locale.forLanguageTag(locale.replace('_', '-'));
         }
+        if (android.os.Build.VERSION.SDK_INT < 34) return null;
         final ULocale physicalLanguage =
                 subtype.getPhysicalKeyboardHintLanguageTag();
         return physicalLanguage == null

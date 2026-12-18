@@ -53,8 +53,7 @@ final class StandaloneDesktopLaunchContext implements DesktopLaunchContext {
                     AndroidIntegrationGateway.requireShortcutPresentation(request.presentation);
                     final AndroidShortcutSpec shortcut = request.androidShortcut;
                     AppProfile.requireCurrent(mContext, shortcut.application);
-                    OrdinaryActivityLaunch.send(ShellAccess.getShortcutLaunchIntent(
-                            shortcut.publisher.packageName, shortcut.shortcutId), mDestination.displayId, request.presentation);
+                    OrdinaryActivityLaunch.shortcut(shortcut, mDestination.displayId, request.presentation);
                 } else {
                     final Intent source = request.androidLaunch.resolve(mContext.getPackageManager());
                     if (source == null) { throw new IllegalStateException("Activity is unavailable"); }

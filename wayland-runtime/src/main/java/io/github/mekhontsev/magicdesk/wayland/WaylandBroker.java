@@ -1,5 +1,9 @@
 package io.github.mekhontsev.magicdesk.wayland;
 
+import io.github.mekhontsev.magicdesk.ByteStreams;
+import io.github.mekhontsev.magicdesk.FutureResults;
+import io.github.mekhontsev.magicdesk.Hex;
+
 import io.github.mekhontsev.magicdesk.hosted.HostedUnixListener;
 import android.net.LocalSocket;
 import android.os.Handler;
@@ -44,11 +48,11 @@ public final class WaylandBroker implements Closeable {
                 || bufferLabel == null || bufferLabel.isBlank() || bufferLabel.length() >= 512)
             throw new IllegalArgumentException("Missing Wayland broker endpoint identity");
         return List.of(helper, "--broker", socket, Integer.toString(serverUid), bufferLabel,
-                endpoint, java.util.HexFormat.of().formatHex(token));
+                endpoint, Hex.encode(token));
     }
 
-    public CompletionStage<String> ready() { return ready.minimalCompletionStage(); }
-    public CompletionStage<Void> ended() { return ended.minimalCompletionStage(); }
+    public CompletionStage<String> ready() { return FutureResults.view(ready); }
+    public CompletionStage<Void> ended() { return FutureResults.view(ended); }
 
     private void accept() {
         try {
@@ -91,13 +95,13 @@ public final class WaylandBroker implements Closeable {
                 // EVENT_WAIT: complete startup proof; expiry rejects this candidate.
                 candidate.setSoTimeout(10_000);
                 var input = candidate.getInputStream();
-                byte[] expected = java.util.HexFormat.of().formatHex(token).getBytes(StandardCharsets.US_ASCII);
+                byte[] expected = Hex.encode(token).getBytes(StandardCharsets.US_ASCII);
                 int first = input.read();
                 descriptors = candidate.getAncillaryFileDescriptors();
                 if (first < 0) return false;
                 byte[] received = new byte[expected.length];
                 received[0] = (byte)first;
-                if (input.readNBytes(received, 1, received.length - 1) != received.length - 1
+                if (ByteStreams.readUpTo(input, received, 1, received.length - 1) != received.length - 1
                         || !MessageDigest.isEqual(received, expected)) return false;
             } catch (IOException rejected) {
                 return false;

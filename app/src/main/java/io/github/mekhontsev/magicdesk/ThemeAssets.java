@@ -88,8 +88,15 @@ public final class ThemeAssets {
                 if (textures.containsKey(path)) continue;
                 var entry = require(bundle, path, ThemeBundle.Kind.WALLPAPER);
                 texture.checkSize(entry.image());
-                Bitmap bitmap = bitmap(path, ThemeBundle.Kind.WALLPAPER, bundle.readAsset(path, ThemeBundle.Kind.WALLPAPER),
-                        store.limits(), Math.min(WallpaperPolicy.MAX_MOTION_PIXELS, store.limits().totalPixels() - pixels));
+                byte[] bytes = bundle.readAsset(path, ThemeBundle.Kind.WALLPAPER);
+                long remaining = Math.min(WallpaperPolicy.MAX_MOTION_PIXELS, store.limits().totalPixels() - pixels);
+                if (android.os.Build.VERSION.SDK_INT < 33) {
+                    if (entry.image().pixels() > remaining) throw new IOException("Shader texture exceeds pixel budget");
+                    pixels += entry.image().pixels();
+                    textures.put(path, null);
+                    continue;
+                }
+                Bitmap bitmap = bitmap(path, ThemeBundle.Kind.WALLPAPER, bytes, store.limits(), remaining);
                 pixels += (long) bitmap.getWidth() * bitmap.getHeight();
                 textures.put(path, bitmap);
             }
@@ -101,9 +108,9 @@ public final class ThemeAssets {
 
     private static WallpaperAsset shaderWallpaper(ShaderWallpaper spec, WallpaperAsset poster, Map<String, Bitmap> textures) throws IOException {
         if (poster != null && poster.kind() != WallpaperAsset.Kind.IMAGE) throw new IOException("Shader poster must be static");
-        ShaderWallpaperAsset shader = new ShaderWallpaperAsset(spec, textures);
         Bitmap bitmap = poster == null ? Bitmap.createBitmap(new int[] {spec.fallbackColor()}, 1, 1, Bitmap.Config.ARGB_8888) : poster.poster();
-        return WallpaperAsset.shader(bitmap, shader);
+        if (android.os.Build.VERSION.SDK_INT < 33) return poster != null ? poster : WallpaperAsset.image(bitmap);
+        return WallpaperAsset.shader(bitmap, new ShaderWallpaperAsset(spec, textures));
     }
 
     /** Memory pressure hook. Existing prepared snapshots remain valid. */

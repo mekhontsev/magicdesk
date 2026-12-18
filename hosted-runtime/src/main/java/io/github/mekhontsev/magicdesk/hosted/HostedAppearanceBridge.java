@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.hosted;
 
+import io.github.mekhontsev.magicdesk.ByteStreams;
+
 import android.net.LocalSocket;
 import android.os.ParcelFileDescriptor;
 import io.github.mekhontsev.magicdesk.ExecutorSocketChannel;
@@ -111,7 +113,7 @@ public final class HostedAppearanceBridge implements Closeable {
                 default -> throw new IOException("Unknown Linux settings request");
             };
             if ((length == 0 && limit != 0) || length > limit) throw new IOException("Invalid Linux settings request length");
-            byte[] bytes = input.readNBytes(length);
+            byte[] bytes = ByteStreams.readUpTo(input, length);
             if (bytes.length != length) throw new IOException("Truncated Linux settings request");
             switch (kind) {
                 case NOTIFICATIONS_ENDED -> requests.peerClosed(peer);
@@ -301,7 +303,7 @@ public final class HostedAppearanceBridge implements Closeable {
             try {
                 // EVENT_WAIT: helper authorization and socket writes; expiry drops only this peer.
                 socket.readTimeout(5_000);
-                if (!MessageDigest.isEqual(token, socket.input.readNBytes(token.length))) return;
+                if (!MessageDigest.isEqual(token, ByteStreams.readUpTo(socket.input, token.length))) return;
                 new Thread(() -> {
                     // EVENT_WAIT: helper requests or helper/bus closure; no periodic work.
                     try { readRequests(socket.input, number, requests, socket::readTimeout); } catch (IOException ignored) { }

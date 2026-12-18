@@ -9,7 +9,7 @@ boundary with three adapters:
 
 All adapters use production services and controllers. Automation does not
 implement a second desktop policy or a parallel task observer. The APK baseline
-is Android 14; managed Desktop and its self-tests require Android 15. Server
+is Android 11; managed Desktop and its self-tests require Android 15. Server
 availability, service prerequisites and client grants are independent checks.
 See [Runtime API levels](runtime-api-levels.md) for the validation boundary.
 
@@ -1244,8 +1244,8 @@ and `configured` values (`maximumAccess`: `root`, `shell`, `app_only`; `termux` 
 the full command catalog remains discoverable. `shell.enabled` reports whether
 the privilege transport is allowed; its manager `installed` is unknown (`null`)
 when disabled. Termux retains actual installation/permission facts beside `enabled`
-and the effective error. These are not device probes. The APK minimum is Android 14; managed Desktop and its
-self-tests require Android 15+. On Android 14, `readiness.selfTestReady` is false
+and the effective error. These are not device probes. The APK minimum is Android 11; managed Desktop and its
+self-tests require Android 15+. On Android 11-14, `readiness.selfTestReady` is false
 with `selfTestUnavailableReason`, even when the phone is awake and unlocked.
 This does not block independent automation, shell, Files or terminal operations.
 `capture_screenshot` and `sample_pixels` also work without Desktop. An explicit
@@ -1300,7 +1300,7 @@ These tools do not expose ordinary Termux application tabs.
 
 ## Semantic UI Automation
 
-These commands work without Desktop on Android 14+. Android UI access and injected
+These commands work without Desktop on Android 11+. Android UI access and injected
 input require a ready privileged service, not root or a new accessibility service.
 Inspection and waits select exactly one Android `displayId` (including 0),
 `taskId`, or connected Linux `sessionId`. Native Termux Linux automation does not
@@ -1350,7 +1350,8 @@ Selectors are exact conjunctions, not regexes or first-match heuristics. To wait
 for focus/check/selection changes, include that boolean in the selector.
 `ui.wait` returns `matched` and `timedOut`; a successful observation request does
 not imply its condition matched. Each capture clears Android's accessibility
-cache through the public API 34 `UiAutomation.clearCache`. `stable` means this
+cache through `UiAutomation.clearCache` on API 34+ or the accessibility
+connection's cache on older Android. `stable` means this
 succeeded and no accessibility event was observed during capture; it is not a
 guarantee that application rendering finished. `generationStart`/`generationEnd`
 expose concurrent changes. An unstable observation cannot satisfy either wait
@@ -1781,9 +1782,9 @@ grants, choosers, required system resolvers, and allowed targets requiring the M
 an immutable one-shot `PendingIntent` created by the app. Shell sends that
 creator-authorized token with the requested display, STANDARD activity type,
 mode, and bounds. Android therefore evaluates target access and URI grants as
-the app while privileged task placement remains shell-owned. A focused adapter
-selects the compatible creator and sender background-start modes for Android 14, 15
-and 16.
+the app while privileged task placement remains shell-owned.
+[`AndroidPendingIntentOptions`](runtime-api-levels.md#release-specific-behavior)
+selects the background-start policy for the running Android version.
 
 Only Activity-result requests need a relay lifecycle. They keep their nested
 target in a bounded app-process store and send an opaque relay id through shell.
@@ -1999,7 +2000,7 @@ contracts as the authenticated automation gateway.
 
 The platform protects the service with
 `android.permission.BIND_APP_FUNCTION_SERVICE`. Ordinary applications cannot
-bind directly. Android 14 and 15 keep the component disabled. App Functions omit
+bind directly. Android 11 through 15 keep the component disabled. App Functions omit
 force-stop, synthetic input, self-test, direct filesystem operations, and
 shell execution. This published service is independent of the MCP tools that
 discover and invoke App Functions exported by other applications.

@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir classes dex
 javac -cp "$platform:$classes" -d classes "$root/tests/android/LinuxArtworkProbe.java"
-"$tools/d8" --min-api 34 --lib "$platform" --classpath "$classes" --output dex classes/io/github/mekhontsev/magicdesk/*.class
+"$tools/d8" --min-api 30 --lib "$platform" --classpath "$classes" --output dex classes/io/github/mekhontsev/magicdesk/*.class
 unzip -q "$app" 'classes*.dex'
 existing=(classes*.dex)
 mv dex/classes.dex "classes$((1+${#existing[@]})).dex"

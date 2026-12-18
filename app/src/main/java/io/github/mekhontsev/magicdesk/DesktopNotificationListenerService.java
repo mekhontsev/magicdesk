@@ -585,6 +585,10 @@ public final class DesktopNotificationListenerService extends NotificationListen
             return;
         }
 
+        if (android.os.Build.VERSION.SDK_INT < 34) {
+            requestNotificationListenerRebind(context, generation);
+            return;
+        }
         try {
             requestUnbind(getComponentName(context));
             Log.i(TAG, "notification listener recovery unbind requested");

@@ -20,7 +20,7 @@ start privilege transports, recover HOME or URI grants, or open the shared
 diagnostics journal. The structural backstop uses its explicit input-policy
 Binder; self-test windows communicate through their fixture protocol.
 
-The APK requires Android 14 (API 34); managed Desktop requires Android 15
+The APK requires Android 11 (API 30); managed Desktop requires Android 15
 (API 35). Shared services and ordinary built-in Activity windows do not require
 Desktop. The [API-level contract](runtime-api-levels.md) records OS-dependent
 behavior, static verification and remaining device coverage.
@@ -144,13 +144,14 @@ do not own desktop UI or session state. Runtime composition occurs only in the
 | Fullscreen topology | `ShellFullscreenTaskArea` | Owns per-task fullscreen planes on every desktop target |
 | Hidden API stubs | `hidden-api-stubs/` | Compile-time signatures only; never packaged |
 | Terminal emulator | `terminal-emulator/` | Local byte-stream parser, screen buffers and terminal graphics |
-| Terminal Android runtime | `terminal-runtime/` | Shared renderer/input interface, native PTY framing and process ownership |
+| Terminal Android runtime | [`terminal-runtime/`](../terminal-runtime/README.md) | Shared renderer/input interface, native PTY framing and process ownership |
 | Connection runtime | `connection-runtime/` | Explicit executor-owned Unix endpoints, Binder FD admission and revocable streams |
 | Shared graphical runtime | `hosted-runtime/` | Server lifecycle, Vulkan/software composition, buffer transport and Android frame presentation |
 | Linux audio runtime | `audio-runtime/` | PipeWire protocols, mixing and AAudio output in the private audio process |
-| X11 Android runtime | `x11-runtime/` | Server entry point, Binder connection, JNI and Android renderer adapters |
+| X11 Android runtime | [`x11-runtime/`](../x11-runtime/README.md) | Server entry point, Binder connection, JNI and Android renderer adapters |
 | X11 native engine | `vendor/magicdesk-x11/lorie/src/main/cpp/` | X server, protocol and adapters to shared multi-output graphics |
 | Wayland runtime | `wayland-runtime/` | wlroots compositor, protocol state, client admission and Android adapters |
+| [Android windows in Linux](graphics.md#android-windows-in-linux) | [`native/android-window/`](../native/android-window) | X11 and Wayland clients for a user-approved Android task. MagicDesk owns the private display and input; Linux manages the window. |
 | Shroot native runtime | Pinned [`native/shroot`](https://github.com/mekhontsev/shroot) submodule | Independent ARM64 engine, CLI and C API. The APK packages the native helpers; each launch runs under the selected executor. |
 | Linux environment manager | Native Shroot catalog/API; `GuestEnvironmentLibrary` adapter | Native named stores, verified public OCI acquisition and shared image dependencies; existing PTY/graphics services own launch presentation |
 | Launcher template | `launcher-template/` | Build-time unsigned Activity APK used to export launcher entries; not a standalone product |
@@ -235,8 +236,10 @@ a production dependency.
 Every main-app build compiles the shared native helpers from source: virtual mouse,
 PTY transport, one-shot privileged service launcher and identity-checked process
 signal helper, and the static guest-file bridge for Linux environments. It also
-builds the command client/bridge, Linux settings adapter with pinned libdbus,
-and Shroot's runner, supervisor, bootstrap, filesystem service and image tool.
+builds the [command client and bridge](../native/command-client/README.md),
+the Linux settings adapter with pinned libdbus, the X11 and Wayland clients
+for Android windows, and Shroot's runner, supervisor, bootstrap, filesystem
+service and image tool.
 These executables are packaged through `gradle/native-helpers.gradle`; they
 are not downloaded at runtime or loaded into ART. The settings adapter does
 not package a D-Bus daemon.
@@ -250,7 +253,7 @@ Fixes APK contains exactly the reviewed module and no main-app native helper.
 
 The APK, main-app helpers and graphical runtimes cover ARM64 only. Linux CI
 targets Android ARM64; package checks reject other native ABIs.
-Both helper compiler paths and graphical runtimes target the APK's API 34 minimum.
+Both helper compiler paths and graphical runtimes target the APK's API 30 minimum.
 Wayland dependencies are pinned source builds through the Android NDK on Linux
 and the Android toolchain in Termux. An exported dependency prefix can be reused
 through `magicDeskWaylandRuntime`; CI verifies that export on Linux.

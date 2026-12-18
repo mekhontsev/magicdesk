@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.Manifest;
 import android.app.ActivityOptions;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -11,7 +10,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.IBinder;
@@ -862,9 +860,7 @@ public final class MagicDeskRuntimeService extends Service
             return;
         }
         final NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager != null
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                        == PackageManager.PERMISSION_GRANTED) {
+        if (manager != null && manager.areNotificationsEnabled()) {
             manager.notify(NOTIFICATION_ID, buildNotification());
         }
     }

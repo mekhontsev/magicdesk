@@ -1,12 +1,10 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Display;
@@ -556,13 +554,7 @@ public final class DeviceSetupActivity extends Activity {
     }
 
     private void launchMagicDesk() {
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(
-                    new String[] {Manifest.permission.POST_NOTIFICATIONS},
-                    REQUEST_NOTIFICATIONS);
-            return;
-        }
+        if (NotificationPermission.requestIfNeeded(this, REQUEST_NOTIFICATIONS)) return;
         launchMagicDeskAfterPermission();
     }
 

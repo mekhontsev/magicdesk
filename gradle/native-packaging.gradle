@@ -4,12 +4,16 @@ def prefix = providers.environmentVariable('PREFIX').orNull
 if (prefix != null && prefix.startsWith('/data/data/com.termux/')) {
     def stripper = file("${prefix}/bin/llvm-strip")
     def process = providers
+    // Let AGP copy the inputs intact; its x86-64 binary cannot run on the phone.
+    def preserve = android.packaging.jniLibs.keepDebugSymbols.toList()
+    android.packaging.jniLibs.keepDebugSymbols.add('**/*.so')
     tasks.matching { it.name.startsWith('strip') && it.name.endsWith('DebugSymbols') }.configureEach {
         inputs.file(stripper).withPropertyName('termuxNativeStripper')
+        inputs.property 'termuxPreserveSymbols', preserve
         doLast {
             def libraries = outputs.files.asFileTree.matching {
                 include '**/*.so'
-                exclude android.packaging.jniLibs.keepDebugSymbols
+                exclude preserve
             }.files.sort()
             if (!libraries.isEmpty()) {
                 process.exec {

@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
 import android.hardware.display.DisplayManager;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.LayoutInflater;
@@ -32,7 +33,7 @@ final class RuntimeNotificationContent {
         final int id = view.getId();
         if (id != View.NO_ID) {
             final ViewGroup.LayoutParams params = view.getLayoutParams();
-            if (params != null) {
+            if (Build.VERSION.SDK_INT >= 31 && params != null) {
                 if (params.width > 0) {
                     content.setViewLayoutWidth(id, params.width, TypedValue.COMPLEX_UNIT_PX);
                 }

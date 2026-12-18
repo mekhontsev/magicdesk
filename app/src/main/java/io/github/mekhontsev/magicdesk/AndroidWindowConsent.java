@@ -1,0 +1,155 @@
+package io.github.mekhontsev.magicdesk;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.Toast;
+import java.util.ArrayList;
+
+/** UI thread only. No package name, intent or target display comes from Linux. */
+final class AndroidWindowConsent {
+    private final AndroidWindowPeer peer;
+    private final String id;
+    private final Runnable changed = this::refresh;
+    private final Runnable loaded = this::choose;
+    private HostedWindowPresentation presentation;
+    private ApplicationCatalog catalog;
+    private AlertDialog dialog;
+    private boolean accepted, ended;
+    private int output = -1;
+    private boolean focused;
+
+    AndroidWindowConsent(String id, AndroidWindowPeer peer) { this.id = id; this.peer = peer; }
+
+    void request() {
+        if (ended) return;
+        var session = GraphicalSessions.find(id);
+        if (session == null || !session.ready() || !session.desktop()) { peer.cancel(); return; }
+        presentation = session.presentation();
+        var host = visible();
+        if (host == null || !host.hasWindowFocus()) { peer.cancel(); return; }
+        if (!ShellAccess.isReady()) {
+            Toast.makeText(host, R.string.linux_shell_required, Toast.LENGTH_LONG).show();
+            peer.cancel();
+            return;
+        }
+        presentation.watchViewer(changed);
+        catalog = ApplicationCatalog.get(host);
+        catalog.ensureAndroid();
+        catalog.subscribe(loaded);
+        choose();
+    }
+
+    private Activity visible() {
+        var host = presentation == null ? null : presentation.requestHost();
+        return host instanceof HostedViewerActivity viewer && viewer.viewerVisible() ? host : null;
+    }
+
+    private void refresh() {
+        var host = visible();
+        if (!accepted) {
+            if (host == null || dialog != null && dialog.getOwnerActivity() != host) peer.cancel();
+            return;
+        }
+        int next = host == null ? -1 : host.getDisplay().getDisplayId();
+        boolean focus = host != null && host.hasWindowFocus();
+        if (next == output && focus == focused) return;
+        output = next;
+        focused = focus;
+        peer.output(output, focus);
+    }
+
+    private void choose() {
+        if (catalog == null || catalog.snapshot().android().loading()) return;
+        catalog.unsubscribe(loaded);
+        var apps = catalog.androidApps(false).stream().filter(app ->
+                app.launchTarget.activityClassName.isEmpty()).toList();
+        catalog = null;
+        var host = visible();
+        if (apps.isEmpty() || host == null || !host.hasWindowFocus()) { peer.cancel(); return; }
+        var body = new LinearLayout(host);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int inset = new DesktopUiFactory(host).dp(16);
+        body.setPadding(inset, 0, inset, 0);
+        var search = new EditText(host);
+        search.setSingleLine(true);
+        search.setHint(R.string.search_phone_apps_hint);
+        body.addView(search);
+        var list = new ListView(host);
+        body.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        var filtered = new ArrayList<>(apps);
+        var labels = new ArrayAdapter<String>(host, android.R.layout.simple_list_item_1, new ArrayList<>());
+        list.setAdapter(labels);
+        Runnable filter = () -> {
+            String query = search.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
+            filtered.clear();
+            labels.setNotifyOnChange(false);
+            labels.clear();
+            for (var app : apps) {
+                if (!query.isEmpty() && !app.label.toLowerCase(java.util.Locale.ROOT).contains(query)
+                        && !app.packageName.contains(query)) continue;
+                filtered.add(app);
+                labels.add(app.label);
+            }
+            labels.notifyDataSetChanged();
+        };
+        filter.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { filter.run(); }
+            public void afterTextChanged(android.text.Editable s) { }
+        });
+        dialog = UiDialogs.builder(host).setTitle(R.string.linux_window_choose)
+                .setView(body).setNegativeButton(android.R.string.cancel, null).create();
+        dialog.setOwnerActivity(host);
+        dialog.setOnDismissListener(ignored -> { if (!ended && !accepted && dialog == ignored) peer.cancel(); });
+        list.setOnItemClickListener((parent, view, position, rowId) -> {
+            list.setEnabled(false);
+            peer.select(host.getApplicationContext(), filtered.get(position));
+        });
+        dialog.show();
+    }
+
+    void confirm(AndroidWindowTarget target) {
+        var host = visible();
+        if (ended || host == null || dialog == null || !dialog.isShowing()
+                || !dialog.getWindow().getDecorView().hasWindowFocus()) { peer.cancel(); return; }
+        var app = target.app();
+        boolean moving = target.task() != null;
+        var first = dialog;
+        dialog = UiDialogs.builder(host).setTitle(R.string.linux_window_choose)
+                .setMessage(host.getString(moving ? R.string.linux_window_transfer : R.string.linux_window_consent,
+                        app.label, app.packageName))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(moving ? R.string.linux_window_move : R.string.linux_window_allow, (d, which) -> {
+                    if (ended || host != visible() || !dialog.getWindow().getDecorView().hasWindowFocus()) return;
+                    accepted = true;
+                    peer.granted(target);
+                    refresh();
+                }).create();
+        dialog.setOwnerActivity(host);
+        first.dismiss();
+        dialog.setOnDismissListener(ignored -> {
+            dialog = null;
+            if (!accepted && !ended) peer.cancel();
+        });
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    void finish(Throwable failure) {
+        ended = true;
+        if (catalog != null) { catalog.unsubscribe(loaded); catalog = null; }
+        if (presentation != null) presentation.unwatchViewer(changed);
+        if (dialog != null) { dialog.dismiss(); dialog = null; }
+        var host = visible();
+        if (failure != null && host != null)
+            Toast.makeText(host, host.getString(R.string.linux_window_error, ShellAccess.usefulMessage(failure)),
+                    Toast.LENGTH_LONG).show();
+        presentation = null;
+    }
+}

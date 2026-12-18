@@ -101,7 +101,7 @@ final class LinuxBusQualification {
         for (int i = 0; i < argv.length; i++) {
             int length = in.readInt();
             require(length >= 0 && length <= in.available(), "invalid relay argument");
-            argv[i] = new String(in.readNBytes(length), StandardCharsets.UTF_8);
+            argv[i] = new String(ByteStreams.readUpTo(in, length), StandardCharsets.UTF_8);
         }
         require("--pipe-unix".equals(argv[1]) && argv[3].length() == 64, "wrong relay command");
         frame(replies, id, 0, "");

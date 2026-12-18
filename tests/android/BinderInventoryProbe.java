@@ -12,11 +12,29 @@ public final class BinderInventoryProbe {
 
     public static void main(String[] args) {
         try {
+            checkBlobs();
             checkInventories();
             require(oversized == 0, "incorrect Binder transport for " + oversized + " inventories");
         } catch (Throwable failure) {
             failure.printStackTrace();
             System.exit(1);
+        }
+    }
+
+    private static void checkBlobs() {
+        for (int size : new int[]{0, 16384, 16385, 2 * 1024 * 1024}) {
+            byte[] data = new byte[size];
+            for (int i = 0; i < size; i++) data[i] = (byte) (i * 13);
+            Parcel wire = Parcel.obtain();
+            try {
+                ParcelBlob.writeLegacy(wire, data);
+                wire.writeInt(93);
+                require(wire.hasFileDescriptors() == (size > 16384), "legacy descriptor threshold");
+                require(wire.dataSize() < 32768, "unbounded inline blob");
+                wire.setDataPosition(0);
+                require(java.util.Arrays.equals(data, ParcelBlob.readLegacy(wire)), "legacy blob " + size);
+                require(wire.readInt() == 93 && wire.dataAvail() == 0, "legacy blob boundary");
+            } finally { wire.recycle(); }
         }
     }
 

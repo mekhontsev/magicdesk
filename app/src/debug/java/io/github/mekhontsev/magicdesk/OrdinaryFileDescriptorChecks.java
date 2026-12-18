@@ -31,7 +31,7 @@ final class OrdinaryFileDescriptorChecks {
             if (Files.exists(directory.resolve("absent"))) throw new AssertionError("Created absent file");
             try (var in = new ParcelFileDescriptor.AutoCloseInputStream(
                     OrdinaryFileDescriptor.open(link, "r", true, identity))) {
-                if (!java.util.Arrays.equals(new byte[]{'a','b','c'}, in.readAllBytes()))
+                if (!java.util.Arrays.equals(new byte[]{'a','b','c'}, ByteStreams.readAll(in)))
                     throw new AssertionError("Wrong target or destructive rejection");
             }
             try (var out = new ParcelFileDescriptor.AutoCloseOutputStream(

@@ -1,10 +1,19 @@
 # Linux Capsules
 
-A Linux capsule is a Shroot distribution installed as its own Android application.
-To create one from an installed environment,
-open **Console > New session > Shroot environments**, select an environment,
-then **Install Linux as an application**. Android confirms installation. Opening
-the installed application requests confirmation before importing its backup.
+A Linux Capsule is a Shroot distribution installed as its own Android app.
+It has its own UID, private files and terminal. Once installed, it runs
+without MagicDesk or Shizuku.
+
+1. [Install a Linux environment](getting-started.md#install-linux-with-shroot)
+   or choose an existing one.
+2. In MagicDesk, open **Terminal sessions > New session > Shroot environments**.
+   Select the environment and choose **Install Linux as an application**.
+3. Confirm installation in Android. Open the new app and approve importing
+   the backup. The capsule works on its own copy of the distribution.
+
+- [Back up, move or update a capsule](#data-and-updates)
+- [Choose network access](#network-access) or [share Android folders](#shared-folders)
+- [Connect to MagicDesk for graphics, audio or automation](#optional-magicdesk-connection)
 
 The Android launcher keeps the environment's chosen name. When the guest's
 `os-release` names an installed logo, MagicDesk uses it for the APK,
@@ -13,11 +22,9 @@ also show the distribution's own display name. Missing artwork falls back to
 the MagicDesk icon. MagicDesk resolves PNG, SVG and compressed SVG artwork
 from the guest's icon themes and pixmaps. Reading it does not start Linux.
 
-Each package owns a native Shroot bundle, mksh, an interactive terminal and a
-private store under its own Android UID. It needs neither MagicDesk nor Shizuku
-to run. Closing the terminal window retains its session; **End session** stops
-that session, and the notification's **Stop** action stops the application's
-owned service and processes. Android process and battery policies still apply.
+Closing the terminal window retains its session. **End session** stops that
+session, and **Stop** in the notification stops the capsule's service and
+processes. Android process and battery policies still apply.
 
 In the capsule's terminal menu, **Environment defaults** sets the Linux account
 and [service startup](shroot.md#systemd-openrc-and-runit) for the next terminal.
@@ -33,7 +40,7 @@ options. **Unknown** means MagicDesk could not determine the effective setting.
 
 ## Data And Updates
 
-The APK contains the runtime, not the distribution's files. When MagicDesk
+The APK contains Shroot, mksh and the terminal, not the distribution's files. When MagicDesk
 installs the app, it grants it access to the initial backup. Import creates a
 private copy; changes in the capsule do not change the source environment.
 
@@ -160,8 +167,9 @@ To show a graphical program from a separate Linux APK:
 2. In the **Linux APK**, save any work in the old terminal, choose **End session**,
    then **New terminal**. Run the installed graphical program there. No manual
    `DISPLAY` or socket configuration is needed.
-3. In **MagicDesk**, long-press the console icon in Control Panel, open **Graphical sessions**,
-   select the display named after the Linux APK, and open its viewer.
+3. In **MagicDesk**, long-press the terminal icon in Phone Control Panel
+   to open **Linux graphics**. Select the display named after the capsule
+   and choose **Open X11 desktop**.
 
 The consent dialog also offers ready X11/Wayland sessions and **Audio only**.
 The new display closes with its connection; a borrowed display remains running.

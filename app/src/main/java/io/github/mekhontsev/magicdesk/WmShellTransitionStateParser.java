@@ -28,7 +28,7 @@ final class WmShellTransitionStateParser {
         final StringBuilder ready = new StringBuilder();
         final StringBuilder tracks = new StringBuilder();
         Section section = Section.NONE;
-        for (var lines = output.lines().iterator(); lines.hasNext();) {
+        for (var lines = new java.io.BufferedReader(new java.io.StringReader(output)).lines().iterator(); lines.hasNext();) {
             final String value = lines.next().trim();
             if (!shellTransitions) {
                 shellTransitions = "ShellTransitions".equals(value);

@@ -19,7 +19,7 @@ record GuestAppearance(String prettyName, Bitmap logo) {
             });
             execution.requireCurrent();
             if (result.exitCode()!=0) return EMPTY;
-            var data=new JSONObject(output.toString(StandardCharsets.UTF_8));
+            var data=new JSONObject(ByteStreams.utf8(output));
             String name=displayName(data.optString("prettyName"));
             String icon=data.optString("logo");
             Bitmap logo=null;

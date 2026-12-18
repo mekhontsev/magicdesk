@@ -58,7 +58,7 @@ public final class ConsoleContentDeliveryTest {
     }
 
     @Test public void sharedTextAndFilesUseTheSameSessionImportAndKeepFailureAtomicForInput() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static class Uri { }
                 static class ConsoleSessionFiles {
                     record Item(String path){}
@@ -93,7 +93,7 @@ public final class ConsoleContentDeliveryTest {
                     check(prepare(broken,List.of(),"still works","").join().equals("still works"),"text coupled to files");
                     check(prepare(broken,List.of(uri),"","").isCompletedExceptionally(),"missing file channel accepted");
                 }
-                """ + RuntimeSourceFixture.methods("ConsoleContentDelivery", "prepare", "combine"));
+                """ + RuntimeSourceFixture.methods("ConsoleContentDelivery", "prepare", "combine"), "FutureResults");
     }
 
     @Test public void exportedIngressRequiresConfirmationAndDoesNotTrustCommandExtras() throws Exception {

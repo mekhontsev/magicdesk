@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.documents;
 
+import io.github.mekhontsev.magicdesk.Hex;
+
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import io.github.mekhontsev.magicdesk.ExecutorSocketEndpoint;
@@ -46,7 +48,7 @@ final class LinuxShareSession implements Closeable {
                 disconnect();
                 byte[] nonce = new byte[32];
                 new java.security.SecureRandom().nextBytes(nonce);
-                secret = java.util.HexFormat.of().formatHex(nonce);
+                secret = Hex.encode(nonce);
                 channel = new GuestFileChannel(secret);
             }
             if (revoked) throw new IOException("Folder is no longer shared");

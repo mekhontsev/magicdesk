@@ -447,7 +447,7 @@ interface IShellCommandService {
     DesktopDisplayInfo[] listDesktopDisplays() = 121;
 
     DesktopDisplayInfo createVirtualDisplay(int width, int height, int densityDpi,
-        boolean protectedContent, boolean alwaysUnlocked, IBinder ownerToken) = 122;
+        boolean protectedContent, boolean alwaysUnlocked, boolean privateWindow, IBinder ownerToken) = 122;
 
     void removeVirtualDisplay(int displayId, String uniqueId, IBinder ownerToken) = 123;
 
@@ -469,7 +469,7 @@ interface IShellCommandService {
 
     void sendActivityOnDisplay(in PendingIntent intent, int displayId, in Rect bounds) = 131;
 
-    PendingIntent getShortcutLaunchIntent(String packageName, String shortcutId) = 132;
+    void launchShortcutOnDisplay(String packageName, String shortcutId, int displayId, in Rect bounds) = 132;
 
     void configureCommandEnvironment(String endpoint, String apk) = 133;
     void moveOrdinaryTask(int taskId, int sourceDisplayId, int targetDisplayId, int userId, in Rect bounds) = 134;
@@ -511,4 +511,9 @@ interface IShellCommandService {
     int readPhoneDensityOverride(@nullable String stored) = 165;
     String readSystemSwitch(String key) = 166;
     void writeSystemSwitch(String key, String value) = 167;
+    void resizeWindowDisplay(int displayId, String uniqueId, IBinder ownerToken,
+        int width, int height, int densityDpi) = 169;
+    void startWindowActivity(int displayId, String uniqueId, IBinder ownerToken, in ComponentName activity,
+        int sourceDisplayId, String sourceUniqueId, int taskId,
+        io.github.mekhontsev.magicdesk.IWindowDisplayObserver observer) = 170;
 }

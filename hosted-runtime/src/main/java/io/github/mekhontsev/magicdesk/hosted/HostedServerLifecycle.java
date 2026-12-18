@@ -7,6 +7,7 @@ public final class HostedServerLifecycle {
     private State state = State.WAITING;
 
     public HostedServerLifecycle(int ownerUid) { this.ownerUid = ownerUid; }
+    public int ownerUid() { return ownerUid; }
     public synchronized void checkCaller(int uid) {
         if (uid != ownerUid) throw new SecurityException("Not the hosted server owner UID");
     }

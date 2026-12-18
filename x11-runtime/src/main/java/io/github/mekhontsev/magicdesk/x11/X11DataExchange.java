@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.x11;
 
+import io.github.mekhontsev.magicdesk.ByteStreams;
+
 import android.os.Handler;
 import android.os.ParcelFileDescriptor;
 import io.github.mekhontsev.magicdesk.hosted.HostedDataSource;
@@ -153,7 +155,7 @@ public final class X11DataExchange implements AutoCloseable {
             // Offer metadata is a bounded memfd; parse in wire order, not in competing workers.
             try (fd) {
                 if (fd == null || fd.getStatSize() < 0 || fd.getStatSize() > 8192) return;
-                byte[] bytes = new ParcelFileDescriptor.AutoCloseInputStream(fd).readNBytes(8193);
+                byte[] bytes = ByteStreams.readUpTo(new ParcelFileDescriptor.AutoCloseInputStream(fd), 8193);
                 if (bytes.length > 8192) throw new IOException("Oversized selection offer");
                 List<String> types = HostedDataSource.validateTypes(bytes.length == 0 ? List.of()
                         : List.of(new String(bytes, StandardCharsets.US_ASCII).split("\n")));

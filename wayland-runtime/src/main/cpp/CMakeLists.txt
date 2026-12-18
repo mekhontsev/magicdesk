@@ -35,6 +35,20 @@ function(mdw_protocol name xml)
 	endforeach()
 endfunction()
 mdw_protocol(xdg-shell ${PROTOCOL_DIR}/stable/xdg-shell/xdg-shell.xml)
+if(MDW_DEPENDENCY_PREFIX)
+    include(../../../../native/android-window/client.cmake)
+    mdw_protocol(xdg-decoration-unstable-v1 ${PROTOCOL_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
+    mdw_protocol(xdg-activation-v1 ${PROTOCOL_DIR}/staging/xdg-activation/xdg-activation-v1.xml)
+    md_android_window(wayland
+        ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
+        ${CMAKE_CURRENT_BINARY_DIR}/xdg-activation-v1-client-protocol.h ${CMAKE_CURRENT_BINARY_DIR}/xdg-activation-v1-protocol.c
+        ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-client-protocol.h
+        ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-protocol.c)
+    target_include_directories(android-window-wayland PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${MDW_DEPENDENCY_PREFIX}/include)
+    target_compile_options(android-window-wayland PRIVATE -Wno-unused-parameter)
+    target_link_libraries(android-window-wayland PRIVATE ${MDW_DEPENDENCY_PREFIX}/lib/libwayland-cursor.a
+        ${MDW_DEPENDENCY_PREFIX}/lib/libwayland-client.a ${MDW_DEPENDENCY_PREFIX}/lib/libffi.a m)
+endif()
 mdw_protocol(xdg-output-unstable-v1 ${PROTOCOL_DIR}/unstable/xdg-output/xdg-output-unstable-v1.xml)
 mdw_protocol(linux-dmabuf-v1 ${PROTOCOL_DIR}/stable/linux-dmabuf/linux-dmabuf-v1.xml)
 mdw_protocol(text-input-unstable-v3 ${PROTOCOL_DIR}/unstable/text-input/text-input-unstable-v3.xml)

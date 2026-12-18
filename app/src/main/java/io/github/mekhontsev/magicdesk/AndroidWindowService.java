@@ -1,0 +1,75 @@
+package io.github.mekhontsev.magicdesk;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.ParcelFileDescriptor;
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+/** One whole-desktop session. The endpoint can only request a user-approved window. */
+final class AndroidWindowService implements Closeable {
+    private final ExecutorSocketEndpoint endpoint;
+    private final String token, helper;
+    private final Set<AndroidWindowPeer> peers = new HashSet<>();
+    private HandlerThread thread;
+    private Handler worker;
+    private boolean closed;
+
+    AndroidWindowService(Context context, int uid, ExecutorSocketEndpoint.Factory factory,
+            String graphicsId, GraphicalProtocol protocol) throws IOException {
+        byte[] random = new byte[32];
+        new java.security.SecureRandom().nextBytes(random);
+        token = Hex.encode(random);
+        helper = context.getApplicationInfo().nativeLibraryDir + "/" + AndroidWindowEnvironment.helper(protocol);
+        endpoint = new ExecutorSocketEndpoint(uid, 5000, factory,
+                socket -> admit(socket, graphicsId), error -> retire());
+    }
+
+    synchronized String exports() {
+        if (closed) return "";
+        return TerminalLaunchEnvironment.exports(Map.of("MAGICDESK_WINDOW_SOCKET", endpoint.name,
+                "MAGICDESK_WINDOW_TOKEN", token, "MAGICDESK_ANDROID", helper));
+    }
+
+    private synchronized void admit(ParcelFileDescriptor socket, String id) throws IOException {
+        if (closed || peers.size() >= 4) return;
+        var owned = ParcelFileDescriptor.dup(socket.getFileDescriptor());
+        if (worker == null) {
+            thread = new HandlerThread("AndroidWindows");
+            thread.start();
+            worker = new Handler(thread.getLooper());
+        }
+        var peer = new AndroidWindowPeer(worker, owned, id, this);
+        peers.add(peer);
+        worker.post(() -> peer.start(token.getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    // Called on the session worker. Never match by package alone or across sessions.
+    synchronized AndroidWindowPeer hosting(TaskRepository.TaskEntry task) {
+        if (task != null && !closed) for (var peer : peers) if (peer.hosts(task)) return peer;
+        return null;
+    }
+
+    synchronized void forget(AndroidWindowPeer peer) {
+        if (peers.remove(peer) && peers.isEmpty()) {
+            thread.quitSafely();
+            worker = null;
+            thread = null;
+        }
+    }
+
+    private synchronized void retire() {
+        closed = true;
+        for (var peer : peers) worker.post(peer::close);
+    }
+
+    @Override public void close() {
+        retire();
+        endpoint.close();
+    }
+}

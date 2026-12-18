@@ -1,5 +1,7 @@
 plugins { id 'com.android.library' }
 
+apply from: file('../gradle/android-runtime.gradle')
+
 def fork = file('../vendor/magicdesk-x11')
 def termux = System.getenv('PREFIX')?.startsWith('/data/data/') && file("${System.getenv('PREFIX')}/bin/clang").isFile()
 def nativeDirectory = layout.buildDirectory.dir('native').get().asFile
@@ -13,15 +15,14 @@ def collectLicenses = tasks.register('collectLicenses', Sync) {
 
 dependencies {
     api project(':hosted-runtime')
+    implementation project(':connection-runtime')
     testImplementation 'junit:junit:4.13.2'
 }
 
 android {
     namespace 'io.github.mekhontsev.magicdesk.x11'
-    compileSdk 37
     ndkVersion '27.3.13750724'
     defaultConfig {
-        minSdk 34
         ndk { abiFilters 'arm64-v8a' }
         if (!termux) {
             externalNativeBuild { cmake { targets 'Xlorie' } }
@@ -29,10 +30,6 @@ android {
         consumerProguardFiles 'consumer-rules.pro'
     }
     buildFeatures { aidl true }
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
     sourceSets.main.assets.srcDir licenseAssets
     if (termux) sourceSets.main.jniLibs.srcDir jniDirectory
     else externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
@@ -40,11 +37,13 @@ android {
 tasks.named('preBuild').configure { dependsOn collectLicenses }
 
 if (termux) {
-    apply from: rootProject.file('gradle/native-target.gradle')
+    apply from: file('../gradle/native-target.gradle')
+    def flags = "--target=${nativeTargetFiles.target} -DANDROID -ffunction-sections -fdata-sections"
     def linkFlags = nativeTargetFiles.sharedLinkFlags
     def api = nativeTargetFiles.ndkInput
     def configureNative = tasks.register('configureNative', Exec) {
         inputs.property 'linkFlags', linkFlags
+        inputs.property 'flags', flags
         inputs.files fileTree(new File(fork, 'lorie/src/main/cpp')) { include '**/*.cmake', 'CMakeLists.txt' }
         inputs.file 'src/main/cpp/CMakeLists.txt'
         outputs.file new File(nativeDirectory, 'build.ninja')
@@ -52,8 +51,7 @@ if (termux) {
             commandLine 'cmake', '-S', file('src/main/cpp'), '-B', nativeDirectory,
                 '-G', 'Ninja', '-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++',
                 '-DCMAKE_ANDROID_ARCH_ABI=arm64-v8a', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
-                '-DCMAKE_C_FLAGS=--target=aarch64-linux-android34 -DANDROID -ffunction-sections -fdata-sections',
-                '-DCMAKE_CXX_FLAGS=--target=aarch64-linux-android34 -DANDROID -ffunction-sections -fdata-sections',
+                "-DCMAKE_C_FLAGS=${flags}", "-DCMAKE_CXX_FLAGS=${flags}",
                 "-DLORIE_ANDROID_LIBDIR=${api.get()}",
                 "-DCMAKE_SHARED_LINKER_FLAGS=${linkFlags.get()} -Wl,-z,max-page-size=16384 -Wl,--gc-sections"
         }

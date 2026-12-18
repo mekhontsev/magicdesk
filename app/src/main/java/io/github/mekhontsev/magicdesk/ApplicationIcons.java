@@ -141,7 +141,7 @@ final class ApplicationIcons {
                         String artwork = record.optString("artwork");
                         if (!keys.contains(key) || artwork.isEmpty() || artwork.length() > 2 * FreedesktopIcons.MAX_BYTES) continue;
                         try {
-                            var image = ApplicationIconBitmap.decode(java.util.HexFormat.of().parseHex(artwork));
+                            var image = ApplicationIconBitmap.decode(Hex.decode(artwork));
                             if (image != null) images.put(key, image);
                         } catch (IllegalArgumentException ignored) { }
                     }

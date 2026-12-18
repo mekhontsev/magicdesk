@@ -100,6 +100,7 @@ MdgImage *mdg_image_create(MdgDevice *device, unsigned width, unsigned height) {
         image->pixels = image->owned_pixels;
         if (!image->pixels) { mdg_image_unref(image); return NULL; }
     }
+    image->allocation = ++device->last_allocation;
     return image;
 }
 
@@ -240,6 +241,7 @@ void mdg_image_unref(MdgImage *image) {
 unsigned mdg_image_width(const MdgImage *image) { return image ? image->width : 0; }
 unsigned mdg_image_height(const MdgImage *image) { return image ? image->height : 0; }
 AHardwareBuffer *mdg_image_buffer(MdgImage *image) { return image ? image->hardware : NULL; }
+uint64_t mdg_image_allocation(const MdgImage *image) { return image ? image->allocation : 0; }
 bool mdg_image_fence(MdgImage *image, int *owned_fd) {
     if (!image || !owned_fd) return false;
     if (image->dmabuf_fd >= 0) return mdg_dmabuf_acquire(image, owned_fd);

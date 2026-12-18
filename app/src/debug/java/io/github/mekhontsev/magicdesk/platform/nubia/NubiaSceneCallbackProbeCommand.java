@@ -88,7 +88,7 @@ public final class NubiaSceneCallbackProbeCommand {
             final int transaction,
             final IBinder callback,
             final boolean includeFlag) throws RemoteException {
-        final Parcel data = Parcel.obtain(service);
+        final Parcel data = android.os.Build.VERSION.SDK_INT >= 33 ? Parcel.obtain(service) : Parcel.obtain();
         final Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(SERVICE_DESCRIPTOR);

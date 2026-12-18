@@ -2,17 +2,18 @@
 
 Install an ARM64 Linux distribution, open its terminal, or run its applications
 and desktop in Android windows. MagicDesk provides the console, launchers,
-display and audio. ShrootKit installs the distribution and
-[Shroot](https://github.com/mekhontsev/shroot) runs its programs on the existing kernel. You do not need Termux, a VM
-or a managed MagicDesk Desktop.
+display and audio. [ShrootKit](https://github.com/mekhontsev/shrootkit) installs
+the distribution. [Shroot](https://github.com/mekhontsev/shroot) runs its
+programs on the phone's kernel. You do not need Termux, a VM or managed Desktop.
 
 - [Install Linux](#linux-installer) or [resume an existing installation](#resume-an-interrupted-installation).
 - [Open a terminal](#named-environments), [launch a graphical desktop](#graphical-connections) or [boot system services](#systemd-openrc-and-runit).
-- [Connect Android folders](#android-folders-and-backups), [back up Linux](#android-folders-and-backups) or [install it as a separate Android app](linux-applications.md).
+- [Connect Android folders or back up Linux](#android-folders-and-backups).
+- [Open Android apps inside Linux](getting-started.md#open-android-apps-in-linux) or [install Linux as a separate Android app](linux-applications.md).
 
 ## Requirements
 
-MagicDesk requires Android 14 or later. The bundled Shroot runs on ARM64
+MagicDesk requires Android 11 or later. The bundled Shroot runs on ARM64
 with Linux 5.4 or later. The selected executor must have access to the
 [required kernel operations](https://github.com/mekhontsev/shroot/blob/339c7a91c2287fb86d74c73d47613db70389a0af/kernel-compatibility.md).
 To check your device, run `shroot --probe` in the
@@ -32,9 +33,14 @@ labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Linux installer
 
-Run the [latest ShrootKit release](https://github.com/mekhontsev/shrootkit/releases/latest) in the selected
-**MagicDesk Console**, outside Linux. With standalone Shroot, run the same commands
-in the Termux or ARM64 Linux host shell:
+Choose **Install Linux** in Phone Control Panel, Start or the console's
+environment picker. The [wizard](getting-started.md#install-linux-with-shroot)
+downloads the [latest ShrootKit release](https://github.com/mekhontsev/shrootkit/releases/latest)
+and offers the distributions and desktop profiles it supports. Closing the
+window does not stop installation.
+
+For options outside the wizard, run the same installer in **MagicDesk Console**,
+outside Linux. With standalone Shroot, use the Termux or ARM64 Linux host shell:
 
 ```sh
 curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
@@ -44,25 +50,13 @@ curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit
 Download first rather than piping the script into `sh`: the installer reads
 your answers from the terminal.
 
-**Install Linux** in the Control Panel, in Start and in the Console's guest
-picker is a graphical front end for the same release. In the selected User or
-Shell executor it downloads `~/shrootkit` with MagicDesk's `curl`, reads the
-distributions and GUI profiles that this release offers from `--list-json`, and
-runs it with `--events --yes` and the chosen options. It shows the stage records
-and the install log. It reports success only for `result ok` with exit status
-zero, and offers **Retry** with `--resume` only when the result says
-`resume=yes`. Closing the window does not stop the installation. The console
-command remains the way to use options that the wizard does not show.
-
 The installer uses the library shown by `shroot --print-library`. User and
 Shell consoles identify themselves with `MAGICDESK_CONSOLE=1`. Opening Termux
 through MagicDesk does not change its installer host or library. Recipe
 archives are verified before replacing files in `--downloads`; OCI images
 are fetched by Shroot. DNS defaults to the Android network in MagicDesk and the
 host's `resolv.conf` in standalone Shroot (`$PREFIX/etc/resolv.conf` in Termux).
-Use `--dns preserve` to keep image
-settings. To resume, run the saved script in the same host shell with
-`--name NAME --resume`; it does not fetch the image again.
+Use `--dns preserve` to keep the image's resolver settings.
 
 Choose a distribution, an environment name and a GUI profile. Run
 `sh ~/shrootkit --list` for the current combinations by distribution,
@@ -122,9 +116,11 @@ On an IPv4-only network, Void's package downloads can be limited to IPv4 with
 
 ### Resume An Interrupted Installation
 
-An existing name is never overwritten. After a package failure, an interrupted
-install or an APK update, download the installer again if needed, open the
-original executor and run:
+If the wizard offers **Retry**, it can [resume a partial installation](architecture-services.md#linux-installer)
+when the installer reports it is safe to do so. To resume manually, use the
+saved installer in the original console. To refresh the recipes first,
+repeat the [download command](#linux-installer). Replace `work` with the
+environment name shown by `shroot list`:
 
 ```sh
 shroot list
@@ -305,7 +301,7 @@ running launches. Disconnecting the client does not stop its work.
 2. Choose an application to open an individual window, or an entry such as
    **Xfce Desktop** or **Plasma Desktop (wayland)** for a whole desktop in one
    viewer. You do not have to start an X server or compositor on Android by hand.
-3. To reopen a retained desktop, open its viewer from **Graphical sessions**.
+3. To reopen a retained desktop, open its viewer from **Linux graphics**.
    Closing the viewer does not log out Linux; use the desktop's logout action
    to end the session.
 

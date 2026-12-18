@@ -9,6 +9,7 @@ final class AndroidPendingIntentOptions {
     }
 
     static void allowCreatorStart(final ActivityOptions options) {
+        if (Build.VERSION.SDK_INT < 34) return;
         options.setPendingIntentCreatorBackgroundActivityStartMode(
                 modeForSdk(Build.VERSION.SDK_INT, false));
     }
@@ -16,6 +17,7 @@ final class AndroidPendingIntentOptions {
     static void allowSenderStart(
             final ActivityOptions options,
             final boolean onlyIfVisible) {
+        if (Build.VERSION.SDK_INT < 34) return;
         options.setPendingIntentBackgroundActivityStartMode(
                 modeForSdk(Build.VERSION.SDK_INT, onlyIfVisible));
     }

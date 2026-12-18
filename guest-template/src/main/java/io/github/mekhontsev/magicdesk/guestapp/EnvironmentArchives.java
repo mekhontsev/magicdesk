@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
+import io.github.mekhontsev.magicdesk.ByteStreams;
+
 import io.github.mekhontsev.magicdesk.OperationResources;
 import java.io.IOException;
 import java.io.InputStream;
@@ -89,7 +91,7 @@ final class EnvironmentArchives {
             requireActive(resources);
             if (process.exitValue()!=0) {
                 try (var input=Files.newInputStream(log)) {
-                    throw new IOException(new String(input.readNBytes(8192),StandardCharsets.UTF_8));
+                    throw new IOException(new String(ByteStreams.readUpTo(input, 8192),StandardCharsets.UTF_8));
                 }
             }
         } finally {

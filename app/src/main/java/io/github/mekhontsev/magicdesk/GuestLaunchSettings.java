@@ -82,12 +82,12 @@ final class GuestLaunchSettings implements PhoneStorage.Settings {
     private static String storageArguments() {
         return """
                 md_storage_file="$md_launch_file.storage.${MAGICDESK_COMMAND_UID:?Open a new MagicDesk console}"
-                """+READ_STORAGE+"""
+                """+READ_STORAGE+String.format(java.util.Locale.ROOT, """
                 case "$md_access" in
                     READ_ONLY) set -- --magicdesk-phone-storage %s %s "$@" ;;
                     READ_WRITE) set -- --magicdesk-phone-storage %s %s "$@" ;;
                 esac
-                """.formatted(PhoneStorage.READ_ONLY.option, PhoneStorage.TARGET,
+                """, PhoneStorage.READ_ONLY.option, PhoneStorage.TARGET,
                         PhoneStorage.READ_WRITE.option, PhoneStorage.TARGET);
     }
 

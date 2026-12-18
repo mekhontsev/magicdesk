@@ -1,0 +1,162 @@
+package io.github.mekhontsev.magicdesk;
+
+import android.os.Handler;
+import android.os.RemoteException;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.function.Consumer;
+
+/** An authorized Android task and its replaceable output into a Linux toplevel. */
+final class AndroidWindow implements AutoCloseable {
+    static final int PACKET_BYTES = 4 * Integer.BYTES;
+    private static final int SIZE = 10;
+    private final Handler handler;
+    private final int socket;
+    private final AndroidWindowTarget grant;
+    private final Consumer<Throwable> end;
+    private final Runnable ready;
+    private int output = -1, generation, observedTask = -1;
+    private boolean focused, clientFocus, visible = true, started, closed;
+    private ApplicationDisplay display;
+    private VirtualDisplaySpec size;
+    private IDisplayViewer viewer;
+    private AndroidWindowFrames frames;
+    private AndroidWindowInput input;
+
+    AndroidWindow(Handler handler, int socket, AndroidWindowTarget grant,
+            Consumer<Throwable> end, Runnable ready) {
+        this.handler = handler;
+        this.socket = socket;
+        this.grant = grant;
+        this.end = end;
+        this.ready = ready;
+    }
+
+    void receive(ByteBuffer batch) throws Exception {
+        batch.flip();
+        while (batch.remaining() >= PACKET_BYTES) {
+            int type = batch.getInt(), a = batch.getInt(), b = batch.getInt(), c = batch.getInt();
+            // Only adjacent, complete sizes supersede one another. Input uses the
+            // exact geometry in effect at its position in the stream.
+            if (type == SIZE && batch.remaining() >= PACKET_BYTES && batch.getInt(batch.position()) == SIZE) continue;
+            receive(type, a, b, c);
+        }
+        batch.compact();
+    }
+
+    void receive(int type, int a, int b, int c) throws Exception {
+        switch (type) {
+            case SIZE -> configure(a, b, c);
+            case 11 -> { if (frames != null) frames.release(a, b); }
+            case 12 -> {
+                clientFocus = a == 1;
+                if (!clientFocus && input != null) input.blur();
+            }
+            case 13 -> {
+                visible = a == 1;
+                syncViewer();
+            }
+            case 14 -> { if (input != null && focused && clientFocus) input.key(a, b == 1); }
+            case 15 -> { if (input != null && focused) input.pointer(a, b, c); }
+            case 16 -> { if (input != null && focused) input.scroll(a, b, c); }
+            default -> throw new IOException("Unknown Android window request");
+        }
+    }
+
+    void output(int displayId, boolean focus) throws IOException, RemoteException {
+        if (output != displayId) detach();
+        else if (focused && !focus && input != null) input.blur();
+        focused = focus;
+        output = displayId;
+        syncViewer();
+    }
+
+    private void configure(int width, int height, int dpi) throws Exception {
+        var next = new VirtualDisplaySpec(width, height, dpi);
+        if ((long)next.width * next.height > 4_194_304) throw new IOException("Window exceeds the frame budget");
+        if (display == null) {
+            size = next;
+            launch();
+        } else if (size.width != next.width || size.height != next.height || size.densityDpi != next.densityDpi) {
+            size = next;
+            if (input != null) input.blur();
+            display.resize(next);
+            if (viewer != null) attach();
+        }
+    }
+
+    private void launch() throws Exception {
+        grant.revalidate();
+        display = DisplayOperations.openWindow(size, () -> handler.post(
+                () -> end.accept(new IOException("Display service disconnected"))));
+        display.start(grant, new IWindowDisplayObserver.Stub() {
+            @Override public void changed(int taskId, int userId, String name) {
+                handler.post(() -> observe(taskId, userId, name));
+            }
+            @Override public void failed(String reason) {
+                handler.post(() -> end.accept(new IOException(reason)));
+            }
+        });
+    }
+
+    private void observe(int taskId, int userId, String packageName) {
+        if (closed) return;
+        if (taskId < 0) {
+            if (started) end.accept(null);
+            return;
+        }
+        var item = grant.app();
+        if (!item.profile.owns(userId) || !item.packageName.equals(packageName)
+                || grant.task() != null && grant.task().taskId != taskId
+                || started && observedTask != taskId) {
+            end.accept(new IOException("The window no longer belongs to the selected application"));
+            return;
+        }
+        if (started) return;
+        observedTask = taskId;
+        started = true;
+        ready.run();
+        try { syncViewer(); }
+        catch (Exception | LinkageError error) { end.accept(error); }
+    }
+
+    boolean hosts(TaskRepository.TaskEntry task) {
+        return started && observedTask == task.taskId && display.contains(task.displayId)
+                && grant.app().profile.owns(task.userId) && grant.app().packageName.equals(task.packageName);
+    }
+
+    private void syncViewer() throws IOException, RemoteException {
+        if (!started || !visible || output < 0) { detach(); return; }
+        if (viewer != null) return;
+        viewer = display.viewer(DesktopDisplayCatalog.require(output, null));
+        attach();
+    }
+
+    private void attach() throws IOException, RemoteException {
+        var next = new AndroidWindowFrames(handler, socket, ++generation, size, end);
+        try { viewer.attach(next.surface(), null); }
+        catch (RemoteException | RuntimeException | Error failure) {
+            next.close();
+            throw failure;
+        }
+        if (frames != null) frames.close();
+        frames = next;
+        input = new AndroidWindowInput(viewer, size);
+    }
+
+    private void detach() {
+        input = null;
+        try { if (viewer != null) viewer.close(); }
+        catch (RemoteException error) { throw new IllegalStateException("Viewer disconnected", error); }
+        finally {
+            viewer = null;
+            if (frames != null) { frames.close(); frames = null; }
+        }
+    }
+
+    @Override public void close() {
+        closed = true;
+        try { detach(); }
+        finally { if (display != null) display.close(); }
+    }
+}

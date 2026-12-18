@@ -79,6 +79,15 @@ public final class DisplayViewerLeaseTest {
                     check(!g.motion(MotionEvent.event(3)) && g.mTouch != null, "retain refused cancel");
                     g.close();
                     check(g.actions.equals(List.of(0, 3, 3)), "close did not retry pending cancel");
+                    Fixture blur = new Fixture();
+                    blur.mKeys.put(1, new KeyEvent());
+                    blur.releaseInput();
+                    blur.releaseInput();
+                    check(blur.actions.equals(List.of(3, 1)) && !blur.mClosed && !blur.mSurface.released,
+                            "focus loss did not cancel exactly once without detaching");
+                    check(blur.motion(MotionEvent.event(0)) && blur.key(new KeyEvent()), "could not resume input");
+                    blur.close();
+                    check(blur.actions.equals(List.of(3, 1, 0, 0, 3, 1)), "reused input lease lost state");
                     for (boolean failure : new boolean[]{false, true}) {
                         Fixture f = new Fixture();
                         f.failInput = failure;
@@ -97,7 +106,7 @@ public final class DisplayViewerLeaseTest {
                         check(f.mPresentation.detached == 1, "second close touched detached source");
                     }
                 }
-                """ + RuntimeSourceFixture.methods("ShellDisplayViewer", "motion", "key", "close", "releaseKey")
+                """ + RuntimeSourceFixture.methods("ShellDisplayViewer", "motion", "key", "close", "releaseInput", "releaseKey")
                         .replace("android.view.InputDevice.SOURCE_CLASS_POINTER", "2"));
     }
 }

@@ -2,16 +2,8 @@ plugins {
     id 'com.android.library'
 }
 
+apply from: file('../gradle/android-runtime.gradle')
+
 android {
     namespace = 'io.github.mekhontsev.magicdesk.hiddenapi'
-    compileSdk = 37
-
-    defaultConfig {
-        minSdk = 34
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
 }

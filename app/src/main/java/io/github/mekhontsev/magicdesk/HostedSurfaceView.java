@@ -401,7 +401,7 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
     @Override public InputConnection onCreateInputConnection(EditorInfo info) {
         if (!onCheckIsTextEditor()) return null;
         HostedSurfaceOutput target = output;
-        textConnection = new HostedTextInputConnection(this, target,
+        textConnection = HostedTextInputConnection.create(this, target,
                 () -> keyboardAllowed && inputAllowed && output == target,
                 event -> key(event, event.getAction() == KeyEvent.ACTION_DOWN), info, textConnection);
         return textConnection;

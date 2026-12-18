@@ -3,7 +3,7 @@
 MagicDesk owns Android execution transports, APK packaging, installer integration,
 command delegation and graphical workflows. ShrootKit owns the recipes.
 Native engine assertions, guest payloads and the local executor live in
-the [Shroot tests](../../native/shroot/tests/README.md).
+the [Shroot tests](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md).
 These drivers import them rather than maintaining a second copy.
 
 Recipe-specific probes live here with their drivers. See [installer and environment workflows](recipe-workflows.md)
@@ -43,7 +43,7 @@ python native/shroot/tests/test_resources.py app/build/shroot --case supervisor-
 `app` executes in MagicDesk's actual Zygote identity. `shell` verifies UID 2000
 and the shell SELinux domain. Neither falls back to the other. Local native
 tests keep the caller's identity and need no MCP or APK.
-The [kernel profiles](../../native/shroot/tests/README.md#kernel-profiles)
+The [kernel profiles](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md#kernel-profiles)
 retain Android's real SELinux and inherited seccomp policies. Run each
 executor separately; an on-device profile is not a boot of that kernel.
 

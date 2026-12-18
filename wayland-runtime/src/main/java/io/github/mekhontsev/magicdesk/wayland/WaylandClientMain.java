@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk.wayland;
 
-import android.app.BroadcastOptions;
-import android.content.Intent;
+import io.github.mekhontsev.magicdesk.hosted.HostedProcessHandoff;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -51,8 +50,7 @@ public final class WaylandClientMain {
         extras.putString("token", arguments[3]);
         // EVENT_WAIT: host FD delivery; expiry exits without starting the client.
         handler.postDelayed(deadline, 10_000);
-        context.sendBroadcast(new Intent(arguments[2]).setPackage(arguments[1]).putExtras(extras), null,
-                BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        HostedProcessHandoff.send(context, arguments[1], hostUid, arguments[2], extras);
         Looper.loop();
     }
 }

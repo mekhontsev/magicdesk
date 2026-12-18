@@ -62,7 +62,7 @@ final class DesktopTaskTransfer {
     static String confirmMove(boolean freeform, int taskId, String output) throws IOException {
         final String expected = (freeform ? "task-freeform-move=" : "task-fullscreen-move=") + taskId;
         boolean confirmed = false;
-        for (var lines = output.lines().iterator(); lines.hasNext();) {
+        for (var lines = new java.io.BufferedReader(new java.io.StringReader(output)).lines().iterator(); lines.hasNext();) {
             final String line = lines.next();
             if (line.startsWith("task-freeform-move=") || line.startsWith("task-fullscreen-move=")) {
                 if (confirmed || !line.equals(expected))

@@ -22,7 +22,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** An ordinary Android dialog Activity. Desktop placement remains owned by ToolApplications. */
-public final class UserPromptActivity extends Activity {
+public final class UserPromptActivity extends BackActionActivity {
     private UserInteractions owner;
     private String id;
     private EditText input;
@@ -41,8 +41,7 @@ public final class UserPromptActivity extends Activity {
         }
         setTitle(R.string.script_dialog);
         setFinishOnTouchOutside(true);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::finishAndRemoveTask);
+        setBackAction(this::finishAndRemoveTask);
         if (state != null && state.getStringArrayList("selection") != null) {
             selected.addAll(state.getStringArrayList("selection"));
         }

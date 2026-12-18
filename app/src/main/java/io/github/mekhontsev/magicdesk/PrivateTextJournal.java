@@ -11,7 +11,7 @@ import java.nio.file.StandardCopyOption;
 final class PrivateTextJournal {
     static String read(Path path, int limit) throws IOException {
         try (var input = Files.newInputStream(path)) {
-            byte[] bytes = input.readNBytes(limit + 1);
+            byte[] bytes = ByteStreams.readUpTo(input, limit + 1);
             checkSize(bytes.length, limit);
             return new String(bytes, StandardCharsets.UTF_8);
         }

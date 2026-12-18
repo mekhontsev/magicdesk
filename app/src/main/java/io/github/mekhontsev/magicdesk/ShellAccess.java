@@ -374,13 +374,13 @@ public final class ShellAccess {
         }
     }
 
-    static android.app.PendingIntent getShortcutLaunchIntent(final String packageName,
-            final String shortcutId) throws IOException {
+    static void launchShortcutOnDisplay(String packageName, String shortcutId, int displayId, Rect bounds)
+            throws IOException {
         try {
-            return requireService().getShortcutLaunchIntent(packageName, shortcutId);
+            requireService().launchShortcutOnDisplay(packageName, shortcutId, displayId, bounds);
         } catch (RemoteException | RuntimeException error) {
             handleServiceFailure(error);
-            throw new IOException("Android shortcut launch token unavailable: "
+            throw new IOException("Android shortcut launch failed: "
                     + usefulMessage(error), error);
         }
     }
@@ -1353,11 +1353,19 @@ public final class ShellAccess {
         }
     }
 
+    static ApplicationDisplay openWindowDisplay(VirtualDisplaySpec spec, Runnable disconnected) throws IOException {
+        try { return new ApplicationDisplay(requireService(), spec, disconnected); }
+        catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("Application display unavailable: " + usefulMessage(error), error);
+        }
+    }
+
     static DesktopDisplayInfo createVirtualDisplay(final VirtualDisplaySpec spec) throws IOException {
         try {
             return requireService().createVirtualDisplay(
                     spec.width, spec.height, spec.densityDpi, spec.protectedContent,
-                    spec.alwaysUnlocked, VIRTUAL_DISPLAY_OWNER);
+                    spec.alwaysUnlocked, false, VIRTUAL_DISPLAY_OWNER);
         } catch (RemoteException | RuntimeException error) {
             handleServiceFailure(error);
             throw new IOException("virtual display creation failed: " + usefulMessage(error), error);

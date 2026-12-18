@@ -196,6 +196,17 @@ public final class UiBackdropTest {
                 """);
     }
 
+    @Test public void androidElevenUsesOnlyTheFill() throws Exception {
+        verify("""
+                Build.VERSION.SDK_INT = 30;
+                UiBackdrop.bind(window, paint);
+                view.attach();
+                UiBackdrop.refreshAll();
+                check(window.background == paint && window.writes == 0, "missing fill or attempted blur");
+                check(view.listeners.isEmpty(), "installed an unused listener");
+                """);
+    }
+
     private static void verify(String scenario) throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", STUBS + "\nstatic "
                 + RuntimeSourceFixture.nestedClass("UiBackdrop", "UiBackdrop")
@@ -207,6 +218,7 @@ public final class UiBackdropTest {
     }
 
     private static final String STUBS = """
+            static class Build { static class VERSION { static int SDK_INT = 35; } }
             static class Rect {
                 int left,top,right,bottom;
                 void set(int l,int t,int r,int b){left=l;top=t;right=r;bottom=b;}

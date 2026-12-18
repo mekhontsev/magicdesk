@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
+import io.github.mekhontsev.magicdesk.ByteStreams;
+
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -32,7 +34,7 @@ final class HostConnection implements Closeable {
 
     HostConnection(Context context, Runnable ended) throws Exception {
         try (var input = context.getAssets().open("environment.json")) {
-            byte[] bytes = input.readNBytes(65537);
+            byte[] bytes = ByteStreams.readUpTo(input, 65537);
             if (bytes.length > 65536) throw new IOException("Linux application configuration is too large");
             var config = new org.json.JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
             if (config.getInt("format") != 1) throw new IOException("Unsupported Linux application configuration");

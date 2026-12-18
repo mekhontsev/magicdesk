@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
@@ -11,10 +10,9 @@ import android.os.RemoteException;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
-import android.window.OnBackInvokedDispatcher;
 
 /** Inert structural task that keeps an organizer-owned task area non-empty. */
-public final class TaskAreaBackstopActivity extends Activity {
+public final class TaskAreaBackstopActivity extends BackActionActivity {
     private static final String TAG = "MagicDeskBackstop";
     private static final String EXTRA_INPUT_POLICY =
             BuildConfig.APPLICATION_ID + ".extra.BACKSTOP_INPUT_POLICY";
@@ -94,9 +92,7 @@ public final class TaskAreaBackstopActivity extends Activity {
         // Retain a real structural window, but accept no pointer input. Its
         // separate ActivityRecord input sink must also be disabled above.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                () -> { });
+        setBackAction(() -> { });
         final View content = new View(this);
         content.setBackgroundColor(Color.TRANSPARENT);
         content.setImportantForAccessibility(

@@ -26,6 +26,12 @@ final class ShellWindowTransitionExecutor {
             final Class<?> transactionClass,
             final Object transaction) throws ReflectiveOperationException {
         prepareSurfaceTransactions();
+        applyHierarchy(activityTaskManagerService, transactionClass, transaction);
+    }
+
+    /** A task-only move has no local surfaces or callbacks to synchronize with WMShell. */
+    static void applyHierarchy(Object activityTaskManagerService, Class<?> transactionClass,
+            Object transaction) throws ReflectiveOperationException {
         SyncWindowContainerTransaction.applyWithoutSurfaceSync(
                 activityTaskManagerService, transactionClass, transaction);
     }

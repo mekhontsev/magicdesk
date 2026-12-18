@@ -79,8 +79,11 @@ public final class RuntimeLayerSdkTest {
                 """ + RuntimeSourceFixture.methods("MagicDeskRuntime", "start") + """
                 public static void verify() {
                     Context context = new Context();
-                    try { start(context); throw new AssertionError("unsupported Desktop accepted"); }
-                    catch (UnsupportedOperationException expected) {}
+                    for (int sdk = 30; sdk < 35; sdk++) {
+                        Build.VERSION.SDK_INT = sdk;
+                        try { start(context); throw new AssertionError("unsupported Desktop accepted: " + sdk); }
+                        catch (UnsupportedOperationException expected) {}
+                    }
                     check(context.starts == 0, "started service before version rejection");
                     Build.VERSION.SDK_INT = 35;
                     RuntimeLimits.desktop = false;
@@ -139,7 +142,9 @@ public final class RuntimeLayerSdkTest {
                 void reportDesktopStartFailure(RuntimeException failure){throw failure;}
                 """ + RuntimeSourceFixture.methods("MagicDeskRuntimeService", "onStartCommand")
                         .replace("android.os.Build", "Build") + """
-                public static void verify() {
+                static Fixture independentStartup(int sdk) {
+                    Build.VERSION.SDK_INT = sdk;
+                    MagicDeskMcpPreferences.enabled = true;
                     Fixture service = new Fixture();
                     service.onStartCommand(new Intent("desktop"), 0, 1);
                     check(!service.mInitialized && !service.stopped, "Desktop broke automation");
@@ -152,6 +157,11 @@ public final class RuntimeLayerSdkTest {
                     Fixture unused = new Fixture();
                     unused.onStartCommand(new Intent("desktop"), 0, 1);
                     check(unused.stopped, "unused service remained alive");
+                    return service;
+                }
+                public static void verify() {
+                    Fixture service = independentStartup(30);
+                    for (int sdk = 31; sdk < 35; sdk++) independentStartup(sdk);
                     Build.VERSION.SDK_INT = 35;
                     MagicDeskMcpPreferences.enabled = true;
                     Fixture automation = new Fixture();

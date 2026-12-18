@@ -66,7 +66,7 @@ public final class DesktopHomeSurfaceHostTest {
                 .replace("Function<", "java.util.function.Function<");
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 "static " + source.substring(source.indexOf("final class DesktopHomeSurfaceHost")) + STUBS
-                + "public static void verify() throws Exception { " + body + " }", "ShellBounds", "ResourceCleanup");
+                + "public static void verify() throws Exception { " + body + " }", "ShellBounds", "ResourceCleanup", "FutureResults");
     }
 
     @Test public void oneBrokenOutputCannotStrandOtherViewsOrEndReceipts() throws Exception {

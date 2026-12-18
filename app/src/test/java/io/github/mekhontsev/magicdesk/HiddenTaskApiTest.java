@@ -66,6 +66,100 @@ public final class HiddenTaskApiTest {
         public Object getAllRootTaskInfosOnDisplay(int display) { return roots; }
     }
 
+    public static final class DisplayTask {
+        public final int taskId, displayId;
+        DisplayTask(int taskId, int displayId) { this.taskId = taskId; this.displayId = displayId; }
+    }
+
+    public static final class Stack {
+        public final int stackId = 40;
+        public final int[] taskIds = {22, 23};
+    }
+
+    public static class Android11 {
+        final List<?> tasks = List.of(new DisplayTask(1, 0), new DisplayTask(22, 7), new DisplayTask(23, 7));
+        int calls, limit;
+        public List<?> getTasks(int max) {
+            calls++;
+            limit = max;
+            return tasks.subList(0, Math.min(max, tasks.size()));
+        }
+        public List<?> getAllStackInfosOnDisplay(int display) {
+            assertEquals(7, display);
+            return List.of(new Stack());
+        }
+        public List<?> getAllStackInfos() { return List.of(new Stack()); }
+    }
+
+    public static class Android12 extends Android11 {
+        boolean usedThree;
+        public List<?> getTasks(int max, boolean recents, boolean extras) {
+            assertFalse(recents);
+            assertFalse(extras);
+            usedThree = true;
+            return super.getTasks(max);
+        }
+    }
+
+    @Test public void backgroundWorkUsesOnlyObservedApplicationUids() throws Exception {
+        class Legacy {
+            public final int displayId = 7;
+            public final android.content.pm.ActivityInfo topActivityInfo = new android.content.pm.ActivityInfo();
+            Legacy(int uid) {
+                topActivityInfo.applicationInfo = new android.content.pm.ApplicationInfo();
+                topActivityInfo.applicationInfo.uid = uid;
+            }
+        }
+        class Current extends Legacy {
+            public final int effectiveUid = 10073;
+            Current() { super(10074); }
+        }
+        var service = new Android11() {
+            @Override public List<?> getTasks(int max) {
+                return List.of(new Legacy(10072), new DisplayTask(2, 7), new Current(), new Legacy(2000));
+            }
+        };
+        assertEquals(java.util.Set.of(10072, 10073, 10074),
+                FrameworkTaskSnapshotSource.readApplicationUids(service, 7));
+    }
+
+    @Test public void globalTaskInventoryFiltersDisplayBeforeApplyingSampleLimit() throws Exception {
+        for (Android11 service : List.of(new Android11(), new Android12())) {
+            assertEquals(List.of(service.tasks.get(1)), HiddenTaskApi.getTasks(service, 7, 1));
+            assertEquals(Integer.MAX_VALUE, service.limit);
+            assertEquals(1, service.calls);
+            assertEquals(List.of(service.tasks.get(0)), HiddenTaskApi.getTasks(service, -1, 1));
+            assertEquals(1, service.limit);
+            assertEquals(2, service.calls);
+            if (service instanceof Android12 newer) assertTrue(newer.usedThree);
+        }
+    }
+
+    @Test public void stackInventoryOnlySuppliesObservedHierarchy() throws Exception {
+        var service = new Android11();
+        for (int display : new int[]{7, -1}) {
+            var roots = HiddenTaskApi.getRootTaskInfos(service, display);
+            var ordered = FrameworkTaskSnapshotSource.orderByRootTaskHierarchy(service.tasks, roots);
+            assertEquals(List.of(service.tasks.get(1), service.tasks.get(2), service.tasks.get(0)), ordered.tasks);
+            assertEquals(Integer.valueOf(40), ordered.rootTaskIds.get(23));
+            assertThrows(NoSuchFieldException.class, () -> HiddenTaskApi.getTaskToken(roots.get(0)));
+        }
+    }
+
+    public static final class DeniedTasks extends Android12 {
+        public List<?> getTasks(int max, boolean recents, boolean extras, int display) {
+            throw new SecurityException();
+        }
+        public List<?> getAllRootTaskInfos() { throw new SecurityException(); }
+    }
+
+    @Test public void deniedTaskQueryNeverRetriesThroughAnOlderInterface() {
+        var service = new DeniedTasks();
+        assertThrows(InvocationTargetException.class, () -> HiddenTaskApi.getAllTasks(service));
+        assertThrows(InvocationTargetException.class, () -> HiddenTaskApi.getRootTaskInfos(service, -1));
+        assertEquals(0, service.calls);
+    }
+
     @Test public void unavailableHierarchyIsNotAnEmptyDisplay() throws Exception {
         RootResults service = new RootResults();
         for (int display : new int[]{-1, 7}) {

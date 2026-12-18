@@ -40,7 +40,7 @@ final class FrameworkActivityLaunchApi {
         ActivityOptions.class.getMethod("setAvoidMoveToFront").invoke(options);
     }
 
-    private static ActivityOptions options(final int displayId, final boolean fullscreen, final Rect bounds)
+    static ActivityOptions options(final int displayId, final boolean fullscreen, final Rect bounds)
             throws ReflectiveOperationException {
         if (displayId < 0) { throw new IllegalArgumentException("invalid display"); }
         final ActivityOptions options = ActivityOptions.makeBasic();
@@ -84,12 +84,22 @@ final class FrameworkActivityLaunchApi {
 
     static void send(final Context context, final PendingIntent intent, final int displayId, final Rect bounds)
             throws ReflectiveOperationException, PendingIntent.CanceledException {
-        if (intent == null || !intent.isActivity()) {
+        if (intent == null || !isActivity(intent)) {
             throw new IllegalArgumentException("an Activity PendingIntent is required");
         }
         final ActivityOptions options = options(displayId, bounds == null, bounds);
         AndroidPendingIntentOptions.allowSenderStart(options, false);
         intent.send(context, 0, null, null, null, null, options.toBundle());
+    }
+
+    static boolean isActivity(PendingIntent intent) {
+        if (android.os.Build.VERSION.SDK_INT >= 31) return intent.isActivity();
+        try {
+            // Present but not part of the Android 11 public SDK.
+            return (Boolean) PendingIntent.class.getMethod("isActivity").invoke(intent);
+        } catch (ReflectiveOperationException unavailable) {
+            throw new IllegalStateException("Cannot verify PendingIntent target type", unavailable);
+        }
     }
 
     static void moveTask(final Object service, final int taskId, final int sourceDisplayId,
@@ -101,11 +111,16 @@ final class FrameworkActivityLaunchApi {
         if (HiddenTaskApi.getTaskActivityType(task) != FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD) {
             throw new IllegalArgumentException("only application tasks can be transferred");
         }
-        final int requestedMode = bounds == null ? 1 : 5;
-        final FrameworkWindowGeometry.Plan currentGeometry = bounds == null
-                ? null : FrameworkWindowGeometry.capture(task);
-        if (sourceDisplayId != targetDisplayId || HiddenTaskApi.getTaskWindowingMode(task) != requestedMode
-                || bounds != null && !bounds.equals(currentGeometry.displayBounds())) {
+        final boolean transfer = sourceDisplayId != targetDisplayId;
+        if (transfer && android.os.Build.VERSION.SDK_INT < 34) {
+            // Before the shell transition queue, move the selected leaf, never its entire stack.
+            startExisting(service, taskId, options(targetDisplayId, bounds == null, bounds));
+            return;
+        }
+        final boolean reposition = transfer || HiddenTaskApi.getTaskWindowingMode(task) != (bounds == null ? 1 : 5);
+        final FrameworkWindowGeometry.Plan currentGeometry = !reposition && bounds != null
+                ? FrameworkWindowGeometry.capture(task) : null;
+        if (reposition || currentGeometry != null && !bounds.equals(currentGeometry.displayBounds())) {
             // Launch options alone do not change an existing task's mode on all
             // firmware. Reuse the atomic transfer, without claiming Desktop.
             if (bounds == null) {
@@ -120,6 +135,10 @@ final class FrameworkActivityLaunchApi {
         // Steady-state activation changes only ordering, never mode or geometry.
         final ActivityOptions options = options(targetDisplayId, bounds == null,
                 currentGeometry == null ? null : currentGeometry.logicalBounds);
+        startExisting(service, taskId, options);
+    }
+
+    static void startExisting(Object service, int taskId, ActivityOptions options) throws ReflectiveOperationException {
         final int result = HiddenTaskApi.startActivityFromRecents(service, taskId, options.toBundle());
         if (result < 0) { throw new IllegalStateException("startActivityFromRecents returned " + result); }
     }

@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk.documents;
 
+import io.github.mekhontsev.magicdesk.ByteStreams;
+
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.net.LocalSocket;
@@ -203,7 +205,7 @@ public final class FolderInstrumentation extends Instrumentation {
             String result;
             try (var reply=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation()
                     .executeShellCommand(grant))) {
-                result=new String(reply.readAllBytes(),StandardCharsets.UTF_8).trim();
+                result=new String(ByteStreams.readAll(reply),StandardCharsets.UTF_8).trim();
             } finally { app.unregisterReceiver(offer); }
             check(result.startsWith("PASS content://"+publisher+LinuxDocumentsProvider.SUFFIX+"/tree/"),result);
             check(receipt.isDone(),"missing tree grant");
@@ -242,7 +244,7 @@ public final class FolderInstrumentation extends Instrumentation {
             try (tree) { while (tree.moveToNext()) if ("token".equals(tree.getString(1))) file=tree.getString(0); }
             check(file!=null,"missing token");
             try (var input=new android.os.ParcelFileDescriptor.AutoCloseInputStream(provider.openDocument(file,"r",null))) {
-                check("rewritten".equals(new String(input.readAllBytes(),StandardCharsets.UTF_8)),"write not persisted");
+                check("rewritten".equals(new String(ByteStreams.readAll(input),StandardCharsets.UTF_8)),"write not persisted");
             }
             provider.unpublish(original);
             var replacement=provider.publish(scope,"Documents",original.directory(),"",false,null);
@@ -285,7 +287,7 @@ public final class FolderInstrumentation extends Instrumentation {
         // before requesting consent. This call grants no URI or shell authority.
         try (var reply=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation()
                 .executeShellCommand("content call --uri content://"+FixtureDocuments.TARGET+".test.grants --method ready"))) {
-            check(new String(reply.readAllBytes(),StandardCharsets.UTF_8).contains("Bundle"),"fixture provider not ready");
+            check(new String(ByteStreams.readAll(reply),StandardCharsets.UTF_8).contains("Bundle"),"fixture provider not ready");
         }
         app.getContentResolver().call(FixtureDocuments.TARGET+".test.grants","offerTestTrees",null,null);
         if (mode.equals("save")) {

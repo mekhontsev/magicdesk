@@ -55,6 +55,17 @@ record PublicWebRequest(String host,int port,byte[] request) {
         throw new IOException("Proxy headers too large");
     }
 
+    // Unknown interface prefixes cannot establish that an origin is off-link.
+    static boolean offLink(InetAddress address, Inet4Address local, int prefix) {
+        if (!(address instanceof Inet4Address) || prefix < 0 || prefix > 32) return false;
+        byte[] target = address.getAddress(), network = local.getAddress();
+        for (int i = 0; prefix > 0; i++, prefix -= 8) {
+            int different = (target[i] ^ network[i]) & 255;
+            if ((different >>> Math.max(0, 8 - prefix)) != 0) return true;
+        }
+        return false;
+    }
+
     // Conservative IPv4-only boundary: in particular no mapped, scoped or translated IPv6 addresses.
     static boolean publicAddress(InetAddress address) {
         if (!(address instanceof Inet4Address)) return false;

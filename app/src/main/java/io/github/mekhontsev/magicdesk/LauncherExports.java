@@ -36,12 +36,12 @@ final class LauncherExports {
 
     static boolean signedByUs(Context context, LauncherExportStore.Entry entry) {
         return context.getPackageManager().hasSigningCertificate(entry.packageName(context.getPackageName()),
-                java.util.HexFormat.of().parseHex(entry.certificate()), PackageManager.CERT_INPUT_SHA256);
+                Hex.decode(entry.certificate()), PackageManager.CERT_INPUT_SHA256);
     }
 
     static boolean installed(Context context, LauncherExportStore.Entry entry) {
         try {
-            context.getPackageManager().getPackageInfo(entry.packageName(context.getPackageName()), PackageManager.PackageInfoFlags.of(0));
+            context.getPackageManager().getPackageInfo(entry.packageName(context.getPackageName()), 0);
             return true;
         } catch (PackageManager.NameNotFoundException error) { return false; }
     }

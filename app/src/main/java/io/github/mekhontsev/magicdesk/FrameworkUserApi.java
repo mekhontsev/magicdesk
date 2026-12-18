@@ -47,6 +47,10 @@ final class FrameworkUserApi {
     }
 
     static void startShellActivity(final Intent intent, final int userId) {
+        startShellActivity(intent, userId, null);
+    }
+
+    static void startShellActivity(final Intent intent, final int userId, final Bundle options) {
         if (userId < 0) throw new IllegalArgumentException("user id is required");
         try {
             // A privileged worker is not an AMS-registered application process. Context.startActivity
@@ -57,7 +61,7 @@ final class FrameworkUserApi {
                     Intent.class, String.class, IBinder.class, String.class, int.class, int.class,
                     Class.forName("android.app.ProfilerInfo"), Bundle.class, int.class)
                     .invoke(service, null, "com.android.shell", null, intent, null, null, null,
-                            -1, 0, null, null, userId);
+                            -1, 0, null, options, userId);
             final boolean successful = (Boolean) ActivityManager.class
                     .getMethod("isStartResultSuccessful", int.class).invoke(null, result);
             if (!successful) throw new IllegalStateException("startActivityAsUser returned " + result);
