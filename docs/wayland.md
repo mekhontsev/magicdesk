@@ -664,13 +664,13 @@ separate client, viewer and session close operations.
 
 ```sh
 ctest --test-dir wayland-runtime/build/dependencies --output-on-failure
-api="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/34"
+api="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/30"
 cmake -S wayland-runtime/src/main/cpp -B build/wayland-portable -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug -DMDW_BUILD_JNI=ON \
   -DMDW_DEPENDENCY_PREFIX="$PWD/wayland-runtime/build/dependencies/prefix" \
   -DMDW_WLR_PROTOCOL_DIR="$PWD/wayland-runtime/build/dependencies/wlroots-prefix/src/wlroots/protocol" \
   -DWAYLAND_SCANNER="$PWD/wayland-runtime/build/dependencies/host/bin/wayland-scanner" \
-  -DCMAKE_C_FLAGS=--target=aarch64-linux-android34 \
+  -DCMAKE_C_FLAGS=--target=aarch64-linux-android30 \
   "-DCMAKE_SHARED_LINKER_FLAGS=-fno-termux-rpath -B\"$api\" -L\"$api\"" \
   "-DCMAKE_EXE_LINKER_FLAGS=-fno-termux-rpath -B\"$api\" -L\"$api\""
 cmake --build build/wayland-portable
@@ -682,7 +682,7 @@ python -m unittest discover -s scripts/tests -p test_wayland_build.py
 The CTests above execute Android binaries and run on the phone, not on the Linux
 cross-build host. The build-boundary fixtures run on the host and reject wrong
 architectures, loader search paths, extra shared-library dependencies and
-unreadable ELF files. Cross-building does not provide API-34 device coverage.
+unreadable ELF files. Cross-building does not provide Android 11 device coverage.
 
 The XKB path above supplies test keyboard data from the selected environment;
 the runtime does not encode it. A standalone launch must provide accessible XKB

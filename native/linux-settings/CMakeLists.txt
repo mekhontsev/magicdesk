@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(MagicDeskLinuxSettings LANGUAGES C)
 include(ExternalProject)
+include(CheckSymbolExists)
 find_program(MESON meson REQUIRED)
 find_program(PATCH patch REQUIRED)
 set(prefix "${CMAKE_BINARY_DIR}/prefix")
@@ -27,6 +28,17 @@ meson_array(MD_FLAGS ${flags} -DANDROID -fPIC)
 separate_arguments(link_flags UNIX_COMMAND "${CMAKE_EXE_LINKER_FLAGS}")
 # Probe the same static Bionic runtime used by the helper, not a host/shared libc stub.
 meson_array(MD_LINK_FLAGS ${link_flags} -static)
+# The NDK's static libc contains newer symbols even when the target headers
+# hide them. Let D-Bus use its own syscall fallback when the prototype is absent.
+function(check_close_range)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    unset(MD_DECLARES_CLOSE_RANGE CACHE)
+    check_symbol_exists(close_range "unistd.h" MD_DECLARES_CLOSE_RANGE)
+    if(NOT MD_DECLARES_CLOSE_RANGE)
+        set(MD_DBUS_FUNCTIONS "has_function_close_range = false" PARENT_SCOPE)
+    endif()
+endfunction()
+check_close_range()
 configure_file(android.ini.in android.ini @ONLY)
 ExternalProject_Add(dbus
     URL https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz
@@ -35,15 +47,16 @@ ExternalProject_Add(dbus
     PATCH_COMMAND ${PATCH} --batch --forward -p1
         -i ${CMAKE_CURRENT_SOURCE_DIR}/dbus-client-only.patch
     CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env --unset=CFLAGS --unset=CPPFLAGS --unset=LDFLAGS
-        ${MESON} setup --clearcache --reconfigure <BINARY_DIR> <SOURCE_DIR>
+        ${MESON} setup --wipe <BINARY_DIR> <SOURCE_DIR>
         --cross-file=${CMAKE_CURRENT_BINARY_DIR}/android.ini --prefix=${prefix} --libdir=lib
         "-Dc_link_args=${MD_LINK_FLAGS}"
         --default-library=static --buildtype=release --wrap-mode=nofallback
         -Dauto_features=disabled -Dmessage_bus=false -Dtools=false
         -Dmodular_tests=disabled -Dinstalled_tests=false
+    # Ninja must see the installed library before it evaluates BUILD_BYPRODUCTS.
     BUILD_COMMAND ${MESON} compile -C <BINARY_DIR> -j 4
-    INSTALL_COMMAND ${MESON} install -C <BINARY_DIR>
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${prefix}/licenses/dbus
+        COMMAND ${MESON} install -C <BINARY_DIR> --no-rebuild
+    INSTALL_COMMAND ${CMAKE_COMMAND} -E make_directory ${prefix}/licenses/dbus
         COMMAND ${CMAKE_COMMAND} -E copy <SOURCE_DIR>/COPYING ${prefix}/licenses/dbus/
         COMMAND ${CMAKE_COMMAND} -E copy_directory <SOURCE_DIR>/LICENSES ${prefix}/licenses/dbus/LICENSES
     BUILD_BYPRODUCTS ${prefix}/lib/libdbus-1.a)

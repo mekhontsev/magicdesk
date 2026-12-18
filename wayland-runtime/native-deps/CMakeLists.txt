@@ -23,7 +23,7 @@ function(mdw_meson name url hash)
         URL ${url} ${DEP_MIRRORS} URL_HASH SHA256=${hash} DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         TIMEOUT 120 INACTIVITY_TIMEOUT 30
         DEPENDS scanner ${DEP_DEPENDS}
-        CONFIGURE_COMMAND ${build_environment} ${MESON} setup --clearcache --reconfigure <BINARY_DIR> <SOURCE_DIR>
+        CONFIGURE_COMMAND ${build_environment} ${MESON} setup --wipe <BINARY_DIR> <SOURCE_DIR>
             ${meson_cross}
             --prefix=${MDW_DEPENDENCY_PREFIX} --libdir=lib --default-library=static
             --buildtype=release --wrap-mode=nofallback -Dauto_features=disabled ${DEP_OPTIONS}
@@ -32,6 +32,9 @@ function(mdw_meson name url hash)
             COMMAND ${CMAKE_COMMAND} -DNAME=${name} -DSOURCE=<SOURCE_DIR>
                 -DDESTINATION=${MDW_DEPENDENCY_PREFIX}/licenses/${name}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/collect-license.cmake)
+    # Meson keeps machine defaults across --reconfigure. Only a new configure
+    # step (including a changed Android toolchain) should reset this target.
+    ExternalProject_Add_StepDependencies(${name} configure ${CMAKE_CURRENT_BINARY_DIR}/android.ini)
 endfunction()
 
 ExternalProject_Add(ffi
@@ -76,7 +79,7 @@ ExternalProject_Add(wlroots
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     DEPENDS wayland protocols pixman drm xkbcommon
     CONFIGURE_COMMAND ${build_environment}
-        ${MESON} setup --clearcache --reconfigure <BINARY_DIR> <SOURCE_DIR> --prefix=${MDW_DEPENDENCY_PREFIX}
+        ${MESON} setup --wipe <BINARY_DIR> <SOURCE_DIR> --prefix=${MDW_DEPENDENCY_PREFIX}
         ${meson_cross}
         --libdir=lib --default-library=static --buildtype=release --wrap-mode=nofallback
         -Dauto_features=disabled -Dbackends=[] -Drenderers=[] -Dxwayland=disabled
@@ -87,6 +90,7 @@ ExternalProject_Add(wlroots
             -DDESTINATION=${MDW_DEPENDENCY_PREFIX}/licenses/wlroots
             -P ${CMAKE_CURRENT_SOURCE_DIR}/collect-license.cmake)
 
+ExternalProject_Add_StepDependencies(wlroots configure ${CMAKE_CURRENT_BINARY_DIR}/android.ini)
 set(wlroots_patches
     ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-libs.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-shm.patch

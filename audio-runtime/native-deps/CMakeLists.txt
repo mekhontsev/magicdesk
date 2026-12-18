@@ -40,16 +40,17 @@ ExternalProject_Add(pipewire
     PATCH_COMMAND ${PATCH} --batch --forward -p1 -i ${CMAKE_CURRENT_SOURCE_DIR}/android.patch
     CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env --unset=CFLAGS --unset=CPPFLAGS --unset=LDFLAGS
         "PKG_CONFIG_LIBDIR=${prefix}/lib/pkgconfig" "PKG_CONFIG_PATH="
-        ${MESON} setup --clearcache --reconfigure <BINARY_DIR> <SOURCE_DIR>
+        ${MESON} setup --wipe <BINARY_DIR> <SOURCE_DIR>
         --cross-file=${CMAKE_CURRENT_BINARY_DIR}/android.ini --prefix=${prefix} --libdir=lib
         --buildtype=release --wrap-mode=nofallback -Dauto_features=disabled
         -Dtests=disabled -Dexamples=disabled -Ddbus=disabled -Dflatpak=disabled
         -Dsession-managers=[] -Dpipewire-jack=disabled -Dpipewire-v4l2=disabled
         -Dsystemd-user-service=disabled -Dlegacy-rtkit=false -Drlimits-install=false
         -Dvideoconvert=disabled -Dvideotestsrc=disabled -Daudiotestsrc=disabled
+    # Ninja must see the installed library before it evaluates BUILD_BYPRODUCTS.
     BUILD_COMMAND ${MESON} compile -C <BINARY_DIR> -j 4
-    INSTALL_COMMAND ${MESON} install -C <BINARY_DIR>
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${prefix}/licenses
+        COMMAND ${MESON} install -C <BINARY_DIR> --no-rebuild
+    INSTALL_COMMAND ${CMAKE_COMMAND} -E make_directory ${prefix}/licenses
         COMMAND ${CMAKE_COMMAND} -E copy <SOURCE_DIR>/LICENSE <SOURCE_DIR>/COPYING ${prefix}/licenses
     BUILD_BYPRODUCTS ${prefix}/lib/libpipewire-0.3.so)
 ExternalProject_Add_StepDependencies(pipewire configure
