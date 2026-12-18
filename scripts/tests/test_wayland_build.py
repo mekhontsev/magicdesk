@@ -16,6 +16,11 @@ Dynamic section:
   (NEEDED) Shared library: [libm.so]
   (NEEDED) Shared library: [libdl.so]
 """
+GUEST_CLIENT = """ELF Header:
+  Class: ELF64
+  Type: EXEC (Executable file)
+  Machine: AArch64
+"""
 
 
 @unittest.skipUnless(shutil.which("cmake"), "CMake required")
@@ -60,12 +65,13 @@ class WaylandBuildTest(unittest.TestCase):
             self.assertNotIn("-NOTFOUND", "\n".join(
                 line for line in cache.splitlines() if line.startswith("pkgcfg_lib_")))
 
-    def verify(self, dump, exit_code=0):
+    def verify(self, dump, exit_code=0, *, static_client=False):
         with tempfile.TemporaryDirectory() as directory:
             reader = Path(directory) / "readelf.py"
             reader.write_text(f"print({dump!r})\nraise SystemExit({exit_code})\n", encoding="utf-8")
             return subprocess.run([
                 "cmake", "-DLIBRARY=fixture.so", f"-DREADELF={sys.executable};{reader}",
+                "-DSTATIC_CLIENT=" + ("ON" if static_client else "OFF"),
                 "-P", str(VERIFY)], capture_output=True, text=True)
 
     def test_accepts_standalone_android_elf(self):
@@ -86,12 +92,32 @@ class WaylandBuildTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn("Non-system runtime dependency", result.stderr)
 
-    def test_rejects_wrong_abi_and_static_objects(self):
-        for old, new in (("AArch64", "X86-64"), ("ELF64", "ELF32"), ("DYN", "REL")):
-            with self.subTest(value=new):
-                result = self.verify(ANDROID.replace(old, new))
+    def test_both_targets_reject_wrong_abi(self):
+        for static_client, header in ((False, ANDROID), (True, GUEST_CLIENT)):
+            for old, new in (("AArch64", "X86-64"), ("ELF64", "ELF32")):
+                with self.subTest(static_client=static_client, value=new):
+                    result = self.verify(header.replace(old, new), static_client=static_client)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn("Runtime must target ARM64", result.stderr)
+
+    def test_android_runtime_requires_shared_library_or_pie(self):
+        for header in (ANDROID.replace("DYN", "REL"), GUEST_CLIENT):
+            with self.subTest(header=header):
+                result = self.verify(header)
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn("ARM64 Android", result.stderr)
+                self.assertIn("ARM64 Android shared library or PIE", result.stderr)
+
+    def test_guest_client_requires_static_executable_without_search_paths(self):
+        result = self.verify(GUEST_CLIENT, static_client=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        for header in (GUEST_CLIENT.replace("EXEC", "DYN"), GUEST_CLIENT.replace("EXEC", "REL"),
+                       GUEST_CLIENT + "  (NEEDED) Shared library: [libc.so]\n",
+                       GUEST_CLIENT + "  (RUNPATH) Library runpath: [/tmp]\n",
+                       GUEST_CLIENT + "  (RPATH) Library rpath: [/tmp]\n"):
+            with self.subTest(header=header):
+                result = self.verify(header, static_client=True)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("Guest window client must be static", result.stderr)
 
     def test_rejects_missing_dependencies_and_unreadable_files(self):
         self.assertNotEqual(0, self.verify(ANDROID.split("Dynamic section:")[0]).returncode)
