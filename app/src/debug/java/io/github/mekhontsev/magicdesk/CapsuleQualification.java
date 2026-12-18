@@ -29,8 +29,8 @@ public final class CapsuleQualification extends Instrumentation {
                         throw new SecurityException("Wrong fixture owner");
                     if (message.what==1 || message.what==2) {
                         var endpoints=IExecutorUnixEndpoints.Stub.asInterface(message.getData().getBinder("endpoints"));
-                        response.putBinder("connection",LinuxConnections.acquire(this,uid,endpoints,null,false,
-                                message.what==1,message.what==2,PEER,resources));
+                        var access = new LinuxConnections.Access(false, message.what==1, message.what==2, false);
+                        response.putBinder("connection",LinuxConnections.acquire(this,uid,endpoints,null,access,PEER,resources));
                     } else {
                         var sessions=LinuxSessionCommands.execute("linux.list",new org.json.JSONObject()).getJSONArray("sessions");
                         if (message.what==3) {

@@ -15,9 +15,18 @@ import java.util.List;
 public final class LinuxConnectionActivity extends Activity {
     private Model model;
     private AlertDialog dialog;
-    private static final String AUDIO = "", NEW_X11 = "@new-x11", NO_MEDIA="@terminal";
+    private record Target(boolean media, GraphicalProtocol create, String sessionId) {
+        static final Target TERMINAL = new Target(false, null, null);
+        static final Target AUDIO = new Target(true, null, null);
+        static Target create(GraphicalProtocol protocol) { return new Target(true, protocol, null); }
+        static Target borrow(String id) { return new Target(true, null, id); }
+
+        boolean supportsWindows() {
+            return create != null || sessionId != null && AndroidWindowService.supports(GraphicalSessions.find(sessionId));
+        }
+    }
     private RadioGroup selection;
-    private android.widget.CheckBox internet,automation;
+    private android.widget.CheckBox internet,automation,windows;
     private List<String> displayed;
     private final Runnable sessionsChanged = () -> runOnUiThread(this::refreshChoices);
 
@@ -32,8 +41,9 @@ public final class LinuxConnectionActivity extends Activity {
             if (binder==null) throw new IllegalArgumentException("Missing executor endpoints");
             model=(Model)getLastNonConfigurationInstance();
             if (model==null) model=new Model(getApplicationContext(),uid,IExecutorUnixEndpoints.Stub.asInterface(binder),
-                    caller,extras.getBoolean("sessionServices"),extras.getBoolean("privateNetwork"));
-            if (model.uid!=uid) throw new SecurityException("Connection caller changed");
+                    caller,extras.getBoolean("sessionServices"),extras.getBoolean("privateNetwork"),
+                    extras.getBoolean("androidWindows"));
+            if (model.uid!=uid || !model.caller.equals(caller)) throw new SecurityException("Connection caller changed");
             model.changed=this::render;
             CharSequence label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(caller,0));
             selection=new RadioGroup(this);
@@ -41,19 +51,15 @@ public final class LinuxConnectionActivity extends Activity {
             var choices=new android.widget.LinearLayout(this); choices.setOrientation(android.widget.LinearLayout.VERTICAL);
             choices.setPadding(padding,0,padding,0); choices.addView(selection);
             if (model.sessionServices) {
-                if (model.privateNetwork) {
-                    internet=new android.widget.CheckBox(this); internet.setText(R.string.linux_connection_internet);
-                    internet.setFilterTouchesWhenObscured(true); choices.addView(internet);
-                    internet.setChecked(model.internet);
-                    internet.setOnCheckedChangeListener((button,checked)->{ model.internet=checked; render(); });
-                }
-                automation=new android.widget.CheckBox(this); automation.setText(R.string.linux_connection_mcp);
-                automation.setFilterTouchesWhenObscured(true); choices.addView(automation);
-                automation.setChecked(model.automation);
-                automation.setOnCheckedChangeListener((button,checked)->{ model.automation=checked; render(); });
+                if (model.windowClient) windows=option(choices, R.string.linux_connection_windows, model.windows,
+                        value -> model.windows=value);
+                if (model.privateNetwork) internet=option(choices, R.string.linux_connection_internet, model.internet,
+                        value -> model.internet=value);
+                automation=option(choices, R.string.linux_connection_mcp, model.automation, value -> model.automation=value);
             }
             dialog=UiDialogs.builder(this).setTitle(R.string.linux_connection_title)
-                    .setMessage(getString(model.sessionServices ? R.string.linux_connection_scope : R.string.linux_connection_permission,label))
+                    .setMessage(getString(model.sessionServices ? R.string.linux_connection_scope : R.string.linux_connection_permission,label)
+                            + "\n" + caller)
                     .setView(UiToolLayout.scroll(choices,640))
                     .setNegativeButton(android.R.string.cancel,(d,w)->finish())
                     .setOnCancelListener(d->finish()).setPositiveButton(R.string.linux_connection_connect,null).create();
@@ -65,6 +71,17 @@ public final class LinuxConnectionActivity extends Activity {
         } catch (Exception error) {
             setResult(RESULT_CANCELED,new Intent().putExtra("error",ShellAccess.usefulMessage(error))); finish();
         }
+    }
+
+    private android.widget.CheckBox option(android.widget.LinearLayout choices, int label, boolean checked,
+            java.util.function.Consumer<Boolean> change) {
+        var box=new android.widget.CheckBox(this);
+        box.setText(label);
+        box.setFilterTouchesWhenObscured(true);
+        box.setChecked(checked);
+        box.setOnCheckedChangeListener((button,value) -> { change.accept(value); render(); });
+        choices.addView(box);
+        return box;
     }
 
     @Override protected void onStart() {
@@ -84,26 +101,41 @@ public final class LinuxConnectionActivity extends Activity {
         var ids=sessions.stream().map(GraphicalSessions.Session::id).toList();
         if (ids.equals(displayed)) return;
         displayed=ids;
-        if (!AUDIO.equals(model.selected) && !NEW_X11.equals(model.selected) && !NO_MEDIA.equals(model.selected)
-                && model.selected!=null && !ids.contains(model.selected)) model.selected=null;
+        var target=model.selected;
+        if (target!=null && target.sessionId()!=null && !ids.contains(target.sessionId())) select(null);
         selection.removeAllViews();
-        if (model.sessionServices) addChoice(NO_MEDIA,getString(R.string.linux_connection_terminal));
-        addChoice(NEW_X11,getString(R.string.linux_connection_new_x11));
-        for (var session:sessions) addChoice(session.id(),getString(R.string.linux_connection_graphics,
-                session.protocol().name(),session.name()));
-        addChoice(AUDIO,getString(R.string.linux_connection_audio));
+        if (model.sessionServices) addChoice(Target.TERMINAL,getString(R.string.linux_connection_terminal));
+        for (var protocol:GraphicalProtocol.values())
+            addChoice(Target.create(protocol),getString(R.string.linux_connection_new_display,title(protocol)));
+        for (var session:sessions) addChoice(Target.borrow(session.id()),getString(R.string.linux_connection_graphics,
+                title(session.protocol()),session.name()));
+        addChoice(Target.AUDIO,getString(R.string.linux_connection_audio));
         render();
     }
 
-    private void addChoice(String id,String label) {
+    private String title(GraphicalProtocol protocol) {
+        return getString(switch (protocol) {
+            case X11 -> R.string.x11_title;
+            case WAYLAND -> R.string.wayland_title;
+        });
+    }
+
+    private void addChoice(Target target,String label) {
         var row=new RadioButton(this);
         row.setId(View.generateViewId());
         row.setText(label);
         // The selection decides which session is exposed, so it needs the same overlay filter as Connect.
         row.setFilterTouchesWhenObscured(true);
         selection.addView(row);
-        if (id.equals(model.selected)) selection.check(row.getId());
-        row.setOnClickListener(v->{ model.selected=id; render(); });
+        if (target.equals(model.selected)) selection.check(row.getId());
+        row.setOnClickListener(v->select(target));
+    }
+
+    private void select(Target target) {
+        if (model.started || java.util.Objects.equals(target,model.selected)) return;
+        model.selected=target;
+        if (windows!=null) windows.setChecked(false);
+        render();
     }
 
     private void render() {
@@ -114,9 +146,14 @@ public final class LinuxConnectionActivity extends Activity {
             setResult(RESULT_OK,new Intent().putExtras(reply)); finish(); return;
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!model.started && model.selected!=null
-                && (!NO_MEDIA.equals(model.selected) || model.internet || model.automation));
+                && (model.selected.media() || model.internet || model.automation));
         if (internet!=null) internet.setEnabled(!model.started);
         if (automation!=null) automation.setEnabled(!model.started);
+        if (windows!=null) {
+            boolean available=model.selected!=null && model.selected.supportsWindows();
+            windows.setVisibility(available ? View.VISIBLE : View.GONE);
+            windows.setEnabled(!model.started);
+        }
         for (int i=0;i<selection.getChildCount();i++) selection.getChildAt(i).setEnabled(!model.started);
         if (model.error!=null) dialog.setMessage(ShellAccess.usefulMessage(model.error));
         else if (model.started) dialog.setMessage(getString(R.string.linux_connection_pending));
@@ -136,37 +173,40 @@ public final class LinuxConnectionActivity extends Activity {
         final android.content.Context context;
         final int uid;
         final String caller;
-        final boolean sessionServices,privateNetwork;
-        boolean internet,automation;
+        final boolean sessionServices,privateNetwork,windowClient;
+        boolean internet,automation,windows;
         final IExecutorUnixEndpoints endpoints;
         final OperationResources resources=new OperationResources();
         final Handler main=new Handler(Looper.getMainLooper());
-        String selected=NEW_X11;
+        Target selected;
         GraphicalSessions.Session created;
         final Runnable ready=this::serverChanged;
         boolean started,delivered;
         Runnable changed;
         LinuxConnections.Connection connection;
         Throwable error;
-        Model(android.content.Context context,int uid,IExecutorUnixEndpoints endpoints,String caller,boolean sessionServices,boolean privateNetwork) {
+        Model(android.content.Context context,int uid,IExecutorUnixEndpoints endpoints,String caller,boolean sessionServices,
+                boolean privateNetwork,boolean windowClient) {
             this.context=context; this.uid=uid; this.endpoints=endpoints;
             this.caller=caller; this.sessionServices=sessionServices; this.privateNetwork=privateNetwork;
-            if (sessionServices) selected=NO_MEDIA;
+            this.windowClient=windowClient;
+            selected=sessionServices ? Target.TERMINAL : Target.create(GraphicalProtocol.X11);
         }
         void start(String label) {
             if (started || selected==null) return;
             started=true; if (changed!=null) changed.run();
             try {
-                if (NEW_X11.equals(selected)) {
+                var protocol=selected.create();
+                if (protocol!=null) {
                     String name=label.isBlank() ? "Linux" : label.strip();
-                    created=GraphicalSessions.start(context,GraphicalProtocol.X11,name.substring(0,Math.min(name.length(),128)),
+                    created=GraphicalSessions.start(context,protocol,name.substring(0,Math.min(name.length(),128)),
                             "","",DesktopExecBackend.APP,"",true);
                     created.listen(ready);
                     serverChanged();
                 } else {
-                    boolean graphical=!AUDIO.equals(selected) && !NO_MEDIA.equals(selected);
-                    var graphics=graphical ? GraphicalSessions.find(selected) : null;
-                    if (graphical && (graphics==null || !graphics.ready()))
+                    String id=selected.sessionId();
+                    var graphics=id==null ? null : GraphicalSessions.find(id);
+                    if (id!=null && (graphics==null || !graphics.ready()))
                         throw new IllegalStateException("The selected graphical session is no longer ready");
                     acquire(graphics);
                 }
@@ -175,16 +215,16 @@ public final class LinuxConnectionActivity extends Activity {
         void serverChanged() {
             if (created==null) return;
             if (created.stopped()) { failed(new IllegalStateException(created.error().isBlank()
-                    ? "The new X11 display stopped" : created.error())); return; }
+                    ? "The new graphical session stopped" : created.error())); return; }
             if (!created.ready()) return;
             created.unlisten(ready);
             acquire(created);
         }
         void acquire(GraphicalSessions.Session graphics) {
+            var access = new LinuxConnections.Access(selected.media(), internet, automation, windows);
             new Thread(() -> {
                 try {
-                    var ready=LinuxConnections.acquire(context,uid,endpoints,graphics,!NO_MEDIA.equals(selected),
-                            internet,automation,caller,resources);
+                    var ready=LinuxConnections.acquire(context,uid,endpoints,graphics,access,caller,resources);
                     main.post(() -> {
                         if (resources.isClosed()) return;
                         connection=ready;

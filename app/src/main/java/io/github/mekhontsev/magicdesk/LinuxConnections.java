@@ -11,9 +11,28 @@ import java.io.IOException;
 final class LinuxConnections {
     private static final java.util.Set<Connection> LIVE=java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    record Access(boolean media, boolean internet, boolean automation, boolean windows) {
+        void validate(GraphicalSessions.Session graphics) {
+            if (!media && !internet && !automation) throw new IllegalArgumentException("No Linux service selected");
+            if (graphics != null && !media) throw new IllegalArgumentException("Display requires a graphics connection");
+            if (windows && !AndroidWindowService.supports(graphics))
+                throw new IllegalArgumentException("Android windows require a Linux desktop");
+        }
+    }
+
+    static java.util.List<AndroidWindow.Link> androidWindows(GraphicalSessions.Session session) {
+        var links = new java.util.ArrayList<>(session.androidWindows());
+        for (var connection : LIVE) {
+            var service = connection.windows;
+            if (service != null && service.graphicsId.equals(session.id()) && !connection.closed.get())
+                links.addAll(service.links());
+        }
+        return links;
+    }
+
     static Connection acquire(Context context,int uid,IExecutorUnixEndpoints endpoints,GraphicalSessions.Session graphics,
-            boolean media,boolean internet,boolean automation,String caller,OperationResources operation) throws IOException {
-        if (!media && !internet && !automation) throw new IOException("No Linux service selected");
+            Access access,String caller,OperationResources operation) throws IOException {
+        access.validate(graphics);
         var result=new Connection(uid);
         operation.reserve().attach(result::release);
         try {
@@ -22,7 +41,7 @@ final class LinuxConnections {
             result.resources.reserve().attach(() -> endpoints.asBinder().unlinkToDeath(result.died,0));
             endpoints.retain(result.lifetime);
             result.resources.reserve().attach(() -> { try { endpoints.close(); } catch (RemoteException ignored) { } });
-            if (media) {
+            if (access.media()) {
                 var owner=result.resources.reserve();
                 result.audio=LinuxAudio.acquireRouted(context,uid,endpoints::open);
                 owner.attach(result.audio);
@@ -32,12 +51,18 @@ final class LinuxConnections {
                 result.graphics=graphics.connect(uid,endpoints::open,result::release);
                 graphicsOwner.attach(result.graphics);
             }
-            if (internet) {
+            if (access.windows()) {
+                var owner = result.resources.reserve();
+                result.windows = new AndroidWindowService(context, uid, endpoints::open, graphics.id(),
+                        graphics.protocol(), java.util.Objects.requireNonNull(caller));
+                owner.attach(result.windows);
+            }
+            if (access.internet()) {
                 var owner=result.resources.reserve();
                 result.proxy=new LinuxInternetProxy(context,uid,endpoints::open,result::release);
                 owner.attach(result.proxy);
             }
-            if (automation) {
+            if (access.automation()) {
                 var owner=result.resources.reserve();
                 result.automation=new LinuxAutomationLaunch(uid,endpoints::open,graphics==null ? "" : graphics.id(),caller);
                 owner.attach(result.automation);
@@ -59,6 +84,7 @@ final class LinuxConnections {
         final IBinder.DeathRecipient died=this::release;
         private LinuxAudio audio;
         private GraphicalConnection graphics;
+        private AndroidWindowService windows;
         private LinuxInternetProxy proxy;
         private LinuxAutomationLaunch automation;
         Connection(int uid) { this.uid=uid; }
@@ -74,6 +100,7 @@ final class LinuxConnections {
                 result.putString("pulse",environment.get("MAGICDESK_AUDIO_PULSE_ENDPOINT"));
             }
             if (graphics!=null) result.putAll(graphics.describe());
+            if (windows!=null) windows.describe(result);
             if (proxy!=null) result.putString("internetEndpoint",proxy.name());
             if (automation!=null) automation.describe(result);
             return result;

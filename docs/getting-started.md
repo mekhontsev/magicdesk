@@ -325,8 +325,10 @@ Start again. Existing environment names are never silently replaced;
 ## Open Android Apps in Linux
 
 Use a full X11 or Wayland desktop hosted by MagicDesk, including a native
-Termux desktop. This feature needs the [privileged service](#privileged-service),
-but not managed Desktop or a change of Android launcher.
+Termux desktop. In a [Linux Capsule](linux-applications.md#optional-magicdesk-connection),
+select **Request Android windows** when connecting the desktop. Opening
+Android apps needs the [privileged service](#privileged-service), but not
+managed Desktop or a change of Android launcher.
 
 1. With the Linux viewer in focus, open **Android Apps** in the Linux menu
    or run `magicdesk-android` in a terminal **inside that desktop**.
@@ -337,10 +339,10 @@ but not managed Desktop or a change of Android launcher.
    app allows only one task, MagicDesk can ask to move the existing task
    instead of opening a second copy. Press **F11** to enter or leave fullscreen.
 
-For individual launchers, enable sharing Android app names and icons under
+Outside capsules, you can also share Android app names and icons under
 **Settings → Linux graphics**, then start a new desktop. Search its menu
-by app name or run `magicdesk-android --list`. If you already know the
-package, you can launch it without sharing the list:
+by app name or run `magicdesk-android --list`. A known package works
+without sharing the list, including in a capsule:
 
 ```sh
 magicdesk-android --fullscreen org.telegram.messenger

@@ -52,7 +52,7 @@ final class AndroidWindowContent {
             case 1 -> "text/plain";
             case 2 -> HostedContentFormats.HTML;
             case 3 -> HostedContentFormats.PNG;
-            case 4 -> HostedContentFormats.FILES;
+            case 4 -> consent.canTransferFiles() ? HostedContentFormats.FILES : null;
             default -> null;
         };
         if (display == null || mime == null || length < 0 || length > 1024 * 1024

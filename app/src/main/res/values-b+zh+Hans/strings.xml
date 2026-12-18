@@ -1217,14 +1217,15 @@
     <string name="console_share_too_many">共享文件过多。请减少每次共享的文件数量。</string>
     <string name="linux_connection_title">连接到 MagicDesk</string>
     <string name="linux_connection_audio">仅音频</string>
-    <string name="linux_connection_new_x11">音频和新的 X11 显示器</string>
+    <string name="linux_connection_new_display">音频和新的 %1$s 显示器</string>
     <string name="graphics_keyboard_hint">内置数据（可指定其他路径）</string>
     <string name="linux_connection_graphics">音频 + %1$s：%2$s</string>
     <string name="linux_connection_permission">%1$s 可以使用所选的音频和图形会话。X11 客户端共享对其显示的访问权限。不会授予命令或文件访问权限。</string>
     <string name="linux_connection_connect">连接</string>
     <string name="linux_connection_pending">正在连接&#8230;</string>
     <string name="linux_connection_terminal">无音频或显示器</string>
-    <string name="linux_connection_scope">选择要连接到 %1$s 下一个终端的服务。终端结束或断开连接时，网络访问和自动化也将停止。</string>
+    <string name="linux_connection_scope">为 %1$s 的下一个终端选择服务。退出或断开连接时，对 Android 窗口、互联网和自动化的访问将结束。</string>
+    <string name="linux_connection_windows">请求 Android 窗口（需要特权服务并在查看器中确认）</string>
     <string name="linux_connection_internet">允许下一个终端临时访问网页（不包括局域网）</string>
     <string name="linux_connection_mcp">允许已授权的 MCP 客户端检查和控制 Linux（具有 shell 权限时可执行命令）</string>
     <string name="console_more_actions">更多操作</string>

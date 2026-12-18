@@ -571,7 +571,9 @@ command with a Wayland backend and software rendering, for example Weston 16:
 The guest compositor owns its internal windows, including any
 [Android apps opened inside the desktop](getting-started.md#open-android-apps-in-linux).
 Closing the Android viewer retains the session; reopening it borrows the
-existing toplevel. The session still needs a desktop command. `graphics.start`
+existing toplevel. The desktop command can run in a
+[connected Linux Capsule](linux-applications.md#optional-magicdesk-connection)
+instead of the server's executor. `graphics.start`
 accepts `wholeDesktop=true`; `graphics.open_window` accepts window ID zero for
 such a session. Ordinary Wayland sessions require a real native window ID.
 

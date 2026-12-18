@@ -137,7 +137,7 @@ static int list(void) {
     const char *path = getenv("MAGICDESK_ANDROID_MENU");
     FILE *index = path && !chdir(path) ? fopen("packages", "r") : NULL;
     if (!index) {
-        fputs("Enable the Android app menu in MagicDesk Linux graphics settings and start a new desktop.\n", stderr);
+        fputs("No Android app catalog in this session. Run magicdesk-android to choose an app in the viewer.\n", stderr);
         return 1;
     }
     char line[1280];

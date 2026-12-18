@@ -1247,9 +1247,10 @@
     <string name="console_share_too_many">Too many shared files. Share fewer files at a time.</string>
     <string name="linux_connection_title">Connect to MagicDesk</string>
     <string name="linux_connection_audio">Audio only</string>
-    <string name="linux_connection_new_x11">Audio + new X11 display</string>
+    <string name="linux_connection_new_display">Audio + new %1$s display</string>
     <string name="linux_connection_terminal">No audio or display</string>
-    <string name="linux_connection_scope">Choose what to connect to the next terminal in %1$s. Internet and automation end with that terminal or when you disconnect.</string>
+    <string name="linux_connection_scope">Choose services for the next terminal in %1$s. Access to Android windows, internet and automation ends when you exit or disconnect.</string>
+    <string name="linux_connection_windows">Request Android windows (requires the privileged service and approval in the viewer)</string>
     <string name="linux_connection_internet">Temporary web access for the next terminal (no local network)</string>
     <string name="linux_connection_mcp">Allow authorized MCP clients to inspect and control Linux (including command execution with the shell grant)</string>
     <string name="linux_connection_graphics">Audio + %1$s: %2$s</string>

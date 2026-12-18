@@ -30,10 +30,10 @@ final class AndroidWindowPeer {
     private volatile AndroidWindow window;
     private volatile boolean closed;
 
-    AndroidWindowPeer(Handler worker, ParcelFileDescriptor socket, String id, AndroidWindowService service) {
+    AndroidWindowPeer(Handler worker, ParcelFileDescriptor socket, AndroidWindowService service) {
         this.worker = worker;
         this.socket = socket;
-        consent = new AndroidWindowConsent(id, this, service);
+        consent = new AndroidWindowConsent(this, service);
         this.service = service;
     }
 

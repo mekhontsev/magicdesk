@@ -3,7 +3,7 @@ package io.github.mekhontsev.magicdesk;
 /** The executor selects the binary. Only the guest-visible path crosses the mount boundary. */
 final class AndroidWindowEnvironment {
     static String helper(GraphicalProtocol protocol) {
-        return "libmagicdesk_window_" + protocol.wireName + ".so";
+        return LinuxConnectionContract.windowHelper(protocol.wireName);
     }
 
     static String guestArguments(String helpers, GraphicalProtocol protocol) {

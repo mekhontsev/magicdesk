@@ -3,6 +3,35 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class AndroidWindowTest {
+    @Test public void capsuleWindowsRequireAnExplicitGrantForAWholeDesktop() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class GraphicalSessions {
+                    record Session(boolean desktop, boolean application) {}
+                }
+                static class AndroidWindowService {
+                """ + RuntimeSourceFixture.methods("AndroidWindowService", "supports") + """
+                }
+                """ + RuntimeSourceFixture.nestedClass("LinuxConnections", "Access") + """
+                public static void verify() {
+                    var desktop = new GraphicalSessions.Session(true, false);
+                    var windows = new Access(true, false, false, true);
+                    windows.validate(desktop);
+                    for (var session : new GraphicalSessions.Session[]{null,
+                            new GraphicalSessions.Session(true, true), new GraphicalSessions.Session(false, true)}) {
+                        new Access(true, false, false, false).validate(session);
+                        try {
+                            windows.validate(session);
+                            throw new AssertionError("admitted a window without a desktop");
+                        } catch (IllegalArgumentException expected) {}
+                    }
+                    try {
+                        new Access(false, true, true, true).validate(desktop);
+                        throw new AssertionError("other capabilities implied display access");
+                    } catch (IllegalArgumentException expected) {}
+                }
+                """);
+    }
+
     @Test public void exportNeedsBothTheViewerReleaseAndTheLinuxDrop() throws Exception {
         RuntimeSourceFixture.verify(RuntimeSourceFixture.nestedClass("AndroidWindowDrag", "Gate") + """
             public static void verify() {

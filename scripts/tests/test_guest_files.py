@@ -273,6 +273,32 @@ class GuestFilesTest(unittest.TestCase):
                     if files:
                         self.assertEqual(b'', peer.recv(1))
 
+    def test_connected_terminal_owns_its_bus_and_transient_android_menu(self):
+        for protocol in ('x11', 'wayland'):
+            with self.subTest(protocol=protocol), tempfile.TemporaryDirectory(dir=self.work.name) as work:
+                root = Path(work)
+                shell = shutil.which('sh')
+                runtime = root / 'runtime'
+                runtime.mkdir()
+                for name, body in {
+                    'sh': 'test "$1" = -lc; shift; exec ' + shell + ' -c "$@"',
+                    'mktemp': 'printf "%s\\n" "$MD_DIRECTORY"',
+                    'dbus-run-session': 'exit 89',
+                    'client': 'test "$1" = --menu; test "$2" = "$MD_DIRECTORY"; '
+                              'mkdir -p "$2/android/bin"; ln -s "$0" "$2/android/bin/magicdesk-android"',
+                }.items():
+                    (root / name).write_text('#!' + shell + '\nset -eu\n' + body + '\n')
+                    (root / name).chmod(0o700)
+                environment = dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'],
+                                   MD_DIRECTORY=str(runtime), MAGICDESK_ANDROID=str(root / 'client'))
+                command = [str(self.helper), '--session', protocol, '--', '--login', shell, '-c',
+                           'set -eu; test "$(command -v magicdesk-android)" = "$MD_DIRECTORY/android/bin/magicdesk-android"; '
+                           'test "$MAGICDESK_ANDROID_MENU" = "$MD_DIRECTORY/android"; '
+                           'test "$XDG_SESSION_TYPE" = "$1"; exit 23', 'sh', protocol]
+                result = subprocess.run(command, env=environment, capture_output=True, timeout=5)
+                self.assertEqual(23, result.returncode, result.stderr)
+                self.assertFalse(runtime.exists())
+
     def test_session_rejects_invalid_arguments_before_running_command(self):
         for args in (['--session'], ['--session', 'unknown', '--', 'true'],
                      ['--session', 'wayland', '--'], ['--session', 'wayland', 'true']):

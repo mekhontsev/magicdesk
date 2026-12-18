@@ -205,6 +205,7 @@ final class AndroidWindowDrag {
             var data = AndroidContentPayload.fromClipData(event.getClipData(), AndroidContentPayload.Origin.DRAG);
             if (data.sensitive || data.truncated) return false;
             if (!data.uriItems.isEmpty()) {
+                if (!consent.canTransferFiles()) return false;
                 permissions = receiver.requestDragAndDropPermissions(event);
                 if (permissions == null) return false;
                 for (var item : data.uriItems) {

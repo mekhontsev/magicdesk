@@ -24,7 +24,7 @@ on the Samsung SM-A528B with Shizuku UID 2000.
 | Termux | Installed Termux, external commands enabled and its `RUN_COMMAND` grant. |
 | [Linux audio](audio.md) | An explicitly selected executor. Playback is independent of graphics and Android audio capture. |
 | [X11](x11.md) and [Wayland](wayland.md) | Selected executor and XKB data. User and Termux work without Shell. Shell clients use an app-UID server. Prepared chroot requires actual UID 0. No HOME, managed Desktop, Termux:X11 APK or privileged renderer. |
-| [Android windows in Linux](graphics.md#android-windows-in-linux) | Whole desktop, visible MagicDesk viewer, user consent, authorized service and working private display, task and input operations. Optional for both protocols. |
+| [Android windows in Linux](graphics.md#android-windows-in-linux) | Whole desktop, visible MagicDesk viewer, user consent, authorized service and working private display, task and input operations. Optional for both protocols. A connected capsule needs its own window grant, not managed Desktop. |
 | APK replacement | Authorized service and update grant. PackageInstaller and a separate worker own replacement; observe the exact update ID after reconnect. |
 | Virtual displays, background launch, task placement and Viewer control | Authorized service and corresponding framework methods. A direct output from our virtual display does not require mirroring another display. Existing-display mirrors require platform support and `READ_FRAME_BUFFER`. |
 | Protected display | Additionally `CAPTURE_SECURE_VIDEO_OUTPUT`, protected buffers and a secure output. Never requested for Android windows sent to Linux. |

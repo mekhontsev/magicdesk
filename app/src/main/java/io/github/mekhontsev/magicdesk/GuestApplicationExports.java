@@ -54,6 +54,10 @@ final class GuestApplicationExports {
             for (String file : java.util.List.of("libmagicdesk_mksh.so","libmagicdesk_pty_bridge.so",
                     "libmagicdesk_linux_settings.so", "libmagicdesk_guest_files.so", "libmagicdesk_descriptors.so"))
                 libraries.put(file,nativeDir.resolve(file));
+            for (var protocol : GraphicalProtocol.values()) {
+                String client = AndroidWindowEnvironment.helper(protocol);
+                libraries.put(client, nativeDir.resolve(client));
+            }
             byte[] icon=icon(context,GuestAppearance.read(execution,source).logo());
             byte[] config=new JSONObject().put("format",1).put("sourceId",source.id()).put("name",source.name())
                     .put("hostPackage",context.getPackageName()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -83,7 +87,8 @@ final class GuestApplicationExports {
 
     private static Map<String,byte[]> notices(Context context) throws IOException {
         var result=new LinkedHashMap<String,byte[]>();
-        for (String directory : java.util.List.of("licenses/guest-images","licenses/mksh","licenses/magicdesk","licenses/dbus"))
+        for (String directory : java.util.List.of("licenses/guest-images","licenses/mksh","licenses/magicdesk","licenses/dbus",
+                "licenses/android-window","licenses/wayland/wayland","licenses/wayland/protocols","licenses/wayland/ffi"))
             collectNotices(context,directory,result);
         try (var input=context.getAssets().open("termux-terminal-emulator/LICENSE")) {
             result.put("assets/licenses/terminal-emulator.txt",ByteStreams.readAll(input));

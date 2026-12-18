@@ -12,19 +12,39 @@ import static org.junit.Assert.*;
 public class EnvironmentCommandTest {
     @Test public void loginForwardsOnlyGrantedServicesAcrossInit() {
         assertTrue(EnvironmentCommand.login(HostConnection.Grant.NONE, true).isEmpty());
-        var x = new HostConnection.Grant(List.of(), false, false, true);
+        var x = new HostConnection.Grant(List.of(), false, false, "x11", false);
         assertTrue(EnvironmentCommand.login(x, false).isEmpty());
         String x11 = EnvironmentCommand.login(x, true).get(2);
         assertTrue(x11.contains("XAUTHORITY=" + LinuxConnectionContract.XAUTHORITY));
         assertFalse(x11.contains("--connected-login"));
         assertFalse(x11.contains("WEB_ENDPOINT"));
-        var web = new HostConnection.Grant(List.of(), false, true, false);
+        var web = new HostConnection.Grant(List.of(), false, true, null, false);
         String internet = EnvironmentCommand.login(web, true).get(2);
         assertTrue(internet.contains("MAGICDESK_WEB_ENDPOINT=" + LinuxConnectionContract.WEB_ENDPOINT));
         assertTrue(internet.contains("--connected-login"));
         assertFalse(internet.contains("XAUTHORITY"));
-        var automation = new HostConnection.Grant(List.of(), true, false, false);
+        var automation = new HostConnection.Grant(List.of(), true, false, null, false);
         assertEquals(EnvironmentCommand.login(web, false), EnvironmentCommand.login(automation, true));
+    }
+
+    @Test public void windowsUseTheSelectedClientWithoutRequiringAutomationOrAnInit() {
+        for (String protocol : List.of("x11", "wayland")) {
+            var windows = new HostConnection.Grant(List.of(), false, false, protocol, true);
+            assertTrue(windows.scoped());
+            for (boolean boot : new boolean[]{true, false}) {
+                var login = EnvironmentCommand.login(windows, boot).get(2);
+                assertTrue(login.contains("MAGICDESK_ANDROID=" + LinuxConnectionContract.HELPERS
+                        + "/libmagicdesk_window_" + protocol + ".so"));
+                assertTrue(login.contains("read -r MAGICDESK_WINDOW_TOKEN"));
+                assertTrue(login.contains("--session " + protocol + " -- --login"));
+                assertFalse(login.contains("--connected-login"));
+                assertEquals(boot && protocol.equals("x11"), login.contains("XAUTHORITY="));
+            }
+            var combined = new HostConnection.Grant(List.of(), true, true, protocol, true);
+            var login = EnvironmentCommand.login(combined, true).get(2);
+            assertTrue(login.contains("MAGICDESK_WEB_ENDPOINT="));
+            assertTrue(login.contains(LinuxConnectionContract.SESSION_HELPER + " --connected-login \"$SHELL\""));
+        }
     }
 
     @Test public void initUsesGuestRootOnceAndNeverStartsAfterFailedAccountLookup() throws Exception {

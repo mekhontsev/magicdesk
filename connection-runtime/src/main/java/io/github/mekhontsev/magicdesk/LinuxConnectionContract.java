@@ -11,13 +11,22 @@ public final class LinuxConnectionContract {
     public static final String PULSE_PATH = "/tmp/magicdesk-audio/pulse";
     public static final String WAYLAND_PATH = "/tmp/magicdesk-wayland/wayland-0";
     public static final String WEB_ENDPOINT = "/tmp/magicdesk-web.sock";
-    public static final String XAUTHORITY = "/tmp/magicdesk-xauthority/Xauthority";
+    public static final String CREDENTIALS = "/tmp/magicdesk-connection";
+    public static final String XAUTHORITY = CREDENTIALS + "/Xauthority";
+    public static final String WINDOW_SOCKET = "/tmp/magicdesk-window.sock";
+    public static final String WINDOW_TOKEN_FILE = "window-token";
+
+    public static String windowHelper(String protocol) {
+        if (!"x11".equals(protocol) && !"wayland".equals(protocol))
+            throw new IllegalArgumentException("Android windows require a graphics protocol");
+        return "libmagicdesk_window_" + protocol + ".so";
+    }
 
     public static List<String> launchArguments(int format, Map<String, String> endpoints) {
         return launchArguments(format, endpoints, null);
     }
 
-    public static List<String> launchArguments(int format, Map<String, String> endpoints, String authorityDirectory) {
+    public static List<String> launchArguments(int format, Map<String, String> endpoints, String credentials) {
         if (format != FORMAT) throw new IllegalArgumentException("Unsupported Linux connection format");
         var arguments = new java.util.ArrayList<String>();
         if (endpoints.get("pipewire")!=null || endpoints.get("pulse")!=null) {
@@ -41,6 +50,13 @@ public final class LinuxConnectionContract {
                     "--env","MAGICDESK_AUTOMATION_TOKEN="+token,"--env","MAGICDESK_AUTOMATION_HELPER="+SESSION_HELPER));
         }
         String protocol = endpoints.get("graphicsProtocol");
+        boolean windows = endpoints.containsKey("windowEndpoint") || endpoints.containsKey("windowToken");
+        if (windows) {
+            String token = endpoints.get("windowToken");
+            if (protocol == null || token == null || !token.matches("[0-9a-f]{64}"))
+                throw new IllegalArgumentException("Incomplete Android window grant");
+            arguments.addAll(List.of("--socket-path", WINDOW_SOCKET, endpoint(endpoints.get("windowEndpoint"))));
+        }
         if (protocol != null) {
             String graphics = endpoint(endpoints.get("graphicsEndpoint"));
             switch (protocol) {
@@ -50,17 +66,19 @@ public final class LinuxConnectionContract {
                     String display = endpoints.get("display");
                     if (display == null || !display.matches("[0-9]{1,5}") || Integer.parseInt(display) > 65535)
                         throw new IllegalArgumentException("Invalid X11 display");
-                    if (authorityDirectory == null || !authorityDirectory.startsWith("/"))
-                        throw new IllegalArgumentException("Private Xauthority directory is required");
                     String socket = "/tmp/.X11-unix/X" + display;
                     arguments.addAll(List.of("--socket-resource-path", socket, graphics,
                             "--socket-resource-abstract", socket, graphics,
-                            "--bind-ro-create", authorityDirectory, "/tmp/magicdesk-xauthority",
                             "--env", "DISPLAY=:" + display,
                             "--env", "XAUTHORITY=" + XAUTHORITY));
                 }
                 default -> throw new IllegalArgumentException("Unsupported graphics protocol");
             }
+        }
+        if (windows || "x11".equals(protocol)) {
+            if (credentials == null || !credentials.startsWith("/"))
+                throw new IllegalArgumentException("Private connection credentials are required");
+            arguments.addAll(List.of("--bind-ro-create", credentials, CREDENTIALS));
         }
         if (arguments.isEmpty()) throw new IllegalArgumentException("No Linux services granted");
         return List.copyOf(arguments);

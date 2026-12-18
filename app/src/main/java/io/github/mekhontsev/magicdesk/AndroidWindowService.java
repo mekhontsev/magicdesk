@@ -11,11 +11,13 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/** One whole-desktop session. The endpoint can only request a user-approved window. */
+/** One executor's grant on a whole desktop. Borrowing its display does not borrow its grants. */
 final class AndroidWindowService implements Closeable {
     private final ExecutorSocketEndpoint endpoint;
     private final String token, helper;
     private final Context context;
+    final String graphicsId;
+    final String callerPackage;
     private final boolean publishMenu;
     private boolean menuClaimed;
     private final Set<AndroidWindowTarget.Installation> permissions = new HashSet<>();
@@ -24,16 +26,33 @@ final class AndroidWindowService implements Closeable {
     private Handler worker;
     private boolean closed;
 
+    static boolean supports(GraphicalSessions.Session session) {
+        return session != null && session.desktop() && !session.application();
+    }
+
     AndroidWindowService(Context context, int uid, ExecutorSocketEndpoint.Factory factory,
             String graphicsId, GraphicalProtocol protocol) throws IOException {
+        this(context, uid, factory, graphicsId, protocol, null);
+    }
+
+    AndroidWindowService(Context context, int uid, ExecutorSocketEndpoint.Factory factory,
+            String graphicsId, GraphicalProtocol protocol, String callerPackage) throws IOException {
         this.context = context.getApplicationContext();
-        publishMenu = GraphicalPreferences.androidMenu(context);
+        this.graphicsId = graphicsId;
+        this.callerPackage = callerPackage;
+        publishMenu = callerPackage == null && GraphicalPreferences.androidMenu(context);
         byte[] random = new byte[32];
         new java.security.SecureRandom().nextBytes(random);
         token = Hex.encode(random);
         helper = context.getApplicationInfo().nativeLibraryDir + "/" + AndroidWindowEnvironment.helper(protocol);
         endpoint = new ExecutorSocketEndpoint(uid, 5000, factory,
-                socket -> admit(socket, graphicsId), error -> retire());
+                this::admit, error -> retire());
+    }
+
+    synchronized void describe(android.os.Bundle grant) {
+        if (closed) throw new IllegalStateException("Android window connection closed");
+        grant.putString("windowEndpoint", endpoint.name);
+        grant.putString("windowToken", token);
     }
 
     synchronized String exports() {
@@ -58,7 +77,7 @@ final class AndroidWindowService implements Closeable {
             permissions.add(target.installation());
     }
 
-    private synchronized void admit(ParcelFileDescriptor socket, String id) throws IOException {
+    private synchronized void admit(ParcelFileDescriptor socket) throws IOException {
         if (closed || peers.size() >= 4) return;
         var owned = ParcelFileDescriptor.dup(socket.getFileDescriptor());
         if (worker == null) {
@@ -66,7 +85,7 @@ final class AndroidWindowService implements Closeable {
             thread.start();
             worker = new Handler(thread.getLooper());
         }
-        var peer = new AndroidWindowPeer(worker, owned, id, this);
+        var peer = new AndroidWindowPeer(worker, owned, this);
         peers.add(peer);
         worker.post(() -> peer.start(token.getBytes(StandardCharsets.US_ASCII)));
     }

@@ -41,7 +41,7 @@ final class AutomationGraphics {
                 switch (operation) {
                     case "graphics.inspect_session" -> {
                         var links = new JSONArray();
-                        for (var link : session.androidWindows()) links.put(androidWindow(link, session.protocol()));
+                        for (var link : LinuxConnections.androidWindows(session)) links.put(androidWindow(link, session.protocol()));
                         return describe(session).put("androidWindows", links)
                                 .put("linuxSessions", LinuxAutomationLaunch.targets(session.id()));
                     }

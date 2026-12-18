@@ -14,7 +14,6 @@ import java.util.ArrayList;
 /** A Linux package name selects a candidate, never an intent, display or permission. */
 final class AndroidWindowConsent implements WaylandSessions.Listener {
     private final AndroidWindowPeer peer;
-    private final String id;
     private final Runnable changed = this::refresh;
     private final AndroidWindowService service;
     private final AndroidWindowCatalog catalog = new AndroidWindowCatalog();
@@ -26,8 +25,7 @@ final class AndroidWindowConsent implements WaylandSessions.Listener {
     private int output = -1;
     private boolean focused;
 
-    AndroidWindowConsent(String id, AndroidWindowPeer peer, AndroidWindowService service) {
-        this.id = id;
+    AndroidWindowConsent(AndroidWindowPeer peer, AndroidWindowService service) {
         this.peer = peer;
         this.service = service;
     }
@@ -36,7 +34,14 @@ final class AndroidWindowConsent implements WaylandSessions.Listener {
         if (!ended) catalog.load(context, peer::publish);
     }
 
-    String sessionId() { return id; }
+    String sessionId() { return service.graphicsId; }
+
+    // A display connection never grants access to the server owner's file namespace.
+    boolean canTransferFiles() { return service.callerPackage == null; }
+
+    private String identify(String message) {
+        return service.callerPackage == null ? message : service.callerPackage + "\n\n" + message;
+    }
 
     @Override public void changed() { }
     @Override public void clipboardChanged(AndroidContentPayload content) {
@@ -57,7 +62,7 @@ final class AndroidWindowConsent implements WaylandSessions.Listener {
         int length = Math.min(256, preview.length());
         String sample = preview.substring(0, length) + (length < preview.length() ? "…" : "");
         var prompt = UiDialogs.builder(host).setTitle(host.getString(title, app.label))
-                .setMessage(sample).setNegativeButton(android.R.string.cancel, null)
+                .setMessage(identify(sample)).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (d, which) -> {
                     if (drop != token || ended || host != visible()
                             || !dialog.getWindow().getDecorView().hasWindowFocus()) return;
@@ -86,8 +91,8 @@ final class AndroidWindowConsent implements WaylandSessions.Listener {
 
     void request(String packageName) {
         if (ended) return;
-        var session = GraphicalSessions.find(id);
-        if (session == null || !session.ready() || !session.desktop()) { peer.cancel(); return; }
+        var session = GraphicalSessions.find(sessionId());
+        if (!AndroidWindowService.supports(session) || !session.ready()) { peer.cancel(); return; }
         presentation = session.presentation();
         var host = visible();
         if (host == null || !host.hasWindowFocus()) { peer.cancel(); return; }
@@ -196,8 +201,8 @@ final class AndroidWindowConsent implements WaylandSessions.Listener {
         remember.setText(R.string.linux_window_remember);
         remember.setFilterTouchesWhenObscured(true);
         var builder = UiDialogs.builder(host).setTitle(R.string.linux_window_choose)
-                .setMessage(host.getString(moving ? R.string.linux_window_transfer : R.string.linux_window_consent,
-                        app.label, app.packageName))
+                .setMessage(identify(host.getString(moving ? R.string.linux_window_transfer : R.string.linux_window_consent,
+                        app.label, app.packageName)))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(moving ? R.string.linux_window_move : R.string.linux_window_allow, (d, which) -> {
                     if (ended || host != visible() || !dialog.getWindow().getDecorView().hasWindowFocus()) return;
@@ -218,7 +223,7 @@ final class AndroidWindowConsent implements WaylandSessions.Listener {
 
     private void accept(AndroidWindowTarget target) {
         accepted = true;
-        wayland = WaylandSessions.find(id);
+        wayland = WaylandSessions.find(sessionId());
         if (wayland != null) wayland.listen(this);
         peer.granted(target);
         refresh();

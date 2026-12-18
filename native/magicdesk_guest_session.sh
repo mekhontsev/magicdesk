@@ -97,7 +97,12 @@ if [ "$md_protocol" = x11-routed ]; then
     printf '%s' "$MAGICDESK_X11_AUTHORITY" | base64 -d > "$XAUTHORITY"
     unset MAGICDESK_X11_AUTHORITY
 fi
-if [ -n "${MAGICDESK_AUTOMATION_HELPER:-}" ] && [ -n "${MAGICDESK_AUTOMATION_SOCKET:-}" ] && [ -n "${MAGICDESK_AUTOMATION_TOKEN:-}" ]; then
+if [ "$1" = --login ]; then
+    # The login profile ran before menu setup. A connected terminal owns its optional bus.
+    shift
+    [ "$#" -gt 0 ] || exit 2
+    "$@"
+elif [ -n "${MAGICDESK_AUTOMATION_HELPER:-}" ] && [ -n "${MAGICDESK_AUTOMATION_SOCKET:-}" ] && [ -n "${MAGICDESK_AUTOMATION_TOKEN:-}" ]; then
     dbus-run-session -- "$MAGICDESK_AUTOMATION_HELPER" --automation "$@"
 else
     dbus-run-session -- "$@"

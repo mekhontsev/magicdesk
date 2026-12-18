@@ -1241,14 +1241,15 @@
     <string name="console_share_too_many">Demasiados archivos compartidos. Comparte menos archivos a la vez.</string>
     <string name="linux_connection_title">Conectar a MagicDesk</string>
     <string name="linux_connection_audio">Solo audio</string>
-    <string name="linux_connection_new_x11">Audio y nueva pantalla X11</string>
+    <string name="linux_connection_new_display">Audio y nueva pantalla %1$s</string>
     <string name="graphics_keyboard_hint">Integrados (ruta alternativa opcional)</string>
     <string name="linux_connection_graphics">Audio + %1$s: %2$s</string>
     <string name="linux_connection_permission">%1$s podrá usar el audio y la sesión gráfica seleccionados. Los clientes X11 comparten el acceso a su pantalla. No se concede acceso a comandos ni archivos.</string>
     <string name="linux_connection_connect">Conectar</string>
     <string name="linux_connection_pending">Conectando&#8230;</string>
     <string name="linux_connection_terminal">Sin audio ni pantalla</string>
-    <string name="linux_connection_scope">Elige qué conectar al próximo terminal de %1$s. Internet y la automatización se desactivan al cerrar la sesión o desconectar.</string>
+    <string name="linux_connection_scope">Elige servicios para el próximo terminal de %1$s. El acceso a las ventanas de Android, internet y la automatización termina al salir o desconectar.</string>
+    <string name="linux_connection_windows">Solicitar ventanas de Android (requiere el servicio privilegiado y confirmación en el visor)</string>
     <string name="linux_connection_internet">Acceso web temporal para el próximo terminal (sin red local)</string>
     <string name="linux_connection_mcp">Permitir a los clientes MCP autorizados inspeccionar y controlar Linux (incluida la ejecución de comandos con permiso de shell)</string>
     <string name="console_more_actions">Más acciones</string>

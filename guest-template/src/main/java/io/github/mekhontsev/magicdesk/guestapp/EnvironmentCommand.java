@@ -18,13 +18,23 @@ final class EnvironmentCommand {
     static List<String> login(HostConnection.Grant grant, boolean boot) {
         // Init forwards session variables selectively. Restore only paths granted to this terminal.
         String env = "";
-        if (boot && grant.x11())
+        if (boot && "x11".equals(grant.graphicsProtocol()))
             env += "export XAUTHORITY=" + LinuxConnectionContract.XAUTHORITY + "; ";
         if (boot && grant.internet())
             env += "export MAGICDESK_WEB_ENDPOINT=" + LinuxConnectionContract.WEB_ENDPOINT + "; ";
         if (!grant.scoped() && env.isEmpty()) return List.of();
-        String helper = grant.scoped() ? LinuxConnectionContract.SESSION_HELPER + " --connected-login " : "";
-        return List.of("/bin/sh", "-c", env + "exec " + helper + "\"$SHELL\" -l");
+        String helper = grant.automation() || grant.internet() ? LinuxConnectionContract.SESSION_HELPER + " --connected-login " : "";
+        if (!grant.windows()) return List.of("/bin/sh", "-c", env + "exec " + helper + "\"$SHELL\" -l");
+
+        // Read the credential after init has selected the account. Do not serialize it into an init command.
+        String protocol = grant.graphicsProtocol();
+        String client = LinuxConnectionContract.HELPERS + "/" + LinuxConnectionContract.windowHelper(protocol);
+        env += "IFS= read -r MAGICDESK_WINDOW_TOKEN < " + LinuxConnectionContract.CREDENTIALS + "/"
+                + LinuxConnectionContract.WINDOW_TOKEN_FILE + " || exit 1; "
+                + "export MAGICDESK_WINDOW_TOKEN MAGICDESK_WINDOW_SOCKET=" + LinuxConnectionContract.WINDOW_SOCKET
+                + " MAGICDESK_ANDROID=" + client + "; ";
+        return List.of("/bin/sh", "-c", env + "exec " + LinuxConnectionContract.HELPERS
+                + "/libmagicdesk_guest_files.so --session " + protocol + " -- --login " + helper + "\"$SHELL\"");
     }
 
     static String terminal(String runtime, String store, List<String> connections,

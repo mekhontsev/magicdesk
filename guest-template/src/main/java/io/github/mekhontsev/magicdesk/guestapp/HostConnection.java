@@ -26,10 +26,10 @@ final class HostConnection implements Closeable {
     private ILinuxConnection connection;
     private Grant grant = Grant.NONE;
 
-    record Grant(List<String> arguments, boolean automation, boolean internet, boolean x11) {
-        static final Grant NONE = new Grant(List.of(), false, false, false);
+    record Grant(List<String> arguments, boolean automation, boolean internet, String graphicsProtocol, boolean windows) {
+        static final Grant NONE = new Grant(List.of(), false, false, null, false);
 
-        boolean scoped() { return automation || internet; }
+        boolean scoped() { return automation || internet || windows; }
     }
 
     HostConnection(Context context, Runnable ended) throws Exception {
@@ -50,7 +50,8 @@ final class HostConnection implements Closeable {
     Intent request(boolean privateNetwork) {
         Bundle extras = new Bundle(); extras.putBinder("endpoints", endpoints);
         return new Intent(LinuxConnectionContract.ACTION).setPackage(hostPackage).putExtras(extras)
-                .putExtra("sessionServices",true).putExtra("privateNetwork",privateNetwork);
+                .putExtra("sessionServices",true).putExtra("privateNetwork",privateNetwork)
+                .putExtra("androidWindows",true);
     }
 
     void accept(Intent result) throws RemoteException, IOException {
@@ -70,21 +71,26 @@ final class HostConnection implements Closeable {
         var values = new java.util.HashMap<String, String>();
         values.put("pipewire", description.getString("pipewire"));
         values.put("pulse", description.getString("pulse"));
-        for (String key : List.of("graphicsProtocol", "graphicsEndpoint", "display","automationEndpoint","automationToken","internetEndpoint"))
+        for (String key : List.of("graphicsProtocol", "graphicsEndpoint", "display","automationEndpoint","automationToken",
+                "internetEndpoint", "windowEndpoint", "windowToken"))
             if (description.containsKey(key)) values.put(key,description.getString(key));
         synchronized (this) {
             if (closed) throw new IOException("Linux connection cancelled");
-            String authority = null;
-            if ("x11".equals(values.get("graphicsProtocol"))) {
+            boolean x11 = "x11".equals(values.get("graphicsProtocol"));
+            boolean windows = values.containsKey("windowEndpoint");
+            var directory = x11 || windows ? java.nio.file.Files.createTempDirectory(temporary, "connection-") : null;
+            if (directory != null) resources.reserve().attach(() -> removeCredentials(directory));
+            var args = LinuxConnectionContract.launchArguments(description.getInt("format"), values,
+                    directory == null ? null : directory.toString());
+            if (x11) {
                 byte[] auth=description.getByteArray("xauthority");
                 if (auth==null || auth.length==0 || auth.length>4096) throw new IOException("Invalid Xauthority grant");
-                var directory=java.nio.file.Files.createTempDirectory(temporary,"xauth-");
-                resources.reserve().attach(() -> removeAuthority(directory));
                 java.nio.file.Files.write(directory.resolve("Xauthority"),auth);
-                authority=directory.toString();
             }
-            grant = new Grant(LinuxConnectionContract.launchArguments(description.getInt("format"), values, authority),
-                    values.containsKey("automationEndpoint"), values.containsKey("internetEndpoint"), authority != null);
+            if (windows) java.nio.file.Files.write(directory.resolve(LinuxConnectionContract.WINDOW_TOKEN_FILE),
+                    (values.get("windowToken") + "\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            grant = new Grant(args, values.containsKey("automationEndpoint"), values.containsKey("internetEndpoint"),
+                    values.get("graphicsProtocol"), windows);
         }
     }
 
@@ -98,11 +104,12 @@ final class HostConnection implements Closeable {
         resources.close();
     }
 
-    private static void removeAuthority(java.nio.file.Path directory) {
+    private static void removeCredentials(java.nio.file.Path directory) {
         try {
             java.nio.file.Files.deleteIfExists(directory.resolve("Xauthority"));
+            java.nio.file.Files.deleteIfExists(directory.resolve(LinuxConnectionContract.WINDOW_TOKEN_FILE));
             java.nio.file.Files.deleteIfExists(directory);
         }
-        catch (IOException error) { android.util.Log.w("LinuxConnection","Cannot remove private authority",error); }
+        catch (IOException error) { android.util.Log.w("LinuxConnection","Cannot remove private credentials",error); }
     }
 }

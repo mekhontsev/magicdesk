@@ -1257,14 +1257,15 @@
     <string name="console_share_too_many">Слишком много файлов. Отправьте меньше файлов за один раз.</string>
     <string name="linux_connection_title">Подключиться к MagicDesk</string>
     <string name="linux_connection_audio">Только звук</string>
-    <string name="linux_connection_new_x11">Звук и новый экран X11</string>
+    <string name="linux_connection_new_display">Звук и новый экран %1$s</string>
     <string name="graphics_keyboard_hint">Встроенные данные (можно указать другой путь)</string>
     <string name="linux_connection_graphics">Звук + %1$s: %2$s</string>
     <string name="linux_connection_permission">%1$s сможет использовать выбранные звук и графическую сессию. Клиенты X11 имеют общий доступ к своему дисплею. Доступ к командам и файлам не предоставляется.</string>
     <string name="linux_connection_connect">Подключить</string>
     <string name="linux_connection_pending">Подключение&#8230;</string>
     <string name="linux_connection_terminal">Без звука и экрана</string>
-    <string name="linux_connection_scope">Выберите возможности для следующего терминала в %1$s. Доступ к интернету и автоматизации прекращается при завершении терминала или отключении.</string>
+    <string name="linux_connection_scope">Выберите возможности для следующего терминала в %1$s. Доступ к окнам Android, интернету и автоматизации прекращается при выходе или отключении.</string>
+    <string name="linux_connection_windows">Запрашивать окна Android (нужны привилегированная служба и подтверждение в окне просмотра)</string>
     <string name="linux_connection_internet">Временный веб-доступ для следующего терминала (без локальной сети)</string>
     <string name="linux_connection_mcp">Разрешить авторизованным MCP-клиентам просматривать и управлять Linux (включая выполнение команд при наличии права на shell)</string>
     <string name="console_more_actions">Другие действия</string>

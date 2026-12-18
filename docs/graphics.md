@@ -127,9 +127,11 @@ X11 WM_CLASS and Wayland app ID. No launch permission is exported.
    restored. Disconnecting just the whole-desktop viewer retains the session.
 
 The command is provided by MagicDesk, not by a distribution or by Shroot.
-Native Termux and guest sessions use the same client. The launch endpoint
-is scoped to a desktop session, not a Linux application or Capsule. It is
-independent of AT-SPI. Approval requires a focused viewer, the current Android
+Native Termux, guest desktops and [connected Linux Capsules](linux-applications.md#optional-magicdesk-connection)
+use the same client. A desktop and each connected capsule have separate
+launch endpoints and approvals, independent of AT-SPI. A capsule must opt
+in to window requests; it gets the picker, not the app catalog. A single
+Linux application cannot request windows. Approval requires a focused viewer, the current Android
 profile and the privileged service. Failure of display, placement or input
 support does not grant another identity or make Linux depend on that service.
 Loss of the owning service can destroy the private display. Reopen the app
@@ -171,7 +173,9 @@ losing the viewer cancels pending confirmation.
 XDND and Wayland negotiate copy only. A dedicated descriptor carries the
 selected format, never the clipboard or frame stream. File lists use the
 session's existing file access; only read grants for exported copies cross
-into the target app. The original stays in Linux. An expired or cancelled
+into the target app. A capsule has a separate filesystem, so its Android
+windows cannot exchange file paths via the host desktop. Inline data such
+as plain text does not need that mapping. The original stays in Linux. An expired or cancelled
 request cannot select another task. The inline limit is 65,536 characters;
 X11 selection data (including a file list, not the files) is limited to 1 MiB.
 
