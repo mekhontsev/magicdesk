@@ -32,11 +32,12 @@ final class McpAuthorizedBackend implements McpBackend {
                             .put("scope", mScope).put("permissions", access.toJson())));
         }
         final JSONObject result = mBackend.callTool(name, arguments);
-        // A content wait may outlive a permission change. Never return its captured UI after revocation.
-        if (McpAccessPolicy.required(name, arguments) == McpAccessPolicy.Permission.CONTENT
+        // A wait may outlive a permission change. Never return a captured UI or shell result after revocation.
+        var permission = McpAccessPolicy.required(name, arguments);
+        if ((permission == McpAccessPolicy.Permission.CONTENT || permission == McpAccessPolicy.Permission.SHELL)
                 && !mAccess.get().allows(name, arguments)) {
             return MagicDeskMcpBackend.actionResult(DesktopAutomationResult.failure(
-                    DesktopAutomationErrorCode.TOOL_DISABLED, "Content permission was revoked", false));
+                    DesktopAutomationErrorCode.TOOL_DISABLED, "Permission was revoked: " + permission.id, false));
         }
         if ("get_state".equals(name)) {
             result.getJSONObject("structuredContent").getJSONObject("data")

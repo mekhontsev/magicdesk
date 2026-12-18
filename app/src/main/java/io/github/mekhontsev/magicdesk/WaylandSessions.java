@@ -191,7 +191,7 @@ final class WaylandSessions {
                 if (!stopped() && connection != null) connection.setColorScheme(value);
             });
             MAIN.removeCallbacks(timeout);
-            if (startupCommand != null && !startupCommand.isBlank()) launchCommand(startupCommand, startupDirectory, true);
+            if (startupCommand != null && !startupCommand.isBlank()) launchCommand(startupCommand, startupDirectory, true, null);
             changed();
         }
 
@@ -438,10 +438,10 @@ final class WaylandSessions {
             if (!stopped()) for (var listener : listeners) listener.windowGesture(window, gesture);
         }
 
-        void execute(String command, String directory) {
+        void execute(String command, String directory, CommandExecution.Completion observer) {
             if (!execution.canExecuteHostCommand())
                 throw new IllegalStateException("Open another application through the selected Linux environment");
-            launchCommand(command, directory, false);
+            launchCommand(command, directory, false, observer);
         }
 
         private void commandFinished(boolean startup, Throwable failure) {
@@ -451,12 +451,12 @@ final class WaylandSessions {
             else changed();
         }
 
-        private void launchCommand(String command, String directory, boolean startup) {
+        private void launchCommand(String command, String directory, boolean startup, CommandExecution.Completion observer) {
             if (command == null || command.isBlank()) throw new IllegalArgumentException("Missing Wayland command");
             if (!ready()) throw new IllegalStateException("Wayland session is not ready");
             String cwd = DesktopExecWorkingDirectory.normalize(directory);
             var client = new HostedClientCommand(resources, "Wayland", startup,
-                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)));
+                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer);
             if (execution.hasNamedEndpoint() || execution.hasRoutedEndpoint()) {
                 client.start(WORK, completion -> execution.startEndpointClient(socket, command, cwd, completion));
                 return;

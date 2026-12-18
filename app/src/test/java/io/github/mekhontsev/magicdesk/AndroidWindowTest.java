@@ -129,7 +129,8 @@ public final class AndroidWindowTest {
                     void start(AndroidWindowTarget target, IWindowDisplayObserver observer) { this.observer = observer; }
                     void resize(VirtualDisplaySpec spec) { resizes++; }
                     IDisplayViewer viewer(int id) { views++; return new IDisplayViewer(); }
-                    boolean contains(int display) { return display == 90; }
+                    int id() { return 90; }
+                    boolean contains(int display) { return display == id(); }
                     void close() { closed++; }
                 }
                 static class IDisplayViewer {
@@ -190,6 +191,8 @@ public final class AndroidWindowTest {
                 public static void verify() throws Exception {
                     var window = start();
                     var original = DisplayOperations.last;
+                    window.receive(21, 713, -2, 0);
+                    check(window.link() == null, "unverified Android task published");
                     original.observer.changed(-1, -1, "", -1);
                     original.observer.changed(7, 10, "host", 1);
                     check(original.views == 0 && errors.isEmpty(), "attached before seeing selected app");
@@ -199,6 +202,10 @@ public final class AndroidWindowTest {
                     original.observer.changed(5, 10, "app", 0);
                     check(modes.equals(List.of(1, 0)), "lost or repeated immersive transition");
                     check(original.views == 1 && ready == 1 && AndroidWindowFrames.live == 1, "missing authorized output");
+                    var link = window.link();
+                    check(link.taskId() == 5 && link.displayId() == 90 && link.outputDisplayId() == 0
+                            && link.focused() && link.attached() && link.reportedPid() == 713
+                            && link.reportedWindow() == 4294967294L, "window identity or output confused");
                     check(window.hosts(new TaskRepository.TaskEntry(5,90,10,"app")), "own task not found");
                     check(!window.hosts(new TaskRepository.TaskEntry(5,0,10,"app")), "followed task to phone");
                     window.receive(17, 1, 4, 1);
@@ -213,10 +220,13 @@ public final class AndroidWindowTest {
                     window.receive(13, 0, 0, 0);
                     window.output(0, true);
                     check(original.closed == 0 && AndroidWindowFrames.live == 0 && original.views == 1, "hidden window retained output");
+                    check(!window.link().attached() && !window.link().focused() && window.link().taskId() == 5,
+                            "view detachment lost task identity");
                     window.receive(13, 1, 0, 0);
                     window.receive(10, 800, 600, 160);
                     window.receive(10, 800, 600, 240);
                     check(original.views == 2 && original.resizes == 1 && AndroidWindowFrames.live == 1, "density change recreated task");
+                    check(window.link().densityDpi() == 240 && window.link().attached(), "stale geometry after resize");
                     window.receive(17, 1, 4, 1);
                     check(!window.contentChannel.allowed, "stale output accepted drop");
                     window.receive(12, 0, 0, 0);

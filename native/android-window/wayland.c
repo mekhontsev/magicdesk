@@ -367,6 +367,7 @@ int md_run(struct md_window *w) {
     xdg_surface_add_listener(surface, &configure_events, w);
     struct xdg_toplevel *toplevel = app.toplevel = xdg_surface_get_toplevel(surface);
     xdg_toplevel_add_listener(toplevel, &toplevel_events, w);
+    md_send(w, MD_CLIENT, getpid(), (int32_t)wl_proxy_get_id((struct wl_proxy *)toplevel), 0);
     xdg_toplevel_set_title(toplevel, w->title);
     xdg_toplevel_set_app_id(toplevel, w->app_id);
     xdg_toplevel_set_min_size(toplevel, 320, 320);

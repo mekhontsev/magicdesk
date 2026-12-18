@@ -252,6 +252,17 @@ final class WindowTransitionHealthDiagnostics {
                     Collections.emptySet());
         }
 
+        org.json.JSONObject json() throws org.json.JSONException {
+            var data = new org.json.JSONObject().put("available", available);
+            if (!available) return data.put("error", error);
+            var rows = new org.json.JSONArray();
+            for (var session : sessions) rows.put(new org.json.JSONObject()
+                    .put("reason", session.reason).put("flags", session.flags).put("displayId", session.displayId)
+                    .put("displayPresent", liveDisplayIds.contains(session.displayId)));
+            return data.put("liveDisplayIds", new org.json.JSONArray(liveDisplayIds))
+                    .put("sessions", rows).put("staleTransitions", staleTransitions.size());
+        }
+
         boolean hasStaleTransitions() {
             return !staleTransitions.isEmpty();
         }

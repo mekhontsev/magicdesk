@@ -430,9 +430,22 @@ final class DesktopAutomationStateReader {
     }
 
     JSONObject diagnostics() throws JSONException {
-        return new JSONObject().put(
-                "report",
-                CompatibilityDiagnostics.buildReport(mContext).text);
+        return diagnostics("full");
+    }
+
+    JSONObject diagnostics(String section) throws JSONException {
+        var data = new JSONObject().put("section", section);
+        return switch (section) {
+            case "performance" -> data.put(section, WindowTransitionHealthDiagnostics.capture(mContext).json());
+            case "transitions" -> {
+                var queue = WindowTransitionHealthDiagnostics.captureShellTransitions();
+                yield data.put(section, new JSONObject().put("state", queue.state.name()).put("detail", queue.detail));
+            }
+            case "services" -> data.put(section, RuntimeCapabilities.current(ShellAccess.currentSnapshot(),
+                    TermuxIntegration.inspect(mContext)).toJson());
+            case "full" -> data.put("report", CompatibilityDiagnostics.buildReport(mContext).text);
+            default -> data.put("report", CompatibilityDiagnostics.section(mContext, section));
+        };
     }
 
     JSONObject selfTest() throws JSONException {

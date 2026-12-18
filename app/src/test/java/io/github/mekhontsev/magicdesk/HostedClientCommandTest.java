@@ -15,6 +15,19 @@ public final class HostedClientCommandTest {
             (startup, error) -> { assertTrue(startup); results.add(error); });
     private final AtomicInteger closes = new AtomicInteger();
 
+    @Test public void trackedFailureDoesNotPublishPrivateOutputAsSessionState() {
+        var observed = new AtomicInteger();
+        var tracked = new HostedClientCommand(owner, "X11", false, (start, cause) -> fail(),
+                (exit, output, error) -> {
+                    observed.incrementAndGet();
+                    assertEquals(7, exit);
+                    assertEquals("private output", output);
+                });
+        tracked.complete(7, "private output", null);
+        owner.close();
+        assertEquals(1, observed.get());
+    }
+
     @Test public void earlyExitWinsOverChannelCleanupAndLateHandle() {
         var delivery = new CompletableFuture<Void>();
         client.handoff(() -> delivery.completeExceptionally(new IOException("channel closed")), delivery);

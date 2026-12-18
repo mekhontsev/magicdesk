@@ -3,7 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import static io.github.mekhontsev.magicdesk.AutomationJsonArguments.requiredInt;
 
 import android.content.Context;
-import android.util.Base64;
 import android.view.Display;
 
 import org.json.JSONArray;
@@ -24,12 +23,12 @@ final class DesktopAutomationCapture {
 
     DesktopAutomationResult screenshot(final JSONObject args) {
         try {
-            final CaptureService.Image image = mCapture.capture(
-                    request(args, DesktopAutomationCapture::defaultDisplayId));
-            return DesktopAutomationResult.success(
-                    "screenshot captured", imageMetadata(image),
-                    new DesktopAutomationImage("image/png",
-                            Base64.encodeToString(image.png(), Base64.NO_WRAP)));
+            var request = request(args, DesktopAutomationCapture::defaultDisplayId);
+            var options = AutomationFrames.parse(args);
+            return options.observe(() -> {
+                var image = mCapture.capture(request, options.output());
+                return new AutomationFrames.Frame(imageMetadata(image, options.output()), image.digest(), image.png());
+            }, null);
         } catch (IllegalArgumentException | JSONException error) {
             return DesktopAutomationResult.failure(
                     DesktopAutomationErrorCode.INVALID_ARGUMENT,
@@ -87,33 +86,30 @@ final class DesktopAutomationCapture {
         if (args.has("taskId") && args.has("displayId")) {
             throw new IllegalArgumentException("taskId and displayId are mutually exclusive");
         }
-        final CaptureRequest.Region region;
-        if (args.has("region")) {
-            final JSONObject value = args.getJSONObject("region");
-            region = new CaptureRequest.Region(
-                    requiredInt(value, "left"), requiredInt(value, "top"),
-                    requiredInt(value, "right"), requiredInt(value, "bottom"));
-        } else {
-            region = null;
-        }
+        var region = args.has("region") ? region(args.getJSONObject("region")) : null;
         return args.has("taskId")
                 ? new CaptureRequest(CaptureRequest.Target.TASK, requiredInt(args, "taskId"), region)
                 : new CaptureRequest(CaptureRequest.Target.DISPLAY, displayId(args, defaultDisplayId), region);
     }
 
-    static JSONObject imageMetadata(final CaptureService.Image image) throws JSONException {
+    static CaptureRequest.Region region(JSONObject value) {
+        return new CaptureRequest.Region(requiredInt(value, "left"), requiredInt(value, "top"),
+                requiredInt(value, "right"), requiredInt(value, "bottom"));
+    }
+
+    static JSONObject imageMetadata(final CaptureService.Image image, CaptureRequest.Output options) throws JSONException {
         final CaptureRequest.Region region = image.region();
+        int[] size = CaptureScaling.fittedSize(region.width(), region.height(), options.maxWidth(), options.maxHeight());
         final boolean task = image.request().target() == CaptureRequest.Target.TASK;
         final JSONObject data = new JSONObject()
                 .put("sourceType", task ? "task" : "display")
                 .put(task ? "taskId" : "displayId", image.request().id())
                 .put("captureSource", (task ? "t:" : "l:") + image.request().id())
-                .put("width", region.width()).put("height", region.height())
+                .put("width", size[0]).put("height", size[1])
                 .put("sourceWidth", image.sourceWidth()).put("sourceHeight", image.sourceHeight())
                 .put("rotation", image.rotation())
                 .put("sourceBounds", new JSONObject().put("left", region.left()).put("top", region.top())
-                        .put("right", region.right()).put("bottom", region.bottom()))
-                .put("mimeType", "image/png");
+                        .put("right", region.right()).put("bottom", region.bottom()));
         if (task) {
             final TaskCapture.Info info = image.task();
             data.put("taskWidth", info.taskWidth()).put("taskHeight", info.taskHeight())

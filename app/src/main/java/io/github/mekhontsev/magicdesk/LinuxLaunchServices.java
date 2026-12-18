@@ -106,6 +106,10 @@ final class LinuxLaunchServices implements Closeable {
         return venus == null ? done : venus.observe(done);
     }
 
+    static java.util.List<AndroidWindow.Link> links(LinuxLaunchServices services) {
+        return services == null || services.windows == null ? java.util.List.of() : services.windows.links();
+    }
+
     String command(String command, String shell) {
         if (!nativeEnvironment || automation == null) return command;
         return LinuxAutomationEnvironment.command(command, shell);

@@ -16,6 +16,7 @@ public final class HostedImageOutput implements AutoCloseable {
     private Image latest;
     private long sequence, received;
     private boolean closed;
+    private java.util.concurrent.CountDownLatch pending;
     private String failure = "";
     private final Runnable readiness;
 
@@ -44,6 +45,26 @@ public final class HostedImageOutput implements AutoCloseable {
     public synchronized long sequence() { return sequence; }
     public synchronized String failure() { return failure; }
 
+    public boolean awaitFrame(long after, long timeoutMillis) throws IOException, InterruptedException {
+        java.util.concurrent.CountDownLatch latch;
+        synchronized (this) {
+            if (!ready()) throw new IOException("Offscreen output unavailable");
+            if (sequence != after) return true;
+            if (pending == null) pending = new java.util.concurrent.CountDownLatch(1);
+            latch = pending;
+        }
+        // EVENT_WAIT: a new frame, acquisition failure or close wakes all consumers of this revision.
+        if (!latch.await(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)) return false;
+        synchronized (this) {
+            if (!ready()) throw new IOException("Offscreen output unavailable");
+            return sequence != after;
+        }
+    }
+
+    private void signal() {
+        if (pending != null) { pending.countDown(); pending = null; }
+    }
+
     private void receive(ImageReader source) {
         boolean changed;
         synchronized (this) {
@@ -62,6 +83,7 @@ public final class HostedImageOutput implements AutoCloseable {
                 changed = failure.isEmpty();
                 failure = error.toString();
             }
+            signal();
         }
         if (changed) readiness.run();
     }
@@ -94,6 +116,7 @@ public final class HostedImageOutput implements AutoCloseable {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        signal();
         // ImageReader.close releases its listener and every image acquired from it.
         latest = null;
         reader.close();

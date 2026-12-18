@@ -13,50 +13,57 @@ import java.io.OutputStream;
 
 /** On-demand capture. Callers own selection and publication, not a second capture backend. */
 final class CaptureService {
-    private static final int MAX_CAPTURE_BYTES = 32 * 1024 * 1024;
+    static final int MAX_CAPTURE_BYTES = 32 * 1024 * 1024;
     private final Context mContext;
 
     CaptureService(final Context context) { mContext = context.getApplicationContext(); }
 
-    Image capture(final CaptureRequest request) throws IOException {
+    Image capture(final CaptureRequest request, CaptureRequest.Output options) throws IOException {
         if (request == null) throw new IllegalArgumentException("capture request is required");
-        if (request.target() == CaptureRequest.Target.TASK) return captureTask(request);
+        if (request.target() == CaptureRequest.Target.TASK) return captureTask(request, options);
         final var output = new ByteArrayOutputStream();
-        final Frame display = writeDisplay(request, output, MAX_CAPTURE_BYTES);
+        final Frame display = resolve(request.id());
+        final var region = request.regionFor(display.width(), display.height());
+        final String digest = writeDisplay(display, region, output, options);
         return new Image(request, display.width(), display.height(), display.rotation(),
-                request.regionFor(display.width(), display.height()), output.toByteArray(), null);
+                region, output.size() == 0 ? null : output.toByteArray(), null, digest);
     }
 
     void writeDisplayPng(int displayId, OutputStream output) throws IOException {
-        writeDisplay(new CaptureRequest(CaptureRequest.Target.DISPLAY, displayId, null),
-                output, Long.MAX_VALUE);
+        var display = resolve(displayId);
+        writeDisplay(display, new CaptureRequest.Region(0, 0, display.width(), display.height()), output, null);
     }
 
-    private Frame writeDisplay(CaptureRequest request, OutputStream output, long limit) throws IOException {
-        final Frame display = resolve(request.id());
-        final CaptureRequest.Region region = request.regionFor(display.width(), display.height());
-        CaptureRequest.requireDisplayOutput(region.width(), region.height());
+    private String writeDisplay(Frame display, CaptureRequest.Region region, OutputStream output,
+            CaptureRequest.Output options) throws IOException {
+        int[] size = CaptureScaling.fittedSize(region.width(), region.height(),
+                options == null ? 0 : options.maxWidth(), options == null ? 0 : options.maxHeight());
+        CaptureRequest.requireDisplayOutput(size[0], size[1]);
+        String digest;
         try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(
                 ShellAccess.openDisplayCapture(display.source(),
                         new Rect(region.left(), region.top(), region.right(), region.bottom()),
-                        region.width(), region.height()))) {
-            copyPng(input, output, limit);
+                        size[0], size[1], options == null ? null : options.baseline(), options != null && options.metadataOnly()))) {
+            digest = readFrame(input, output, options);
         }
         // Reject an observed geometry change instead of returning stale coordinate metadata.
         display.requireSameGeometry(resolve(display.displayId()));
-        return display;
+        return digest;
     }
 
-    private Image captureTask(final CaptureRequest request) throws IOException {
+    private Image captureTask(final CaptureRequest request, CaptureRequest.Output options) throws IOException {
         final CaptureRequest.Region region = request.region();
         final Rect crop = region == null ? null
                 : new Rect(region.left(), region.top(), region.right(), region.bottom());
-        try (TaskCapture capture = ShellAccess.openTaskCapture(request.id(), crop, 0, 0);
+        try (TaskCapture capture = ShellAccess.openTaskCapture(request.id(), crop, options.maxWidth(), options.maxHeight(),
+                    options.baseline(), options.metadataOnly());
              InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(capture.png)) {
             final TaskCapture.Info info = capture.info;
             if (info.taskId() != request.id()) throw new IOException("task capture identity mismatch");
+            var output = new ByteArrayOutputStream();
+            String digest = readFrame(input, output, options);
             return new Image(request, info.width(), info.height(), info.rotation(),
-                    request.regionFor(info.width(), info.height()), readBounded(input), info);
+                    request.regionFor(info.width(), info.height()), output.size() == 0 ? null : output.toByteArray(), info, digest);
         }
     }
 
@@ -81,10 +88,17 @@ final class CaptureService {
         return new Frame(displayId, size.width, size.height, target.getRotation());
     }
 
-    private static byte[] readBounded(final InputStream input) throws IOException {
-        final ByteArrayOutputStream output = new ByteArrayOutputStream();
-        copyPng(input, output, MAX_CAPTURE_BYTES);
-        return output.toByteArray();
+    private static String readFrame(InputStream input, OutputStream output, CaptureRequest.Output options) throws IOException {
+        if (options == null) {
+            copyPng(input, output, Long.MAX_VALUE);
+            return null;
+        }
+        byte[] digest = new byte[CaptureFingerprint.BYTES];
+        new java.io.DataInputStream(input).readFully(digest);
+        String hash = Hex.encode(digest);
+        if (options.needsImage(hash)) copyPng(input, output, MAX_CAPTURE_BYTES);
+        else if (input.read() != -1) throw new IOException("Unexpected frame payload");
+        return hash;
     }
 
     static void copyPng(InputStream input, OutputStream output, long limit) throws IOException {
@@ -114,6 +128,6 @@ final class CaptureService {
     }
 
     record Image(CaptureRequest request, int sourceWidth, int sourceHeight, int rotation,
-            CaptureRequest.Region region, byte[] png, TaskCapture.Info task) { }
+            CaptureRequest.Region region, byte[] png, TaskCapture.Info task, String digest) { }
     record Samples(Frame display, int[] colors) { }
 }

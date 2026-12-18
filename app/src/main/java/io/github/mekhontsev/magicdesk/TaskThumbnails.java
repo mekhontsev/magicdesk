@@ -50,7 +50,7 @@ final class TaskThumbnails {
     }
 
     private static Bitmap capture(final int taskId, final int maxWidth, final int maxHeight) {
-        try (TaskCapture capture = ShellAccess.openTaskCapture(taskId, null, maxWidth, maxHeight);
+        try (TaskCapture capture = ShellAccess.openTaskCapture(taskId, null, maxWidth, maxHeight, null, false);
              InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(capture.png)) {
             return BitmapFactory.decodeStream(input);
         } catch (IOException | RuntimeException error) {

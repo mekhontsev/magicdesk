@@ -35,7 +35,9 @@ public final class LinuxLaunchServicesTest {
                     ExecutorEndpointBroker(Context ctx,CommandExecution cmd, java.util.function.Consumer<Throwable> failed)
                             throws IOException {super("broker");}
                 }
+                static class AndroidWindow { record Link(int taskId) {} }
                 static class AndroidWindowService extends Lease {
+                    List<AndroidWindow.Link> links() { return List.of(new AndroidWindow.Link(17)); }
                     AndroidWindowService(Context ctx,int uid,Object factory,String id,GraphicalProtocol p)
                             throws IOException {super("windows");}
                 }
@@ -58,6 +60,7 @@ public final class LinuxLaunchServicesTest {
                     events.clear(); reject=false;
                     var services=LinuxLaunchServices.prepare(null,cmd,"id","",GraphicalProtocol.WAYLAND,true,true);
                     check(services.exports("/runtime").endsWith("menu:/runtime"),"missing native menu");
+                    check(LinuxLaunchServices.links(services).get(0).taskId() == 17, "missing window link");
                     try { services.close(); throw new AssertionError("release error lost"); }
                     catch(IllegalStateException expected){check(expected.getMessage().equals("gamepad"),"release cause");}
                     services.close();
@@ -65,6 +68,7 @@ public final class LinuxLaunchServicesTest {
                     events.clear();
                     var early=LinuxLaunchServices.prepare(null,cmd,"id","",GraphicalProtocol.X11,false,false);
                     check(early.exports("/runtime").equals(early.exports()),"menu without a desktop");
+                    check(LinuxLaunchServices.links(early).isEmpty(), "link without a desktop");
                     var handle=early.start(done->{
                         done.complete(0,"out",null);
                         return () -> events.add("late-server");

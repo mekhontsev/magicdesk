@@ -426,7 +426,7 @@ public final class ShellAccess {
             final DisplayCaptureSource source,
             final Rect crop,
             final int outputWidth,
-            final int outputHeight) throws IOException {
+            final int outputHeight, String baseline, boolean metadataOnly) throws IOException {
         if (source == null || crop == null) {
             throw new IllegalArgumentException("display capture is required");
         }
@@ -439,7 +439,7 @@ public final class ShellAccess {
                             crop.right,
                             crop.bottom,
                             outputWidth,
-                            outputHeight);
+                            outputHeight, baseline, metadataOnly);
             if (descriptor == null) {
                 throw new IOException(
                         "shell service returned no display capture");
@@ -457,10 +457,10 @@ public final class ShellAccess {
 
     /** Opens a fresh task frame; a positive maximum scales the PNG down to fit it. */
     static TaskCapture openTaskCapture(final int taskId, final Rect crop,
-            final int maxWidth, final int maxHeight) throws IOException {
+            final int maxWidth, final int maxHeight, String baseline, boolean metadataOnly) throws IOException {
         try {
             final TaskCapture capture = requireService().openTaskCapture(
-                    taskId, crop, maxWidth, maxHeight);
+                    taskId, crop, maxWidth, maxHeight, baseline, metadataOnly);
             if (capture == null) throw new IOException("shell service returned no task capture");
             return capture;
         } catch (IllegalArgumentException error) {
@@ -1464,6 +1464,14 @@ public final class ShellAccess {
         } catch (RemoteException | RuntimeException error) {
             handleServiceFailure(error);
             throw new IOException("virtual display removal failed: " + usefulMessage(error), error);
+        }
+    }
+
+    static IPointerGesture openPointerGesture(int display, int button, IBinder owner) throws IOException {
+        try { return requireService().openPointerGesture(display, button, owner); }
+        catch (RemoteException error) {
+            handleServiceFailure(error);
+            throw new IOException("Pointer service unavailable", error);
         }
     }
 

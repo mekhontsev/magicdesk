@@ -51,6 +51,7 @@ final class LinuxBusConnection implements Closeable, DbusSubscriptions.Peer {
         request(add ? 2 : 3, bus, new JSONObject().put("rule", rule), timeout);
     }
     String privateBusAddress() { return alive() ? context.optString("privateBusAddress") : ""; }
+    long agentPid() { return context.optLong("agentPid"); }
     void awaitReady() throws IOException { await(hello, 5000); }
     JSONObject context() throws IOException, JSONException {
         awaitReady(); return new JSONObject(context.toString());

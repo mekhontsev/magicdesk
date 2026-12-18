@@ -150,7 +150,9 @@ public final class AutomationCommandCatalogTest {
         final var capture = tool(tools, "capture_screenshot");
         final var input = capture.getJSONObject("inputSchema");
         final var properties = input.getJSONObject("properties");
-        assertEquals(5, properties.length());
+        assertEquals(10, properties.length());
+        for (String option : Set.of("maxWidth", "maxHeight", "metadataOnly", "ifChangedSince", "timeoutMillis"))
+            assertTrue(option, properties.has(option));
         assertTrue(properties.has("graphicsSessionId"));
         assertTrue(properties.has("windowId"));
         assertTrue(input.has("allOf"));

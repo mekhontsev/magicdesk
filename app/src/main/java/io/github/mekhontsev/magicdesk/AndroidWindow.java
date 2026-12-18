@@ -25,6 +25,19 @@ final class AndroidWindow implements AutoCloseable {
     private IDisplayViewer viewer;
     private AndroidWindowFrames frames;
     private AndroidWindowInput input;
+    record Link(int taskId, int displayId, String packageName, int outputDisplayId, boolean attached,
+            boolean focused, int width, int height, int densityDpi, int reportedPid, long reportedWindow) { }
+    private volatile Link link;
+    private int reportedPid;
+    private long reportedWindow;
+
+    Link link() { return link; }
+
+    private void publish() {
+        if (started && !closed) link = new Link(observedTask, display.id(), grant.app().packageName, output,
+                viewer != null, viewer != null && focused && clientFocus, size.width, size.height, size.densityDpi,
+                reportedPid, reportedWindow);
+    }
 
     AndroidWindow(Handler handler, int socket, AndroidWindowTarget grant,
             Consumer<Throwable> end, Runnable ready, java.util.function.IntConsumer fullscreen, AndroidWindowContent contentChannel) {
@@ -57,6 +70,7 @@ final class AndroidWindow implements AutoCloseable {
                 clientFocus = a == 1;
                 if (!clientFocus) contentChannel.cancelPaste();
                 if (!clientFocus) blurInput();
+                publish();
             }
             case 13 -> {
                 visible = a == 1;
@@ -73,6 +87,13 @@ final class AndroidWindow implements AutoCloseable {
                 contentChannel.request(a, b, available ? display : null, observedTask, paste);
             }
             case 19, 20 -> contentChannel.drag.response(a, type == 19);
+            case 21 -> {
+                // Client-local telemetry only. Never use these values for placement, input or admission.
+                if (reportedPid != 0 || a <= 0 || b == 0) throw new IOException("Invalid window identity");
+                reportedPid = a;
+                reportedWindow = Integer.toUnsignedLong(b);
+                publish();
+            }
             default -> throw new IOException("Unknown Android window request");
         }
     }
@@ -108,6 +129,7 @@ final class AndroidWindow implements AutoCloseable {
             if (input != null) input.blur();
             display.resize(next);
             if (viewer != null) attach();
+            publish();
         }
     }
 
@@ -165,10 +187,12 @@ final class AndroidWindow implements AutoCloseable {
     }
 
     private void syncViewer() throws IOException, RemoteException {
-        if (!started || !visible || output < 0) { detach(); return; }
-        if (viewer != null) return;
-        viewer = display.viewer(DesktopDisplayCatalog.require(output, null));
-        attach();
+        if (!started || !visible || output < 0) detach();
+        else if (viewer == null) {
+            viewer = display.viewer(DesktopDisplayCatalog.require(output, null));
+            attach();
+        }
+        publish();
     }
 
     private void attach() throws IOException, RemoteException {
@@ -199,6 +223,7 @@ final class AndroidWindow implements AutoCloseable {
     @Override public void close() {
         contentChannel.drag.close();
         closed = true;
+        link = null;
         try { detach(); }
         finally { if (display != null) display.close(); }
     }

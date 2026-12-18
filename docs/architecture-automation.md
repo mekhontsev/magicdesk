@@ -145,14 +145,15 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   CLI. `AutomationCommandArguments` checks the catalog's declared field types,
   nested objects, array items, numeric bounds and target combinations before
   dispatch. Services validate runtime state and domain-specific payloads.
-  `MagicDeskMcpBackend` adapts results and
-  adds MCP permission descriptions. `McpAuthorizedBackend` checks a live, listener-specific
+  `MagicDeskMcpBackend` adapts results and projects root-level target alternatives
+  into tool descriptions so clients retain named inputs. Server validation still
+  uses the complete command catalog. `McpAuthorizedBackend` checks a live, listener-specific
   `McpAccessPolicy` before every command. The complete catalog and permission
   descriptions remain stable when grants change; unknown tools fail closed.
   Local and network tokens and permission sets are independent. The optional
   network transport is HTTP, not TLS, and requires a trusted test LAN or VPN.
   External UI inspection/waits require `content`; UI actions, injected gestures
-  and awake leases require `input_tests`. Content authorization is checked again
+  and awake leases require `input_tests`. Content and shell authorization are checked again
   before returning a result that may have outlived a permission change.
 - `MagicDeskCli` runs from the APK through Android `app_process`. Its parser
   derives options/help directly from the shared catalog and calls the same
@@ -403,7 +404,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
 
 - `CaptureRequest` describes an explicit display or task and an optional immutable pixel
   rectangle. `CaptureService` resolves geometry, validates selection,
-  and asks the existing shell capture backend for one cropped PNG pipe or one
+  and asks the existing shell capture backend for one cropped frame pipe or one
   bounded pixel batch. It is independent of MCP, accessibility and Desktop;
   selection and publication belong to its callers. It rejects observed display
   geometry changes rather than returning stale coordinate metadata. Metrics
@@ -417,6 +418,12 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   default display or changes focus. Its frame metadata and reliable PNG pipe
   arrive in one typed `TaskCapture` reply; only that frame supplies dimensions
   and rotation. Display/element rectangles remain visible-composition captures.
+  `CaptureScaling` fits all three sources. For automation the producer sends a
+  SHA-256 pixel digest before any PNG, skipping compression and image transfer
+  for unchanged or metadata-only frames. Thumbnail and gallery callers retain
+  plain PNG pipes with no fingerprint computation.
+  `AutomationFrames` reuses offscreen frame notifications. Only explicit,
+  bounded Android surface-change waits resample sources without callbacks.
 - `MagicDeskAppFunctionService` is the Android 16 system-agent adapter. Android
   protects it with `BIND_APP_FUNCTION_SERVICE`; resource gating disables the
   component below Android 16. It exposes only a small non-shell subset and

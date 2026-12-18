@@ -110,10 +110,15 @@ final class LinuxAutomationLaunch implements Closeable {
         return target;
     }
     static JSONArray targets() throws JSONException {
+        return targets(null);
+    }
+    static JSONArray targets(String graphicsId) throws JSONException {
         JSONArray list = new JSONArray();
-        for (Target target : TARGETS.values()) if (target.bus.alive()) list.put(new JSONObject()
+        for (Target target : TARGETS.values()) if ((graphicsId == null || graphicsId.equals(target.graphicsId))
+                && target.bus.alive()) list.put(new JSONObject()
                 .put("sessionId", target.bus.id).put("backend", "atspi").put("graphicsSessionId", target.graphicsId)
-                .put("environment", target.environment).put("executorUid", target.uid));
+                .put("environment", target.environment).put("executorUid", target.uid)
+                .put("agentPid", target.bus.agentPid()));
         return list;
     }
     ExecutorSocketEndpoint endpoint(Target target, ExecutorSocketEndpoint.Sink sink, java.util.function.Consumer<Throwable> failed) throws IOException {

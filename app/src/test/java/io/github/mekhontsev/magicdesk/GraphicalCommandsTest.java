@@ -103,17 +103,21 @@ public final class GraphicalCommandsTest {
                 }
                 static class SystemClock { static long uptimeMillis() { return 1; } }
                 boolean closed; Image latest; long sequence, received; String failure = "";
+                java.util.concurrent.CountDownLatch pending;
                 int changes;
                 Runnable readiness = () -> {
                     check(!Thread.holdsLock(this), "output monitor held during notification");
                     changes++;
                 };
-                public static void verify() {
+                public static void verify() throws Exception {
                     Fixture f = new Fixture();
                     ImageReader reader = new ImageReader();
                     f.receive(reader);
                     Image first = f.latest;
+                    check(!f.awaitFrame(1, 1), "unchanged revision should time out");
+                    var latch = f.pending;
                     f.receive(reader);
+                    check(latch.getCount() == 0 && f.awaitFrame(1, 1), "missed frame notification");
                     check(first.closed && f.changes == 1, "steady frames leaked or repeatedly notified");
                     reader.fail = true;
                     f.receive(reader); f.receive(reader);
@@ -122,7 +126,7 @@ public final class GraphicalCommandsTest {
                     f.receive(reader);
                     check(f.ready() && f.changes == 3 && f.sequence == 3, "valid frames did not restore readiness");
                 }
-                """ + RuntimeSourceFixture.methods(source, "receive", "ready"));
+                """ + RuntimeSourceFixture.methods(source, "receive", "ready", "signal", "awaitFrame"));
     }
 
     @Test public void launcherScaleUsesEveryExecutorAndPreservesRecentTermuxIdentity() throws Exception {

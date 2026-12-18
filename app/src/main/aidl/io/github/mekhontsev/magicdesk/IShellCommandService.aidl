@@ -283,7 +283,7 @@ interface IShellCommandService {
         int right,
         int bottom,
         int outputWidth,
-        int outputHeight) = 82;
+        int outputHeight, @nullable String baseline, boolean metadataOnly) = 82;
 
     int[] captureDisplayPixels(
         String captureSource,
@@ -482,7 +482,8 @@ interface IShellCommandService {
     boolean canCreateProtectedDisplay() = 141;
     void releaseDesktopTasks(int displayId, in int[] taskIds) = 142;
     String getHardwareKeyboardLayouts() = 143;
-    TaskCapture openTaskCapture(int taskId, in Rect region, int maxWidth, int maxHeight) = 144;
+    TaskCapture openTaskCapture(int taskId, in Rect region, int maxWidth, int maxHeight,
+        @nullable String baseline, boolean metadataOnly) = 144;
     boolean canCreateAlwaysUnlockedDisplay() = 145;
     io.github.mekhontsev.magicdesk.IBackgroundWorkLease acquireBackgroundWork(
         int displayId, String uniqueId, int appUid, long durationMillis,
@@ -519,4 +520,6 @@ interface IShellCommandService {
     void deliverWindowContent(int displayId, String uniqueId, IBinder ownerToken, int taskId,
         in Intent content) = 171;
     void prepareWindowDrop(int displayId, String uniqueId, IBinder ownerToken) = 172;
+    io.github.mekhontsev.magicdesk.IPointerGesture openPointerGesture(
+        int displayId, int button, IBinder owner) = 173;
 }

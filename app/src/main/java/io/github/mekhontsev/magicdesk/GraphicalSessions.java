@@ -23,6 +23,7 @@ final class GraphicalSessions {
         String name();
         GraphicalProtocol protocol();
         Identity identity();
+        List<AndroidWindow.Link> androidWindows();
         default Map<String, Object> details() { return Map.of(); }
         default Map<String, Object> windowDetails(long window) { return Map.of(); }
         String state();
@@ -39,7 +40,8 @@ final class GraphicalSessions {
         void detachViewer(int taskId);
         void listen(Runnable listener);
         void unlisten(Runnable listener);
-        void execute(String command, String directory);
+        default void execute(String command, String directory) { execute(command, directory, null); }
+        void execute(String command, String directory, CommandExecution.Completion observer);
         void close();
         Intent windowIntent(Context context, long window);
         int hostTaskId(long window);
@@ -165,6 +167,7 @@ final class GraphicalSessions {
         public String name() { return session.name; }
         public GraphicalProtocol protocol() { return GraphicalProtocol.X11; }
         public Identity identity() { return new Identity(session.execution.commands.backend, session.execution.commands.uid, session.execution.serverUid); }
+        public List<AndroidWindow.Link> androidWindows() { return session.execution.androidWindows(); }
         public Map<String, Object> details() {
             return Map.of("display", session.display(), "dpi", session.dpi(),
                     "application", session.application, "fileEnvironment", session.fileEnvironment());
@@ -222,9 +225,9 @@ final class GraphicalSessions {
             listeners.put(listener, adapter); session.listen(adapter);
         }
         public void unlisten(Runnable listener) { var adapter = listeners.remove(listener); if (adapter != null) session.unlisten(adapter); }
-        public void execute(String command, String directory) {
+        public void execute(String command, String directory, CommandExecution.Completion observer) {
             String cwd = DesktopExecWorkingDirectory.normalize(directory);
-            session.execute(cwd.isEmpty() ? command : "cd -- " + ShellCommandLine.quote(cwd) + " || exit\n" + command);
+            session.execute(cwd.isEmpty() ? command : "cd -- " + ShellCommandLine.quote(cwd) + " || exit\n" + command, observer);
         }
         public void close() { session.close(); }
         public Intent windowIntent(Context context, long window) { session.claimWindow(window); return X11Activity.windowIntent(context, session, window); }
@@ -252,6 +255,7 @@ final class GraphicalSessions {
         public String name() { return session.name; }
         public GraphicalProtocol protocol() { return GraphicalProtocol.WAYLAND; }
         public Identity identity() { return new Identity(session.execution.commands.backend, session.execution.commands.uid, session.execution.serverUid); }
+        public List<AndroidWindow.Link> androidWindows() { return session.execution.androidWindows(); }
         public String state() { return session.state(); }
         public String error() { return session.error(); }
         public HostedApplicationLifetime lifetime() { return session.applicationLifetime; }
@@ -300,7 +304,9 @@ final class GraphicalSessions {
         public void unlisten(Runnable listener) { var adapter = listeners.remove(listener); if (adapter != null) session.unlisten(adapter); }
         public void watch(Activity activity) { session.presentation.host(activity); }
         public void unwatch(Activity activity) { session.presentation.hostRemoved(activity, 0, false); }
-        public void execute(String command, String directory) { session.execute(command, directory); }
+        public void execute(String command, String directory, CommandExecution.Completion observer) {
+            session.execute(command, directory, observer);
+        }
         public void close() { session.close(); }
         public int hostTaskId(long window) { return session.hostTaskId(window); }
         public void recordUse(long window, RecentLaunchScope scope) { session.recordUse(scope); }

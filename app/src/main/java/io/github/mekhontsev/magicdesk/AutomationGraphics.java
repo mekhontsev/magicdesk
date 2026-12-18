@@ -5,7 +5,7 @@ import org.json.JSONObject;
 
 /** Thin adapter to the same retained graphical sessions used by the manager. */
 final class AutomationGraphics {
-    static DesktopAutomationResult execute(String operation, JSONObject args) {
+    static DesktopAutomationResult execute(String operation, JSONObject args, AutomationOperations operations) {
         if (operation.equals("graphics.inspect_window")) return AutomationGraphicsInspection.inspect(args);
         if (operation.equals("graphics.open_window")) {
             var prepared = AutomationMainThread.submit(() -> {
@@ -39,10 +39,22 @@ final class AutomationGraphics {
             } else {
                 var session = requireSession(args);
                 switch (operation) {
+                    case "graphics.inspect_session" -> {
+                        var links = new JSONArray();
+                        for (var link : session.androidWindows()) links.put(androidWindow(link, session.protocol()));
+                        return describe(session).put("androidWindows", links)
+                                .put("linuxSessions", LinuxAutomationLaunch.targets(session.id()));
+                    }
                     case "graphics.set_workspace" -> GraphicalShells.select(session, args.getString("workspaceId"));
                     case "graphics.set_scale" -> GraphicalPresentationPreferences.save(context, session,
                             AutomationJsonArguments.requiredInt(args, "scalePercent"));
-                    case "graphics.execute" -> session.execute(DesktopExecCommand.normalize(args.getString("command")), args.optString("directory", ""));
+                    case "graphics.execute" -> {
+                        String command = DesktopExecCommand.normalize(args.getString("command"));
+                        var receipt = operations.begin(operation, session.id());
+                        try { session.execute(command, args.optString("directory", ""), receipt); }
+                        catch (RuntimeException error) { receipt.complete(-1, "", error); throw error; }
+                        return describe(session).put("accepted", true).put("operationId", receipt.id);
+                    }
                     case "graphics.stop" -> session.close();
                     case "graphics.close_session" -> {
                         if (args.optBoolean("cancel", false)) session.cancelClose();
@@ -60,7 +72,17 @@ final class AutomationGraphics {
                 }
                 return describe(session).put("accepted", true);
             }
-        }), operation, operation.equals("graphics.list"));
+        }), operation, operation.equals("graphics.list") || operation.equals("graphics.inspect_session"));
+    }
+
+    static JSONObject androidWindow(AndroidWindow.Link link, GraphicalProtocol protocol) throws org.json.JSONException {
+        var result = new JSONObject().put("taskId", link.taskId()).put("displayId", link.displayId())
+                .put("package", link.packageName()).put("attached", link.attached()).put("focused", link.focused())
+                .put("width", link.width()).put("height", link.height()).put("densityDpi", link.densityDpi());
+        if (link.outputDisplayId() >= 0) result.put("outputDisplayId", link.outputDisplayId());
+        if (link.reportedPid() > 0) result.put("reportedClient", new JSONObject().put("pid", link.reportedPid())
+                .put(protocol == GraphicalProtocol.X11 ? "xid" : "xdgToplevelId", link.reportedWindow()));
+        return result;
     }
 
     private static GraphicalSessions.Session requireSession(JSONObject args) throws org.json.JSONException {

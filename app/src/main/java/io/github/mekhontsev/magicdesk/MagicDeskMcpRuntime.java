@@ -20,6 +20,7 @@ final class MagicDeskMcpRuntime implements Closeable {
     private McpJsonRpcHandler mHandler;
     private McpJsonRpcHandler mNetworkHandler;
     private MagicDeskMcpBackend mBackend;
+    private MagicDeskMcpBackend mNetworkBackend;
     private MagicDeskMcpHttpServer mLocal;
     private MagicDeskMcpHttpServer mNetwork;
     private String mNetworkEndpoint = "";
@@ -34,7 +35,14 @@ final class MagicDeskMcpRuntime implements Closeable {
 
     synchronized void reconcile() {
         if (mClosed) return;
+        var previous = mSettings;
         mSettings = MagicDeskMcpPreferences.load(mContext);
+        if (previous != null && mBackend != null) {
+            if (!previous.token.equals(mSettings.token) || !mSettings.localAccess.allows("input.pointer_down"))
+                mBackend.revokePointer();
+            if (!previous.networkToken.equals(mSettings.networkToken) || !mSettings.networkAccess.allows("input.pointer_down"))
+                mNetworkBackend.revokePointer();
+        }
         sActive = this;
         if (!mSettings.enabled || mSettings.token.isEmpty()) {
             stop();
@@ -43,7 +51,8 @@ final class MagicDeskMcpRuntime implements Closeable {
         if (mBackend == null) {
             mBackend = new MagicDeskMcpBackend(mContext);
             mHandler = new McpJsonRpcHandler(mBackend.scoped(false));
-            mNetworkHandler = new McpJsonRpcHandler(mBackend.scoped(true));
+            mNetworkBackend = new MagicDeskMcpBackend(mContext);
+            mNetworkHandler = new McpJsonRpcHandler(mNetworkBackend.scoped(true));
         }
         if (mLocal == null) {
             final MagicDeskMcpHttpServer server = new MagicDeskMcpHttpServer(mHandler,
@@ -126,6 +135,7 @@ final class MagicDeskMcpRuntime implements Closeable {
 
     private void stopNetwork() {
         if (mNetwork != null) mNetwork.close();
+        if (mNetworkBackend != null) mNetworkBackend.revokePointer();
         mNetwork = null;
         mNetworkEndpoint = "";
     }
@@ -136,7 +146,9 @@ final class MagicDeskMcpRuntime implements Closeable {
         if (mLocal != null) mLocal.close();
         mLocal = null;
         // Listener lifetime does not own command sessions, CLI, or shared UI observations.
+        if (mBackend != null) mBackend.revokePointer();
         mBackend = null;
+        mNetworkBackend = null;
         mHandler = null;
         mNetworkHandler = null;
     }

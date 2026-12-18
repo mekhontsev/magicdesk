@@ -18,9 +18,10 @@ final class HostedOffscreen implements AutoCloseable {
         final long window;
         final HostedImageOutput image;
         final HostedSurfaceOutput input;
-        private boolean closed;
+        private volatile boolean closed;
         private float x, y;
         private boolean positioned;
+        private HostedSurfaceOutput.Button held;
 
         Output(Target target, Function<Target, HostedSurfaceOutput> open, Runnable changed) {
             window = target.window();
@@ -37,6 +38,7 @@ final class HostedOffscreen implements AutoCloseable {
                 throw failure;
             }
         }
+        boolean closed() { return closed; }
         void requireReady() {
             if (closed || !image.ready()) throw new IllegalStateException("Offscreen output is not ready");
         }
@@ -55,6 +57,18 @@ final class HostedOffscreen implements AutoCloseable {
             position(px, py);
             input.focus();
             input.button(x, y, HostedSurfaceOutput.Button.PRIMARY, down);
+        }
+        void press(int px, int py, HostedSurfaceOutput.Button button) {
+            if (held != null) throw new IllegalStateException("Output pointer already held");
+            position(px, py);
+            input.focus();
+            held = button;
+            input.button(x, y, button, true);
+        }
+        void release() {
+            var button = held;
+            held = null;
+            if (button != null) input.button(x, y, button, false);
         }
         void click(Integer px, Integer py, HostedSurfaceOutput.Button button) {
             if (px != null) position(px, py);
@@ -75,7 +89,7 @@ final class HostedOffscreen implements AutoCloseable {
         @Override public void close() {
             if (closed) return;
             closed = true;
-            ResourceCleanup.run(input::close, image::close);
+            ResourceCleanup.run(this::release, input::close, image::close);
         }
     }
 

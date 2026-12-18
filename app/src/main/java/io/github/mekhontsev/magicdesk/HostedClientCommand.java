@@ -22,14 +22,27 @@ final class HostedClientCommand implements CommandExecution.Completion {
     private final String protocol;
     private final boolean startup;
     private final Result result;
+    private final CommandExecution.Completion observer;
+    private final OperationResources.Slot cancellation;
     private OperationResources.Slot transfer;
 
     HostedClientCommand(OperationResources owner, String protocol, boolean startup, Result result) {
+        this(owner, protocol, startup, result, null);
+    }
+
+    HostedClientCommand(OperationResources owner, String protocol, boolean startup, Result result,
+            CommandExecution.Completion observer) {
         this.owner = owner;
         this.command = owner.reserve();
         this.protocol = protocol;
         this.startup = startup;
         this.result = result;
+        this.observer = observer;
+        cancellation = observer == null ? null : owner.reserve();
+        if (cancellation != null) cancellation.attach(() -> {
+            if (finished.compareAndSet(false, true))
+                observer.complete(-1, "", new java.util.concurrent.CancellationException("Graphical session closed"));
+        });
     }
 
     /** Register before dispatch. A refused transfer cancels the command, and vice versa. */
@@ -61,6 +74,12 @@ final class HostedClientCommand implements CommandExecution.Completion {
     }
 
     private void publish(int code, String output, Throwable failure) {
+        if (observer != null) {
+            cancellation.close();
+            observer.complete(code, output, failure);
+            // A tracked command's output and errors belong to the caller, not the public session catalog.
+            if (!startup) return;
+        }
         if (owner.isClosed()) return;
         if (failure == null && code != 0)
             failure = new IOException(protocol + " command exited (" + code + "): " + output);

@@ -15,7 +15,9 @@ final class X11Execution {
     final String serverPackage;
     private final Context context;
     private final String keyboardSource;
-    private LinuxLaunchServices services;
+    private volatile LinuxLaunchServices services;
+
+    java.util.List<AndroidWindow.Link> androidWindows() { return LinuxLaunchServices.links(services); }
 
     LinuxGamepads gamepads() { return services == null ? null : services.gamepads; }
 

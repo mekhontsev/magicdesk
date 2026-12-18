@@ -175,7 +175,7 @@ public final class FrameworkTaskCaptureApiTest {
                     Bitmap full = new Bitmap(800, 600);
                     check(fit(full, 0, 0) == full && !full.recycled, "unbounded capture kept");
                 }
-                """ + RuntimeSourceFixture.methods("FrameworkTaskCaptureApi", "fit", "replace", "fittedSize"));
+                """ + RuntimeSourceFixture.methods("CaptureScaling", "fit", "replace", "fittedSize"));
     }
 
     @Test public void missingTaskFailsWithoutCapturingAnotherSource() throws Exception {

@@ -40,7 +40,7 @@ public final class DesktopPointerInjector {
     }
 
     /** A gesture keeps its device and downTime even across hotplug and lost Binder replies. */
-    private static final class Stream {
+    static final class Stream {
         final FrameworkInputInjectionApi api;
         final int display, device, source;
         final long downTime;
@@ -63,8 +63,7 @@ public final class DesktopPointerInjector {
         void press(Point start, Point end, int button, long duration) throws ReflectiveOperationException {
             int x = start.x, y = start.y;
             try {
-                send(x, y, MotionEvent.ACTION_DOWN, button, 0);
-                if (button != 0) send(x, y, MotionEvent.ACTION_BUTTON_PRESS, button, button);
+                down(x, y, button);
                 if (end != null) {
                     for (int step = 1; step <= DRAG_STEPS; step++) {
                         // Keep the requested duration even when it isn't divisible by the step count.
@@ -77,12 +76,30 @@ public final class DesktopPointerInjector {
                 } else if (duration > 0) {
                     awaitOffset(duration);
                 }
+            } catch (ReflectiveOperationException | RuntimeException | Error failure) {
+                cancel(x, y, failure);
+                throw failure;
+            }
+            up(x, y, button);
+        }
+
+        void down(int x, int y, int button) throws ReflectiveOperationException {
+            send(x, y, MotionEvent.ACTION_DOWN, button, 0);
+            if (button != 0) send(x, y, MotionEvent.ACTION_BUTTON_PRESS, button, button);
+        }
+
+        void cancel(int x, int y, Throwable failure) {
+            try { send(x, y, MotionEvent.ACTION_CANCEL, 0, 0); }
+            catch (ReflectiveOperationException | RuntimeException | Error cleanup) {
+                ResourceCleanup.combine(failure, cleanup);
+            }
+        }
+
+        void up(int x, int y, int button) throws ReflectiveOperationException {
+            try {
                 if (button != 0) send(x, y, MotionEvent.ACTION_BUTTON_RELEASE, 0, button);
             } catch (ReflectiveOperationException | RuntimeException | Error failure) {
-                try { send(x, y, MotionEvent.ACTION_CANCEL, 0, 0); }
-                catch (ReflectiveOperationException | RuntimeException | Error cleanup) {
-                    ResourceCleanup.combine(failure, cleanup);
-                }
+                cancel(x, y, failure);
                 throw failure;
             }
             send(x, y, MotionEvent.ACTION_UP, 0, 0);

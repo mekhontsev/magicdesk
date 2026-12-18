@@ -21,7 +21,8 @@ public final class ShellServiceShutdownTest {
                         if (name.equals("displays")) throw new IllegalStateException(name);
                     }
                 }
-                final Owner mBackgroundWork = new Owner("work"), mUiAutomation = new Owner("ui"),
+                final Owner mGestures = new Owner("gestures"),
+                        mBackgroundWork = new Owner("work"), mUiAutomation = new Owner("ui"),
                         mVirtualDisplays = new Owner("displays"), mDisplayRecording = new Owner("recording"),
                         mDesktopDirectory = new Owner("directory"), mFileSystem = new Owner("fs"),
                         mTaskObserverManager = new Owner("observer");
@@ -35,7 +36,7 @@ public final class ShellServiceShutdownTest {
                     f.mStreams.put(1, new OwnedStreamSession("first"));
                     f.mStreams.put(2, new OwnedStreamSession("second"));
                     try { f.destroy(); } catch (RuntimeException ignored) { }
-                    check(closed.equals(List.of("work", "ui", "input", "displays", "recording", "directory", "fs",
+                    check(closed.equals(List.of("gestures", "work", "ui", "input", "displays", "recording", "directory", "fs",
                             "observer", "first", "second")), "incomplete service shutdown: " + closed);
                     check(System.status != -1, "failed cleanup kept service alive");
                 }

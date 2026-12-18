@@ -18,6 +18,8 @@ final class AutomationCommands implements AutoCloseable {
     private final DesktopAutomationTmuxSessions mTmux;
     private final AutomationFileTransfers mTransfers;
     private final UiAutomation mUi;
+    private final AutomationOperations mOperations = new AutomationOperations();
+    private final AutomationPointer mPointer = new AutomationPointer();
     private final DbusAutomation mDbus = new DbusAutomation();
     private UserInteractions mInteractions;
     private volatile boolean mClosed;
@@ -41,7 +43,7 @@ final class AutomationCommands implements AutoCloseable {
             mInteractions = null;
         }
         ResourceCleanup.run(() -> { if (interactions != null) interactions.close(); },
-                mUi::close, mDbus::close, mConsole::closeAll);
+                mPointer::close, mOperations::close, mUi::close, mDbus::close, mConsole::closeAll);
     }
 
     DesktopAutomationStateReader stateReader() { return mAutomation.stateReader(); }
@@ -61,11 +63,25 @@ final class AutomationCommands implements AutoCloseable {
 
     DesktopAutomationResult execute(String name, JSONObject arguments,
             DesktopAutomationConsoleSessions consoles) throws JSONException {
+        return execute(name, arguments, consoles, consoles);
+    }
+
+    void revokePointer(Object owner) { mPointer.revoke(owner); }
+
+    DesktopAutomationResult executeScoped(String name, JSONObject arguments, Object owner) throws JSONException {
+        return execute(name, arguments, mConsole, owner);
+    }
+
+    private DesktopAutomationResult execute(String name, JSONObject arguments,
+            DesktopAutomationConsoleSessions consoles, Object owner) throws JSONException {
         if (mClosed) return DesktopAutomationResult.failure(DesktopAutomationErrorCode.HOST_UNAVAILABLE,
                 "Command runtime is closed", false);
         try {
             AutomationCommandCatalog.check(name, arguments);
-            return executeChecked(name, arguments, consoles);
+            if (name.startsWith("input.pointer_")) return mPointer.execute(owner, name, arguments);
+            if (name.equals("move_pointer") || name.equals("click_pointer") || name.equals("input.gesture"))
+                return mPointer.once(() -> executeChecked(name, arguments, consoles));
+            return AutomationFollowUp.attach(name, arguments, executeChecked(name, arguments, consoles));
         } catch (IllegalArgumentException | JSONException error) {
             return DesktopAutomationResult.failure(
                     DesktopAutomationErrorCode.INVALID_ARGUMENT,
@@ -86,7 +102,10 @@ final class AutomationCommands implements AutoCloseable {
         if (name.equals("device.set_black_screen")) return AutomationBlackScreen.execute(args);
         if (args.has("graphicsSessionId")) return AutomationGraphicsOutput.execute(name, args);
         if (name.startsWith("appearance.")) return AutomationAppearance.execute(name, args);
-        if (name.startsWith("graphics.")) return AutomationGraphics.execute(name, args);
+        if (name.equals("get_operation")) return DesktopAutomationResult.success("ok",
+                mOperations.require(args.getString("operationId")).status(
+                        AutomationJsonArguments.optionalInt(args, "timeoutMillis", 0)));
+        if (name.startsWith("graphics.")) return AutomationGraphics.execute(name, args, mOperations);
         if (name.startsWith("guest.")) return AutomationGuestEnvironments.execute(name, args);
         if (name.equals("dialog.show") || name.equals("notification.post")
                 || name.equals("interaction.result") || name.equals("interaction.close")) {
@@ -156,7 +175,7 @@ final class AutomationCommands implements AutoCloseable {
                         Math.max(1, AutomationJsonArguments.optionalInt(args, "limit", 100)));
                 return DesktopAutomationResult.success("ok", data);
             case "get_diagnostics":
-                data = mAutomation.stateReader().diagnostics();
+                data = mAutomation.stateReader().diagnostics(args.optString("section", "full"));
                 return DesktopAutomationResult.success("ok", data);
             case "get_self_test":
                 data = mAutomation.stateReader().selfTest(args.optBoolean("includeReport", false));

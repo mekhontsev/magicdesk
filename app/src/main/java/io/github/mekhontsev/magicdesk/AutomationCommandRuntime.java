@@ -39,14 +39,17 @@ final class AutomationCommandRuntime implements AutoCloseable {
     private ServerSocket mServer;
     private String mKey;
     private volatile IBinder mConfiguredShell;
-    private final AutomationCommandLeases<DesktopAutomationConsoleSessions> mLeases =
-            new AutomationCommandLeases<>(DesktopAutomationConsoleSessions::closeAll);
+    private final AutomationCommandLeases<DesktopAutomationConsoleSessions> mLeases;
     private volatile boolean mClosed;
     private boolean mLocalPrepared;
 
     private AutomationCommandRuntime(Context context) {
         mContext = context.getApplicationContext();
         commands = new AutomationCommands(mContext);
+        mLeases = new AutomationCommandLeases<>(sessions -> {
+            commands.revokePointer(sessions);
+            sessions.closeAll();
+        });
     }
 
     static synchronized AutomationCommandRuntime get(Context context) {

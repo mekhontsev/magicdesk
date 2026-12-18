@@ -549,16 +549,16 @@ final class X11Sessions {
             return current.openOutput(xid);
         }
 
-        void execute(String command) {
+        void execute(String command, CommandExecution.Completion observer) {
             if (!canExecuteHostCommand()) throw new IllegalStateException(
                     "Launch guest commands through a Linux application recipe");
             if (!ready()) throw new IllegalStateException("X11 session is not ready");
-            launchCommand(command, "", false);
+            launchCommand(command, "", false, observer);
         }
 
-        private void launchCommand(String command, String directory, boolean startup) {
+        private void launchCommand(String command, String directory, boolean startup, CommandExecution.Completion observer) {
             var client = new HostedClientCommand(resources, "X11", startup,
-                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)));
+                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer);
             client.start(WORK, completion -> execution.startClient(launch.directory,
                     launch.clientCommand(display, command, clientEndpoint), directory, name, completion));
         }
@@ -679,7 +679,7 @@ final class X11Sessions {
                         DesktopAutomationEventJournal.record("x11", "launch_tracking", true,
                                 "session=" + id() + " scope=" + launchScope() + " class=" + expected);
                     }
-                    launchCommand(startupCommand, startupDirectory, true);
+                    launchCommand(startupCommand, startupDirectory, true, null);
                 });
             } catch (RemoteException | java.io.IOException | RuntimeException failure) { fail(failure); }
             finally { if (pending != null) pending.close(); }

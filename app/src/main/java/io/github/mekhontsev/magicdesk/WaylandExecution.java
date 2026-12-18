@@ -27,7 +27,9 @@ final class WaylandExecution {
     final LinuxAppearanceLaunch appearance;
     private final GraphicalConnectionMode connectionMode;
     private final HostedUiScale.Area initialArea;
-    private LinuxLaunchServices services;
+    private volatile LinuxLaunchServices services;
+
+    java.util.List<AndroidWindow.Link> androidWindows() { return LinuxLaunchServices.links(services); }
     private final boolean desktop;
 
     LinuxGamepads gamepads() { return services == null ? null : services.gamepads; }

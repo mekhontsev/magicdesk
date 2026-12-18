@@ -168,11 +168,18 @@ final class AutomationCommandCatalog {
                                 .put("keyboardDirectory", stringProperty("Optional XKB host path or guest:/absolute/store. Defaults to built-in data for User/Shell and the Termux prefix for Termux."))
                                 .put("connection", enumProperty("Default auto. inherited is Wayland-only. routed requires User/Shell and an explicit guest socket-route recipe; exports MAGICDESK_GRAPHICS_ENDPOINT for independent guest connections.", "auto", "inherited", "routed")),
                                 "protocol", "backend", "name")))
+                .put(readTool("graphics.inspect_session", "Inspect graphical session",
+                        "Join Linux automation agents, native windows, Android viewers and Android apps hosted inside this session. Reported Linux IDs are client-local, never authority.",
+                        objectSchema(new JSONObject().put("sessionId", stringProperty("Exact ID from graphics.list.")), "sessionId")))
                 .put(actionTool("graphics.execute", "Run graphical command",
-                        "Run a command in a ready retained graphical session using its captured executor. Acceptance is not client completion. No Desktop or Android placement changes.",
+                        "Run a command in a ready retained graphical session using its captured executor. Follow operationId with get_operation for the command result. No Desktop or Android placement changes.",
                         objectSchema(new JSONObject().put("sessionId", stringProperty("Live graphical session ID."))
                                 .put("command", stringProperty("Shell command."))
                                 .put("directory", stringProperty("Optional absolute client working directory.")), "sessionId", "command")))
+                .put(readTool("get_operation", "Read command result",
+                        "Inspect or await a graphics.execute receipt. A running command is not cancelled on timeout. Keeps the latest 64 completed attempts in this runtime.",
+                        objectSchema(new JSONObject().put("operationId", stringProperty("ID returned on acceptance."))
+                                .put("timeoutMillis", integerRangeProperty("Wait for exit; default 0.", 0, 30000)), "operationId")))
                 .put(actionTool("graphics.set_scale", "Set Linux interface scale",
                         "Set X11 or Wayland interface scale relative to the automatic Android host scale. 100 resets to automatic. Saves the launcher profile and updates its live sessions; ad-hoc sessions retain it only until stopped. Does not start Desktop. Client toolkits may defer updates until restart.",
                         objectSchema(new JSONObject().put("sessionId", stringProperty("Live graphical session ID."))
@@ -270,8 +277,9 @@ final class AutomationCommandCatalog {
                 .put(readTool(
                         "get_diagnostics",
                         "Get diagnostics",
-                        "Build the full MagicDesk compatibility report.",
-                        emptySchema()))
+                        "Read one diagnostics section without building the full report. performance and transitions are independent one-shot system diagnostics.",
+                        objectSchema(new JSONObject().put("section", enumProperty("Default full.", "full", "performance", "transitions",
+                                "services", "displays", "input", "graphics", "capture", "events")))))
                 .put(readTool(
                         "get_self_test",
                         "Get self-test result",
@@ -456,11 +464,16 @@ final class AutomationCommandCatalog {
                 .put(readTool(
                         "capture_screenshot",
                         "Capture screenshot",
-                        "Capture a display or one task as an in-memory PNG, independently of Desktop. taskId and displayId are mutually exclusive. taskId requests fresh task-surface pixels, never a display crop or a cached Recent thumbnail; hidden/unavailable tasks may fail. No focus or placement changes. region is optional, in source-image pixels (left/top inclusive, right/bottom exclusive), with no clipping or rescaling by MagicDesk. Android may scale task captures: sourceWidth/sourceHeight describe that image, taskWidth/taskHeight its logical size. Display capture includes visible composition; secure content remains protected.",
+                        "Capture a display or fresh task surface without focus changes. No Desktop required. Select displayId or taskId, not both. Hidden tasks may fail; secure content stays protected. Optional region uses source-image pixels before scaling. Compare frameHash at the same bounds and size using ifChangedSince.",
                         objectSchema(new JSONObject().put(
                                 "displayId", integerProperty(
                                         "Display id; excludes taskId. With neither selector, defaults to active Desktop or display 0."))
                                 .put("taskId", integerProperty("Capture only this task's surface, not its display. Excludes displayId."))
+                                .put("maxWidth", integerRangeProperty("Downscale to fit; preserves aspect ratio.", 1, 8192))
+                                .put("maxHeight", integerRangeProperty("Downscale to fit; preserves aspect ratio.", 1, 8192))
+                                .put("metadataOnly", booleanProperty("Return frameHash and geometry only, without encoding a PNG."))
+                                .put("ifChangedSince", stringProperty("Previous frameHash. Return an image only if different."))
+                                .put("timeoutMillis", integerRangeProperty("Wait for a different frame; requires ifChangedSince. Default 0.", 0, 10000))
                                 .put("region", objectSchema(new JSONObject()
                                         .put("left", integerProperty("Inclusive left source-image pixel."))
                                         .put("top", integerProperty("Inclusive top source-image pixel."))
@@ -755,7 +768,8 @@ final class AutomationCommandCatalog {
     }
 
     private static void addOffscreenTargets(JSONArray tools) throws JSONException {
-        var names = java.util.Set.of("capture_screenshot", "sample_pixels", "send_key", "move_pointer", "click_pointer", "input.gesture", "input.key_chord");
+        var names = java.util.Set.of("capture_screenshot", "sample_pixels", "send_key", "move_pointer", "click_pointer",
+                "input.gesture", "input.key_chord", "input.pointer_down");
         for (int i = 0; i < tools.length(); i++) {
             var tool = tools.getJSONObject(i);
             if (!names.contains(tool.getString("name"))) continue;
@@ -851,6 +865,17 @@ final class AutomationCommandCatalog {
                 .put(actionTool("ui.release", "Release UI observation",
                         "Release handles and cancel waits. With sessionId releases that Linux AT-SPI observation; otherwise releases Android UiAutomation. Does not close applications, the Linux session, or existing accessibility services.",
                         objectSchema(new JSONObject().put("sessionId", stringProperty("Exact Linux session from linux.list; omit for Android.")))))
+                .put(actionTool("input.pointer_down", "Hold mouse button",
+                        "Press at x/y on a selected display; keep leaseId for input.pointer_move and input.pointer_up. One hold at a time; expires after 30 seconds idle. No Desktop required.",
+                        objectSchema(pointerPosition().put("displayId", display)
+                                .put("button", enumProperty("Default primary.", "primary", "secondary")), "x", "y")))
+                .put(actionTool("input.pointer_move", "Move held pointer",
+                        "Move the same pressed mouse to x/y and renew the hold. Use move_pointer for unpressed movement.",
+                        objectSchema(pointerPosition().put("leaseId", stringProperty("Exact ID from input.pointer_down.")), "leaseId", "x", "y")))
+                .put(actionTool("input.pointer_up", "Release held pointer",
+                        "Release at the last position. cancel sends Android CANCEL; offscreen protocols only support releasing the button.",
+                        objectSchema(new JSONObject().put("leaseId", stringProperty("Exact ID from input.pointer_down."))
+                                .put("cancel", booleanProperty("Abort instead of committing on Android.")), "leaseId")))
                 .put(actionTool("input.gesture", "Inject touch gesture",
                         "Inject a bounded touch gesture on an explicit display without Desktop. Uses screen pixels; prefer ui.perform when the app exposes an action. A drag holds first, then moves. Does not reposition the hardware mouse cursor.",
                         objectSchema(new JSONObject().put("displayId", display)
@@ -954,6 +979,11 @@ final class AutomationCommandCatalog {
                                 .put("length", integerRangeProperty("Chunk bytes; default 131072.", 1, 131072)), "transferId", "offset")))
                 .put(actionTool("files.download_finish", "Finish download", "Release a download session after verifying the local file; never modifies the source.",
                         objectSchema(new JSONObject().put("transferId", id), "transferId")));
+    }
+
+    private static JSONObject pointerPosition() throws JSONException {
+        return new JSONObject().put("x", integerRangeProperty("Target pixel X.", 0, 32768))
+                .put("y", integerRangeProperty("Target pixel Y.", 0, 32768));
     }
 
     private static JSONObject waitSchema() throws JSONException {
@@ -1731,6 +1761,7 @@ final class AutomationCommandCatalog {
                 break;
             case "graphics.start":
             case "graphics.execute":
+            case "graphics.inspect_session":
             case "graphics.stop":
             case "graphics.set_workspace":
             case "graphics.set_scale":
@@ -1738,6 +1769,10 @@ final class AutomationCommandCatalog {
             case "graphics.detach_viewer":
             case "graphics.set_offscreen":
             case "graphics.close_session":
+                if (toolName.equals("graphics.execute")) properties.put("operationId", stringProperty("Receipt for get_operation."));
+                if (toolName.equals("graphics.inspect_session")) properties
+                        .put("linuxSessions", arrayProperty("Live Linux agent sessions and agentPid.", openObjectProperty("Linux agent.")))
+                        .put("androidWindows", arrayProperty("Active private displays with taskId, displayId, outputDisplayId and reportedClient.", openObjectProperty("Hosted Android window.")));
                 properties.put("sessionId", stringProperty("Exact retained session ID."))
                         .put("accepted", booleanProperty("Operation dispatched, not completed."))
                         .put("protocol", enumProperty("Display protocol.", "x11", "wayland"))
@@ -1971,7 +2006,29 @@ final class AutomationCommandCatalog {
                         .put("events", arrayProperty(
                                 "Structured events.", openObjectProperty("Event.")));
                 break;
+            case "input.pointer_down", "input.pointer_move", "input.pointer_up":
+                properties.put("leaseId", stringProperty("Exact pointer hold."))
+                        .put("held", booleanProperty("Button remains down."))
+                        .put("x", integerProperty("Last position X.")).put("y", integerProperty("Last position Y."))
+                        .put("expiresInMillis", integerProperty("Maximum remaining idle time."));
+                break;
+            case "get_operation":
+                properties.put("operationId", stringProperty("Accepted attempt."))
+                        .put("operation", stringProperty("Command type."))
+                        .put("sessionId", stringProperty("Originating graphical session."))
+                        .put("completed", booleanProperty("Terminal outcome received."))
+                        .put("state", enumProperty("Command outcome.", "running", "succeeded", "failed", "cancelled"))
+                        .put("elapsedMillis", integerProperty("Time since dispatch until observation or completion."))
+                        .put("exitCode", integerProperty("Process exit code, when known."))
+                        .put("output", stringProperty("Bounded command output."))
+                        .put("outputTruncated", booleanProperty("Receipt retained only a suffix."))
+                        .put("error", stringProperty("Transport or cancellation detail, if available."));
+                break;
             case "get_diagnostics":
+                properties.put("section", stringProperty("Requested diagnostic section."))
+                        .put("performance", openObjectProperty("SystemPerformanceHinter availability, live displays and sessions."))
+                        .put("transitions", openObjectProperty("WMShell queue state and bounded detail."))
+                        .put("services", openObjectProperty("Service capabilities."));
                 properties.put("report", stringProperty(
                         "Compatibility report."));
                 break;
@@ -2038,7 +2095,11 @@ final class AutomationCommandCatalog {
                         "run_mismatch", "cleanup_started"));
                 break;
             case "capture_screenshot":
-                properties.put("displayId", integerProperty("Display id."))
+                properties.put("frameHash", stringProperty("SHA-256 of returned dimensions and ARGB pixels."))
+                        .put("changed", booleanProperty("Different from ifChangedSince."))
+                        .put("timedOut", booleanProperty("No change observed before wait expired."))
+                        .put("imageIncluded", booleanProperty("PNG included in response."))
+                        .put("displayId", integerProperty("Display id."))
                         .put("taskId", integerProperty("Task id, only for task captures."))
                         .put("sourceType", enumProperty("Captured source.", "display", "task", "graphics"))
                         .put("graphicsSessionId", stringProperty("Retained graphics session."))
@@ -2394,6 +2455,10 @@ final class AutomationCommandCatalog {
                         "Operation was accepted when present."));
                 break;
         }
+        if (AutomationFollowUp.supported(toolName)) properties.put("followUp", objectSchema(new JSONObject()
+                .put("kind", enumProperty("Operation result or independently observed state.", "result", "state"))
+                .put("tool", stringProperty("Next read command; its own permission applies."))
+                .put("arguments", openObjectProperty("Exact observation arguments.")), "kind", "tool", "arguments"));
         return new JSONObject()
                 .put("type", "object")
                 .put("title", toolName + " data")

@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.graphics.Bitmap;
-import android.util.Base64;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import java.io.ByteArrayOutputStream;
@@ -15,12 +14,7 @@ final class AutomationGraphicsOutput {
         try {
             validateTarget(args);
             String id = args.getString("graphicsSessionId");
-            Long window = args.has("windowId") ? AutomationJsonArguments.requiredLong(args, "windowId") : null;
-            var output = AutomationMainThread.read(() -> {
-                var session = GraphicalSessions.find(id);
-                if (session == null) throw new IllegalArgumentException("Graphical session is unavailable");
-                return session.offscreen().require(window);
-            });
+            var output = resolve(args);
             var result = new JSONObject().put("graphicsSessionId", id).put("windowId", output.window)
                     .put("coordinateSpace", "output_pixels");
             if (operation.equals("capture_screenshot") || operation.equals("sample_pixels"))
@@ -72,6 +66,28 @@ final class AutomationGraphicsOutput {
         }
     }
 
+    private static HostedOffscreen.Output resolve(JSONObject args) throws org.json.JSONException {
+        String id = args.getString("graphicsSessionId");
+        Long window = args.has("windowId") ? AutomationJsonArguments.requiredLong(args, "windowId") : null;
+        return AutomationMainThread.read(() -> {
+            var session = GraphicalSessions.find(id);
+            if (session == null) throw new IllegalArgumentException("Graphical session is unavailable");
+            return session.offscreen().require(window);
+        });
+    }
+
+    static AutomationPointer.Target pointer(JSONObject args, boolean secondary) throws org.json.JSONException {
+        validateTarget(args);
+        var output = resolve(args);
+        var button = secondary ? HostedSurfaceOutput.Button.SECONDARY : HostedSurfaceOutput.Button.PRIMARY;
+        return new AutomationPointer.Target() {
+            public boolean retired() { return output.closed(); }
+            public void press(int x, int y) { dispatch(() -> output.press(x, y, button)); }
+            public void move(int x, int y) { dispatch(() -> output.pointer(x, y)); }
+            public void finish(boolean cancel) { dispatch(output::release); }
+        };
+    }
+
     static void validateTarget(JSONObject args) {
         if (args.has("displayId") || args.has("taskId") || args.has("sessionId"))
             throw new IllegalArgumentException("graphicsSessionId excludes Android display/task and Linux accessibility session selectors");
@@ -91,45 +107,58 @@ final class AutomationGraphicsOutput {
 
     private static DesktopAutomationResult capture(HostedOffscreen.Output output, String operation,
             JSONObject args, JSONObject result) throws Exception {
-        int left = 0, top = 0, right = output.image.width(), bottom = output.image.height();
-        var points = operation.equals("sample_pixels") ? args.getJSONArray("points") : null;
-        if (points != null) {
-            if (points.length() < 1 || points.length() > 64) throw new IllegalArgumentException("points must contain 1 to 64 coordinates");
-            left = right; top = bottom; right = 0; bottom = 0;
-            for (int i = 0; i < points.length(); i++) {
-                int x = AutomationJsonArguments.requiredInt(points.getJSONObject(i), "x");
-                int y = AutomationJsonArguments.requiredInt(points.getJSONObject(i), "y");
-                output.validatePoint(x, y);
-                left = Math.min(left, x); top = Math.min(top, y);
-                right = Math.max(right, x + 1); bottom = Math.max(bottom, y + 1);
-            }
-        } else if (args.has("region")) {
-            var region = args.getJSONObject("region");
-            left = AutomationJsonArguments.requiredInt(region, "left"); top = AutomationJsonArguments.requiredInt(region, "top");
-            right = AutomationJsonArguments.requiredInt(region, "right"); bottom = AutomationJsonArguments.requiredInt(region, "bottom");
+        if (operation.equals("capture_screenshot")) {
+            var options = AutomationFrames.parse(args);
+            var region = args.has("region") ? DesktopAutomationCapture.region(args.getJSONObject("region"))
+                    : new CaptureRequest.Region(0, 0, output.image.width(), output.image.height());
+            return options.observe(() -> frame(output, region, options.output(), result), output.image::awaitFrame);
         }
-        var snapshot = output.image.capture(left, top, right, bottom);
+        var points = args.getJSONArray("points");
+        CaptureRequest.requirePointCount(points.length());
+        int[] x = new int[points.length()], y = new int[points.length()];
+        for (int i = 0; i < points.length(); i++) {
+            x[i] = AutomationJsonArguments.requiredInt(points.getJSONObject(i), "x");
+            y[i] = AutomationJsonArguments.requiredInt(points.getJSONObject(i), "y");
+            output.validatePoint(x[i], y[i]);
+        }
+        var region = CaptureRequest.pixelBounds(x, y);
+        var snapshot = output.image.capture(region.left(), region.top(), region.right(), region.bottom());
+        var bitmap = snapshot.bitmap();
+        try {
+            describeFrame(output, snapshot, region, bitmap, result);
+            var samples = new JSONArray();
+            for (int i = 0; i < x.length; i++) {
+                int color = bitmap.getPixel(x[i] - region.left(), y[i] - region.top());
+                samples.put(new JSONObject().put("x", x[i]).put("y", y[i]).put("argb", String.format(Locale.ROOT, "#%08X", color))
+                        .put("alpha", color >>> 24).put("red", color >>> 16 & 255).put("green", color >>> 8 & 255).put("blue", color & 255));
+            }
+            return DesktopAutomationResult.success("output pixels sampled", result.put("samples", samples));
+        } finally { bitmap.recycle(); }
+    }
+
+    private static void describeFrame(HostedOffscreen.Output output,
+            io.github.mekhontsev.magicdesk.hosted.HostedImageOutput.Snapshot snapshot,
+            CaptureRequest.Region region, Bitmap bitmap, JSONObject result) throws org.json.JSONException {
+        result.put("sourceType", "graphics").put("sourceWidth", output.image.width()).put("sourceHeight", output.image.height())
+                .put("width", bitmap.getWidth()).put("height", bitmap.getHeight())
+                .put("frameSequence", snapshot.sequence()).put("frameUptimeMillis", snapshot.receivedUptimeMillis())
+                .put("sourceBounds", new JSONObject().put("left", region.left()).put("top", region.top())
+                        .put("right", region.right()).put("bottom", region.bottom()));
+    }
+
+    private static AutomationFrames.Frame frame(HostedOffscreen.Output output, CaptureRequest.Region region,
+            CaptureRequest.Output options, JSONObject result) throws java.io.IOException, org.json.JSONException {
+        var snapshot = output.image.capture(region.left(), region.top(), region.right(), region.bottom());
         Bitmap bitmap = snapshot.bitmap();
         try {
-            result.put("sourceType", "graphics").put("sourceWidth", output.image.width()).put("sourceHeight", output.image.height())
-                    .put("width", bitmap.getWidth()).put("height", bitmap.getHeight())
-                    .put("frameSequence", snapshot.sequence()).put("frameUptimeMillis", snapshot.receivedUptimeMillis())
-                    .put("sourceBounds", new JSONObject().put("left", left).put("top", top).put("right", right).put("bottom", bottom));
-            if (points != null) {
-                var samples = new JSONArray();
-                for (int i = 0; i < points.length(); i++) {
-                    int x = AutomationJsonArguments.requiredInt(points.getJSONObject(i), "x");
-                    int y = AutomationJsonArguments.requiredInt(points.getJSONObject(i), "y");
-                    int color = bitmap.getPixel(x - left, y - top);
-                    samples.put(new JSONObject().put("x", x).put("y", y).put("argb", String.format(Locale.ROOT, "#%08X", color))
-                            .put("alpha", color >>> 24).put("red", color >>> 16 & 255).put("green", color >>> 8 & 255).put("blue", color & 255));
-                }
-                return DesktopAutomationResult.success("output pixels sampled", result.put("samples", samples));
-            }
+            bitmap = CaptureScaling.fit(bitmap, options.maxWidth(), options.maxHeight());
+            describeFrame(output, snapshot, region, bitmap, result);
+            String hash = Hex.encode(CaptureFingerprint.digest(bitmap));
+            if (!options.needsImage(hash)) return new AutomationFrames.Frame(result, hash, null);
             var png = new ByteArrayOutputStream();
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)) throw new java.io.IOException("PNG encoding failed");
-            return DesktopAutomationResult.success("output captured", result.put("mimeType", "image/png"),
-                    new DesktopAutomationImage("image/png", Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)));
+            if (png.size() > CaptureService.MAX_CAPTURE_BYTES) throw new java.io.IOException("capture is too large");
+            return new AutomationFrames.Frame(result, hash, png.toByteArray());
         } finally { bitmap.recycle(); }
     }
     private AutomationGraphicsOutput() { }

@@ -27,7 +27,7 @@ final class AndroidWindowPeer {
     private AndroidWindowProtocol request;
     private byte[] token;
     private final Runnable deadline = () -> fail(new IOException("Android window startup timed out"));
-    private AndroidWindow window;
+    private volatile AndroidWindow window;
     private volatile boolean closed;
 
     AndroidWindowPeer(Handler worker, ParcelFileDescriptor socket, String id, AndroidWindowService service) {
@@ -115,6 +115,11 @@ final class AndroidWindowPeer {
 
     boolean hosts(TaskRepository.TaskEntry task) {
         return !closed && window != null && window.hosts(task);
+    }
+
+    AndroidWindow.Link link() {
+        var current = window;
+        return closed || current == null ? null : current.link();
     }
 
     private void send(ByteBuffer message) throws IOException, ErrnoException {

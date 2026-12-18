@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "window.h"
+#include <unistd.h>
 #include "x11-drop.h"
 #include "../magicdesk_unix_connect.h"
 #include <X11/Xauth.h>
@@ -275,6 +276,7 @@ int md_run(struct md_window *w) {
         if (app.x) xcb_disconnect(app.x);
         return 1;
     }
+    md_send(w, MD_CLIENT, getpid(), (int32_t)app.id, 0);
     struct pollfd fds[] = {{xcb_get_file_descriptor(app.x), POLLIN, 0}, {w->socket, POLLIN, 0}, {-1, POLLOUT, 0}};
     while (!w->closed && !w->failed) {
         xcb_generic_event_t *e;

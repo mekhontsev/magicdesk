@@ -24,10 +24,32 @@ final class MagicDeskMcpBackend implements McpBackend {
         final JSONArray tools = AutomationCommandCatalog.create();
         for (int i = 0; i < tools.length(); i++) {
             final JSONObject tool = tools.getJSONObject(i);
+            // Some tool clients discard all named fields on seeing a root-level union.
+            // Project presence constraints as prose only on this copy; the server validates the original.
+            var schema = tool.getJSONObject("inputSchema");
+            projectAlternatives(tool, schema, "oneOf", "exactly one");
+            projectAlternatives(tool, schema, "anyOf", "at least one");
+            if (schema.has("allOf") && schema.getJSONObject("properties").has("graphicsSessionId"))
+                schema.remove("allOf");
             tool.put("description", tool.getString("description") + " Required permission: "
                     + McpAccessPolicy.permissionName(tool.getString("name")) + ".");
         }
         return tools;
+    }
+
+    private static void projectAlternatives(JSONObject tool, JSONObject schema, String keyword, String count)
+            throws JSONException {
+        var choices = schema.optJSONArray(keyword);
+        if (choices == null) return;
+        var fields = new java.util.ArrayList<String>();
+        for (int j = 0; j < choices.length(); ++j) {
+            var choice = choices.getJSONObject(j);
+            var keys = choice.optJSONArray("required");
+            if (choice.length() != 1 || keys == null || keys.length() != 1) return;
+            fields.add(keys.getString(0));
+        }
+        tool.put("description", tool.getString("description") + " Supply " + count + " of: " + String.join(", ", fields) + ".");
+        schema.remove(keyword);
     }
 
     McpBackend scoped(final boolean network) {
@@ -36,8 +58,10 @@ final class MagicDeskMcpBackend implements McpBackend {
     }
 
     @Override public JSONObject callTool(String name, JSONObject arguments) throws JSONException {
-        return actionResult(mCommands.execute(name, arguments));
+        return actionResult(mCommands.executeScoped(name, arguments, this));
     }
+
+    void revokePointer() { mCommands.revokePointer(this); }
 
     @Override
     public JSONArray listResources() throws JSONException {

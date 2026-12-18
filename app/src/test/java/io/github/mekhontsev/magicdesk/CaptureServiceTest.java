@@ -62,18 +62,24 @@ public final class CaptureServiceTest {
                     }
                 }
                 record Image(CaptureRequest request, int sourceWidth, int sourceHeight, int rotation,
-                        CaptureRequest.Region region, byte[] png, Object task) { }
-                Image captureTask(CaptureRequest request) { throw new AssertionError("display selected task"); }
+                        CaptureRequest.Region region, byte[] png, Object task, String digest) { }
+                Image captureTask(CaptureRequest request, CaptureRequest.Output options) { throw new AssertionError("display selected task"); }
+                static class CaptureFingerprint { static final int BYTES = 32; }
+                static class CaptureScaling {
+                """ + RuntimeSourceFixture.methods("CaptureScaling", "fittedSize") + """
+                }
                 Frame resolve(int id) {
                     resolutions++;
                     return new Frame(id, 800, 600, geometryChanged && resolutions > 1 ? 2 : 0);
                 }
                 static class ShellAccess {
-                    static byte[] openDisplayCapture(DisplayCaptureSource source, Rect crop, int w, int h) {
+                    static byte[] openDisplayCapture(DisplayCaptureSource source, Rect crop, int w, int h, String baseline, boolean metadataOnly) {
                         check(source.logicalDisplayId == 3, "logical display");
                         captures++;
                         lastCrop = crop; lastWidth = w; lastHeight = h;
-                        return empty ? new byte[0] : new byte[]{1, 2, 3};
+                        if (empty) return new byte[0];
+                        if (baseline == null) return new byte[]{1, 2, 3};
+                        return new byte[metadataOnly || baseline.equals("0".repeat(64)) ? 32 : 35];
                     }
                 }
                 static class ParcelFileDescriptor {
@@ -87,17 +93,21 @@ public final class CaptureServiceTest {
                     closed = geometryChanged = empty = false;
                 }
                 public static void verify() throws Exception {
+                    var options = new CaptureRequest.Output(0, 0, "", false);
                     var fixture = new Fixture();
                     var region = new CaptureRequest.Region(51, 72, 201, 310);
                     var request = new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, region);
-                    var image = fixture.capture(request);
+                    var image = fixture.capture(request, options);
                     check(image.region().equals(region), "returned source coordinates");
                     check(lastCrop.equals(new Rect(51, 72, 201, 310)), "native crop, not full display");
                     check(lastWidth == 150 && lastHeight == 238, "no rescaling");
                     check(captures == 1 && resolutions == 2 && closed, "single capture and closed pipe");
                     reset();
-                    fixture.capture(new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, null));
+                    fixture.capture(new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, null), options);
                     check(lastCrop.equals(new Rect(0, 0, 800, 600)), "full capture");
+                    reset();
+                    var same = fixture.capture(request, new CaptureRequest.Output(75, 0, image.digest(), false));
+                    check(lastWidth == 75 && lastHeight == 119 && same.png() == null, "fit and suppress unchanged image");
                     reset();
                     var gallery = new ByteArrayOutputStream();
                     fixture.writeDisplayPng(3, gallery);
@@ -106,20 +116,20 @@ public final class CaptureServiceTest {
                             "gallery streams the same logical display, once");
                     reset();
                     try {
-                        fixture.capture(new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, new CaptureRequest.Region(0, 0, 801, 600)));
+                        fixture.capture(new CaptureRequest(CaptureRequest.Target.DISPLAY, 3, new CaptureRequest.Region(0, 0, 801, 600)), options);
                         throw new AssertionError("outside bounds accepted");
                     } catch (IllegalArgumentException expected) {
                         check(captures == 0, "validate before shell work");
                     }
                     reset(); geometryChanged = true;
-                    try { fixture.capture(request); throw new AssertionError("stale geometry accepted"); }
+                    try { fixture.capture(request, options); throw new AssertionError("stale geometry accepted"); }
                     catch (IOException expected) { check(captures == 1 && closed, "no hidden retry"); }
                     reset(); empty = true;
-                    try { fixture.capture(request); throw new AssertionError("empty capture accepted"); }
+                    try { fixture.capture(request, options); throw new AssertionError("empty capture accepted"); }
                     catch (IOException expected) { check(closed, "close pipe on read failure"); }
                 }
-                """ + RuntimeSourceFixture.methods("CaptureService", "capture", "writeDisplay", "writeDisplayPng", "copyPng"),
-                "CaptureRequest", "DisplayCaptureSource");
+                """ + RuntimeSourceFixture.methods("CaptureService", "capture", "writeDisplay", "writeDisplayPng", "copyPng", "readFrame"),
+                "CaptureRequest", "DisplayCaptureSource", "Hex");
     }
 
     @Test public void geometryIncludesRotationEvenWithoutDimensionChanges() throws Exception {
@@ -139,25 +149,18 @@ public final class CaptureServiceTest {
     }
 
     @Test public void boundedPipeReaderRejectsEmptyOversizedAndFailedCaptures() throws Exception {
-        RuntimeSourceFixture.verify("""
-                private static final int MAX_CAPTURE_BYTES = 100;
-                public static void verify() throws Exception {
-                    byte[] bytes = new byte[100];
-                    Arrays.fill(bytes, (byte) 7);
-                    check(Arrays.equals(bytes, readBounded(new ByteArrayInputStream(bytes))), "exact limit");
-                    for (byte[] invalid : new byte[][] {new byte[0], new byte[101]}) {
-                        try { readBounded(new ByteArrayInputStream(invalid)); throw new AssertionError("accepted invalid capture"); }
-                        catch (IOException expected) { }
-                    }
-                    try {
-                        readBounded(new InputStream() {
-                            public int read() throws IOException { throw new IOException("capture failed"); }
-                        });
-                        throw new AssertionError("lost pipe failure");
-                    } catch (IOException expected) {
-                        check(expected.getMessage().equals("capture failed"), "pipe error propagated");
-                    }
-                }
-                """ + RuntimeSourceFixture.methods("CaptureService", "readBounded", "copyPng"));
+        byte[] bytes = new byte[100];
+        java.util.Arrays.fill(bytes, (byte) 7);
+        var out = new java.io.ByteArrayOutputStream();
+        CaptureService.copyPng(new java.io.ByteArrayInputStream(bytes), out, 100);
+        org.junit.Assert.assertArrayEquals(bytes, out.toByteArray());
+        for (byte[] invalid : new byte[][] {new byte[0], new byte[101]}) {
+            assertThrows(IOException.class, () -> CaptureService.copyPng(
+                    new java.io.ByteArrayInputStream(invalid), out, 100));
+        }
+        var error = assertThrows(IOException.class, () -> CaptureService.copyPng(new java.io.InputStream() {
+            @Override public int read() throws IOException { throw new IOException("capture failed"); }
+        }, out, 100));
+        org.junit.Assert.assertEquals("capture failed", error.getMessage());
     }
 }

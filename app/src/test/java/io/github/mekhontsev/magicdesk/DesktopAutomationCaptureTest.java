@@ -40,7 +40,8 @@ public final class DesktopAutomationCaptureTest {
         final var request = new CaptureRequest(CaptureRequest.Target.TASK, 23, region);
         final var info = new TaskCapture.Info(23, 800, 600, 1600, 1200, 1, "example/.Main");
         final var data = DesktopAutomationCapture.imageMetadata(
-                new CaptureService.Image(request, 800, 600, 1, region, new byte[]{1}, info));
+                new CaptureService.Image(request, 800, 600, 1, region, new byte[]{1}, info, ""),
+                AutomationFrames.parse(new JSONObject()).output());
         assertEquals("task", data.getString("sourceType"));
         assertEquals(23, data.getInt("taskId"));
         assertEquals(false, data.has("displayId"));

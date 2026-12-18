@@ -6,6 +6,10 @@ record CaptureRequest(Target target, int id, Region region) {
     private static final int MAX_POINTS = 64;
     enum Target { DISPLAY, TASK }
 
+    record Output(int maxWidth, int maxHeight, String baseline, boolean metadataOnly) {
+        boolean needsImage(String digest) { return !metadataOnly && !baseline.equals(digest); }
+    }
+
     CaptureRequest {
         if (target == null || id < 0) throw new IllegalArgumentException("invalid capture target");
     }

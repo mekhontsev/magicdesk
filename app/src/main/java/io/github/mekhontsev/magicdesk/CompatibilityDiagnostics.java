@@ -180,6 +180,19 @@ public final class CompatibilityDiagnostics {
         return false;
     }
 
+    static String section(Context context, String section) {
+        var report = new StringBuilder();
+        switch (section) {
+            case "displays" -> appendDisplays(report, context);
+            case "input" -> appendInputDevices(report);
+            case "graphics" -> GraphicalDiagnostics.appendReport(report, context);
+            case "capture" -> CaptureDiagnostics.appendReport(report, context);
+            case "events" -> appendEvents(report, context);
+            default -> throw new IllegalArgumentException("Unknown diagnostic section");
+        }
+        return report.toString();
+    }
+
     static DiagnosticsReport buildReport(final Context context) {
         final Context appContext = context.getApplicationContext();
         final DesktopInputReportSnapshot inputSnapshot =

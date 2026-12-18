@@ -9,10 +9,10 @@ import java.io.OutputStream;
 final class CapturePngPipe {
     interface Source { Bitmap capture() throws IOException; }
 
-    static ParcelFileDescriptor open(final Source source) throws IOException {
+    static ParcelFileDescriptor open(final Source source, String baseline, boolean metadataOnly) throws IOException {
         final ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
         try {
-            final Thread writer = new Thread(() -> write(source, pipe[1]), "MagicDeskCapture");
+            final Thread writer = new Thread(() -> write(source, pipe[1], baseline, metadataOnly), "MagicDeskCapture");
             writer.setDaemon(true);
             writer.start();
         } catch (RuntimeException | Error error) {
@@ -23,12 +23,19 @@ final class CapturePngPipe {
         return pipe[0];
     }
 
-    private static void write(Source source, ParcelFileDescriptor writer) {
+    private static void write(Source source, ParcelFileDescriptor writer, String baseline, boolean metadataOnly) {
         Bitmap bitmap = null;
         try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(writer)) {
             try {
                 bitmap = source.capture();
-                if (bitmap == null || !bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                if (bitmap == null) throw new IOException("Missing captured frame");
+                // Plain gallery/thumbnail consumers still receive only PNG, without digest work.
+                if (baseline != null) {
+                    byte[] digest = CaptureFingerprint.digest(bitmap);
+                    output.write(digest);
+                    if (metadataOnly || baseline.equals(Hex.encode(digest))) return;
+                }
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
                     throw new IOException("PNG encoding failed");
             } catch (IOException | RuntimeException error) {
                 final String message = error.getMessage();

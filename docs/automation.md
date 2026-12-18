@@ -442,6 +442,14 @@ Failures retain the same shape. `error.code` is stable and machine-readable,
 `error.observation` contains the last relevant state. Invalid filters and
 cursors are tool failures rather than transport-level JSON-RPC exceptions.
 
+When a command has a specific next observation, read `data.followUp` (or
+`error.observation.followUp` on an uncertain outcome). Invoke its `tool`
+with its `arguments` under that tool's normal permissions. A `kind` of
+`result` follows a specific attempt, such as an APK update or Activity result.
+`state` checks a condition: for example, seeing an app's UI on a display
+does not prove a new task was created. Add a more specific UI selector when
+you need to confirm a particular screen. A follow-up never repeats the action.
+
 `OUTCOME_UNKNOWN` means a dispatched action has no confirmed completion, for
 example because its callback wait expired or was interrupted. This is not
 cancellation or proof of failure. Its observation contains
@@ -466,6 +474,13 @@ new display's identity when retrying an old operation.
 
 The MCP catalog exposes unqualified tool names such as `get_state`; clients
 add the configured server name, so documentation uses `magicdesk.get_state`.
+
+Use `get_diagnostics` with `{"section":"performance"}` to see the live
+display IDs, SystemPerformanceHinter sessions and their display presence.
+An unavailable snapshot is not an empty list. `transitions` reads the WMShell
+queue independently. `services` returns the capability summary. `displays`,
+`input`, `graphics`, `capture` and `events` build just that part of the report.
+Omit `section` for the full report.
 
 `get_state.services` reports independent prerequisites, including `terminal`
 and `graphics` (available through User without a privileged service), and
@@ -1023,6 +1038,24 @@ whole-desktop viewer; Wayland accepts it for a session explicitly started with
 separate MCP grants. The [Wayland guide](wayland.md) records its current scope
 and input/client-launch limitations.
 
+`graphics.inspect_session` takes one `sessionId` from `graphics.list`.
+In addition to windows and Android viewer hosts, it returns `linuxSessions`
+(connected automation agents, with their own session IDs and guest PIDs)
+and `androidWindows` (authorized Android tasks displayed inside Linux).
+For each such task, `displayId` is the private source and `outputDisplayId`
+is the viewer's destination when available. `reportedClient` is the Linux
+bridge's own PID and X11 XID or connection-local Wayland xdg-toplevel ID.
+It is not a trusted handle or a claim that the outer compositor can enumerate
+a nested desktop's clients. This inspection needs `content`, not shell access.
+
+After `graphics.execute`, call `get_operation` with the returned `operationId`
+and optional `timeoutMillis` (0-30000). A pending result is `running`; the
+wait never cancels the command. `succeeded`, `failed` and `cancelled` are
+terminal. Check `exitCode` when available, `error` and the bounded output
+tail. The result belongs to the submitted command, not to any children it
+detached. The last 64 completed attempts survive session closure, not runtime
+restart. Both submission and observation require `shell`.
+
 `graphics.close_window` sends a protocol close request, allowing client save or
 cancel dialogs. `force=true` disconnects that client, potentially closing its
 other windows. An application-owned session can end when its last window closes;
@@ -1265,18 +1298,35 @@ protected. Supplying both selectors returns `INVALID_ARGUMENT`.
 captured rotation: `{"left":100,"top":200,"right":500,"bottom":600}`.
 Left/top are inclusive, right/bottom exclusive. Omit `region` for the full
 source. The rectangle must be nonempty and entirely inside the source image;
-invalid regions return `INVALID_ARGUMENT`, never silent clipping or scaling.
-Output is an in-memory PNG at the region's exact pixel dimensions, with
+invalid regions return `INVALID_ARGUMENT`, never silent clipping.
+By default the in-memory PNG has the region's exact pixel dimensions, with
 `sourceType`, `sourceBounds`, `sourceWidth`, `sourceHeight` and Android
 `rotation` (0, 1, 2, 3). Image pixel `(x,y)` corresponds to source-image pixel
 `(x + sourceBounds.left, y + sourceBounds.top)`.
-Display captures also include `displayId`, `displayWidth` and `displayHeight`.
+Set `maxWidth` and/or `maxHeight` to fit a smaller preview without stretching
+or upscaling. For a scaled preview, multiply each coordinate by the ratio of
+the source rectangle's corresponding extent to the returned extent before
+adding the source offset. Display captures also include `displayId`,
+`displayWidth` and `displayHeight`.
 Task captures include `taskId`, `topActivity` and logical
 `taskWidth`/`taskHeight`. Android may
 downscale task snapshots; MagicDesk does not upscale them. To map source-image
 coordinates to task-local coordinates, multiply x by `taskWidth/sourceWidth`
 and y by `taskHeight/sourceHeight`. This metadata is not a current screen
 placement assertion: a task can move after capture.
+
+For display, task or offscreen pixels, use the same target, region and scale
+on both calls:
+
+1. Request `capture_screenshot` with `metadataOnly:true` to get `frameHash`
+   without a PNG. The hash covers the output dimensions and ARGB pixels.
+2. Pass that hash as `ifChangedSince`, optionally with `timeoutMillis`
+   (0-10000). Unchanged pixels return `changed:false` without an image.
+   A changed frame includes the PNG unless `metadataOnly` is still set.
+
+Offscreen waits use frame notifications. Android display and task waits
+sample only during the request and can miss transient changes. A timeout
+does not prove that no intervening frame changed. No baseline is stored.
 
 For a UI element or visible display region, read its bounds with `ui.inspect`
 and pass the rectangle with `displayId`. This captures visible composition, not hidden
@@ -1425,6 +1475,24 @@ Gestures use screen pixels and at most 32 points. Movement/press duration is
 distinct key names, such as `["CTRL_LEFT", "A"]`. Neither changes the physical
 mouse position. `click_pointer` also accepts `x` and `y` together for an atomic
 primary/secondary mouse click without a preceding hover command.
+
+For a drag that needs inspection between movements, call
+`input.pointer_down` with e.g. `{"displayId":0,"x":90,"y":160}`, then
+`input.pointer_move` with the returned `leaseId` and new `x`, `y`. Inspect
+the UI or compare a cropped screenshot, then call `input.pointer_up` with
+that same ID. The initial target can instead be an offscreen
+`graphicsSessionId` and `windowId`. The button defaults to `primary`;
+`secondary` is also supported. A hold excludes other automated pointer
+gestures. Replacing an offscreen output releases the button and retires
+its lease, even if the new output has the same window ID.
+
+Use `cancel:true` on release to cancel on Android. Offscreen protocols
+release the button; they cannot guarantee cancellation of a drop.
+The same listener must finish the hold. Stateless HTTP has no client
+disconnect signal between requests: an abandoned hold expires 30 seconds
+after the last successful press or move. Inspection does not renew it.
+Listener shutdown, revoking input access or ending the owning delegated
+command channel also releases the hold.
 
 An awake lease lasts 1000-1800000 ms (default five minutes). With omitted or zero
 `displayId`, acquire only after the user wakes and unlocks the phone. A nonzero

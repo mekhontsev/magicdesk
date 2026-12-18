@@ -45,6 +45,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     private final ShellDesktopDirectory mDesktopDirectory;
     private final ShellFileSystem mFileSystem;
     private final ShellVirtualDisplays mVirtualDisplays;
+    private final ShellPointerGestures mGestures = new ShellPointerGestures();
     private final ShellUiAutomation mUiAutomation;
     private final ShellBackgroundWork mBackgroundWork;
     private final Object mInputRoutingLock = new Object();
@@ -466,7 +467,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             final int right,
             final int bottom,
             final int outputWidth,
-            final int outputHeight) {
+            final int outputHeight, String baseline, boolean metadataOnly) {
         final DisplayCaptureSource source =
                 DisplayCaptureSource.parse(captureSource);
         final Rect crop = new Rect(left, top, right, bottom);
@@ -476,7 +477,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         CaptureRequest.requireDisplayOutput(outputWidth, outputHeight);
         try {
             return CapturePngPipe.open(() -> DisplayPixelProbe.captureBitmap(
-                    source, crop, outputWidth, outputHeight));
+                    source, crop, outputWidth, outputHeight), baseline, metadataOnly);
         } catch (IOException error) {
             throw new IllegalStateException(
                     "cannot create display capture pipe", error);
@@ -485,7 +486,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
     @Override
     public TaskCapture openTaskCapture(final int taskId, final Rect region,
-            final int maxWidth, final int maxHeight) {
+            final int maxWidth, final int maxHeight, String baseline, boolean metadataOnly) {
         if (maxWidth < 0 || maxHeight < 0 || maxWidth > 8192 || maxHeight > 8192) {
             throw new IllegalArgumentException("invalid task capture size");
         }
@@ -493,9 +494,9 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         try {
             frame = FrameworkRuntime.current().taskCapture().capture(taskId, region);
             // Scale before encoding: a preview must not pay for a full-resolution PNG.
-            final Bitmap bitmap = FrameworkTaskCaptureApi.fit(frame.bitmap(), maxWidth, maxHeight);
+            final Bitmap bitmap = CaptureScaling.fit(frame.bitmap(), maxWidth, maxHeight);
             frame = new FrameworkTaskCaptureApi.Frame(frame.info(), bitmap);
-            return new TaskCapture(frame.info(), CapturePngPipe.open(() -> bitmap));
+            return new TaskCapture(frame.info(), CapturePngPipe.open(() -> bitmap, baseline, metadataOnly));
         } catch (IllegalArgumentException | Error error) {
             if (frame != null) frame.bitmap().recycle();
             throw error;
@@ -1049,6 +1050,16 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             final int sourceId) {
         mTaskObserverManager.refreshTaskCaption(
                 callback, displayId, taskId, sourceId);
+    }
+
+    @Override
+    public IPointerGesture openPointerGesture(int displayId, int button, IBinder owner) {
+        try {
+            var display = DesktopDisplayCatalog.require(mVirtualDisplays.list(), displayId, null);
+            return mGestures.open(display, button, owner);
+        } catch (IOException error) {
+            throw new IllegalStateException("Cannot open pointer gesture", error);
+        }
     }
 
     @Override
@@ -1649,7 +1660,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     public void destroy() {
         int status = 0;
         try {
-            ResourceCleanup.run(mBackgroundWork::close, mUiAutomation::close,
+            ResourceCleanup.run(mGestures::close, mBackgroundWork::close, mUiAutomation::close,
                     () -> stopInputRoutingForOwner(null), mVirtualDisplays::close,
                     mDisplayRecording::close, mDesktopDirectory::close, mFileSystem::close,
                     mTaskObserverManager::close,

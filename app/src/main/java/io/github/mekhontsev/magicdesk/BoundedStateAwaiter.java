@@ -21,6 +21,7 @@ public final class BoundedStateAwaiter {
         TASK_REMOVAL,
         INPUT_FOCUS,
         DISPLAY_STATE,
+        CAPTURE_CHANGE,
         INPUT_DEVICE,
         TRANSITION_HEALTH,
         RUNTIME_READY,

@@ -60,11 +60,15 @@ public final class McpNetworkPermissionTest {
                         return values.enabled && (!network || values.networkEnabled)
                                 ? (network ? values.networkToken : values.token) : "";
                     }
+                    static class Grant { boolean granted = true; boolean allows(String name) { return granted; } }
                     static class Values { boolean enabled = true, networkEnabled;
+                        Grant localAccess = new Grant(), networkAccess = new Grant();
                         String token = "local", networkToken = "network", networkInterface = "wifi";
                         int networkPort = 8766; }
                 }
                 static class MagicDeskMcpBackend { MagicDeskMcpBackend(Context c) { }
+                    int revoked;
+                    void revokePointer() { revoked++; }
                     Object scoped(boolean network) { return this; } }
                 static class McpJsonRpcHandler { McpJsonRpcHandler(Object backend) { } }
                 static class MagicDeskMcpHttpServer {
@@ -84,7 +88,7 @@ public final class McpNetworkPermissionTest {
                 static Fixture sActive;
                 final Context mContext = new Context(); boolean mClosed, observing;
                 MagicDeskMcpPreferences.Values mSettings;
-                MagicDeskMcpBackend mBackend;
+                MagicDeskMcpBackend mBackend, mNetworkBackend;
                 McpJsonRpcHandler mHandler, mNetworkHandler;
                 MagicDeskMcpHttpServer mLocal, mNetwork;
                 String mLocalError = "", mNetworkError = "", mNetworkEndpoint = "";
@@ -102,6 +106,12 @@ public final class McpNetworkPermissionTest {
                     var network = f.mNetwork;
                     check(network != null && f.mNetworkError.isEmpty(), "grant starts network");
                     f.reconcile(); check(f.mNetwork == network, "same binding retained");
+                    int revoked = f.mNetworkBackend.revoked;
+                    f.mSettings.networkAccess.granted = false;
+                    f.reconcile();
+                    check(f.mNetworkBackend.revoked == revoked + 1 && f.mBackend.revoked == 0,
+                            "network revocation must not cancel a local hold");
+                    f.mSettings.networkAccess.granted = true;
                     RuntimeCapabilities.allowed = false;
                     check(network.token.get().isEmpty() && local.token.get().equals("local"), "revoked authentication");
                     f.reconcile();

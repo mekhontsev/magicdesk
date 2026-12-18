@@ -77,6 +77,11 @@ final class AndroidWindowService implements Closeable {
         return null;
     }
 
+    synchronized java.util.List<AndroidWindow.Link> links() {
+        if (closed) return java.util.List.of();
+        return peers.stream().map(AndroidWindowPeer::link).filter(java.util.Objects::nonNull).toList();
+    }
+
     synchronized void forget(AndroidWindowPeer peer) {
         if (peers.remove(peer) && peers.isEmpty()) {
             thread.quitSafely();

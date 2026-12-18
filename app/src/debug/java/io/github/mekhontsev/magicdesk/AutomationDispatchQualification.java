@@ -10,7 +10,8 @@ final class AutomationDispatchQualification {
     public static void main(String[] args) throws Exception {
         if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
         if (Looper.myLooper() != Looper.getMainLooper()) throw new AssertionError("Expected main thread");
-        var result = AutomationGraphics.execute("graphics.stop", new JSONObject().put("sessionId", "no-session"));
+        var result = AutomationGraphics.execute("graphics.stop", new JSONObject().put("sessionId", "no-session"),
+                new AutomationOperations());
         if (!DesktopAutomationErrorCode.INVALID_ARGUMENT.equals(result.errorCode))
             throw new AssertionError("Expected session validation, got " + result.toJson());
 
