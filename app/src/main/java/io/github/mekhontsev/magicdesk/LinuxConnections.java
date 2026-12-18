@@ -33,7 +33,8 @@ final class LinuxConnections {
     static Connection acquire(Context context,int uid,IExecutorUnixEndpoints endpoints,GraphicalSessions.Session graphics,
             Access access,String caller,OperationResources operation) throws IOException {
         access.validate(graphics);
-        var result=new Connection(uid);
+        var result=new Connection(uid, caller, graphics != null && graphics.desktop() && !graphics.application()
+                ? graphics.id() : null);
         operation.reserve().attach(result::release);
         try {
             result.requireOpen();
@@ -76,8 +77,19 @@ final class LinuxConnections {
         }
     }
 
+    // Only the original Activity caller can present its live grant. Never accept a session ID from outside.
+    static GraphicalSessions.Session viewer(IBinder token, int uid, String caller) {
+        if (!(token instanceof Connection grant) || grant.uid != uid || !caller.equals(grant.caller)
+                || grant.viewerId == null || !LIVE.contains(grant) || grant.closed.get())
+            throw new SecurityException("No active display grant for this caller");
+        var session = GraphicalSessions.find(grant.viewerId);
+        if (session == null || !session.ready()) throw new IllegalStateException("Display is no longer available");
+        return session;
+    }
+
     static final class Connection extends ILinuxConnection.Stub {
         final int uid;
+        private final String caller, viewerId;
         final Binder lifetime=new Binder();
         final OperationResources resources=new OperationResources();
         final java.util.concurrent.atomic.AtomicBoolean closed=new java.util.concurrent.atomic.AtomicBoolean();
@@ -87,7 +99,9 @@ final class LinuxConnections {
         private AndroidWindowService windows;
         private LinuxInternetProxy proxy;
         private LinuxAutomationLaunch automation;
-        Connection(int uid) { this.uid=uid; }
+        Connection(int uid, String caller, String viewerId) {
+            this.uid=uid; this.caller=caller; this.viewerId=viewerId;
+        }
         void requireOpen() throws IOException { if (closed.get()) throw new IOException("Linux connection is closed"); }
         private void checkOwner() { if (Binder.getCallingUid()!=uid) throw new SecurityException("Wrong Linux connection owner"); }
         @Override public Bundle describe() {
@@ -100,6 +114,7 @@ final class LinuxConnections {
                 result.putString("pulse",environment.get("MAGICDESK_AUDIO_PULSE_ENDPOINT"));
             }
             if (graphics!=null) result.putAll(graphics.describe());
+            if (viewerId!=null) result.putBoolean(LinuxConnectionContract.VIEWER_AVAILABLE,true);
             if (windows!=null) windows.describe(result);
             if (proxy!=null) result.putString("internetEndpoint",proxy.name());
             if (automation!=null) automation.describe(result);

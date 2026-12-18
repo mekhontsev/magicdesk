@@ -119,8 +119,9 @@ public final class LauncherApkTest {
         Path unsigned=root.resolve("runtime-unsigned.apk"), signed=root.resolve("runtime.apk");
         var target = "example.linux.e"+"b".repeat(32);
         var markers = LauncherManifest.capsule(target, "Alpine");
+        var original=CapsulePackage.create("example","source-id","Alpine",icon);
         try (var input=Files.newInputStream(template)) {
-            LauncherApk.assemble(input,markers,icon,Map.of("libtest.so",library),"{}".getBytes(),unsigned);
+            LauncherApk.assemble(input,markers,icon,Map.of("libtest.so",library),original.configuration(),unsigned);
         }
         try (var zip=new ZipFile(unsigned.toFile())) {
             assertArrayEquals(payload,zip.getInputStream(zip.getEntry("lib/arm64-v8a/libtest.so")).readAllBytes());
@@ -141,9 +142,10 @@ public final class LauncherApkTest {
         assertTrue(permissions.remove("uses-permission: name='android.permission.INTERNET'"));
         assertTrue(permissions.remove("uses-permission: name='android.permission.ACCESS_LOCAL_NETWORK'"));
         var offline=root.resolve("offline.apk");
-        try (var input=Files.newInputStream(template)) {
+        try (var input=Files.newInputStream(template); var installed=new ZipFile(signed.toFile())) {
+            var update=CapsulePackage.read(installed,"example","Alpine");
             var manifest=Files.readAllBytes(Path.of(System.getProperty("magicdesk.offlineManifest")));
-            LauncherApk.assemble(input,markers,icon,Map.of("libtest.so",library),"{}".getBytes(),Map.of(),manifest,unsigned);
+            LauncherApk.assemble(input,markers,update.icon(),Map.of("libtest.so",library),update.configuration(),Map.of(),manifest,unsigned);
         }
         try (var output=Files.newOutputStream(offline)) { LauncherApk.sign(unsigned,output,key,cert); }
         verify(true,offline);
@@ -153,6 +155,14 @@ public final class LauncherApkTest {
             var xml = run(true,aapt,"dump","xmltree","--file","AndroidManifest.xml",apk.toString());
             assertTrue(xml.contains(target+".linux.documents"));
             assertFalse(xml.contains("guesttemplate.linux.documents"));
+            assertTrue(xml.contains("guestapp.CapsuleShareActivity"));
+            assertTrue(xml.contains("android.intent.action.SEND\""));
+            assertTrue(xml.contains("android.intent.action.SEND_MULTIPLE"));
+            try (var installed=new ZipFile(apk.toFile())) {
+                var content=CapsulePackage.read(installed,"example","Alpine");
+                assertArrayEquals(original.configuration(),content.configuration());
+                assertArrayEquals(original.icon(),content.icon());
+            }
         }
         try (var file=new java.io.RandomAccessFile(signed.toFile(),"rw")) {
             long at=2*1024*1024; file.seek(at); int value=file.read(); file.seek(at); file.write(value^1);

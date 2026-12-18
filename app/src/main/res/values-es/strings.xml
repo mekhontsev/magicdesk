@@ -1388,4 +1388,8 @@
     <string name="linux_install_stage_build">Compilando componentes gráficos</string>
     <string name="linux_install_stage_complete">Terminado</string>
     <string name="linux_install_no_result">El instalador terminó sin resultado (estado %1$d). Consulta los detalles a continuación.</string>
+    <string name="capsule_list">Cápsulas</string>
+    <string name="capsule_update">Actualizar cápsula Linux</string>
+    <string name="capsule_list_empty">No hay cápsulas instaladas con esta clave de MagicDesk en este perfil.</string>
+    <string name="capsule_update_data">%1$s se detendrá al actualizar. Se conservarán los archivos de Linux y los ajustes.</string>
 </resources>

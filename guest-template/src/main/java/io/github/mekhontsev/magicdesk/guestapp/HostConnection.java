@@ -25,6 +25,8 @@ final class HostConnection implements Closeable {
     private boolean closed;
     private ILinuxConnection connection;
     private Grant grant = Grant.NONE;
+    private boolean viewer, audio;
+    final CapsuleLaunch launch;
 
     record Grant(List<String> arguments, boolean automation, boolean internet, String graphicsProtocol, boolean windows) {
         static final Grant NONE = new Grant(List.of(), false, false, null, false);
@@ -32,7 +34,8 @@ final class HostConnection implements Closeable {
         boolean scoped() { return automation || internet || windows; }
     }
 
-    HostConnection(Context context, Runnable ended) throws Exception {
+    HostConnection(Context context, CapsuleLaunch launch, Runnable ended) throws Exception {
+        this.launch = launch;
         try (var input = context.getAssets().open("environment.json")) {
             byte[] bytes = ByteStreams.readUpTo(input, 65537);
             if (bytes.length > 65536) throw new IOException("Linux application configuration is too large");
@@ -49,9 +52,20 @@ final class HostConnection implements Closeable {
 
     Intent request(boolean privateNetwork) {
         Bundle extras = new Bundle(); extras.putBinder("endpoints", endpoints);
+        if (launch.graphical()) extras.putString(LinuxConnectionContract.NEW_DISPLAY, launch.protocol());
         return new Intent(LinuxConnectionContract.ACTION).setPackage(hostPackage).putExtras(extras)
                 .putExtra("sessionServices",true).putExtra("privateNetwork",privateNetwork)
-                .putExtra("androidWindows",true);
+                .putExtra("androidWindows",launch.mode() != CapsuleLaunch.Mode.APPLICATION);
+    }
+
+    synchronized boolean hasViewer() { return viewer && !closed; }
+    synchronized boolean hasAudio() { return audio && !closed; }
+
+    synchronized Intent viewerIntent() {
+        if (!hasViewer()) throw new IllegalStateException("Display disconnected");
+        Bundle extras = new Bundle();
+        extras.putBinder(LinuxConnectionContract.VIEWER_CONNECTION, connection.asBinder());
+        return new Intent(LinuxConnectionContract.ACTION).setPackage(hostPackage).putExtras(extras);
     }
 
     void accept(Intent result) throws RemoteException, IOException {
@@ -78,6 +92,12 @@ final class HostConnection implements Closeable {
             if (closed) throw new IOException("Linux connection cancelled");
             boolean x11 = "x11".equals(values.get("graphicsProtocol"));
             boolean windows = values.containsKey("windowEndpoint");
+            audio = values.get("pipewire")!=null;
+            viewer = description.getBoolean(LinuxConnectionContract.VIEWER_AVAILABLE) && values.containsKey("graphicsProtocol");
+            if (launch.graphical() && (!viewer || !launch.protocol().equals(values.get("graphicsProtocol"))))
+                throw new IOException("MagicDesk did not provide the requested viewer");
+            if (windows && launch.mode() == CapsuleLaunch.Mode.APPLICATION)
+                throw new IOException("Unexpected Android window grant");
             var directory = x11 || windows ? java.nio.file.Files.createTempDirectory(temporary, "connection-") : null;
             if (directory != null) resources.reserve().attach(() -> removeCredentials(directory));
             var args = LinuxConnectionContract.launchArguments(description.getInt("format"), values,

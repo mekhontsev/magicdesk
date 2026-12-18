@@ -263,6 +263,15 @@ final class HostedWindowPresentation {
         return java.util.List.copyOf(result);
     }
 
+    int viewerTask(int display) {
+        for (var entry : hosts.entrySet()) {
+            var content = liveContent(entry.getValue());
+            if (content != null && content.wholeDesktopViewer() && entry.getValue().display == display)
+                return entry.getKey();
+        }
+        return -1;
+    }
+
     void detachViewer(int taskId) {
         var host = hosts.get(taskId);
         ContentHost content = liveContent(host);

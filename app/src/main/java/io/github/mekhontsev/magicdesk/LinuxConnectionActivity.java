@@ -37,12 +37,21 @@ public final class LinuxConnectionActivity extends Activity {
             if (caller==null) throw new SecurityException("Connection requires an Activity result caller");
             int uid=getPackageManager().getPackageUid(caller,0);
             var extras=getIntent().getExtras();
+            if (extras!=null && extras.containsKey(LinuxConnectionContract.VIEWER_CONNECTION)) {
+                var session=LinuxConnections.viewer(extras.getBinder(LinuxConnectionContract.VIEWER_CONNECTION),uid,caller);
+                GraphicalSessions.showViewer(this,session,error -> {
+                    if (error==null) setResult(RESULT_OK);
+                    else setResult(RESULT_CANCELED,new Intent().putExtra("error",ShellAccess.usefulMessage(error)));
+                    finish();
+                });
+                return;
+            }
             var binder=extras==null ? null : extras.getBinder("endpoints");
             if (binder==null) throw new IllegalArgumentException("Missing executor endpoints");
             model=(Model)getLastNonConfigurationInstance();
             if (model==null) model=new Model(getApplicationContext(),uid,IExecutorUnixEndpoints.Stub.asInterface(binder),
                     caller,extras.getBoolean("sessionServices"),extras.getBoolean("privateNetwork"),
-                    extras.getBoolean("androidWindows"));
+                    extras.getBoolean("androidWindows"),extras.getString(LinuxConnectionContract.NEW_DISPLAY));
             if (model.uid!=uid || !model.caller.equals(caller)) throw new SecurityException("Connection caller changed");
             model.changed=this::render;
             CharSequence label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(caller,0));
@@ -86,17 +95,23 @@ public final class LinuxConnectionActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        if (model==null) return;
         GraphicalSessions.listen(sessionsChanged);
         refreshChoices();
     }
 
     @Override protected void onStop() {
-        GraphicalSessions.unlisten(sessionsChanged);
+        if (model!=null) GraphicalSessions.unlisten(sessionsChanged);
         super.onStop();
     }
 
     private void refreshChoices() {
         if (dialog==null || model.started || isFinishing() || isDestroyed()) return;
+        if (model.dedicated != null) {
+            if (selection.getChildCount()==0)
+                addChoice(model.selected,getString(R.string.linux_connection_new_display,title(model.dedicated)));
+            return;
+        }
         var sessions=GraphicalSessions.list().stream().filter(GraphicalSessions.Session::ready).toList();
         var ids=sessions.stream().map(GraphicalSessions.Session::id).toList();
         if (ids.equals(displayed)) return;
@@ -174,6 +189,7 @@ public final class LinuxConnectionActivity extends Activity {
         final int uid;
         final String caller;
         final boolean sessionServices,privateNetwork,windowClient;
+        final GraphicalProtocol dedicated;
         boolean internet,automation,windows;
         final IExecutorUnixEndpoints endpoints;
         final OperationResources resources=new OperationResources();
@@ -186,11 +202,13 @@ public final class LinuxConnectionActivity extends Activity {
         LinuxConnections.Connection connection;
         Throwable error;
         Model(android.content.Context context,int uid,IExecutorUnixEndpoints endpoints,String caller,boolean sessionServices,
-                boolean privateNetwork,boolean windowClient) {
+                boolean privateNetwork,boolean windowClient,String newDisplay) {
             this.context=context; this.uid=uid; this.endpoints=endpoints;
             this.caller=caller; this.sessionServices=sessionServices; this.privateNetwork=privateNetwork;
             this.windowClient=windowClient;
-            selected=sessionServices ? Target.TERMINAL : Target.create(GraphicalProtocol.X11);
+            dedicated=newDisplay==null ? null : GraphicalProtocol.parse(newDisplay);
+            selected=dedicated!=null ? Target.create(dedicated)
+                    : sessionServices ? Target.TERMINAL : Target.create(GraphicalProtocol.X11);
         }
         void start(String label) {
             if (started || selected==null) return;

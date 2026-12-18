@@ -11,6 +11,7 @@ without MagicDesk or Shizuku.
 3. Confirm installation in Android. Open the new app and approve importing
    the backup. The capsule works on its own copy of the distribution.
 
+- [Choose what starts](#startup) or [send files and text from Android](#receive-a-share)
 - [Back up, move or update a capsule](#data-and-updates)
 - [Choose network access](#network-access) or [share Android folders](#shared-folders)
 - [Connect to MagicDesk for graphics, Android windows, audio or automation](#optional-magicdesk-connection)
@@ -38,6 +39,40 @@ apps; it is optional and does not prevent low-memory kills. Without Shell,
 MagicDesk can show a readable explicit value and open Android's developer
 options. **Unknown** means MagicDesk could not determine the effective setting.
 
+## Startup
+
+The default is **Terminal**. To start a graphical program when the capsule
+service starts, choose **On startup** in the terminal menu. Select
+**Linux desktop** or **Linux application**, X11 or Wayland, and enter a
+command installed in this distribution. For example, use `startxfce4` for
+an X11 desktop or `firefox` for an application. The command runs under
+the configured Linux account, with the selected service startup policy.
+Keep the program in the foreground: the display belongs to this launch.
+
+MagicDesk asks before creating the display. The command stays in the capsule;
+only the requested protocol and supported services cross to MagicDesk.
+Decline to use a standalone terminal. Permissions for Android windows
+(desktop only), temporary web access and automation are never saved.
+
+Opening a running capsule returns to its existing terminal. Use **Open viewer**
+in its toolbar to see the display. Return via Android Back, Recents or the
+capsule's notification. Closing a viewer does not end the Linux session.
+After the session ends, choose **New terminal** or **Run startup command**.
+Changing startup settings does not replace a running session.
+
+## Receive A Share
+
+Choose **Share** in Android, select an initialized capsule and confirm the
+destination. Use an existing Linux folder such as `~`, `~/Downloads` or
+`/home/alice`. The capsule uses its configured account and does not start
+a terminal, mount Android folders or publish the destination.
+
+One share accepts up to 64 files with read grants. Text is saved as
+`text.txt`, not executed or pasted into a shell. You can rename a single
+item. If a name already exists, the copy receives a numbered suffix.
+Completed files remain if a later item fails; retry applies only to
+the remaining items. For ongoing access use [Shared folders](#shared-folders).
+
 ## Data And Updates
 
 The APK contains Shroot, mksh and the terminal, not the distribution's files. When MagicDesk
@@ -54,8 +89,15 @@ private copy; changes in the capsule do not change the source environment.
    file. MagicDesk is not needed on the receiving device. Reconnect Android
    folders there if needed; Android does not transfer document grants.
 
-Exporting the same source identity again updates the same signed package. An
-update replaces its bundled runtime without importing over its private store.
+**To update the runtime**, open **New session > Shroot environments > Capsules**
+in MagicDesk. Select the installed package, review its network permission,
+prepare the APK and confirm the update in Android. The original environment
+and its executor are not required. MagicDesk needs its local export record,
+the same profile and the original signing key. A transfer to another phone
+does not transfer that key.
+
+Exporting the same source identity again also updates the signed package. An
+update keeps its label, icon, private store and settings without reimporting.
 Package replacement stops that application's processes; stored files remain.
 Uninstalling it deletes its Android-private data. Keep a Shroot backup before
 uninstalling or clearing application data. End the terminal session, then choose
@@ -164,13 +206,15 @@ To show a graphical program from a separate Linux APK:
 1. In the **Linux APK**, open **⋮ > Connect to MagicDesk**. Choose **Audio + new X11 display**
    and tap **Connect**. MagicDesk provides the screen, keyboard data and sound.
    No Termux, Shizuku, second Linux installation or managed Desktop is needed.
-2. In the **Linux APK**, save any work in the old terminal. If prompted, choose
-   **End session and connect**. Otherwise choose **End session**, then
-   **New terminal**. Run the installed graphical program there. No manual
+2. Save work and choose **End session and connect** if a terminal is running.
+   For media alone, **Next terminal** keeps the current session unchanged
+   and attaches the connection when you start the next terminal. Cancel
+   releases the proposed connection. Run your graphical program in the
+   connected terminal. No manual
    `DISPLAY` or socket configuration is needed.
-3. In **MagicDesk**, long-press the terminal icon in Phone Control Panel
-   to open **Linux graphics**. Select the display named after the capsule
-   and choose **Open X11 desktop**.
+3. Use **Open viewer** in the capsule toolbar. It opens the whole desktop
+   associated with this connection, not an arbitrary host session. For an
+   individual-window session, use its existing MagicDesk window controls.
 
 The consent dialog also offers ready X11/Wayland sessions and **Audio only**.
 The new display closes with its connection; a borrowed display remains running.
@@ -197,8 +241,7 @@ The [window controls and permissions](graphics.md#android-windows-in-linux)
 apply to this connection only. Ending the connected terminal or disconnecting
 closes its Android windows. The capsule does not inherit the host's Android
 app catalog or file paths. Use [shared folders](#shared-folders) for files.
-If the option is missing on a whole desktop, [update the capsule APK](#data-and-updates)
-from the original environment; its private Linux files stay in place.
+If the option is missing on a whole desktop, [update the capsule APK](#data-and-updates).
 
 **Disconnect from MagicDesk** revokes the connection's endpoints and accepted
 graphics streams. It does not stop Linux or unrelated host clients. Closing the

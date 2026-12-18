@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.json.JSONObject;
 
 /** Packages a private runtime and explicitly copies data; it grants no command-service authority. */
 final class GuestApplicationExports {
@@ -15,6 +14,27 @@ final class GuestApplicationExports {
         if (entry.backend()==DesktopExecBackend.TERMUX) throw new IllegalArgumentException("A Shroot environment is required");
         return new LauncherTarget("environment",entry.store(),"",-1,execution.uid,
                 AppProfile.current(context).serialNumber);
+    }
+
+    static boolean capsule(Context context, LauncherExportStore.Entry entry) {
+        return entry.target().source().equals("environment")
+                && entry.target().profile()==AppProfile.current(context).serialNumber
+                && LauncherExports.signedByUs(context,entry);
+    }
+
+    static LauncherExports.Prepared update(Context context, LauncherExportStore.Entry entry,
+            OperationResources resources, boolean network) throws Exception {
+        var identity=LauncherSigningIdentity.load();
+        if (!entry.certificate().equals(identity.fingerprint()) || !capsule(context,entry))
+            throw new SecurityException("The selected capsule is no longer installed with this signing key");
+        String name=entry.packageName(context.getPackageName());
+        var installed=context.getPackageManager().getApplicationInfo(name,0);
+        CapsulePackage content;
+        try (var apk=new java.util.zip.ZipFile(installed.sourceDir)) {
+            content=CapsulePackage.read(apk,context.getPackageName(),entry.label());
+        }
+        requireActive(resources);
+        return new LauncherExports.Prepared(entry,packageApk(context,content,entry,identity,network,resources),null);
     }
 
     static LauncherExports.Prepared prepare(Context context,LauncherTarget target,OperationResources resources,boolean network) throws Exception {
@@ -27,14 +47,17 @@ final class GuestApplicationExports {
         var source=environments.stream().filter(value -> value.store().equals(target.path())).findFirst()
                 .orElseThrow(() -> new IOException("Linux environment is no longer installed"));
         var identity=LauncherSigningIdentity.load();
-        var entry=LauncherExports.store(context).put(target,source.name(),identity.fingerprint());
-        boolean installed=LauncherExports.installed(context,entry);
-        if (installed && !LauncherExports.signedByUs(context,entry)) throw new SecurityException("Installed package has a different signing identity");
+        var store=LauncherExports.store(context);
+        for (var entry : store.read()) if (entry.target().equals(target) && LauncherExports.installed(context,entry))
+            throw new IOException("A capsule was installed during preparation. Select it again.");
+        var entry=store.put(target,source.name(),identity.fingerprint());
         requireActive(resources);
-        var apk=packageApk(context,execution,source,entry,identity,network,resources);
+        var content=CapsulePackage.create(context.getPackageName(),source.id(),source.name(),
+                icon(context,GuestAppearance.read(execution,source).logo()));
+        var apk=packageApk(context,content,entry,identity,network,resources);
         try {
             requireActive(resources);
-            var archive=installed ? null : backup(context,execution,source,resources);
+            var archive=backup(context,execution,source,resources);
             return new LauncherExports.Prepared(entry,apk,archive);
         } catch (Exception | Error failure) {
             rollback(apk::discard,failure);
@@ -42,8 +65,8 @@ final class GuestApplicationExports {
         }
     }
 
-    private static GeneratedContentProvider.Export packageApk(Context context,CommandExecution execution,
-            GuestEnvironmentCatalog.Entry source,LauncherExportStore.Entry entry,LauncherSigningIdentity identity,
+    private static GeneratedContentProvider.Export packageApk(Context context,CapsulePackage content,
+            LauncherExportStore.Entry entry,LauncherSigningIdentity identity,
             boolean network,OperationResources resources) throws Exception {
         Path unsigned=Files.createTempFile(context.getCacheDir().toPath(),"linux-unsigned-",".apk");
         try {
@@ -58,13 +81,10 @@ final class GuestApplicationExports {
                 String client = AndroidWindowEnvironment.helper(protocol);
                 libraries.put(client, nativeDir.resolve(client));
             }
-            byte[] icon=icon(context,GuestAppearance.read(execution,source).logo());
-            byte[] config=new JSONObject().put("format",1).put("sourceId",source.id()).put("name",source.name())
-                    .put("hostPackage",context.getPackageName()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             try (var template=context.getAssets().open("launcher/guest-template.apk");
                  var offline=network ? null : context.getAssets().open("launcher/guest-offline-manifest.bin")) {
                 String target=entry.packageName(context.getPackageName());
-                LauncherApk.assemble(template,LauncherManifest.capsule(target,source.name()),icon,libraries,config,notices(context),
+                LauncherApk.assemble(template,LauncherManifest.capsule(target,entry.label()),content.icon(),libraries,content.configuration(),notices(context),
                         offline==null ? null : ByteStreams.readAll(offline),unsigned);
             }
             requireActive(resources);

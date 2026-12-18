@@ -12,6 +12,12 @@ import java.util.List;
 public final class TypedExtras {
     private TypedExtras() { }
 
+    static List<android.net.Uri> streams(Intent intent) {
+        return Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())
+                ? list(intent, Intent.EXTRA_STREAM, android.net.Uri.class)
+                : java.util.Collections.singletonList(get(intent, Intent.EXTRA_STREAM, android.net.Uri.class));
+    }
+
     public static <T extends Parcelable> T get(Intent intent, String key, Class<T> type) {
         return Build.VERSION.SDK_INT >= 34 ? intent.getParcelableExtra(key, type)
                 : checked(intent.getParcelableExtra(key), type);

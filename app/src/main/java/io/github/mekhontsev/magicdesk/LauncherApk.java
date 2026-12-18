@@ -25,9 +25,15 @@ import java.util.zip.ZipOutputStream;
 /** Bounded template packaging and APK v2 framing. All cryptography is supplied by Java/Android. */
 final class LauncherApk {
     static final int MAX_BYTES = 2 * 1024 * 1024;
+    static final int MAX_CONFIGURATION_BYTES = 32768;
+    static final String CONFIGURATION = "assets/environment.json";
     private static final long MAX_RUNTIME_BYTES = Integer.MAX_VALUE - 65536L;
     private static final int RSA_SHA256 = 0x0103;
     private static final int CHUNK = 1024 * 1024;
+
+    static boolean isIcon(String name) {
+        return name.startsWith("res/") && name.endsWith(".png");
+    }
 
     static byte[] assemble(InputStream template, String host, String packageName, String label, byte[] icon)
             throws IOException {
@@ -48,7 +54,7 @@ final class LauncherApk {
                         "io.github.mekhontsev.magicdesk.launchertemplate", packageName,
                         "MAGICDESK_LAUNCHER_LABEL", label, "MAGICDESK_TARGET_PACKAGE", host));
                 // The template has exactly one image; AGP may shorten its resource path.
-                else if (name.startsWith("res/") && name.endsWith(".png")) { data = icon; icons++; }
+                else if (isIcon(name)) { data = icon; icons++; }
                 if (data.length > MAX_BYTES) throw new IOException("Launcher resource is too large");
                 put(output, counted, name, data);
             }
@@ -101,7 +107,7 @@ final class LauncherApk {
 
     static void assemble(InputStream template, Map<String,String> markers, byte[] icon,
             Map<String,Path> libraries, byte[] configuration, Map<String,byte[]> notices, byte[] manifest,Path destination) throws IOException {
-        if (configuration.length > 32768 || icon.length > MAX_BYTES || notices.size() > 128
+        if (configuration.length > MAX_CONFIGURATION_BYTES || icon.length > MAX_BYTES || notices.size() > 128
                 || libraries.isEmpty() || libraries.size() > 32)
             throw new IOException("Invalid application payload");
         var names = new HashSet<String>();
@@ -114,15 +120,15 @@ final class LauncherApk {
                 String name = entry.getName();
                 if (entry.isDirectory() || name.startsWith("META-INF/")) continue;
                 if (!names.add(name) || names.size() > 128 || name.startsWith("lib/")
-                        || name.equals("assets/environment.json")) throw new IOException("Invalid runtime template");
+                        || name.equals(CONFIGURATION)) throw new IOException("Invalid runtime template");
                 byte[] bytes = ByteStreams.readUpTo(input, MAX_BYTES - size + 1);
                 size += bytes.length;
                 if (size > MAX_BYTES) throw new IOException("Runtime template is too large");
                 if (name.equals("AndroidManifest.xml")) bytes=LauncherManifest.replace(manifest==null ? bytes : manifest, markers);
-                else if (name.startsWith("res/") && name.endsWith(".png")) { bytes=icon; icons++; }
+                else if (isIcon(name)) { bytes=icon; icons++; }
                 put(output,counted,name,bytes);
             }
-            put(output,counted,"assets/environment.json",configuration);
+            put(output,counted,CONFIGURATION,configuration);
             long noticeBytes=0;
             for (var notice : notices.entrySet()) {
                 String name=notice.getKey();

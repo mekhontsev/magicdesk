@@ -1364,4 +1364,8 @@
     <string name="linux_install_stage_build">构建图形组件</string>
     <string name="linux_install_stage_complete">完成</string>
     <string name="linux_install_no_result">安装程序结束时没有给出结果（状态 %1$d）。请查看下方详细信息。</string>
+    <string name="capsule_list">胶囊</string>
+    <string name="capsule_update">更新 Linux 胶囊</string>
+    <string name="capsule_list_empty">此配置文件中没有使用此 MagicDesk 密钥签名的胶囊。</string>
+    <string name="capsule_update_data">更新期间将停止 %1$s。Linux 文件和设置将保留。</string>
 </resources>

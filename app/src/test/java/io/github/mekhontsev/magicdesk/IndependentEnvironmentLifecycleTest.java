@@ -62,14 +62,18 @@ public final class IndependentEnvironmentLifecycleTest {
         RuntimeSourceFixture.verify("""
                 interface IBinder { }
                 static class ComponentName { }
-                static class Intent { final Object uri=new Object(); Object getData() { return uri; } }
+                static class Intent {
+                    final Object uri=new Object(); Object getData() { return uri; }
+                    boolean hasExtra(String key) { return false; }
+                    String getStringExtra(String key) { throw new AssertionError(key); }
+                }
                 static class EnvironmentService {
                 """ + archive + """
                     Runnable observer;
                     Intent accepted;
                     int cancelled;
                     void acceptHost(Intent reply) { accepted=reply; }
-                    void disconnectHost() { cancelled++; }
+                    void cancelConnection() { cancelled++; }
                     static class Connection implements IBinder {
                         final EnvironmentService owner;
                         Connection(EnvironmentService owner) { this.owner=owner; }
@@ -79,7 +83,8 @@ public final class IndependentEnvironmentLifecycleTest {
                 static class Terminal { void attach(EnvironmentService service) { } }
                 static class Base { protected void onActivityResult(int request,int result,Intent data) { } }
                 static class Activity extends Base {
-                    static final int RESULT_OK=-1;
+                    static final int RESULT_OK=-1, VIEWER=12;
+                    void showError(String message) { throw new AssertionError(message); }
                     EnvironmentService service;
                     Terminal terminal=new Terminal();
                     Runnable updated=() -> { };
@@ -141,18 +146,28 @@ public final class IndependentEnvironmentLifecycleTest {
         String source=Path.of("../guest-template/src/main/java/io/github/mekhontsev/magicdesk/guestapp/EnvironmentService.java")
                 .toAbsolutePath().normalize().toString();
         String completion=RuntimeSourceFixture.finallyBlock(source,"startTerminal");
+        String link=java.nio.file.Files.readString(Path.of(source).resolveSibling("CapsuleConnection.java"));
         String state=RuntimeSourceFixture.methods(source,"active","endTerminal");
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
+                """ + link.substring(link.indexOf("enum CapsuleConnection")) + """
                 static final class MainQueue {
                     final java.util.ArrayDeque<Runnable> callbacks=new java.util.ArrayDeque<>();
                     void post(Runnable task) { callbacks.add(task); }
                 }
                 static final class Service {
+                    static class R { static class string { static int capsule_ended; } }
+                    String getString(int resource) { return "Session ended"; }
                     final MainQueue main=new MainQueue();
                     OperationResources operation;
                     Object terminal=new Object();
-                    Object pendingTerminal,host;
-                    boolean closed,replaceTerminal;
+                    Object host;
+                    boolean closed;
+                    CapsuleConnection link=CapsuleConnection.NONE;
+                    record Grant(boolean scoped) {}
+                    record Launch(boolean graphical) {}
+                    Grant grant=new Grant(false);
+                    Launch launch=new Launch(false);
+                    void disconnectHost() { host=null; }
                     int replacements;
                     void startTerminal() { replacements++; }
                     String status="Starting Linux";
@@ -188,8 +203,8 @@ public final class IndependentEnvironmentLifecycleTest {
                     }
                     for (boolean stillOwned : new boolean[]{false,true}) {
                         Service service=new Service();
-                        service.pendingTerminal=new Object();
-                        service.host=stillOwned ? service.pendingTerminal : new Object();
+                        service.host=stillOwned ? new Object() : null;
+                        service.link=stillOwned ? CapsuleConnection.REPLACING : CapsuleConnection.NONE;
                         service.operation=new OperationResources();
                         service.complete(null,service.operation,new OperationResources().reserve());
                         service.main.callbacks.remove().run();

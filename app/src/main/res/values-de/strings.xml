@@ -1376,4 +1376,8 @@
     <string name="linux_install_stage_build">Grafikkomponenten werden gebaut</string>
     <string name="linux_install_stage_complete">Fertig</string>
     <string name="linux_install_no_result">Das Installationsprogramm wurde ohne Ergebnis beendet (Status %1$d). Details siehe unten.</string>
+    <string name="capsule_list">Kapseln</string>
+    <string name="capsule_update">Linux-Kapsel aktualisieren</string>
+    <string name="capsule_list_empty">In diesem Profil sind keine mit diesem MagicDesk-Schlüssel signierten Kapseln installiert.</string>
+    <string name="capsule_update_data">%1$s wird beim Update beendet. Linux-Dateien und Einstellungen bleiben erhalten.</string>
 </resources>

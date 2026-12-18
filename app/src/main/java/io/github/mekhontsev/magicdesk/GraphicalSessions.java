@@ -319,5 +319,18 @@ final class GraphicalSessions {
         }
     }
 
+    static void showViewer(Activity source, Session session, BuiltInWindowLauncher.Callback done) {
+        if (source.getDisplay() != null) {
+            int display = source.getDisplay().getDisplayId();
+            int task = session.presentation().viewerTask(display);
+            if (task >= 0 && InteractiveActivityLaunch.showOwnTask(source, task, display,
+                    DesktopLaunchPresentation.automatic()) == InteractiveActivityLaunch.OwnTaskResult.SHOWN) {
+                done.onComplete(null);
+                return;
+            }
+        }
+        ToolApplications.openSibling(source, session.windowIntent(source, 0), done);
+    }
+
     private GraphicalSessions() { }
 }

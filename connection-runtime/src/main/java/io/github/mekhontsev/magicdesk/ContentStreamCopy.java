@@ -7,7 +7,7 @@ import java.io.OutputStream;
 import java.util.function.BooleanSupplier;
 
 /** Shared bounded transfer and cancellation boundary; streams belong to callers. */
-final class ContentStreamCopy {
+public final class ContentStreamCopy {
     private ContentStreamCopy() {
     }
 
@@ -24,7 +24,7 @@ final class ContentStreamCopy {
         copy(input, output, cancelled, Long.MAX_VALUE);
     }
 
-    static long copy(
+    public static long copy(
             final InputStream input, final OutputStream output,
             final BooleanSupplier cancelled, final long maximumBytes) throws IOException {
         if (maximumBytes < 0) {
@@ -42,6 +42,7 @@ final class ContentStreamCopy {
             if (count < 0) {
                 return total;
             }
+            if (count == 0) throw new IOException("Content read made no progress");
             if (count > remaining) {
                 throw new IOException("content exceeds byte limit: " + maximumBytes);
             }

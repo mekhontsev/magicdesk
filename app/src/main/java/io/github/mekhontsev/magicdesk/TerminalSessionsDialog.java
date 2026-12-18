@@ -234,6 +234,7 @@ final class TerminalSessionsDialog {
     private void chooseGuest() {
         final var picker = UiDialogs.builder(activity).setTitle(R.string.guest_environments)
                 .setMessage(R.string.guest_loading).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.capsule_list, (dialog, which) -> LauncherExportActivity.chooseCapsule(activity))
                 .setNeutralButton(R.string.linux_install_title, (dialog, which) -> openInstaller()).create();
         picker.show();
         try {
@@ -246,6 +247,7 @@ final class TerminalSessionsDialog {
                 picker.dismiss();
                 if (error != null) Toast.makeText(activity, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
                 UiDialogs.builder(activity).setTitle(R.string.guest_environments)
+                        .setPositiveButton(R.string.capsule_list, (dialog, which) -> LauncherExportActivity.chooseCapsule(activity))
                         .setAdapter(new GuestEnvironmentLabel.Adapter(activity,entries,true),
                                 (dialog, index) -> {
                                     var entry = entries.get(index);

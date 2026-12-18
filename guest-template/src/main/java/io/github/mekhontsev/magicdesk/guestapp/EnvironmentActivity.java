@@ -25,6 +25,8 @@ public final class EnvironmentActivity extends Activity {
     private TextView status;
     private LinearLayout empty;
     private boolean bound;
+    private boolean resumed;
+    private static final int VIEWER=12, STARTUP=13, START_DEFAULT=14;
     private Uri pending;
     private EnvironmentService.Archive pendingAction=EnvironmentService.Archive.IMPORT;
     private boolean waitingForArchive;
@@ -53,19 +55,48 @@ public final class EnvironmentActivity extends Activity {
         if (pending!=null && pendingAction!=EnvironmentService.Archive.IMPORT) {
             Uri archive=pending; pending=null;
             if (service.installed() && !service.active()) service.archive(archive,pendingAction);
-            else service.status="End the session before saving a backup";
+            else service.status=getString(R.string.capsule_backup_idle);
         } else if (pending!=null && !service.installed() && !service.active()) {
             Uri archive=pending;
             EnvironmentService selected=service;
             if (confirmation!=null) confirmation.dismiss();
-            confirmation=new AlertDialog.Builder(this).setTitle("Import Linux backup?")
-                    .setMessage("This creates a private copy for this application.")
+            confirmation=new AlertDialog.Builder(this).setTitle(R.string.capsule_import_confirm)
+                    .setMessage(R.string.capsule_import_detail)
                     .setNegativeButton(android.R.string.cancel,(dialog,which) -> pending=null)
                     .setOnCancelListener(dialog -> pending=null)
-                    .setPositiveButton("Import",(dialog,which) -> { pending=null; selected.archive(archive,EnvironmentService.Archive.IMPORT); }).show();
-        } else service.open();
+                    .setPositiveButton(R.string.capsule_import,(dialog,which) -> { pending=null; selected.archive(archive,EnvironmentService.Archive.IMPORT); }).show();
+        } else if (service.firstLaunch()) startDefault();
         refresh();
     }
+
+    private void startDefault() {
+        var launch=CapsuleLaunch.read(this);
+        if (launch.graphical()) connect(launch);
+        else service.startTerminal();
+    }
+
+    private void connect(CapsuleLaunch launch) {
+        if (!service.canConnectHost()) return;
+        try { startActivityForResult(service.connectHost(launch),5); }
+        catch (Exception error) {
+            service.disconnectHost();
+            if (launch.graphical()) service.startTerminal();
+            showError(error.toString());
+        }
+    }
+
+    private void showError(String error) {
+        confirmation=new AlertDialog.Builder(this).setMessage(error).setPositiveButton(android.R.string.ok,null).show();
+    }
+
+    private void showViewer() {
+        if (service==null || !service.hasViewer()) return;
+        try { startActivityForResult(service.viewerIntent(),VIEWER); }
+        catch (RuntimeException error) { showError(error.toString()); }
+    }
+
+    @Override protected void onResume() { super.onResume(); resumed=true; refresh(); }
+    @Override protected void onPause() { resumed=false; super.onPause(); }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent); pending=intent.getData(); pendingAction=EnvironmentService.Archive.IMPORT; openPending();
@@ -112,27 +143,34 @@ public final class EnvironmentActivity extends Activity {
         boolean installed=service.installed();
         empty.setVisibility(!installed && !service.active() ? View.VISIBLE : View.GONE);
         terminal.setVisibility(installed ? View.VISIBLE : View.GONE);
-        String text=service.status;
+        String text=service.summary();
         status.setText(text); status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         terminal.refreshInput(); terminal.invalidate(); invalidateOptionsMenu();
         if (!service.awaitingTerminalChoice()) {
             if (replacement!=null) { replacement.dismiss(); replacement=null; }
         } else if (replacement==null && !isFinishing() && !isDestroyed()) {
             var selected=service;
-            replacement=new AlertDialog.Builder(this).setTitle("Start connected terminal?")
-                    .setMessage("This ends the current Linux session. Cancel to keep working without the new connection.")
+            var prompt=new AlertDialog.Builder(this).setTitle(R.string.capsule_replace)
+                    .setMessage(R.string.capsule_replace_info)
                     .setNegativeButton(android.R.string.cancel,(d,w)->{ selected.disconnectHost(); refresh(); })
                     .setOnCancelListener(d->{ selected.disconnectHost(); refresh(); })
-                    .setPositiveButton("End session and connect",(d,w)->selected.confirmTerminalReplacement()).show();
+                    .setPositiveButton(R.string.capsule_replace_now,(d,w)->selected.confirmTerminalReplacement());
+            if (selected.canDefer()) prompt.setNeutralButton(R.string.capsule_defer,(d,w)->selected.defer());
+            replacement=prompt.show();
         }
+        if (resumed && service.takeViewerRequest()) showViewer();
     }
     @Override public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0,1,0,R.string.capsule_import); menu.add(0,2,1,"New terminal"); menu.add(0,3,2,"End session");
+        menu.add(0,VIEWER,0,R.string.capsule_viewer).setIcon(android.R.drawable.ic_menu_view)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(0,START_DEFAULT,0,R.string.capsule_start_default);
+        menu.add(0,STARTUP,3,R.string.capsule_startup);
+        menu.add(0,1,0,R.string.capsule_import); menu.add(0,2,1,R.string.capsule_new); menu.add(0,3,2,R.string.capsule_end);
         boolean internet=io.github.mekhontsev.magicdesk.StandaloneNetwork.allowed(this);
-        if (internet && android.os.Build.VERSION.SDK_INT>=37) menu.add(0,4,3,"Local network access");
-        menu.add(0,5,4,"Connect to MagicDesk");
-        menu.add(0,6,5,"Disconnect from MagicDesk");
-        menu.add(0,7,6,"Export backup");
+        if (internet && android.os.Build.VERSION.SDK_INT>=37) menu.add(0,4,3,R.string.capsule_local);
+        menu.add(0,5,4,R.string.capsule_connect);
+        menu.add(0,6,5,R.string.capsule_disconnect);
+        menu.add(0,7,6,R.string.capsule_backup);
         menu.add(0,10,7,R.string.capsule_export);
         menu.add(0,8,7,io.github.mekhontsev.magicdesk.connections.R.string.folder_title);
         if (internet) menu.add(0,9,8,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
@@ -140,33 +178,36 @@ public final class EnvironmentActivity extends Activity {
         return true;
     }
     @Override public boolean onPrepareOptionsMenu(Menu menu) {
-        menu.findItem(1).setEnabled(service!=null && !service.installed() && !service.active());
-        menu.findItem(2).setEnabled(service!=null && service.installed() && !service.active());
-        menu.findItem(3).setEnabled(service!=null && service.active());
+        boolean idle=service!=null && service.canStart();
+        menu.findItem(VIEWER).setVisible(service!=null && service.hasViewer());
+        menu.findItem(START_DEFAULT).setVisible(idle && !service.connected() && CapsuleLaunch.read(this).graphical());
+        menu.findItem(1).setVisible(service!=null && !service.installed() && !service.active());
+        menu.findItem(2).setVisible(idle);
+        menu.findItem(3).setVisible(service!=null && service.active())
+                .setTitle(service!=null && service.archiving() ? android.R.string.cancel : R.string.capsule_end);
         menu.findItem(11).setEnabled(service!=null && service.installed());
-        menu.findItem(7).setEnabled(service!=null && service.installed() && !service.active());
-        menu.findItem(10).setEnabled(menu.findItem(7).isEnabled());
-        menu.findItem(5).setEnabled(service!=null && service.canConnectHost());
-        menu.findItem(6).setEnabled(service!=null && service.connected()); return true;
+        menu.findItem(7).setVisible(idle);
+        menu.findItem(10).setVisible(idle);
+        menu.findItem(5).setVisible(service!=null && service.canConnectHost());
+        menu.findItem(6).setVisible(service!=null && service.connected()); return true;
     }
     @Override public boolean onOptionsItemSelected(MenuItem item) {
         if (service==null) return false;
         int id=item.getItemId();
         if (id==1 || id==7 || id==10) chooseArchive(id);
+        else if (id==VIEWER) showViewer();
+        else if (id==START_DEFAULT) startDefault();
+        else if (id==STARTUP) confirmation=CapsuleLaunchDialog.show(this);
         else if (item.getItemId()==2) service.startTerminal();
+        else if (id==3 && service.archiving()) service.endTerminal();
         else if (item.getItemId()==3) {
             EnvironmentService selected=service;
-            confirmation=new AlertDialog.Builder(this).setTitle("End Linux session?")
-                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton("End",(dialog,which) -> selected.endTerminal()).show();
+            confirmation=new AlertDialog.Builder(this).setTitle(R.string.capsule_end_confirm)
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.capsule_end,(dialog,which) -> selected.endTerminal()).show();
         } else if (item.getItemId()==4 && android.os.Build.VERSION.SDK_INT>=37)
             requestPermissions(new String[]{android.Manifest.permission.ACCESS_LOCAL_NETWORK},3);
-        else if (item.getItemId()==5) {
-            try { startActivityForResult(service.connectHost(),5); }
-            catch (Exception error) {
-                service.disconnectHost();
-                new AlertDialog.Builder(this).setMessage(error.toString()).setPositiveButton(android.R.string.ok,null).show();
-            }
-        } else if (item.getItemId()==6) { service.disconnectHost(); refresh(); }
+        else if (id==5) connect(CapsuleLaunch.TERMINAL);
+        else if (item.getItemId()==6) { service.disconnectHost(); refresh(); }
         else if (item.getItemId()==8) startActivity(new Intent(this,
                 io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.class)
                 .putExtra(io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.SCOPE,
@@ -190,6 +231,8 @@ public final class EnvironmentActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if ((request==VIEWER || request==5) && result!=RESULT_OK && data!=null && data.hasExtra("error"))
+            showError(data.getStringExtra("error"));
         if (request==1 || request==7 || request==10) {
             waitingForArchive=false;
             if (result==RESULT_OK && data!=null && data.getData()!=null) {
@@ -209,7 +252,7 @@ public final class EnvironmentActivity extends Activity {
         if (service==null || !pendingConnectionResult) return;
         Intent reply=pendingConnection;
         pendingConnection=null; pendingConnectionResult=false;
-        if (reply!=null) service.acceptHost(reply); else service.disconnectHost();
+        if (reply!=null) service.acceptHost(reply); else service.cancelConnection();
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state); state.putParcelable("pending",pending);

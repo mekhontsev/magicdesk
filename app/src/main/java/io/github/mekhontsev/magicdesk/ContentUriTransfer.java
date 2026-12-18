@@ -1,10 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.ContentResolver;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
-import android.provider.OpenableColumns;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,23 +42,7 @@ final class ContentUriTransfer {
             final ContentResolver resolver,
             final Uri uri,
             final String fallback) {
-        try (Cursor cursor = resolver.query(
-                uri,
-                new String[]{OpenableColumns.DISPLAY_NAME},
-                null,
-                null,
-                null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                final int column = cursor.getColumnIndex(
-                        OpenableColumns.DISPLAY_NAME);
-                if (column >= 0 && !cursor.isNull(column)) {
-                    return cursor.getString(column);
-                }
-            }
-        } catch (RuntimeException ignored) {
-            // Providers are not required to expose OpenableColumns.
-        }
-        return fallback;
+        return SharedContent.displayName(resolver,uri,fallback,null);
     }
 
     static ParcelFileDescriptor materialize(android.content.Context context, Uri uri,

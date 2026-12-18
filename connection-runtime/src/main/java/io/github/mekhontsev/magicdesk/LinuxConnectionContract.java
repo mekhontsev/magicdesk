@@ -6,6 +6,9 @@ import java.util.Map;
 /** Optional protocol endpoints, never a command channel or a host filesystem grant. */
 public final class LinuxConnectionContract {
     public static final String ACTION = "io.github.mekhontsev.magicdesk.CONNECT_LINUX";
+    public static final String VIEWER_CONNECTION = "viewerConnection";
+    public static final String NEW_DISPLAY = "newDisplay";
+    public static final String VIEWER_AVAILABLE = "viewerAvailable";
     public static final int FORMAT = 1;
     public static final String PIPEWIRE_PATH = "/tmp/magicdesk-audio/pipewire";
     public static final String PULSE_PATH = "/tmp/magicdesk-audio/pulse";

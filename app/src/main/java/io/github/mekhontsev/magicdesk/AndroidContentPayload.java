@@ -14,7 +14,7 @@ import java.util.Set;
 
 /** Immutable content shared by clipboard, Intent, and drag boundaries. */
 final class AndroidContentPayload {
-    static final int MAX_URI_ITEMS = 64;
+    static final int MAX_URI_ITEMS = SharedContent.MAX_ITEMS;
 
     enum Origin {
         APPLICATION,
@@ -163,35 +163,19 @@ final class AndroidContentPayload {
         final ClipDescription description = clip.getDescription();
         final List<String> declaredMimeTypes = mimeTypes(description);
         final String uriMimeType = AndroidContentMimeTypes.preferredUriMimeType(declaredMimeTypes);
-        final Set<Uri> seenUris = new LinkedHashSet<>();
-        final List<UriItem> items = new ArrayList<>();
-        String text = "";
-        String htmlText = "";
-        final int count = Math.min(clip.getItemCount(), MAX_URI_ITEMS);
-        for (int index = 0; index < count; index++) {
-            final ClipData.Item item = clip.getItemAt(index);
-            if (text.isEmpty() && item.getText() != null) {
-                text = item.getText().toString();
-            }
-            if (htmlText.isEmpty() && item.getHtmlText() != null) {
-                htmlText = item.getHtmlText();
-            }
-            final Uri uri = item.getUri();
-            if (uri != null && seenUris.add(uri)) {
-                items.add(new UriItem(uri, uriMimeType));
-            }
-        }
+        var content = SharedContent.clip(clip);
+        var items = content.files().stream().map(uri -> new UriItem(uri, uriMimeType)).toList();
         return new AndroidContentPayload(
                 origin,
                 description == null || description.getLabel() == null
                         ? "" : description.getLabel().toString(),
                 "",
-                text,
-                htmlText,
+                content.text(),
+                content.html(),
                 items,
                 declaredMimeTypes,
                 isSensitive(description),
-                clip.getItemCount() > count);
+                content.truncated());
     }
 
     static AndroidContentPayload fromSendIntent(final Intent intent) {
@@ -216,15 +200,7 @@ final class AndroidContentPayload {
         final String subject = firstNonEmpty(
                 charSequenceExtra(intent, Intent.EXTRA_SUBJECT),
                 charSequenceExtra(intent, Intent.EXTRA_TITLE));
-        final List<Uri> streams;
-        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
-            streams = TypedExtras.list(intent,
-                    Intent.EXTRA_STREAM, Uri.class);
-        } else {
-            streams = Collections.singletonList(
-                    TypedExtras.get(intent, Intent.EXTRA_STREAM, Uri.class));
-        }
-        return mergeSendContent(clipPayload, streams, intent.getType(),
+        return mergeSendContent(clipPayload, TypedExtras.streams(intent), intent.getType(),
                 subject, sharedText, sharedHtml);
     }
 
@@ -235,31 +211,20 @@ final class AndroidContentPayload {
             final String subject,
             final String sharedText,
             final String sharedHtml) {
-        final Set<Uri> seen = new LinkedHashSet<>();
+        var merged = new SharedContent(clipPayload.uris(), clipPayload.text, clipPayload.htmlText,
+                clipPayload.truncated).merge(streams, sharedText, sharedHtml);
         final List<UriItem> items = new ArrayList<>(clipPayload.uriItems);
-        for (final UriItem item : items) {
-            seen.add(item.uri);
-        }
-        boolean truncated = clipPayload.truncated;
-        if (streams != null) {
-            // Bound inspected entries as well as distinct URIs: duplicates must not
-            // turn an incoming share into an unbounded scan on the Activity thread.
-            final int count = Math.min(streams.size(), MAX_URI_ITEMS);
-            truncated |= streams.size() > count;
-            for (int index = 0; index < count; index++) {
-                truncated |= !addUri(items, seen, streams.get(index), mimeType);
-            }
-        }
+        for (int i=items.size(); i<merged.files().size(); i++) items.add(new UriItem(merged.files().get(i),mimeType));
         return new AndroidContentPayload(
                 Origin.INTENT,
                 firstNonEmpty(subject, clipPayload.label),
                 subject,
-                firstNonEmpty(sharedText, clipPayload.text),
-                firstNonEmpty(sharedHtml, clipPayload.htmlText),
+                merged.text(),
+                merged.html(),
                 items,
                 clipPayload.mimeTypes.withDeclaration(mimeType),
                 clipPayload.sensitive,
-                truncated);
+                merged.truncated());
     }
 
     boolean isEmpty() {
@@ -399,22 +364,6 @@ final class AndroidContentPayload {
                 ? null : description.getExtras();
         return extras != null
                 && extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false);
-    }
-
-    private static boolean addUri(
-            final List<UriItem> target,
-            final Set<Uri> seen,
-            final Uri uri,
-            final String mimeType) {
-        if (uri == null || seen.contains(uri)) {
-            return true;
-        }
-        if (target.size() >= MAX_URI_ITEMS) {
-            return false;
-        }
-        seen.add(uri);
-        target.add(new UriItem(uri, mimeType));
-        return true;
     }
 
     private static String charSequenceExtra(

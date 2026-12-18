@@ -1400,4 +1400,8 @@
     <string name="linux_window_export">Скопировать из %1$s в Linux?</string>
     <string name="linux_window_rejected">Не удалось передать данные в %1$s</string>
     <string name="linux_window_error">Не удалось открыть окно Android: %1$s</string>
+    <string name="capsule_list">Капсулы</string>
+    <string name="capsule_update">Обновление Linux-капсулы</string>
+    <string name="capsule_list_empty">В этом профиле нет капсул, подписанных ключом этого MagicDesk.</string>
+    <string name="capsule_update_data">При обновлении %1$s остановится. Файлы Linux и настройки сохранятся.</string>
 </resources>

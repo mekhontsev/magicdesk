@@ -397,9 +397,11 @@ not merely Shroot's emulated guest permissions. Files and optional audio/graphic
 connections require explicit grants; clients sharing an X11 server still share
 its display authority.
 
-With [Connect to MagicDesk](docs/linux-applications.md#optional-magicdesk-connection)
-you can also request Android apps from a capsule's Linux desktop. Approve
-each app in the MagicDesk viewer. The capsule does not receive shell access.
+Choose a terminal, [Linux desktop or graphical application](docs/linux-applications.md#startup)
+on startup. Graphics use an approved MagicDesk connection. Open the viewer
+from the capsule and return to the same terminal without ending Linux.
+You can also [request Android apps](docs/linux-applications.md#optional-magicdesk-connection)
+from a capsule's Linux desktop. Approve each app in the viewer.
 
 For example, give a Linux image converter read-only access to a folder of photos
 and write access to a separate output folder. It can read the originals and
@@ -411,6 +413,8 @@ Capsule or a MagicDesk **User** or **Shell** environment. Connect Android
 folders under `/mnt/android`, or make a Linux folder available in Android's
 file picker. Two capsules can share a project this way without MagicDesk
 running. Each side chooses its own access, read-only by default.
+For a one-time copy, use Android **Share** and select the capsule.
+You can save files or text without publishing any folder.
 
 An APK for offline work can be built **without Android network permissions**.
 For a network-enabled environment, [network settings](docs/linux-applications.md#network-access)

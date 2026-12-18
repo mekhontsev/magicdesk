@@ -153,6 +153,10 @@ public final class HostedWindowPresentationTest {
                 var moved=viewer(12,5);
                 int commands=TaskCommandQueue.commands;
                 owner.host(first); owner.host(second); owner.host(moved);
+                check(owner.viewerTask(5)==12 && owner.viewerTask(0)<0,"mixed viewers from different displays");
+                moved.desktop=false;
+                check(owner.viewerTask(5)<0,"offered individual application as a desktop");
+                moved.desktop=true;
                 int reads=displays.reads;
                 owner.refreshHost(first); owner.refreshHost(first);
                 check(displays.live==1 && displays.reads==reads && TaskCommandQueue.commands==commands,
@@ -160,6 +164,7 @@ public final class HostedWindowPresentationTest {
                 first.display=-1; owner.refreshHost(first);
                 check(!first.finishing,"unknown display treated as phone");
                 moved.display=6; owner.refreshHost(moved);
+                check(owner.viewerTask(5)<0 && owner.viewerTask(6)==12,"retained the old display after movement");
                 displays.remove(5);
                 check(!moved.finishing,"move between live displays was undone");
                 displays.getDisplay(4).valid=false;

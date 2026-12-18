@@ -1364,4 +1364,8 @@
     <string name="linux_install_stage_build">グラフィックスコンポーネントをビルド中</string>
     <string name="linux_install_stage_complete">完了</string>
     <string name="linux_install_no_result">インストーラーが結果を返さずに終了しました（ステータス %1$d）。下の詳細を確認してください。</string>
+    <string name="capsule_list">カプセル</string>
+    <string name="capsule_update">Linux カプセルを更新</string>
+    <string name="capsule_list_empty">このプロファイルにはこの MagicDesk の鍵で署名されたカプセルがありません。</string>
+    <string name="capsule_update_data">更新中は %1$s が停止します。Linux ファイルと設定は保持されます。</string>
 </resources>

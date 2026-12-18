@@ -16,25 +16,40 @@ final class EnvironmentCommand {
     }
 
     static List<String> login(HostConnection.Grant grant, boolean boot) {
+        return login(grant, boot, CapsuleLaunch.TERMINAL);
+    }
+
+    static List<String> login(HostConnection.Grant grant, boolean boot, CapsuleLaunch launch) {
+        if (launch.graphical() && !launch.protocol().equals(grant.graphicsProtocol()))
+            throw new IllegalArgumentException("Graphical launch requires its selected display");
         // Init forwards session variables selectively. Restore only paths granted to this terminal.
         String env = "";
         if (boot && "x11".equals(grant.graphicsProtocol()))
             env += "export XAUTHORITY=" + LinuxConnectionContract.XAUTHORITY + "; ";
         if (boot && grant.internet())
             env += "export MAGICDESK_WEB_ENDPOINT=" + LinuxConnectionContract.WEB_ENDPOINT + "; ";
-        if (!grant.scoped() && env.isEmpty()) return List.of();
+        if (!launch.graphical() && !grant.scoped() && env.isEmpty()) return List.of();
         String helper = grant.automation() || grant.internet() ? LinuxConnectionContract.SESSION_HELPER + " --connected-login " : "";
-        if (!grant.windows()) return List.of("/bin/sh", "-c", env + "exec " + helper + "\"$SHELL\" -l");
+        if (!grant.windows() && !launch.graphical())
+            return List.of("/bin/sh", "-c", env + "exec " + helper + "\"$SHELL\" -l");
 
         // Read the credential after init has selected the account. Do not serialize it into an init command.
         String protocol = grant.graphicsProtocol();
-        String client = LinuxConnectionContract.HELPERS + "/" + LinuxConnectionContract.windowHelper(protocol);
-        env += "IFS= read -r MAGICDESK_WINDOW_TOKEN < " + LinuxConnectionContract.CREDENTIALS + "/"
-                + LinuxConnectionContract.WINDOW_TOKEN_FILE + " || exit 1; "
-                + "export MAGICDESK_WINDOW_TOKEN MAGICDESK_WINDOW_SOCKET=" + LinuxConnectionContract.WINDOW_SOCKET
-                + " MAGICDESK_ANDROID=" + client + "; ";
-        return List.of("/bin/sh", "-c", env + "exec " + LinuxConnectionContract.HELPERS
-                + "/libmagicdesk_guest_files.so --session " + protocol + " -- --login " + helper + "\"$SHELL\"");
+        if (grant.windows()) {
+            String client = LinuxConnectionContract.HELPERS + "/" + LinuxConnectionContract.windowHelper(protocol);
+            env += "IFS= read -r MAGICDESK_WINDOW_TOKEN < " + LinuxConnectionContract.CREDENTIALS + "/"
+                    + LinuxConnectionContract.WINDOW_TOKEN_FILE + " || exit 1; "
+                    + "export MAGICDESK_WINDOW_TOKEN MAGICDESK_WINDOW_SOCKET=" + LinuxConnectionContract.WINDOW_SOCKET
+                    + " MAGICDESK_ANDROID=" + client + "; ";
+        }
+        String session = env + "exec " + LinuxConnectionContract.HELPERS
+                + "/libmagicdesk_guest_files.so --session " + protocol + " -- --login " + helper;
+        if (!launch.graphical()) return List.of("/bin/sh", "-c", session + "\"$SHELL\"");
+        // The text belongs to the guest shell, never to the Android PTY launcher or init.
+        String run = grant.automation() ? "" :
+                "if command -v dbus-run-session >/dev/null; then exec dbus-run-session -- /bin/sh -c \"$1\"; fi; ";
+        return List.of("/bin/sh", "-c", session + "\"$@\"", "session",
+                "/bin/sh", "-c", run + "exec /bin/sh -c \"$1\"", "launch", launch.command());
     }
 
     static String terminal(String runtime, String store, List<String> connections,

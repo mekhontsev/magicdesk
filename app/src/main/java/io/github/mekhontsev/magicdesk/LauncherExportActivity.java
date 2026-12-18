@@ -22,6 +22,33 @@ public final class LauncherExportActivity extends Activity {
     private android.widget.Button processWarning;
     private boolean processLimitOn;
 
+    static void chooseCapsule(Activity activity) {
+        var context=activity.getApplicationContext();
+        LauncherExports.IO.execute(() -> {
+            try {
+                var entries=LauncherExports.store(context).read().stream()
+                        .filter(entry -> GuestApplicationExports.capsule(context,entry))
+                        .sorted(java.util.Comparator.comparing(LauncherExportStore.Entry::label,String.CASE_INSENSITIVE_ORDER))
+                        .toList();
+                var intents=new java.util.ArrayList<Intent>();
+                for (var entry : entries) intents.add(new Intent(context,LauncherExportActivity.class)
+                        .putExtra("target",entry.target().json().toString()).putExtra("capsule",entry.id()));
+                activity.runOnUiThread(() -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    var picker=UiDialogs.builder(activity).setTitle(R.string.capsule_list)
+                            .setNegativeButton(android.R.string.cancel,null);
+                    if (entries.isEmpty()) picker.setMessage(R.string.capsule_list_empty);
+                    else picker.setItems(entries.stream().map(e -> e.label()+"\n"+e.packageName(context.getPackageName()))
+                            .toArray(String[]::new), (d,i) -> activity.startActivity(intents.get(i)));
+                    picker.show();
+                });
+            } catch (Exception error) {
+                activity.runOnUiThread(() -> android.widget.Toast.makeText(context,ShellAccess.usefulMessage(error),
+                        android.widget.Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
     static void openEnvironment(Activity activity,GuestEnvironmentCatalog.Entry entry) {
         try {
             var target=GuestApplicationExports.capture(activity,entry);
@@ -49,8 +76,11 @@ public final class LauncherExportActivity extends Activity {
         super.onCreate(state);
         try {
             model = (Model) getLastNonConfigurationInstance();
-            if (model == null) model = new Model(getApplicationContext(), LauncherTarget.parse(
-                    new org.json.JSONObject(getIntent().getStringExtra("target"))));
+            if (model == null) {
+                model = new Model(getApplicationContext(), LauncherTarget.parse(
+                        new org.json.JSONObject(getIntent().getStringExtra("target"))));
+                model.updateId = state == null ? getIntent().getStringExtra("capsule") : state.getString("capsule");
+            }
             if (state != null) {
                 pendingRequest = state.getInt("request");
                 if (state.containsKey("result")) returnedResult = state.getInt("result");
@@ -117,6 +147,7 @@ public final class LauncherExportActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("request", pendingRequest);
+        if (model!=null) state.putString("capsule",model.updateId);
         if (returnedResult != null) state.putInt("result", returnedResult);
         if (model != null && model.removing != null) state.putString("removing", model.removing);
         if (model!=null && model.network!=null) {
@@ -142,8 +173,10 @@ public final class LauncherExportActivity extends Activity {
         boolean idle = pendingRequest == 0 && model.removing == null;
         boolean ready = model.entry != null && model.uri != null && model.error == null;
         boolean installed = model.entry != null && LauncherExports.installed(this, model.entry);
+        if (model.updateId!=null) dialog.setTitle(R.string.capsule_update);
         dialog.setMessage(model.error != null ? getString(R.string.launcher_export_failed, ShellAccess.usefulMessage(model.error))
-                : model.choosing ? getString(io.github.mekhontsev.magicdesk.connections.R.string.net_apk_choice)
+                : model.choosing ? (model.updateId==null ? "" : getString(R.string.capsule_update_data,model.entry.label())+"\n\n")
+                        + getString(io.github.mekhontsev.magicdesk.connections.R.string.net_apk_choice)
                 : !ready ? getString(preparingMessage()) : model.entry.label());
         if (network!=null) {
             network.setVisibility(model.choosing ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -175,7 +208,10 @@ public final class LauncherExportActivity extends Activity {
     private void install() {
         if (pendingRequest != 0 || model.removing != null || model.uri == null || model.entry == null) return;
         try {
-            if (LauncherExports.installed(this, model.entry) && !LauncherExports.signedByUs(this, model.entry))
+            boolean installed=LauncherExports.installed(this, model.entry);
+            if (model.environment() && installed!=(model.updateId!=null))
+                throw new SecurityException("The capsule installation changed. Select it again.");
+            if (installed && !LauncherExports.signedByUs(this, model.entry))
                 throw new SecurityException("An installed package has a different signing identity");
             if (!getPackageManager().canRequestPackageInstalls()) {
                 pendingRequest = INSTALL_PERMISSION;
@@ -262,6 +298,7 @@ public final class LauncherExportActivity extends Activity {
         Uri uri;
         Uri archive;
         String id;
+        String updateId;
         Throwable error;
         boolean started;
         Boolean network;
@@ -296,21 +333,30 @@ public final class LauncherExportActivity extends Activity {
                         main.post(() -> { entry = previous; notifyChanged(); });
                         return;
                     }
-                    var previous = LauncherExports.store(context).read().stream()
-                            .filter(export -> export.target().equals(target)).findFirst().orElse(null);
+                    var store = LauncherExports.store(context);
+                    var previous = updateId==null ? store.read().stream()
+                            .filter(export -> export.target().equals(target)).findFirst().orElse(null) : store.get(updateId);
+                    if (updateId!=null && (!previous.target().equals(target) || !GuestApplicationExports.capsule(context,previous)))
+                        throw new SecurityException("The selected capsule is no longer available");
                     if (environment() && !confirmed) {
-                        boolean allowed=previous==null || !LauncherExports.installed(context,previous)
+                        boolean update=previous!=null && LauncherExports.installed(context,previous);
+                        if (update && !GuestApplicationExports.capsule(context,previous))
+                            throw new SecurityException("Installed package has a different signing identity");
+                        boolean allowed=!update
                                 || context.getPackageManager().checkPermission(android.Manifest.permission.INTERNET,
                                     previous.packageName(context.getPackageName()))==android.content.pm.PackageManager.PERMISSION_GRANTED;
                         main.post(() -> {
                             if (network==null) network=allowed;
+                            if (update) updateId=previous.id();
                             entry=previous; started=false; choosing=true; notifyChanged();
                         });
                         return;
                     }
                     if (previous != null) main.post(() -> { entry = previous; notifyChanged(); });
                     if (environment()) {
-                        var prepared=GuestApplicationExports.prepare(context,target,resources,Boolean.TRUE.equals(network));
+                        var prepared=updateId==null
+                                ? GuestApplicationExports.prepare(context,target,resources,Boolean.TRUE.equals(network))
+                                : GuestApplicationExports.update(context,previous,resources,Boolean.TRUE.equals(network));
                         prepared(prepared);
                         return;
                     }
