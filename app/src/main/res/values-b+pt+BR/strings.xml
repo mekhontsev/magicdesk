@@ -1295,6 +1295,9 @@
     <string name="linux_install_executor_shell">Shell</string>
     <string name="linux_shell_required">Inicie primeiro o serviço privilegiado</string>
     <string name="linux_window_choose">Abrir um aplicativo Android no Linux</string>
+    <string name="linux_window_menu">Compartilhar nomes e ícones de apps Android com novos desktops Linux</string>
+    <string name="linux_window_remember">Permitir novas janelas deste app durante esta sessão Linux</string>
+    <string name="linux_window_unavailable">App indisponível neste perfil</string>
     <string name="linux_window_consent">Permitir que esta área de trabalho do Linux veja e controle a janela do Android de %1$s (%2$s)?</string>
     <string name="linux_window_allow">Permitir esta janela</string>
     <string name="linux_window_transfer">%1$s (%2$s) já está aberto. Mover a janela para esta área de trabalho do Linux e permitir que ela veja e controle o aplicativo? Ao fechar a janela no Linux, o aplicativo voltará para o Android.</string>

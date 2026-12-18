@@ -103,6 +103,7 @@ final class SettingsView {
     private Switch mOpenTouchpadAutomatically;
     private Switch mKeyboardOnAppDisplay;
     private Switch mWaylandTouch;
+    private Switch mAndroidMenu;
     private final java.util.EnumMap<DesktopCompatibilityPolicy.Option, Switch> mCompatibility =
             new java.util.EnumMap<>(DesktopCompatibilityPolicy.Option.class);
     private Switch mOpenFilesWithSingleClick;
@@ -211,6 +212,10 @@ final class SettingsView {
         });
 
         addSection(content, R.string.settings_section_input);
+        mAndroidMenu = addSwitch(content, R.string.linux_window_menu);
+        mAndroidMenu.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) GraphicalPreferences.setAndroidMenu(mActivity, checked);
+        });
         mWaylandTouch = addSwitch(content, R.string.settings_wayland_direct_touch);
         mWaylandTouch.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) WaylandTouchSettings.save(mActivity, checked);
@@ -463,6 +468,7 @@ final class SettingsView {
                 ConsolePreferences.fontSizeSp(mActivity)));
         mConsoleVolumeBlackScreen.setChecked(ConsolePreferences.volumeBlackScreen(mActivity));
         mWaylandTouch.setChecked(WaylandTouchSettings.enabled(mActivity));
+        mAndroidMenu.setChecked(GraphicalPreferences.androidMenu(mActivity));
         mGraphicsRenderer.setText(GraphicalPreferences.rendererLabel(GraphicalPreferences.renderer(mActivity)));
         mShrootVenus.setChecked(GraphicalPreferences.venus(mActivity));
         for (final IntegrationPackage integration : IntegrationPackage.values()) {

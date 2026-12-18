@@ -1,4 +1,5 @@
 #include "window.h"
+#include "viewporter-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
@@ -26,10 +27,16 @@ struct client {
     struct wl_surface *surface, *cursor;
     struct wl_cursor_theme *theme;
     struct xdg_wm_base *wm;
+    struct xdg_toplevel *toplevel;
+    struct wp_viewporter *viewporter;
+    struct wp_viewport *viewport;
     struct xdg_activation_v1 *activation;
     struct zxdg_decoration_manager_v1 *decorations;
     struct wl_buffer *buffers[MD_SLOTS];
     int width, height, preferred_scale, x, y;
+    int surface_width, surface_height, surface_scale;
+    int restore_width, restore_height;
+    bool fullscreen;
     bool configured, suspended;
 };
 static struct client app;
@@ -63,13 +70,24 @@ static void attach(struct md_window *w, int fd) {
     wl_shm_pool_destroy(pool);
 }
 
+static bool update_surface_geometry(const struct md_window *w) {
+    if (app.surface_width == app.width && app.surface_height == app.height
+            && app.surface_scale == w->scale) return false;
+    app.surface_width = app.width;
+    app.surface_height = app.height;
+    app.surface_scale = w->scale;
+    wl_surface_set_buffer_scale(app.surface, w->scale);
+    if (app.viewport) wp_viewport_set_destination(app.viewport, app.width, app.height);
+    return true;
+}
+
 static void present(struct md_window *w, int slot) {
     // A previous configure may still have a frame in flight at a different scale.
     if (w->width != w->requested_width || w->height != w->requested_height || app.suspended) {
         md_send(w, MD_RELEASE, w->generation, slot, 0);
         return;
     }
-    wl_surface_set_buffer_scale(app.surface, w->scale);
+    update_surface_geometry(w);
     wl_surface_attach(app.surface, app.buffers[slot], 0, 0);
     wl_surface_damage_buffer(app.surface, 0, 0, w->width, w->height);
     wl_surface_commit(app.surface);
@@ -77,7 +95,18 @@ static void present(struct md_window *w, int slot) {
 
 static void resize(struct md_window *w) {
     if (!app.configured) return;
+    int width = w->requested_width, height = w->requested_height;
     md_size(w, app.width, app.height, app.preferred_scale, 160);
+    if (!app.viewport) {
+        // A compositor without viewporter can only show a smaller surface.
+        w->logical_width = w->requested_width / w->scale;
+        w->logical_height = w->requested_height / w->scale;
+    } else if (app.surface_scale && w->requested_width == width && w->requested_height == height
+            && w->width == width && w->height == height && update_surface_geometry(w)) {
+        // Different logical extents can round to the same Android frame.
+        // The current buffer is still valid, and no new one may arrive.
+        wl_surface_commit(app.surface);
+    }
 }
 static void preferred_scale(void *data, struct wl_surface *surface, int32_t scale) {
     if (scale >= 1 && scale <= 4) {
@@ -126,11 +155,23 @@ static void configure(void *data, struct xdg_surface *surface, uint32_t serial) 
 static const struct xdg_surface_listener configure_events = { .configure = configure };
 static void toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_t width,
         int32_t height, struct wl_array *states) {
-    if (width > 0) app.width = width < 320 ? 320 : width;
-    if (height > 0) app.height = height < 320 ? 320 : height;
-    bool suspended = false;
+    bool suspended = false, fullscreen = false;
     uint32_t *state;
-    wl_array_for_each(state, states) if (*state == XDG_TOPLEVEL_STATE_SUSPENDED) suspended = true;
+    wl_array_for_each(state, states) {
+        if (*state == XDG_TOPLEVEL_STATE_SUSPENDED) suspended = true;
+        if (*state == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
+    }
+    if (fullscreen && !app.fullscreen) {
+        app.restore_width = app.width;
+        app.restore_height = app.height;
+    } else if (!fullscreen && app.fullscreen) {
+        app.width = app.restore_width;
+        app.height = app.restore_height;
+    }
+    app.fullscreen = fullscreen;
+    md_observe_fullscreen(data, fullscreen);
+    if (width > 0) app.width = width;
+    if (height > 0) app.height = height;
     if (suspended != app.suspended) {
         app.suspended = suspended;
         md_send(data, MD_VISIBLE, !suspended, 0, 0);
@@ -170,7 +211,7 @@ static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time
     struct md_window *w = data;
     app.x = wl_fixed_to_int(x);
     app.y = wl_fixed_to_int(y);
-    md_pointer(w, MD_HOVER, app.x * w->scale, app.y * w->scale);
+    md_pointer(w, MD_HOVER, app.x, app.y);
 }
 static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial,
         struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y) {
@@ -195,13 +236,13 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
         uint32_t time, uint32_t button, uint32_t state) {
     bool down = state == WL_POINTER_BUTTON_STATE_PRESSED;
     struct md_window *w = data;
-    if (button == BTN_LEFT) md_pointer(w, down ? MD_PRESS : MD_RELEASE_BUTTON, app.x * w->scale, app.y * w->scale);
+    if (button == BTN_LEFT) md_pointer(w, down ? MD_PRESS : MD_RELEASE_BUTTON, app.x, app.y);
     if (button == BTN_RIGHT) md_key(data, KEY_ESC, down);
 }
 static void axis(void *data, struct wl_pointer *pointer, uint32_t time, uint32_t axis, wl_fixed_t value) {
     struct md_window *w = data;
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
-        md_send(w, MD_SCROLL, (int)(-12 * wl_fixed_to_double(value)), app.x * w->scale, app.y * w->scale);
+        md_scroll(w, (int)(-12 * wl_fixed_to_double(value)), app.x, app.y);
 }
 static const struct wl_pointer_listener pointer_events = {
     .enter = pointer_enter, .leave = pointer_leave, .motion = pointer_motion,
@@ -232,12 +273,18 @@ static void seat(void *data, struct wl_seat *seat, uint32_t capabilities) {
 static const struct wl_seat_listener seat_events = { .capabilities = seat };
 static void ping(void *data, struct xdg_wm_base *wm, uint32_t serial) { xdg_wm_base_pong(wm, serial); }
 static const struct xdg_wm_base_listener wm_events = { .ping = ping };
+void md_request_fullscreen(bool enable) {
+    if (enable) xdg_toplevel_set_fullscreen(app.toplevel, NULL);
+    else xdg_toplevel_unset_fullscreen(app.toplevel);
+}
 void md_activate(const char *token) {
     if (app.activation && token && *token) xdg_activation_v1_activate(app.activation, token, app.surface);
 }
 static void global(void *data, struct wl_registry *registry, uint32_t name, const char *type, uint32_t version) {
     if (!strcmp(type, "wl_compositor") && version >= 4) {
         app.compositor = wl_registry_bind(registry, name, &wl_compositor_interface, version < 6 ? version : 6);
+    } else if (!strcmp(type, "wp_viewporter")) {
+        app.viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
     } else if (!strcmp(type, "wl_shm")) {
         app.shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (!strcmp(type, "wl_output") && version >= 2 && !app.output) {
@@ -298,14 +345,16 @@ int md_run(struct md_window *w) {
         return 1;
     }
     app.surface = wl_compositor_create_surface(app.compositor);
+    if (app.viewporter) app.viewport = wp_viewporter_get_viewport(app.viewporter, app.surface);
     wl_surface_add_listener(app.surface, &surface_events, w);
     struct xdg_surface *surface = xdg_wm_base_get_xdg_surface(app.wm, app.surface);
     xdg_surface_add_listener(surface, &configure_events, w);
-    struct xdg_toplevel *toplevel = xdg_surface_get_toplevel(surface);
+    struct xdg_toplevel *toplevel = app.toplevel = xdg_surface_get_toplevel(surface);
     xdg_toplevel_add_listener(toplevel, &toplevel_events, w);
     xdg_toplevel_set_title(toplevel, w->title);
-    xdg_toplevel_set_app_id(toplevel, "magicdesk-android");
+    xdg_toplevel_set_app_id(toplevel, w->app_id);
     xdg_toplevel_set_min_size(toplevel, 320, 320);
+    if (w->fullscreen) md_request_fullscreen(true);
     struct zxdg_toplevel_decoration_v1 *decoration = NULL;
     if (app.decorations) {
         decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(app.decorations, toplevel);
@@ -324,6 +373,8 @@ int md_run(struct md_window *w) {
     if (app.cursor) wl_surface_destroy(app.cursor);
     if (app.theme) wl_cursor_theme_destroy(app.theme);
     xdg_toplevel_destroy(toplevel);
+    if (app.viewport) wp_viewport_destroy(app.viewport);
+    if (app.viewporter) wp_viewporter_destroy(app.viewporter);
     xdg_surface_destroy(surface);
     wl_surface_destroy(app.surface);
     xdg_wm_base_destroy(app.wm);

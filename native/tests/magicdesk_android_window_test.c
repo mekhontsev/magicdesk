@@ -4,11 +4,15 @@
 #include <sys/syscall.h>
 #define main window_main
 #include "../android-window/window.c"
+#include "../android-window/launch.c"
 #undef main
 #include "../android-window/pixels.h"
 
 int md_run(struct md_window *window) { (void)window; return 0; }
 static int activated;
+static int transitions;
+static bool requested;
+void md_request_fullscreen(bool enable) { transitions++; requested = enable; }
 void md_activate(const char *token) { assert(!strcmp(token, "focus")); activated++; }
 
 static int pools, frames;
@@ -42,7 +46,54 @@ static void expect(int socket, int type, int a, int b, int c) {
     assert(packet.type == type && packet.a == a && packet.b == b && packet.c == c);
 }
 
+static void put_string(int fd, const char *s) {
+    uint32_t length = htonl(strlen(s));
+    assert(write(fd, &length, 4) == 4);
+    assert(write(fd, s, strlen(s)) == (ssize_t)strlen(s));
+}
+
+static void menu_test(void) {
+    assert(sizeof(struct request) == 552 && sizeof(struct response) == 480);
+    assert(package_name("org.example.Test_app2"));
+    assert(!package_name("") && !package_name("../foo") && !package_name("a/b"));
+    assert(!package_name("a..b") && !package_name("a.") && !package_name("a --fullscreen"));
+    assert(!package_name("a\nExec=x") && !package_name("a.%U"));
+    int cwd = open(".", O_RDONLY | O_DIRECTORY);
+    char tmp[] = "./md-menu-XXXXXX";
+    assert(cwd >= 0 && mkdtemp(tmp) && !chdir(tmp));
+    assert(!mkdir("applications", 0700));
+    int pair[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+    uint32_t count = htonl(2);
+    assert(write(pair[0], &count, sizeof(count)) == sizeof(count));
+    put_string(pair[0], "org.demo");
+    put_string(pair[0], "Editor\nExec=bad\\\t");
+    put_string(pair[0], "png");
+    put_string(pair[0], "../escape");
+    put_string(pair[0], "Test");
+    put_string(pair[0], "");
+    close(pair[0]);
+    assert(catalog(pair[1]));
+    close(pair[1]);
+    const char *app = "applications/magicdesk-android-org.demo.desktop";
+    FILE *f = fopen(app, "r");
+    char data[2048] = {0};
+    assert(f && fread(data, 1, sizeof(data)-1, f));
+    fclose(f);
+    assert(strstr(data, "\nExec=magicdesk-android org.demo\n"));
+    assert(strstr(data, "\nStartupWMClass=magicdesk-android-org.demo\n"));
+    assert(!strstr(data, "\nExec=bad") && !strchr(data, '\\') && !strchr(data, '\t'));
+    assert(!unlink(app) && !unlink("icons/magicdesk-android-org.demo.png"));
+    assert(!unlink("menus/applications-merged/magicdesk-android.menu"));
+    assert(!unlink("desktop-directories/magicdesk-android.directory"));
+    assert(!unlink("packages") && !rmdir("applications") && !rmdir("icons"));
+    assert(!rmdir("desktop-directories") && !rmdir("menus/applications-merged") && !rmdir("menus"));
+    assert(!fchdir(cwd) && !rmdir(tmp));
+    close(cwd);
+}
+
 int main(void) {
+    menu_test();
     assert(md_initial_extent(600, 900) == 450);
     assert(md_initial_extent(240, 900) == 320);
     assert(md_initial_extent(4096, 900) == 900);
@@ -56,6 +107,23 @@ int main(void) {
     int pair[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
     struct md_window client = {.socket = pair[0]}, server = {.socket = pair[1]};
+    immersive(&client, true);
+    assert(transitions == 1 && requested);
+    md_observe_fullscreen(&client, true);
+    md_key(&client, 87, true);
+    md_key(&client, 87, true);
+    md_key(&client, 87, false);
+    immersive(&client, true);
+    assert(transitions == 2 && !requested);
+    immersive(&client, false);
+    immersive(&client, true);
+    immersive(&client, false);
+    assert(transitions == 4 && !requested);
+    md_observe_fullscreen(&client, true);
+    immersive(&client, true);
+    immersive(&client, false);
+    assert(transitions == 4 && client.fullscreen);
+    md_observe_fullscreen(&client, false);
     // A tall compositor requests 3x even when maximizing. Keep the same
     // logical size at the largest density that fits, then restore 3x.
     md_size(&client, 320, 672, 3, 160);
@@ -82,6 +150,19 @@ int main(void) {
     expect(server.socket, MD_FOCUS, 0, 0, 0);
     expect(server.socket, MD_POINTER, MD_HOVER, 20, 17);
 
+    // The desktop size is not a request for an equally large frame pool.
+    md_size(&client, 3840, 2160, 1, 160);
+    assert(!client.failed && client.requested_width <= MD_MAX_SIDE);
+    assert(client.requested_width * client.requested_height <= MD_MAX_PIXELS);
+    assert(client.requested_width > 1920 && client.requested_height > 1080);
+    expect(server.socket, MD_SIZE, client.requested_width, client.requested_height, client.density);
+    md_pointer(&client, MD_PRESS, 3839, 2159);
+    expect(server.socket, MD_POINTER, MD_PRESS, client.requested_width-1, client.requested_height-1);
+    md_pointer(&client, MD_RELEASE_BUTTON, 0, 0);
+    expect(server.socket, MD_POINTER, MD_RELEASE_BUTTON, 0, 0);
+    md_size(&client, 450, 700, 1, 160);
+    expect(server.socket, MD_SIZE, 450, 700, 160);
+
     int fd = syscall(SYS_memfd_create, "test pool", MFD_CLOEXEC);
     assert(fd >= 0);
     pool(server.socket, fd);
@@ -95,11 +176,11 @@ int main(void) {
     md_receive(&client, attach, present);
     md_receive(&client, attach, present);
     assert(pools == 1 && frames == 1 && !client.failed);
-    md_send(&server, MD_ACTIVATE, 0, 0, 0);
+    md_send(&server, MD_ACTIVATE, 1, 0, 0);
     char token[MD_ACTIVATION_BYTES] = "focus";
     assert(write(server.socket, token, sizeof(token)) == sizeof(token));
     md_receive(&client, attach, present);
-    assert(activated == 1 && pools == 1 && frames == 1);
+    assert(activated == 1 && pools == 1 && frames == 1 && requested && client.fullscreen);
     md_send(&server, MD_FRAME, 2, 1, 0);
     md_receive(&client, attach, present);
     assert(client.failed && frames == 1);

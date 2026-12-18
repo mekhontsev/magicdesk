@@ -91,18 +91,33 @@ launcher is installed in the session runtime directory, not in the user's
 home. If a desktop replaces its inherited PATH or application search path,
 run `"$MAGICDESK_ANDROID"` from the same session. Use the display of the
 running desktop: for example, the Wayland socket inside KWin, not the socket
-KWin uses to display its own output on Android.
+KWin uses to display its own output on Android. A console opened before
+Plasma starts may also lack its menu environment (`XDG_MENU_PREFIX`).
 
-1. Select an Android application in the MagicDesk viewer. The Android prompt
+You can skip the picker with `magicdesk-android PACKAGE`. Use `--fullscreen`
+with or without a package. To publish app launchers in new sessions, enable
+sharing names and icons in **Settings → Linux graphics**. The Linux menu
+and `magicdesk-android --list` use a snapshot of the current profile at
+startup. The latter prints package names and labels, separated by a tab.
+Menu grouping depends on the desktop. Each launcher has its own matching
+X11 WM_CLASS and Wayland app ID. No launch permission is exported.
+
+1. Select an Android application in the MagicDesk viewer or request it
+   directly. MagicDesk checks the current launcher entry. The Android prompt
    identifies the package and asks to share that window with the Linux
    desktop. A request from Linux cannot specify an arbitrary Android Intent,
    task, profile or display. Only share windows with a trusted session:
-   its programs can see the pixels and send input.
+   its programs can see the pixels and send input. You may allow new windows
+   of that installation for this session. This never approves moving a task.
 2. Android runs the app on a private, non-secure virtual display. The client
    is an X11 toplevel or Wayland xdg-toplevel, not an Android freeform window.
    The Linux window manager controls decorations, placement, stacking and
-   focus. On Wayland, a compositor without server decorations may require
-   its window management shortcuts. No Android HOME or WMShell is involved.
+   focus. **F11** requests fullscreen or a return to a normal window. When
+   Android reports a change in the app's immersive request, the client can
+   follow it. Leaving fullscreen manually takes precedence; an app cannot
+   undo fullscreen you requested. A Wayland compositor without server
+   decorations may require its window management shortcuts. No Android
+   HOME or WMShell is involved.
 3. If an app only supports a single task, approve moving that task instead.
    Selecting it again in the same session requests activation from the window
    manager. Wayland activation requires compositor support and a launch token.
@@ -131,8 +146,12 @@ copies the latest Android image into a three-slot shared XRGB pool, with a
 generation on every release. X11 uses local MIT-SHM 1.2; Wayland uses
 `wl_shm`. Replaced pools cannot release slots in a new generation. This path
 is not zero-copy. The buffer limit is 4,194,304 pixels per frame. Wayland
-reduces the integer buffer scale before exceeding it. Adjacent resizes in a
-single read share one display reconfiguration; input preserves its position
+reduces the integer buffer scale before exceeding it. Larger windows retain
+their logical size: the client reduces frame resolution and density together,
+scales the image via XRender or Wayland viewporter and maps input back to
+frame coordinates. Without viewporter the Wayland surface can be smaller.
+Adjacent resizes in a single read share one display reconfiguration;
+input preserves its position
 relative to size changes. Up to four clients, including pending requests,
 share a session worker.
 
@@ -667,6 +686,12 @@ Android windows inside Linux have Android 16 coverage with an authorized
 UID 2000 service, native Termux (Xfwm and Weston) and Ubuntu (X11 and Plasma
 Wayland). Checks include concurrent windows, input and resizing, minimizing
 and reactivating a window, and returning a borrowed task with its state intact.
+The session menu was exercised through GTK on X11 and KRunner on Plasma
+Wayland, including lookup by name and matching artwork. Fullscreen checks
+cover explicit startup, F11 round trips and reuse of a single task. The
+3840×2160 X11 resize used an oversized window, not a physical 4K monitor.
+Immersive request handling has fixture coverage; reporting those changes
+depends on the Android release and firmware.
 Reopening the Termux X11 viewer on the phone after detaching it from a wired
 2560x1440 output retained the Android task without a managed Desktop.
 These checks use injected input, not a physical mouse. The API 30-33

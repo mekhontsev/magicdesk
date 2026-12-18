@@ -1283,6 +1283,9 @@
     <string name="linux_install_executor_shell">Shell</string>
     <string name="linux_shell_required">Starte zuerst den privilegierten Dienst</string>
     <string name="linux_window_choose">Android-App in Linux öffnen</string>
+    <string name="linux_window_menu">Namen und Symbole von Android-Apps mit neuen Linux-Desktops teilen</string>
+    <string name="linux_window_remember">Neue Fenster dieser App für diese Linux-Sitzung zulassen</string>
+    <string name="linux_window_unavailable">App in diesem Profil nicht verfügbar</string>
     <string name="linux_window_consent">Darf dieser Linux-Desktop das Android-Fenster von %1$s (%2$s) anzeigen und steuern?</string>
     <string name="linux_window_allow">Dieses Fenster zulassen</string>
     <string name="linux_window_transfer">%1$s (%2$s) ist bereits geöffnet. Das Fenster auf diesen Linux-Desktop verschieben und ihm erlauben, die App anzuzeigen und zu steuern? Beim Schließen des Linux-Fensters kehrt die App zu Android zurück.</string>

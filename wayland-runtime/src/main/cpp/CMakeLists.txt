@@ -35,11 +35,13 @@ function(mdw_protocol name xml)
 	endforeach()
 endfunction()
 mdw_protocol(xdg-shell ${PROTOCOL_DIR}/stable/xdg-shell/xdg-shell.xml)
+mdw_protocol(viewporter ${PROTOCOL_DIR}/stable/viewporter/viewporter.xml)
 if(MDW_DEPENDENCY_PREFIX)
     include(../../../../native/android-window/client.cmake)
     mdw_protocol(xdg-decoration-unstable-v1 ${PROTOCOL_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
     mdw_protocol(xdg-activation-v1 ${PROTOCOL_DIR}/staging/xdg-activation/xdg-activation-v1.xml)
     md_android_window(wayland
+        ${CMAKE_CURRENT_BINARY_DIR}/viewporter-client-protocol.h ${CMAKE_CURRENT_BINARY_DIR}/viewporter-protocol.c
         ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
         ${CMAKE_CURRENT_BINARY_DIR}/xdg-activation-v1-client-protocol.h ${CMAKE_CURRENT_BINARY_DIR}/xdg-activation-v1-protocol.c
         ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-client-protocol.h
@@ -56,7 +58,6 @@ mdw_protocol(pointer-constraints-unstable-v1 ${PROTOCOL_DIR}/unstable/pointer-co
 mdw_protocol(relative-pointer-unstable-v1 ${PROTOCOL_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml)
 mdw_protocol(single-pixel-buffer-v1 ${PROTOCOL_DIR}/staging/single-pixel-buffer/single-pixel-buffer-v1.xml)
 mdw_protocol(presentation-time ${PROTOCOL_DIR}/stable/presentation-time/presentation-time.xml)
-mdw_protocol(viewporter ${PROTOCOL_DIR}/stable/viewporter/viewporter.xml)
 set(MDW_WLR_PROTOCOL_DIR "" CACHE PATH "Protocol XML directory from pinned wlroots source")
 set(LAYER_XML "${MDW_WLR_PROTOCOL_DIR}/wlr-layer-shell-unstable-v1.xml")
 if(NOT EXISTS "${LAYER_XML}")

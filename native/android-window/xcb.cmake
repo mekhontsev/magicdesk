@@ -1,7 +1,7 @@
 include(FetchContent)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-# Only the core protocol and MIT-SHM. Generate both from the pinned wire definitions
+# Generate the core, MIT-SHM and RENDER bindings from the pinned wire definitions
 # with the host interpreter; neither Android nor the guest runs a generator.
 FetchContent_Declare(xcb
     URL https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.xz
@@ -25,7 +25,7 @@ file(MAKE_DIRECTORY "${gen}")
 foreach(header xcb xcbext xcb_windefs)
     configure_file("${xsrc}/${header}.h" "xcb/${header}.h" COPYONLY)
 endforeach()
-foreach(protocol xproto bigreq xc_misc shm)
+foreach(protocol xproto bigreq xc_misc shm render)
     add_custom_command(OUTPUT "${gen}/${protocol}.c" "${gen}/${protocol}.h"
         WORKING_DIRECTORY "${gen}"
         COMMAND ${Python3_EXECUTABLE} -B "${xsrc}/c_client.py" -c libxcb -l X -s 3

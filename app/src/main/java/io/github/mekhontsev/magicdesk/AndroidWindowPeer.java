@@ -10,7 +10,7 @@ import android.system.OsConstants;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /** One untrusted client stream, admitted once. Input, presentation and closure run on the same looper. */
 final class AndroidWindowPeer {
@@ -23,17 +23,17 @@ final class AndroidWindowPeer {
     // One bounded read per turn so a busy window cannot monopolize the session looper.
     private final ByteBuffer requests = ByteBuffer.allocate(32 * AndroidWindow.PACKET_BYTES)
             .order(ByteOrder.LITTLE_ENDIAN);
-    private static final int SECRET = 64, ACTIVATION = 256;
-    private final ByteBuffer hello = ByteBuffer.allocate(SECRET + ACTIVATION);
+    private final ByteBuffer hello = ByteBuffer.allocate(AndroidWindowProtocol.REQUEST);
+    private AndroidWindowProtocol request;
     private byte[] token;
     private final Runnable deadline = () -> fail(new IOException("Android window startup timed out"));
     private AndroidWindow window;
-    private boolean closed;
+    private volatile boolean closed;
 
     AndroidWindowPeer(Handler worker, ParcelFileDescriptor socket, String id, AndroidWindowService service) {
         this.worker = worker;
         this.socket = socket;
-        consent = new AndroidWindowConsent(id, this);
+        consent = new AndroidWindowConsent(id, this, service);
         this.service = service;
     }
 
@@ -62,16 +62,37 @@ final class AndroidWindowPeer {
             } catch (ErrnoException error) {
                 if (error.errno != OsConstants.EAGAIN) fail(error);
             } catch (Exception | LinkageError error) { fail(error); }
-            return closed ? 0 : READ;
+            return closed || exporting() ? 0 : READ;
         });
     }
 
-    private void authenticate() {
-        if (!java.security.MessageDigest.isEqual(java.util.Arrays.copyOf(hello.array(), SECRET), token)) { close(); return; }
-        java.util.Arrays.fill(hello.array(), 0, SECRET, (byte)0);
+    private boolean exporting() { return request != null && request.catalog(); }
+
+    private void authenticate() throws IOException {
+        request = AndroidWindowProtocol.parse(hello, token);
         token = null;
         worker.removeCallbacks(deadline);
-        MAIN.post(consent::request);
+        if (exporting()) {
+            var context = service.claimMenu();
+            if (context == null) { close(); return; }
+            // EVENT_WAIT: abort a catalog whose source or consumer stopped responding.
+            worker.postDelayed(deadline, 20000);
+            MAIN.post(() -> consent.publish(context));
+        } else MAIN.post(() -> consent.request(request.packageName()));
+    }
+
+    void publish(List<AppItem> apps) {
+        worker.post(() -> {
+            if (closed) return;
+            try {
+                var owned = ParcelFileDescriptor.dup(socket.getFileDescriptor());
+                new Thread(() -> {
+                    try { AndroidWindowCatalog.export(owned, apps, () -> closed); }
+                    catch (Exception | LinkageError error) { worker.post(() -> fail(error)); return; }
+                    worker.post(this::close);
+                }, "AndroidAppMenu").start();
+            } catch (IOException error) { fail(error); }
+        });
     }
 
     void select(android.content.Context context, AppItem app) {
@@ -82,8 +103,8 @@ final class AndroidWindowPeer {
                 var existing = service.hosting(target.task());
                 if (existing != null) {
                     // This is a focus request, not a transfer of the earlier grant.
-                    existing.activate(hello.array());
-                    send(ByteBuffer.allocate(256));
+                    existing.send(request.activate());
+                    send(ByteBuffer.allocate(AndroidWindowProtocol.RESPONSE));
                     close();
                     return;
                 }
@@ -94,13 +115,6 @@ final class AndroidWindowPeer {
 
     boolean hosts(TaskRepository.TaskEntry task) {
         return !closed && window != null && window.hosts(task);
-    }
-
-    private void activate(byte[] request) throws Exception {
-        ByteBuffer message = ByteBuffer.allocate(16 + ACTIVATION).order(ByteOrder.LITTLE_ENDIAN);
-        message.putInt(3).position(16);
-        message.put(request, SECRET, ACTIVATION).flip();
-        send(message);
     }
 
     private void send(ByteBuffer message) throws IOException, ErrnoException {
@@ -116,16 +130,20 @@ final class AndroidWindowPeer {
             if (closed) return;
             try {
                 window = new AndroidWindow(worker, socket.getFd(), grant, this::fail,
-                        () -> worker.removeCallbacks(deadline));
-                var title = ByteBuffer.allocate(256);
-                byte[] text = grant.app().label.getBytes(StandardCharsets.UTF_8);
-                title.put(text, 0, Math.min(255, text.length));
-                title.clear();
-                send(title);
+                        () -> worker.removeCallbacks(deadline), this::immersive);
+                send(AndroidWindowProtocol.response(grant.app().label, grant.app().packageName));
                 // EVENT_WAIT: the client must configure a window and Android must report the selected task.
                 worker.postDelayed(deadline, 20000);
             } catch (Exception | LinkageError error) { fail(error); }
         });
+    }
+
+    private void immersive(int mode) {
+        var packet = ByteBuffer.allocate(AndroidWindow.PACKET_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        packet.putInt(4).putInt(mode);
+        packet.clear();
+        try { send(packet); }
+        catch (IOException | ErrnoException error) { fail(error); }
     }
 
     void output(int displayId, boolean focused) {

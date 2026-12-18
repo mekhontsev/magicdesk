@@ -4,28 +4,37 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Toast;
 import java.util.ArrayList;
 
-/** UI thread only. No package name, intent or target display comes from Linux. */
+/** A Linux package name selects a candidate, never an intent, display or permission. */
 final class AndroidWindowConsent {
     private final AndroidWindowPeer peer;
     private final String id;
     private final Runnable changed = this::refresh;
-    private final Runnable loaded = this::choose;
+    private final AndroidWindowService service;
+    private final AndroidWindowCatalog catalog = new AndroidWindowCatalog();
     private HostedWindowPresentation presentation;
-    private ApplicationCatalog catalog;
     private AlertDialog dialog;
     private boolean accepted, ended;
     private int output = -1;
     private boolean focused;
 
-    AndroidWindowConsent(String id, AndroidWindowPeer peer) { this.id = id; this.peer = peer; }
+    AndroidWindowConsent(String id, AndroidWindowPeer peer, AndroidWindowService service) {
+        this.id = id;
+        this.peer = peer;
+        this.service = service;
+    }
 
-    void request() {
+    void publish(android.content.Context context) {
+        if (!ended) catalog.load(context, peer::publish);
+    }
+
+    void request(String packageName) {
         if (ended) return;
         var session = GraphicalSessions.find(id);
         if (session == null || !session.ready() || !session.desktop()) { peer.cancel(); return; }
@@ -38,10 +47,7 @@ final class AndroidWindowConsent {
             return;
         }
         presentation.watchViewer(changed);
-        catalog = ApplicationCatalog.get(host);
-        catalog.ensureAndroid();
-        catalog.subscribe(loaded);
-        choose();
+        catalog.load(host, apps -> choose(apps, packageName));
     }
 
     private Activity visible() {
@@ -63,14 +69,20 @@ final class AndroidWindowConsent {
         peer.output(output, focus);
     }
 
-    private void choose() {
-        if (catalog == null || catalog.snapshot().android().loading()) return;
-        catalog.unsubscribe(loaded);
-        var apps = catalog.androidApps(false).stream().filter(app ->
-                app.launchTarget.activityClassName.isEmpty()).toList();
-        catalog = null;
+    private void choose(java.util.List<AppItem> apps, String packageName) {
         var host = visible();
-        if (apps.isEmpty() || host == null || !host.hasWindowFocus()) { peer.cancel(); return; }
+        if (host == null || !host.hasWindowFocus()) { peer.cancel(); return; }
+        if (!packageName.isEmpty()) {
+            for (var app : apps) {
+                if (!app.packageName.equals(packageName)) continue;
+                peer.select(host.getApplicationContext(), app);
+                return;
+            }
+            Toast.makeText(host, R.string.linux_window_unavailable, Toast.LENGTH_SHORT).show();
+            peer.cancel();
+            return;
+        }
+        if (apps.isEmpty()) { peer.cancel(); return; }
         var body = new LinearLayout(host);
         body.setOrientation(LinearLayout.VERTICAL);
         int inset = new DesktopUiFactory(host).dp(16);
@@ -116,23 +128,35 @@ final class AndroidWindowConsent {
 
     void confirm(AndroidWindowTarget target) {
         var host = visible();
-        if (ended || host == null || dialog == null || !dialog.isShowing()
-                || !dialog.getWindow().getDecorView().hasWindowFocus()) { peer.cancel(); return; }
+        if (ended || host == null || !ShellAccess.isReady() || (dialog == null ? !host.hasWindowFocus()
+                : !dialog.isShowing() || !dialog.getWindow().getDecorView().hasWindowFocus())) {
+            peer.cancel();
+            return;
+        }
+        if (service.allowed(target)) {
+            accept(target);
+            if (dialog != null) dialog.dismiss();
+            return;
+        }
         var app = target.app();
         boolean moving = target.task() != null;
         var first = dialog;
-        dialog = UiDialogs.builder(host).setTitle(R.string.linux_window_choose)
+        var remember = new CheckBox(host);
+        remember.setText(R.string.linux_window_remember);
+        remember.setFilterTouchesWhenObscured(true);
+        var builder = UiDialogs.builder(host).setTitle(R.string.linux_window_choose)
                 .setMessage(host.getString(moving ? R.string.linux_window_transfer : R.string.linux_window_consent,
                         app.label, app.packageName))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(moving ? R.string.linux_window_move : R.string.linux_window_allow, (d, which) -> {
                     if (ended || host != visible() || !dialog.getWindow().getDecorView().hasWindowFocus()) return;
-                    accepted = true;
-                    peer.granted(target);
-                    refresh();
-                }).create();
+                    if (!moving && remember.isChecked()) service.remember(target);
+                    accept(target);
+                });
+        if (!moving) builder.setView(remember);
+        dialog = builder.create();
         dialog.setOwnerActivity(host);
-        first.dismiss();
+        if (first != null) first.dismiss();
         dialog.setOnDismissListener(ignored -> {
             dialog = null;
             if (!accepted && !ended) peer.cancel();
@@ -141,9 +165,15 @@ final class AndroidWindowConsent {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
     }
 
+    private void accept(AndroidWindowTarget target) {
+        accepted = true;
+        peer.granted(target);
+        refresh();
+    }
+
     void finish(Throwable failure) {
         ended = true;
-        if (catalog != null) { catalog.unsubscribe(loaded); catalog = null; }
+        catalog.cancel();
         if (presentation != null) presentation.unwatchViewer(changed);
         if (dialog != null) { dialog.dismiss(); dialog = null; }
         var host = visible();

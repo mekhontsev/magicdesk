@@ -331,9 +331,14 @@ compatibility still depends on its display and input policy.
 ### Android Apps In Linux
 
 In a full X11 or Wayland desktop hosted by MagicDesk, search the Linux menu
-for **Android Apps** or run `magicdesk-android` in its terminal. Choose an app
-in the MagicDesk viewer and approve that window. The Linux window manager
-handles placement, resizing and switching. The app itself runs on Android.
+for **Android Apps** or run `magicdesk-android` in its terminal. You can also
+give a package name, for example `magicdesk-android --fullscreen org.telegram.messenger`.
+Approve the app in the MagicDesk viewer. Linux manages its window; Android
+runs the app. Press **F11** to toggle fullscreen.
+
+To find apps by name in the Linux menu, enable sharing app names and icons
+in **Settings → Linux graphics** before starting the desktop. This does not
+grant access to any window.
 
 If the app cannot open another instance, MagicDesk offers to move its existing
 window. Closing the Linux window returns a borrowed task to Android. Closing
@@ -551,7 +556,7 @@ See [contribution workflow](CONTRIBUTING.md#branches-and-releases).
 | Termux terminals and graphics | Termux external commands, `RUN_COMMAND`; graphics also need XKB data |
 | Files, Shell console, privileged capture and actions | Authorized shell/root service and operation-specific capabilities |
 | Linux environments with Shroot | [Kernel and executor requirements](docs/shroot.md#requirements). User needs only app access; Shell needs the privileged service. |
-| Android windows inside Linux | Full desktop session, visible viewer, privileged service and per-window consent |
+| Android windows inside Linux | Full desktop session, visible viewer, privileged service and user approval |
 | Managed Desktop | Android 15+, privileged service, setup and working framework windowing |
 | External output | Hardware/firmware exposing a usable Android secondary display |
 

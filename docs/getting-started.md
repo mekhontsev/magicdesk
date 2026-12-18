@@ -331,10 +331,20 @@ but not managed Desktop or a change of Android launcher.
 1. With the Linux viewer in focus, open **Android Apps** in the Linux menu
    or run `magicdesk-android` in a terminal **inside that desktop**.
 2. Choose the app in the Android prompt. Only approve a desktop you trust:
-   its programs can see the window and send input to it.
+   its programs can see the window and send input to it. You can allow
+   subsequent new windows of this app until the Linux session ends.
 3. Move, resize and switch windows with the Linux window manager. If the
    app allows only one task, MagicDesk can ask to move the existing task
-   instead of opening a second copy.
+   instead of opening a second copy. Press **F11** to enter or leave fullscreen.
+
+For individual launchers, enable sharing Android app names and icons under
+**Settings → Linux graphics**, then start a new desktop. Search its menu
+by app name or run `magicdesk-android --list`. If you already know the
+package, you can launch it without sharing the list:
+
+```sh
+magicdesk-android --fullscreen org.telegram.messenger
+```
 
 Closing the Linux window ends a new task or returns a borrowed one to Android.
 Closing the viewer leaves the desktop session running. For missing menu

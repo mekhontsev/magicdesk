@@ -1271,6 +1271,9 @@
     <string name="linux_install_executor_shell">Shell</string>
     <string name="linux_shell_required">请先启动特权服务</string>
     <string name="linux_window_choose">在 Linux 中打开 Android 应用</string>
+    <string name="linux_window_menu">与新建的 Linux 桌面共享 Android 应用的名称和图标</string>
+    <string name="linux_window_remember">在本次 Linux 会话中允许此应用打开新窗口</string>
+    <string name="linux_window_unavailable">此个人资料中无法使用该应用</string>
     <string name="linux_window_consent">允许此 Linux 桌面查看和控制 %1$s（%2$s）的 Android 窗口吗？</string>
     <string name="linux_window_allow">允许此窗口</string>
     <string name="linux_window_transfer">%1$s（%2$s）已打开。要将当前窗口移至此 Linux 桌面，并允许其查看和控制此应用吗？关闭 Linux 窗口后，应用将返回 Android。</string>

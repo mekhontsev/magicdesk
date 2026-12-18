@@ -57,8 +57,11 @@ their own UID, executable bundle, PTY and private store; borrowed graphics/audio
 never delegate MagicDesk's command executor or filesystem authority.
 
 In the opposite direction, [Android windows in Linux](graphics.md#android-windows-in-linux)
-use a session-scoped `AndroidWindowService`. Each new window needs a separate
-user grant. `AndroidWindow` binds it to one Android task and private display;
+use a session-scoped `AndroidWindowService`. The picker and direct launches
+resolve through the same local-profile catalog. Exporting a menu does not
+authorize launch. A grant covers one window or, by explicit choice, new
+windows of that installation in the session. Moving an existing task always
+requires approval. `AndroidWindow` binds a window to one task and private display;
 the Linux client owns the X11 or Wayland window. Detaching a viewer suspends
 frame delivery without ending the task. This path does not start managed Desktop.
 

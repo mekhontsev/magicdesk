@@ -1388,6 +1388,9 @@
     <string name="linux_install_stage_complete">Готово</string>
     <string name="linux_install_no_result">Установщик завершился без результата (код %1$d). Подробности ниже.</string>
     <string name="linux_window_choose">Открыть Android-приложение в Linux</string>
+    <string name="linux_window_menu">Передавать названия и значки Android-приложений новым рабочим столам Linux</string>
+    <string name="linux_window_remember">Разрешить новые окна этого приложения до конца сеанса Linux</string>
+    <string name="linux_window_unavailable">Приложение недоступно в этом профиле</string>
     <string name="linux_window_consent">Разрешить этому рабочему столу Linux видеть окно Android-приложения %1$s (%2$s) и управлять им?</string>
     <string name="linux_window_allow">Разрешить для этого окна</string>
     <string name="linux_window_transfer">%1$s (%2$s) уже открыто. Перенести текущее окно на этот рабочий стол Linux и разрешить ему видеть приложение и управлять им? При закрытии окна в Linux приложение вернётся в Android.</string>

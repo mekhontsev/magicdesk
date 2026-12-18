@@ -85,6 +85,8 @@ trap md_session_exit EXIT
 
 if [ -n "${MAGICDESK_ANDROID:-}" ] && "$MAGICDESK_ANDROID" --menu "$XDG_RUNTIME_DIR"; then
     export PATH="$XDG_RUNTIME_DIR/android/bin:$PATH"
+    export MAGICDESK_ANDROID_MENU="$XDG_RUNTIME_DIR/android"
+    export XDG_CONFIG_DIRS="$XDG_RUNTIME_DIR/android:${XDG_CONFIG_DIRS:-/etc/xdg}"
     export XDG_DATA_DIRS="$XDG_RUNTIME_DIR/android:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 fi
 

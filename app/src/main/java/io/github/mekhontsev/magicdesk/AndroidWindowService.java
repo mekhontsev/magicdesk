@@ -15,6 +15,10 @@ import java.util.Set;
 final class AndroidWindowService implements Closeable {
     private final ExecutorSocketEndpoint endpoint;
     private final String token, helper;
+    private final Context context;
+    private final boolean publishMenu;
+    private boolean menuClaimed;
+    private final Set<AndroidWindowTarget.Installation> permissions = new HashSet<>();
     private final Set<AndroidWindowPeer> peers = new HashSet<>();
     private HandlerThread thread;
     private Handler worker;
@@ -22,6 +26,8 @@ final class AndroidWindowService implements Closeable {
 
     AndroidWindowService(Context context, int uid, ExecutorSocketEndpoint.Factory factory,
             String graphicsId, GraphicalProtocol protocol) throws IOException {
+        this.context = context.getApplicationContext();
+        publishMenu = GraphicalPreferences.androidMenu(context);
         byte[] random = new byte[32];
         new java.security.SecureRandom().nextBytes(random);
         token = Hex.encode(random);
@@ -33,7 +39,23 @@ final class AndroidWindowService implements Closeable {
     synchronized String exports() {
         if (closed) return "";
         return TerminalLaunchEnvironment.exports(Map.of("MAGICDESK_WINDOW_SOCKET", endpoint.name,
-                "MAGICDESK_WINDOW_TOKEN", token, "MAGICDESK_ANDROID", helper));
+                "MAGICDESK_WINDOW_TOKEN", token, "MAGICDESK_ANDROID", helper,
+                "MAGICDESK_WINDOW_CATALOG", publishMenu ? "1" : "0"));
+    }
+
+    synchronized Context claimMenu() {
+        if (closed || !publishMenu || menuClaimed || !GraphicalPreferences.androidMenu(context)) return null;
+        menuClaimed = true;
+        return context;
+    }
+
+    synchronized boolean allowed(AndroidWindowTarget target) {
+        return !closed && target.task() == null && permissions.contains(target.installation());
+    }
+
+    synchronized void remember(AndroidWindowTarget target) {
+        if (!closed && target.task() == null && target.installation().authority() != null)
+            permissions.add(target.installation());
     }
 
     private synchronized void admit(ParcelFileDescriptor socket, String id) throws IOException {
@@ -65,6 +87,7 @@ final class AndroidWindowService implements Closeable {
 
     private synchronized void retire() {
         closed = true;
+        permissions.clear();
         for (var peer : peers) worker.post(peer::close);
     }
 

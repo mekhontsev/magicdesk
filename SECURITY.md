@@ -73,7 +73,12 @@ another inside the same APK. Explicit file and display grants still matter.
 When opening [Android apps inside Linux](docs/graphics.md#android-windows-in-linux),
 approve a window only in a desktop you trust. Programs in that session can
 see its contents and send input to it. Closing the viewer retains the session;
-close the individual Linux window to end that grant.
+close the individual Linux window to end access to that task. If you allowed
+new windows of the app for the session, end the Linux session to revoke that
+permission. Moving an existing Android task still requires confirmation.
+Sharing the current profile's launcher names, packages and icons with new
+Linux desktops is a separate, opt-in setting. Treat exported data as visible
+to all programs in the session.
 
 For ordinary crashes, display compatibility and feature requests, use
 [GitHub issues](https://github.com/mekhontsev/magicdesk/issues) or

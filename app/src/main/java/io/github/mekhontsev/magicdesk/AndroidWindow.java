@@ -15,6 +15,8 @@ final class AndroidWindow implements AutoCloseable {
     private final AndroidWindowTarget grant;
     private final Consumer<Throwable> end;
     private final Runnable ready;
+    private final java.util.function.IntConsumer fullscreen;
+    private int immersive;
     private int output = -1, generation, observedTask = -1;
     private boolean focused, clientFocus, visible = true, started, closed;
     private ApplicationDisplay display;
@@ -24,12 +26,13 @@ final class AndroidWindow implements AutoCloseable {
     private AndroidWindowInput input;
 
     AndroidWindow(Handler handler, int socket, AndroidWindowTarget grant,
-            Consumer<Throwable> end, Runnable ready) {
+            Consumer<Throwable> end, Runnable ready, java.util.function.IntConsumer fullscreen) {
         this.handler = handler;
         this.socket = socket;
         this.grant = grant;
         this.end = end;
         this.ready = ready;
+        this.fullscreen = fullscreen;
     }
 
     void receive(ByteBuffer batch) throws Exception {
@@ -87,11 +90,11 @@ final class AndroidWindow implements AutoCloseable {
 
     private void launch() throws Exception {
         grant.revalidate();
-        display = DisplayOperations.openWindow(size, () -> handler.post(
+        display = DisplayOperations.openWindow(size, grant, () -> handler.post(
                 () -> end.accept(new IOException("Display service disconnected"))));
         display.start(grant, new IWindowDisplayObserver.Stub() {
-            @Override public void changed(int taskId, int userId, String name) {
-                handler.post(() -> observe(taskId, userId, name));
+            @Override public void changed(int taskId, int userId, String name, int immersive) {
+                handler.post(() -> observe(taskId, userId, name, immersive));
             }
             @Override public void failed(String reason) {
                 handler.post(() -> end.accept(new IOException(reason)));
@@ -99,7 +102,7 @@ final class AndroidWindow implements AutoCloseable {
         });
     }
 
-    private void observe(int taskId, int userId, String packageName) {
+    private void observe(int taskId, int userId, String packageName, int mode) {
         if (closed) return;
         if (taskId < 0) {
             if (started) end.accept(null);
@@ -112,7 +115,11 @@ final class AndroidWindow implements AutoCloseable {
             end.accept(new IOException("The window no longer belongs to the selected application"));
             return;
         }
-        if (started) return;
+        if (mode >= 0 && mode != immersive) {
+            immersive = mode;
+            fullscreen.accept(mode);
+        }
+        if (started || closed) return;
         observedTask = taskId;
         started = true;
         ready.run();

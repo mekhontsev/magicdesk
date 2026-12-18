@@ -24,6 +24,10 @@ public final class GraphicalPreferencesTest {
             static class Preferences {
                 final java.util.Map<String, String> values = new java.util.HashMap<>();
                 String getString(String key, String fallback) { return values.getOrDefault(key, fallback); }
+                boolean getBoolean(String key, boolean fallback) {
+                    return Boolean.parseBoolean(getString(key, Boolean.toString(fallback)));
+                }
+                Preferences putBoolean(String key, boolean value) { return putString(key, Boolean.toString(value)); }
                 Preferences edit() { return this; }
                 Preferences putString(String key, String value) { values.put(key, value); return this; }
                 void apply() { }
@@ -33,12 +37,15 @@ public final class GraphicalPreferencesTest {
                 var first = GraphicalPreferences.renderer(context);
                 check(first == HostedRenderer.AUTOMATIC && !first.softwareOnly(), "default renderer");
                 check(!GraphicalPreferences.venus(context), "guest driver changed by default");
+                check(!GraphicalPreferences.androidMenu(context), "app list exposed by default");
+                GraphicalPreferences.setAndroidMenu(context, true);
                 GraphicalPreferences.setVenus(context,true);
                 check(GraphicalPreferences.venus(context) && first==GraphicalPreferences.renderer(context), "guest choice changed compositor");
                 GraphicalPreferences.setRenderer(context, HostedRenderer.SOFTWARE);
                 var second = GraphicalPreferences.renderer(context);
                 check(second.softwareOnly() && !first.softwareOnly(), "existing capture changed");
                 check(GraphicalPreferences.venus(context), "compositor changed guest choice");
+                check(GraphicalPreferences.androidMenu(context), "graphics changes reset menu consent");
                 check(context.preferences.values.get("renderer").equals("software"), "stable persisted id");
                 GraphicalPreferences.setRenderer(context, HostedRenderer.AUTOMATIC);
                 check(second.softwareOnly() && !GraphicalPreferences.renderer(context).softwareOnly(), "reset capture");

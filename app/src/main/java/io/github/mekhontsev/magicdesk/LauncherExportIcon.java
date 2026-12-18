@@ -9,19 +9,23 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.function.Consumer;
 
-/** Encodes a private APK resource; the source image remains owned by its cache. */
+/** Exports a PNG without transferring ownership of the source image. */
 final class LauncherExportIcon {
     static final int SIZE = 192;
 
     static byte[] encode(Bitmap artwork, Consumer<Canvas> fallback) throws IOException {
-        Bitmap bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
+        return encode(artwork, SIZE, fallback);
+    }
+
+    static byte[] encode(Bitmap artwork, int size, Consumer<Canvas> fallback) throws IOException {
+        Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         try {
             Canvas canvas = new Canvas(bitmap);
             if (artwork == null) fallback.accept(canvas);
             else {
-                float ratio = (float) SIZE / Math.max(artwork.getWidth(), artwork.getHeight());
-                float x = (SIZE - artwork.getWidth() * ratio) / 2, y = (SIZE - artwork.getHeight() * ratio) / 2;
-                canvas.drawBitmap(artwork, null, new RectF(x, y, SIZE - x, SIZE - y), new Paint(Paint.FILTER_BITMAP_FLAG));
+                float ratio = (float) size / Math.max(artwork.getWidth(), artwork.getHeight());
+                float x = (size - artwork.getWidth() * ratio) / 2, y = (size - artwork.getHeight() * ratio) / 2;
+                canvas.drawBitmap(artwork, null, new RectF(x, y, size - x, size - y), new Paint(Paint.FILTER_BITMAP_FLAG));
             }
             var output = new ByteArrayOutputStream();
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw new IOException("Cannot encode launcher icon");

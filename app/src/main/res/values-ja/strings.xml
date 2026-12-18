@@ -1271,6 +1271,9 @@
     <string name="linux_install_executor_shell">Shell</string>
     <string name="linux_shell_required">先に特権サービスを開始してください</string>
     <string name="linux_window_choose">Linux で Android アプリを開く</string>
+    <string name="linux_window_menu">新しい Linux デスクトップに Android アプリの名前とアイコンを共有する</string>
+    <string name="linux_window_remember">この Linux セッション中はこのアプリの新しいウィンドウを許可する</string>
+    <string name="linux_window_unavailable">このプロファイルではアプリを利用できません</string>
     <string name="linux_window_consent">この Linux デスクトップに %1$s（%2$s）の Android ウィンドウの表示と操作を許可しますか？</string>
     <string name="linux_window_allow">このウィンドウを許可</string>
     <string name="linux_window_transfer">%1$s（%2$s）はすでに開いています。現在のウィンドウをこの Linux デスクトップに移し、アプリの表示と操作を許可しますか？Linux のウィンドウを閉じるとアプリは Android に戻ります。</string>

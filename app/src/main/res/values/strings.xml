@@ -704,6 +704,9 @@
     <string name="search_apps_hint">Search apps, files and actions</string>
     <string name="search_phone_apps_hint">Search apps</string>
     <string name="linux_window_choose">Open an Android app in Linux</string>
+    <string name="linux_window_menu">Share Android app names and icons with new Linux desktops</string>
+    <string name="linux_window_remember">Allow new windows of this app for this Linux session</string>
+    <string name="linux_window_unavailable">App unavailable in this profile</string>
     <string name="linux_window_consent">Allow this Linux desktop to see and control the Android window for %1$s (%2$s)?</string>
     <string name="linux_window_allow">Allow this window</string>
     <string name="linux_window_transfer">%1$s (%2$s) is already open. Move its current window to this Linux desktop and allow it to see and control the app? Closing the Linux window will return the app to Android.</string>

@@ -1353,8 +1353,18 @@ public final class ShellAccess {
         }
     }
 
-    static ApplicationDisplay openWindowDisplay(VirtualDisplaySpec spec, Runnable disconnected) throws IOException {
-        try { return new ApplicationDisplay(requireService(), spec, disconnected); }
+    static IBinder windowServiceIdentity() throws IOException {
+        return requireService().asBinder();
+    }
+
+    static ApplicationDisplay openWindowDisplay(VirtualDisplaySpec spec, AndroidWindowTarget grant,
+            Runnable disconnected) throws IOException {
+        try {
+            var service = requireService();
+            if (grant.installation().authority() != service.asBinder())
+                throw new IOException("Window service changed during selection");
+            return new ApplicationDisplay(service, spec, disconnected);
+        }
         catch (RemoteException | RuntimeException error) {
             handleServiceFailure(error);
             throw new IOException("Application display unavailable: " + usefulMessage(error), error);

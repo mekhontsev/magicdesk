@@ -6,7 +6,9 @@ import android.content.pm.PackageManager;
 import java.io.IOException;
 
 /** What the user is authorizing: an entry point or one particular live task, never an arbitrary Intent. */
-record AndroidWindowTarget(Context context, AppItem app, ComponentName component, TaskRepository.TaskEntry task) {
+record AndroidWindowTarget(Context context, AppItem app, ComponentName component, TaskRepository.TaskEntry task,
+        Installation installation) {
+    record Installation(ComponentName component, int uid, long updated, android.os.IBinder authority) { }
     static AndroidWindowTarget resolve(Context context, AppItem app) throws IOException, PackageManager.NameNotFoundException {
         var pm = context.getPackageManager();
         var intent = app.launchTarget.resolve(pm);
@@ -28,12 +30,14 @@ record AndroidWindowTarget(Context context, AppItem app, ComponentName component
             if (existing != null && !TaskRepository.isTransferable(existing))
                 throw new IOException("Application task cannot be transferred");
         }
-        return new AndroidWindowTarget(context, app, component, existing);
+        var install = new Installation(component, info.applicationInfo.uid,
+                pm.getPackageInfo(app.packageName, 0).lastUpdateTime, ShellAccess.windowServiceIdentity());
+        return new AndroidWindowTarget(context, app, component, existing, install);
     }
 
     void revalidate() throws IOException, PackageManager.NameNotFoundException {
         var current = resolve(context, app);
-        if (!component.equals(current.component) || !sameTask(task, current.task))
+        if (!installation.equals(current.installation) || !sameTask(task, current.task))
             throw new IOException("Application or task changed during selection");
     }
 

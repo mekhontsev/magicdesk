@@ -19,6 +19,7 @@ final class AndroidWindowEnvironment {
     private static String guestArguments(String helper) {
         return " --env \"MAGICDESK_WINDOW_SOCKET=${MAGICDESK_WINDOW_SOCKET:-}\""
                 + " --env \"MAGICDESK_WINDOW_TOKEN=${MAGICDESK_WINDOW_TOKEN:-}\""
+                + " --env \"MAGICDESK_WINDOW_CATALOG=${MAGICDESK_WINDOW_CATALOG:-}\""
                 + " --env \"MAGICDESK_ANDROID=${MAGICDESK_WINDOW_SOCKET:+" + helper + "}\"";
     }
 
@@ -30,6 +31,8 @@ final class AndroidWindowEnvironment {
                     { [ -f "$md_runtime/android/applications/magicdesk-android.desktop" ] ||
                       "$MAGICDESK_ANDROID" --menu "$md_runtime"; }; then
                     export PATH="$md_runtime/android/bin:$PATH"
+                    export MAGICDESK_ANDROID_MENU="$md_runtime/android"
+                    export XDG_CONFIG_DIRS="$md_runtime/android:${XDG_CONFIG_DIRS:-${PREFIX:-/usr}/etc/xdg}"
                     export XDG_DATA_DIRS="$md_runtime/android:${XDG_DATA_DIRS:-${PREFIX:-/usr}/share}"
                 fi
                 unset md_runtime

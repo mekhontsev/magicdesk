@@ -1295,6 +1295,9 @@
     <string name="linux_install_executor_shell">Shell</string>
     <string name="linux_shell_required">Démarrez d\'abord le service privilégié</string>
     <string name="linux_window_choose">Ouvrir une application Android sous Linux</string>
+    <string name="linux_window_menu">Partager les noms et icônes des applications Android avec les nouveaux bureaux Linux</string>
+    <string name="linux_window_remember">Autoriser les nouvelles fenêtres de cette application pour cette session Linux</string>
+    <string name="linux_window_unavailable">Application indisponible dans ce profil</string>
     <string name="linux_window_consent">Autoriser ce bureau Linux à voir et à contrôler la fenêtre Android de %1$s (%2$s) ?</string>
     <string name="linux_window_allow">Autoriser cette fenêtre</string>
     <string name="linux_window_transfer">%1$s (%2$s) est déjà ouverte. Déplacer sa fenêtre vers ce bureau Linux et autoriser celui-ci à voir et à contrôler l’application ? Fermer la fenêtre Linux renverra l’application vers Android.</string>
