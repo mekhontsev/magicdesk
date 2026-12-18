@@ -32,21 +32,35 @@ final class HostedContentTransfer {
         this.stopped = stopped; this.formats = formats; this.label = label;
     }
 
+    private interface Reader {
+        ParcelFileDescriptor open(String type) throws IOException;
+    }
+
     AndroidContentPayload receive(HostedDataSource source) throws IOException {
-        List<String> types = source.types();
+        return receive(source.types(), source::open, 0, new ArrayList<>());
+    }
+
+    // One negotiated type, read once. The caller retains the exports until
+    // the receiving application accepts the handoff or the drop is cancelled.
+    AndroidContentPayload receiveDrop(String type, ParcelFileDescriptor stream, long length,
+            List<GeneratedContentProvider.Export> exports) throws IOException {
+        return receive(List.of(type), ignored -> stream.dup(), length, exports);
+    }
+
+    private AndroidContentPayload receive(List<String> types, Reader source, long length,
+            List<GeneratedContentProvider.Export> exports) throws IOException {
         String textType = formats.textType(types);
-        String text = textType == null ? "" : readText(source, textType);
-        String html = types.contains(HostedContentFormats.HTML) ? readText(source, HostedContentFormats.HTML) : "";
+        String text = textType == null ? "" : readText(source, textType, length);
+        String html = types.contains(HostedContentFormats.HTML) ? readText(source, HostedContentFormats.HTML, length) : "";
         List<AndroidContentPayload.UriItem> items = new ArrayList<>();
-        var exports = new ArrayList<GeneratedContentProvider.Export>();
         try {
             if (types.contains(HostedContentFormats.FILES)) {
-                for (String value : HostedContentFormats.files(readText(source, HostedContentFormats.FILES))) {
-                    Uri uri = export(HostedContentFormats.fileName(value), files.open(value), exports);
+                for (String value : HostedContentFormats.files(readText(source, HostedContentFormats.FILES, length))) {
+                    Uri uri = export(HostedContentFormats.fileName(value), files.open(value), 0, exports);
                     items.add(new AndroidContentPayload.UriItem(uri, context.getContentResolver().getType(uri)));
                 }
             } else if (types.contains(HostedContentFormats.PNG)) {
-                Uri uri = export("image.png", source.open(HostedContentFormats.PNG), exports);
+                Uri uri = export("image.png", source.open(HostedContentFormats.PNG), length, exports);
                 items.add(new AndroidContentPayload.UriItem(uri, HostedContentFormats.PNG));
             }
             return AndroidContentPayload.create(AndroidContentPayload.Origin.APPLICATION, label, "", text, html,
@@ -54,28 +68,35 @@ final class HostedContentTransfer {
         } catch (RemoteException | IOException | RuntimeException | Error failure) {
             for (var file : exports) try { file.discard(); }
             catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+            exports.clear();
             if (failure instanceof IOException io) throw io;
             if (failure instanceof Error fatal) throw fatal;
             throw new IOException("Cannot export guest content", failure);
         }
     }
 
-    private Uri export(String name, ParcelFileDescriptor owned, List<GeneratedContentProvider.Export> exports) throws IOException {
+    private Uri export(String name, ParcelFileDescriptor owned, long length,
+            List<GeneratedContentProvider.Export> exports) throws IOException {
         if (owned == null) throw new IOException("Guest content is unavailable");
         try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(owned)) {
             var result = GeneratedContentProvider.export(context, name,
-                    output -> ContentStreamCopy.copy(input, output, stopped, HostedDataSource.MAX_BYTES));
+                    output -> copy(input, output, length, HostedDataSource.MAX_BYTES));
             exports.add(result);
             return result.uri();
         }
     }
 
-    private String readText(HostedDataSource source, String type) throws IOException {
+    private void copy(InputStream input, java.io.OutputStream output, long length, long limit) throws IOException {
+        long count = ContentStreamCopy.copy(input, output, stopped, length == 0 ? limit : Math.min(limit, length));
+        if (length != 0 && count != length) throw new IOException("Incomplete selection");
+    }
+
+    private String readText(Reader source, String type, long length) throws IOException {
         try (ParcelFileDescriptor descriptor = source.open(type)) {
             if (descriptor == null) throw new IOException("Guest owner rejected " + type);
             try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
                  var bytes = new java.io.ByteArrayOutputStream()) {
-                ContentStreamCopy.copy(input, bytes, stopped, MAX_TEXT);
+                copy(input, bytes, length, MAX_TEXT);
                 return bytes.toString(formats.charset(type).name());
             }
         }

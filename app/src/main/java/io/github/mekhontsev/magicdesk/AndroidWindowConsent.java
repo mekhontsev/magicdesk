@@ -12,14 +12,16 @@ import android.widget.Toast;
 import java.util.ArrayList;
 
 /** A Linux package name selects a candidate, never an intent, display or permission. */
-final class AndroidWindowConsent {
+final class AndroidWindowConsent implements WaylandSessions.Listener {
     private final AndroidWindowPeer peer;
     private final String id;
     private final Runnable changed = this::refresh;
     private final AndroidWindowService service;
     private final AndroidWindowCatalog catalog = new AndroidWindowCatalog();
     private HostedWindowPresentation presentation;
+    private WaylandSessions.Session wayland;
     private AlertDialog dialog;
+    private Object drop;
     private boolean accepted, ended;
     private int output = -1;
     private boolean focused;
@@ -32,6 +34,54 @@ final class AndroidWindowConsent {
 
     void publish(android.content.Context context) {
         if (!ended) catalog.load(context, peer::publish);
+    }
+
+    String sessionId() { return id; }
+
+    @Override public void changed() { }
+    @Override public void clipboardChanged(AndroidContentPayload content) {
+        if (!ended && focused) peer.clipboardChanged(content);
+    }
+
+    void confirmDrop(Object token, AppItem app, String preview, java.util.function.Consumer<Boolean> result) {
+        confirmDrop(token, app, R.string.linux_window_drop, preview, result);
+    }
+
+    void confirmDrop(Object token, AppItem app, int title, String preview, java.util.function.Consumer<Boolean> result) {
+        var host = visible();
+        if (ended || host == null || !host.hasWindowFocus() || dialog != null) {
+            result.accept(false);
+            return;
+        }
+        drop = token;
+        int length = Math.min(256, preview.length());
+        String sample = preview.substring(0, length) + (length < preview.length() ? "…" : "");
+        var prompt = UiDialogs.builder(host).setTitle(host.getString(title, app.label))
+                .setMessage(sample).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, which) -> {
+                    if (drop != token || ended || host != visible()
+                            || !dialog.getWindow().getDecorView().hasWindowFocus()) return;
+                    drop = null;
+                    result.accept(true);
+                }).create();
+        prompt.setOwnerActivity(host);
+        prompt.setOnDismissListener(ignored -> {
+            if (dialog == prompt) dialog = null;
+            if (drop == token) { drop = null; result.accept(false); }
+        });
+        dialog = prompt;
+        prompt.show();
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    void dismissDrop(Object token) {
+        if (drop == token && dialog != null) dialog.dismiss();
+    }
+
+    void rejectedDrop(AppItem app) {
+        var host = visible();
+        if (host != null) Toast.makeText(host, host.getString(R.string.linux_window_rejected, app.label),
+                Toast.LENGTH_SHORT).show();
     }
 
     void request(String packageName) {
@@ -50,13 +100,14 @@ final class AndroidWindowConsent {
         catalog.load(host, apps -> choose(apps, packageName));
     }
 
-    private Activity visible() {
+    HostedViewerActivity visible() {
         var host = presentation == null ? null : presentation.requestHost();
-        return host instanceof HostedViewerActivity viewer && viewer.viewerVisible() ? host : null;
+        return host instanceof HostedViewerActivity viewer && viewer.viewerVisible() ? viewer : null;
     }
 
     private void refresh() {
         var host = visible();
+        if (drop != null && dialog != null && dialog.getOwnerActivity() != host) dialog.dismiss();
         if (!accepted) {
             if (host == null || dialog != null && dialog.getOwnerActivity() != host) peer.cancel();
             return;
@@ -167,12 +218,15 @@ final class AndroidWindowConsent {
 
     private void accept(AndroidWindowTarget target) {
         accepted = true;
+        wayland = WaylandSessions.find(id);
+        if (wayland != null) wayland.listen(this);
         peer.granted(target);
         refresh();
     }
 
     void finish(Throwable failure) {
         ended = true;
+        if (wayland != null) wayland.unlisten(this);
         catalog.cancel();
         if (presentation != null) presentation.unwatchViewer(changed);
         if (dialog != null) { dialog.dismiss(); dialog = null; }

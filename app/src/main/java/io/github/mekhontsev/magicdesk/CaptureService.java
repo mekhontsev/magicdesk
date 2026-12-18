@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
-import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.ParcelFileDescriptor;
@@ -75,13 +74,11 @@ final class CaptureService {
         final DisplayManager manager = mContext.getSystemService(DisplayManager.class);
         final Display target = manager == null ? null : manager.getDisplay(displayId);
         if (target == null) throw new IOException("display is unavailable");
-        // Application resources may currently describe an Activity on another
-        // display. Bind metrics to the capture target, not that Activity.
-        final Display display = mContext.createDisplayContext(target).getDisplay();
-        final Point size = new Point();
-        display.getRealSize(size);
-        if (size.x <= 0 || size.y <= 0) throw new IOException("display has invalid dimensions");
-        return new Frame(displayId, size.x, size.y, display.getRotation());
+        // Even a display context can inherit the last Activity's maximum
+        // bounds. Use the same logical pixels as the display catalog.
+        final var size = DesktopDisplayCatalog.require(displayId, null);
+        if (size.width <= 0 || size.height <= 0) throw new IOException("display has invalid dimensions");
+        return new Frame(displayId, size.width, size.height, target.getRotation());
     }
 
     private static byte[] readBounded(final InputStream input) throws IOException {

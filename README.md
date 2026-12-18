@@ -334,7 +334,15 @@ In a full X11 or Wayland desktop hosted by MagicDesk, search the Linux menu
 for **Android Apps** or run `magicdesk-android` in its terminal. You can also
 give a package name, for example `magicdesk-android --fullscreen org.telegram.messenger`.
 Approve the app in the MagicDesk viewer. Linux manages its window; Android
-runs the app. Press **F11** to toggle fullscreen.
+runs the app. Resizing changes the space available to the app. Press **F11**
+to toggle fullscreen.
+
+Copy and paste text between Linux and Android. To open a Linux file in an
+Android app, drop it on the app's window and confirm in the viewer. MagicDesk
+offers a copy to that app, not to an arbitrary field under the pointer.
+In the other direction, drag a file or text out of an Android app that
+supports cross-app dragging. Release it over a Linux drop target and confirm
+the copy in the viewer. Files are copied into the Linux session.
 
 To find apps by name in the Linux menu, enable sharing app names and icons
 in **Settings → Linux graphics** before starting the desktop. This does not

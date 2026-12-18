@@ -4,6 +4,7 @@
 #include "window.h"
 #include "../magicdesk_fd_message.h"
 #include <errno.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -19,6 +20,25 @@ void md_send(struct md_window *w, int type, int a, int b, int c) {
     ssize_t n;
     do { n = send(w->socket, &p, sizeof(p), MSG_NOSIGNAL); } while (n < 0 && errno == EINTR);
     if (n != sizeof(p)) w->failed = true;
+}
+
+enum md_format md_format(const char *mime) {
+    if (!strcasecmp(mime, "text/uri-list")) return MD_FILES;
+    if (!strcasecmp(mime, "image/png")) return MD_PNG;
+    if (!strcasecmp(mime, "text/html")) return MD_HTML;
+    if (!strcasecmp(mime, "text/plain;charset=utf-8") || !strcasecmp(mime, "UTF8_STRING")
+            || !strcasecmp(mime, "text/plain")) return MD_TEXT;
+    return MD_NONE;
+}
+
+// Only one offer can be dropped per window at a time. Its bytes never
+// share the frame/input stream. The writer takes ownership of the FD.
+void md_drop(struct md_window *w, enum md_format format, int bytes,
+        void (*write)(int), void (*finish)(bool)) {
+    if (w->drop_result || !format) { finish(false); return; }
+    w->drop_fd = write;
+    w->drop_result = finish;
+    md_send(w, MD_DROP, format, bytes, w->generation);
 }
 
 int md_x11_density(int pixels, int millimeters) {
@@ -82,6 +102,20 @@ void md_scroll(struct md_window *w, int delta, int x, int y) {
 }
 
 void md_pointer(struct md_window *w, enum md_pointer action, int x, int y) {
+    // Keep an ordinary in-app gesture until it actually crosses the window.
+    // X11 retains its implicit grab through release. A Wayland compositor
+    // needs the original button serial before release to take over the drag.
+    if (w->dragging && w->export_id && (action == MD_HOVER || action == MD_RELEASE_BUTTON)
+            && (x < 0 || y < 0 || x >= w->logical_width || y >= w->logical_height)) {
+        if (action == MD_RELEASE_BUTTON) {
+            w->dragging = false;
+            md_send(w, w->start_drag ? MD_EXPORT_CANCEL : MD_EXPORT_DROP, w->export_id, 0, 0);
+        } else if (w->start_drag) {
+            w->dragging = false;
+            if (!w->start_drag()) md_send(w, MD_EXPORT_CANCEL, w->export_id, 0, 0);
+        }
+        return;
+    }
     if (action == MD_PRESS) w->dragging = true;
     if (action == MD_RELEASE_BUTTON) w->dragging = false;
     if (action == MD_HOVER && w->dragging) action = MD_DRAG;
@@ -89,7 +123,10 @@ void md_pointer(struct md_window *w, enum md_pointer action, int x, int y) {
 }
 
 void md_focus(struct md_window *w, bool focus) {
-    if (!focus) w->dragging = w->f11 = false;
+    if (!focus) {
+        if (!w->export_id) w->dragging = false;
+        w->f11 = false;
+    }
     md_send(w, MD_FOCUS, focus, 0, 0);
 }
 
@@ -142,6 +179,35 @@ void md_receive(struct md_window *w, void (*pool)(struct md_window *, int),
             w->height = p.c;
             pool(w, fd);
         }
+    } else if (p.type == MD_EXPORT_OFFER && !count && p.a > 0) {
+        if (w->dragging && !w->export_id) {
+            w->export_id = p.a;
+            w->export_text = p.b != 0;
+        } else md_send(w, MD_EXPORT_CANCEL, p.a, 0, 0);
+    } else if (p.type == MD_EXPORT_RESULT && p.a > 0) {
+        if (p.a == w->export_id) {
+            w->export_id = 0;
+            w->dragging = false;
+            if (w->export_result) {
+                w->export_result(count ? fd : -1, p.b != 0);
+                return;
+            }
+        }
+    } else if (p.type == MD_CLIPBOARD) {
+        if (w->clipboard) {
+            w->clipboard(count ? fd : -1);
+            return;
+        }
+    } else if (p.type == MD_DROP_FD && count == 1 && w->drop_fd) {
+        void (*write)(int) = w->drop_fd;
+        w->drop_fd = NULL;
+        write(fd);
+        return;
+    } else if (p.type == MD_DROP_RESULT && !count && w->drop_result) {
+        void (*finish)(bool) = w->drop_result;
+        w->drop_result = NULL;
+        w->drop_fd = NULL;
+        finish(p.a == 1);
     } else if (p.type == MD_IMMERSIVE && !count) {
         immersive(w, p.a != 0);
     } else if (p.type == MD_ACTIVATE && !count) {

@@ -13,7 +13,7 @@ final class AndroidWindowInput {
     private final VirtualDisplaySpec size;
     private final long[] keys = new long[KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN + 1];
     private int modifiers;
-    private long gesture;
+    private volatile long gesture;
     private boolean hover;
     private final MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
     private final MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
@@ -33,6 +33,13 @@ final class AndroidWindowInput {
         viewer.releaseInput();
     }
 
+    long gesture() { return gesture; }
+
+    void releaseKeys() throws RemoteException {
+        for (int key = 0; key < keys.length; key++)
+            if (keys[key] != 0) sendKey(key, 0, false);
+    }
+
     static boolean permitted(int key, int modifiers) {
         if (key == KeyEvent.KEYCODE_TAB && (modifiers & (KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON)) != 0)
             return false;
@@ -49,6 +56,10 @@ final class AndroidWindowInput {
     void key(int scan, boolean down) throws RemoteException {
         int key = AndroidWindowFrames.androidKey(scan);
         if (key <= 0 || key >= keys.length || (down ? !permitted(key, modifiers) : keys[key] == 0)) return;
+        sendKey(key, scan, down);
+    }
+
+    private void sendKey(int key, int scan, boolean down) throws RemoteException {
         long now = SystemClock.uptimeMillis();
         int repeat = down && keys[key] != 0 ? 1 : 0;
         if (down && repeat == 0) keys[key] = now;

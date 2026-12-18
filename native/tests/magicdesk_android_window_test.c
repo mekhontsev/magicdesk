@@ -7,6 +7,7 @@
 #include "../android-window/launch.c"
 #undef main
 #include "../android-window/pixels.h"
+#include "../android-window/selection.h"
 
 int md_run(struct md_window *window) { (void)window; return 0; }
 static int activated;
@@ -26,8 +27,8 @@ static void present(struct md_window *window, int slot) {
     frames++;
 }
 
-static void pool(int socket, int fd) {
-    struct md_packet packet = {MD_POOL, 3, 450, 700};
+static void publish(int socket, int fd, int type) {
+    struct md_packet packet = {type, 3, 450, 700};
     struct iovec vec = {&packet, sizeof(packet)};
     union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } control = {0};
     struct msghdr msg = { .msg_iov = &vec, .msg_iovlen = 1, .msg_control = control.bytes,
@@ -39,6 +40,14 @@ static void pool(int socket, int fd) {
     memcpy(CMSG_DATA(c), &fd, sizeof(fd));
     assert(sendmsg(socket, &msg, 0) == sizeof(packet));
 }
+
+static int drops;
+static void writer(int fd) {
+    assert(fcntl(fd, F_GETFD) & FD_CLOEXEC);
+    assert(write(fd, "abc", 3) == 3);
+    close(fd);
+}
+static void dropped(bool accepted) { drops += accepted ? 1 : -1; }
 
 static void expect(int socket, int type, int a, int b, int c) {
     struct md_packet packet;
@@ -92,7 +101,58 @@ static void menu_test(void) {
     close(cwd);
 }
 
+static int selection_fd(const char *text, bool sealed) {
+    int fd = syscall(SYS_memfd_create, "selection", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    assert(fd >= 0 && write(fd, text, strlen(text)) == (ssize_t)strlen(text));
+    if (sealed) assert(!fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE));
+    return fd;
+}
+
+static void selection_test(void) {
+    assert(!md_selection_change(NULL, selection_fd("mutable", false)));
+    struct md_selection *first = md_selection_change(NULL, selection_fd("865791", true));
+    assert(first && !md_selection_change(first, selection_fd("865791", true)));
+    struct md_selection *reader = md_selection_retain(first);
+    struct md_selection *next = md_selection_change(first, selection_fd("865792", true));
+    md_selection_release(first);
+    assert(next && next->length == 6 && !memcmp(next->bytes, "865792", 6));
+    assert(reader->length == 6 && !memcmp(reader->bytes, "865791", 6));
+    md_selection_release(reader);
+    md_selection_release(next);
+}
+
+static int starts;
+static bool start_drag(void) { ++starts; return true; }
+static void export_test(struct md_window *client, struct md_window *server) {
+    md_send(server, MD_EXPORT_OFFER, 1, 0, 0);
+    md_receive(client, attach, present);
+    expect(server->socket, MD_EXPORT_CANCEL, 1, 0, 0);
+    for (int id = 2; id <= 4; id++) {
+        md_pointer(client, MD_PRESS, 25, 30);
+        expect(server->socket, MD_POINTER, MD_PRESS, 25, 30);
+        md_send(server, MD_EXPORT_OFFER, id, 1, 0);
+        md_receive(client, attach, present);
+        md_send(server, MD_EXPORT_RESULT, id - 1, 0, 0);
+        md_receive(client, attach, present);
+        assert(client->export_id == id && client->export_text);
+        if (id == 4) client->start_drag = start_drag;
+        md_pointer(client, MD_HOVER, -1, 30);
+        if (id == 2) {
+            md_pointer(client, MD_RELEASE_BUTTON, 0, 0);
+            expect(server->socket, MD_POINTER, MD_RELEASE_BUTTON, 0, 0);
+        } else if (id == 3) {
+            md_pointer(client, MD_RELEASE_BUTTON, 450, 30);
+            expect(server->socket, MD_EXPORT_DROP, id, 0, 0);
+        } else assert(starts == 1 && !client->dragging);
+        md_send(server, MD_EXPORT_RESULT, id, 0, 0);
+        md_receive(client, attach, present);
+        assert(!client->export_id && !client->failed);
+    }
+    client->start_drag = NULL;
+}
+
 int main(void) {
+    selection_test();
     menu_test();
     assert(md_initial_extent(600, 900) == 450);
     assert(md_initial_extent(240, 900) == 320);
@@ -150,6 +210,7 @@ int main(void) {
     expect(server.socket, MD_FOCUS, 0, 0, 0);
     expect(server.socket, MD_POINTER, MD_HOVER, 20, 17);
 
+    export_test(&client, &server);
     // The desktop size is not a request for an equally large frame pool.
     md_size(&client, 3840, 2160, 1, 160);
     assert(!client.failed && client.requested_width <= MD_MAX_SIDE);
@@ -165,12 +226,12 @@ int main(void) {
 
     int fd = syscall(SYS_memfd_create, "test pool", MFD_CLOEXEC);
     assert(fd >= 0);
-    pool(server.socket, fd);
+    publish(server.socket, fd, MD_POOL);
     md_receive(&client, attach, present);
     assert(client.failed && !pools);
     client.failed = false;
     assert(ftruncate(fd, 450 * 700 * 4 * MD_SLOTS) == 0);
-    pool(server.socket, fd);
+    publish(server.socket, fd, MD_POOL);
     close(fd);
     md_send(&server, MD_FRAME, 3, 1, 0);
     md_receive(&client, attach, present);
@@ -181,6 +242,27 @@ int main(void) {
     assert(write(server.socket, token, sizeof(token)) == sizeof(token));
     md_receive(&client, attach, present);
     assert(activated == 1 && pools == 1 && frames == 1 && requested && client.fullscreen);
+    assert(md_format("text/plain;charset=UTF-8") == MD_TEXT && md_format("text/uri-list") == MD_FILES);
+    assert(md_format("application/x-executable") == MD_NONE && md_format("image/png") == MD_PNG);
+    md_drop(&client, MD_TEXT, 3, writer, dropped);
+    expect(server.socket, MD_DROP, MD_TEXT, 3, 3);
+    int data[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, data) == 0);
+    publish(server.socket, data[1], MD_DROP_FD);
+    close(data[1]);
+    md_receive(&client, attach, present);
+    char content[4];
+    assert(read(data[0], content, sizeof(content)) == 3 && !memcmp(content, "abc", 3));
+    assert(read(data[0], content, sizeof(content)) == 0 && !drops);
+    close(data[0]);
+    md_send(&server, MD_DROP_RESULT, 1, 0, 0);
+    md_receive(&client, attach, present);
+    assert(drops == 1 && !client.failed);
+    md_drop(&client, MD_FILES, 0, writer, dropped);
+    expect(server.socket, MD_DROP, MD_FILES, 0, 3);
+    md_send(&server, MD_DROP_RESULT, 0, 0, 0);
+    md_receive(&client, attach, present);
+    assert(!drops && !client.failed && !client.drop_fd && !client.drop_result);
     md_send(&server, MD_FRAME, 2, 1, 0);
     md_receive(&client, attach, present);
     assert(client.failed && frames == 1);

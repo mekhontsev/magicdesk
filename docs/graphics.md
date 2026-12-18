@@ -134,18 +134,66 @@ profile and the privileged service. Failure of display, placement or input
 support does not grant another identity or make Linux depend on that service.
 Loss of the owning service can destroy the private display. Reopen the app
 after reconnecting; a replacement service cannot inherit the old window grant.
-Secure video is not exported. The existing viewer clipboard and file grants
-are unchanged; the window protocol does not provide a shell or filesystem.
+Secure video is not exported. The window protocol does not provide a shell
+or general filesystem access.
+
+**Copy and paste.** X11 uses the focused viewer's clipboard. A Wayland desktop
+running inside another compositor can have a separate selection. In that case,
+use **Ctrl+V** in the Android window to request plain text from the inner
+desktop. Focusing the window alone does not import it. Text copied in the
+focused Android app is offered to that desktop. This additional path does not
+export sensitive clips, file grants or private URIs. It requires a Wayland
+data device (version 3). The desktop may lose the selection when its source
+window closes.
+
+**Drop into an Android app.** Drop local files, PNG data or text from Linux
+onto the app window. Confirm the recipient and content in the viewer. A
+single file uses the app's Android open handler, falling back to sharing.
+Text and multiple files use sharing. The app must provide a matching public
+handler. The result acknowledges Android dispatch, not what the app does
+afterwards. This is not a drop into a specific Android control.
+
+**Drag out of an Android app.** Start a cross-app drag in the app, move
+outside its window and release over a Linux drop target. Confirm the copy
+in the viewer. Android must offer plain text or grant read access to the
+selected content URIs. Local rearrangements, sensitive clips and drags
+without a file grant cannot export files. Linux receives local copies in
+the session, not the Android URIs. Neither direction uses the clipboard.
+
+The receiver on the private display is non-focusing. A drop needs both a
+release in the viewer and a matching request from the Linux window.
+X11 routes the confirmed drop at the release point through the server.
+Wayland starts a copy drag with the original pointer serial, including
+inside a nested compositor. The client can negotiate formats before the
+drop, but receives no data until confirmation. Closing the window or
+losing the viewer cancels pending confirmation.
+
+XDND and Wayland negotiate copy only. A dedicated descriptor carries the
+selected format, never the clipboard or frame stream. File lists use the
+session's existing file access; only read grants for exported copies cross
+into the target app. The original stays in Linux. An expired or cancelled
+request cannot select another task. The inline limit is 65,536 characters;
+X11 selection data (including a file list, not the files) is limited to 1 MiB.
 
 Each authorized connection owns one task observation and one display.
+The private drag receiver starts behind the selected task. It cannot
+authorize a window or keep one open after the selected task leaves.
+Closing removes the receiver's presentation on the UI thread before the
+service commits pending transitions and releases the display. Returning
+a borrowed task already includes that commit.
 The host checks the top task before attaching output and ends the connection
-if the selected task, package or profile changes. A focus loss cancels held
-input. Detaching the viewer or receiving a client visibility suspension drops
+if the selected task, package or profile changes. Focus loss releases keys.
+Only a current cross-app drag can retain its original pointer stream while
+a system drag panel takes focus. Detaching the viewer or receiving a client
+visibility suspension drops
 the frame producer, not the task. There is no frame polling. An ImageReader
 copies the latest Android image into a three-slot shared XRGB pool, with a
 generation on every release. X11 uses local MIT-SHM 1.2; Wayland uses
 `wl_shm`. Replaced pools cannot release slots in a new generation. This path
-is not zero-copy. The buffer limit is 4,194,304 pixels per frame. Wayland
+is not zero-copy. Resizing reconfigures the Android display, so a resizable
+app can lay out more content rather than stretching an old screenshot.
+Apps can still impose their own orientation or layout restrictions.
+The buffer limit is 4,194,304 pixels per frame. Wayland
 reduces the integer buffer scale before exceeding it. Larger windows retain
 their logical size: the client reduces frame resolution and density together,
 scales the image via XRender or Wayland viewporter and maps input back to
@@ -690,6 +738,15 @@ The session menu was exercised through GTK on X11 and KRunner on Plasma
 Wayland, including lookup by name and matching artwork. Fullscreen checks
 cover explicit startup, F11 round trips and reuse of a single task. The
 3840×2160 X11 resize used an oversized window, not a physical 4K monitor.
+On Termux, Xfwm and nested Weston both passed plain-text clipboard round
+trips with Android Calculator and file drops into QuickEdit without changing
+the clipboard. Cancelling an X11 drop returned failure to its source.
+In the other direction, a separate Android app offered a private file to
+a GTK target on X11 and inside Weston. Both targets received an exact copy.
+Checks also covered denial without a read grant, cancellation, release
+inside the Android window and a plain-text drop inside Weston.
+Resizing the X11 window from 520×530 to 1060×1250 changed the Android task
+bounds to match while keeping the same task, document and text size.
 Immersive request handling has fixture coverage; reporting those changes
 depends on the Android release and firmware.
 Reopening the Termux X11 viewer on the phone after detaching it from a wired

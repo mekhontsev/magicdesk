@@ -33,6 +33,7 @@ final class WaylandSessions {
         default void textInputChanged(long output) { }
         default void windowGesture(long window, io.github.mekhontsev.magicdesk.hosted.HostedWindowGesture gesture) { }
         default void contentOffer(io.github.mekhontsev.magicdesk.wayland.WaylandDataExchange.Offer offer) { }
+        default void clipboardChanged(AndroidContentPayload content) { }
         default void dragEvent(long output, long offer, boolean finished, boolean accepted) { }
         default void cursor(long output, android.graphics.Bitmap image, int hotspotX, int hotspotY, boolean hidden) { }
     }
@@ -301,6 +302,9 @@ final class WaylandSessions {
         void listen(Listener listener) { listeners.add(listener); }
         void unlisten(Listener listener) { listeners.remove(listener); }
         private Listener clipboardOwner;
+        void clipboardChanged(AndroidContentPayload content) {
+            for (var listener : listeners) listener.clipboardChanged(content);
+        }
         void claimClipboard(Listener owner) {
             clipboardOwner = owner;
             if (ready()) renderer.content().active(true);

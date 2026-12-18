@@ -8,9 +8,13 @@
 enum { MD_SLOTS = 3, MD_TITLE_BYTES = 256, MD_ACTIVATION_BYTES = 256 };
 enum { MD_MAX_PIXELS = 4194304, MD_MAX_SIDE = 8192 };
 enum md_message {
-    MD_POOL = 1, MD_FRAME, MD_ACTIVATE, MD_IMMERSIVE,
-    MD_SIZE = 10, MD_RELEASE, MD_FOCUS, MD_VISIBLE, MD_KEY, MD_POINTER, MD_SCROLL
+    MD_POOL = 1, MD_FRAME, MD_ACTIVATE, MD_IMMERSIVE, MD_DROP_FD, MD_DROP_RESULT, MD_CLIPBOARD,
+    MD_EXPORT_OFFER, MD_EXPORT_RESULT,
+    MD_SIZE = 10, MD_RELEASE, MD_FOCUS, MD_VISIBLE, MD_KEY, MD_POINTER, MD_SCROLL, MD_DROP, MD_PASTE,
+    MD_EXPORT_DROP, MD_EXPORT_CANCEL
 };
+enum md_format { MD_NONE, MD_TEXT, MD_HTML, MD_PNG, MD_FILES };
+enum md_format md_format(const char *mime);
 enum md_pointer { MD_HOVER, MD_PRESS, MD_DRAG, MD_RELEASE_BUTTON, MD_LEAVE };
 struct md_packet { int32_t type, a, b, c; };
 struct md_window {
@@ -20,6 +24,13 @@ struct md_window {
     int logical_width, logical_height;
     bool fullscreen, automatic, immersive, f11;
     bool closed, failed, dragging;
+    int export_id;
+    bool export_text;
+    bool (*start_drag)(void);
+    void (*export_result)(int fd, bool text);
+    void (*drop_fd)(int fd);
+    void (*drop_result)(bool accepted);
+    void (*clipboard)(int fd);
     char title[MD_TITLE_BYTES];
     char app_id[256];
 };
@@ -30,6 +41,8 @@ void md_request_fullscreen(bool fullscreen);
 void md_observe_fullscreen(struct md_window *window, bool fullscreen);
 int md_initial_extent(int available, int limit);
 void md_send(struct md_window *window, int type, int a, int b, int c);
+void md_drop(struct md_window *window, enum md_format format, int bytes,
+        void (*write)(int), void (*finish)(bool));
 int md_x11_density(int pixels, int millimeters);
 void md_size(struct md_window *window, int width, int height, int preferred_scale, int density);
 void md_pointer(struct md_window *window, enum md_pointer action, int x, int y);

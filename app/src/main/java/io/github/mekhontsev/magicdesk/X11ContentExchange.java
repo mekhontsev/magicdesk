@@ -24,7 +24,11 @@ final class X11ContentExchange implements HostedContentBackend, X11Sessions.List
         this.session = session;
         this.output = output;
         exchange = session.dataExchange();
-        transfer = new HostedContentTransfer(context, new HostedContentTransfer.FilesAccess() {
+        transfer = transfer(context, session);
+    }
+
+    static HostedContentTransfer transfer(Context context, X11Sessions.Session session) {
+        return new HostedContentTransfer(context, new HostedContentTransfer.FilesAccess() {
             @Override public ParcelFileDescriptor open(String uri) throws IOException, android.os.RemoteException {
                 return session.contentFiles().openContentFile(uri);
             }
@@ -43,7 +47,7 @@ final class X11ContentExchange implements HostedContentBackend, X11Sessions.List
         if (focused) session.claimClipboard(this);
         else session.releaseClipboard(this);
     }
-    @Override public void publishClipboard(AndroidContentPayload payload) {
+    @Override public void publishClipboard(AndroidContentPayload payload, boolean changed) {
         exchange.publish(X11DataExchange.CLIPBOARD, transfer.offer(payload));
     }
     @Override public void onChanged() { }

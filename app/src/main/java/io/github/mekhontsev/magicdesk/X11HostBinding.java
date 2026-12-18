@@ -12,6 +12,7 @@ final class X11HostBinding implements X11Sessions.Listener {
     private final Runnable changed;
     private X11Session.Output output;
     private HostedContentExchange exchange;
+    HostedContentExchange exchange() { return exchange; }
     private HostedContentExchange dependentExchange;
     private HostedFamilyWindows family;
     private X11Session.Output dependentOutput;

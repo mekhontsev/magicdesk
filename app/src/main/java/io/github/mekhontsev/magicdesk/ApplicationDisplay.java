@@ -7,7 +7,7 @@ import android.os.RemoteException;
 /** A private display outlives its output. Never resolve a replacement service for a live ID. */
 final class ApplicationDisplay implements AutoCloseable {
     private final IShellCommandService service;
-    private final Binder owner = new Binder();
+    private final AndroidWindowDropActivity.Ticket owner = new AndroidWindowDropActivity.Ticket();
     private final IBinder.DeathRecipient death;
     private final DesktopDisplayInfo source;
     private boolean closed;
@@ -27,6 +27,21 @@ final class ApplicationDisplay implements AutoCloseable {
     }
 
     boolean contains(int displayId) { return source.id == displayId; }
+
+    void prepareDrop(AndroidWindowDrag drag, android.os.Handler worker, Runnable start) {
+        owner.prepare(source.id, drag, worker, start);
+        try { service.prepareWindowDrop(source.id, source.uniqueId, owner); }
+        catch (RemoteException | RuntimeException error) {
+            android.util.Log.w("AndroidWindows", "No Android drag receiver", error);
+            owner.unavailable();
+        }
+    }
+
+    boolean receiver(int taskId) { return owner.owns(taskId); }
+
+    void deliver(int taskId, android.content.Intent content) throws RemoteException {
+        service.deliverWindowContent(source.id, source.uniqueId, owner, taskId, content);
+    }
 
     void start(AndroidWindowTarget target, IWindowDisplayObserver observer)
             throws RemoteException, java.io.IOException {
@@ -53,6 +68,7 @@ final class ApplicationDisplay implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        owner.close();
         try { service.removeVirtualDisplay(source.id, source.uniqueId, owner); }
         catch (RemoteException error) { android.util.Log.w("MagicDeskDisplays", "Display service lost", error); }
         finally { service.asBinder().unlinkToDeath(death, 0); }

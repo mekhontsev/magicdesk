@@ -197,6 +197,15 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         }
     }
 
+    @Override public void prepareWindowDrop(int displayId, String uniqueId, IBinder ownerToken) {
+        mVirtualDisplays.prepareDrop(displayId, uniqueId, ownerToken);
+    }
+
+    @Override public void deliverWindowContent(int displayId, String uniqueId, IBinder ownerToken,
+            int taskId, Intent content) {
+        mVirtualDisplays.deliver(displayId, uniqueId, ownerToken, taskId, content);
+    }
+
     @Override public boolean canCreateAlwaysUnlockedDisplay() {
         return FrameworkVirtualDisplayApi.canCreateAlwaysUnlockedDisplay(mContext);
     }

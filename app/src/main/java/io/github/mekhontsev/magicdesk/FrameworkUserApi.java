@@ -60,7 +60,7 @@ final class FrameworkUserApi {
                     Class.forName("android.app.IApplicationThread"), String.class, String.class,
                     Intent.class, String.class, IBinder.class, String.class, int.class, int.class,
                     Class.forName("android.app.ProfilerInfo"), Bundle.class, int.class)
-                    .invoke(service, null, "com.android.shell", null, intent, null, null, null,
+                    .invoke(service, null, "com.android.shell", null, intent, intent.getType(), null, null,
                             -1, 0, null, options, userId);
             final boolean successful = (Boolean) ActivityManager.class
                     .getMethod("isStartResultSuccessful", int.class).invoke(null, result);

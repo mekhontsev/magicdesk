@@ -9,27 +9,29 @@ import org.junit.Test;
 public final class CaptureServiceTest {
     @Test public void captureMetricsBelongToTargetNotLastApplicationActivity() throws Exception {
         RuntimeSourceFixture.verify("""
+                static class DesktopDisplayCatalog {
+                    int width, height;
+                    static DesktopDisplayCatalog require(int id, Object uniqueId) {
+                        var result = new DesktopDisplayCatalog();
+                        result.width = id == 0 ? 1216 : 480;
+                        result.height = id == 0 ? 2688 : 800;
+                        return result;
+                    }
+                }
                 static class Point { int x, y; }
                 static class Display {
                     int id;
-                    boolean scoped;
-                    Display(int id, boolean scoped) { this.id = id; this.scoped = scoped; }
-                    void getRealSize(Point point) {
-                        point.x = scoped && id == 0 ? 1216 : 480;
-                        point.y = scoped && id == 0 ? 2688 : 800;
-                    }
-                    int getRotation() { return scoped && id == 0 ? 0 : 1; }
+                    Display(int id) { this.id = id; }
+                    void getRealSize(Point point) { point.x = 480; point.y = 800; }
+                    int getRotation() { return id; }
                 }
                 static class DisplayManager {
-                    Display getDisplay(int id) { return id < 2 ? new Display(id, false) : null; }
+                    Display getDisplay(int id) { return id < 2 ? new Display(id) : null; }
                 }
                 static class Context {
-                    int id;
                     DisplayManager getSystemService(Class<?> type) { return new DisplayManager(); }
-                    Context createDisplayContext(Display display) {
-                        Context context = new Context(); context.id = display.id; return context;
-                    }
-                    Display getDisplay() { return new Display(id, true); }
+                    Context createDisplayContext(Display display) { return this; }
+                    Display getDisplay() { return new Display(1); }
                 }
                 final Context mContext = new Context();
                 record Frame(int displayId, int width, int height, int rotation) { }

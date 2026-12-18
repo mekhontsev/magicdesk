@@ -3,6 +3,41 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class HostedFamilyInputTest {
+    @Test public void onlyABorrowedFamilyCanBlurAndAnActiveDragDefersIt() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
+                RuntimeSourceFixture.methods("HostedFamilyWindows", "publishFocus", "focused") + """
+            boolean closed, focused = true, dependentFocused;
+            Object output;
+            class Surface {
+                boolean held;
+                boolean holdingDrag() { return held; }
+                boolean hasWindowFocus() { return false; }
+                int releases;
+                void releaseFamilyInput() { releases++; }
+                Surface content() { return this; }
+            }
+            class Backend {
+                int blurs;
+                void focus(boolean value, boolean dependent) { if (!value) blurs++; }
+            }
+            Surface anchor = new Surface(), view;
+            Backend backend = new Backend();
+            public static void verify() {
+                var f = new Fixture();
+                f.publishFocus();
+                check(f.anchor.releases == 0 && f.backend.blurs == 0, "blur without ownership");
+                f.output = new Object();
+                f.anchor.held = true;
+                f.publishFocus();
+                check(f.anchor.releases == 0 && f.backend.blurs == 0, "lost active grab");
+                f.anchor.held = false;
+                f.publishFocus();
+                f.publishFocus();
+                check(f.anchor.releases == 1 && f.backend.blurs == 1, "deferred blur not applied once");
+            }
+            """);
+    }
+
     @Test public void teardownRetiresEveryBorrowerEvenWhenProtocolCallbacksFail() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk",
                 RuntimeSourceFixture.methods("HostedFamilyWindows", "release", "unmount", "focused") + """
@@ -36,7 +71,7 @@ public final class HostedFamilyInputTest {
             final Backend backend = new Backend();
             Output output = new Output(); View view = new View(); Window window = new Window();
             Object geometry, placement, presented;
-            boolean closed, failed, enabled = true;
+            boolean closed, failed, enabled = true, focused, dependentFocused;
             long generation;
             void focusChanged() { mark("post"); }
             public static void verify() {

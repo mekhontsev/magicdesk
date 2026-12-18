@@ -711,6 +711,9 @@
     <string name="linux_window_allow">Allow this window</string>
     <string name="linux_window_transfer">%1$s (%2$s) is already open. Move its current window to this Linux desktop and allow it to see and control the app? Closing the Linux window will return the app to Android.</string>
     <string name="linux_window_move">Move to Linux</string>
+    <string name="linux_window_drop">Send from Linux to %1$s?</string>
+    <string name="linux_window_export">Copy from %1$s to Linux?</string>
+    <string name="linux_window_rejected">Cannot deliver this content to %1$s</string>
     <string name="linux_window_error">Cannot open Android window: %1$s</string>
     <string name="search_no_results">No matching results</string>
     <string name="taskbar_running_description">%1$s, task %2$d</string>

@@ -129,8 +129,10 @@ final class AndroidWindowPeer {
         worker.post(() -> {
             if (closed) return;
             try {
+                var contentChannel = new AndroidWindowContent(worker, socket.getFd(), grant, consent,
+                        success -> notifyClient(6, success ? 1 : 0), this::fail);
                 window = new AndroidWindow(worker, socket.getFd(), grant, this::fail,
-                        () -> worker.removeCallbacks(deadline), this::immersive);
+                        () -> worker.removeCallbacks(deadline), mode -> notifyClient(4, mode), contentChannel);
                 send(AndroidWindowProtocol.response(grant.app().label, grant.app().packageName));
                 // EVENT_WAIT: the client must configure a window and Android must report the selected task.
                 worker.postDelayed(deadline, 20000);
@@ -138,9 +140,10 @@ final class AndroidWindowPeer {
         });
     }
 
-    private void immersive(int mode) {
+    private void notifyClient(int type, int value) {
+        if (closed) return;
         var packet = ByteBuffer.allocate(AndroidWindow.PACKET_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-        packet.putInt(4).putInt(mode);
+        packet.putInt(type).putInt(value);
         packet.clear();
         try { send(packet); }
         catch (IOException | ErrnoException error) { fail(error); }
@@ -151,6 +154,14 @@ final class AndroidWindowPeer {
             if (closed || window == null) return;
             try { window.output(displayId, focused); }
             catch (Exception | LinkageError error) { fail(error); }
+        });
+    }
+
+    void clipboardChanged(AndroidContentPayload content) {
+        worker.post(() -> {
+            if (closed || window == null) return;
+            try { window.clipboardChanged(content); }
+            catch (IOException error) { fail(error); }
         });
     }
 

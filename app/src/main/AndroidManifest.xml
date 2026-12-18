@@ -492,6 +492,17 @@
             android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".AndroidWindowDropActivity"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.windowdrop"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <layout android:minWidth="1dp" android:minHeight="1dp" />
+        </activity>
+        <activity
             android:name=".X11Activity"
             android:exported="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"

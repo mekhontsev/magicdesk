@@ -1278,6 +1278,9 @@
     <string name="linux_window_allow">このウィンドウを許可</string>
     <string name="linux_window_transfer">%1$s（%2$s）はすでに開いています。現在のウィンドウをこの Linux デスクトップに移し、アプリの表示と操作を許可しますか？Linux のウィンドウを閉じるとアプリは Android に戻ります。</string>
     <string name="linux_window_move">Linux に移動</string>
+    <string name="linux_window_drop">Linux から %1$s に送信しますか？</string>
+    <string name="linux_window_export">%1$s から Linux にコピーしますか？</string>
+    <string name="linux_window_rejected">このコンテンツを %1$s に送信できません</string>
     <string name="linux_window_error">Android ウィンドウを開けません: %1$s</string>
     <string name="linux_install_distribution">ディストリビューション</string>
     <string name="linux_install_choose_desktop">インストールする内容を選択</string>

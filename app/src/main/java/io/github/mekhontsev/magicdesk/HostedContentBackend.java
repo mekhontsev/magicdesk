@@ -33,7 +33,7 @@ interface HostedContentBackend extends AutoCloseable {
     String clipboardIdentity();
     void listen(Listener listener);
     void focus(boolean focused);
-    void publishClipboard(AndroidContentPayload payload);
+    void publishClipboard(AndroidContentPayload payload, boolean changed);
 
     /** Null rejects unsupported MIME types. Content becomes readable only after Android grants the drop. */
     Drop createDrop(List<String> mimeTypes, AndroidContentPayload localContent, Content content, DragOffer localOffer);

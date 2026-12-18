@@ -110,6 +110,19 @@ final class ShellVirtualDisplays implements AutoCloseable {
         entry.display.resize(spec);
     }
 
+    synchronized void prepareDrop(int displayId, String uniqueId, IBinder owner) {
+        Entry entry = requireOwned(displayId, uniqueId, owner);
+        if (!entry.privateWindow || entry.observation != null)
+            throw new IllegalStateException("Not a new application display");
+        var intent = AndroidWindowDropActivity.intent(mContext, owner);
+        try {
+            FrameworkUserApi.startShellActivity(intent, FrameworkUserApi.clientUserId(mContext),
+                    FrameworkActivityLaunchApi.options(displayId, true, null).toBundle());
+        } catch (ReflectiveOperationException e) {
+            throw FailureDiagnostics.binderFailure("cannot prepare window drop", e);
+        }
+    }
+
     synchronized void watchWindow(int displayId, String uniqueId, IBinder owner, IWindowDisplayObserver observer) {
         Entry entry = requireOwned(displayId, uniqueId, owner);
         if (!entry.privateWindow || entry.observation != null) throw new IllegalStateException("Invalid window watch");
@@ -135,12 +148,36 @@ final class ShellVirtualDisplays implements AutoCloseable {
         }
     }
 
+    synchronized void deliver(int displayId, String uniqueId, IBinder owner, int taskId, android.content.Intent intent) {
+        Entry entry = requireOwned(displayId, uniqueId, owner);
+        if (!entry.privateWindow || entry.observation == null || taskId < 0 || intent.getComponent() == null)
+            throw new IllegalStateException("Not a live application window");
+        int userId = FrameworkUserApi.clientUserId(mContext);
+        String name = intent.getComponent().getPackageName();
+        try {
+            WindowTaskObservation.requireTop(displayId, taskId, userId, name);
+            var options = FrameworkActivityLaunchApi.options(displayId, true, null);
+            FrameworkActivityLaunchApi.setTask(options, taskId);
+            FrameworkUserApi.startShellActivity(intent, userId, options.toBundle());
+            WindowTaskObservation.requireTop(displayId, taskId, userId, name);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Cannot deliver to application window", error);
+        }
+    }
+
     private void release(Entry entry) {
         entry.unwatch();
         if (entry.task != null) {
             try { entry.task.returnTask(list()); }
             catch (ReflectiveOperationException error) { throw new IllegalStateException("Cannot return application", error); }
             entry.task = null;
+        } else if (entry.privateWindow) {
+            // Closing the entire Linux session can also close the viewer in
+            // a WM transition. Borrowed tasks already commit their return.
+            try { FrameworkWindowCommitBarrier.awaitSystemTransitions(); }
+            catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Cannot settle application window", error);
+            }
         }
         entry.display.release();
     }

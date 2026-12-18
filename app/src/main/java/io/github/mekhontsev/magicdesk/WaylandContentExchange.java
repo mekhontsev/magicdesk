@@ -23,7 +23,11 @@ final class WaylandContentExchange implements HostedContentBackend, WaylandSessi
     WaylandContentExchange(Context context, WaylandSessions.Session session, WaylandSession.Output output) {
         this.session = session; this.output = output;
         exchange = session.content();
-        transfer = new HostedContentTransfer(context, new HostedContentTransfer.FilesAccess() {
+        transfer = transfer(context, session);
+    }
+
+    static HostedContentTransfer transfer(Context context, WaylandSessions.Session session) {
+        return new HostedContentTransfer(context, new HostedContentTransfer.FilesAccess() {
             @Override public ParcelFileDescriptor open(String uri) throws IOException, RemoteException {
                 return session.contentFiles().openContentFile(uri);
             }
@@ -32,7 +36,8 @@ final class WaylandContentExchange implements HostedContentBackend, WaylandSessi
             }
         }, session::stopped, HostedContentFormats.MIME, "Wayland");
     }
-    @Override public String clipboardIdentity() { return "wayland:" + session.id() + ":"; }
+    static String clipboardIdentity(String id) { return "wayland:" + id + ":"; }
+    @Override public String clipboardIdentity() { return clipboardIdentity(session.id()); }
     @Override public void listen(HostedContentBackend.Listener listener) {
         this.listener = listener; session.listen(this);
     }
@@ -40,8 +45,9 @@ final class WaylandContentExchange implements HostedContentBackend, WaylandSessi
     @Override public void focus(boolean focused) {
         if (focused) session.claimClipboard(this); else session.releaseClipboard(this);
     }
-    @Override public void publishClipboard(AndroidContentPayload payload) {
+    @Override public void publishClipboard(AndroidContentPayload payload, boolean changed) {
         exchange.publish(WaylandDataExchange.CLIPBOARD, transfer.offer(payload));
+        if (changed) session.clipboardChanged(payload);
     }
     @Override public void contentOffer(WaylandDataExchange.Offer offer) {
         if (listener == null) return;

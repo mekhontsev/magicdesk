@@ -1302,6 +1302,9 @@
     <string name="linux_window_allow">Permitir esta ventana</string>
     <string name="linux_window_transfer">%1$s (%2$s) ya está en ejecución. ¿Mover su ventana a este escritorio Linux y permitir que vea y controle la aplicación? Al cerrar la ventana en Linux, la aplicación volverá a Android.</string>
     <string name="linux_window_move">Mover a Linux</string>
+    <string name="linux_window_drop">¿Enviar desde Linux a %1$s?</string>
+    <string name="linux_window_export">¿Copiar de %1$s a Linux?</string>
+    <string name="linux_window_rejected">No se pudo enviar el contenido a %1$s</string>
     <string name="linux_window_error">No se puede abrir la ventana de Android: %1$s</string>
     <string name="linux_install_distribution">Distribución</string>
     <string name="linux_install_choose_desktop">Elige qué instalar</string>

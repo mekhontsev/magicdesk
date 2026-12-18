@@ -21,15 +21,25 @@ final class WindowTaskObservation {
                 () -> watch.read(service, displayId), watch::failed);
     }
 
-    private synchronized void read(Object service, int displayId) throws ReflectiveOperationException {
+    private static Top top(Object service, int displayId, boolean includeInsets) throws ReflectiveOperationException {
         var tasks = HiddenTaskApi.getTasks(service, displayId, 1);
-        Top top = EMPTY;
         if (!tasks.isEmpty()) {
             Object task = tasks.get(0);
             var component = HiddenTaskApi.getTaskTopActivity(task);
-            if (component != null) top = new Top(HiddenTaskApi.getTaskId(task),
-                    HiddenTaskApi.getTaskUserId(task), component.getPackageName(), immersive(task));
+            if (component != null) return new Top(HiddenTaskApi.getTaskId(task),
+                    HiddenTaskApi.getTaskUserId(task), component.getPackageName(), includeInsets ? immersive(task) : -1);
         }
+        return EMPTY;
+    }
+
+    static void requireTop(int displayId, int taskId, int userId, String packageName) throws ReflectiveOperationException {
+        var current = top(HiddenTaskApi.getService(), displayId, false);
+        if (current.taskId != taskId || current.userId != userId || !packageName.equals(current.packageName))
+            throw new IllegalStateException("Application window changed");
+    }
+
+    private synchronized void read(Object service, int displayId) throws ReflectiveOperationException {
+        Top top = top(service, displayId, true);
         if (top.equals(last)) return;
         try { observer.changed(top.taskId, top.userId, top.packageName, top.immersive); }
         catch (RemoteException error) { throw new IllegalStateException("Window observer disconnected", error); }

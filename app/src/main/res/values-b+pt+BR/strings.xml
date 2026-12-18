@@ -1302,6 +1302,9 @@
     <string name="linux_window_allow">Permitir esta janela</string>
     <string name="linux_window_transfer">%1$s (%2$s) já está aberto. Mover a janela para esta área de trabalho do Linux e permitir que ela veja e controle o aplicativo? Ao fechar a janela no Linux, o aplicativo voltará para o Android.</string>
     <string name="linux_window_move">Mover para o Linux</string>
+    <string name="linux_window_drop">Enviar do Linux para %1$s?</string>
+    <string name="linux_window_export">Copiar de %1$s para o Linux?</string>
+    <string name="linux_window_rejected">Não foi possível enviar o conteúdo para %1$s</string>
     <string name="linux_window_error">Não foi possível abrir a janela do Android: %1$s</string>
     <string name="linux_install_distribution">Distribuição</string>
     <string name="linux_install_choose_desktop">Escolha o que instalar</string>

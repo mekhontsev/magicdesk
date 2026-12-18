@@ -16,6 +16,7 @@ final class AndroidWindow implements AutoCloseable {
     private final Consumer<Throwable> end;
     private final Runnable ready;
     private final java.util.function.IntConsumer fullscreen;
+    private final AndroidWindowContent contentChannel;
     private int immersive;
     private int output = -1, generation, observedTask = -1;
     private boolean focused, clientFocus, visible = true, started, closed;
@@ -26,13 +27,14 @@ final class AndroidWindow implements AutoCloseable {
     private AndroidWindowInput input;
 
     AndroidWindow(Handler handler, int socket, AndroidWindowTarget grant,
-            Consumer<Throwable> end, Runnable ready, java.util.function.IntConsumer fullscreen) {
+            Consumer<Throwable> end, Runnable ready, java.util.function.IntConsumer fullscreen, AndroidWindowContent contentChannel) {
         this.handler = handler;
         this.socket = socket;
         this.grant = grant;
         this.end = end;
         this.ready = ready;
         this.fullscreen = fullscreen;
+        this.contentChannel = contentChannel;
     }
 
     void receive(ByteBuffer batch) throws Exception {
@@ -53,25 +55,46 @@ final class AndroidWindow implements AutoCloseable {
             case 11 -> { if (frames != null) frames.release(a, b); }
             case 12 -> {
                 clientFocus = a == 1;
-                if (!clientFocus && input != null) input.blur();
+                if (!clientFocus) contentChannel.cancelPaste();
+                if (!clientFocus) blurInput();
             }
             case 13 -> {
                 visible = a == 1;
                 syncViewer();
             }
             case 14 -> { if (input != null && focused && clientFocus) input.key(a, b == 1); }
-            case 15 -> { if (input != null && focused) input.pointer(a, b, c); }
+            case 15 -> {
+                if (input != null && contentChannel.drag.permits(a, focused)) input.pointer(a, b, c);
+            }
             case 16 -> { if (input != null && focused) input.scroll(a, b, c); }
+            case 17, 18 -> {
+                boolean paste = type == 18;
+                boolean available = focused && viewer != null && c == generation && (!paste || clientFocus);
+                contentChannel.request(a, b, available ? display : null, observedTask, paste);
+            }
+            case 19, 20 -> contentChannel.drag.response(a, type == 19);
             default -> throw new IOException("Unknown Android window request");
         }
     }
 
+    void clipboardChanged(AndroidContentPayload content) throws IOException {
+        if (clientFocus && focused && viewer != null) contentChannel.clipboardChanged(content);
+    }
+
     void output(int displayId, boolean focus) throws IOException, RemoteException {
+        if (!focus) contentChannel.cancelPaste();
         if (output != displayId) detach();
-        else if (focused && !focus && input != null) input.blur();
+        else if (focused && !focus) blurInput();
+        if (focus) contentChannel.drag.focused();
         focused = focus;
         output = displayId;
         syncViewer();
+    }
+
+    private void blurInput() throws RemoteException {
+        if (input == null) return;
+        if (contentChannel.drag.holding()) input.releaseKeys();
+        else input.blur();
     }
 
     private void configure(int width, int height, int dpi) throws Exception {
@@ -92,6 +115,15 @@ final class AndroidWindow implements AutoCloseable {
         grant.revalidate();
         display = DisplayOperations.openWindow(size, grant, () -> handler.post(
                 () -> end.accept(new IOException("Display service disconnected"))));
+        display.prepareDrop(contentChannel.drag, handler, () -> {
+            if (closed) return;
+            try { startApp(); }
+            catch (Exception | LinkageError error) { end.accept(error); }
+        });
+    }
+
+    private void startApp() throws Exception {
+        grant.revalidate();
         display.start(grant, new IWindowDisplayObserver.Stub() {
             @Override public void changed(int taskId, int userId, String name, int immersive) {
                 handler.post(() -> observe(taskId, userId, name, immersive));
@@ -104,7 +136,7 @@ final class AndroidWindow implements AutoCloseable {
 
     private void observe(int taskId, int userId, String packageName, int mode) {
         if (closed) return;
-        if (taskId < 0) {
+        if (taskId < 0 || display.receiver(taskId)) {
             if (started) end.accept(null);
             return;
         }
@@ -149,9 +181,12 @@ final class AndroidWindow implements AutoCloseable {
         if (frames != null) frames.close();
         frames = next;
         input = new AndroidWindowInput(viewer, size);
+        contentChannel.drag.bind(input);
     }
 
     private void detach() {
+        contentChannel.cancel();
+        contentChannel.drag.bind(null);
         input = null;
         try { if (viewer != null) viewer.close(); }
         catch (RemoteException error) { throw new IllegalStateException("Viewer disconnected", error); }
@@ -162,6 +197,7 @@ final class AndroidWindow implements AutoCloseable {
     }
 
     @Override public void close() {
+        contentChannel.drag.close();
         closed = true;
         try { detach(); }
         finally { if (display != null) display.close(); }

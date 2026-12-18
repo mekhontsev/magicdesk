@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "window.h"
+#include "x11-drop.h"
 #include "../magicdesk_unix_connect.h"
 #include <X11/Xauth.h>
 #include <poll.h>
@@ -102,6 +103,7 @@ static bool create_window(struct md_window *w) {
     uint32_t hints[18] = { [0] = 1u << 4, [5] = 320, [6] = 320 };
     xcb_change_property(x, XCB_PROP_MODE_REPLACE, app.id, XCB_ATOM_WM_NORMAL_HINTS,
             XCB_ATOM_WM_SIZE_HINTS, 32, 18, hints);
+    x11_drop_open(w, x, app.id);
     xcb_map_window(x, app.id);
     app.density = md_x11_density(screen->width_in_pixels, screen->width_in_millimeters);
     md_size(w, width, height, 1, app.density);
@@ -189,6 +191,7 @@ static void present(struct md_window *w, int slot) {
 }
 
 static void dispatch(struct md_window *w, xcb_generic_event_t *event) {
+    if (x11_drop_event(event)) return;
     int type = event->response_type & 127;
     if (!type) {
         xcb_generic_error_t *e = (void *)event;
@@ -272,16 +275,20 @@ int md_run(struct md_window *w) {
         if (app.x) xcb_disconnect(app.x);
         return 1;
     }
-    struct pollfd fds[] = {{xcb_get_file_descriptor(app.x), POLLIN, 0}, {w->socket, POLLIN, 0}};
+    struct pollfd fds[] = {{xcb_get_file_descriptor(app.x), POLLIN, 0}, {w->socket, POLLIN, 0}, {-1, POLLOUT, 0}};
     while (!w->closed && !w->failed) {
         xcb_generic_event_t *e;
         while ((e = xcb_poll_for_event(app.x))) { dispatch(w, e); free(e); }
         if (w->closed || w->failed) break;
+        int timeout = x11_drop_timeout();
+        fds[2].fd = x11_drop_output();
         if (xcb_flush(app.x) <= 0 || xcb_connection_has_error(app.x)) { w->failed = true; break; }
         // EVENT_WAIT: frames, X events or either peer closing; no idle wakeups.
-        if (poll(fds, 2, -1) < 0) { if (errno != EINTR) w->failed = true; continue; }
+        if (poll(fds, fds[2].fd < 0 ? 2 : 3, timeout) < 0) { if (errno != EINTR) w->failed = true; continue; }
+        if (fds[2].fd >= 0 && fds[2].revents) x11_drop_write();
         if (fds[1].revents) md_receive(w, attach, present);
     }
+    x11_drop_close();
     xcb_disconnect(app.x);
     return w->failed ? 1 : 0;
 }

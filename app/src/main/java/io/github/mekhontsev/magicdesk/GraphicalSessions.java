@@ -45,6 +45,7 @@ final class GraphicalSessions {
         int hostTaskId(long window);
         void recordUse(long window, RecentLaunchScope scope);
         HostedWindowPresentation presentation();
+        HostedContentTransfer transfer(Context context);
         HostedOffscreen offscreen();
         HostedSessionClose shutdown();
         default void requestClose() {
@@ -230,6 +231,7 @@ final class GraphicalSessions {
         public int hostTaskId(long window) { return session.hostTaskId(window); }
         public void recordUse(long window, RecentLaunchScope scope) { session.recordUse(window, scope); }
         public HostedWindowPresentation presentation() { return session.presentation; }
+        public HostedContentTransfer transfer(Context context) { return X11ContentExchange.transfer(context, session); }
         public HostedOffscreen offscreen() { return session.offscreen; }
         public HostedSessionClose shutdown() { return session.shutdown; }
         public Application redirect() {
@@ -303,6 +305,7 @@ final class GraphicalSessions {
         public int hostTaskId(long window) { return session.hostTaskId(window); }
         public void recordUse(long window, RecentLaunchScope scope) { session.recordUse(scope); }
         public HostedWindowPresentation presentation() { return session.presentation; }
+        public HostedContentTransfer transfer(Context context) { return WaylandContentExchange.transfer(context, session); }
         public Intent windowIntent(Context context, long window) {
             if (window != 0 && !session.containsWindow(window)) throw new IllegalArgumentException("Select a live Wayland toplevel");
             session.presentation.claim(window);

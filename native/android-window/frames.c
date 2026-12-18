@@ -37,6 +37,19 @@ static bool publish(JNIEnv *env, int socket, struct md_packet *message, int fd) 
     return false;
 }
 
+JNIEXPORT void JNICALL METHOD(exportDrag)(JNIEnv *env, jclass type, jint socket, jint id, jboolean offer,
+        jboolean text, jint fd) {
+    (void)type;
+    struct md_packet p = {offer ? MD_EXPORT_OFFER : MD_EXPORT_RESULT, id, text, 0};
+    publish(env, socket, &p, fd);
+}
+
+JNIEXPORT void JNICALL METHOD(content)(JNIEnv *env, jclass type, jint socket, jint fd, jboolean clipboard) {
+    (void)type;
+    struct md_packet p = {.type = clipboard ? MD_CLIPBOARD : MD_DROP_FD};
+    publish(env, socket, &p, fd);
+}
+
 JNIEXPORT jobject JNICALL METHOD(allocate)(JNIEnv *env, jclass type, jint socket,
         jint generation, jint width, jint height) {
     (void)type;

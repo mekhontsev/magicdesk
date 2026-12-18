@@ -59,8 +59,11 @@ final class HostedFamilyWindows implements AutoCloseable {
     }
 
     private void publishFocus() {
-        if (closed) return;
+        // Until a dependent output is borrowed the surface owns focus.
+        // A second blur here would also break its retained pointer grab.
+        if (closed || output == null) return;
         boolean next = focused();
+        if (!next && anchor.holdingDrag()) return;
         boolean dependent = view != null && view.hasWindowFocus();
         if (focused == next && dependentFocused == dependent) return;
         focused = next;
@@ -182,6 +185,7 @@ final class HostedFamilyWindows implements AutoCloseable {
         ++generation;
         var previous = output;
         output = null;
+        focused = dependentFocused = false;
         geometry = null;
         ResourceCleanup.run(anchor::releaseFamilyInput, () -> anchor.focusBoundary(null), this::unmount,
                 () -> { if (previous != null) previous.close(); }, backend::released);

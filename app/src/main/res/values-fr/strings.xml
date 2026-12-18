@@ -1302,6 +1302,9 @@
     <string name="linux_window_allow">Autoriser cette fenêtre</string>
     <string name="linux_window_transfer">%1$s (%2$s) est déjà ouverte. Déplacer sa fenêtre vers ce bureau Linux et autoriser celui-ci à voir et à contrôler l’application ? Fermer la fenêtre Linux renverra l’application vers Android.</string>
     <string name="linux_window_move">Déplacer vers Linux</string>
+    <string name="linux_window_drop">Envoyer depuis Linux à %1$s ?</string>
+    <string name="linux_window_export">Copier de %1$s vers Linux ?</string>
+    <string name="linux_window_rejected">Impossible de transmettre ce contenu à %1$s</string>
     <string name="linux_window_error">Impossible d’ouvrir la fenêtre Android : %1$s</string>
     <string name="linux_install_distribution">Distribution</string>
     <string name="linux_install_choose_desktop">Choisissez ce qu\'il faut installer</string>

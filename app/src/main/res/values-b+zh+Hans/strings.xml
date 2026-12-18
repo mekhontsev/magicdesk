@@ -1278,6 +1278,9 @@
     <string name="linux_window_allow">允许此窗口</string>
     <string name="linux_window_transfer">%1$s（%2$s）已打开。要将当前窗口移至此 Linux 桌面，并允许其查看和控制此应用吗？关闭 Linux 窗口后，应用将返回 Android。</string>
     <string name="linux_window_move">移至 Linux</string>
+    <string name="linux_window_drop">从 Linux 发送到%1$s？</string>
+    <string name="linux_window_export">从%1$s复制到 Linux？</string>
+    <string name="linux_window_rejected">无法将此内容发送到%1$s</string>
     <string name="linux_window_error">无法打开 Android 窗口：%1$s</string>
     <string name="linux_install_distribution">发行版</string>
     <string name="linux_install_choose_desktop">选择安装内容</string>

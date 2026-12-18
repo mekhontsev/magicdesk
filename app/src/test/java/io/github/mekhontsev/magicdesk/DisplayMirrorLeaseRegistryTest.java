@@ -33,11 +33,20 @@ public final class DisplayMirrorLeaseRegistryTest {
                 static class Entry {
                     final IBinder owner;
                     final Display display = new Display();
+                    boolean privateWindow;
                     WindowTaskLease task;
                     int unlinks, unwatches;
                     void unwatch() { unwatches++; }
                     void unlink() { unlinks++; }
                     Entry(IBinder owner) { this.owner = owner; }
+                }
+                static class FrameworkWindowCommitBarrier {
+                    static int calls;
+                    static boolean fail;
+                    static void awaitSystemTransitions() throws ReflectiveOperationException {
+                        calls++;
+                        if (fail) throw new ReflectiveOperationException();
+                    }
                 }
                 static class WindowTaskLease {
                     final Entry entry;
@@ -94,6 +103,7 @@ public final class DisplayMirrorLeaseRegistryTest {
                 public static void verify() {
                     Fixture f = new Fixture(); Owner owner = new Owner();
                     Entry borrowed = new Entry(owner);
+                    borrowed.privateWindow = true;
                     var lease = borrowed.task = new WindowTaskLease(borrowed);
                     lease.fail = true;
                     rejects(() -> f.release(borrowed));
@@ -102,6 +112,16 @@ public final class DisplayMirrorLeaseRegistryTest {
                     f.release(borrowed);
                     check(borrowed.task == null && lease.attempts == 2 && borrowed.display.releases == 1,
                             "retry did not return task before removing source");
+                    check(FrameworkWindowCommitBarrier.calls == 0, "double commit on task return");
+                    Entry app = new Entry(owner);
+                    app.privateWindow = true;
+                    FrameworkWindowCommitBarrier.fail = true;
+                    rejects(() -> f.release(app));
+                    check(app.display.releases == 0, "removed display mid-transition");
+                    FrameworkWindowCommitBarrier.fail = false;
+                    f.release(app);
+                    check(app.display.releases == 1 && FrameworkWindowCommitBarrier.calls == 2,
+                            "app display not retired after commit");
                     Entry first = new Entry(owner), second = new Entry(owner);
                     f.mDisplays.put(1, first); f.mDisplays.put(2, second);
                     var primary = f.open(1, 0, true, owner);
@@ -131,6 +151,7 @@ public final class DisplayMirrorLeaseRegistryTest {
                             "one failure stranded independent tokens");
                     f.close();
                     check(first.display.releases == 1, "shutdown repeated terminal cleanup");
+                    check(FrameworkWindowCommitBarrier.calls == 2, "public display used private window barrier");
                     rejects(() -> f.open(3, 0, false, owner));
                 }
                 """ + RuntimeSourceFixture.topLevelMethods("ShellVirtualDisplays",

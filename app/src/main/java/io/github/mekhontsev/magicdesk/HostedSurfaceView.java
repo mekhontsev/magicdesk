@@ -217,6 +217,7 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
     }
 
     private void releaseInput() {
+        if (heldDrag != null) heldDrag.accept(null);
         ResourceCleanup.run(pointerCapture::cancel, () -> { if (gamepads != null) gamepads.focus(this, false); },
                 this::releasePointer, this::releaseKeys);
     }
@@ -268,8 +269,13 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
         updatePointerCapture();
         updateGamepadFocus();
         if (!gain) {
-            if (focusBoundary == null) releaseInput();
-            if (focusBoundary == null && output != null) output.blur();
+            // A system drag panel may take keyboard focus while Android
+            // still delivers the original pointer stream to this surface.
+            if (heldDrag != null) releaseHeldKeys();
+            else if (focusBoundary == null) {
+                releaseInput();
+                if (output != null) output.blur();
+            }
         } else if (focusBoundary == null && keyboardAllowed && inputAllowed && output != null && isFocused()) output.focus();
         if (focusBoundary != null) focusBoundary.run();
     }
@@ -294,7 +300,28 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
         return new android.graphics.PointF(viewport.contentX(x), viewport.contentY(y));
     }
 
-    boolean canStartContentDrag() { return output != null && !contentDrag && pointerInput.dragging(); }
+    private java.util.function.Consumer<android.graphics.PointF> heldDrag;
+    boolean canStartContentDrag() {
+        return output != null && heldDrag == null && !contentDrag && pointerInput.dragging();
+    }
+
+    boolean holdingDrag() { return heldDrag != null; }
+
+    boolean holdDrag(java.util.function.Consumer<android.graphics.PointF> release) {
+        if (!canStartContentDrag() || !inputAllowed) return false;
+        heldDrag = release;
+        return true;
+    }
+
+    void endHeldDrag(java.util.function.Consumer<android.graphics.PointF> release) {
+        if (heldDrag != release) return;
+        heldDrag = null;
+        if (focusBoundary != null) focusBoundary.run();
+        else if (!hasWindowFocus() && output != null) {
+            releasePointer();
+            output.blur();
+        }
+    }
     void beforeInteraction(Runnable action) { beforeInteraction = action; }
     void beginContentDrag() { contentDrag = true; updatePointerCapture(); pointerInput.handoff(); }
     void endContentDrag() { contentDrag = false; updatePointerCapture(); pointerInput.handoff(); }
@@ -316,6 +343,17 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
         rawX = event.getRawX(); rawY = event.getRawY();
         if (windowMotion != null && windowMotion.test(event)) return true;
         if (contentDrag) return true;
+        if (heldDrag != null) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_UP -> heldDrag.accept(contentPoint(event.getX(), event.getY()));
+                case MotionEvent.ACTION_BUTTON_RELEASE -> {
+                    if (event.getActionButton() == MotionEvent.BUTTON_PRIMARY)
+                        heldDrag.accept(contentPoint(event.getX(), event.getY()));
+                }
+                case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
+                        heldDrag.accept(null);
+            }
+        }
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN || event.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS) {
             if (beforeInteraction != null) beforeInteraction.run();
             if (keyboardAllowed) requestFocus();

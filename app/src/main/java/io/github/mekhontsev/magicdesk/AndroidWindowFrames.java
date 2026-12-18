@@ -17,6 +17,8 @@ final class AndroidWindowFrames implements AutoCloseable {
     private static native void present(int socket, ByteBuffer pool, int generation, int slot,
             ByteBuffer rgba, int width, int height, int stride) throws IOException;
     static native int androidKey(int scan);
+    static native void content(int socket, int fd, boolean clipboard) throws IOException;
+    static native void exportDrag(int socket, int id, boolean offer, boolean text, int fd) throws IOException;
 
     private final int socket, generation;
     private final WindowFrameSlots slots;

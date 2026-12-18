@@ -1290,6 +1290,9 @@
     <string name="linux_window_allow">Dieses Fenster zulassen</string>
     <string name="linux_window_transfer">%1$s (%2$s) ist bereits geöffnet. Das Fenster auf diesen Linux-Desktop verschieben und ihm erlauben, die App anzuzeigen und zu steuern? Beim Schließen des Linux-Fensters kehrt die App zu Android zurück.</string>
     <string name="linux_window_move">Nach Linux verschieben</string>
+    <string name="linux_window_drop">Von Linux an %1$s senden?</string>
+    <string name="linux_window_export">Von %1$s nach Linux kopieren?</string>
+    <string name="linux_window_rejected">Dieser Inhalt konnte nicht an %1$s gesendet werden</string>
     <string name="linux_window_error">Android-Fenster kann nicht geöffnet werden: %1$s</string>
     <string name="linux_install_distribution">Distribution</string>
     <string name="linux_install_choose_desktop">Auswählen, was installiert wird</string>

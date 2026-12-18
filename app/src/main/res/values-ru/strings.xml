@@ -1395,5 +1395,8 @@
     <string name="linux_window_allow">Разрешить для этого окна</string>
     <string name="linux_window_transfer">%1$s (%2$s) уже открыто. Перенести текущее окно на этот рабочий стол Linux и разрешить ему видеть приложение и управлять им? При закрытии окна в Linux приложение вернётся в Android.</string>
     <string name="linux_window_move">Перенести в Linux</string>
+    <string name="linux_window_drop">Передать из Linux в %1$s?</string>
+    <string name="linux_window_export">Скопировать из %1$s в Linux?</string>
+    <string name="linux_window_rejected">Не удалось передать данные в %1$s</string>
     <string name="linux_window_error">Не удалось открыть окно Android: %1$s</string>
 </resources>

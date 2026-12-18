@@ -68,6 +68,11 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
         final HostedContentBackend.Drop target;
         boolean entered, dropped, finished;
         float lastX = Float.NaN, lastY = Float.NaN;
+        Incoming(AndroidContentPayload content) {
+            local = null;
+            available.complete(content);
+            target = backend.createDrop(List.of(), content, this, null);
+        }
         Incoming(DragEvent event) {
             var extras = event.getClipDescription() == null ? null : event.getClipDescription().getExtras();
             local = activeDrag != null && extras != null && activeDrag.id.equals(extras.getString(DRAG_ID))
@@ -110,18 +115,18 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
         }
         if (focused) {
             backend.focus(true);
-            clipboardObserver = AndroidClipboardGateway.get(activity).observe(this::publishClipboard);
-            publishClipboard();
+            clipboardObserver = AndroidClipboardGateway.get(activity).observe(() -> publishClipboard(true));
+            publishClipboard(false);
         } else backend.focus(false);
     }
 
-    private void publishClipboard() {
+    private void publishClipboard(boolean changed) {
         if (!focused || closed) return;
         var read = AndroidClipboardGateway.get(activity).readContent();
         if (read.metadata.access == AndroidClipboardGateway.Access.EMPTY) {
             clipboardRevision++;
             cancelClipboardRead();
-            try { backend.publishClipboard(AndroidContentPayload.empty(AndroidContentPayload.Origin.CLIPBOARD)); }
+            try { backend.publishClipboard(AndroidContentPayload.empty(AndroidContentPayload.Origin.CLIPBOARD), changed); }
             catch (RuntimeException error) { report(error); }
             return;
         }
@@ -129,7 +134,7 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
         if (read.source.startsWith(identity)) return;
         clipboardRevision++;
         cancelClipboardRead();
-        try { backend.publishClipboard(read.content); }
+        try { backend.publishClipboard(read.content, changed); }
         catch (RuntimeException error) { report(error); }
     }
 
@@ -267,6 +272,31 @@ final class HostedContentExchange implements AutoCloseable, View.OnDragListener,
                 if (outgoing != null && !outgoing.hostedTarget) outgoing.complete(event.getResult());
                 return true;
             default: return true;
+        }
+    }
+
+    // The global gesture ended on a private display. Adopt its grant
+    // until the ordinary backend finishes reading the selected target.
+    void dropAt(AndroidContentPayload payload, android.graphics.PointF point, DragAndDropPermissions grant) {
+        Incoming value = null;
+        try {
+            if (closed || incoming != null) return;
+            value = new Incoming(payload);
+            if (value.target == null) return;
+            incoming = value;
+            value.permissions = grant;
+            grant = null;
+            value.dropped = true;
+            // EVENT_WAIT: same bounded grant lifetime as a direct Android drop.
+            if (!MAIN.postDelayed(value.deadline, DROP_DEADLINE_MILLIS)) { finishIncoming(value, false); return; }
+            enter(value);
+            if (!value.finished) value.target.move(point.x, point.y);
+            if (!value.finished) value.target.drop();
+        } catch (RuntimeException error) {
+            report(error);
+            if (value != null && value.target != null) finishIncoming(value, false);
+        } finally {
+            if (grant != null) grant.release();
         }
     }
 

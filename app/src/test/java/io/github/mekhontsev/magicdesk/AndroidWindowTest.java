@@ -3,6 +3,50 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class AndroidWindowTest {
+    @Test public void exportNeedsBothTheViewerReleaseAndTheLinuxDrop() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.nestedClass("AndroidWindowDrag", "Gate") + """
+            public static void verify() {
+                for (boolean viewerFirst : new boolean[]{true, false}) {
+                    var gate = new Gate();
+                    check(!gate.enter() && !gate.committed(), "early hover committed a drop");
+                    check(!(viewerFirst ? gate.release() : gate.request()), "one side routed a drop");
+                    check(!(viewerFirst ? gate.release() : gate.request()), "duplicate replaced missing side");
+                    check(!gate.routed() && !gate.enter(), "target accepted before handoff");
+                    check(viewerFirst ? gate.request() : gate.release(), "missing handoff");
+                    check(!gate.release() && !gate.request(), "second handoff");
+                    check(gate.enter() && gate.committed() && !gate.enter(), "expected exactly one up");
+                }
+            }
+            """);
+    }
+
+    @Test public void contentRequiresTheSameTopTaskProfileAndPackageAtDispatch() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record Top(int taskId, int userId, String packageName, int immersive) {}
+                static class HiddenTaskApi {
+                    static Object getService() { return new Object(); }
+                }
+                static Top active;
+                static Top top(Object service, int display, boolean includeInsets) {
+                    check(display == 90 && !includeInsets, "queried wrong display or required window geometry");
+                    return active;
+                }
+                """ + RuntimeSourceFixture.methods("WindowTaskObservation", "requireTop") + """
+                public static void verify() throws Exception {
+                    active = new Top(5, 10, "editor", -1);
+                    requireTop(90, 5, 10, "editor");
+                    for (Top replacement : List.of(new Top(6, 10, "editor", 0), new Top(5, 11, "editor", 0),
+                            new Top(5, 10, "another", 1), new Top(-1, -1, "", -1))) {
+                        active = replacement;
+                        try {
+                            requireTop(90, 5, 10, "editor");
+                            throw new AssertionError("approved a different recipient: " + replacement);
+                        } catch (IllegalStateException expected) {}
+                    }
+                }
+                """);
+    }
+
     @Test public void menuAndWindowPermissionsHaveIndependentLifetimes() throws Exception {
         RuntimeSourceFixture.verify("""
                 record AndroidWindowTarget(Installation installation, Object task) {
@@ -80,6 +124,8 @@ public final class AndroidWindowTest {
                     IWindowDisplayObserver observer;
                     final Runnable disconnect;
                     ApplicationDisplay(Runnable disconnect) { this.disconnect = disconnect; }
+                    void prepareDrop(AndroidWindowDrag drag, Handler worker, Runnable start) { start.run(); }
+                    boolean receiver(int task) { return task == 7; }
                     void start(AndroidWindowTarget target, IWindowDisplayObserver observer) { this.observer = observer; }
                     void resize(VirtualDisplaySpec spec) { resizes++; }
                     IDisplayViewer viewer(int id) { views++; return new IDisplayViewer(); }
@@ -103,8 +149,28 @@ public final class AndroidWindowTest {
                     AndroidWindowInput(IDisplayViewer v, VirtualDisplaySpec s) {}
                     void key(int scan, boolean down) { keys++; }
                     void blur() { blurs++; }
+                    void releaseKeys() {}
                     void pointer(int a,int x,int y) {}
                     void scroll(int delta,int x,int y) {}
+                }
+                static class AndroidContentPayload {}
+                static class AndroidWindowDrag {
+                    void bind(AndroidWindowInput input) {}
+                    void close() {}
+                    void focused() {}
+                    void response(int id, boolean accepted) {}
+                    boolean holding() { return false; }
+                    boolean permits(int action, boolean focused) { return focused; }
+                }
+                static class AndroidWindowContent {
+                    final AndroidWindowDrag drag = new AndroidWindowDrag();
+                    boolean allowed;
+                    void clipboardChanged(AndroidContentPayload payload) { allowed = true; }
+                    void cancelPaste() {}
+                    void request(int format, int length, ApplicationDisplay display, int task, boolean paste) {
+                        allowed = display != null && display == DisplayOperations.last && task == 5;
+                    }
+                    void cancel() { allowed = false; }
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass("AndroidWindow", "AndroidWindow")
                         .replace("Consumer<", "java.util.function.Consumer<")
@@ -114,7 +180,8 @@ public final class AndroidWindowTest {
                 static final List<Integer> modes = new ArrayList<>();
                 static AndroidWindow start() throws Exception {
                     var target = new AndroidWindowTarget(new App(), new TaskRepository.TaskEntry(5, 0, 10, "app"));
-                    var window = new AndroidWindow(new Handler(), 7, target, errors::add, () -> ready++, modes::add);
+                    var window = new AndroidWindow(new Handler(), 7, target, errors::add, () -> ready++, modes::add,
+                            new AndroidWindowContent());
                     window.output(0, true);
                     window.receive(10, 800, 600, 160);
                     window.receive(12, 1, 0, 0);
@@ -124,6 +191,7 @@ public final class AndroidWindowTest {
                     var window = start();
                     var original = DisplayOperations.last;
                     original.observer.changed(-1, -1, "", -1);
+                    original.observer.changed(7, 10, "host", 1);
                     check(original.views == 0 && errors.isEmpty(), "attached before seeing selected app");
                     original.observer.changed(5, 10, "app", 1);
                     original.observer.changed(5, 10, "app", -1);
@@ -133,8 +201,12 @@ public final class AndroidWindowTest {
                     check(original.views == 1 && ready == 1 && AndroidWindowFrames.live == 1, "missing authorized output");
                     check(window.hosts(new TaskRepository.TaskEntry(5,90,10,"app")), "own task not found");
                     check(!window.hosts(new TaskRepository.TaskEntry(5,0,10,"app")), "followed task to phone");
+                    window.receive(17, 1, 4, 1);
+                    check(window.contentChannel.allowed, "rejected drop on authorized window");
                     window.receive(14, 30, 1, 0);
                     window.output(0, false);
+                    window.receive(17, 1, 4, 1);
+                    check(!window.contentChannel.allowed, "unfocused host accepted drop");
                     window.receive(14, 31, 1, 0);
                     check(AndroidWindowInput.blurs == 1 && AndroidWindowInput.keys == 1, "input after focus loss");
                     window.output(-1, false);
@@ -145,6 +217,16 @@ public final class AndroidWindowTest {
                     window.receive(10, 800, 600, 160);
                     window.receive(10, 800, 600, 240);
                     check(original.views == 2 && original.resizes == 1 && AndroidWindowFrames.live == 1, "density change recreated task");
+                    window.receive(17, 1, 4, 1);
+                    check(!window.contentChannel.allowed, "stale output accepted drop");
+                    window.receive(12, 0, 0, 0);
+                    window.receive(18, 1, 0, 3);
+                    check(!window.contentChannel.allowed, "paste without keyboard focus");
+                    window.clipboardChanged(new AndroidContentPayload());
+                    check(!window.contentChannel.allowed, "unfocused clipboard leak");
+                    window.receive(17, 1, 4, 3);
+                    check(window.contentChannel.allowed, "drop required keyboard focus");
+                    window.receive(12, 1, 0, 0);
                     var batch = java.nio.ByteBuffer.allocate(80);
                     batch.putInt(10).putInt(801).putInt(600).putInt(240);
                     batch.putInt(10).putInt(802).putInt(600).putInt(240);
@@ -160,6 +242,7 @@ public final class AndroidWindowTest {
                     original.disconnect.run();
                     check(errors.size() == 1 && errors.remove(0) instanceof IOException, "lost service not reported");
                     window.close();
+                    check(!window.contentChannel.allowed, "drop survived display release");
                     var replacement = start();
                     var current = DisplayOperations.last;
                     original.observer.changed(5, 10, "app", 1);
@@ -170,6 +253,12 @@ public final class AndroidWindowTest {
                     check(modes.size() == 2, "foreign or retired window changed fullscreen");
                     check(current.views == 0 && errors.size() == 3 && ready == 1, "wrong task received authorization");
                     replacement.close();
+                    var leaves = start();
+                    var observed = DisplayOperations.last.observer;
+                    observed.changed(5, 10, "app", 0);
+                    observed.changed(7, 10, "host", 0);
+                    check(errors.size() == 4 && errors.get(3) == null, "receiver kept the app running");
+                    leaves.close();
                     check(AndroidWindowFrames.live == 0, "frame pool leaked");
                 }
                 """);
