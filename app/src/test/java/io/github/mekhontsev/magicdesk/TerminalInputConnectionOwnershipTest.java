@@ -104,6 +104,60 @@ public final class TerminalInputConnectionOwnershipTest {
                 """);
     }
 
+    @Test public void composingUpdatesOnlySendChangedCodePointsAndNeverReplayOverCompletion() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    var info=new EditorInfo();
+                    var ime=view.onCreateInputConnection(info);
+                    int literal=InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                    check((info.inputType & literal)==literal,"terminal requested predictive typing");
+                    check(ime.commitText("ls /home/",1),"prefix");
+                    check(ime.setComposingText("A",1) && ime.setComposingText("Ap",1)
+                            && ime.setComposingText("App",1),"composing path");
+                    check(pty.output.toString().equals("ls /home/App"),"replayed unchanged letters");
+                    pty.write("\\t");
+                    check(ime.setComposingText("App",1) && ime.commitText("App",1),"confirm after Tab");
+                    check(pty.output.toString().equals("ls /home/App\\t") && pty.writes==5,"overwrote completion");
+                    String face=Character.toString(0x1f600), other=Character.toString(0x1f601);
+                    check(ime.setComposingText("x"+face,1) && ime.setComposingText("x"+other,1)
+                            && ime.commitText("x"+other+"y",1),"emoji edit");
+                    check(pty.output.toString().endsWith("x"+face+Character.toString(127)+other+"y"),
+                            "split surrogate or erased common text");
+                }
+                """);
+    }
+
+    @Test public void compositionCannotEraseAcrossAnotherInputOrSubmit() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    var ime=view.onCreateInputConnection(new EditorInfo());
+                    var second=view.onCreateInputConnection(new EditorInfo());
+                    check(ime.setComposingText("App",1) && second.commitText("!",1),"second input");
+                    check(ime.commitText(" ",1),"late separator");
+                    check(pty.output.toString().equals("App! "),"deleted another writer's input");
+                    check(ime.setComposingText("cat",1) && ime.performEditorAction(0)
+                            && ime.commitText("cat",1),"late confirmation");
+                    check(pty.output.toString().equals("App! cat\\r"),"edited the next line");
+                    check(ime.setComposingText("old",1),"preedit");
+                    pty.write("\\t");
+                    check(ime.setComposingText("next",1) && ime.commitText("new",1),"resumed editing");
+                    check(pty.output.toString().endsWith("old\\tnext"+Character.toString(127).repeat(2)+"w"),
+                            "incorrect ownership after interruption");
+                    check(ime.setComposingText("App",1),"next path");
+                    pty.write("\\t");
+                    check(ime.setComposingText("App",1) && ime.commitText(" ",1),"late repeated preedit");
+                    check(pty.output.toString().endsWith("App\\t "),"preedit reclaimed text after Tab");
+                }
+                """);
+    }
+
     @Test public void windowDetachRevokesImeWithoutClosingRetainedPty() throws Exception {
         RuntimeSourceFixture.verify(fixture() + """
                 public static void verify() {
@@ -193,6 +247,7 @@ public final class TerminalInputConnectionOwnershipTest {
                 }
                 static class InputType {
                     static final int TYPE_CLASS_TEXT=1, TYPE_TEXT_FLAG_MULTI_LINE=2, TYPE_TEXT_FLAG_NO_SUGGESTIONS=4;
+                    static final int TYPE_TEXT_VARIATION_VISIBLE_PASSWORD=8;
                 }
                 static class EditorInfo {
                     static final int IME_FLAG_NO_EXTRACT_UI=1, IME_ACTION_NONE=0;
@@ -223,6 +278,7 @@ public final class TerminalInputConnectionOwnershipTest {
                 static class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Session {
                     StringBuilder output=new StringBuilder();
                     int writes;
+                    public long inputSequence() { return writes; }
                     public void write(byte[] s) {
                         if (++writes>64) throw new AssertionError("unbounded writes");
                         output.append(new String(s,java.nio.charset.StandardCharsets.UTF_8));

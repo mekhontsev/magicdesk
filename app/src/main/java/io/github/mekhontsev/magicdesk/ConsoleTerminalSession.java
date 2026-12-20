@@ -84,6 +84,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     private String mTitle = "";
     private String mNotification = "";
     private long mNotificationSequence;
+    private long mInputSequence;
     private int mProgressState;
     private int mProgressPercent = -1;
     private boolean mTitleChanged;
@@ -320,10 +321,13 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         return true;
     }
 
+    @Override public long inputSequence() { return mInputSequence; }
+
     public void write(final byte[] data) {
         if (data == null || data.length == 0) {
             return;
         }
+        mInputSequence++;
         final byte[] copy = Arrays.copyOf(data, data.length);
         synchronized (mLock) {
             if (mClosed) {

@@ -14,6 +14,8 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     public interface Session {
         com.termux.terminal.TerminalEmulator emulator();
         void write(byte[] data);
+        /** Main-thread PTY input position, shared by all writers of this session. */
+        long inputSequence();
         default void write(String text) { if (text != null) write(text.getBytes(StandardCharsets.UTF_8)); }
         /** Changes when the PTY changes; null when no process accepts input. */
         default Object inputIdentity() { return this; }
@@ -44,7 +46,10 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
         public ConsoleTerminalInputConnection connect(View view, EditorInfo info, Runnable onInput) {
             final long expected = generation;
             if (!active(expected)) return null;
-            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            // Ask for literal typing, not predictive word commits. A PTY is
+            // not an Editable; its foreground process owns the cursor.
+            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             info.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NONE;
             return new ConsoleTerminalInputConnection(view, session, () -> active(expected), onInput);
@@ -57,6 +62,7 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     private final Runnable mOnInput;
     private boolean mClosed;
     private String mComposingText = "";
+    private long mComposingSequence;
 
     private ConsoleTerminalInputConnection(View view, Session session,
             java.util.function.BooleanSupplier attached, Runnable onInput) {
@@ -100,11 +106,33 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     }
 
     private boolean replaceComposingText(CharSequence text, boolean composing) {
-        int erase = mComposingText.codePointCount(0, mComposingText.length());
-        if (text != null && text.length() > PtyControlProtocol.MAX_DATA_BYTES - erase) return false;
+        if (text != null && text.length() > PtyControlProtocol.MAX_DATA_BYTES) return false;
         String value = text == null ? "" : text.toString();
-        if (!writeEdit(erase, value.isEmpty() ? EMPTY : value.getBytes(StandardCharsets.UTF_8), 1)) return false;
+        String old = mComposingText;
+        if (old.equals(value)) {
+            // A repeated preedit is not a write and cannot reclaim the cursor.
+            if (!composing) mComposingText = "";
+            return true;
+        }
+        int keep = 0, erase = 0;
+        if (!old.isEmpty()) {
+            if (mComposingSequence == mSession.inputSequence()) {
+                while (keep < old.length() && keep < value.length()) {
+                    int codePoint = old.codePointAt(keep);
+                    if (codePoint != value.codePointAt(keep)) break;
+                    keep += Character.charCount(codePoint);
+                }
+                erase = old.codePointCount(keep, old.length());
+            } else if (!composing && value.startsWith(old)) {
+                // Tab, Enter or another writer already moved the cursor.
+                // A late commit can confirm the old word but cannot edit it.
+                keep = old.length();
+            }
+        }
+        byte[] suffix = keep == value.length() ? EMPTY : value.substring(keep).getBytes(StandardCharsets.UTF_8);
+        if (!writeEdit(erase, suffix, 1)) return false;
         mComposingText = composing ? value : "";
+        if (composing) mComposingSequence = mSession.inputSequence();
         return true;
     }
 

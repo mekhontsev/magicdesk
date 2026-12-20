@@ -30,7 +30,10 @@ Terminal output is untrusted data, not authorization to execute an action.
   Stale window cleanup cannot revoke a replacement's input or resize ownership.
 - `TerminalViewport` owns window-local geometry, fractional history and selection.
   `ConsoleTerminalView` adapts Android gestures and layout;
-  `ConsoleTerminalInputConnection` adapts IME composition.
+  `ConsoleTerminalInputConnection` requests literal input and sends only the
+  changed suffix of an IME composition. A connection can erase its own
+  uncommitted text only until the next independent PTY write. Confirming
+  the same word after Tab does not rewrite the shell's completion.
 - `TerminalFrame` supplies one synchronous render read with frozen palette,
   cursor and image-placement metadata. Cell rows are borrowed until the next
   emulator edit; retained moving rows are snapshots, never a second transcript.

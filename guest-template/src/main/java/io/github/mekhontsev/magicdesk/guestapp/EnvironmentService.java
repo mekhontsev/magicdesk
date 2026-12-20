@@ -267,10 +267,13 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         opened=true;
         return true;
     }
+    private long inputSequence;
+    @Override public long inputSequence() { return inputSequence; }
     @Override public void write(byte[] data) { write(data,0,data.length); }
     private void write(byte[] data,int offset,int count) {
         NativePtyProcess pty=terminal;
         if (pty==null || closed) return;
+        inputSequence++;
         byte[] captured=java.util.Arrays.copyOfRange(data,offset,offset+count);
         input.execute(() -> { try { pty.write(captured); } catch (IOException error) {
             main.post(() -> {
