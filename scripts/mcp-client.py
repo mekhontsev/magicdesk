@@ -103,11 +103,19 @@ def digest(path):
     return value.hexdigest()
 
 
-def stage_upload(client, source, target, transfer_id, overwrite, sha256=None):
+def transfer_fields(transfer_id, console_session_id):
+    fields = {"transferId": transfer_id}
+    if console_session_id is not None:
+        fields["consoleSessionId"] = console_session_id
+    return fields
+
+
+def stage_upload(client, source, target, transfer_id, overwrite, sha256=None, console_session_id=None):
     source = Path(source)
     print("Upload transferId=" + transfer_id, file=sys.stderr)
     size = source.stat().st_size
-    result = client.call("files.upload_begin", {"transferId": transfer_id, "path": target,
+    fields = transfer_fields(transfer_id, console_session_id)
+    result = client.call("files.upload_begin", {**fields, "path": target,
                          "size": size, "sha256": sha256 if sha256 is not None else digest(source),
                          "overwrite": overwrite}, retry=True)
     if result["state"] == "completed":
@@ -126,7 +134,7 @@ def stage_upload(client, source, target, transfer_id, overwrite, sha256=None):
             data = stream.read(min(limit, 128 * 1024, size - offset))
             if not data:
                 raise ToolError("Local source shortened during upload")
-            result = client.call("files.upload_chunk", {"transferId": transfer_id, "offset": offset,
+            result = client.call("files.upload_chunk", {**fields, "offset": offset,
                                  "data": base64.b64encode(data).decode()}, retry=True)
             end = offset + len(data)
             offset = result["offset"]
@@ -137,22 +145,23 @@ def stage_upload(client, source, target, transfer_id, overwrite, sha256=None):
     return result
 
 
-def upload(client, source, target, transfer_id=None, overwrite=False):
+def upload(client, source, target, transfer_id=None, overwrite=False, console_session_id=None):
     transfer_id = transfer_id or uuid.uuid4().hex
-    result = stage_upload(client, source, target, transfer_id, overwrite)
+    result = stage_upload(client, source, target, transfer_id, overwrite, console_session_id=console_session_id)
     if result["state"] == "completed":
         return result
-    return client.call("files.upload_commit", {"transferId": transfer_id}, retry=True)
+    return client.call("files.upload_commit", transfer_fields(transfer_id, console_session_id), retry=True)
 
 
-def download(client, source, target, transfer_id=None, overwrite=False):
+def download(client, source, target, transfer_id=None, overwrite=False, console_session_id=None):
     target = Path(target)
     transfer_id = transfer_id or uuid.uuid4().hex
     print("Download transferId=" + transfer_id, file=sys.stderr)
     if target.exists() and not overwrite:
         raise ToolError("Destination exists; pass --overwrite to replace it")
     part = target.with_name(target.name + "." + transfer_id + ".part")
-    result = client.call("files.download_begin", {"transferId": transfer_id, "path": source}, retry=True)
+    fields = transfer_fields(transfer_id, console_session_id)
+    result = client.call("files.download_begin", {**fields, "path": source}, retry=True)
     if result["state"] != "active":
         raise ToolError("Download is already finished; use a new transferId")
     offset = part.stat().st_size if part.exists() else 0
@@ -160,7 +169,7 @@ def download(client, source, target, transfer_id=None, overwrite=False):
         raise ToolError("Local partial file is longer than source")
     with part.open("ab") as stream:
         while offset < result["size"]:
-            chunk = client.call("files.download_chunk", {"transferId": transfer_id, "offset": offset}, retry=True)
+            chunk = client.call("files.download_chunk", {**fields, "offset": offset}, retry=True)
             data = base64.b64decode(chunk["data"], validate=True)
             if not data or chunk["nextOffset"] != offset + len(data) or chunk["nextOffset"] > result["size"]:
                 raise ToolError("Invalid download range response")
@@ -187,7 +196,7 @@ def download(client, source, target, transfer_id=None, overwrite=False):
                     target.unlink()
                 raise
         part.unlink()
-    client.call("files.download_finish", {"transferId": transfer_id}, retry=True)
+    client.call("files.download_finish", fields, retry=True)
     return {"path": str(target), "size": result["size"], "sha256": result["sha256"]}
 
 
@@ -270,6 +279,7 @@ def main():
         command.add_argument("source")
         command.add_argument("target")
         command.add_argument("--transfer-id")
+        command.add_argument("--console-session-id", help="Use the captured app or shell host console identity")
         command.add_argument("--overwrite", action="store_true")
     command = commands.add_parser("update")
     command.add_argument("apk", type=Path)
@@ -282,7 +292,8 @@ def main():
     elif args.command == "update":
         result = update(client, args.apk, args.update_id)
     else:
-        result = globals()[args.command](client, args.source, args.target, args.transfer_id, args.overwrite)
+        result = globals()[args.command](client, args.source, args.target, args.transfer_id, args.overwrite,
+                                         args.console_session_id)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

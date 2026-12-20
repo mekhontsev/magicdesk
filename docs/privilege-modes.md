@@ -269,6 +269,10 @@ authenticated client; additional grants cover:
 - Shell commands, terminals and background execution.
 - MagicDesk APK updates.
 
+An [upload or download](automation.md#file-transfers-and-updates) in a host
+console requires both the file grant and shell command access on every request.
+The console selects an existing executor, never a fallback to a different UID.
+
 These are operation gates, not isolation between mutually untrusted clients.
 Shell access can read and modify files; input can operate privileged UI.
 Grant changes affect subsequent requests, not rollback of accepted actions.

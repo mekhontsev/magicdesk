@@ -13,7 +13,7 @@ final class AutomationFollowUp {
 
     private static Observation observer(String name) {
         return switch (name) {
-            case "graphics.execute" -> (args, data) -> receipt(data, "get_operation", "operationId");
+            case "graphics.execute", "console.execute" -> (args, data) -> receipt(data, "get_operation", "operationId");
             case "guest.start", "guest.cancel" -> (args, data) -> receipt(data, "guest.status", "operationId");
             case "app.update" -> (args, data) -> receipt(data, "app.update_status", "updateId");
             case "dialog.show", "notification.post" -> (args, data) -> receipt(data, "interaction.result", "requestId");

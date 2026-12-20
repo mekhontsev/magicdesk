@@ -177,7 +177,7 @@ final class AutomationCommandCatalog {
                                 .put("command", stringProperty("Shell command."))
                                 .put("directory", stringProperty("Optional absolute client working directory.")), "sessionId", "command")))
                 .put(readTool("get_operation", "Read command result",
-                        "Inspect or await a graphics.execute receipt. A running command is not cancelled on timeout. Keeps the latest 64 completed attempts in this runtime.",
+                        "Inspect or await a graphics.execute or background console.execute result. Timeout does not cancel. Keeps the latest 64 completed attempts in this runtime.",
                         objectSchema(new JSONObject().put("operationId", stringProperty("ID returned on acceptance."))
                                 .put("timeoutMillis", integerRangeProperty("Wait for exit; default 0.", 0, 30000)), "operationId")))
                 .put(actionTool("graphics.set_scale", "Set Linux interface scale",
@@ -954,31 +954,35 @@ final class AutomationCommandCatalog {
         }
     }
 
+    private static JSONObject transferFields() throws JSONException {
+        return new JSONObject().put("transferId", stringProperty("Client-generated unique id, 16-64 letters, digits, hyphens or underscores. Reuse only for retries of the same transfer."))
+                .put("consoleSessionId", stringProperty("Optional app or shell host console. Requires shell permission. Repeat on each request; after reconnect use the same executor and UID. Omit for default shell files."));
+    }
+
     private static void addTransferTools(JSONArray tools) throws JSONException {
-        final JSONObject id = stringProperty("Client-generated unique id, 16-64 letters, digits, hyphens or underscores. Reuse only for retries of the same transfer.");
         tools.put(actionTool("files.upload_begin", "Begin upload",
-                "Create a resumable upload for an ordinary shell-writable file. No destination is published until commit; idempotent for this transferId.",
-                objectSchema(new JSONObject().put("transferId", id).put("path", stringProperty("Absolute destination path."))
+                "Create a resumable upload for an ordinary writable file. No destination is published until commit; idempotent for this transferId. Omit consoleSessionId for app.update.",
+                objectSchema(transferFields().put("path", stringProperty("Absolute destination path."))
                         .put("size", integerProperty("Exact file length in bytes."))
                         .put("sha256", stringProperty("Expected SHA-256 digest."))
                         .put("overwrite", booleanProperty("Explicitly replace an existing ordinary file on commit; default false.")),
                         "transferId", "path", "size", "sha256")))
                 .put(actionTool("files.upload_chunk", "Upload chunk", "Write up to 128 KiB. Repeating acknowledged bytes is safe; different bytes or gaps are rejected.",
-                        objectSchema(new JSONObject().put("transferId", id).put("offset", integerProperty("Acknowledged byte offset."))
+                        objectSchema(transferFields().put("offset", integerProperty("Acknowledged byte offset."))
                                 .put("data", stringProperty("Base64-encoded binary chunk.")), "transferId", "offset", "data")))
                 .put(readTool("files.upload_status", "Upload status", "Read acknowledged upload position after reconnecting.",
-                        objectSchema(new JSONObject().put("transferId", id), "transferId")))
+                        objectSchema(transferFields(), "transferId")))
                 .put(actionTool("files.upload_commit", "Commit upload", "Verify size and SHA-256, then publish the file. Retrying a completed commit does not rewrite the destination.",
-                        objectSchema(new JSONObject().put("transferId", id), "transferId")))
+                        objectSchema(transferFields(), "transferId")))
                 .put(destructiveTool("files.upload_abort", "Abort upload", "Delete only the verified incomplete upload file. A committed destination is never deleted.",
-                        objectSchema(new JSONObject().put("transferId", id), "transferId")))
-                .put(readTool("files.download_begin", "Begin download", "Snapshot an ordinary shell-readable file and its SHA-256. Download sessions survive reconnection and app restart.",
-                        objectSchema(new JSONObject().put("transferId", id).put("path", stringProperty("Absolute source path.")), "transferId", "path")))
+                        objectSchema(transferFields(), "transferId")))
+                .put(readTool("files.download_begin", "Begin download", "Snapshot an ordinary readable file and its SHA-256. Download sessions survive reconnection and app restart.",
+                        objectSchema(transferFields().put("path", stringProperty("Absolute source path.")), "transferId", "path")))
                 .put(readTool("files.download_chunk", "Download chunk", "Read a bounded file range. Rejects changed files; the client must verify the final SHA-256.",
-                        objectSchema(new JSONObject().put("transferId", id).put("offset", integerProperty("Byte offset."))
+                        objectSchema(transferFields().put("offset", integerProperty("Byte offset."))
                                 .put("length", integerRangeProperty("Chunk bytes; default 131072.", 1, 131072)), "transferId", "offset")))
                 .put(actionTool("files.download_finish", "Finish download", "Release a download session after verifying the local file; never modifies the source.",
-                        objectSchema(new JSONObject().put("transferId", id), "transferId")));
+                        objectSchema(transferFields(), "transferId")));
     }
 
     private static JSONObject pointerPosition() throws JSONException {
@@ -1112,26 +1116,29 @@ final class AutomationCommandCatalog {
                                 .put("linuxSessionId", stringProperty("Exact connected Linux session; omit for a host console.")))
                                 .put("not", requiredOnly("backend", "linuxSessionId"))))
                 .put(readTool("console.list", "List headless consoles", "List retained console identities, environment and current directory.", emptySchema()))
-                .put(actionTool("console.cancel", "Cancel console command", "Cancel the current command and its owned jobs. Retain the console id; the next command starts a fresh shell in the same captured environment and last known directory.", sessionSchema()))
+                .put(actionTool("console.cancel", "Cancel console command", "Cancel the current command and its owned jobs. Retain the console id; the next command starts a fresh shell in the same captured environment and last known directory.",
+                        objectSchema(new JSONObject().put("sessionId", stringProperty("Console session id."))
+                                .put("operationId", stringProperty("Only cancel this exact active command.")), "sessionId")))
                 .put(actionTool(
                         "console.execute",
                         "Execute headless shell command",
-                        "Execute in a persistent non-PTY shell. Optional stdout sends raw bytes or PNG to a terminal/pane without returning them. stderr and exit code remain diagnostic. Closing this console cancels its command. Never replay an interrupted delivery automatically.",
+                        "Execute in a persistent non-PTY shell. Supply operationId to return immediately; use get_operation after reconnect. Otherwise wait for exit, optionally sending stdout to a terminal or pane. One command per console. Close cancels it. Never replay an interrupted command automatically.",
                         objectSchema(new JSONObject()
                                         .put("sessionId", stringProperty(
                                                 "Console session id."))
                                         .put("command", stringProperty(
                                                 "Shell command."))
+                                        .put("operationId", stringProperty("Unique client ID, 16-64 letters, digits, underscores or hyphens. Asynchronous text capture only."))
                                         .put("stdout", objectSchema(new JSONObject()
                                                 .put("terminalId", stringProperty("Retained terminal destination; exclusive with tmuxTarget."))
                                                 .put("tmuxTarget", stringProperty("Exact target from tmux.panes; exclusive with terminalId. PNG requires tmux allow-passthrough."))
                                                 .put("mimeType", enumProperty("Omit for raw terminal bytes; image/png encodes Kitty.", "image/png")))
                                                 .put("oneOf", eitherField("terminalId", "tmuxTarget"))),
-                                "sessionId", "command")))
+                                "sessionId", "command").put("not", requiredOnly("operationId", "stdout"))))
                 .put(readTool(
                         "console.status",
                         "Get console session",
-                        "Read a console session's current working directory.",
+                        "Read the working directory, executor and current command ownership.",
                         sessionSchema()))
                 .put(destructiveTool(
                         "console.close",
@@ -2015,7 +2022,8 @@ final class AutomationCommandCatalog {
             case "get_operation":
                 properties.put("operationId", stringProperty("Accepted attempt."))
                         .put("operation", stringProperty("Command type."))
-                        .put("sessionId", stringProperty("Originating graphical session."))
+                        .put("sessionId", stringProperty("Originating graphical or console session."))
+                        .put("workingDirectory", stringProperty("Confirmed console directory at command completion."))
                         .put("completed", booleanProperty("Terminal outcome received."))
                         .put("state", enumProperty("Command outcome.", "running", "succeeded", "failed", "cancelled"))
                         .put("elapsedMillis", integerProperty("Time since dispatch until observation or completion."))
@@ -2336,12 +2344,16 @@ final class AutomationCommandCatalog {
                         .put("linuxSessionId", nullableStringProperty("Captured Linux session, null for Android."))
                         .put("backend", nullableStringProperty("Host executor: app, shell or termux; null for a connected Linux session."))
                         .put("executorUid", nullableIntegerProperty("Host executor UID; null for a connected Linux session."))
+                        .put("busy", booleanProperty("A command owns this console."))
+                        .put("activeOperationId", stringProperty("Current background command receipt, if any."))
                         .put("available", booleanProperty("Captured execution context remains available."))
                         .put("workingDirectory", stringProperty(
                                 "Current directory."));
                 break;
             case "console.execute":
                 properties.put("sessionId", stringProperty("Session id."))
+                        .put("operationId", stringProperty("Background command receipt for get_operation."))
+                        .put("accepted", booleanProperty("Background command was accepted, not necessarily completed."))
                         .put("exitCode", integerProperty("Command exit code."))
                         .put("output", stringProperty("Combined output."))
                         .put("stderr", stringProperty("Diagnostics when stdout is redirected."))

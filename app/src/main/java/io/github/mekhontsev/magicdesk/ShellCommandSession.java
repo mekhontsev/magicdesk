@@ -3,6 +3,7 @@ package io.github.mekhontsev.magicdesk;
 import java.io.IOException;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 final class ShellCommandSession implements AutoCloseable {
     private final CommandExecutor mExecutor;
@@ -38,14 +39,20 @@ final class ShellCommandSession implements AutoCloseable {
 
     // Serialize directory preparation, execution and state commit together.
     // close/cancel deliberately do not acquire this monitor.
-    synchronized ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout)
+    ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout)
+            throws IOException {
+        return execute(command, stdout, () -> false);
+    }
+
+    synchronized ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout,
+            BooleanSupplier cancelled)
             throws IOException {
         if (command == null || command.trim().isEmpty() || command.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("missing or invalid console command");
         }
         final long generation = mResetGeneration.get();
         try {
-            final var result = mExecutor.execute(wrap(command, stdout != null), stdout);
+            final var result = mExecutor.execute(wrap(command, stdout != null), stdout, cancelled);
             mWorkingDirectory = requireDirectory(result.workingDirectory());
             mDirectoryChangePending = generation != mResetGeneration.get();
             return result;
@@ -88,6 +95,11 @@ final class ShellCommandSession implements AutoCloseable {
 
     interface CommandExecutor {
         ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout) throws IOException;
+        default ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout,
+                BooleanSupplier cancelled) throws IOException {
+            if (cancelled.getAsBoolean()) throw new IOException("console command was stopped");
+            return execute(command, stdout);
+        }
         default void cancelCurrent() { }
         default void close() { }
     }

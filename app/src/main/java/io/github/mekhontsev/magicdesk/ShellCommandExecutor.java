@@ -34,13 +34,16 @@ final class ShellCommandExecutor
 
     @Override public ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout)
             throws IOException {
+        return execute(command, stdout, () -> false);
+    }
+
+    @Override public ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout,
+            java.util.function.BooleanSupplier cancelled)
+            throws IOException {
         CommandStream stream;
         synchronized (mStateLock) {
             if (mClosed) throw new IOException("console shell is closed");
-            if (mCancelled) {
-                mCancelled = false;
-                throw new IOException("console command was stopped");
-            }
+            if (cancelled.getAsBoolean()) throw new IOException("console command was stopped");
             mCommandActive = true;
             stream = mStream;
         }
@@ -78,8 +81,7 @@ final class ShellCommandExecutor
         final CommandStream stream;
         synchronized (mStateLock) {
             if (mClosed) return;
-            mCancelled = true;
-            if (!mCommandActive) return;
+            mCancelled = mCommandActive;
             stream = mStream;
             mStream = null;
         }

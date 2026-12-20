@@ -13,6 +13,23 @@ spec.loader.exec_module(mcp)
 
 
 class ClientTest(unittest.TestCase):
+    def test_console_identity_follows_every_transfer_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "data"
+            path.write_bytes(b"abc")
+            client = Mock()
+            client.call.side_effect = [
+                {"state": "active", "offset": 0, "chunkBytes": 3},
+                {"state": "active", "offset": 3}, {"state": "completed"},
+                {"state": "active", "size": 3, "sha256": mcp.digest(path)},
+                {"data": "YWJj", "nextOffset": 3}, {},
+            ]
+            mcp.upload(client, path, "/input", console_session_id="console-test")
+            mcp.download(client, "/input", path.with_name("copy"), console_session_id="console-test")
+            self.assertEqual(len(client.call.call_args_list), 6)
+            for request in client.call.call_args_list:
+                self.assertEqual(request.args[1]["consoleSessionId"], "console-test")
+
     def test_per_call_request_bound_does_not_mutate_client(self):
         client = mcp.Client("http://127.0.0.1:8765/mcp", "token", timeout=270, request_timeout=240)
         client.opener = Mock()

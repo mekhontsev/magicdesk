@@ -1048,7 +1048,7 @@ bridge's own PID and X11 XID or connection-local Wayland xdg-toplevel ID.
 It is not a trusted handle or a claim that the outer compositor can enumerate
 a nested desktop's clients. This inspection needs `content`, not shell access.
 
-After `graphics.execute`, call `get_operation` with the returned `operationId`
+After `graphics.execute` or a background `console.execute`, call `get_operation` with the returned `operationId`
 and optional `timeoutMillis` (0-30000). A pending result is `running`; the
 wait never cancels the command. `succeeded`, `failed` and `cancelled` are
 terminal. Check `exitCode` when available, `error` and the bounded output
@@ -1200,7 +1200,27 @@ shows retained identities and availability. `console.cancel` cancels owned jobs
 but retains the console ID; its next command starts a fresh shell in the same
 environment and last known directory. Shell-local exports are lost on cancel.
 `console.execute` normally returns bounded combined text output and exit status.
-Its optional `stdout` object selects exactly one `terminalId` or `tmuxTarget`.
+For long commands, generate a unique `operationId` (16-64 ASCII letters, digits,
+underscores or hyphens) **before** sending the request:
+
+```json
+{"sessionId":"<console id>","operationId":"build_7127e01259f84b9b","command":"make check"}
+```
+
+With this field, acceptance returns immediately. Call `get_operation` with
+that ID even if the submission response was lost. A timeout does not cancel
+execution. An unknown ID is not proof that the command never ran. Never
+replay it automatically. IDs still in the active set or the last 64 completed
+receipts cannot be reused. Receipts survive reconnect, not runtime restart.
+The result includes the exit code and confirmed working directory when known,
+plus up to 16,384 characters of output and an `outputTruncated` flag.
+
+One command at a time owns a console. `console.status` reports `busy` and,
+for background work, `activeOperationId`. Supply the same `operationId` to
+`console.cancel` to avoid stopping a subsequent command. Use another console
+for concurrent work. Background execution and stdout redirection are exclusive.
+
+The synchronous command's optional `stdout` object selects exactly one `terminalId` or `tmuxTarget`.
 Omit `mimeType` to send raw terminal bytes; `image/png` encodes PNG as Kitty.
 Redirected stdout is not copied into the response: `stderr`, `stderrTruncated`
 and `stdoutDelivery` report diagnostics and PTY delivery separately from
@@ -1672,6 +1692,16 @@ the UI preparation checkbox is not a restriction on arbitrary shell/D-Bus use.
 
 ## File Transfers and Updates
 
+Transfers use the privileged file service by default. To use an open Android
+host console's identity, pass its `consoleSessionId` on **every** upload or
+download request, including retries, status, commit and cleanup. This requires
+`shell` in addition to the corresponding file grant. An `app` console uses
+the application UID directly, without the privileged service. A `shell`
+console requires its captured service UID. After a restart, open a new console
+with the same backend and UID to resume. Termux and connected Linux consoles
+are rejected: their paths are not Android host paths. Console-scoped uploads
+cannot be consumed by `app.update`.
+
 `files.upload_begin` takes a client-generated `transferId`, absolute destination
 `path`, exact byte `size`, expected `sha256`, and explicit `overwrite` (default
 false). `files.upload_chunk` writes base64 chunks of at most 128 KiB at the
@@ -1682,7 +1712,7 @@ completed commit never rewrites the destination. `files.upload_abort` removes
 only an incomplete upload, not a published file. The destination must be
 shell-writable; arbitrary private application files do not become accessible.
 
-`files.download_begin` snapshots an ordinary shell-readable path and its
+`files.download_begin` snapshots an ordinary file readable by that executor and its
 SHA-256. `files.download_chunk` reads bounded ranges, detecting changed file
 identity, size or modification time. The client must verify the final digest
 and call `files.download_finish`; it can also finish an abandoned download.
@@ -1732,7 +1762,9 @@ python scripts/mcp-client.py --token-file /private/mcp-token update app/build/ou
 ```
 
 For a network listener, add `--endpoint http://PRIVATE_IP:PORT/mcp` and
-`--allow-plaintext-network` only on the approved LAN/VPN. `--transfer-id` resumes
+`--allow-plaintext-network` only on the approved LAN/VPN. Add
+`--console-session-id ID` to `upload` or `download` for console-scoped files.
+`--transfer-id` resumes
 uploads/downloads; `--update-id` resumes observation of an update. Expiring the
 client deadline leaves the operation's outcome pending, not cancelled.
 The client uses an unpublished upload. Android owns its separate

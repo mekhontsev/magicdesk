@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** An explicitly selected command identity, captured once and never silently elevated or replaced. */
 final class CommandExecution {
     private static final ExecutorService WORK = Executors.newCachedThreadPool(r -> new Thread(r, "CommandExecution"));
+    static void dispatch(Runnable command) { WORK.execute(command); }
     interface Completion { void complete(int exitCode, String output, Throwable error); }
     interface DetailedCompletion { void complete(ShellCommandOutput.Result result, Throwable error); }
     final DesktopExecBackend backend;
@@ -100,7 +101,7 @@ final class CommandExecution {
             DetailedCompletion completion) {
         ShellCommandSession session = session(directory);
         AtomicBoolean closed = new AtomicBoolean();
-        WORK.execute(() -> {
+        dispatch(() -> {
             ShellCommandOutput.Result result = null;
             Throwable failure = null;
             try (session) {
