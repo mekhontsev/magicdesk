@@ -41,7 +41,7 @@ while IFS= read -r library; do
     require_library "$library"
 done < "$project_dir/audio-runtime/native-libraries.txt"
 
-for helper in uinput_bridge pty_bridge mksh service_launcher process_signal screenrecord guest_files command_client command_bridge linux_settings \
+for helper in uinput_bridge pty_bridge mksh curl ssh service_launcher process_signal screenrecord guest_files command_client command_bridge linux_settings \
         descriptors window_x11 window_wayland window_frames \
         wayland_executor wayland_client graphics_host venus_server venus_icd venus_probe; do
     require_library "libmagicdesk_$helper.so"

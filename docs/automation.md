@@ -3,7 +3,7 @@
 MagicDesk exposes shared services and managed Desktop through one typed action
 boundary with three adapters:
 
-- a Model Context Protocol (MCP) server with loopback and optional network access;
+- a Model Context Protocol (MCP) server with loopback, optional LAN and [remote SSH access](remote-mcp.md);
 - the built-in `magicdesk` CLI for MagicDesk-launched shells and scripts;
 - Android App Functions for authorized system agents on Android 16 and newer.
 
@@ -113,7 +113,7 @@ the client if it caches discovery. Keep the existing endpoint and token.
 
 ### Direct Network Access
 
-**Network MCP access** is opt-in. Select a currently available private IPv4
+**MCP access over local network** is opt-in. Select a currently available private IPv4
 interface and a port from 1024 through 65535. The server binds that concrete
 address, never a wildcard. Interface changes use network callbacks, not a
 background polling loop. An unavailable interface leaves network access stopped
@@ -142,6 +142,13 @@ does not provide encryption or make other users of the LAN trustworthy.
 File transfer and update clients can use `scripts/mcp-client.py` without ADB.
 Supply the token through `MAGICDESK_TOKEN` or `--token-file`, not command-line
 arguments. Non-loopback HTTP requires `--allow-plaintext-network` explicitly.
+
+### Remote Access Over SSH
+
+[Remote MCP access](remote-mcp.md) connects out to an SSH server. It does not
+enable LAN access or forward the local MCP listener. The controller checks the
+phone certificate before transmitting credentials, including when both peers
+use the same SSH server. The phone needs no additional app or SSH server.
 
 ### Starting After a Phone Reboot
 
@@ -186,8 +193,8 @@ opens desktop or takes HOME, and disabled automation remains disabled.
 For APK replacements performed by other installers, the manifest receiver for Android's protected
 `MY_PACKAGE_REPLACED` event restores enabled automation. It starts the existing
 foreground service without opening an Activity, starting desktop, or taking
-HOME. Disabled automation stays disabled. This applies equally to local and
-network listeners. Clients reconnect to their existing endpoint and token;
+HOME. Disabled automation stays disabled. This applies to local, network and
+remote access. Clients reconnect with their existing configuration;
 the server cannot reload a client's cached tool schemas for it.
 
 Firmware autostart restrictions can suppress that broadcast. If it is blocked,
@@ -202,10 +209,10 @@ or changes to the device's battery and autostart settings.
 currently permitted. Every description names its required permission. The
 listener checks its current permission set on every invocation, before calling
 the shared backend. Disallowed calls return `TOOL_DISABLED` with the missing
-permission and `local` or `network` scope. Changing permissions does not change
+permission and `local`, `network` or `remote` scope. Changing permissions does not change
 the catalog and does not require restarting the AI session.
 
-Both listeners default to authenticated observation only: device/runtime state,
+All three scopes default to authenticated observation only: device/runtime state,
 task and application lists, diagnostic reports, and bounded event traces.
 These observations can contain application names and are not anonymous data.
 Each listener independently grants:
@@ -228,7 +235,7 @@ These are command capabilities, not isolated sandboxes: shell, input, UI control
 and code replacement can have broad effects or reach other application features.
 Grant them only to trusted clients. Revocation applies to subsequent calls;
 already accepted operations may finish. Disabling MCP resets permissions and
-disables its network access. Command sessions belong to the shared runtime,
+disables network and remote access. Command sessions belong to the shared runtime,
 not a listener; explicit session close or runtime exit releases them.
 Tokens remain private and stable.
 
@@ -263,6 +270,25 @@ curl -fsS http://127.0.0.1:8080/health
 The [Linux installer](shroot.md#linux-installer) verifies recipe archives
 before replacing their cached copies. A plain `curl -o FILE` does not provide
 that guarantee.
+
+### SSH Client
+
+User and Shell include the Dropbear SSH client and key generator. They run as
+the current console identity, not as the remote MCP transport. The APK does
+not start an SSH server. Termux and Linux sessions use their own clients.
+
+```sh
+ssh user@host
+mkdir -p "$HOME/.ssh"
+dropbearkey -t ed25519 -f "$HOME/.ssh/id_dropbear"
+dropbearkey -y -f "$HOME/.ssh/id_dropbear"
+ssh -i "$HOME/.ssh/id_dropbear" user@host
+```
+
+Verify the host fingerprint on first login. Install only the public key on the
+server. Use `ssh -h` for supported options: this is not OpenSSH and its key
+format and configuration options differ. Console keys and known hosts are
+separate from the phone's [remote MCP identity](remote-mcp.md).
 
 ### Application Commands
 
@@ -1399,7 +1425,7 @@ Prefer the existing semantic MagicDesk controls for Start, taskbar and menus.
 `linux.list`, `ui.inspect`, `ui.wait` and `ui.read_text` require the `content` permission. They can read text
 from other apps; password text and descriptions are redacted. The other commands
 require `input_tests`, except `ui.prepare`, `linux.inspect`, `linux.launch` and
-`device.set_black_screen` as listed above. These grants are independent for local and network
+`device.set_black_screen` as listed above. These grants are independent for local, network and remote
 clients. UI strings and entered text are not logged or added to diagnostics.
 Content revoked during a wait is not returned to the client.
 
@@ -1761,7 +1787,8 @@ python scripts/mcp-client.py --token-file /private/mcp-token download /sdcard/Do
 python scripts/mcp-client.py --token-file /private/mcp-token update app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For a network listener, add `--endpoint http://PRIVATE_IP:PORT/mcp` and
+For [remote access](remote-mcp.md), replace `--token-file FILE` with
+`--remote PROFILE`. For a network listener, add `--endpoint http://PRIVATE_IP:PORT/mcp` and
 `--allow-plaintext-network` only on the approved LAN/VPN. Add
 `--console-session-id ID` to `upload` or `download` for console-scoped files.
 `--transfer-id` resumes
@@ -1774,7 +1801,7 @@ as `user_action_required`, never silently bypassed or auto-approved.
 Host client protocol fixtures run with:
 
 ```sh
-python -m unittest discover -s scripts/tests -p test_mcp_client.py
+python -m unittest discover -s scripts/tests -p 'test_mcp*.py'
 ```
 
 ## Android Integration
@@ -2072,6 +2099,8 @@ Read-only resources are available at `magicdesk://state`,
 - Loopback and optional network listeners have independent bindings, tokens
   and live permission policies. Network binds one selected private IPv4 address,
   not a wildcard, and its HTTP traffic is unencrypted.
+- Remote access uses an independent loopback TLS listener, credential and grants
+  behind an outbound SSH forward. It rejects browser Origin headers.
 - A 256-bit token authenticates every request with constant-time comparison.
 - Supplied browser origins are validated against the listener's binding policy;
   network requests must use the exact bound origin.

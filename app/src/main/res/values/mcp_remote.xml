@@ -1,0 +1,18 @@
+<resources>
+    <string name="mcp_remote">Remote MCP access</string>
+    <string name="mcp_remote_permissions">Remote MCP permissions</string>
+    <string name="mcp_remote_phone_key">Phone public key</string>
+    <string name="mcp_remote_forget">Forget remote client</string>
+    <string name="mcp_remote_paused">Paired, access off</string>
+    <string name="mcp_remote_unpaired">Not paired</string>
+    <string name="mcp_remote_connecting">Connecting to %1$s</string>
+    <string name="mcp_remote_ready">Ready via %1$s</string>
+    <string name="mcp_remote_retry">Reconnecting to %1$s</string>
+    <string name="mcp_remote_rejected">SSH tunnel failed: %1$s</string>
+    <string name="mcp_remote_identity">Device key unavailable</string>
+    <string name="mcp_remote_code">Pairing invitation</string>
+    <string name="mcp_remote_explain">Share the phone public key with a trusted controller first. Paste its SSH invitation here.</string>
+    <string name="mcp_remote_invalid">Invalid invitation</string>
+    <string name="mcp_remote_confirm">Pair with this client via %1$s? It can read device status, app and task lists, events and diagnostics. Other permissions are off by default.</string>
+    <string name="mcp_remote_revoke">Disconnect this client and remove its permissions? Accepted operations may finish.</string>
+</resources>

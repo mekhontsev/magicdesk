@@ -1,0 +1,7 @@
+#!@SH@
+for arg do
+    case "$arg" in
+        -c|-E|-S) exec "@CMAKE_C_COMPILER@" @target_flags@ "$@" ;;
+    esac
+done
+exec "@CMAKE_C_COMPILER@" @target_flags@ "$@" @CMAKE_EXE_LINKER_FLAGS@

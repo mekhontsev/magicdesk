@@ -13,8 +13,13 @@ final class MagicDeskMcpPreferences {
 
     private static final String PREFERENCES = "magicdesk_mcp";
     private static final String ENABLED = "enabled";
-    private static final String LOCAL_ACCESS = "local_access";
-    private static final String NETWORK_ACCESS = "network_access";
+    enum Scope {
+        LOCAL, NETWORK, REMOTE;
+        final String id = name().toLowerCase(java.util.Locale.ROOT);
+        final String key = id + "_access";
+    }
+    private static final String REMOTE_PAIR = "remote_pair";
+    private static final String REMOTE_ENABLED = "remote_enabled";
     private static final String TOKEN = "token";
     private static final String NETWORK_ENABLED = "network_enabled";
     private static final String NETWORK_INTERFACE = "network_interface";
@@ -32,13 +37,14 @@ final class MagicDeskMcpPreferences {
         final SharedPreferences preferences = preferences(context);
         return new Values(
                 preferences.getBoolean(ENABLED, false),
-                new McpAccessPolicy(preferences.getStringSet(LOCAL_ACCESS, java.util.Set.of())),
-                new McpAccessPolicy(preferences.getStringSet(NETWORK_ACCESS, java.util.Set.of())),
+                access(context, Scope.LOCAL), access(context, Scope.NETWORK),
                 storedToken(preferences, TOKEN),
                 preferences.getBoolean(NETWORK_ENABLED, false),
                 preferences.getString(NETWORK_INTERFACE, ""),
                 preferences.getInt(NETWORK_PORT, PORT),
-                storedToken(preferences, NETWORK_TOKEN));
+                storedToken(preferences, NETWORK_TOKEN),
+                preferences.getBoolean(REMOTE_ENABLED, false),
+                preferences.getString(REMOTE_PAIR, ""), access(context, Scope.REMOTE));
     }
 
     static String endpoint() {
@@ -64,9 +70,34 @@ final class MagicDeskMcpPreferences {
         return storedToken(prefs, network ? NETWORK_TOKEN : TOKEN);
     }
 
-    static synchronized McpAccessPolicy access(Context context, boolean network) {
+    static synchronized McpAccessPolicy access(Context context, Scope scope) {
         SharedPreferences prefs = preferences(context);
-        return new McpAccessPolicy(prefs.getStringSet(network ? NETWORK_ACCESS : LOCAL_ACCESS, java.util.Set.of()));
+        return new McpAccessPolicy(prefs.getStringSet(scope.key, java.util.Set.of()));
+    }
+
+    static synchronized boolean remoteActive(Context context, String pairing) {
+        var prefs = preferences(context);
+        return !pairing.isEmpty() && prefs.getBoolean(ENABLED, false)
+                && prefs.getBoolean(REMOTE_ENABLED, false) && pairing.equals(prefs.getString(REMOTE_PAIR, ""));
+    }
+
+    static synchronized boolean pairRemote(Context context, String pairing) {
+        var prefs = preferences(context);
+        if (!prefs.getBoolean(ENABLED, false) || pairing.isBlank()) return false;
+        return prefs.edit().putString(REMOTE_PAIR, pairing).putBoolean(REMOTE_ENABLED, true)
+                .remove(Scope.REMOTE.key).commit();
+    }
+
+    static synchronized boolean setRemoteEnabled(Context context, boolean enabled) {
+        var prefs = preferences(context);
+        if (enabled && (!prefs.getBoolean(ENABLED, false) || prefs.getString(REMOTE_PAIR, "").isEmpty()))
+            return false;
+        return prefs.edit().putBoolean(REMOTE_ENABLED, enabled).commit();
+    }
+
+    static synchronized boolean unpairRemote(Context context) {
+        return preferences(context).edit().remove(REMOTE_PAIR).remove(REMOTE_ENABLED)
+                .remove(Scope.REMOTE.key).commit();
     }
 
     static synchronized boolean setEnabled(
@@ -75,17 +106,17 @@ final class MagicDeskMcpPreferences {
         final SharedPreferences.Editor editor = prefs.edit().putBoolean(ENABLED, enabled);
         if (enabled && storedToken(prefs, TOKEN).isEmpty()) editor.putString(TOKEN, newToken());
         if (!enabled) {
-            editor.remove(LOCAL_ACCESS);
-            editor.remove(NETWORK_ACCESS);
+            for (Scope scope : Scope.values()) editor.remove(scope.key);
+            editor.remove(REMOTE_ENABLED);
             editor.putBoolean(NETWORK_ENABLED, false);
         }
         return editor.commit();
     }
 
-    static synchronized boolean setAccess(final Context context, final boolean network,
+    static synchronized boolean setAccess(final Context context, final Scope scope,
             final java.util.Set<String> permissions) {
         return preferences(context).edit()
-                .putStringSet(network ? NETWORK_ACCESS : LOCAL_ACCESS,
+                .putStringSet(scope.key,
                         new McpAccessPolicy(permissions).names()).commit();
     }
 
@@ -140,6 +171,9 @@ final class MagicDeskMcpPreferences {
         final String networkInterface;
         final int networkPort;
         final String networkToken;
+        final boolean remoteEnabled;
+        final String remotePair;
+        final McpAccessPolicy remoteAccess;
 
         Values(
                 final boolean enabled,
@@ -149,7 +183,7 @@ final class MagicDeskMcpPreferences {
                 final boolean networkEnabled,
                 final String networkInterface,
                 final int networkPort,
-                final String networkToken) {
+                final String networkToken, boolean remoteEnabled, String remotePair, McpAccessPolicy remoteAccess) {
             this.enabled = enabled;
             this.localAccess = localAccess;
             this.networkAccess = networkAccess;
@@ -158,6 +192,9 @@ final class MagicDeskMcpPreferences {
             this.networkInterface = networkInterface == null ? "" : networkInterface;
             this.networkPort = networkPort;
             this.networkToken = networkToken == null ? "" : networkToken;
+            this.remoteEnabled = remoteEnabled;
+            this.remotePair = remotePair;
+            this.remoteAccess = remoteAccess;
         }
     }
 }

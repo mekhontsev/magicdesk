@@ -27,7 +27,20 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self, endpoint, token, timeout=300, allow_plaintext=False, request_timeout=120):
+    def __init__(self, endpoint=None, token=None, timeout=300, allow_plaintext=False, request_timeout=120,
+                 *, remote=None):
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ToolError("Reconnect timeout must be finite and positive")
+        if not math.isfinite(request_timeout) or request_timeout <= 0:
+            raise ToolError("Request timeout must be finite and positive")
+        self.timeout = timeout
+        self.request_timeout = request_timeout
+        self.sequence = 0
+        if remote is not None:
+            if endpoint is not None or token is not None or allow_plaintext:
+                raise ToolError("Remote MCP has its own identity and requires TLS")
+            self.post = remote.post
+            return
         url = urllib.parse.urlsplit(endpoint)
         if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
             raise ToolError("Expected an HTTP(S) endpoint without embedded credentials")
@@ -39,16 +52,17 @@ class Client:
             raise ToolError("Unencrypted network transport requires --allow-plaintext-network (use a trusted test LAN or protected VPN)")
         if not token or "\n" in token or "\r" in token:
             raise ToolError("A valid MCP bearer token is required")
-        if not math.isfinite(timeout) or timeout <= 0:
-            raise ToolError("Reconnect timeout must be finite and positive")
-        if not math.isfinite(request_timeout) or request_timeout <= 0:
-            raise ToolError("Request timeout must be finite and positive")
         self.endpoint = endpoint
         self.token = token
-        self.timeout = timeout
-        self.request_timeout = request_timeout
-        self.sequence = 0
         self.opener = urllib.request.build_opener(NoRedirect())
+        self.post = self._direct
+
+    def _direct(self, body, timeout):
+        request = urllib.request.Request(self.endpoint, data=body, headers={
+            "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+            "Authorization": "Bearer " + self.token})
+        with self.opener.open(request, timeout=timeout) as response:
+            return response.read(2 * 1024 * 1024 + 1)
 
     def call(self, name, arguments=None, retry=False, deadline=None, *, request_timeout=None):
         return self.call_result(name, arguments, retry, deadline,
@@ -65,15 +79,11 @@ class Client:
             self.sequence += 1
             body = json.dumps({"jsonrpc": "2.0", "id": self.sequence, "method": "tools/call",
                                "params": {"name": name, "arguments": arguments or {}}}).encode()
-            request = urllib.request.Request(self.endpoint, data=body, headers={
-                "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                "Authorization": "Bearer " + self.token})
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("MCP reconnect deadline expired; operation outcome may still be pending")
             try:
-                with self.opener.open(request, timeout=min(request_timeout, remaining)) as response:
-                    payload = response.read(2 * 1024 * 1024 + 1)
+                payload = self.post(body, min(request_timeout, remaining))
                 if len(payload) > 2 * 1024 * 1024:
                     raise ToolError("MCP response exceeds client limit")
                 rpc = json.loads(payload)
@@ -266,7 +276,9 @@ def update(client, apk, update_id=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--endpoint", default="http://127.0.0.1:8765/mcp")
+    address = parser.add_mutually_exclusive_group()
+    address.add_argument("--endpoint", default="http://127.0.0.1:8765/mcp")
+    address.add_argument("--remote", type=Path, help="Paired remote MCP profile")
     parser.add_argument("--token-file", type=Path, help="Defaults to MAGICDESK_TOKEN environment variable")
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--allow-plaintext-network", action="store_true")
@@ -285,15 +297,27 @@ def main():
     command.add_argument("apk", type=Path)
     command.add_argument("--update-id")
     args = parser.parse_args()
-    token = args.token_file.read_text().strip() if args.token_file else os.environ.get("MAGICDESK_TOKEN", "")
-    client = Client(args.endpoint, token, args.timeout, args.allow_plaintext_network)
-    if args.command == "call":
-        result = client.call(args.tool, json.loads(args.arguments))
-    elif args.command == "update":
-        result = update(client, args.apk, args.update_id)
+    remote = None
+    if args.remote:
+        if args.token_file or args.allow_plaintext_network:
+            parser.error("--remote supplies its own identity and requires TLS")
+        from mcp_remote import Remote
+        remote = Remote(args.remote)
+        client = Client(timeout=args.timeout, remote=remote)
     else:
-        result = globals()[args.command](client, args.source, args.target, args.transfer_id, args.overwrite,
-                                         args.console_session_id)
+        token = args.token_file.read_text().strip() if args.token_file else os.environ.get("MAGICDESK_TOKEN", "")
+        client = Client(args.endpoint, token, args.timeout, args.allow_plaintext_network)
+    try:
+        if args.command == "call":
+            result = client.call(args.tool, json.loads(args.arguments))
+        elif args.command == "update":
+            result = update(client, args.apk, args.update_id)
+        else:
+            result = globals()[args.command](client, args.source, args.target, args.transfer_id, args.overwrite,
+                                             args.console_session_id)
+    finally:
+        if remote is not None:
+            remote.close()
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

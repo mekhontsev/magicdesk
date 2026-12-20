@@ -70,6 +70,9 @@ jobs:
       - name: Verify APK boundary fixtures
         run: python3 -m unittest discover -s scripts/tests -p test_verify_apks.py
 
+      - name: Verify MCP clients
+        run: python3 -m unittest discover -s scripts/tests -p 'test_mcp*.py'
+
       - name: Verify Shroot application integration
         env:
           PYTHONPATH: tests/shroot

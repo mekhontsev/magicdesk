@@ -132,7 +132,12 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   to one selected private IPv4 interface and port. Network callbacks reconcile
   address changes only while network access is enabled; there is no poller.
   Network listener failure does not stop loopback or close the shared backend.
-  Stopping MCP closes its listeners, client sockets and HTTP workers.
+  `McpRemoteAccess` owns the optional outbound SSH child and a separate
+  loopback listener on a system-assigned port. It reports readiness on the
+  server's forwarding acknowledgement. Network changes replace the tunnel;
+  MCP never replays requests. TLS terminates inside `MagicDeskMcpHttpServer`
+  and every request checks the live pairing, including on reused connections.
+  Stopping MCP closes its listeners, tunnels, client sockets and HTTP workers.
   A closed transport cannot be restarted; enabling it again creates a new one.
   A user launch may first create the service in automation-only mode so an MCP
   client can connect before the privileged service is available. That mode owns only the

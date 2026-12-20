@@ -13,6 +13,16 @@ spec.loader.exec_module(mcp)
 
 
 class ClientTest(unittest.TestCase):
+    def test_remote_transport_is_exclusive_and_never_replays_commands(self):
+        remote = Mock()
+        with self.assertRaises(mcp.ToolError):
+            mcp.Client("http://127.0.0.1:8765/mcp", "token", remote=remote)
+        client = mcp.Client(remote=remote)
+        remote.post.side_effect = mcp.urllib.error.URLError("disconnected")
+        with self.assertRaises(mcp.urllib.error.URLError):
+            client.call("console.execute")
+        self.assertEqual(1, remote.post.call_count)
+
     def test_console_identity_follows_every_transfer_request(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "data"
