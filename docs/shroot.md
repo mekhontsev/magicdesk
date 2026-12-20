@@ -313,6 +313,10 @@ or Wayland compositor does not need the Shell executor's privileges. For display
 [X11](x11.md), [Wayland](wayland.md) and [Linux audio](audio.md). A separate
 Linux APK connects through [Connect to MagicDesk](linux-applications.md#optional-magicdesk-connection).
 
+To launch a graphical application from the command line, open a terminal
+inside the Linux desktop. A separate `shroot login` shell does not inherit
+the desktop's X11 or Wayland connection.
+
 ## Services And Containers
 
 ### Systemd, OpenRC and runit
