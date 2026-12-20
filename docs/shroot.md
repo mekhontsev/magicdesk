@@ -394,8 +394,6 @@ docker run --rm -it --platform linux/arm64 alpine:3.23 sh
 
 Guest root is not Android root. For rootless Podman, configure the guest
 account's subordinate IDs and install the UID-map helpers and `slirp4netns`.
-See the [container configurations](https://github.com/mekhontsev/shroot/blob/main/tests/validation-matrix.md#containers-and-virtual-machines)
-for tested engines, storage and networking backends.
 
 ### K3s
 
@@ -413,8 +411,6 @@ k3s kubectl get pods -A
 On later boots, start the same environment and init session. Its enabled
 systemd/OpenRC service reuses the datastore, credentials and local volumes;
 do not reinstall k3s. Check `systemctl status k3s` or `rc-service k3s status`.
-See the [MagicDesk boot and persistence test](../tests/shroot/test_k3s_boot.py)
-and [Shroot cluster coverage](https://github.com/mekhontsev/shroot/blob/main/tests/validation-matrix.md#k3s).
 
 ## Boundaries
 
@@ -433,5 +429,6 @@ desktop service works. Software rendering, a successful hardware probe and
 actual accelerated output are distinct results. A headless browser test does
 not check presentation, input or sound. Keep the browser sandbox enabled.
 
-- [MagicDesk recipe workflows](../tests/shroot/recipe-workflows.md): what was exercised through the Android launchers and displays.
-- [Shroot distribution matrix](https://github.com/mekhontsev/shroot/blob/main/tests/validation-matrix.md): runtime, containers, distributions and limits by executor.
+See [what Shroot runs](https://github.com/mekhontsev/shroot#what-it-runs) for
+workload examples. To check the installed APK, follow the
+[installer and environment workflows](../tests/shroot/recipe-workflows.md).

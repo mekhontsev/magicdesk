@@ -1,11 +1,8 @@
 """Matrix staging is distinct from both the installed store and a retained session."""
-import os
-import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from fixture_cleanup import finish_scratch_suite
-import test_steamos_install as steamos
 
 
 class ScratchSuiteTest(unittest.TestCase):
@@ -51,18 +48,3 @@ class ScratchSuiteTest(unittest.TestCase):
             if borrowed:
                 suite.command.assert_not_called()
             suite.finish.assert_called_once()
-
-    def test_steamos_uses_recipe_cache_unless_overridden_for_selected_identity(self):
-        for mode, flags in (('app', []), ('shell', ['--downloads', '/cache/with spaces'])):
-            suite = self.suite(mode)
-            suite.command.return_value = '/installed/real'
-            with patch.dict(os.environ, SHROOT_TEST_EXECUTOR=mode), patch.object(steamos, 'Suite', return_value=suite) as start, \
-                    patch.object(sys, 'argv', ['test_steamos_install', '--resume', *flags]):
-                steamos.main()
-            self.assertEqual(mode, start.call_args.kwargs['executor'])
-            install = suite.command.call_args_list[0].args[0]
-            self.assertIn('--resume', install)
-            if flags:
-                self.assertEqual(flags[-1], install[install.index('--downloads') + 1])
-            else:
-                self.assertNotIn('--downloads', install)

@@ -88,26 +88,18 @@ the successful Miracast direct-pointer path.
 
 ## Independent-Service Matrix
 
-Shroot has its own [device coverage and limits](shroot.md#coverage-and-limits)
-and [fixture commands](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md). On RM11/API 36 under
-UID 2000 these exercise glibc/musl userspaces, packages and OCI layers, concurrent
-launches, watches/IPC, debuggers, browser filters and X11/Wayland applications.
-App-UID resource, ABI, signal, debugger, Alpine k3s and sandboxed Chromium
-coverage is recorded separately in [host execution](https://github.com/mekhontsev/shroot/blob/develop/tests/host-execution.md).
-Results do not transfer between executors, distributions or kernels and are not
-Desktop self-test results. Remaining Shroot device gates include actual API 34/older
-kernels, Android with 16 KiB pages and actual root execution. Standalone ARM64
-Linux on Raspberry Pi 5 already has [16 KiB coverage](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md#qualified-hosts);
-that does not qualify Android firmware with the same page size. Installer GUI/Turnip recipes
-also need separate validation for each distribution/toolchain; a recipe's
-presence is not a passed desktop or GPU test.
+Use the [Android integration tests](../tests/shroot/README.md) to check Linux
+launches through MagicDesk. On RM11/API 36, Shell checks covered package and
+OCI workflows, concurrent launches and X11/Wayland applications. User checks
+included sandboxed Chromium and Alpine k3s. Record the executor, distribution,
+kernel and APK for each result. A pass in one configuration does not qualify
+another, and neither replaces Desktop self-tests.
 
-The [Shroot distribution matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md)
-tracks every installer OS separately: recipe/package setup, init, graphics,
-Docker/Podman, libvirt/QEMU, Flatpak/Snap browsers, portals, desktop applications
-and VS Code. It also covers nspawn, BuildKit, LXC, k3s and a focused LTP
-selection. Each scenario retains separate Shroot/Base status; historical or
-partial coverage is not current-build acceptance.
+Remaining Linux device checks include Android 14, older kernels, Android
+with 16 KiB pages and execution under the optional root service. Standalone
+[Shroot host results](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md#qualified-hosts)
+do not establish Android firmware compatibility. Check desktop startup and
+actual GPU output separately for each distribution and toolchain.
 
 - [ ] Complete [installer acceptance](../tests/shroot/recipe-workflows.md#installer-acceptance)
   with the packaged APK and default environment library: download the script,

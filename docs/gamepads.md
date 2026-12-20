@@ -94,6 +94,10 @@ the current gamepad contract.
 - `GamepadWireTest`: capability framing, normalization and optional launch export.
 - `UserGamepadQualification`: on-device User socket admission, the ready frame
   without a physical controller, and revocation without a privileged service.
+
+The [Shroot tests](https://github.com/mekhontsev/shroot/tree/develop/tests)
+cover the guest side:
+
 - `test_input_devices`: evdev/joydev, independent queues, copy failure,
   neutralization, hotplug, grab/revoke, overflow and rumble.
 - `test_input_uinput`: virtual-device lifetime, feedback acknowledgement/error,
@@ -104,17 +108,17 @@ the current gamepad contract.
   rollback and cross-thread force feedback, including owner-close cancellation.
 - `test_input_hotplug.py`: live SDL/libudev add, open and remove through the same
   guest device model.
-- `test_gamepad_sdl.py`: interactive axes, buttons, hat and button-triggered
-  vibration. Requires Python 3, SDL2 and the selected graphical client's normal
-  runtime dependencies inside the distribution. Debian Wayland clients need
-  `libegl1`, `libgl1`, `libgles2`, `libegl-mesa0`, `libgl1-mesa-dri` and a libdecor
-  plugin. SDL's software renderer can still use EGL for window presentation;
-  installing only Mesa's vendor library does not supply the GLVND loaders.
+
+For an end-to-end check, open an SDL2 gamepad tester in the guest and verify
+axes, buttons, the hat and button-triggered vibration. The Debian Wayland
+setup used `libegl1`, `libgl1`, `libgles2`, `libegl-mesa0`, `libgl1-mesa-dri`
+and a libdecor plugin. SDL's software renderer can still use EGL for window
+presentation; Mesa's vendor library alone does not supply the GLVND loaders.
 
 Physical verification includes the connected Xbox controller through Shroot/X11
 on RM11: buttons, sticks, triggers, D-pad and controller vibration. Multi-controller
 hardware and additional firmware coverage remain distinct from simulated buses.
-The same fixture creates and presents a Wayland window and discovers the
+The SDL2 test also creates and presents a Wayland window and discovers the
 controller in Debian with the distribution's software Mesa stack. Its Android
 host creation, protocol close and repeated launch in one retained session are
 checked through normal SDL destruction with a successful process exit. Native

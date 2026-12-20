@@ -130,10 +130,11 @@ only its library allowlist and license texts. A runtime exported with
   without changing system volume.
 - `audio-runtime/tests/admission.py`: rejected recording/module requests and
   native factory access, followed by successful playback through the same lease.
-- `LinuxAudioEnvironmentTest` and installer fixtures: literal environment values,
-  optional routes and guest session construction.
-- `test_installer_audio.py`: the installed desktop wrapper, private default sink,
-  volume/mute notifications during silent playback and owned-process cleanup.
+- `LinuxAudioEnvironmentTest`: literal environment values and optional audio routes.
+
+For an installed desktop, also check that the session selects its private
+default sink, reports volume and mute changes during silent playback, and
+stops its own audio processes on exit.
 
 Device tests use silence or an inaudible signal. They establish protocol and
 output operation, not a subjective listening or physical-speaker quality test.

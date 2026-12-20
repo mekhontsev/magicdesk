@@ -49,10 +49,11 @@ Compare good and bad builds on the same host, guest data and executor, isolating
 persistent changes. Identify the first bad change or report the verified bounds
 and what prevents narrowing them. Explain which coverage missed it.
 
-After each distribution matrix run, check prerequisites against the recipe
-in `vendor/shrootkit/shrootkit`, not incidental lab setup. Run the installer
-tests and exercise the relevant install or resume path. A working installed
-store or resume does not establish that a clean install works.
+When testing Linux installation or launch, check prerequisites against the
+recipe in `vendor/shrootkit/shrootkit`, not packages added by hand. For
+installer changes, run the relevant host tests and exercise the affected
+[APK workflow](tests/shroot/recipe-workflows.md#installer-acceptance).
+A successful resume does not establish that a clean install works.
 
 ## Runtime Contracts
 
@@ -184,7 +185,8 @@ Keep experiments in run artifacts and fixed-bug history in Git or release
 notes. Use current public names in commands, links and examples; refer older
 releases to tagged instructions. Document Android packaging, services and
 graphics here. Link to Shroot for engine contracts and ShrootKit for recipes.
-Keep recipe-specific fixture payloads with their MagicDesk drivers.
+Keep Android transport adapters and APK contract tests here. Document how to
+run them using the public checkout and state any device prerequisites.
 
 ## Branches and Releases
 

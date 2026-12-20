@@ -885,8 +885,6 @@ delivery. The Qt fixture is [`editor.qml`](../wayland-runtime/tests/toolkits/edi
 with `QT_QPA_PLATFORM=wayland` and `QT_WAYLAND_TEXT_INPUT_PROTOCOL=zwp_text_input_v3`.
 Optional `-e guestStore STORE -e keyboard XKB_DIRECTORY` selects the packaged
 guest runtime through the existing shell launch recipe instead of Termux.
-`tests/shroot/test_qt.py` prepares that invocation on an independent
-display, preserves the selected Android IME and records its protocol trace.
 
 The caller needs instrumentation permission. `--no-restart` retains the running
 application and its display resources. The fixture closes its guest session and

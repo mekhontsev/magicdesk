@@ -300,9 +300,9 @@ process tree without stopping the other package.
 The generated application and Linux both cold-start with MagicDesk force-stopped.
 Optional cross-UID checks cover X11 and Wayland offscreen rendering/input,
 X11 authentication and read-only credentials, PipeWire/Pulse playback, denied
-consent and connection revocation without terminating Linux. These are delivery
-and integration checks, not the full distribution matrix or API 34 device
-coverage. Android package sandboxing remains the isolation boundary.
+consent and connection revocation without terminating Linux. These checks cover
+the tested Alpine packages on Android 16, not other distributions or Android
+versions. Android package sandboxing remains the isolation boundary.
 
 A separate two-UID Android 16 fixture checks that Android denies the capsule
 a direct IP socket, Alpine installs packages with temporary web access, and a

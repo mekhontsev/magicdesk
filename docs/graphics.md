@@ -765,8 +765,7 @@ confirmation and cancellation, and Wayland handoff to a virtual-display viewer
 and back without restarting the client. Unit fixtures cover pixel strides,
 size limits, session closure and input release after errors. SteamOS Shell also
 has an approximately 20-minute offscreen Plasma session covering browser, editor,
-portal and process-tree shutdown; see the
-[distribution matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md).
+portal and process-tree shutdown.
 This is lifecycle coverage, not a video-latency or sustained-performance result.
 API 34 offscreen graphics still need device coverage.
 
@@ -825,10 +824,9 @@ missing-ioctl errors and permission denial. It covers exact pixels, cancellation
 GPU-gated submission, readback cancellation and balanced ownership. Native
 imports invoke no lease/completion notification callbacks. The Mesa helper test
 checks the native single-ioctl path, interrupted waits, actual completion,
-invalid descriptors and failure propagation. The
-[distribution evidence](https://github.com/mekhontsev/shroot/blob/develop/tests/distribution-evidence.md#linux-515-capability-profile)
-records sandboxed Chromium cold start, animation/video, reload and normal exit
-on Alpine and Debian with the bridge denied in both client and compositor.
+invalid descriptors and failure propagation. On Alpine and Debian, sandboxed
+Chromium passed cold start, animation and video playback, reload and normal
+exit with the bridge denied in both client and compositor.
 
 `wayland-dmabuf-test` exercises protocol advertisement, asynchronous/immediate
 creation, invalid requests, all four GPU-produced formats, scene retention,

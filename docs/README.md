@@ -57,14 +57,12 @@ For verification, choose the owner of the behavior:
 | What are you testing? | Where to start |
 | --- | --- |
 | Android tools, displays and managed Desktop | [Device coverage and outstanding checks](testing-backlog.md) |
-| Packaged APK, installer, catalog or graphical sessions | [MagicDesk integration tests](../tests/shroot/README.md) and [recipe workflows](../tests/shroot/recipe-workflows.md) |
+| Linux installer, catalog, graphical sessions and Capsule folders | [MagicDesk integration tests](../tests/shroot/README.md) and [APK workflows](../tests/shroot/recipe-workflows.md) |
 | Standalone native engine | [Shroot fixture guide](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md) |
-| An application on a particular distribution and executor | [Distribution matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md) and [supporting receipts](https://github.com/mekhontsev/shroot/blob/develop/tests/distribution-evidence.md) |
 
 ## Evidence and Project Policy
 
 - [Device-porting workflow](ai-assisted-device-porting.md)
-- [KWin and Weston package adaptation: scope, tests and limits](../tests/shroot/compositor-adaptation.md)
 - [Nubia vendor API audit](nubia-vendor-audit.md)
 - [Honor windowing API audit](honor-vendor-audit.md)
 - [Chrome custom-caption investigation](chrome-custom-caption-investigation.md)

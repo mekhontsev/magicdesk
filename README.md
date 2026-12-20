@@ -271,8 +271,7 @@ Omit `--gui` to keep the installed desktop. Use the same command to
 
 For a Kubernetes lab, run a Debian server and an Alpine agent on the same
 phone. Start with the [MagicDesk k3s setup](docs/shroot.md#k3s).
-For other workloads, see [what Shroot runs](https://github.com/mekhontsev/shroot#what-it-runs)
-and the [distribution matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md).
+For other workloads, see [what Shroot runs](https://github.com/mekhontsev/shroot#what-it-runs).
 
 ### Installed Apps In Start
 
@@ -687,12 +686,12 @@ architecture and verification. Start with:
 - [X11](docs/x11.md), [Wayland](docs/wayland.md) and [graphics](docs/graphics.md)
 - [Automation](docs/automation.md) and [desktop entries](docs/desktop-entries.md)
 - [Architecture](docs/architecture.md) and [compatibility](docs/compatibility.md)
-- [Device coverage](docs/testing-backlog.md) and [Shroot matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md)
+- [Device coverage](docs/testing-backlog.md) and [Linux integration checks](tests/shroot/README.md)
 
 ## Project
 
 - Author: [Dmitry Mekhontsev](https://github.com/mekhontsev)
 - Package: `io.github.mekhontsev.magicdesk`
-- Minimum APK SDK: 34; managed Desktop: 35; target SDK: 37
+- Minimum APK SDK: 30; managed Desktop: 35; target SDK: 37
 - License: [GNU GPLv3](LICENSE); see [licensing](docs/licensing.md) and
   [third-party notices](THIRD_PARTY_NOTICES.md).
