@@ -84,17 +84,14 @@ final class CommandExecution {
 
     ShellCommandSession session(String directory, boolean inheritCommandChannel) {
         requireCurrent();
-        String token = java.util.UUID.randomUUID().toString().replace("-", "");
-        return new ShellCommandSession(directory == null || directory.isEmpty() ? home : directory,
-                new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__",
-                        () -> {
-                            requireCurrent();
-                            return switch (backend) {
-                                case SHELL -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(context, inheritCommandChannel), uid);
-                                case APP -> new LocalCommandStream(context, inheritCommandChannel);
-                                case TERMUX -> new TermuxCommandStream(context, termux, inheritCommandChannel);
-                            };
-                        }), token);
+        return new ShellCommandSession(directory == null || directory.isEmpty() ? home : directory, () -> {
+            requireCurrent();
+            return switch (backend) {
+                case SHELL -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(context, inheritCommandChannel), uid);
+                case APP -> new LocalCommandStream(context, inheritCommandChannel);
+                case TERMUX -> new TermuxCommandStream(context, termux, inheritCommandChannel);
+            };
+        });
     }
 
     Closeable start(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,

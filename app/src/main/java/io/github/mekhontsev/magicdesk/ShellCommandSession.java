@@ -13,24 +13,26 @@ final class ShellCommandSession implements AutoCloseable {
     private volatile boolean mDirectoryChangePending = true;
 
     ShellCommandSession(String directory) {
-        this(directory, null, UUID.randomUUID().toString().replace("-", ""));
+        this(directory, () -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(
+                MagicDeskApplication.applicationContext(), true)));
     }
 
-    ShellCommandSession(String directory, boolean inheritCommandChannel) {
-        this(directory, null, UUID.randomUUID().toString().replace("-", ""), inheritCommandChannel);
+    ShellCommandSession(String directory, ShellCommandExecutor.StreamFactory streams) {
+        this(directory, UUID.randomUUID().toString().replace("-", ""),
+                marker -> new ShellCommandExecutor(marker, streams));
     }
 
     ShellCommandSession(String directory, CommandExecutor executor, String token) {
-        this(directory, executor, token, true);
+        this(directory, token, marker -> executor);
     }
 
-    private ShellCommandSession(String directory, CommandExecutor executor, String token, boolean inheritCommandChannel) {
+    private ShellCommandSession(String directory, String token, java.util.function.Function<String, CommandExecutor> factory) {
         if (token == null || !token.matches("[a-zA-Z0-9]+")) {
             throw new IllegalArgumentException("invalid console session token");
         }
         mWorkingDirectory = requireDirectory(directory);
         mMarker = "__MAGICDESK_CWD_" + token + "__";
-        mExecutor = executor == null ? new ShellCommandExecutor(mMarker, inheritCommandChannel) : executor;
+        mExecutor = factory.apply(mMarker);
     }
 
     String workingDirectory() { return mWorkingDirectory; }
@@ -86,7 +88,8 @@ final class ShellCommandSession implements AutoCloseable {
                 // The blank line ends a trailing backslash continuation before the status assignment.
                 .append(command).append("\n\n").append(status).append("=$?\n}")
                 .append(redirectStdout ? "\n" : " 2>&1\n").append("fi\n");
-        final String completion = "printf '\\n" + mMarker + "%s\\t%s\\n' \"$" + status + "\" \"$PWD\"";
+        final String completion = "printf '" + ShellCommandOutput.delimiter(mMarker)
+                + "%s\\t%s\\n' \"$" + status + "\" \"$PWD\"";
         // Each pipe has its own boundary: a fast stdout drain cannot discard
         // delayed stderr, and binary output never passes through a UTF-8 decoder.
         return shell.append(completion).append('\n').append(completion)

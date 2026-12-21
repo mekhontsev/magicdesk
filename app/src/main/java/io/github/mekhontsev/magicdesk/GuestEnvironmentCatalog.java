@@ -36,7 +36,24 @@ final class GuestEnvironmentCatalog {
     interface Loaded { void complete(List<Entry> entries, Throwable error); }
 
     static String command(String... arguments) {
-        var words = new ArrayList<>(List.of(GuestLaunchPlan.TOOL));
+        return shroot("", arguments);
+    }
+
+    static String shroot(String library, String... arguments) {
+        return commandIn(List.of(GuestLaunchPlan.TOOL), library, arguments);
+    }
+
+    static String android(String library, String... arguments) {
+        return commandIn(List.of("magicdesk", "linux"), library, arguments);
+    }
+
+    private static String commandIn(List<String> tool, String library, String[] arguments) {
+        var words = new ArrayList<>(tool);
+        // SHROOT_LIBRARY selects a default, which may legitimately not exist yet.
+        if (!library.isEmpty()) {
+            words.add("--library");
+            words.add(GuestEnvironment.absolute(library, "environment library"));
+        }
         words.addAll(List.of(arguments));
         return ShellCommandLine.words(words);
     }

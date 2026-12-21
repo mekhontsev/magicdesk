@@ -88,6 +88,30 @@ public final class ShellCommandExecutorTest {
         }
     }
 
+    @Test public void progressLinesAreCompleteBeforeTheNextFrameOrExit() throws Exception {
+        var frames = new ByteArrayOutputStream();
+        frame(frames, 33, "ready\n");
+        frame(frames, 34, "progress\n");
+        var out = new ByteArrayOutputStream();
+        var err = new ByteArrayOutputStream();
+        var input = new ByteArrayInputStream(frames.toByteArray()) {
+            @Override public int read() {
+                if (available() == 0) {
+                    // The writer is waiting for the reader, before exit or another output frame.
+                    assertEquals("ready\n", out.toString(StandardCharsets.UTF_8));
+                    assertEquals("progress\n", err.toString(StandardCharsets.UTF_8));
+                }
+                return super.read();
+            }
+        };
+        var failure = assertThrows(ShellCommandOutput.Failure.class, () -> ShellCommandOutput.read(input, MARKER,
+                new ShellCommandOutput.Sink() {
+                    public void write(byte[] b, int o, int n) { out.write(b, o, n); }
+                    public void stderr(byte[] b, int o, int n) { err.write(b, o, n); }
+                }));
+        assertEquals("progress\n", failure.stderr);
+    }
+
     @Test public void streamedStderrCannotBecomeAStdoutEvent() throws Exception {
         var frames = new ByteArrayOutputStream();
         frame(frames, 33, "@@shrootkit stage ");
@@ -134,11 +158,20 @@ public final class ShellCommandExecutorTest {
     }
 
     @Test public void rejectedMarkerLineAndPartialPrefixAreOrdinaryOutput() throws Exception {
-        final String text = "before\n__MAGIC\n" + MARKER + "not-a-record";
+        final String text = "before\036__MAGIC" + ShellCommandOutput.delimiter(MARKER) + "not-a-record\n"
+                + ShellCommandOutput.delimiter(MARKER) + "interrupted";
         final ByteArrayOutputStream frames = new ByteArrayOutputStream();
         frame(frames, 33, text + end(0));
         frame(frames, 34, end(0));
         assertEquals(text, read(frames).output());
+    }
+
+    @Test public void partialPrefixesCannotGrowANeverEndingCompletion() throws Exception {
+        var frames = new ByteArrayOutputStream();
+        frame(frames, 33, ShellCommandOutput.delimiter(MARKER));
+        for (int i = 0; i < 3; ++i) frame(frames, 33, "\036_".repeat(4096));
+        var failure = assertThrows(IOException.class, () -> read(frames));
+        assertEquals("shell completion too long", failure.getMessage());
     }
 
     @Test public void ordinaryCommandsRetainBothOutputChannels() throws Exception {
@@ -230,7 +263,7 @@ public final class ShellCommandExecutorTest {
     private static ShellCommandOutput.Result read(ByteArrayOutputStream frames) throws IOException {
         return ShellCommandOutput.read(new ByteArrayInputStream(frames.toByteArray()), MARKER, null);
     }
-    private static String end(int code) { return "\n" + MARKER + code + "\t/tmp\n"; }
+    private static String end(int code) { return ShellCommandOutput.delimiter(MARKER) + code + "\t/tmp\n"; }
     private static void frame(ByteArrayOutputStream output, int kind, String bytes) throws IOException {
         frame(output, kind, bytes.getBytes(StandardCharsets.UTF_8));
     }

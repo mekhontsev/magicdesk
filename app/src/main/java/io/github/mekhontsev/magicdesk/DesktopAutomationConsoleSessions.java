@@ -46,10 +46,8 @@ final class DesktopAutomationConsoleSessions {
             final String directory = args.optString(
                     "directory", linux == null ? execution.home : linux.bus().context().getString("directory"));
             final String id = "console-" + UUID.randomUUID().toString().replace("-", "");
-            String token = UUID.randomUUID().toString().replace("-", "");
             final ShellCommandSession session = linux == null ? execution.session(directory, mInheritCommandChannel)
-                    : new ShellCommandSession(directory, new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__",
-                            () -> new LinuxCommandStream(linux)), token);
+                    : new ShellCommandSession(directory, () -> new LinuxCommandStream(linux));
             final Entry entry = new Entry(new AutomationConsoleCommands(session), linux, execution);
             final var result = DesktopAutomationResult.success(
                     "console session opened",

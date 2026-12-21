@@ -385,7 +385,9 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   closes them with the shared command runtime. These non-PTY shells retain
   their environment and directory. The native pipe relay owns each UNIX session
   and frames stdout/stderr separately. `ShellCommandOutput` consumes a boundary
-  on both channels before committing command status; binary stdout is never
+  on both channels before committing command status. A record separator starts
+  each session-specific boundary so a progress line reaches its consumer
+  without waiting for another byte or process exit. Binary stdout is never
   decoded as text. `TerminalOutputTarget` resolves peer identity and
   `TerminalOutputStream` delivers bounded blocks, optionally encoding PNG as
   Kitty. Ordinary commands retain bounded combined text output. Closing or

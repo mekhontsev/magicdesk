@@ -1034,6 +1034,9 @@ Use `tools/list` as the authoritative command and argument catalog.
 explicit `backend=app|shell` (default `shell`). `app` is the UI's **User**
 executor; `shell` is **Shell**, including when its actual UID is 0.
 The same selector applies to `guest.start`, `guest.launches` and `guest.stop`.
+Omit `library` to use that executor's default, or pass an absolute path for
+one operation (`--library DIR`). A missing default lists as empty; listing a
+missing explicit library fails without creating it.
 `guest.start` takes literal `shroot` arguments and returns an operation
 ID; `guest.status` waits for output/exit revisions and returns a bounded output
 tail, while `guest.cancel` cancels that operation's command tree. Accepted is not

@@ -155,9 +155,11 @@ def main():
         console = client.call('console.open', {'directory': '/data/local/tmp'})['sessionId']
         command('mkdir', '-p', root)
         if args.stage in ('prepare', 'all'):
+            resolver = [] if args.dns == 'preserve' else [
+                '--replace-resolver', command('magicdesk', 'linux', 'dns', '--print', args.dns)]
             for distro, name in names.items():
                 image = 'debian:trixie-slim' if distro == 'debian' else 'alpine:3.23'
-                guest('install', image, '--name', name, '--dns', args.dns)
+                guest('install', image, '--name', name, *resolver)
                 shell(name, 'set -eu; test "$HOME" = /root; test "$USER" = root; test -x "$SHELL"; '
                            'printf "seed\\n" > /tmp/workflow.txt; cat /etc/resolv.conf')
                 login = command('shroot', 'login', name, '--', '/bin/sh', '-c',

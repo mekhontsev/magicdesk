@@ -44,15 +44,11 @@ final class GuestEnvironmentOperations {
 
     static String read(CommandExecution execution, String library, android.os.CancellationSignal cancellation,
             String... arguments) throws IOException {
-        return readCommand(execution, inLibrary(GuestEnvironmentCatalog.command(arguments), library), cancellation);
+        return readCommand(execution, GuestEnvironmentCatalog.shroot(library, arguments), cancellation);
     }
 
     static String readAndroid(CommandExecution execution, String library, String... arguments) throws IOException {
-        return readCommand(execution, inLibrary(androidCommand(arguments), library), null);
-    }
-
-    private static String androidCommand(String... arguments) {
-        return "magicdesk linux " + String.join(" ", java.util.Arrays.stream(arguments).map(ShellCommandLine::quote).toList());
+        return readCommand(execution, GuestEnvironmentCatalog.android(library, arguments), null);
     }
 
     private static String readCommand(CommandExecution execution, String command, android.os.CancellationSignal cancellation) throws IOException {
@@ -85,8 +81,8 @@ final class GuestEnvironmentOperations {
         }
         if (!List.of("install", "restore", "backup", "remove", "prune", "dns", "resolver", "exec", "run").contains(arguments[0]))
             throw new IllegalArgumentException("Unsupported background guest operation");
-        String command = inLibrary(arguments[0].equals("dns") ? androidCommand(arguments)
-                : GuestEnvironmentCatalog.command(arguments), library);
+        String command = arguments[0].equals("dns") ? GuestEnvironmentCatalog.android(library, arguments)
+                : GuestEnvironmentCatalog.shroot(library, arguments);
         return submit(() -> new Operation(command, execution.backend, execution.uid,
                 arguments[0].equals("exec") || arguments[0].equals("run"), execution.session("")), execution);
     }
@@ -123,11 +119,6 @@ final class GuestEnvironmentOperations {
         execution.requireCurrent();
         if (execution.backend == DesktopExecBackend.TERMUX) throw new IOException("Shroot requires User or Shell");
         GuestLaunchPlan.requireIdentity(execution.uid);
-    }
-
-    private static String inLibrary(String command, String library) {
-        return library.isEmpty() ? command : "SHROOT_LIBRARY="
-                + ShellCommandLine.quote(GuestEnvironment.absolute(library, "environment library")) + " " + command;
     }
 
     static final class Operation {

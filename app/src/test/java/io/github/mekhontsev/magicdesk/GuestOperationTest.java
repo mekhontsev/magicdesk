@@ -5,6 +5,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GuestOperationTest {
+    @Test public void explicitLibraryIsAnArgumentForBothCatalogTools() {
+        String path = "/data/local/tmp/a ' library";
+        assertEquals("'shroot' 'list'", GuestEnvironmentCatalog.shroot("", "list"));
+        assertEquals("'magicdesk' 'linux' 'applications'", GuestEnvironmentCatalog.android("", "applications"));
+        assertEquals(ShellCommandLine.words(java.util.List.of("shroot", "--library", path, "list")),
+                GuestEnvironmentCatalog.shroot(path, "list"));
+        assertEquals(ShellCommandLine.words(java.util.List.of("magicdesk", "linux", "--library", path, "dns",
+                        "first", "192.0.2.1", "--replace")),
+                GuestEnvironmentCatalog.android(path, "dns", "first", "192.0.2.1", "--replace"));
+        assertThrows(IllegalArgumentException.class, () -> GuestEnvironmentCatalog.shroot("relative", "list"));
+        assertThrows(IllegalArgumentException.class, () -> GuestEnvironmentCatalog.android("relative", "applications"));
+    }
+
     private static GuestEnvironmentOperations.Operation operation(boolean playback, Runnable close) {
         var session = new ShellCommandSession("/", new ShellCommandSession.CommandExecutor() {
             @Override public ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout) {

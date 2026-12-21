@@ -15,11 +15,6 @@ final class ShellCommandExecutor
     private boolean mCommandActive;
     private boolean mCancelled;
 
-    ShellCommandExecutor(String marker, boolean inheritCommandChannel) {
-        this(marker, () -> ShellAccess.openOwnedStream(pipeCommand(
-                MagicDeskApplication.applicationContext(), inheritCommandChannel)));
-    }
-
     ShellCommandExecutor(String marker, StreamFactory factory) {
         mMarker = marker; mFactory = factory;
     }
