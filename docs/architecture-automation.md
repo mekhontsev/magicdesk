@@ -215,6 +215,12 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   changes and provide a final digest for the client. This protocol is separate
   from desktop, task and window policy.
 - `MagicDeskAppUpdates` records bounded per-operation installer receipts.
+  The submitting instance is durable. The running process identity and APK
+  digest are observations, never copied into that history. Only an explicit
+  status request for an installed update needs the running digest. The app
+  computes it once per process, outside the installer lock. Admission checks
+  for outstanding submissions and selects the oldest settled receipt by
+  creation time when the history is full. Preference key order is irrelevant.
   `ShellAppUpdate` stages a same-package, same-signer APK using the shell-owned
   Android `PackageInstaller`; framework profile context belongs to
   `FrameworkUserApi`. The app persists the session identity before commit and

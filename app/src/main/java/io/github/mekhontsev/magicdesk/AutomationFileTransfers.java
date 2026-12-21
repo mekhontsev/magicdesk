@@ -46,7 +46,7 @@ final class AutomationFileTransfers {
     /** Hand an unpublished upload to a digest-checking consumer; no pathname outlives the handoff. */
     synchronized <T extends Closeable> T takeUpload(String id, String sha, VerifiedOpener<T> opener)
             throws IOException, JSONException {
-        final JSONObject transfer = load(identifier(id), mStorage);
+        final JSONObject transfer = load(AutomationJsonArguments.identifier("transferId", id), mStorage);
         requireActive(transfer);
         if (!transfer.getBoolean("upload") || !sha.equals(transfer.getString("sha256"))
                 || transfer.getLong("offset") != transfer.getLong("size")) {
@@ -77,7 +77,7 @@ final class AutomationFileTransfers {
     }
 
     synchronized JSONObject execute(String name, JSONObject args, Storage storage) throws IOException, JSONException {
-        final String id = identifier(args.getString("transferId"));
+        final String id = AutomationJsonArguments.identifier("transferId", args.getString("transferId"));
         if (name.equals("files.upload_begin")) return begin(id, args, true, storage);
         if (name.equals("files.download_begin")) return begin(id, args, false, storage);
         final JSONObject transfer = load(id, storage);
@@ -238,11 +238,6 @@ final class AutomationFileTransfers {
                 .put("path", transfer.getString("path")).put("size", transfer.getLong("size"))
                 .put("sha256", transfer.getString("sha256")).put("offset", transfer.getLong("offset"))
                 .put("state", transfer.getString("state")).put("chunkBytes", CHUNK_BYTES);
-    }
-
-    static String identifier(String id) {
-        if (!id.matches("[a-zA-Z0-9_-]{16,64}")) throw new IllegalArgumentException("transferId must have 16-64 letters, digits, underscores or hyphens");
-        return id;
     }
 
     static String digestArgument(String value) {

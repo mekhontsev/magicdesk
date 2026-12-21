@@ -128,10 +128,10 @@ final class AutomationCommands implements AutoCloseable {
         if (name.equals("app.update") || name.equals("app.update_status")) {
             try {
                 return DesktopAutomationResult.success("ok", name.equals("app.update") ? MagicDeskAppUpdates.start(mContext, args, mUi, mTransfers)
-                        : MagicDeskAppUpdates.status(mContext, args.getString("updateId")));
+                        : MagicDeskAppUpdates.observe(mContext, args.getString("updateId")));
             } catch (java.io.IOException error) {
                 return DesktopAutomationResult.failure(DesktopAutomationErrorCode.ACTION_FAILED,
-                        ShellAccess.usefulMessage(error), true);
+                        ShellAccess.usefulMessage(error), name.equals("app.update_status"));
             }
         }
         if (name.startsWith("files.upload_") || name.startsWith("files.download_")) {

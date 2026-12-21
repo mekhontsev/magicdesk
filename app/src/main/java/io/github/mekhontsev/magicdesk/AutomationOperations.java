@@ -61,6 +61,7 @@ final class AutomationOperations implements AutoCloseable {
             }
             var result = outcome;
             var data = new JSONObject().put("operationId", id).put("operation", operation)
+                    .put("instanceId", AutomationDeviceState.INSTANCE_ID)
                     .put("sessionId", sessionId).put("completed", result != null)
                     .put("state", result == null ? "running" : result.state())
                     .put("elapsedMillis", result == null ? elapsed() : result.elapsedMillis());
@@ -89,8 +90,7 @@ final class AutomationOperations implements AutoCloseable {
     }
 
     synchronized Attempt begin(String operation, String sessionId, String id) {
-        if (!id.matches("[a-zA-Z0-9_-]{16,64}"))
-            throw new IllegalArgumentException("operationId must have 16-64 letters, digits, underscores or hyphens");
+        AutomationJsonArguments.identifier("operationId", id);
         if (active.containsKey(id) || completed.containsKey(id))
             throw new IllegalArgumentException("operationId already used; check get_operation instead");
         if (closed || active.size() >= LIMIT) throw new IllegalStateException("Operation tracker unavailable or full");

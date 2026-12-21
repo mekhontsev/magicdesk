@@ -1037,11 +1037,13 @@ The same selector applies to `guest.start`, `guest.launches` and `guest.stop`.
 Omit `library` to use that executor's default, or pass an absolute path for
 one operation (`--library DIR`). A missing default lists as empty; listing a
 missing explicit library fails without creating it.
-`guest.start` takes literal `shroot` arguments and returns an operation
-ID; `guest.status` waits for output/exit revisions and returns a bounded output
+`guest.start` takes literal `shroot` arguments and accepts an optional client
+`operationId`. Use a fresh ID before sending a command whose acknowledgement
+could be lost. `guest.status` waits for output/exit revisions and returns a bounded output
 tail, while `guest.cancel` cancels that operation's command tree. Accepted is not
 completed, and cancelled is not rolled back. Receipts survive MCP disconnect but
-not app restart. The same services support CLI, terminal and shortcut selection
+not app restart. Up to 64 are retained; `instanceId` identifies the process.
+The same services support CLI, terminal and shortcut selection
 without Desktop or Termux; no separate MCP container manager is created.
 
 `guest.launches` lists native launch IDs across CLI, terminal and graphical
@@ -1768,8 +1770,11 @@ An installer rejection does not republish the temporary file. Android's
 `PackageInstaller` owns the committed installation and reports its result to the
 independent privileged worker, which writes a durable receipt before starting the
 new automation runtime. `app.update_status(updateId)` returns that exact operation's
-state; a lost response during replacement is not evidence of installation
-failure and must not cause a new update request.
+state. The history holds 16 operations. When full, it reclaims the oldest
+finished receipt before admitting another installation, not an uncertain
+outcome or a pending power handoff. A missing receipt or a lost response
+during replacement does not establish failure and must not cause a new
+update request.
 An interruption before submission is reported as `failed`. After submission,
 an uncertain installer outcome is not retried. A partial power acknowledgement
 does not erase an already confirmed installation.
@@ -1779,6 +1784,15 @@ restoration are separate outcomes; wait for restoration to leave `pending`
 before continuing an unattended workflow. `runtimeStartError` means the APK
 was installed but its automation runtime could not be restarted, independently
 of whether power restoration was requested.
+
+The installer result describes that installation, not necessarily the APK
+serving this request. For an installed receipt, `app.update_status` also
+reports `runningApp`: the current `get_state.app` identity plus `apkSha256`.
+Compare the requested ID and SHA-256 with the receipt and the running APK.
+Check that `runningApp.instanceId` differs from the submitting process
+(`previousInstanceId`) and that a fresh `get_state` reports the same running
+instance, build and version. Two builds can share a version code. Check any
+required services, grants and phone lease on that same instance.
 
 The host client uploads/downloads binary data directly, without filling the AI
 conversation with base64. Its `update` command closes desktop through production

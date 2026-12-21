@@ -50,7 +50,9 @@ final class AutomationGraphics {
                             AutomationJsonArguments.requiredInt(args, "scalePercent"));
                     case "graphics.execute" -> {
                         String command = DesktopExecCommand.normalize(args.getString("command"));
-                        var receipt = operations.begin(operation, session.id());
+                        var receipt = args.has("operationId")
+                                ? operations.begin(operation, session.id(), args.getString("operationId"))
+                                : operations.begin(operation, session.id());
                         try { session.execute(command, args.optString("directory", ""), receipt); }
                         catch (RuntimeException error) { receipt.complete(-1, "", error); throw error; }
                         return describe(session).put("accepted", true).put("operationId", receipt.id);

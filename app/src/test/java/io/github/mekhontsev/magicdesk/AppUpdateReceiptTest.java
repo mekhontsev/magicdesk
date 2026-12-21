@@ -24,12 +24,31 @@ public final class AppUpdateReceiptTest {
 
     @Test public void preservesResultAcrossProcessReplacement() throws Exception {
         final JSONObject completed = result("installed").put("installerStatus", 0);
-        final JSONObject receipt = result("submitted").put("versionCode", 193).put("sha256", "expected");
+        final JSONObject receipt = result("submitted").put("versionCode", 193).put("sha256", "expected")
+                .put("previousInstanceId", "submitter");
         AppUpdateReceipt.merge(receipt, AppUpdateReceipt.read(new ByteArrayInputStream(encode(completed))));
+        assertEquals("submitter", receipt.getString("previousInstanceId"));
         assertEquals("installed", receipt.getString("state"));
         assertEquals(193, receipt.getInt("versionCode"));
         assertEquals("expected", receipt.getString("sha256"));
         assertEquals(0, receipt.getInt("installerStatus"));
+    }
+
+    @Test public void updateAdmissionPreservesRecentAndUnsettledReceipts() throws Exception {
+        var history = new java.util.ArrayList<JSONObject>();
+        for (int i = 15; i >= 0; --i)
+            history.add(result("installed").put("updateId", "update-" + i).put("createdAt", i));
+        history.get(15).put("state", "completion_unknown");
+        history.get(14).put("powerRestore", "pending");
+        assertEquals(java.util.List.of("update-2"), MagicDeskAppUpdates.evictions(history));
+        java.util.Collections.reverse(history);
+        assertEquals(java.util.List.of("update-2"), MagicDeskAppUpdates.evictions(history));
+        history.remove(2);
+        assertTrue(MagicDeskAppUpdates.evictions(history).isEmpty());
+        history.add(result("submission_unknown"));
+        assertThrows(IllegalStateException.class, () -> MagicDeskAppUpdates.evictions(history));
+        for (var item : history) item.put("state", "completion_unknown");
+        assertThrows(IOException.class, () -> MagicDeskAppUpdates.evictions(history));
     }
 
     @Test public void powerRestoreDoesNotChangeInstallationOutcome() throws Exception {

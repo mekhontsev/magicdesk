@@ -78,6 +78,7 @@ final class AutomationCommandCatalog {
                                 .put("library", stringProperty("Optional absolute library root.")), "name", "launchId")))
                 .put(destructiveTool("guest.start", "Start guest operation", "Run the shared shroot CLI asynchronously as User (app) or the connected Shell service. Arguments begin with install, restore, backup, remove, prune, resolver, dns, exec or run. Returns an operationId, not completion. Observe guest.status. Does not require Termux or Desktop. Cancellation can leave published resources: inspect before retrying.",
                         objectSchema(guestExecutorProperties().put("arguments", arrayProperty("Literal CLI arguments; no shell parsing.", stringProperty("Argument.")))
+                                .put("operationId", stringProperty("Optional unique ID, 16-64 letters, digits, underscores or hyphens. After disconnect query guest.status by this ID, never replay the start."))
                                 .put("library", stringProperty("Optional absolute library root for this operation only.")), "arguments")))
                 .put(readTool("guest.status", "Observe guest operation", "Read bounded output and exact completion, or event-wait after a revision. A timeout only ends observation. Results survive client disconnect, not app restart; up to 64 operations retained.",
                         objectSchema(new JSONObject().put("operationId", stringProperty("Exact accepted operation ID."))
@@ -174,6 +175,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool("graphics.execute", "Run graphical command",
                         "Run a command in a ready retained graphical session using its captured executor. Follow operationId with get_operation for the command result. No Desktop or Android placement changes.",
                         objectSchema(new JSONObject().put("sessionId", stringProperty("Live graphical session ID."))
+                                .put("operationId", stringProperty("Optional unique ID, 16-64 letters, digits, underscores or hyphens. After disconnect query get_operation by this ID, never replay the command."))
                                 .put("command", stringProperty("Shell command."))
                                 .put("directory", stringProperty("Optional absolute client working directory.")), "sessionId", "command")))
                 .put(readTool("get_operation", "Read command result",
@@ -755,7 +757,7 @@ final class AutomationCommandCatalog {
                         .put("uploadId", stringProperty("Consume a fully transmitted, uncommitted upload. Requires files_write as well as update. The upload's destination is never published or removed."))
                         .put("sha256", stringProperty("Expected APK SHA-256 digest.")), "updateId", "sha256")
                         .put("oneOf", eitherField("path", "uploadId"))))
-                .put(readTool("app.update_status", "MagicDesk update status", "Read the durable installer result for an exact update operation.",
+                .put(readTool("app.update_status", "MagicDesk update status", "Read the durable installer result. For installed receipts compare runningApp.apkSha256 to sha256 and runningApp.instanceId to previousInstanceId before relying on the current process.",
                         objectSchema(new JSONObject().put("updateId", stringProperty("Id passed to app.update.")), "updateId")));
         addOffscreenTargets(tools);
         return tools;
@@ -1708,6 +1710,7 @@ final class AutomationCommandCatalog {
             case "guest.status":
             case "guest.cancel":
                 properties.put("operationId", stringProperty("Exact process-local operation identity."))
+                        .put("instanceId", stringProperty("MagicDesk process retaining this operation."))
                         .put("state", enumProperty("Observed operation state.", "running", "completed", "failed", "cancelled"))
                         .put("revision", integerProperty("Output/lifecycle revision for event-driven observation."))
                         .put("backend", enumProperty("Captured guest executor.", "app", "shell"))
@@ -2021,6 +2024,7 @@ final class AutomationCommandCatalog {
                 break;
             case "get_operation":
                 properties.put("operationId", stringProperty("Accepted attempt."))
+                        .put("instanceId", stringProperty("MagicDesk process retaining this operation."))
                         .put("operation", stringProperty("Command type."))
                         .put("sessionId", stringProperty("Originating graphical or console session."))
                         .put("workingDirectory", stringProperty("Confirmed console directory at command completion."))
@@ -2077,6 +2081,8 @@ final class AutomationCommandCatalog {
                 break;
             case "app.update": case "app.update_status":
                 properties.put("updateId", stringProperty("Exact operation id."))
+                        .put("previousInstanceId", stringProperty("Process which submitted this installation."))
+                        .put("runningApp", openObjectProperty("Current get_state app identity with apkSha256, only for installed update_status receipts."))
                         .put("state", enumProperty("Update outcome. Do not automatically retry an uncertain submission or commit.",
                                 "unknown", "submitted", "submission_unknown", "completion_unknown",
                                 "installed", "user_action_required", "failed"))
