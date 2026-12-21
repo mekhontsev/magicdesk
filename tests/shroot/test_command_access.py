@@ -3,7 +3,8 @@
 import _bootstrap
 import argparse
 from contextlib import ExitStack
-from magicdesk_executor import load_transport
+from magicdesk_executor import connect
+from mcp_client import wait_guest
 from fixture_cleanup import ReportedCleanup
 import json
 import os
@@ -14,7 +15,6 @@ import signal
 import subprocess
 import threading
 import time
-import tomllib
 import uuid
 
 
@@ -76,9 +76,7 @@ while True: signal.pause()
 
 
 def client():
-    module = load_transport()
-    config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
-    return module.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '))
+    return connect(timeout=300, request_timeout=120)[0]
 
 
 def termux_child(args):
@@ -188,27 +186,18 @@ def main():
     def execute(arguments):
         operation = c.call('guest.start', {'arguments':arguments})
         operations.append(operation['operationId'])
-        deadline = time.monotonic() + 120
-        while operation['state'] == 'running' and time.monotonic() < deadline:
-            # EVENT_WAIT: exact operation revision or completion, bounded by the test deadline.
-            operation = c.call('guest.status', {'operationId':operation['operationId'],
-                'afterRevision':operation['revision'],'timeoutMillis':10000})
+        operation = wait_guest(c, operation, 120)
         assert operation['state'] == 'completed' and operation['exitCode'] == 0, operation
         operations.remove(operation['operationId'])
         return operation['output']
     def wait_output(operation, marker):
-        deadline = time.monotonic()+40
-        while marker not in operation['output'] and operation['state'] == 'running' and time.monotonic()<deadline:
-            operation = c.call('guest.status', {'operationId':operation['operationId'],
-                'afterRevision':operation['revision'],'timeoutMillis':10000})
-        assert marker in operation['output'], operation
-        return operation
+        return wait_guest(c, operation, 40, until=lambda v: marker in v['output'])
     try:
         state = c.call('get_state')
         assert not state['workspaces']
         assert (state['limits']['active']['maximumAccess'] == 'app_only') == (args.access == 'app_only')
         report['app'] = state['app']
-        awake = c.call('device.keep_awake', {'durationMillis':1800000, **({'leaseId':args.lease} if args.lease else {})})
+        awake = c.awake(lease_id=args.lease)
         if args.access == 'shell':
             for name in args.names:
                 output = execute(['exec',name,'--','/bin/sh','-c',
@@ -291,9 +280,9 @@ def main():
         if console:
             with cleanup.step('release console'):
                 c.call('console.close', {'sessionId':console})
-        if awake and not args.lease:
+        if awake:
             with cleanup.step('release awake lease'):
-                c.call('device.release_awake', {'leaseId':awake['leaseId']})
+                awake.close()
         cleanup.write(repo/'build'/('command-access-'+args.access+'.json'))
 
 

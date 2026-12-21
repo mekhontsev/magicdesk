@@ -1797,24 +1797,65 @@ required services, grants and phone lease on that same instance.
 The host client uploads/downloads binary data directly, without filling the AI
 conversation with base64. Its `update` command closes desktop through production
 cleanup, uploads the APK, submits once, reconnects, and checks installer status
-and the resulting app version. Interrupted operations print their id for resume:
+and the running APK. Interrupted operations print their id for resume:
 
 ```sh
 python scripts/mcp-client.py --token-file /private/mcp-token upload build.apk /data/local/tmp/build.apk
 python scripts/mcp-client.py --token-file /private/mcp-token download /sdcard/Download/report.txt report.txt
-python scripts/mcp-client.py --token-file /private/mcp-token update app/build/outputs/apk/debug/app-debug.apk
+python scripts/mcp-client.py --token-file /private/mcp-token --keep-awake update build.apk --require-shell
+python scripts/mcp-client.py --token-file /private/mcp-token check-update build.apk --update-id ID --require-permission shell
 ```
 
 For [remote access](remote-mcp.md), replace `--token-file FILE` with
 `--remote PROFILE`. For a network listener, add `--endpoint http://PRIVATE_IP:PORT/mcp` and
 `--allow-plaintext-network` only on the approved LAN/VPN. Add
 `--console-session-id ID` to `upload` or `download` for console-scoped files.
-`--transfer-id` resumes
-uploads/downloads; `--update-id` resumes observation of an update. Expiring the
+`--transfer-id` resumes uploads/downloads. After submitting an update use
+`check-update` with the same APK, device and ID. This only observes, even if
+the receipt is missing. In contrast, `update` can start a new installation for
+an unknown ID. `--require-shell` waits for service readiness, whereas
+`--require-permission NAME` checks an MCP grant and can be repeated. Neither
+changes privileges. `processChanged` is null if neither the receipt nor the
+controller observed the submitting process. Expiring the
 client deadline leaves the operation's outcome pending, not cancelled.
 The client uses an unpublished upload. Android owns its separate
 installer staging session. An installer requesting user intervention is reported
 as `user_action_required`, never silently bypassed or auto-approved.
+
+### Controller sessions
+
+The same MCP tools work from any controller. Python runs only on the controller
+when using the optional scripts. With `scripts` on `PYTHONPATH`, select one
+connection at the boundary and pass the client to the workload:
+
+```python
+from mcp_client import Client
+
+with Client(profile="tablet.json") as device, device.awake():
+    state = device.call("get_state")
+```
+
+For a direct connection use `Client(endpoint, token)`, or `Client.configured()`
+for a named HTTP server in the controller's MCP configuration (Python 3.11+).
+The CLI flag `--keep-awake` and `device.awake()` request a bounded lease on an
+already awake, unlocked phone. They require `input_tests`. The client renews
+the exact lease on an independent stream during long calls and releases it
+on exit. A borrowed `device.awake(lease_id=...)` stops renewing on exit but
+does not release the owner's lease. A stopped controller cannot renew it;
+Android enforces the deadline. No unlock or screen-timeout change is involved.
+
+For `guest.start`, `graphics.execute` and background `console.execute`, choose
+a unique `operationId` (16-64 ASCII letters, digits, underscores or hyphens)
+before sending. On disconnect read `guest.status` for guests or `get_operation`
+for commands. Check the same ID and, for commands, the operation and session.
+An expired or missing receipt is not evidence that the operation never ran.
+Never resubmit on that basis. The Python client's `call` supplies IDs for
+guest starts and graphical commands; console execution stays synchronous
+unless given an ID. Recovery returns the observed receipt, not a replay.
+`wait_guest(device, receipt, timeout=90)` waits for exit using output revisions
+under one deadline. It rejects a different process, operation or older revision.
+Pass `until=` to wait for an output condition instead. A timeout does not
+cancel the guest.
 
 Host client protocol fixtures run with:
 

@@ -2,6 +2,7 @@
 """Pair MagicDesk over SSH, manage phone registrations or serve MCP over stdio."""
 import argparse
 import base64
+import copy
 import hashlib
 import hmac
 import http.client
@@ -75,9 +76,18 @@ class Remote:
         self.token = data["token"]
         self.via = data["via"]
         self.forward = int(data["forward"])
+        self._reset()
+
+    def _reset(self):
         self.process = None
         self.connection = None
         self.last = 0
+
+    def peer(self):
+        """A separate stream to the same pinned identity, without rereading a mutable profile."""
+        peer = copy.copy(self)
+        peer._reset()
+        return peer
 
     def open_stream(self, timeout):
         # OpenSSH owns the controller identity and host verification. No local TCP listener.

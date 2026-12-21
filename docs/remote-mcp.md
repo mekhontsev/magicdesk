@@ -62,6 +62,9 @@ For an MCP client with stdio support use `python3` with arguments
 `/absolute/path/scripts/mcp_remote.py`, `stdio`, `/private/path/tablet.json`.
 The [transfer and update client](automation.md#file-transfers-and-updates)
 uses the same profile. No local or LAN bearer token is needed.
+Python and OpenSSH run on the controller, not on the managed phone. Termux
+is optional. The Android service owns the leases, operation IDs and update
+receipts; another MCP client can follow the same [recovery rules](automation.md#controller-sessions).
 
 ## Existing pairing
 

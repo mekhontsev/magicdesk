@@ -26,8 +26,6 @@ class CommandAccessReceiptTest(unittest.TestCase):
             def invoke(name, args=None):
                 if name == 'get_state':
                     return dict(workspaces=[], limits=dict(active=dict(maximumAccess='app_only')), app={})
-                if name == 'device.keep_awake':
-                    return dict(leaseId='fixture')
                 if name == 'terminal.open':
                     result = Path(shlex.split(args['command'])[-1])
                     self.assertFalse(result.exists())
@@ -39,8 +37,6 @@ class CommandAccessReceiptTest(unittest.TestCase):
                     return dict(terminals=[dict(terminalId='ours')])
                 if name == 'terminal.close':
                     raise OSError('close failed')
-                if name == 'device.release_awake':
-                    return {}
                 self.fail(name)
 
             client.call.side_effect = invoke
@@ -53,4 +49,5 @@ class CommandAccessReceiptTest(unittest.TestCase):
             self.assertFalse(report['passed'])
             self.assertIn('last command failed', report['failure'])
             self.assertIn('close failed', report['cleanupErrors'][0])
-            client.call.assert_any_call('device.release_awake', {'leaseId': 'fixture'})
+            client.awake.assert_called_once_with(lease_id=None)
+            client.awake.return_value.close.assert_called_once_with()

@@ -4,9 +4,9 @@ import argparse
 from pathlib import PurePosixPath
 import shlex
 import subprocess
-import time
 
 import _bootstrap
+from mcp_client import wait_guest
 from fixture_cleanup import ReportedCleanup
 from graphical_fixture import await_observation
 from magicdesk_executor import connect
@@ -36,19 +36,16 @@ class Recovery:
         self.uncertain = False
 
     def attach(self):
-        args = {'durationMillis': 1800000}
-        if self.borrowed_lease:
-            args['leaseId'] = self.borrowed_lease
-        self.lease = self.client.call('device.keep_awake', args)['leaseId']
+        self.lease = self.client.awake(lease_id=self.borrowed_lease)
         self.console = self.client.call('console.open', {'backend': 'shell'})['sessionId']
 
     def release(self):
         if self.console:
             with self.cleanup.step('close recovery console'):
                 self.client.call('console.close', {'sessionId': self.console})
-        if self.lease and not self.borrowed_lease:
+        if self.lease:
             with self.cleanup.step('release recovery wake lease'):
-                self.client.call('device.release_awake', {'leaseId': self.lease})
+                self.lease.close()
 
     def execute(self, command):
         reply = self.client.call('console.execute', {'sessionId': self.console, 'command': command})
@@ -64,20 +61,9 @@ class Recovery:
         return value
 
     def finish(self, value, expected='completed'):
-        deadline = time.monotonic() + 180
-        while True:
-            if value['operationId'] != self.operation:
-                raise RuntimeError('Wrong guest operation receipt')
-            if value['state'] in ('cancelled', 'failed', 'completed'):
-                break
-            if value['state'] != 'running':
-                raise RuntimeError(f'Unknown guest operation state: {value}')
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(value)
-            # EVENT_WAIT: command output/exit revision; a timeout never cancels or restarts the job.
-            value = self.client.call('guest.status', {'operationId': self.operation,
-                'afterRevision': value['revision'], 'timeoutMillis': min(10000, max(1, int(remaining * 1000)))})
+        if value['operationId'] != self.operation:
+            raise RuntimeError('Wrong guest operation receipt')
+        value = wait_guest(self.client, value, 180)
         self.operation = None
         if expected is not None and value['state'] != expected:
             raise RuntimeError(value)
@@ -105,6 +91,7 @@ class Recovery:
             raise RuntimeError('MagicDesk Shell did not restart in a new instance')
         # Old IDs are not capabilities in the new process. Keep the directory until
         # the held operation's native helper is independently observed gone.
+        self.lease.close(owner_lost=True)
         self.console = self.lease = self.operation = None
         self.attach()
         return after['app']
