@@ -111,7 +111,7 @@ final class WaylandExecution {
     }
 
     Closeable startClient(WaylandClientLaunch handoff, String command, String workingDirectory,
-            CommandExecution.Completion completion) {
+            HostedClientCommand client) {
         var info = context.getApplicationInfo();
         String identity = commands.backend == DesktopExecBackend.APP ? context.getPackageName()
                 : commands.termux == null ? "com.android.shell" : commands.termux.packageName;
@@ -122,7 +122,7 @@ final class WaylandExecution {
         String invocation = "env -u LD_PRELOAD -u LD_LIBRARY_PATH CLASSPATH=" + q(info.sourceDir) + " "
                 + String.join(" ", handoff.arguments(identity, info.nativeLibraryDir + "/libmagicdesk_wayland_client.so",
                         shell, "-c", script).stream().map(WaylandExecution::q).toList());
-        return commands.start(invocation, workingDirectory, id + "-client", null, completion);
+        return client.execute(commands, invocation, workingDirectory, id + "-client", services);
     }
 
     boolean hasNamedEndpoint() { return connectionMode.namedEndpoint(commands.uid, serverUid); }
@@ -139,19 +139,19 @@ final class WaylandExecution {
         return commands.start(command, "", id + "-broker", null, completion);
     }
 
-    Closeable startEndpointClient(String socket, String command, String workingDirectory, CommandExecution.Completion completion) {
+    Closeable startEndpointClient(String socket, String command, String workingDirectory, HostedClientCommand client) {
         if (hasRoutedEndpoint()) {
             String script = services.exports() + "unset DISPLAY WAYLAND_SOCKET\nexport XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY="
                     + q(GuestGraphicalConnection.WAYLAND_PATH) + " MAGICDESK_GRAPHICS_ENDPOINT=" + q(socket)
                     + guestFiles.exports() + appearance.exports() + "\n" + services.command(appearance.command(command, shell()), shell());
-            return commands.start(script, workingDirectory, id + "-client", null, completion);
+            return client.execute(commands, script, workingDirectory, id + "-client", services);
         }
         if (!hasNamedEndpoint() || socket == null || !socket.matches("wayland-[0-9]+"))
             throw new IllegalArgumentException("No accessible Wayland socket");
         String script = services.exports(directory) + "unset DISPLAY WAYLAND_SOCKET\nexport XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR=" + q(directory)
                 + " WAYLAND_DISPLAY=" + q(socket) + " MAGICDESK_WAYLAND_RUNTIME=" + q(directory)
                 + guestFiles.exports() + appearance.exports() + "\n" + services.command(appearance.command(command, shell()), shell());
-        return commands.start(script, workingDirectory, id + "-client", null, completion);
+        return client.execute(commands, script, workingDirectory, id + "-client", services);
     }
 
     private static String q(String value) { return ShellCommandLine.quote(value); }

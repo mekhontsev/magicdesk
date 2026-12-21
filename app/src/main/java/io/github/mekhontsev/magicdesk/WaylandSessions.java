@@ -456,7 +456,8 @@ final class WaylandSessions {
             if (!ready()) throw new IllegalStateException("Wayland session is not ready");
             String cwd = DesktopExecWorkingDirectory.normalize(directory);
             var client = new HostedClientCommand(resources, "Wayland", startup,
-                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer);
+                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer,
+                    startup ? HostedApplicationStartup.diagnostics(id()) : null);
             if (execution.hasNamedEndpoint() || execution.hasRoutedEndpoint()) {
                 client.start(WORK, completion -> execution.startEndpointClient(socket, command, cwd, completion));
                 return;

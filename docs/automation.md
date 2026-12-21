@@ -506,7 +506,8 @@ display IDs, SystemPerformanceHinter sessions and their display presence.
 An unavailable snapshot is not an empty list. `transitions` reads the WMShell
 queue independently. `services` returns the capability summary. `displays`,
 `input`, `graphics`, `capture` and `events` build just that part of the report.
-Omit `section` for the full report.
+Omit `section` for the full automation report. The initial stderr of a failed
+Linux window launch is reserved for the local Diagnostics screen and its exports.
 
 `get_state.services` reports independent prerequisites, including `terminal`
 and `graphics` (available through User without a privileged service), and

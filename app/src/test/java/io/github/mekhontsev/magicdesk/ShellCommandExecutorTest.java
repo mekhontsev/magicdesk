@@ -8,6 +8,39 @@ import java.nio.charset.StandardCharsets;
 public final class ShellCommandExecutorTest {
     private static final String MARKER = "__MAGICDESK_TEST__";
 
+    @Test public void failedWindowRetainsOnlyItsStartupStderrWithoutACommandBoundary() throws Exception {
+        HostedLaunchDiagnostics.clear();
+        try {
+            var launch = new HostedLaunchDiagnostics();
+            var frames = new ByteArrayOutputStream();
+            frame(frames, ShellCommandOutput.STDOUT, "document contents\n");
+            frame(frames, ShellCommandOutput.STDERR, "Weston starting\nAuthorization: Bear");
+            frame(frames, ShellCommandOutput.STDERR, "er private-value\n");
+            frame(frames, ShellCommandOutput.STDERR, "API_KEY=" + "x".repeat(8170) + "value-tail");
+            frame(frames, ShellCommandOutput.STDERR, "\nMesa: swapchain failed\r\n");
+            var input = new ByteArrayInputStream(frames.toByteArray());
+            assertThrows(ShellCommandOutput.Failure.class, () -> ShellCommandOutput.read(input, MARKER, launch));
+            launch.failed(GraphicalProtocol.WAYLAND, "window timeout");
+            launch.stderr("late".getBytes(StandardCharsets.UTF_8), 0, 4);
+            var unrelated = new HostedLaunchDiagnostics();
+            unrelated.stderr("other".getBytes(StandardCharsets.UTF_8), 0, 5);
+            unrelated.discard();
+            unrelated.failed(GraphicalProtocol.X11, "cancelled");
+            var report = new StringBuilder();
+            HostedLaunchDiagnostics.appendLocalReport(report);
+            String text = report.toString();
+            assertTrue(text.contains("wayland | window timeout"));
+            assertTrue(text.contains("Weston starting") && text.contains("output truncated"));
+            assertTrue(text.contains("Mesa: swapchain failed") && text.contains("[redacted]"));
+            assertFalse(text.contains("private-value") || text.contains("value-tail") || text.contains("document contents"));
+            assertFalse(text.contains("late") || text.contains("other") || text.contains("\r"));
+            assertTrue(text.length() < 9000);
+        } finally { HostedLaunchDiagnostics.clear(); }
+        var cleared = new StringBuilder();
+        HostedLaunchDiagnostics.appendLocalReport(cleared);
+        assertEquals(0, cleared.length());
+    }
+
     @Test public void cancellationDuringOpenRevokesOnlyThatCommand() throws Exception { pendingOpen(false); }
     @Test public void closingDuringOpenRevokesTheSession() throws Exception { pendingOpen(true); }
 

@@ -411,7 +411,7 @@ public final class DiagnosticsActivity extends Activity {
 
     private DiagnosticsReportResult collectReport() {
         final DiagnosticsReportResult result = DiagnosticsReportResult.collect(() ->
-                CompatibilityDiagnostics.buildReport(getApplicationContext()));
+                CompatibilityDiagnostics.buildLocalReport(getApplicationContext()));
         if (!result.successful()) {
             Log.w("MagicDeskDiagnostics", "Could not collect compatibility report", result.cause);
         }
