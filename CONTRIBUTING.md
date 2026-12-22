@@ -117,6 +117,14 @@ system libraries and Termux's target API. Native helpers also use that
 NDK's static libc, libm and libdl archives.
 If the pinned installation lacks those files or is absent, Gradle selects
 the newest installed stable NDK 27.x that provides them.
+
+Gradle builds Shroot from the checkout using its Android profile (ARM64,
+API 30, Release) and requests the console `curl` executable in addition to
+the runtime. On Termux the same NDK selection supplies Shroot's sysroot.
+With `ccache` installed, use `-PSHROOT_C_COMPILER_LAUNCHER=ccache` to reuse
+C compilations. CI restores compiler results by NDK and Shroot revision;
+configuration, linking and APK packaging still run from source.
+
 APK packaging strips debug sections and
 unneeded symbols on every build host; compiler outputs remain available in
 build directories for diagnostics. Dynamic loader symbols and unwind data are

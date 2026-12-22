@@ -157,6 +157,7 @@ def cmakeAndroidTarget = { boolean console = false ->
 }
 
 def guestBuild = layout.buildDirectory.dir('shroot').get().asFile
+def guestCompilerLauncher = providers.gradleProperty('SHROOT_C_COMPILER_LAUNCHER').orElse('')
 def guestFixtures = providers.gradleProperty('MAGICDESK_GUEST_FIXTURES').orElse('false').get()
 if (!(guestFixtures in ['true', 'false'])) {
     throw new GradleException('MAGICDESK_GUEST_FIXTURES must be true or false')
@@ -170,16 +171,30 @@ def configureGuest = tasks.register('configureGuestRuntime', Exec) {
     inputs.files rootProject.fileTree('native/shroot') {
         include 'VERSION', 'CMakeLists.txt', '*.cmake', 'cmake/**', 'lwip/CMakeLists.txt', 'tests/*.cmake'
     }
-    inputs.properties nativeInputs
+    inputs.property 'ndkHome', nativeTargetFiles.ndkHome
+    inputs.property 'nativeTarget', nativeTarget
+    inputs.property 'compilerLauncher', guestCompilerLauncher
     inputs.property 'guestFixtures', guestFixtures
     inputs.property 'shrootVersionSuffix', magicDeskShrootVersionSuffix
     outputs.file new File(guestBuild, 'build.ninja')
     doFirst {
-        commandLine(['cmake', '-S', rootProject.file('native/shroot'), '-B', guestBuild,
-                '-G', 'Ninja', "-DANDROID_PLATFORM_LEVEL=${android.defaultConfig.minSdk}",
+        def source = rootProject.file('native/shroot')
+        def ndk = nativeTargetFiles.ndkHome.get()
+        def toolchain
+        if (termuxNativeHost) {
+            environment 'ANDROID_NDK_HOME', ndk
+            toolchain = ['-C', new File(source, 'cmake/TermuxHost.cmake'),
+                         "-DCMAKE_C_COMPILER=${termuxCompiler}", "-DCMAKE_ASM_COMPILER=${termuxCompiler}"]
+        } else {
+            toolchain = ['-C', new File(source, 'cmake/Android.cmake'),
+                         "-DCMAKE_TOOLCHAIN_FILE=${ndk}/build/cmake/android.toolchain.cmake"]
+        }
+        commandLine(['cmake', '-S', source, '-B', guestBuild, '-G', 'Ninja',
+                "-DANDROID_PLATFORM=android-${android.defaultConfig.minSdk}",
+                "-DCMAKE_C_COMPILER_LAUNCHER=${guestCompilerLauncher.get()}",
                 "-DSHROOT_BUILD_TESTS=${guestFixtures}", '-DSHROOT_BUILD_CURL_TOOL=ON',
                 "-DSHROOT_VERSION_SUFFIX=${magicDeskShrootVersionSuffix}",
-                '-DSHROOT_CURL_TOOL_CA_PATH=/apex/com.android.conscrypt/cacerts'] + cmakeAndroidTarget())
+                '-DSHROOT_CURL_TOOL_CA_PATH=/apex/com.android.conscrypt/cacerts'] + toolchain)
     }
 }
 def buildGuest = tasks.register('buildGuestRuntime', Exec) {
