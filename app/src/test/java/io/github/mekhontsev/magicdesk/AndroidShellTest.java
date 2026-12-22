@@ -53,7 +53,9 @@ public final class AndroidShellTest {
         assertEquals("unchanged old executable", Files.readString(original));
         assertEquals("unchanged new executable", Files.readString(next));
         assertEquals(next.resolveSibling("libmagicdesk_curl.so"), Files.readSymbolicLink(directory.resolve("curl")));
-        try (var files = Files.list(directory)) { assertEquals(3, files.count()); }
+        for (String name : new String[]{"ssh", "dropbearkey"})
+            assertEquals(next.resolveSibling("libmagicdesk_ssh.so"), Files.readSymbolicLink(directory.resolve(name)));
+        try (var files = Files.list(directory)) { assertEquals(5, files.count()); }
     }
 
     @Test public void termuxSetupDoesNotReplaceItsShellOrInstallShAliases() {
@@ -61,6 +63,7 @@ public final class AndroidShellTest {
         assertTrue(script.contains("libmagicdesk_mksh.so"));
         assertFalse(script.contains("export SHELL="));
         assertFalse(script.contains("$md_bin/sh"));
+        assertFalse(script.contains("$md_bin/ssh"));
         assertFalse(script.contains("/system/bin/sh"));
     }
 

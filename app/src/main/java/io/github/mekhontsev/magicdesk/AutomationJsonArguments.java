@@ -2,7 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import org.json.JSONObject;
 
-/** Exact numeric arguments shared by the automation adapters. */
+/** Argument contracts shared by the automation adapters. */
 final class AutomationJsonArguments {
     private AutomationJsonArguments() {
     }
@@ -28,6 +28,12 @@ final class AutomationJsonArguments {
         }
         return AppLaunchTarget.explicit(application.packageName, component.getClassName(),
                 android.content.Intent.ACTION_MAIN);
+    }
+
+    static String identifier(String field, String id) {
+        if (!id.matches("[a-zA-Z0-9_-]{16,64}"))
+            throw new IllegalArgumentException(field + " must have 16-64 letters, digits, underscores or hyphens");
+        return id;
     }
 
     static int requiredInt(final JSONObject object, final String key) {

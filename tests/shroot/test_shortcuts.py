@@ -2,7 +2,7 @@
 """Installed guest recipes and content workflows, on an independent virtual display."""
 import _bootstrap
 import argparse
-from magicdesk_executor import load_transport
+from magicdesk_executor import connect
 from graphical_fixture import read_restorable_clip, restore_clip
 from prepared_graphics import qualified_manifest, run_prepared
 import base64
@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 import re
 import shlex
-import tomllib
 import uuid
 
 
@@ -25,9 +24,7 @@ def main():
     if args.trace_wayland and args.protocol != "wayland":
         parser.error("--trace-wayland requires --protocol wayland")
     qualified_manifest(args.build, ("applications",))
-    transport = load_transport()
-    config = tomllib.loads(args.config.read_text())["mcp_servers"]["magicdesk"]
-    client = transport.Client(config["url"], config["http_headers"]["Authorization"].removeprefix("Bearer "))
+    client, transport = connect(args.config, timeout=300, request_timeout=120)
     state = client.call("get_state")
     assert state["shell"]["uid"] == 2000 and state["readiness"]["interactive"]
     assert not state["readiness"]["deviceLocked"] and not state["readiness"]["keyguardLocked"]

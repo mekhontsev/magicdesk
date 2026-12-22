@@ -12,7 +12,7 @@ from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fixture_cleanup import ReportedCleanup
 from shell_workspace import console_workspace, shell_directory, shell_workspace
-from test_magicdesk_library import finish_fixture
+from test_magicdesk_library import catalog_workspace
 import test_environment_cli as cli
 
 
@@ -148,47 +148,54 @@ class CatalogCleanupTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.receipt = Path(tmp.name) / 'result.json'
-        self.executor = Mock(root='/own/catalog')
-        self.executor.execute.return_value = {'exitCode': 0}
+        self.console = Client(Path(tmp.name))
+        self.cancel = Mock()
         self.report = {'passed': True, 'workspaceRemoved': False}
 
     def finish(self, active):
-        def observe(value, done):
-            self.assertTrue(done(value))
-        finish_fixture(self.executor, active, observe, self.report, self.receipt)
+        def dispatch(name, options):
+            if name == 'guest.cancel':
+                return self.cancel(options['operationId'])
+            return self.console.call(name, options)
+        cleanup = ReportedCleanup(self.report)
+        try:
+            with catalog_workspace(Mock(call=dispatch), cleanup, 'shell') as (_, root, owners):
+                owners.update(active)
+        finally:
+            cleanup.write(self.receipt)
 
     def test_all_confirmed_can_release_workspace(self):
-        self.executor.client.call.return_value = {'state': 'cancelled'}
+        self.cancel.return_value = {'state': 'cancelled'}
         self.finish({'first', 'second'})
         self.assertTrue(json.loads(self.receipt.read_text())['workspaceRemoved'])
-        self.assertEqual(2, self.executor.client.call.call_count)
-        self.executor.execute.assert_called_once()
-        self.executor.close.assert_called_once()
+        self.assertEqual(2, self.cancel.call_count)
+        self.assertFalse(Path(self.report['directory']).exists())
+        self.assertTrue(self.console.closed)
 
     def test_failed_cancel_does_not_skip_other_launch_or_delete_store(self):
-        self.executor.client.call.side_effect = [OSError('first unavailable'), {'state': 'completed'}]
+        self.cancel.side_effect = [OSError('first unavailable'), {'state': 'completed'}]
         with self.assertRaisesRegex(RuntimeError, 'first unavailable'):
             self.finish({'first', 'second'})
         saved = json.loads(self.receipt.read_text())
         self.assertEqual(['first'], saved['remainingOperations'])
         self.assertFalse(saved['passed'] or saved['workspaceRemoved'])
 
-        self.executor.execute.assert_not_called()
-        self.executor.close.assert_called_once()
+        self.assertTrue(Path(saved['directory']).is_dir())
+        self.assertTrue(self.console.closed)
 
     def test_unknown_start_is_not_proof_of_idle(self):
         self.report['startUnconfirmed'] = True
         with self.assertRaisesRegex(RuntimeError, 'No operation receipt'):
             self.finish(set())
-        self.executor.execute.assert_not_called()
-        self.executor.close.assert_called_once()
+        self.assertTrue(Path(self.report['directory']).is_dir())
+        self.assertTrue(self.console.closed)
         self.assertFalse(json.loads(self.receipt.read_text())['passed'])
 
     def test_unlink_exit_failure_still_closes_transport(self):
-        self.executor.execute.return_value = {'exitCode': 1}
-        with self.assertRaisesRegex(RuntimeError, 'remove catalog workspace'):
+        self.console.fail = OSError('unlink failed')
+        with self.assertRaisesRegex(RuntimeError, 'unlink failed'):
             self.finish(set())
-        self.executor.close.assert_called_once()
+        self.assertTrue(self.console.closed)
         saved = json.loads(self.receipt.read_text())
         self.assertFalse(saved['passed'] or saved['workspaceRemoved'])
 
@@ -200,19 +207,18 @@ class EnvironmentCliTest(unittest.TestCase):
                 def call(name, args=None):
                     if name == 'get_state':
                         return dict(shell={'uid': 2000}, workspaces=[], graphics=[], app={}, device={})
-                    if name == 'device.keep_awake': return dict(leaseId='owned')
-                    if name == 'device.release_awake':
-                        self.assertEqual({'leaseId': 'owned'}, args)
-                        raise OSError('release failed')
                     return state.call(name, args)
-                def exercise(client, args, cleanup, console, directory, lease):
+                client = Mock(call=call)
+                client.awake.return_value.close.side_effect = OSError('release failed')
+                def exercise(client, args, cleanup, console, directory):
                     if unknown: cleanup.report[unknown] = True
                     raise ValueError('workload')
                 with patch.object(sys, 'argv', ['driver']), patch.object(cli, 'exercise', exercise), \
-                        patch.object(cli, 'connect', return_value=(Mock(call=call), None)), \
+                        patch.object(cli, 'connect', return_value=(client, None)), \
                         patch.object(cli._bootstrap, 'integration_build', return_value=Path(tmp)), \
                         self.assertRaisesRegex(ValueError, 'workload') as failure:
                     cli.main()
+                client.awake.return_value.close.assert_called_once_with()
                 report = json.loads(next(Path(tmp).glob('*.json')).read_text())
                 self.assertTrue(report['consoleClosed'])
                 self.assertEqual(unknown is not None, Path(report['directory']).exists())

@@ -8,18 +8,22 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.File;
 import java.io.FileInputStream;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
 
 /** Durable operation receipts, independent of sockets and of the process being replaced. */
 final class MagicDeskAppUpdates {
     private static final String STORE = "mcp-app-updates";
+    private static final int HISTORY_LIMIT = 16;
 
     private MagicDeskAppUpdates() { }
 
     static synchronized JSONObject start(Context context, JSONObject args, UiAutomation ui,
             AutomationFileTransfers transfers) throws IOException, JSONException {
         if (args.has("path") == args.has("uploadId")) throw new IllegalArgumentException("choose path or uploadId");
-        final String id = AutomationFileTransfers.identifier(args.getString("updateId"));
+        final String id = AutomationJsonArguments.identifier("updateId", args.getString("updateId"));
         final String sha = AutomationFileTransfers.digestArgument(args.getString("sha256"));
         final JSONObject previous = status(context, id);
         if (!previous.getString("state").equals("unknown")) {
@@ -31,15 +35,10 @@ final class MagicDeskAppUpdates {
         }
         requireStableInput();
         final SharedPreferences preferences = preferences(context);
-        for (String previousId : preferences.getAll().keySet()) {
-            if (Set.of("submitted", "submission_unknown")
-                    .contains(status(context, previousId).getString("state"))) {
-                throw new IllegalStateException("another update is pending: " + previousId);
-            }
-        }
         final int userId = AppProfile.current(context).userId;
-        prune(context, preferences);
+        reserve(context, preferences);
         final JSONObject receipt = new JSONObject().put("updateId", id).put("sha256", sha)
+                .put("previousInstanceId", AutomationDeviceState.INSTANCE_ID)
                 .put("state", "preparing").put("createdAt", System.currentTimeMillis());
         save(preferences, receipt);
         int stagedSession = -1;
@@ -88,8 +87,29 @@ final class MagicDeskAppUpdates {
         }
     }
 
-    static synchronized JSONObject status(Context context, String id) throws JSONException {
-        AutomationFileTransfers.identifier(id);
+    // Installation is a historical fact. A later update may already be serving this request.
+    static JSONObject observe(Context context, String id) throws JSONException, IOException {
+        JSONObject receipt = status(context, id);
+        if ("installed".equals(receipt.getString("state"))) {
+            receipt.put("runningApp", AutomationDeviceState.appJson(context)
+                    .put("apkSha256", RunningApk.digest(context)));
+        }
+        return receipt;
+    }
+
+    // The loaded base APK is immutable for this process. Never hash it on startup,
+    // during ordinary state requests or under the installer receipt lock.
+    private static final class RunningApk {
+        private static String sha256;
+        static synchronized String digest(Context context) throws IOException {
+            if (sha256 == null)
+                sha256 = AutomationFileTransfers.digest(new FileInputStream(context.getPackageCodePath()));
+            return sha256;
+        }
+    }
+
+    private static synchronized JSONObject status(Context context, String id) throws JSONException {
+        AutomationJsonArguments.identifier("updateId", id);
         final String saved = preferences(context).getString(id, null);
         if (saved == null) return new JSONObject().put("updateId", id).put("state", "unknown");
         final JSONObject receipt = AppUpdateReceipt.fromStored(saved);
@@ -118,17 +138,34 @@ final class MagicDeskAppUpdates {
         }
     }
 
-    private static void prune(Context context, SharedPreferences preferences) throws JSONException, IOException {
-        int count = preferences.getAll().size();
-        for (var entry : preferences.getAll().entrySet()) {
-            if (count < 16) return;
-            if (Set.of("installed", "failed", "user_action_required").contains(status(context, entry.getKey()).optString("state"))) {
-                if (!preferences.edit().remove(entry.getKey()).commit()) throw new IOException("cannot prune update receipts");
-                final File file = resultFile(context, entry.getKey());
-                if (file.exists() && !file.delete()) throw new IOException("cannot prune worker receipt");
-                count--;
-            }
+    private static void reserve(Context context, SharedPreferences preferences) throws JSONException, IOException {
+        var history = new ArrayList<JSONObject>();
+        for (String key : preferences.getAll().keySet()) {
+            var receipt = status(context, key);
+            if (!key.equals(receipt.getString("updateId"))) throw new IOException("mismatched update receipt");
+            history.add(receipt);
         }
-        if (count >= 16) throw new IOException("too many unfinished update requests");
+        for (String id : evictions(history)) {
+            if (!preferences.edit().remove(id).commit()) throw new IOException("cannot prune update receipts");
+            final File file = resultFile(context, id);
+            if (file.exists() && !file.delete()) throw new IOException("cannot prune worker receipt");
+        }
+    }
+
+    static List<String> evictions(List<JSONObject> history) throws IOException, JSONException {
+        int needed = history.size() + 1 - HISTORY_LIMIT;
+        var finished = new ArrayList<JSONObject>();
+        for (var receipt : history) {
+            String state = receipt.getString("state");
+            if (state.equals("submitted") || state.equals("submission_unknown"))
+                throw new IllegalStateException("another update is pending: " + receipt.getString("updateId"));
+            if (needed > 0 && Set.of("installed", "failed", "user_action_required").contains(state)
+                    && !"pending".equals(receipt.optString("powerRestore"))) finished.add(receipt);
+        }
+        if (needed <= 0) return List.of();
+        if (finished.size() < needed) throw new IOException("too many unfinished update requests");
+        // SharedPreferences has no ordering contract. Never evict by key traversal order.
+        return finished.stream().sorted(Comparator.comparingLong((JSONObject r) -> r.optLong("createdAt"))
+                .thenComparing(r -> r.optString("updateId"))).limit(needed).map(r -> r.optString("updateId")).toList();
     }
 }

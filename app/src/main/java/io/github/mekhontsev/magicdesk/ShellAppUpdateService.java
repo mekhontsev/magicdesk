@@ -47,7 +47,7 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
         synchronized (mLock) {
             try {
                 if (mClosed || mSessionId >= 0) throw new IllegalStateException("updater already used");
-                AutomationFileTransfers.identifier(updateId);
+                AutomationJsonArguments.identifier("updateId", updateId);
                 final PackageInstaller.SessionInfo info = ShellAppUpdate.installer(mContext, userId)
                         .getSessionInfo(sessionId);
                 if (info == null || !BuildConfig.APPLICATION_ID.equals(info.getAppPackageName())) {

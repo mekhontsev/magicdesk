@@ -5,6 +5,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GuestOperationTest {
+    private static final String ID = "guest-test-operation";
+
+    @Test public void explicitLibraryIsAnArgumentForBothCatalogTools() {
+        String path = "/data/local/tmp/a ' library";
+        assertEquals("'shroot' 'list'", GuestEnvironmentCatalog.shroot("", "list"));
+        assertEquals("'magicdesk' 'linux' 'applications'", GuestEnvironmentCatalog.android("", "applications"));
+        assertEquals(ShellCommandLine.words(java.util.List.of("shroot", "--library", path, "list")),
+                GuestEnvironmentCatalog.shroot(path, "list"));
+        assertEquals(ShellCommandLine.words(java.util.List.of("magicdesk", "linux", "--library", path, "dns",
+                        "first", "192.0.2.1", "--replace")),
+                GuestEnvironmentCatalog.android(path, "dns", "first", "192.0.2.1", "--replace"));
+        assertThrows(IllegalArgumentException.class, () -> GuestEnvironmentCatalog.shroot("relative", "list"));
+        assertThrows(IllegalArgumentException.class, () -> GuestEnvironmentCatalog.android("relative", "applications"));
+    }
+
     private static GuestEnvironmentOperations.Operation operation(boolean playback, Runnable close) {
         var session = new ShellCommandSession("/", new ShellCommandSession.CommandExecutor() {
             @Override public ShellCommandOutput.Result execute(String command, ShellCommandOutput.Sink stdout) {
@@ -12,7 +27,28 @@ public class GuestOperationTest {
             }
             @Override public void close() { close.run(); }
         }, "test");
-        return new GuestEnvironmentOperations.Operation("command", DesktopExecBackend.APP, 10123, playback, session);
+        return new GuestEnvironmentOperations.Operation(ID, "command", DesktopExecBackend.APP, 10123, playback, session);
+    }
+
+    @Test public void callerIdentityIsReservedBeforeOpeningAnotherSession() throws Exception {
+        var pool = new java.util.concurrent.ScheduledThreadPoolExecutor(1) {
+            @Override public void execute(Runnable worker) { /* leave receipt pending */ }
+        };
+        var registry = new GuestEnvironmentOperations(pool);
+        try {
+            var receipt = registry.submit(ID, key -> operation(false, () -> { }), null);
+            assertEquals(ID, receipt.getString("operationId"));
+            var first = registry.require(ID);
+            assertEquals(receipt.getString("instanceId"), first.snapshot().getString("instanceId"));
+            for (String id : new String[]{ID, "short", "not/a/valid-operation"}) {
+                assertThrows(IllegalArgumentException.class, () -> registry.submit(id,
+                        key -> { throw new AssertionError("opened a second session"); }, null));
+            }
+            first.finish();
+            assertThrows(IllegalArgumentException.class, () -> registry.submit(ID,
+                    key -> { throw new AssertionError("replayed completed command"); }, null));
+            assertSame(first, registry.require(ID));
+        } finally { pool.shutdownNow(); }
     }
 
     @Test public void rejectedWorkerNeverConsumesCapacityAndPreservesCleanupFailures() {
@@ -26,7 +62,7 @@ public class GuestOperationTest {
                 var operation = operation(true, () -> { closed.add("command"); throw cleanup; });
                 operation.audioSlot.attach(() -> closed.add("audio"));
                 assertSame(rejected, assertThrows(java.util.concurrent.RejectedExecutionException.class,
-                        () -> registry.submit(() -> operation, null)));
+                        () -> registry.submit(ID, key -> operation, null)));
                 assertSame(cleanup, rejected.getSuppressed()[i]);
                 assertEquals(java.util.List.of("command", "audio"), closed);
                 closed.clear();
@@ -71,7 +107,7 @@ public class GuestOperationTest {
     }
 
     @Test public void outputIsBoundedAndCancellationDoesNotClaimCompletion() throws Exception {
-        var operation = new GuestEnvironmentOperations.Operation("literal command", DesktopExecBackend.APP, 10123, false,
+        var operation = new GuestEnvironmentOperations.Operation(ID, "literal command", DesktopExecBackend.APP, 10123, false,
                 new ShellCommandSession("/data/user/0/test"));
         byte[] bytes = "x".repeat(70000).getBytes(StandardCharsets.UTF_8);
         operation.append(bytes, 0, bytes.length);

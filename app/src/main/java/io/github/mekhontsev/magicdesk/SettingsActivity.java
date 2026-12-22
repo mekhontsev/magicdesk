@@ -31,6 +31,7 @@ public final class SettingsActivity extends BackActionActivity
     private boolean mSystemSettingBusy;
     private final ShellAccess.StateListener mShellStateListener = state ->
             runOnUiThread(this::render);
+    private final Runnable mRemoteChanged = () -> runOnUiThread(this::render);
 
     static Intent createIntent(final Context context) {
         return new Intent(context, SettingsActivity.class);
@@ -70,6 +71,7 @@ public final class SettingsActivity extends BackActionActivity
         mSettingsContent = mView.create();
         setContentView(mSettingsContent);
         ShellAccess.addStateListener(mShellStateListener);
+        McpRemoteAccess.observers.add(mRemoteChanged);
         render();
         if (savedInstanceState != null && savedInstanceState.getBoolean("appearancePage")) configureAppearance();
         revealRequestedSetting();
@@ -90,6 +92,7 @@ public final class SettingsActivity extends BackActionActivity
     protected void onDestroy() {
         if (mAppearance != null) mAppearance.close();
         ShellAccess.removeStateListener(mShellStateListener);
+        McpRemoteAccess.observers.remove(mRemoteChanged);
         BuiltInWindowRegistry.unregister(this);
         super.onDestroy();
     }
@@ -356,9 +359,8 @@ public final class SettingsActivity extends BackActionActivity
     }
 
     @Override
-    public void configureMcpAccess(final boolean network) {
-        final var values = MagicDeskMcpPreferences.load(this);
-        final var access = network ? values.networkAccess : values.localAccess;
+    public void configureMcpAccess(final MagicDeskMcpPreferences.Scope scope) {
+        final var access = MagicDeskMcpPreferences.access(this, scope);
         final var permissions = McpAccessPolicy.Permission.values();
         final CharSequence[] labels = new CharSequence[permissions.length];
         final boolean[] checked = new boolean[permissions.length];
@@ -371,7 +373,11 @@ public final class SettingsActivity extends BackActionActivity
         final int padding = Math.round(16 * getResources().getDisplayMetrics().density);
         warning.setPadding(padding, padding, padding, padding);
         UiDialogs.builder(this)
-                .setTitle(network ? R.string.settings_mcp_network_access : R.string.settings_mcp_local_access)
+                .setTitle(switch (scope) {
+                    case LOCAL -> R.string.settings_mcp_local_access;
+                    case NETWORK -> R.string.settings_mcp_network_access;
+                    case REMOTE -> R.string.mcp_remote_permissions;
+                })
                 .setView(warning)
                 .setMultiChoiceItems(labels, checked, (dialog, index, selected) -> checked[index] = selected)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -380,8 +386,74 @@ public final class SettingsActivity extends BackActionActivity
                     for (int i = 0; i < permissions.length; i++) {
                         if (checked[i]) selected.add(permissions[i].id);
                     }
-                    saveSetting(MagicDeskMcpPreferences.setAccess(this, network, selected));
+                    saveSetting(MagicDeskMcpPreferences.setAccess(this, scope, selected));
                 }).show();
+    }
+
+    @Override public void setRemoteEnabled(boolean enabled) {
+        if (!enabled || !MagicDeskMcpPreferences.load(this).remotePair.isEmpty()) {
+            saveSetting(MagicDeskMcpPreferences.setRemoteEnabled(this, enabled));
+            return;
+        }
+        EditText code = new EditText(this);
+        code.setHint(R.string.mcp_remote_code);
+        code.setSingleLine();
+        code.setSaveEnabled(false);
+        code.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(512)});
+        AlertDialog dialog = UiDialogs.builder(this).setTitle(R.string.mcp_remote)
+                .setMessage(R.string.mcp_remote_explain).setView(code)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .setOnDismissListener(ignored -> render()).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(button -> {
+                    String invitation = code.getText().toString().trim();
+                    final McpRemotePair pair;
+                    try { pair = new McpRemotePair(invitation); }
+                    catch (IllegalArgumentException invalid) {
+                        code.setError(getString(R.string.mcp_remote_invalid));
+                        return;
+                    }
+                    dialog.dismiss();
+                    UiDialogs.builder(this).setTitle(R.string.mcp_remote)
+                            .setMessage(getString(R.string.mcp_remote_confirm, pair.endpoint()))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok, (d, w) ->
+                                    saveSetting(MagicDeskMcpPreferences.pairRemote(this, invitation))).show();
+                }));
+        dialog.show();
+    }
+
+    @Override public void remotePhoneKey() {
+        new Thread(() -> {
+            try {
+                String key = McpRemoteAccess.phoneKey(getApplicationContext());
+                runOnUiThread(() -> showRemoteKey(key));
+            } catch (Exception unavailable) {
+                runOnUiThread(() -> Toast.makeText(this, R.string.mcp_remote_identity, Toast.LENGTH_SHORT).show());
+            }
+        }, "MagicDeskMcpKey").start();
+    }
+
+    private void showRemoteKey(String key) {
+        if (isFinishing() || isDestroyed()) return;
+        UiDialogs.builder(this).setTitle(R.string.mcp_remote_phone_key).setMessage(key)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.copy, (d, w) -> {
+                    boolean copied = AndroidClipboardGateway.get(this).writeText(
+                            getString(R.string.mcp_remote_phone_key), key, false).successful;
+                    if (!copied) Toast.makeText(this, R.string.settings_mcp_copy_failed, Toast.LENGTH_SHORT).show();
+                }).show();
+    }
+
+    @Override public void unpairRemote() {
+        UiDialogs.builder(this).setTitle(R.string.mcp_remote_forget)
+                .setMessage(R.string.mcp_remote_revoke)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.mcp_remote_forget, (d, w) ->
+                        saveSetting(MagicDeskMcpPreferences.unpairRemote(this))).show();
     }
 
     @Override

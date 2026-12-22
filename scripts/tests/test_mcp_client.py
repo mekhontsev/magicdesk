@@ -1,18 +1,198 @@
 import base64
-import importlib.util
 import io
 import json
 import pathlib
+import sys
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-spec = importlib.util.spec_from_file_location("mcp_client", pathlib.Path(__file__).parents[1] / "mcp-client.py")
-mcp = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mcp)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import mcp_client as mcp
+
+
+def running(instance="new"):
+    return {"instanceId": instance, "buildId": "build", "versionCode": 2}
+
+
+def installed(apk, **changes):
+    sha = mcp.digest(apk)
+    return {"updateId": "update1234567890", "sha256": sha, "state": "installed",
+            "versionCode": 2, "previousInstanceId": "old", "powerRestore": "not_requested",
+            "runningApp": dict(running(), apkSha256=sha), **changes}
 
 
 class ClientTest(unittest.TestCase):
+    def test_disconnect_observes_exact_operation_without_resubmitting(self):
+        for action, observer in (("guest.start", "guest.status"), ("guest.cancel", "guest.status"),
+                                 ("console.execute", "get_operation"), ("graphics.execute", "get_operation")):
+            with self.subTest(action=action):
+                client = mcp.Client(remote=Mock())
+                seen = []
+
+                def post(payload, timeout):
+                    request = json.loads(payload)["params"]
+                    seen.append(request)
+                    if len(seen) == 1:
+                        raise ConnectionResetError("lost ack")
+                    identity = seen[0]["arguments"]["operationId"]
+                    self.assertEqual({"operationId": identity}, request["arguments"])
+                    data = dict(operationId=identity, operation=action, state="running",
+                                sessionId="owned", cancelRequested=True)
+                    return json.dumps({"result": {"structuredContent": {"success": True, "data": data}}}).encode()
+
+                client.post = post
+                args = {"sessionId": "owned"}
+                if action in ("console.execute", "guest.cancel"):
+                    args["operationId"] = "held_request_0123"
+                result = client.call(action, args)
+                self.assertEqual(seen[0]["arguments"]["operationId"], result["operationId"])
+                self.assertEqual([action, observer], [item["name"] for item in seen])
+
+    def test_no_replay_of_foreign_or_missing_receipts(self):
+        for reply in ({"operationId": "foreign"}, {"operationId": "held_request_0123",
+                       "operation": "console.execute", "sessionId": "other"}, None):
+            client = mcp.Client(remote=Mock())
+            client.call_result = Mock(side_effect=[TimeoutError(), mcp.ToolError("gone") if reply is None
+                                      else {"structuredContent": {"data": reply}}])
+            with self.assertRaises(mcp.ToolError):
+                client.call("console.execute", {"sessionId": "own", "operationId": "held_request_0123"})
+            self.assertEqual(["console.execute", "get_operation"],
+                             [req.args[0] for req in client.call_result.call_args_list])
+        client = mcp.Client(remote=Mock())
+        for name in ("app.update", "console.execute", "guest.start", "device.keep_awake"):
+            with self.assertRaisesRegex(mcp.ToolError, "No replay"):
+                client.call(name, retry=True)
+        client.remote.post.assert_not_called()
+
+    def test_lease_ownership_and_loss_of_process(self):
+        for borrowed, lost in ((False, False), (True, False), (False, True)):
+            client = mcp.Client(remote=Mock())
+            held = dict(leaseId="owned", displayId=0, held=True, remainingMillis=60000)
+            client.call = Mock(side_effect=[held, {"released": True}])
+            lease = client.awake(lease_id="owned" if borrowed else None)
+            with self.assertRaises(mcp.ToolError):
+                client.awake()
+            lease.close(owner_lost=lost)
+            lease.close()
+            self.assertIsNone(client.lease_id)
+            self.assertEqual(1 if borrowed or lost else 2, client.call.call_count)
+            self.assertEqual(borrowed, "leaseId" in client.call.call_args_list[0].args[1])
+            if not borrowed and not lost:
+                self.assertEqual(("device.release_awake", {"leaseId": "owned"}), client.call.call_args.args)
+
+    def test_lease_renewal_uses_separate_stream_and_never_replaces_lost_id(self):
+        client = mcp.Client(remote=Mock())
+        held = dict(leaseId="ours", displayId=0, held=True, remainingMillis=1000)
+        client.call = Mock(side_effect=[held, {"released": True}])
+        peer = mcp.Client(remote=Mock())
+        attempted = mcp.threading.Event()
+
+        def renew(*args, **kwargs):
+            attempted.set()
+            return dict(held, leaseId="foreign")
+
+        peer.call = Mock(side_effect=renew)
+        client._peer = Mock(return_value=peer)
+        with self.assertRaisesRegex(mcp.ToolError, "renewal failed"):
+            with client.awake():
+                self.assertTrue(attempted.wait(3))
+        peer.call.assert_called_once()
+        self.assertEqual("ours", peer.call.call_args.args[1]["leaseId"])
+        self.assertEqual(("device.release_awake", {"leaseId": "ours"}), client.call.call_args.args)
+        peer.remote.close.assert_called_once()
+
+    def test_controller_exit_releases_owned_lease_even_on_workload_failure(self):
+        remote = Mock()
+        client = mcp.Client(remote=remote)
+        held = dict(leaseId="ours", displayId=0, held=True, remainingMillis=300000)
+        client.call = Mock(side_effect=[held, {"released": True}])
+        with self.assertRaisesRegex(RuntimeError, "work failed"):
+            with client:
+                client.awake()
+                raise RuntimeError("work failed")
+        self.assertIsNone(client.lease_id)
+        self.assertEqual(("device.release_awake", {"leaseId": "ours"}), client.call.call_args.args)
+        remote.close.assert_called_once()
+
+    def test_guest_observation_rejects_wrong_owner_or_reversed_revision(self):
+        start = dict(operationId="ours", instanceId="before", revision=2, state="running")
+        for change in (dict(operationId="peer"), dict(instanceId="after"), dict(revision=1)):
+            client = Mock()
+            client.call.return_value = dict(start, state="completed", **change)
+            with self.assertRaisesRegex(mcp.ToolError, "do not replay"):
+                mcp.wait_guest(client, start, 20)
+            client.call.assert_called_once()
+            self.assertEqual("guest.status", client.call.call_args.args[0])
+            self.assertEqual(2, client.call.call_args.args[1]["afterRevision"])
+        client = Mock()
+        with self.assertRaises(TimeoutError):
+            mcp.wait_guest(client, start, 0)
+        client.call.assert_not_called()
+        client.call.side_effect = [dict(start, revision=3), dict(start, revision=4, state="failed")]
+        observed = []
+        end = mcp.wait_guest(client, start, 20, on_progress=lambda data: observed.append(data["revision"]))
+        self.assertEqual([3, 4], observed)
+        self.assertEqual("failed", end["state"])
+        self.assertEqual(3, client.call.call_args.args[1]["afterRevision"])
+
+    def test_update_observation_rejects_stale_receipt_or_unrestored_lease(self):
+        app = running()
+        result = dict(state="installed", versionCode=2, sha256="expected", updateId="ours",
+                      runningApp=dict(app, apkSha256="expected"), previousInstanceId="old", powerRestore="restored")
+        for change, expected in ((dict(updateId="other"), "receipt"), (dict(sha256="other"), "receipt"),
+                                 (dict(runningApp=app), "cannot verify"),
+                                 (dict(runningApp=dict(app, apkSha256="later")), "different APK"),
+                                 ({}, "awake lease")):
+            client = Mock(timeout=5)
+            client.call.side_effect = [dict(result, **change),
+                dict(app=app, automationAwake=dict(held=True, leaseId="another"))]
+            with self.assertRaisesRegex(mcp.ToolError, expected):
+                mcp.wait_update(client, "ours", "expected", lease_id="requested")
+            self.assertTrue(all(c.args[0] in ("get_state", "app.update_status") for c in client.call.call_args_list))
+
+    def test_replacement_and_service_readiness_must_agree_on_one_instance(self):
+        client = Mock(timeout=5)
+        def receipt(instance):
+            return dict(state="installed", versionCode=2, sha256="expected", updateId="ours",
+                        runningApp=dict(running(instance), apkSha256="expected"),
+                        previousInstanceId="old", powerRestore="not_requested")
+        ready = dict(app=running(), shell=dict(ready=True), connection=dict(permissions=["shell"]))
+        client.call.side_effect = [receipt("old"), receipt("intermediate"), ready,
+                                   receipt("new"), dict(ready, shell=dict(ready=False)), receipt("new"), ready]
+        with patch.object(mcp.time, "sleep"):
+            outcome = mcp.wait_update(client, "ours", "expected", require_shell=True, permissions=["shell"])
+        self.assertEqual(7, client.call.call_count)
+        self.assertTrue(outcome["processChanged"])
+        self.assertEqual(running(), outcome["app"])
+
+    def test_remote_transport_is_exclusive_and_never_replays_commands(self):
+        remote = Mock()
+        with self.assertRaises(mcp.ToolError):
+            mcp.Client("http://127.0.0.1:8765/mcp", "token", remote=remote)
+        client = mcp.Client(remote=remote)
+        remote.post.side_effect = mcp.urllib.error.URLError("disconnected")
+        with self.assertRaises(mcp.urllib.error.URLError):
+            client.call("console.execute")
+        self.assertEqual(1, remote.post.call_count)
+
+    def test_console_identity_follows_every_transfer_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "data"
+            path.write_bytes(b"abc")
+            client = Mock()
+            client.call.side_effect = [
+                {"state": "active", "offset": 0, "chunkBytes": 3},
+                {"state": "active", "offset": 3}, {"state": "completed"},
+                {"state": "active", "size": 3, "sha256": mcp.digest(path)},
+                {"data": "YWJj", "nextOffset": 3}, {},
+            ]
+            mcp.upload(client, path, "/input", console_session_id="console-test")
+            mcp.download(client, "/input", path.with_name("copy"), console_session_id="console-test")
+            self.assertEqual(len(client.call.call_args_list), 6)
+            for request in client.call.call_args_list:
+                self.assertEqual(request.args[1]["consoleSessionId"], "console-test")
+
     def test_per_call_request_bound_does_not_mutate_client(self):
         client = mcp.Client("http://127.0.0.1:8765/mcp", "token", timeout=270, request_timeout=240)
         client.opener = Mock()
@@ -158,10 +338,10 @@ class ClientTest(unittest.TestCase):
                 def call(self, name, args=None, **kwargs):
                     calls.append(name)
                     if name == "get_state":
-                        return {"app": {"versionCode": 2, "instanceId": str(len(calls))}, "workspaces": []}
+                        return {"app": running("old" if calls.count(name) == 1 else "new"), "workspaces": []}
                     if name == "app.update_status":
-                        return ({"state": "unknown"} if calls.count(name) == 1 else
-                                {"state": "installed", "versionCode": 2})
+                        return (dict(args, state="unknown") if calls.count(name) == 1 else
+                                installed(apk, previousInstanceId=None))
                     if name == "wait_for_state":
                         assert args["timeoutMillis"] == 30000
                         return {"matched": True}
@@ -198,13 +378,11 @@ class ClientTest(unittest.TestCase):
                         def call(self, name, args=None, **kwargs):
                             calls.append(name)
                             if name == "get_state":
-                                return {"app": {"versionCode": 2, "instanceId": "new"}, "workspaces": []}
+                                return {"app": running(), "workspaces": []}
                             if name == "app.update_status":
                                 if outcome == "restart_failed":
-                                    return {"state": "installed", "versionCode": 2, "sha256": mcp.digest(apk),
-                                            "powerRestore": "not_requested", "runtimeStartError": "rejected"}
-                                return {"state": "installed", "versionCode": 2, "sha256": mcp.digest(apk),
-                                        "powerRestore": "pending" if calls.count(name) <= 2 else outcome}
+                                    return installed(apk, runtimeStartError="rejected")
+                                return installed(apk, powerRestore="pending" if calls.count(name) <= 2 else outcome)
                             raise AssertionError(name)
 
                     if outcome == "restart_failed":
@@ -216,6 +394,7 @@ class ClientTest(unittest.TestCase):
                     else:
                         result = mcp.update(Fake(), apk, "update1234567890")
                         self.assertEqual("restored", result["update"]["powerRestore"])
+                        self.assertTrue(result["processChanged"])  # relative to submission, not reconnection
                     self.assertNotIn("app.update", calls)
                     self.assertEqual(2 if outcome == "restart_failed" else 3, calls.count("app.update_status"))
 
@@ -233,7 +412,7 @@ class ClientTest(unittest.TestCase):
                     if name == "get_state":
                         return {"app": {"versionCode": 2, "instanceId": "new"}, "workspaces": []}
                     if name == "app.update_status":
-                        return {"state": "completion_unknown", "sha256": mcp.digest(apk)}
+                        return dict(args, state="completion_unknown", sha256=mcp.digest(apk))
                     raise AssertionError(name)
 
             with self.assertRaisesRegex(mcp.ToolError, "outcome is unknown"):
@@ -257,13 +436,11 @@ class ClientTest(unittest.TestCase):
                         def call(self, name, args=None, **kwargs):
                             calls.append((name, args))
                             if name == "get_state":
-                                return {"app": {"versionCode": 2,
-                                                "instanceId": "new" if self.installed else "old"},
+                                return {"app": running("new" if self.installed else "old"),
                                         "workspaces": [{"displayId": display_id}
                                                        for display_id in reversed(self.remaining)]}
                             if name == "app.update_status":
-                                return {"state": "installed" if self.installed else "unknown",
-                                        "versionCode": 2}
+                                return installed(apk) if self.installed else dict(args, state="unknown")
                             if name == "close_desktop":
                                 assert self.pending is None
                                 assert args["displayId"] == self.remaining[0]

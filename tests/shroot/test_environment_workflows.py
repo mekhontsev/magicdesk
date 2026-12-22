@@ -2,15 +2,14 @@
 """Cold named Debian/Alpine workflows through installed MCP, CLI and Start recipes."""
 import _bootstrap
 import argparse
-from magicdesk_executor import load_transport
+from magicdesk_executor import connect
 from graphical_fixture import EntryPublication, FixtureCleanup, read_restorable_clip, restore_clip
 import base64
 import json
 from pathlib import Path
 import shlex
 import subprocess
-import time
-import tomllib
+from mcp_client import wait_guest
 import uuid
 
 
@@ -27,12 +26,9 @@ def main():
     if args.stage in ('graphics', 'backup', 'all'):
         from graphical_recipe import compile_recipe
         compile_recipe(build / 'guest-workflow-recipes')
-    transport = load_transport()
-    config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
-    client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '),
-                              timeout=600, request_timeout=600)
+    client, transport = connect(timeout=600, request_timeout=600)
     if args.apk:
-        transport.update(client, args.apk, 'guest-workflows-' + uuid.uuid4().hex)
+        transport.update(client, args.apk, 'guest-workflows-' + uuid.uuid4().hex, require_shell=True)
     state = client.call('get_state')
     assert state['shell']['uid'] == 2000 and not state['workspaces']
     report = {'tag': args.tag, 'stage': args.stage, 'app': state['app'], 'checks': [], 'passed': False}
@@ -55,16 +51,11 @@ def main():
 
     def finish(operation, success=True, bound=900):
         operations.add(operation['operationId'])
-        report['activeOperation'] = operation
-        save()
-        deadline = time.monotonic() + bound
-        while operation['state'] == 'running':
-            assert time.monotonic() < deadline, operation
-            # EVENT_WAIT: exact command output/exit revision; observation timeout is not completion.
-            operation = client.call('guest.status', {'operationId': operation['operationId'],
-                'afterRevision': operation['revision'], 'timeoutMillis': 30000})
-            report['activeOperation'] = operation
+        def progress(value):
+            report['activeOperation'] = value
             save()
+        progress(operation)
+        operation = wait_guest(client, operation, bound, on_progress=progress)
         report['checks'].append(operation)
         operations.discard(operation['operationId'])
         save()
@@ -151,13 +142,15 @@ def main():
         sessions.remove(session)
 
     try:
-        lease = client.call('device.keep_awake', {'durationMillis': 1800000, **({'leaseId': args.lease} if args.lease else {})})['leaseId']
+        lease = client.awake(lease_id=args.lease)
         console = client.call('console.open', {'directory': '/data/local/tmp'})['sessionId']
         command('mkdir', '-p', root)
         if args.stage in ('prepare', 'all'):
+            resolver = [] if args.dns == 'preserve' else [
+                '--replace-resolver', command('magicdesk', 'linux', 'dns', '--print', args.dns)]
             for distro, name in names.items():
                 image = 'debian:trixie-slim' if distro == 'debian' else 'alpine:3.23'
-                guest('install', image, '--name', name, '--dns', args.dns)
+                guest('install', image, '--name', name, *resolver)
                 shell(name, 'set -eu; test "$HOME" = /root; test "$USER" = root; test -x "$SHELL"; '
                            'printf "seed\\n" > /tmp/workflow.txt; cat /etc/resolv.conf')
                 login = command('shroot', 'login', name, '--', '/bin/sh', '-c',
@@ -173,14 +166,9 @@ def main():
                 operations.add(operation['operationId'])
                 held.append(operation)
             for operation in held:
-                deadline = time.monotonic() + 30
-                while 'ready' not in operation['output']:
-                    assert time.monotonic() < deadline, operation
-                    # EVENT_WAIT: command output revision; missing readiness fails the fixture.
-                    operation = client.call('guest.status', {'operationId': operation['operationId'], 'afterRevision': operation['revision'], 'timeoutMillis': 10000})
-                    assert operation['state'] == 'running', operation
-                client.call('guest.cancel', {'operationId': operation['operationId']})
-                finish(operation, success=False, bound=30)
+                wait_guest(client, operation, 30, until=lambda v: 'ready' in v['output'] and v['state'] == 'running')
+                cancelled = client.call('guest.cancel', {'operationId': operation['operationId']})
+                finish(cancelled, success=False, bound=30)
         if args.stage in ('accounts', 'all'):
             for name in names.values():
                 shell(name, "set -eu; if ! grep -q '^mdworkflow:' /etc/passwd; then "
@@ -254,9 +242,9 @@ def main():
         if clipboard is not None:
             with cleanup.step('restore clipboard'):
                 restore_clip(client, clipboard)
-        if lease and not args.lease:
+        if lease:
             with cleanup.step('release awake lease'):
-                client.call('device.release_awake', {'leaseId': lease})
+                lease.close()
         cleanup.write(report_path)
         print(report_path, flush=True)
 

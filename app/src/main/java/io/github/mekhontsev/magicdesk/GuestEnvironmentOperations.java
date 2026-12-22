@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.Executors;
 
 /** Shared background ownership for explicit guest CLI operations, independent of MCP connections. */
@@ -44,15 +43,11 @@ final class GuestEnvironmentOperations {
 
     static String read(CommandExecution execution, String library, android.os.CancellationSignal cancellation,
             String... arguments) throws IOException {
-        return readCommand(execution, inLibrary(GuestEnvironmentCatalog.command(arguments), library), cancellation);
+        return readCommand(execution, GuestEnvironmentCatalog.shroot(library, arguments), cancellation);
     }
 
     static String readAndroid(CommandExecution execution, String library, String... arguments) throws IOException {
-        return readCommand(execution, inLibrary(androidCommand(arguments), library), null);
-    }
-
-    private static String androidCommand(String... arguments) {
-        return "magicdesk linux " + String.join(" ", java.util.Arrays.stream(arguments).map(ShellCommandLine::quote).toList());
+        return readCommand(execution, GuestEnvironmentCatalog.android(library, arguments), null);
     }
 
     private static String readCommand(CommandExecution execution, String command, android.os.CancellationSignal cancellation) throws IOException {
@@ -73,7 +68,7 @@ final class GuestEnvironmentOperations {
         }
     }
 
-    JSONObject start(JSONArray values, String library, CommandExecution execution) throws Exception {
+    JSONObject start(JSONArray values, String library, CommandExecution execution, String id) throws Exception {
         requireGuest(execution);
         if (values.length() == 0 || values.length() > 256) throw new IllegalArgumentException("Invalid guest arguments");
         String[] arguments = new String[values.length()];
@@ -85,17 +80,21 @@ final class GuestEnvironmentOperations {
         }
         if (!List.of("install", "restore", "backup", "remove", "prune", "dns", "resolver", "exec", "run").contains(arguments[0]))
             throw new IllegalArgumentException("Unsupported background guest operation");
-        String command = inLibrary(arguments[0].equals("dns") ? androidCommand(arguments)
-                : GuestEnvironmentCatalog.command(arguments), library);
-        return submit(() -> new Operation(command, execution.backend, execution.uid,
+        String command = arguments[0].equals("dns") ? GuestEnvironmentCatalog.android(library, arguments)
+                : GuestEnvironmentCatalog.shroot(library, arguments);
+        return submit(id, key -> new Operation(key, command, execution.backend, execution.uid,
                 arguments[0].equals("exec") || arguments[0].equals("run"), execution.session("")), execution);
     }
 
-    synchronized JSONObject submit(java.util.function.Supplier<Operation> create, CommandExecution execution) throws Exception {
+    synchronized JSONObject submit(String id, java.util.function.Function<String, Operation> create,
+            CommandExecution execution) throws Exception {
+        AutomationJsonArguments.identifier("operationId", id);
         if (closed) throw new IOException("Guest operations are closed");
+        if (operations.containsKey(id))
+            throw new IllegalArgumentException("operationId already used; check guest.status instead");
         if (operations.values().stream().filter(value -> !value.done).count() >= MAX_ACTIVE)
             throw new IOException("Too many active guest operations");
-        final Operation operation = create.get();
+        final Operation operation = create.apply(id);
         final JSONObject receipt;
         try {
             receipt = operation.snapshot();
@@ -125,13 +124,8 @@ final class GuestEnvironmentOperations {
         GuestLaunchPlan.requireIdentity(execution.uid);
     }
 
-    private static String inLibrary(String command, String library) {
-        return library.isEmpty() ? command : "SHROOT_LIBRARY="
-                + ShellCommandLine.quote(GuestEnvironment.absolute(library, "environment library")) + " " + command;
-    }
-
     static final class Operation {
-        final String id = "guest-" + UUID.randomUUID();
+        final String id;
         final String command;
         final int uid;
         final DesktopExecBackend backend;
@@ -147,7 +141,8 @@ final class GuestEnvironmentOperations {
         Integer exitCode;
         String error = "";
 
-        Operation(String command, DesktopExecBackend backend, int uid, boolean playback, ShellCommandSession session) {
+        Operation(String id, String command, DesktopExecBackend backend, int uid, boolean playback, ShellCommandSession session) {
+            this.id = id;
             this.command = command; this.uid = uid; this.playback = playback;
             this.backend = backend;
             this.session = session;
@@ -236,6 +231,7 @@ final class GuestEnvironmentOperations {
             String state = !done ? "running" : error.isEmpty() && exitCode != null && exitCode == 0 ? "completed"
                     : cancellation ? "cancelled" : "failed";
             return new JSONObject().put("operationId", id).put("state", state).put("revision", revision)
+                    .put("instanceId", AutomationDeviceState.INSTANCE_ID)
                     .put("backend", backend.wireName).put("executorUid", uid).put("cancelRequested", cancellation)
                     .put("exitCode", exitCode == null ? JSONObject.NULL : exitCode)
                     .put("output", output()).put("outputBytes", bytes)

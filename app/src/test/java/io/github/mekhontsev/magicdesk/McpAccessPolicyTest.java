@@ -8,6 +8,22 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class McpAccessPolicyTest {
+    @Test public void consoleTransfersRequireFileAndCommandAccessOnEveryRequest() throws Exception {
+        var args = new JSONObject().put("consoleSessionId", "selected");
+        var shell = new McpAccessPolicy(Set.of("shell"));
+        for (String tool : Set.of("files.upload_begin", "files.upload_chunk", "files.upload_abort",
+                "files.upload_commit", "files.upload_status", "files.download_begin",
+                "files.download_chunk", "files.download_finish")) {
+            String grant = tool.startsWith("files.upload_") ? "files_write" : "files_read";
+            var files = new McpAccessPolicy(Set.of(grant));
+            assertTrue(tool, files.allows(tool));
+            assertFalse(tool, shell.allows(tool, args));
+            assertFalse(tool, files.allows(tool, args));
+            assertTrue(tool, new McpAccessPolicy(Set.of("shell", grant)).allows(tool, args));
+            assertTrue(tool, AutomationCommandCatalog.inputSchema(tool)
+                    .getJSONObject("properties").has("consoleSessionId"));
+        }
+    }
     @Test public void borrowingAndConsumingAnApkRequireDifferentAuthority() throws Exception {
         var update = new McpAccessPolicy(Set.of("update"));
         var write = new McpAccessPolicy(Set.of("files_write"));

@@ -194,6 +194,14 @@ public final class CompatibilityDiagnostics {
     }
 
     static DiagnosticsReport buildReport(final Context context) {
+        return buildReport(context, false);
+    }
+
+    static DiagnosticsReport buildLocalReport(final Context context) {
+        return buildReport(context, true);
+    }
+
+    private static DiagnosticsReport buildReport(final Context context, boolean includeApplicationDiagnostics) {
         final Context appContext = context.getApplicationContext();
         final DesktopInputReportSnapshot inputSnapshot =
                 DesktopInputReportSnapshot.capture();
@@ -219,6 +227,7 @@ public final class CompatibilityDiagnostics {
         appendShellProbe(report, audit);
         CaptureDiagnostics.appendReport(report, appContext);
         GraphicalDiagnostics.appendReport(report, appContext);
+        if (includeApplicationDiagnostics) HostedLaunchDiagnostics.appendLocalReport(report);
         DesktopSelfTestResult.appendLastResult(report, appContext);
         snapshot.onboarding.appendReport(report);
         snapshot.windowTransitions.appendReport(report);
@@ -246,6 +255,7 @@ public final class CompatibilityDiagnostics {
     }
 
     static void clearEvents(final Context context) {
+        HostedLaunchDiagnostics.clear();
         synchronized (LOCK) {
             RECORDED_EVENT_SIGNATURES.clear();
             new File(context.getFilesDir(), EVENT_FILE).delete();

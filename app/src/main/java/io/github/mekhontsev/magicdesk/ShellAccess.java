@@ -772,8 +772,16 @@ public final class ShellAccess {
 
     static ShellFileInfo getShellFileInfo(final String absolutePath)
             throws IOException {
+        return getShellFileInfo(absolutePath, null);
+    }
+
+    private static IShellCommandService fileService(Integer uid) throws IOException {
+        return uid == null ? requireService() : SERVICE_CONNECTION.requireConnectedUid(uid);
+    }
+
+    static ShellFileInfo getShellFileInfo(String absolutePath, Integer uid) throws IOException {
         try {
-            final ShellFileInfo info = requireService()
+            final ShellFileInfo info = fileService(uid)
                     .getShellFileInfo(absolutePath);
             if (info == null) {
                 throw new IOException(
@@ -830,8 +838,13 @@ public final class ShellAccess {
 
     static ParcelFileDescriptor openVerifiedShellFile(String path, String mode, long device, long inode,
             boolean followLink) throws IOException {
+        return openVerifiedShellFile(path, mode, device, inode, followLink, null);
+    }
+
+    static ParcelFileDescriptor openVerifiedShellFile(String path, String mode, long device, long inode,
+            boolean followLink, Integer uid) throws IOException {
         try {
-            final ParcelFileDescriptor descriptor = requireService()
+            final ParcelFileDescriptor descriptor = fileService(uid)
                     .openVerifiedShellFile(path, mode, device, inode, followLink);
             if (descriptor == null) {
                 throw new IOException(
@@ -868,13 +881,17 @@ public final class ShellAccess {
 
     static ShellFileCreation beginShellFileCreation(
             final String parentPath, final String name) throws IOException {
-        return new ShellFileCreation(requireService(), parentPath, name);
+        return beginShellFileCreation(parentPath, name, null);
+    }
+
+    static ShellFileCreation beginShellFileCreation(String parent, String name, Integer uid) throws IOException {
+        return new ShellFileCreation(fileService(uid), parent, name);
     }
 
     static ShellFileInfo publishVerifiedShellFile(final String path, final long device, final long inode,
-            final String target, final boolean overwrite) throws IOException {
+            final String target, final boolean overwrite, Integer uid) throws IOException {
         try {
-            return requireService().publishVerifiedShellFile(path, device, inode, target, overwrite);
+            return fileService(uid).publishVerifiedShellFile(path, device, inode, target, overwrite);
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw shellFileFailure("file publish", error);
@@ -906,8 +923,12 @@ public final class ShellAccess {
 
     static void deleteVerifiedShellFile(final String path, final long deviceId,
             final long inode) throws IOException {
+        deleteVerifiedShellFile(path, deviceId, inode, null);
+    }
+
+    static void deleteVerifiedShellFile(String path, long deviceId, long inode, Integer uid) throws IOException {
         try {
-            requireService().deleteVerifiedShellFile(path, deviceId, inode);
+            fileService(uid).deleteVerifiedShellFile(path, deviceId, inode);
         } catch (RemoteException error) {
             handleServiceFailure(error);
             throw shellFileFailure("file cleanup", error);

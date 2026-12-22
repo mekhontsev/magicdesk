@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** An explicitly selected command identity, captured once and never silently elevated or replaced. */
 final class CommandExecution {
     private static final ExecutorService WORK = Executors.newCachedThreadPool(r -> new Thread(r, "CommandExecution"));
+    static void dispatch(Runnable command) { WORK.execute(command); }
     interface Completion { void complete(int exitCode, String output, Throwable error); }
     interface DetailedCompletion { void complete(ShellCommandOutput.Result result, Throwable error); }
     final DesktopExecBackend backend;
@@ -83,24 +84,21 @@ final class CommandExecution {
 
     ShellCommandSession session(String directory, boolean inheritCommandChannel) {
         requireCurrent();
-        String token = java.util.UUID.randomUUID().toString().replace("-", "");
-        return new ShellCommandSession(directory == null || directory.isEmpty() ? home : directory,
-                new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__",
-                        () -> {
-                            requireCurrent();
-                            return switch (backend) {
-                                case SHELL -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(context, inheritCommandChannel), uid);
-                                case APP -> new LocalCommandStream(context, inheritCommandChannel);
-                                case TERMUX -> new TermuxCommandStream(context, termux, inheritCommandChannel);
-                            };
-                        }), token);
+        return new ShellCommandSession(directory == null || directory.isEmpty() ? home : directory, () -> {
+            requireCurrent();
+            return switch (backend) {
+                case SHELL -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(context, inheritCommandChannel), uid);
+                case APP -> new LocalCommandStream(context, inheritCommandChannel);
+                case TERMUX -> new TermuxCommandStream(context, termux, inheritCommandChannel);
+            };
+        });
     }
 
     Closeable start(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,
             DetailedCompletion completion) {
         ShellCommandSession session = session(directory);
         AtomicBoolean closed = new AtomicBoolean();
-        WORK.execute(() -> {
+        dispatch(() -> {
             ShellCommandOutput.Result result = null;
             Throwable failure = null;
             try (session) {

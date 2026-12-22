@@ -2,14 +2,12 @@
 """Installed catalog and exact launch ownership, without Desktop or a Termux executor."""
 import _bootstrap
 import argparse
-from magicdesk_executor import load_transport
+from magicdesk_executor import connect
 from graphical_fixture import EntryPublication, FixtureCleanup, await_observation
 import base64
 import subprocess
-from pathlib import Path
 import shlex
-import time
-import tomllib
+from mcp_client import wait_guest
 import uuid
 
 
@@ -19,9 +17,7 @@ def main():
     parser.add_argument('--names', nargs='+', default=['check-alpine-cold01', 'check-debian-cold01'])
     args = parser.parse_args()
     build = _bootstrap.integration_build()
-    transport = load_transport()
-    config = tomllib.loads((Path.home() / '.codex/config.toml').read_text())['mcp_servers']['magicdesk']
-    client = transport.Client(config['url'], config['http_headers']['Authorization'].removeprefix('Bearer '), timeout=180)
+    client, _ = connect(timeout=180, request_timeout=120)
     report = {'checks': [], 'passed': False}
     sessions, operations = [], []
     descriptors = set()
@@ -39,14 +35,6 @@ def main():
         assert result.get('matched'), result
         return result
 
-    def finish(operation):
-        deadline = time.monotonic() + 60
-        while operation['state'] == 'running' and time.monotonic() < deadline:
-            operation = client.call('guest.status', {'operationId': operation['operationId'],
-                                    'afterRevision': operation['revision'], 'timeoutMillis': 10000})
-        assert operation['state'] != 'running', operation
-        return operation
-
     def command(*arguments):
         result = client.call('console.execute', {'sessionId': console, 'command': shlex.join(arguments)})
         assert result['exitCode'] == 0, result
@@ -60,25 +48,22 @@ def main():
         state = client.call('get_state')
         assert state['shell']['uid'] == 2000 and not state['workspaces'] and not state['graphics'], state
         report['app'] = state['app']
-        lease = client.call('device.keep_awake', {'durationMillis': 1800000, **({'leaseId': args.lease} if args.lease else {})})['leaseId']
+        lease = client.awake(lease_id=args.lease)
         console = client.call('console.open', {'directory': '/data/local/tmp'})['sessionId']
         name = args.names[0]
         for index in range(2):
             operation = client.call('guest.start', {'arguments': ['exec', name, '--', 'python3', '-u', '-c',
                        'import signal; print("OWNED",flush=True); signal.pause()']})
             operations.append(operation['operationId'])
-            deadline = time.monotonic() + 30
-            while 'OWNED' not in operation['output'] and operation['state'] == 'running' and time.monotonic() < deadline:
-                operation = client.call('guest.status', {'operationId': operation['operationId'],
-                                       'afterRevision': operation['revision'], 'timeoutMillis': 10000})
-            assert 'OWNED' in operation['output'], operation
+            wait_guest(client, operation, 30, until=lambda v: 'OWNED' in v['output'] and v['state'] == 'running')
         live = client.call('guest.launches', {'name': name})['launches']
         assert len(live) == 2 and len({e['launchId'] for e in live}) == 2, live
         client.call('guest.stop', {'name': name, 'launchId': live[0]['launchId']})
         remaining = await_observation(lambda: client.call('guest.launches', {'name': name})['launches'], lambda value: len(value) == 1, 'exact stop')
         assert remaining[0]['launchId'] == live[1]['launchId'], remaining
         command('magicdesk', 'linux', 'stop', name, remaining[0]['launchId'])
-        for operation in operations: finish(client.call('guest.status', {'operationId': operation}))
+        for operation in operations:
+            wait_guest(client, client.call('guest.status', {'operationId': operation}), 60)
         operations.clear()
         assert not client.call('guest.launches', {'name': name})['launches']
         check('MCP and CLI stop exact launches without touching their peer', live)
@@ -167,9 +152,9 @@ def main():
         if console:
             with cleanup.step('close console'):
                 client.call('console.close', {'sessionId': console})
-        if lease and not args.lease:
+        if lease:
             with cleanup.step('release awake lease'):
-                client.call('device.release_awake', {'leaseId': lease})
+                lease.close()
         cleanup.write(build / 'environment-catalog.json')
 
 

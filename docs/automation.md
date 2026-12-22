@@ -3,7 +3,7 @@
 MagicDesk exposes shared services and managed Desktop through one typed action
 boundary with three adapters:
 
-- a Model Context Protocol (MCP) server with loopback and optional network access;
+- a Model Context Protocol (MCP) server with loopback, optional LAN and [remote SSH access](remote-mcp.md);
 - the built-in `magicdesk` CLI for MagicDesk-launched shells and scripts;
 - Android App Functions for authorized system agents on Android 16 and newer.
 
@@ -113,7 +113,7 @@ the client if it caches discovery. Keep the existing endpoint and token.
 
 ### Direct Network Access
 
-**Network MCP access** is opt-in. Select a currently available private IPv4
+**MCP access over local network** is opt-in. Select a currently available private IPv4
 interface and a port from 1024 through 65535. The server binds that concrete
 address, never a wildcard. Interface changes use network callbacks, not a
 background polling loop. An unavailable interface leaves network access stopped
@@ -142,6 +142,13 @@ does not provide encryption or make other users of the LAN trustworthy.
 File transfer and update clients can use `scripts/mcp-client.py` without ADB.
 Supply the token through `MAGICDESK_TOKEN` or `--token-file`, not command-line
 arguments. Non-loopback HTTP requires `--allow-plaintext-network` explicitly.
+
+### Remote Access Over SSH
+
+[Remote MCP access](remote-mcp.md) connects out to an SSH server. It does not
+enable LAN access or forward the local MCP listener. The controller checks the
+phone certificate before transmitting credentials, including when both peers
+use the same SSH server. The phone needs no additional app or SSH server.
 
 ### Starting After a Phone Reboot
 
@@ -186,8 +193,8 @@ opens desktop or takes HOME, and disabled automation remains disabled.
 For APK replacements performed by other installers, the manifest receiver for Android's protected
 `MY_PACKAGE_REPLACED` event restores enabled automation. It starts the existing
 foreground service without opening an Activity, starting desktop, or taking
-HOME. Disabled automation stays disabled. This applies equally to local and
-network listeners. Clients reconnect to their existing endpoint and token;
+HOME. Disabled automation stays disabled. This applies to local, network and
+remote access. Clients reconnect with their existing configuration;
 the server cannot reload a client's cached tool schemas for it.
 
 Firmware autostart restrictions can suppress that broadcast. If it is blocked,
@@ -202,10 +209,10 @@ or changes to the device's battery and autostart settings.
 currently permitted. Every description names its required permission. The
 listener checks its current permission set on every invocation, before calling
 the shared backend. Disallowed calls return `TOOL_DISABLED` with the missing
-permission and `local` or `network` scope. Changing permissions does not change
+permission and `local`, `network` or `remote` scope. Changing permissions does not change
 the catalog and does not require restarting the AI session.
 
-Both listeners default to authenticated observation only: device/runtime state,
+All three scopes default to authenticated observation only: device/runtime state,
 task and application lists, diagnostic reports, and bounded event traces.
 These observations can contain application names and are not anonymous data.
 Each listener independently grants:
@@ -228,7 +235,7 @@ These are command capabilities, not isolated sandboxes: shell, input, UI control
 and code replacement can have broad effects or reach other application features.
 Grant them only to trusted clients. Revocation applies to subsequent calls;
 already accepted operations may finish. Disabling MCP resets permissions and
-disables its network access. Command sessions belong to the shared runtime,
+disables network and remote access. Command sessions belong to the shared runtime,
 not a listener; explicit session close or runtime exit releases them.
 Tokens remain private and stable.
 
@@ -263,6 +270,25 @@ curl -fsS http://127.0.0.1:8080/health
 The [Linux installer](shroot.md#linux-installer) verifies recipe archives
 before replacing their cached copies. A plain `curl -o FILE` does not provide
 that guarantee.
+
+### SSH Client
+
+User and Shell include the Dropbear SSH client and key generator. They run as
+the current console identity, not as the remote MCP transport. The APK does
+not start an SSH server. Termux and Linux sessions use their own clients.
+
+```sh
+ssh user@host
+mkdir -p "$HOME/.ssh"
+dropbearkey -t ed25519 -f "$HOME/.ssh/id_dropbear"
+dropbearkey -y -f "$HOME/.ssh/id_dropbear"
+ssh -i "$HOME/.ssh/id_dropbear" user@host
+```
+
+Verify the host fingerprint on first login. Install only the public key on the
+server. Use `ssh -h` for supported options: this is not OpenSSH and its key
+format and configuration options differ. Console keys and known hosts are
+separate from the phone's [remote MCP identity](remote-mcp.md).
 
 ### Application Commands
 
@@ -480,7 +506,8 @@ display IDs, SystemPerformanceHinter sessions and their display presence.
 An unavailable snapshot is not an empty list. `transitions` reads the WMShell
 queue independently. `services` returns the capability summary. `displays`,
 `input`, `graphics`, `capture` and `events` build just that part of the report.
-Omit `section` for the full report.
+Omit `section` for the full automation report. The initial stderr of a failed
+Linux window launch is reserved for the local Diagnostics screen and its exports.
 
 `get_state.services` reports independent prerequisites, including `terminal`
 and `graphics` (available through User without a privileged service), and
@@ -1007,11 +1034,16 @@ Use `tools/list` as the authoritative command and argument catalog.
 explicit `backend=app|shell` (default `shell`). `app` is the UI's **User**
 executor; `shell` is **Shell**, including when its actual UID is 0.
 The same selector applies to `guest.start`, `guest.launches` and `guest.stop`.
-`guest.start` takes literal `shroot` arguments and returns an operation
-ID; `guest.status` waits for output/exit revisions and returns a bounded output
+Omit `library` to use that executor's default, or pass an absolute path for
+one operation (`--library DIR`). A missing default lists as empty; listing a
+missing explicit library fails without creating it.
+`guest.start` takes literal `shroot` arguments and accepts an optional client
+`operationId`. Use a fresh ID before sending a command whose acknowledgement
+could be lost. `guest.status` waits for output/exit revisions and returns a bounded output
 tail, while `guest.cancel` cancels that operation's command tree. Accepted is not
 completed, and cancelled is not rolled back. Receipts survive MCP disconnect but
-not app restart. The same services support CLI, terminal and shortcut selection
+not app restart. Up to 64 are retained; `instanceId` identifies the process.
+The same services support CLI, terminal and shortcut selection
 without Desktop or Termux; no separate MCP container manager is created.
 
 `guest.launches` lists native launch IDs across CLI, terminal and graphical
@@ -1048,7 +1080,7 @@ bridge's own PID and X11 XID or connection-local Wayland xdg-toplevel ID.
 It is not a trusted handle or a claim that the outer compositor can enumerate
 a nested desktop's clients. This inspection needs `content`, not shell access.
 
-After `graphics.execute`, call `get_operation` with the returned `operationId`
+After `graphics.execute` or a background `console.execute`, call `get_operation` with the returned `operationId`
 and optional `timeoutMillis` (0-30000). A pending result is `running`; the
 wait never cancels the command. `succeeded`, `failed` and `cancelled` are
 terminal. Check `exitCode` when available, `error` and the bounded output
@@ -1200,7 +1232,27 @@ shows retained identities and availability. `console.cancel` cancels owned jobs
 but retains the console ID; its next command starts a fresh shell in the same
 environment and last known directory. Shell-local exports are lost on cancel.
 `console.execute` normally returns bounded combined text output and exit status.
-Its optional `stdout` object selects exactly one `terminalId` or `tmuxTarget`.
+For long commands, generate a unique `operationId` (16-64 ASCII letters, digits,
+underscores or hyphens) **before** sending the request:
+
+```json
+{"sessionId":"<console id>","operationId":"build_7127e01259f84b9b","command":"make check"}
+```
+
+With this field, acceptance returns immediately. Call `get_operation` with
+that ID even if the submission response was lost. A timeout does not cancel
+execution. An unknown ID is not proof that the command never ran. Never
+replay it automatically. IDs still in the active set or the last 64 completed
+receipts cannot be reused. Receipts survive reconnect, not runtime restart.
+The result includes the exit code and confirmed working directory when known,
+plus up to 16,384 characters of output and an `outputTruncated` flag.
+
+One command at a time owns a console. `console.status` reports `busy` and,
+for background work, `activeOperationId`. Supply the same `operationId` to
+`console.cancel` to avoid stopping a subsequent command. Use another console
+for concurrent work. Background execution and stdout redirection are exclusive.
+
+The synchronous command's optional `stdout` object selects exactly one `terminalId` or `tmuxTarget`.
 Omit `mimeType` to send raw terminal bytes; `image/png` encodes PNG as Kitty.
 Redirected stdout is not copied into the response: `stderr`, `stderrTruncated`
 and `stdoutDelivery` report diagnostics and PTY delivery separately from
@@ -1379,7 +1431,7 @@ Prefer the existing semantic MagicDesk controls for Start, taskbar and menus.
 `linux.list`, `ui.inspect`, `ui.wait` and `ui.read_text` require the `content` permission. They can read text
 from other apps; password text and descriptions are redacted. The other commands
 require `input_tests`, except `ui.prepare`, `linux.inspect`, `linux.launch` and
-`device.set_black_screen` as listed above. These grants are independent for local and network
+`device.set_black_screen` as listed above. These grants are independent for local, network and remote
 clients. UI strings and entered text are not logged or added to diagnostics.
 Content revoked during a wait is not returned to the client.
 
@@ -1672,6 +1724,16 @@ the UI preparation checkbox is not a restriction on arbitrary shell/D-Bus use.
 
 ## File Transfers and Updates
 
+Transfers use the privileged file service by default. To use an open Android
+host console's identity, pass its `consoleSessionId` on **every** upload or
+download request, including retries, status, commit and cleanup. This requires
+`shell` in addition to the corresponding file grant. An `app` console uses
+the application UID directly, without the privileged service. A `shell`
+console requires its captured service UID. After a restart, open a new console
+with the same backend and UID to resume. Termux and connected Linux consoles
+are rejected: their paths are not Android host paths. Console-scoped uploads
+cannot be consumed by `app.update`.
+
 `files.upload_begin` takes a client-generated `transferId`, absolute destination
 `path`, exact byte `size`, expected `sha256`, and explicit `overwrite` (default
 false). `files.upload_chunk` writes base64 chunks of at most 128 KiB at the
@@ -1682,7 +1744,7 @@ completed commit never rewrites the destination. `files.upload_abort` removes
 only an incomplete upload, not a published file. The destination must be
 shell-writable; arbitrary private application files do not become accessible.
 
-`files.download_begin` snapshots an ordinary shell-readable path and its
+`files.download_begin` snapshots an ordinary file readable by that executor and its
 SHA-256. `files.download_chunk` reads bounded ranges, detecting changed file
 identity, size or modification time. The client must verify the final digest
 and call `files.download_finish`; it can also finish an abandoned download.
@@ -1708,8 +1770,11 @@ An installer rejection does not republish the temporary file. Android's
 `PackageInstaller` owns the committed installation and reports its result to the
 independent privileged worker, which writes a durable receipt before starting the
 new automation runtime. `app.update_status(updateId)` returns that exact operation's
-state; a lost response during replacement is not evidence of installation
-failure and must not cause a new update request.
+state. The history holds 16 operations. When full, it reclaims the oldest
+finished receipt before admitting another installation, not an uncertain
+outcome or a pending power handoff. A missing receipt or a lost response
+during replacement does not establish failure and must not cause a new
+update request.
 An interruption before submission is reported as `failed`. After submission,
 an uncertain installer outcome is not retried. A partial power acknowledgement
 does not erase an already confirmed installation.
@@ -1720,29 +1785,82 @@ before continuing an unattended workflow. `runtimeStartError` means the APK
 was installed but its automation runtime could not be restarted, independently
 of whether power restoration was requested.
 
+The installer result describes that installation, not necessarily the APK
+serving this request. For an installed receipt, `app.update_status` also
+reports `runningApp`: the current `get_state.app` identity plus `apkSha256`.
+Compare the requested ID and SHA-256 with the receipt and the running APK.
+Check that `runningApp.instanceId` differs from the submitting process
+(`previousInstanceId`) and that a fresh `get_state` reports the same running
+instance, build and version. Two builds can share a version code. Check any
+required services, grants and phone lease on that same instance.
+
 The host client uploads/downloads binary data directly, without filling the AI
 conversation with base64. Its `update` command closes desktop through production
 cleanup, uploads the APK, submits once, reconnects, and checks installer status
-and the resulting app version. Interrupted operations print their id for resume:
+and the running APK. Interrupted operations print their id for resume:
 
 ```sh
 python scripts/mcp-client.py --token-file /private/mcp-token upload build.apk /data/local/tmp/build.apk
 python scripts/mcp-client.py --token-file /private/mcp-token download /sdcard/Download/report.txt report.txt
-python scripts/mcp-client.py --token-file /private/mcp-token update app/build/outputs/apk/debug/app-debug.apk
+python scripts/mcp-client.py --token-file /private/mcp-token --keep-awake update build.apk --require-shell
+python scripts/mcp-client.py --token-file /private/mcp-token check-update build.apk --update-id ID --require-permission shell
 ```
 
-For a network listener, add `--endpoint http://PRIVATE_IP:PORT/mcp` and
-`--allow-plaintext-network` only on the approved LAN/VPN. `--transfer-id` resumes
-uploads/downloads; `--update-id` resumes observation of an update. Expiring the
+For [remote access](remote-mcp.md), replace `--token-file FILE` with
+`--remote PROFILE`. For a network listener, add `--endpoint http://PRIVATE_IP:PORT/mcp` and
+`--allow-plaintext-network` only on the approved LAN/VPN. Add
+`--console-session-id ID` to `upload` or `download` for console-scoped files.
+`--transfer-id` resumes uploads/downloads. After submitting an update use
+`check-update` with the same APK, device and ID. This only observes, even if
+the receipt is missing. In contrast, `update` can start a new installation for
+an unknown ID. `--require-shell` waits for service readiness, whereas
+`--require-permission NAME` checks an MCP grant and can be repeated. Neither
+changes privileges. `processChanged` is null if neither the receipt nor the
+controller observed the submitting process. Expiring the
 client deadline leaves the operation's outcome pending, not cancelled.
 The client uses an unpublished upload. Android owns its separate
 installer staging session. An installer requesting user intervention is reported
 as `user_action_required`, never silently bypassed or auto-approved.
 
+### Controller sessions
+
+The same MCP tools work from any controller. Python runs only on the controller
+when using the optional scripts. With `scripts` on `PYTHONPATH`, select one
+connection at the boundary and pass the client to the workload:
+
+```python
+from mcp_client import Client
+
+with Client(profile="tablet.json") as device, device.awake():
+    state = device.call("get_state")
+```
+
+For a direct connection use `Client(endpoint, token)`, or `Client.configured()`
+for a named HTTP server in the controller's MCP configuration (Python 3.11+).
+The CLI flag `--keep-awake` and `device.awake()` request a bounded lease on an
+already awake, unlocked phone. They require `input_tests`. The client renews
+the exact lease on an independent stream during long calls and releases it
+on exit. A borrowed `device.awake(lease_id=...)` stops renewing on exit but
+does not release the owner's lease. A stopped controller cannot renew it;
+Android enforces the deadline. No unlock or screen-timeout change is involved.
+
+For `guest.start`, `graphics.execute` and background `console.execute`, choose
+a unique `operationId` (16-64 ASCII letters, digits, underscores or hyphens)
+before sending. On disconnect read `guest.status` for guests or `get_operation`
+for commands. Check the same ID and, for commands, the operation and session.
+An expired or missing receipt is not evidence that the operation never ran.
+Never resubmit on that basis. The Python client's `call` supplies IDs for
+guest starts and graphical commands; console execution stays synchronous
+unless given an ID. Recovery returns the observed receipt, not a replay.
+`wait_guest(device, receipt, timeout=90)` waits for exit using output revisions
+under one deadline. It rejects a different process, operation or older revision.
+Pass `until=` to wait for an output condition instead. A timeout does not
+cancel the guest.
+
 Host client protocol fixtures run with:
 
 ```sh
-python -m unittest discover -s scripts/tests -p test_mcp_client.py
+python -m unittest discover -s scripts/tests -p 'test_mcp*.py'
 ```
 
 ## Android Integration
@@ -2040,6 +2158,8 @@ Read-only resources are available at `magicdesk://state`,
 - Loopback and optional network listeners have independent bindings, tokens
   and live permission policies. Network binds one selected private IPv4 address,
   not a wildcard, and its HTTP traffic is unencrypted.
+- Remote access uses an independent loopback TLS listener, credential and grants
+  behind an outbound SSH forward. It rejects browser Origin headers.
 - A 256-bit token authenticates every request with constant-time comparison.
 - Supplied browser origins are validated against the listener's binding policy;
   network requests must use the exact bound origin.

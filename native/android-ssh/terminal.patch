@@ -1,0 +1,26 @@
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -60,2 +60,2 @@
+-		cli-agentfwd.o cli-readconf.o
++		cli-agentfwd.o cli-readconf.o readpassphrase.o
+ CLIOBJS = $(patsubst %,$(OBJ_DIR)/%,$(_CLIOBJS))
+--- a/src/readpassphrase.c
++++ b/src/readpassphrase.c
+@@ -33,2 +33,3 @@
+ #include <fcntl.h>
++#include <paths.h>
+ #include <readpassphrase.h>
+@@ -194,1 +194,0 @@
+-DEF_WEAK(readpassphrase);
+--- a/src/cli-auth.c
++++ b/src/cli-auth.c
+@@ -32,2 +32,3 @@
+ #include "packet.h"
++#include "readpassphrase.h"
+ #include "runopts.h"
+@@ -362,3 +363,4 @@
+ 	if (!cli_opts.batch_mode) {
+-		password = getpass(prompt);
++		static char secret[1024];
++		password = readpassphrase(prompt, secret, sizeof(secret), RPP_REQUIRE_TTY);
+ 	}

@@ -29,6 +29,7 @@ final class AutomationFileTransfers {
     }
 
     interface Storage {
+        default String scope() { return "shell"; }
         FileIdentity stat(String path) throws IOException;
         FileIdentity create(String target, String id) throws IOException;
         InputStream read(FileIdentity file, long offset) throws IOException;
@@ -45,7 +46,7 @@ final class AutomationFileTransfers {
     /** Hand an unpublished upload to a digest-checking consumer; no pathname outlives the handoff. */
     synchronized <T extends Closeable> T takeUpload(String id, String sha, VerifiedOpener<T> opener)
             throws IOException, JSONException {
-        final JSONObject transfer = load(identifier(id));
+        final JSONObject transfer = load(AutomationJsonArguments.identifier("transferId", id), mStorage);
         requireActive(transfer);
         if (!transfer.getBoolean("upload") || !sha.equals(transfer.getString("sha256"))
                 || transfer.getLong("offset") != transfer.getLong("size")) {
@@ -71,25 +72,29 @@ final class AutomationFileTransfers {
         mStorage = storage;
     }
 
-    synchronized JSONObject execute(String name, JSONObject args) throws IOException, JSONException {
-        final String id = identifier(args.getString("transferId"));
-        if (name.equals("files.upload_begin")) return begin(id, args, true);
-        if (name.equals("files.download_begin")) return begin(id, args, false);
-        final JSONObject transfer = load(id);
+    JSONObject execute(String name, JSONObject args) throws IOException, JSONException {
+        return execute(name, args, mStorage);
+    }
+
+    synchronized JSONObject execute(String name, JSONObject args, Storage storage) throws IOException, JSONException {
+        final String id = AutomationJsonArguments.identifier("transferId", args.getString("transferId"));
+        if (name.equals("files.upload_begin")) return begin(id, args, true, storage);
+        if (name.equals("files.download_begin")) return begin(id, args, false, storage);
+        final JSONObject transfer = load(id, storage);
         final boolean upload = transfer.getBoolean("upload");
         if (name.startsWith("files.upload_") != upload) throw new IllegalArgumentException("wrong transfer direction");
         switch (name) {
             case "files.upload_status": return status(transfer);
-            case "files.upload_chunk": return upload(transfer, args);
-            case "files.upload_commit": return commit(transfer);
+            case "files.upload_chunk": return upload(transfer, args, storage);
+            case "files.upload_commit": return commit(transfer, storage);
             case "files.upload_abort":
                 if (transfer.getString("state").equals("active")) {
-                    mStorage.delete(FileIdentity.parse(transfer.getJSONObject("file")));
+                    storage.delete(FileIdentity.parse(transfer.getJSONObject("file")));
                     transfer.put("state", "aborted");
                     save(transfer);
                 }
                 return status(transfer);
-            case "files.download_chunk": return download(transfer, args);
+            case "files.download_chunk": return download(transfer, args, storage);
             case "files.download_finish":
                 transfer.put("state", "completed");
                 save(transfer);
@@ -98,9 +103,10 @@ final class AutomationFileTransfers {
         }
     }
 
-    private JSONObject begin(String id, JSONObject args, boolean upload) throws IOException, JSONException {
+    private JSONObject begin(String id, JSONObject args, boolean upload, Storage storage) throws IOException, JSONException {
         final String path = args.getString("path");
-        if (!Path.of(path).isAbsolute() || !Path.of(path).normalize().toString().equals(path)) {
+        final Path target = Path.of(path);
+        if (target.getParent() == null || !target.isAbsolute() || !target.normalize().toString().equals(path)) {
             throw new IllegalArgumentException("path must be absolute and normalized");
         }
         final long size = upload ? AutomationJsonArguments.requiredLong(args, "size") : 0;
@@ -108,7 +114,7 @@ final class AutomationFileTransfers {
         if (size < 0) throw new IllegalArgumentException("size must be nonnegative");
         final boolean overwrite = upload && args.optBoolean("overwrite", false);
         if (Files.exists(journal(id))) {
-            final JSONObject old = load(id);
+            final JSONObject old = load(id, storage);
             if (!path.equals(old.getString("path")) || upload != old.getBoolean("upload")
                     || (upload && (size != old.getLong("size") || !sha.equals(old.getString("sha256"))
                     || overwrite != old.getBoolean("overwrite")))) {
@@ -116,26 +122,27 @@ final class AutomationFileTransfers {
             }
             return status(old);
         }
-        reserveJournal();
-        final FileIdentity file = upload ? mStorage.create(path, id) : mStorage.stat(path);
+        reserveJournal(storage);
+        final FileIdentity file = upload ? storage.create(path, id) : storage.stat(path);
         final JSONObject transfer = new JSONObject().put("transferId", id).put("path", path)
+                .put("scope", storage.scope())
                 .put("upload", upload).put("overwrite", overwrite).put("file", file.json())
                 .put("size", upload ? size : file.size).put("offset", 0)
-                .put("sha256", upload ? sha : digest(mStorage.read(file, 0)))
+                .put("sha256", upload ? sha : digest(storage.read(file, 0)))
                 .put("state", "active");
         try {
-            if (!upload) verifySnapshot(file);
+            if (!upload) verifySnapshot(file, storage);
             save(transfer);
         } catch (IOException | JSONException failure) {
             if (upload) {
-                try { mStorage.delete(file); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                try { storage.delete(file); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             }
             throw failure;
         }
         return status(transfer);
     }
 
-    private JSONObject upload(JSONObject transfer, JSONObject args) throws IOException, JSONException {
+    private JSONObject upload(JSONObject transfer, JSONObject args, Storage storage) throws IOException, JSONException {
         requireActive(transfer);
         final String encoded = args.getString("data");
         if (encoded.length() > (CHUNK_BYTES + 2) / 3 * 4) throw new IllegalArgumentException("chunk too large");
@@ -149,13 +156,13 @@ final class AutomationFileTransfers {
         }
         final FileIdentity file = FileIdentity.parse(transfer.getJSONObject("file"));
         if (offset < acknowledged && data.length <= acknowledged - offset) {
-            try (InputStream stream = mStorage.read(file, offset)) {
+            try (InputStream stream = storage.read(file, offset)) {
                 if (!Arrays.equals(data, ByteStreams.readUpTo(stream, data.length))) {
                     throw new IllegalArgumentException("retry contains different bytes");
                 }
             }
         } else if (offset == acknowledged) {
-            mStorage.write(file, offset, data);
+            storage.write(file, offset, data);
             // A crash before journal commit is recoverable by rewriting this same chunk.
             transfer.put("offset", offset + data.length);
             save(transfer);
@@ -163,30 +170,30 @@ final class AutomationFileTransfers {
         return status(transfer);
     }
 
-    private JSONObject commit(JSONObject transfer) throws IOException, JSONException {
+    private JSONObject commit(JSONObject transfer, Storage storage) throws IOException, JSONException {
         if (transfer.getString("state").equals("completed")) return status(transfer);
         requireActive(transfer);
         if (transfer.getLong("offset") != transfer.getLong("size")) throw new IllegalArgumentException("upload incomplete");
         final FileIdentity file = FileIdentity.parse(transfer.getJSONObject("file"));
         final String target = transfer.getString("path");
         FileIdentity current;
-        try { current = mStorage.stat(file.path); }
+        try { current = storage.stat(file.path); }
         catch (IOException missing) {
             // Publishing may have succeeded before the process or connection disappeared.
-            current = mStorage.stat(target);
+            current = storage.stat(target);
             if (!file.sameFile(current)) throw missing;
         }
         if (!file.sameFile(current) || current.size != transfer.getLong("size")
-                || !digest(mStorage.read(current, 0)).equals(transfer.getString("sha256"))) {
+                || !digest(storage.read(current, 0)).equals(transfer.getString("sha256"))) {
             throw new IOException("upload identity, size or SHA-256 mismatch");
         }
-        if (!current.path.equals(target)) mStorage.publish(current, target, transfer.getBoolean("overwrite"));
+        if (!current.path.equals(target)) storage.publish(current, target, transfer.getBoolean("overwrite"));
         transfer.put("state", "completed");
         save(transfer);
         return status(transfer);
     }
 
-    private JSONObject download(JSONObject transfer, JSONObject args) throws IOException, JSONException {
+    private JSONObject download(JSONObject transfer, JSONObject args, Storage storage) throws IOException, JSONException {
         requireActive(transfer);
         final FileIdentity file = FileIdentity.parse(transfer.getJSONObject("file"));
         final long offset = AutomationJsonArguments.requiredLong(args, "offset");
@@ -194,19 +201,19 @@ final class AutomationFileTransfers {
         if (offset < 0 || offset > file.size || length < 1 || length > CHUNK_BYTES) {
             throw new IllegalArgumentException("invalid download range");
         }
-        verifySnapshot(file);
+        verifySnapshot(file, storage);
         final byte[] data;
-        try (InputStream stream = mStorage.read(file, offset)) {
+        try (InputStream stream = storage.read(file, offset)) {
             data = ByteStreams.readUpTo(stream, (int) Math.min(length, file.size - offset));
         }
         if (data.length != Math.min(length, file.size - offset)) throw new IOException("file shortened during download");
-        verifySnapshot(file);
+        verifySnapshot(file, storage);
         return status(transfer).put("offset", offset).put("nextOffset", offset + data.length)
                 .put("data", Base64.getEncoder().encodeToString(data)).put("eof", offset + data.length == file.size);
     }
 
-    private void verifySnapshot(FileIdentity file) throws IOException {
-        final FileIdentity now = mStorage.stat(file.path);
+    private static void verifySnapshot(FileIdentity file, Storage storage) throws IOException {
+        final FileIdentity now = storage.stat(file.path);
         if (!file.sameFile(now) || file.size != now.size || file.modified != now.modified) {
             throw new IOException("file changed; begin a new download");
         }
@@ -233,11 +240,6 @@ final class AutomationFileTransfers {
                 .put("state", transfer.getString("state")).put("chunkBytes", CHUNK_BYTES);
     }
 
-    static String identifier(String id) {
-        if (!id.matches("[a-zA-Z0-9_-]{16,64}")) throw new IllegalArgumentException("transferId must have 16-64 letters, digits, underscores or hyphens");
-        return id;
-    }
-
     static String digestArgument(String value) {
         if (!value.matches("[a-fA-F0-9]{64}")) throw new IllegalArgumentException("SHA-256 must be 64 hexadecimal digits");
         return value.toLowerCase(Locale.ROOT);
@@ -260,6 +262,13 @@ final class AutomationFileTransfers {
         return new JSONObject(PrivateTextJournal.read(journal(id), MAX_JOURNAL_BYTES));
     }
 
+    private JSONObject load(String id, Storage storage) throws IOException, JSONException {
+        JSONObject transfer = load(id);
+        if (!storage.scope().equals(transfer.optString("scope", "shell")))
+            throw new IllegalArgumentException("transferId belongs to a different executor");
+        return transfer;
+    }
+
     private void save(JSONObject transfer) throws IOException, JSONException {
         final String id = transfer.getString("transferId");
         final Path path = journal(id);
@@ -268,7 +277,7 @@ final class AutomationFileTransfers {
         else leaseWrites.remove(id);
     }
 
-    private void reserveJournal() throws IOException, JSONException {
+    private void reserveJournal(Storage storage) throws IOException, JSONException {
         Files.createDirectories(mDirectory);
         final List<Path> records;
         try (var paths = Files.list(mDirectory)) {
@@ -284,7 +293,8 @@ final class AutomationFileTransfers {
             final boolean active = transfer.getString("state").equals("active");
             if (active && record.toFile().lastModified() >= staleBefore) continue;
             if (active && transfer.getBoolean("upload")) {
-                try { mStorage.delete(FileIdentity.parse(transfer.getJSONObject("file"))); }
+                if (!storage.scope().equals(transfer.optString("scope", "shell"))) continue;
+                try { storage.delete(FileIdentity.parse(transfer.getJSONObject("file"))); }
                 catch (IOException unavailable) { continue; } // Retain the identity for a later cleanup.
             }
             Files.delete(record);
