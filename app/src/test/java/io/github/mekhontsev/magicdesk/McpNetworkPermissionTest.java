@@ -54,7 +54,6 @@ public final class McpNetworkPermissionTest {
                     static boolean canAccessLocalNetwork(Context context) { return allowed; } }
                 static class MagicDeskMcpPreferences {
                     static final String HOST = "127.0.0.1"; static final int PORT = 8765;
-                    enum Scope { LOCAL, NETWORK, REMOTE }
                     static final Values values = new Values();
                     static Values load(Context c) { return values; }
                     static String activeToken(Context c, boolean network) {
@@ -70,12 +69,7 @@ public final class McpNetworkPermissionTest {
                 static class MagicDeskMcpBackend { MagicDeskMcpBackend(Context c) { }
                     int revoked;
                     void revokePointer() { revoked++; }
-                    Object scoped(MagicDeskMcpPreferences.Scope scope) { return this; } }
-                static class McpRemoteAccess {
-                    static McpRemoteAccess reconcile(Context context, McpRemoteAccess prev, MagicDeskMcpPreferences.Values settings) { return prev; }
-                    void close() {}
-                }
-                McpRemoteAccess mRemote;
+                    Object scoped(boolean network) { return this; } }
                 static class McpJsonRpcHandler { McpJsonRpcHandler(Object backend) { } }
                 static class MagicDeskMcpHttpServer {
                     boolean closed; final java.util.function.Supplier<String> token;

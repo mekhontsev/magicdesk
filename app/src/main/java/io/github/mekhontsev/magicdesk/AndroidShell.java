@@ -12,7 +12,6 @@ import java.util.UUID;
 /** The APK owns its Android interpreter; no system-shell or privilege fallback. */
 public final class AndroidShell {
     static final String LIBRARY = "libmagicdesk_mksh.so";
-    static final String SSH_LIBRARY = "libmagicdesk_ssh.so";
     static final String PATH_ENV = "MAGICDESK_ANDROID_SHELL";
 
     public static String path(Context context) {
@@ -64,12 +63,8 @@ public final class AndroidShell {
 
     static void installAliases(Path directory, String shell) throws IOException {
         Path executable = Path.of(shell);
-        for (String name : new String[]{"sh", "mksh", "curl", "ssh", "dropbearkey"}) {
-            Path target = switch (name) {
-                case "ssh", "dropbearkey" -> executable.resolveSibling(SSH_LIBRARY);
-                case "curl" -> executable.resolveSibling("libmagicdesk_curl.so");
-                default -> executable;
-            };
+        for (String name : new String[]{"sh", "mksh", "curl"}) {
+            Path target = name.equals("curl") ? executable.resolveSibling("libmagicdesk_curl.so") : executable;
             Path alias = directory.resolve(name);
             if (Files.isSymbolicLink(alias) && Files.readSymbolicLink(alias).equals(target)) continue;
             Path temporary = directory.resolve(".shell-" + UUID.randomUUID());

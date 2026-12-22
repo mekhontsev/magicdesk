@@ -12,22 +12,14 @@ import java.util.UUID;
 /** Bounded persistent shells shared by command adapters; the selected identity never changes. */
 final class DesktopAutomationConsoleSessions {
     private static final int MAX_SESSIONS = 8;
-    final AutomationOperations operations = new AutomationOperations();
     private boolean mClosed;
     private final boolean mInheritCommandChannel;
     DesktopAutomationConsoleSessions() { this(true); }
     DesktopAutomationConsoleSessions(boolean inheritCommandChannel) { mInheritCommandChannel = inheritCommandChannel; }
 
-    private record Entry(AutomationConsoleCommands commands, LinuxAutomationLaunch.Target linux, CommandExecution execution) { }
+    private record Entry(ShellCommandSession shell, LinuxAutomationLaunch.Target linux, CommandExecution execution) { }
     private final Map<String, Entry> mSessions =
             new LinkedHashMap<>();
-
-    AutomationFileTransfers.Storage transferStorage(String id, ShellFileSystem appFiles) {
-        final Entry entry;
-        synchronized (this) { entry = mSessions.get(id); }
-        if (entry == null) throw new IllegalArgumentException("console session not found");
-        return new ShellAutomationTransferStorage(entry.execution, appFiles);
-    }
 
     synchronized DesktopAutomationResult open(final JSONObject arguments) {
         try {
@@ -46,9 +38,11 @@ final class DesktopAutomationConsoleSessions {
             final String directory = args.optString(
                     "directory", linux == null ? execution.home : linux.bus().context().getString("directory"));
             final String id = "console-" + UUID.randomUUID().toString().replace("-", "");
+            String token = UUID.randomUUID().toString().replace("-", "");
             final ShellCommandSession session = linux == null ? execution.session(directory, mInheritCommandChannel)
-                    : new ShellCommandSession(directory, () -> new LinuxCommandStream(linux));
-            final Entry entry = new Entry(new AutomationConsoleCommands(session), linux, execution);
+                    : new ShellCommandSession(directory, new ShellCommandExecutor("__MAGICDESK_CWD_" + token + "__",
+                            () -> new LinuxCommandStream(linux)), token);
+            final Entry entry = new Entry(session, linux, execution);
             final var result = DesktopAutomationResult.success(
                     "console session opened",
                     sessionJson(id, entry));
@@ -82,13 +76,6 @@ final class DesktopAutomationConsoleSessions {
                         "console session not found", false);
             }
             requireCurrent(entry);
-            if (args.has("operationId")) {
-                if (args.has("stdout")) throw new IllegalArgumentException("Background commands capture text only");
-                String operationId = args.getString("operationId");
-                entry.commands.submit(id, operationId, command, operations, CommandExecution::dispatch);
-                return DesktopAutomationResult.success("console command accepted", new JSONObject()
-                        .put("sessionId", id).put("accepted", true).put("operationId", operationId));
-            }
             if (args.has("stdout")) {
                 final JSONObject target = args.getJSONObject("stdout");
                 final String mime = target.has("mimeType") ? target.getString("mimeType") : null;
@@ -102,7 +89,7 @@ final class DesktopAutomationConsoleSessions {
                 stdout = destination.stream(context, mime);
             }
             dispatched = true;
-            result = entry.commands.execute(command, stdout);
+            result = entry.shell.execute(command, stdout);
             if (stdout != null) stdout.finish();
             final JSONObject data = new JSONObject()
                     .put("sessionId", id)
@@ -153,7 +140,7 @@ final class DesktopAutomationConsoleSessions {
                         DesktopAutomationErrorCode.INVALID_ARGUMENT,
                         "console session not found", false);
             }
-            session.commands.close();
+            session.shell.close();
             return DesktopAutomationResult.success(
                     "console session closed",
                     new JSONObject().put("sessionId", id));
@@ -189,21 +176,20 @@ final class DesktopAutomationConsoleSessions {
             sessions = java.util.List.copyOf(mSessions.values());
             mSessions.clear();
         }
-        operations.close();
-        ResourceCleanup.all(sessions, session -> session.commands.close(), null);
+        ResourceCleanup.all(sessions, session -> session.shell.close(), null);
     }
 
     private static JSONObject sessionJson(
             final String id,
             final Entry session)
             throws JSONException {
-        return session.commands.describe(new JSONObject()
+        return new JSONObject()
                 .put("sessionId", id)
-                .put("workingDirectory", session.commands.shell.workingDirectory())
+                    .put("workingDirectory", session.shell.workingDirectory())
                     .put("linuxSessionId", session.linux == null ? JSONObject.NULL : session.linux.bus().id)
                     .put("backend", session.execution == null ? JSONObject.NULL : session.execution.backend.wireName)
                     .put("executorUid", session.execution == null ? JSONObject.NULL : session.execution.uid)
-                .put("available", available(session)));
+                    .put("available", available(session));
     }
 
     synchronized DesktopAutomationResult list() throws JSONException {
@@ -217,7 +203,7 @@ final class DesktopAutomationConsoleSessions {
         Entry entry;
         synchronized (this) { entry = mSessions.get(id); }
         if (entry == null) return DesktopAutomationResult.failure(DesktopAutomationErrorCode.INVALID_ARGUMENT, "console session not found", false);
-        entry.commands.cancel(args.has("operationId") ? args.getString("operationId") : null);
+        entry.shell.cancelCurrentCommand();
         return DesktopAutomationResult.success("console command cancelled", sessionJson(id, entry));
     }
 

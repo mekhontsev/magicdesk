@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /** On-demand readiness shared by automation and the interactive test entry point. */
 final class AutomationDeviceState {
-    static final String INSTANCE_ID = UUID.randomUUID().toString();
+    private static final String INSTANCE_ID = UUID.randomUUID().toString();
     final Boolean interactive;
     final Boolean deviceLocked;
     final Boolean keyguardLocked;

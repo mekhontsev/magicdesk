@@ -13,7 +13,6 @@ public final class RuntimeDelays {
         NOTIFICATION_EXPIRY,
         NOTIFICATION_PACING,
         SUPERVISOR_BACKOFF,
-        MCP_RECONNECT,
         VENDOR_COMMAND_SETTLE,
         WATCHDOG_TICK,
         STREAM_HEARTBEAT,

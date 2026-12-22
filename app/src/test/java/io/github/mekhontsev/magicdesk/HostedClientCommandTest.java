@@ -15,21 +15,6 @@ public final class HostedClientCommandTest {
             (startup, error) -> { assertTrue(startup); results.add(error); });
     private final AtomicInteger closes = new AtomicInteger();
 
-    @Test public void windowLaunchKeepsStderrOutOfTheSessionCatalog() {
-        var diagnostics = new HostedLaunchDiagnostics();
-        var window = new HostedClientCommand(owner, "X11", true,
-                (startup, error) -> results.add(error), null, diagnostics);
-        window.complete(23, "not for the event log", null);
-        assertEquals("X11 command exited (23)", results.get(0).getMessage());
-        try {
-            diagnostics.failed(GraphicalProtocol.X11, "command failed");
-            var report = new StringBuilder();
-            HostedLaunchDiagnostics.appendLocalReport(report);
-            assertTrue(report.toString().contains("x11 | command failed | exit=23"));
-            assertTrue(report.toString().contains("no stderr received"));
-        } finally { HostedLaunchDiagnostics.clear(); }
-    }
-
     @Test public void trackedFailureDoesNotPublishPrivateOutputAsSessionState() {
         var observed = new AtomicInteger();
         var tracked = new HostedClientCommand(owner, "X11", false, (start, cause) -> fail(),

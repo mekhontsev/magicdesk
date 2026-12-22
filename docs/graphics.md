@@ -61,13 +61,6 @@ Report collection never loads or calls a graphics driver, starts a probe process
 or enumerates additional devices. It is not a complete driver inventory or a
 guest Mesa report; compositor initialization does not prove presentation support.
 
-If an X11 or Wayland launcher fails or times out waiting for its main window,
-open **Diagnostics** before restarting MagicDesk. **Last failed Linux window
-launch** shows the protocol, time, reason and up to 8 KiB of the initial
-command's stderr, even if it never exited. Only the latest failure is kept in
-memory. This section excludes stdout and later commands. It is not exported
-by MCP diagnostics. Review application messages before sharing a report.
-
 ## Boundaries
 
 App-side launches pass `GraphicalLaunchOptions` directly to both session backends.
@@ -476,21 +469,6 @@ the GPU image. That fallback requires an actual presentation callback. Kopper's
 loader-less DRI winsys advertises none, so flushing its offscreen images remains
 a no-op instead of dereferencing absent loader functions. The GLX fixture checks
 both GPU readback and actual X11 pixels, not just the renderer string.
-
-For a nested Weston desktop that fails to present its first frame with the
-Turnip profile, try a separate Wayland desktop entry with this command:
-
-```ini
-Exec=env LIBGL_KOPPER_DISABLE=true magicdesk-desktop-session weston
-```
-
-Launch it from MagicDesk so Weston receives its parent Wayland connection.
-This keeps the GL compositor and Zink GPU rendering but allows a copy through
-shared memory instead of a Vulkan swapchain. It costs bandwidth, so keep the
-override local to the affected entry. If only a native Wayland OpenGL client
-fails inside a Pixman desktop, apply the variable to that client instead.
-Check the renderer and visible output: `vulkaninfo` alone cannot test either
-the application's swapchain or the nested compositor.
 
 For Vulkan X11 surfaces without DRI3, the shared Mesa patch uses GPU rendering
 with CPU-readable presentation images when the X server supports Present.

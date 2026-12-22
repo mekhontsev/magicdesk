@@ -92,7 +92,7 @@ public final class DiagnosticsActivityTest {
     @Test
     public void everyReportWorkerUsesTheGuardedCollector() throws IOException {
         final String source = source();
-        assertEquals(1, occurrences(source, "CompatibilityDiagnostics.buildLocalReport("));
+        assertEquals(1, occurrences(source, "CompatibilityDiagnostics.buildReport("));
         assertEquals(2, occurrences(source,
                 "final DiagnosticsReportResult report = collectReport();"));
         assertTrue(source.contains("DiagnosticsReportResult.collect(() ->"));
@@ -211,12 +211,6 @@ public final class DiagnosticsActivityTest {
         assertTrue(build.contains(".append(\"Generated UTC: \").append(generatedAt)"));
         assertTrue(build.contains("BuildConfig.VERSION_NAME, generatedAt)"));
         assertEquals(1, occurrences(build, "System.currentTimeMillis()"));
-        assertTrue(between(build, "static DiagnosticsReport buildReport(", "static DiagnosticsReport buildLocalReport(")
-                .contains("return buildReport(context, false);"));
-        assertTrue(between(build, "static DiagnosticsReport buildLocalReport(", "private static DiagnosticsReport buildReport(")
-                .contains("return buildReport(context, true);"));
-        assertEquals(1, occurrences(collector, "HostedLaunchDiagnostics.appendLocalReport("));
-        assertTrue(build.contains("if (includeApplicationDiagnostics) HostedLaunchDiagnostics.appendLocalReport(report);"));
         assertTrue(Files.readString(Path.of(
                 "src/main/java/io/github/mekhontsev/magicdesk/DesktopAutomationStateReader.java"))
                 .contains("CompatibilityDiagnostics.buildReport(mContext).text"));

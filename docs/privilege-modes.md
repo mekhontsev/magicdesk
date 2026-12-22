@@ -254,9 +254,8 @@ scripts. The CLI neither starts `su` nor changes the selected service identity.
 
 MCP is disabled by default. Loopback binds to `127.0.0.1:8765`; optional network
 access binds to one selected private IPv4 interface and configured port.
-[Remote MCP](remote-mcp.md) uses outbound SSH and a separate loopback TLS endpoint.
-Authentication and grants are independent for each transport. Authentication is
-required even for observation. An SSH login alone grants no MCP privileges.
+Tokens and grants are independent for the two listeners. Authentication is
+required even for observation.
 
 The full catalog remains discoverable. Observation is always allowed to an
 authenticated client; additional grants cover:
@@ -270,15 +269,11 @@ authenticated client; additional grants cover:
 - Shell commands, terminals and background execution.
 - MagicDesk APK updates.
 
-An [upload or download](automation.md#file-transfers-and-updates) in a host
-console requires both the file grant and shell command access on every request.
-The console selects an existing executor, never a fallback to a different UID.
-
 These are operation gates, not isolation between mutually untrusted clients.
 Shell access can read and modify files; input can operate privileged UI.
 Grant changes affect subsequent requests, not rollback of accepted actions.
 
-Direct LAN transport is HTTP without TLS. Use a trusted LAN or protected VPN/tunnel,
+Network transport is HTTP without TLS. Use a trusted LAN or protected VPN/tunnel,
 never a directly exposed Internet endpoint. Android permissions and service
 availability still apply after MCP authorization.
 

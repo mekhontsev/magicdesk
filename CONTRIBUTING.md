@@ -227,8 +227,7 @@ the NDK.
 
 After building the debug APK on Android/Termux, run
 `bash tests/android/verify-app-process.sh` to verify Binder inventory transport,
-one-shot command termination, window-dump parsing and a remote MCP TLS 1.3
-handshake using a temporary Android Keystore identity on ART.
+one-shot command termination and window-dump parsing on ART.
 
 Debug and pull-request builds do not require release-signing credentials.
 
@@ -335,23 +334,6 @@ remain in English. Linux application languages are independent of the Android UI
 Run `LocalizationResourcesTest`, `:app:lintDebug` and `:app:assembleDebug` after
 translation changes. Check long labels and language switching in native windows;
 changing the app language must not end a retained terminal session.
-
-For [remote MCP](docs/remote-mcp.md), the host test runs the Java TLS endpoint
-and Python controller. To include real SSH on an ARM64 Termux build host,
-install OpenSSH and run:
-
-```sh
-./gradlew :app:buildAndroidSsh
-MAGICDESK_TEST_SSH="$PWD/app/build/androidSsh/libmagicdesk_ssh.so" \
-  python3 -B -m unittest discover -s scripts/tests -p 'test_mcp*.py'
-MAGICDESK_TEST_SSH="$PWD/app/build/androidSsh/libmagicdesk_ssh.so" \
-  ./gradlew :app:testDebugUnitTest --tests '*McpRemoteTransportTest' --rerun
-```
-
-The fixture uses fresh keys and a temporary loopback-only OpenSSH server.
-It exercises SFTP enrollment, forwarding restrictions, revocation and the
-end-to-end transport without using the operator's SSH configuration. It does
-not require root or test the server administrator's filesystem jail.
 
 ## Licensing
 

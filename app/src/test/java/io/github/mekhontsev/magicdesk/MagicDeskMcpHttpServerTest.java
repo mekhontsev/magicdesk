@@ -332,7 +332,7 @@ public final class MagicDeskMcpHttpServerTest {
                         + "\r\n\r\n" + body);
     }
 
-    static class EmptyBackend implements McpBackend {
+    private static class EmptyBackend implements McpBackend {
         int closes;
 
         @Override

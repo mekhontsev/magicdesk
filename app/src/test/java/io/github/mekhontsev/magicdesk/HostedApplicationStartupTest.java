@@ -6,15 +6,6 @@ public final class HostedApplicationStartupTest {
     @Test public void catalogAdmissionAndRedirectHaveNoPlaceholderActivity() throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
             enum GraphicalProtocol { X11, WAYLAND }
-            static class HostedLaunchDiagnostics {
-                boolean discarded;
-                String failure;
-                void failed(GraphicalProtocol protocol, String reason) {
-                    check(!discarded && failure == null, "launch diagnostics arrived too late");
-                    failure=protocol+":"+reason;
-                }
-                void discard() { discarded=true; }
-            }
             record NativeWindow(long id, boolean mapped, String role) { }
             record Application(Session session, long window) { }
             enum RecentLaunchScope {
@@ -96,7 +87,6 @@ public final class HostedApplicationStartupTest {
                 Host host=new Host(); Request request=new Request();
                 Object destination=new Object();
                 HostedLaunchWindows windows=new HostedLaunchWindows();
-                HostedLaunchDiagnostics diagnostics=new HostedLaunchDiagnostics();
                 List<HostedLaunchWindows.Offer> launches=new ArrayList<>();
                 DesktopActivityLaunchResult result;
                 Startup() {
@@ -148,7 +138,6 @@ public final class HostedApplicationStartupTest {
                     exited.session.error="unrelated subsequent error"; exited.changed();
                     check(exited.ended && exited.launches.isEmpty() && exited.result.error().contains("(37)") && exited.MAIN.pending==null,
                             "failed startup retained a window wait or lost the initial command error");
-                    check(exited.diagnostics.failure.equals("WAYLAND:command failed"),"failed command lost diagnostics");
                     exited.changed(); exited.deadline.run(); exited.complete(DesktopActivityLaunchResult.failed("late cancel"));
                     check(exited.session.closed==1 && exited.session.released==1 && joined.equals(List.of(exited.result))
                             && !Startup.PENDING.containsKey(exited.session.id()),"failed startup leaked or released a joined launch twice");
@@ -160,17 +149,11 @@ public final class HostedApplicationStartupTest {
                 slow.session.windows=List.of(new NativeWindow(15,true,"dialog")); slow.changed();
                 slow.MAIN.pending.run();
                 check(slow.ended && slow.result.error().contains("window"), "dialog consumed the primary deadline");
-                check(slow.diagnostics.failure.contains("after launcher exit"),"lost clean launcher exit");
                 var stopped=new Startup(); stopped.session.ready=true;
                 stopped.session.windows=List.of(new NativeWindow(11,true,"application")); stopped.changed();
                 stopped.session.stopped=true; stopped.changed();
                 check(stopped.ended && !stopped.result.succeeded(),"stopped server left launch awaiting Android");
                 for (var protocol : GraphicalProtocol.values()) {
-                    var hung=new Startup(); hung.session.protocol=protocol; hung.session.ready=true; hung.changed();
-                    hung.MAIN.pending.run();
-                    check(hung.session.closed==1 && hung.diagnostics.discarded
-                            && hung.diagnostics.failure.equals(protocol+":window timeout before launcher completion"),
-                            "window timeout must capture diagnostics before closing the session");
                     var broken=new Startup(); broken.session.protocol=protocol; broken.session.ready=true; broken.changed();
                     check(broken.MAIN.pending!=null,"missing window deadline");
                     broken.session.failCleanup=true;
@@ -186,7 +169,6 @@ public final class HostedApplicationStartupTest {
                     }
                     check(broken.MAIN.pending==null && broken.session.released==1 && receipts.equals(List.of(broken.result)),
                             "cleanup interrupted deadline release or joined receipts");
-                    check(broken.diagnostics.discarded && broken.diagnostics.failure==null,"cancel recorded a client failure");
                 }
                 var unavailable=new Startup(); unavailable.session.ready=true; unavailable.host.unavailable=true;
                 unavailable.changed(); check(unavailable.ended && unavailable.launches.isEmpty(), "closed host accepted a window");

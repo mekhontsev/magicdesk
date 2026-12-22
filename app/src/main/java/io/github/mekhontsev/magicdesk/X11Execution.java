@@ -48,8 +48,8 @@ final class X11Execution {
         return services.start(callback -> startServerProcess(spec, callback), completion);
     }
 
-    Closeable startClient(String runtime, String command, String directory, String name, HostedClientCommand client) {
-        return client.execute(commands, services.exports(runtime) + command, directory, name, services);
+    Closeable startClient(String runtime, String command, String directory, String name, CommandExecution.Completion completion) {
+        return commands.start(services.exports(runtime) + command, directory, name, null, services.observe(completion));
     }
 
     private Closeable startServerProcess(X11LaunchSpec spec, CommandExecution.Completion completion) throws IOException {

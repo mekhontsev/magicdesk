@@ -48,10 +48,7 @@ final class SettingsView {
         void setMcpEnabled(boolean enabled);
         void setRunCommandEnabled(boolean enabled);
 
-        void configureMcpAccess(MagicDeskMcpPreferences.Scope scope);
-        void setRemoteEnabled(boolean enabled);
-        void remotePhoneKey();
-        void unpairRemote();
+        void configureMcpAccess(boolean network);
 
         void copyMcpConnection();
 
@@ -127,9 +124,6 @@ final class SettingsView {
     private TextView mMcpStatus;
     private Switch mMcpNetworkEnabled;
     private TextView mMcpNetworkStatus;
-    private Switch mRemote;
-    private TextView mRemoteStatus;
-    private View mRemotePermissions, mRemotePhoneKey, mRemoteUnpair;
     private boolean mRendering;
     private final java.util.EnumMap<IntegrationPackage, TextView> mIntegrationPackages =
             new java.util.EnumMap<>(IntegrationPackage.class);
@@ -343,8 +337,14 @@ final class SettingsView {
             }
         });
         addAction(content, R.drawable.ic_lock,
-                R.string.settings_mcp_local_access, () -> mActions.configureMcpAccess(MagicDeskMcpPreferences.Scope.LOCAL));
-        mMcpStatus = addSystemSettingStatus(content);
+                R.string.settings_mcp_local_access, () -> mActions.configureMcpAccess(false));
+        mMcpStatus = new TextView(mActivity);
+        UiAppearance.text(mMcpStatus, UiColor.MUTED);
+        mMcpStatus.setTextSize(12);
+        mMcpStatus.setPadding(dp(8), dp(7), dp(8), dp(7));
+        content.addView(mMcpStatus, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
         addAction(
                 content,
                 R.drawable.ic_file_copy,
@@ -361,26 +361,19 @@ final class SettingsView {
             if (!mRendering) mActions.setMcpNetworkEnabled(checked);
         });
         addAction(content, R.drawable.ic_lock,
-                R.string.settings_mcp_network_access, () -> mActions.configureMcpAccess(MagicDeskMcpPreferences.Scope.NETWORK));
-        mMcpNetworkStatus = addSystemSettingStatus(content);
+                R.string.settings_mcp_network_access, () -> mActions.configureMcpAccess(true));
+        mMcpNetworkStatus = new TextView(mActivity);
+        UiAppearance.text(mMcpNetworkStatus, UiColor.MUTED);
+        mMcpNetworkStatus.setTextSize(12);
+        mMcpNetworkStatus.setPadding(dp(8), dp(7), dp(8), dp(7));
+        content.addView(mMcpNetworkStatus, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         addAction(content, R.drawable.ic_settings,
                 R.string.settings_mcp_network_configure, mActions::configureMcpNetwork);
         addAction(content, R.drawable.ic_file_copy,
                 R.string.settings_mcp_network_copy, mActions::copyMcpNetworkConnection);
         addAction(content, R.drawable.ic_file_refresh,
                 R.string.settings_mcp_network_token, mActions::regenerateMcpNetworkToken);
-
-        mRemote = addSwitch(content, R.string.mcp_remote);
-        mRemote.setOnCheckedChangeListener((button, checked) -> {
-            if (!mRendering) mActions.setRemoteEnabled(checked);
-        });
-        mRemoteStatus = addSystemSettingStatus(content);
-        mRemotePermissions = addAction(content, R.drawable.ic_lock, R.string.mcp_remote_permissions,
-                () -> mActions.configureMcpAccess(MagicDeskMcpPreferences.Scope.REMOTE));
-        mRemotePhoneKey = addAction(content, R.drawable.ic_file_copy, R.string.mcp_remote_phone_key,
-                mActions::remotePhoneKey);
-        mRemoteUnpair = addAction(content, R.drawable.ic_remove, R.string.mcp_remote_forget,
-                mActions::unpairRemote);
 
         addSection(content, R.string.settings_section_limits);
         mMaximumAccess = new TextView(mActivity);
@@ -530,22 +523,6 @@ final class SettingsView {
             mDisableAdaptiveBrightness.setChecked(settings.disableAdaptiveBrightness);
         }
         mMcpEnabled.setChecked(mcp.enabled);
-        mRemote.setEnabled(mcp.enabled);
-        mRemote.setChecked(mcp.enabled && mcp.remoteEnabled);
-        var remote = MagicDeskMcpRuntime.remoteStatus();
-        boolean paired = !mcp.remotePair.isEmpty();
-        mRemoteUnpair.setVisibility(paired ? View.VISIBLE : View.GONE);
-        mRemotePermissions.setVisibility(paired && mcp.enabled ? View.VISIBLE : View.GONE);
-        mRemotePhoneKey.setVisibility(mcp.enabled ? View.VISIBLE : View.GONE);
-        int remoteText = switch (remote.state()) {
-            case OFF -> paired ? R.string.mcp_remote_paused : R.string.mcp_remote_unpaired;
-            case CONNECTING -> R.string.mcp_remote_connecting;
-            case READY -> R.string.mcp_remote_ready;
-            case RETRY -> R.string.mcp_remote_retry;
-            case REJECTED -> R.string.mcp_remote_rejected;
-            case IDENTITY -> R.string.mcp_remote_identity;
-        };
-        mRemoteStatus.setText(mActivity.getString(remoteText, remote.endpoint()));
         mRunCommandEnabled.setChecked(RunCommandPreferences.enabled(mActivity));
         mMcpNetworkEnabled.setChecked(mcp.enabled && mcp.networkEnabled);
         mMcpNetworkEnabled.setEnabled(mcp.enabled);

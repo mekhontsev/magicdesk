@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Alternate installed Wayland pacing against an optional baseline native library."""
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 import shlex
 import time
-import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,9 +29,11 @@ def main():
     args = parser.parse_args()
     if args.rounds <= 0 or args.width < 24 or args.height < 44:
         parser.error("Pacing needs at least one round and a frame of at least 24 x 44 for its pixel markers")
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from mcp_client import Client
-    client = Client.configured()
+    spec = importlib.util.spec_from_file_location("transport", ROOT / "scripts/mcp-client.py")
+    transport = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(transport)
+    config = tomllib.loads((Path.home() / ".codex/config.toml").read_text())["mcp_servers"]["magicdesk"]
+    client = transport.Client(config["url"], config["http_headers"]["Authorization"].removeprefix("Bearer "))
     console = client.call("console.open")["sessionId"]
     runs = []
     try:

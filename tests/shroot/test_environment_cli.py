@@ -28,27 +28,28 @@ def main():
     lease = None
     try:
         if args.apk:
-            report['update'] = transport.update(client, args.apk, 'guest-manager-' + tag, require_shell=True)
+            report['update'] = transport.update(client, args.apk, 'guest-manager-' + tag)
         state = client.call('get_state')
         assert state['shell']['uid'] == 2000
         assert not state['workspaces'] and not state['graphics']
         report['app'], report['device'] = state['app'], state['device']
-        lease = client.awake()
+        lease = client.call('device.keep_awake', {'durationMillis': 1800000})['leaseId']
+        report['leaseId'] = lease
         with console_workspace(client, cleanup, 'environment-cli',
                                can_remove=lambda: not (report.get('commandUnconfirmed')
                                                        or report.get('holdUnconfirmed'))) as (console, directory):
-            exercise(client, args, cleanup, console, directory)
+            exercise(client, args, cleanup, console, directory, lease)
             report['passed'] = True
     finally:
         if lease:
             with cleanup.step('release awake lease'):
-                lease.close()
+                client.call('device.release_awake', {'leaseId': lease})
         path = build / ('environment-cli-' + tag + '.json')
         cleanup.write(path)
         print(str(path), flush=True)
 
 
-def exercise(client, args, cleanup, console, directory):
+def exercise(client, args, cleanup, console, directory, lease):
     report = cleanup.report
     def command(argv, success=True):
         text = shlex.join(['timeout', '480', *map(str, argv)])
@@ -70,6 +71,7 @@ def exercise(client, args, cleanup, console, directory):
         '--replace-resolver', command(['magicdesk', 'linux', 'dns', '--print', args.dns])]
     names = []
     for index, image in enumerate(args.images):
+        client.call('device.keep_awake', {'durationMillis': 1800000, 'leaseId': lease})
         name = 'linux-' + str(index)
         guest('install', image, '--name', name, *resolver)
         names.append(name)

@@ -18,7 +18,7 @@ final class AutomationCommands implements AutoCloseable {
     private final DesktopAutomationTmuxSessions mTmux;
     private final AutomationFileTransfers mTransfers;
     private final UiAutomation mUi;
-    private final ShellFileSystem mAppFiles = new ShellFileSystem();
+    private final AutomationOperations mOperations = new AutomationOperations();
     private final AutomationPointer mPointer = new AutomationPointer();
     private final DbusAutomation mDbus = new DbusAutomation();
     private UserInteractions mInteractions;
@@ -43,7 +43,7 @@ final class AutomationCommands implements AutoCloseable {
             mInteractions = null;
         }
         ResourceCleanup.run(() -> { if (interactions != null) interactions.close(); },
-                mPointer::close, mAppFiles::close, mUi::close, mDbus::close, mConsole::closeAll);
+                mPointer::close, mOperations::close, mUi::close, mDbus::close, mConsole::closeAll);
     }
 
     DesktopAutomationStateReader stateReader() { return mAutomation.stateReader(); }
@@ -103,9 +103,9 @@ final class AutomationCommands implements AutoCloseable {
         if (args.has("graphicsSessionId")) return AutomationGraphicsOutput.execute(name, args);
         if (name.startsWith("appearance.")) return AutomationAppearance.execute(name, args);
         if (name.equals("get_operation")) return DesktopAutomationResult.success("ok",
-                consoles.operations.require(args.getString("operationId")).status(
+                mOperations.require(args.getString("operationId")).status(
                         AutomationJsonArguments.optionalInt(args, "timeoutMillis", 0)));
-        if (name.startsWith("graphics.")) return AutomationGraphics.execute(name, args, consoles.operations);
+        if (name.startsWith("graphics.")) return AutomationGraphics.execute(name, args, mOperations);
         if (name.startsWith("guest.")) return AutomationGuestEnvironments.execute(name, args);
         if (name.equals("dialog.show") || name.equals("notification.post")
                 || name.equals("interaction.result") || name.equals("interaction.close")) {
@@ -128,17 +128,15 @@ final class AutomationCommands implements AutoCloseable {
         if (name.equals("app.update") || name.equals("app.update_status")) {
             try {
                 return DesktopAutomationResult.success("ok", name.equals("app.update") ? MagicDeskAppUpdates.start(mContext, args, mUi, mTransfers)
-                        : MagicDeskAppUpdates.observe(mContext, args.getString("updateId")));
+                        : MagicDeskAppUpdates.status(mContext, args.getString("updateId")));
             } catch (java.io.IOException error) {
                 return DesktopAutomationResult.failure(DesktopAutomationErrorCode.ACTION_FAILED,
-                        ShellAccess.usefulMessage(error), name.equals("app.update_status"));
+                        ShellAccess.usefulMessage(error), true);
             }
         }
         if (name.startsWith("files.upload_") || name.startsWith("files.download_")) {
             try {
-                return DesktopAutomationResult.success("ok", args.has("consoleSessionId")
-                        ? mTransfers.execute(name, args, consoles.transferStorage(args.getString("consoleSessionId"), mAppFiles))
-                        : mTransfers.execute(name, args));
+                return DesktopAutomationResult.success("ok", mTransfers.execute(name, args));
             } catch (java.io.IOException error) {
                 return DesktopAutomationResult.failure(DesktopAutomationErrorCode.FILE_ACCESS_FAILED,
                         ShellAccess.usefulMessage(error), true);

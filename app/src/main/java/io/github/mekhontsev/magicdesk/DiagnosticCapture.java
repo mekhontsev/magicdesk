@@ -43,25 +43,15 @@ final class DiagnosticCapture {
         tail = start + (tail - start + length) % capacity;
     }
 
-    String text() { return text(false); }
-
-    // Line filters cannot interpret a fragment without its prefix (e.g. a credential name).
-    String lines() { return text(true); }
-
-    private String text(boolean wholeLines) {
+    String text() {
         if (retained == null) return ByteStreams.utf8(bytes);
         final int start = retained.length / 2;
         final byte[] ordered = new byte[retained.length - start];
         final int first = retained.length - tail;
         System.arraycopy(retained, tail, ordered, 0, first);
         System.arraycopy(retained, start, ordered, first, tail - start);
-        int headEnd = start, tailStart = 0;
-        if (wholeLines) {
-            while (headEnd > 0 && retained[headEnd - 1] != '\n') headEnd--;
-            while (tailStart < ordered.length && ordered[tailStart++] != '\n') { }
-        }
-        return new String(retained, 0, headEnd, StandardCharsets.UTF_8)
+        return new String(retained, 0, start, StandardCharsets.UTF_8)
                 + "\n[MagicDesk: command output truncated]\n"
-                + new String(ordered, tailStart, ordered.length - tailStart, StandardCharsets.UTF_8);
+                + new String(ordered, StandardCharsets.UTF_8);
     }
 }

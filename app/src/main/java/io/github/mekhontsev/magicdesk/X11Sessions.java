@@ -558,8 +558,7 @@ final class X11Sessions {
 
         private void launchCommand(String command, String directory, boolean startup, CommandExecution.Completion observer) {
             var client = new HostedClientCommand(resources, "X11", startup,
-                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer,
-                    startup ? HostedApplicationStartup.diagnostics(id()) : null);
+                    (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer);
             client.start(WORK, completion -> execution.startClient(launch.directory,
                     launch.clientCommand(display, command, clientEndpoint), directory, name, completion));
         }

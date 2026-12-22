@@ -132,12 +132,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   to one selected private IPv4 interface and port. Network callbacks reconcile
   address changes only while network access is enabled; there is no poller.
   Network listener failure does not stop loopback or close the shared backend.
-  `McpRemoteAccess` owns the optional outbound SSH child and a separate
-  loopback listener on a system-assigned port. It reports readiness on the
-  server's forwarding acknowledgement. Network changes replace the tunnel;
-  MCP never replays requests. TLS terminates inside `MagicDeskMcpHttpServer`
-  and every request checks the live pairing, including on reused connections.
-  Stopping MCP closes its listeners, tunnels, client sockets and HTTP workers.
+  Stopping MCP closes its listeners, client sockets and HTTP workers.
   A closed transport cannot be restarted; enabling it again creates a new one.
   A user launch may first create the service in automation-only mode so an MCP
   client can connect before the privileged service is available. That mode owns only the
@@ -215,12 +210,6 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   changes and provide a final digest for the client. This protocol is separate
   from desktop, task and window policy.
 - `MagicDeskAppUpdates` records bounded per-operation installer receipts.
-  The submitting instance is durable. The running process identity and APK
-  digest are observations, never copied into that history. Only an explicit
-  status request for an installed update needs the running digest. The app
-  computes it once per process, outside the installer lock. Admission checks
-  for outstanding submissions and selects the oldest settled receipt by
-  creation time when the history is full. Preference key order is irrelevant.
   `ShellAppUpdate` stages a same-package, same-signer APK using the shell-owned
   Android `PackageInstaller`; framework profile context belongs to
   `FrameworkUserApi`. The app persists the session identity before commit and
@@ -391,9 +380,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   closes them with the shared command runtime. These non-PTY shells retain
   their environment and directory. The native pipe relay owns each UNIX session
   and frames stdout/stderr separately. `ShellCommandOutput` consumes a boundary
-  on both channels before committing command status. A record separator starts
-  each session-specific boundary so a progress line reaches its consumer
-  without waiting for another byte or process exit. Binary stdout is never
+  on both channels before committing command status; binary stdout is never
   decoded as text. `TerminalOutputTarget` resolves peer identity and
   `TerminalOutputStream` delivers bounded blocks, optionally encoding PNG as
   Kitty. Ordinary commands retain bounded combined text output. Closing or

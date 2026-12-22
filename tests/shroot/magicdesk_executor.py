@@ -1,7 +1,6 @@
 """Optional MagicDesk transport; no runtime or test assertions belong here."""
 import _bootstrap
-import mcp_client
-from contextlib import contextmanager, nullcontext
+import importlib.util
 import io
 import json
 import os
@@ -11,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import uuid
 from fixture_executor import deadline_seconds
 from fixture_channel import run_channel
@@ -40,20 +40,21 @@ def init_helper():
                                    '--print-init-session'], text=True)
 
 
-@contextmanager
-def mcp_connection(remote=None, *, keep_awake=False):
-    client, transport = connect(remote=remote)
-    with client, client.awake() if keep_awake else nullcontext():
-        yield client, transport
+def load_transport():
+    script = source_root() / 'scripts/mcp-client.py'
+    spec = importlib.util.spec_from_file_location('magicdesk_transport', script)
+    transport = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(transport)
+    return transport
 
 
-def connect(config=None, server='magicdesk', *, timeout=270, request_timeout=240, remote=None):
-    options = dict(timeout=timeout, request_timeout=request_timeout)
-    if remote is not None:
-        if config is not None or server != 'magicdesk':
-            raise ValueError('Choose a paired profile or a configured MCP server, not both')
-        return mcp_client.Client(profile=remote, **options), mcp_client
-    return mcp_client.Client.configured(config, server, **options), mcp_client
+def connect(config=None, server='magicdesk', *, timeout=270, request_timeout=240):
+    transport = load_transport()
+    settings = tomllib.loads(Path(config or Path.home() / '.codex/config.toml').read_text())
+    selected = settings['mcp_servers'][server]
+    client = transport.Client(selected['url'], selected['http_headers']['Authorization'].removeprefix('Bearer '),
+                              timeout=timeout, request_timeout=request_timeout)
+    return client, transport
 
 
 class MagicDeskExecutor:

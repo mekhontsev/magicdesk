@@ -52,8 +52,6 @@ final class McpAccessPolicy {
     }
 
     static Permission required(String name, org.json.JSONObject arguments) {
-        if (name.startsWith("files.") && arguments != null && arguments.has("consoleSessionId"))
-            return Permission.SHELL;
         if (name.equals("appearance.import")) return Permission.FILES_READ;
         if (name.equals("app.update") && arguments != null && arguments.has("uploadId")) return Permission.FILES_WRITE;
         if (name.equals("wait_for_state") && arguments != null

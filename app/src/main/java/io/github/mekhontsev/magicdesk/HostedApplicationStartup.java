@@ -18,7 +18,6 @@ final class HostedApplicationStartup {
     private final GraphicalSessions.Session session;
     private final Context displayContext;
     private final HostedLaunchWindows windows = new HostedLaunchWindows();
-    private final HostedLaunchDiagnostics diagnostics = new HostedLaunchDiagnostics();
     private final Runnable listener = this::changed;
     private final Runnable deadline = this::windowReadinessExpired;
     private final ArrayList<DesktopActivityLaunchResult.Completion> completions = new ArrayList<>();
@@ -26,13 +25,6 @@ final class HostedApplicationStartup {
     private enum Phase { SERVER, WINDOW, HOST, DONE }
     private Phase phase = Phase.SERVER;
     private DesktopActivityLaunchResult outcome;
-
-    static HostedLaunchDiagnostics diagnostics(String sessionId) {
-        synchronized (PENDING) {
-            var pending = PENDING.get(sessionId);
-            return pending == null ? null : pending.diagnostics;
-        }
-    }
 
     static boolean join(GraphicalSessions.Session session, DesktopLaunchContext host,
             DesktopActivityLaunchResult.Completion completion) {
@@ -121,7 +113,6 @@ final class HostedApplicationStartup {
             if (phase == Phase.HOST || !session.ready()) return;
             String failure = session.lifetime().windowWaitFailure();
             if (!failure.isEmpty()) {
-                diagnostics.failed(session.protocol(), "command failed");
                 complete(DesktopActivityLaunchResult.failed(failure));
                 return;
             }
@@ -137,8 +128,6 @@ final class HostedApplicationStartup {
 
     private void windowReadinessExpired() {
         if (phase != Phase.WINDOW || session.lifetime().hasIcons()) return;
-        diagnostics.failed(session.protocol(), session.lifetime().launchFinished()
-                ? "window timeout after launcher exit" : "window timeout before launcher completion");
         complete(DesktopActivityLaunchResult.failed(
                 session.protocol() == GraphicalProtocol.X11 && session.lifetime().launchFinished()
                         ? "The command finished without a window on this X server. It may have reused an application already running on another server."
@@ -190,7 +179,6 @@ final class HostedApplicationStartup {
         advance(Phase.DONE);
         outcome = result;
         synchronized (PENDING) { PENDING.remove(session.id(), this); }
-        diagnostics.discard();
         ResourceCleanup.run(
                 () -> { if (host.cancellation() != null) host.cancellation().setOnCancelListener(null); },
                 () -> session.unlisten(listener),

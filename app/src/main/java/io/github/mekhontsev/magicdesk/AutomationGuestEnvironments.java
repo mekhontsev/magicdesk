@@ -17,9 +17,7 @@ final class AutomationGuestEnvironments {
                     GuestEnvironmentOperations.readAndroid(execution, args.optString("library", ""), "stop", args.getString("name"), args.getString("launchId"));
                     yield new JSONObject().put("accepted", true).put("launchId", args.getString("launchId"));
                 }
-                case "guest.start" -> GuestEnvironmentOperations.get().start(args.getJSONArray("arguments"),
-                        args.optString("library", ""), execution,
-                        args.has("operationId") ? args.getString("operationId") : "guest-" + java.util.UUID.randomUUID());
+                case "guest.start" -> GuestEnvironmentOperations.get().start(args.getJSONArray("arguments"), args.optString("library", ""), execution);
                 case "guest.status" -> GuestEnvironmentOperations.get().require(args.getString("operationId"))
                         .observe(AutomationJsonArguments.optionalLong(args, "afterRevision", -1),
                                 AutomationJsonArguments.optionalInt(args, "timeoutMillis", 0));

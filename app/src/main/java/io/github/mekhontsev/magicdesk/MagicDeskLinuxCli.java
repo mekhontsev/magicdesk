@@ -25,8 +25,7 @@ final class MagicDeskLinuxCli {
             var paths = new RuntimeDataPaths(Path.of(java.util.Objects.requireNonNull(System.getenv("HOME"))));
             String location = System.getenv("SHROOT_LIBRARY");
             Path root = location == null || location.isEmpty() ? paths.linux() : Path.of(location);
-            boolean explicitLibrary = command[0].equals("--library");
-            if (explicitLibrary) {
+            if (command[0].equals("--library")) {
                 if (command.length < 3 || command[1].isEmpty()) throw new IllegalArgumentException("Expected --library DIR COMMAND");
                 root = Path.of(command[1]);
                 command = Arrays.copyOfRange(command, 2, command.length);
@@ -36,7 +35,7 @@ final class MagicDeskLinuxCli {
             var images = new GuestImageTool(GuestRuntimeMain.bundle(uid, Path.of(source),
                     Path.of(System.getenv("MAGICDESK_RUNTIME"), "guest-runtime")));
             GuestLibraryLocation.prepare(root, paths, uid, images);
-            var library = new GuestEnvironmentLibrary(root, !explicitLibrary, images, System.err::println);
+            var library = new GuestEnvironmentLibrary(root, root.equals(paths.linux()), images, System.err::println);
             execute(library, command);
             return 0;
         } catch (Exception error) {

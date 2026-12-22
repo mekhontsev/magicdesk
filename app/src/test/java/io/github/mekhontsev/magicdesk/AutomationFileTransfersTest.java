@@ -29,30 +29,6 @@ public final class AutomationFileTransfersTest {
         return id().put("offset", 0).put("data", Base64.getEncoder().encodeToString(bytes));
     }
 
-    @Test public void resumeBindsEveryStepToTheSameExecutorIncludingApkConsumption() throws Exception {
-        var app = new Storage("app:123");
-        var other = new Storage("app:124");
-        var shell = new Storage("shell:2000");
-        transfers().execute("files.upload_begin", begin(), app);
-        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.upload_begin", begin(), shell));
-        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.upload_chunk", chunk(), other));
-        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.upload_status", id()));
-        transfers().execute("files.upload_chunk", chunk(), new Storage("app:123"));
-        assertThrows(IllegalArgumentException.class, () -> transfers().takeUpload(ID, begin().getString("sha256"),
-                file -> { throw new AssertionError("foreign upload must not reach the opener"); }));
-        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.upload_abort", id(), other));
-        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.upload_commit", id()));
-        transfers().execute("files.upload_commit", id(), app);
-        var download = id().put("transferId", "download_1234567890").put("path", target());
-        transfers().execute("files.download_begin", download, app);
-        download.put("offset", 0);
-        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.download_chunk", download));
-        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.download_finish", download, other));
-        assertArrayEquals(bytes, Base64.getDecoder().decode(
-                transfers().execute("files.download_chunk", download, app).getString("data")));
-        transfers().execute("files.download_finish", download, app);
-    }
-
     @Test public void uploadResumesAfterProcessRestartAndCommitRetryDoesNotRewrite() throws Exception {
         transfers().execute("files.upload_begin", begin());
         assertFalse(Files.exists(files.path(target())));
@@ -221,10 +197,6 @@ public final class AutomationFileTransfersTest {
     }
 
     private final class Storage implements AutomationFileTransfers.Storage {
-        private final String scope;
-        Storage() { this("shell"); }
-        Storage(String scope) { this.scope = scope; }
-        @Override public String scope() { return scope; }
         @Override public FileIdentity stat(String path) throws IOException {
             final var attrs = Files.readAttributes(files.path(path), java.nio.file.attribute.BasicFileAttributes.class,
                     LinkOption.NOFOLLOW_LINKS);

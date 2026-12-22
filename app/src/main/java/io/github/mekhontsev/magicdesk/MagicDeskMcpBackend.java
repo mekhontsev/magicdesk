@@ -52,9 +52,9 @@ final class MagicDeskMcpBackend implements McpBackend {
         schema.remove(keyword);
     }
 
-    McpBackend scoped(final MagicDeskMcpPreferences.Scope scope) {
-        return new McpAuthorizedBackend(this, scope.id,
-                () -> MagicDeskMcpPreferences.access(mContext, scope));
+    McpBackend scoped(final boolean network) {
+        return new McpAuthorizedBackend(this, network ? "network" : "local",
+                () -> MagicDeskMcpPreferences.access(mContext, network));
     }
 
     @Override public JSONObject callTool(String name, JSONObject arguments) throws JSONException {

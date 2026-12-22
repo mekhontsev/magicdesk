@@ -62,23 +62,6 @@ without creating a graphical session.
 
 ### Catalog and Recovery
 
-Use a Shroot test build containing the static ARM64 `client-guest` to check
-the APK catalog without installing a distribution. Run one executor at a time:
-
-```sh
-python3 tests/shroot/test_magicdesk_library.py SHROOT_BUILD --executor app --output build/catalog-app
-python3 tests/shroot/test_magicdesk_library.py SHROOT_BUILD --executor shell --output build/catalog-shell
-```
-
-By default this uses the configured local MagicDesk MCP server. Append
-`--remote PROFILE` for a [paired phone](../../docs/remote-mcp.md).
-Add `--keep-awake` to hold an unlocked phone for the duration of this test.
-Leave it off when the controller already owns the wake lease.
-The selected console owns the transfer and temporary library. The test
-checks the operation UID, resolver, backup and restore, and cancellation of
-one launch while its peer stays alive. If a launch cannot be accounted for,
-the workspace is retained; inspect `result.json` before retrying.
-
 `python3 tests/shroot/test_environment_catalog.py --names NAME1 NAME2` uses
 prepared Shell environments with Python 3 and Mousepad. It checks independent
 catalog identities, rendered X11/Wayland windows, shared terminal ownership
