@@ -234,6 +234,7 @@ public class AndroidFoldersActivity extends Activity {
         int flags=data.getFlags();
         Uri tree=data.getData();
         work(() -> {
+            catalog.checkSource(scope,tree);
             var source=new DocumentTree(getContentResolver(),new FolderMounts.Mount(scope,tree,"",true),true,cancellation);
             return source.stat(source.root());
         },info -> {
