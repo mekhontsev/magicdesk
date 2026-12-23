@@ -572,11 +572,13 @@ glibc runtimes from a musl distribution. Success requires the probe's explicit
 completion marker, not merely a zero loader exit code.
 A runtime commit change repeats admission without copying unchanged
 Mesa libraries. This detects missing dependencies/symbols, not every possible
-driver/runtime incompatibility. If the runtime loader rejects the host libraries,
-the helper reports the incompatibility without publishing that driver. This can
-happen when the distribution's libc is newer than the Flatpak runtime. A separate
-Mesa build using the same patched sources and options inside the matching SDK
-is available only through an explicit command:
+driver/runtime incompatibility. If the distribution's Mesa is incompatible
+(for example, it requires a newer libc), the helper checks completed SDK
+builds from the same recipe in that Flatpak installation. A build with
+verified provenance can be reused after removing the SDK or the sources.
+Only the chosen driver is copied into a new extension.
+
+If no completed driver is suitable, allow a separate compilation with:
 
 ```sh
 magicdesk-flatpak-gl --build-sdk
@@ -588,7 +590,7 @@ It requires the retained source/build configuration from the FHS Turnip recipe.
 Nix-managed Mesa does not retain that SDK build tree; an incompatible Nix output
 must be replaced with a compatible Mesa build, not silently rebuilt in Flatpak.
 
-The SDK must already be installed in the same user/system installation. A missing
+For compilation the SDK must be installed in the same user/system installation. A missing
 SDK produces its exact `flatpak install` command; run it, then repeat
 `magicdesk-flatpak-gl --build-sdk`. The helper does not start nested installation transactions
 from Flatpak's trigger. SDK builds retain their objects on failure and reuse a
@@ -597,15 +599,16 @@ compiler job count does not invalidate it. Each consuming runtime must still pas
 the loader check before publication. These builds can take as long as the original
 Mesa build, but they are not repeated on ordinary application launches.
 
-Admission failure is reported and withdraws the
+If no candidate passes, preparation reports the failure and withdraws the
 owned extension; independently installed `GL.host` directories are not replaced.
 New Mesa builds replace the extension atomically. Old bundles remain under the
 installation's `.magicdesk-gl/retired-*` directory because running sandboxes can
 still use them; they are not automatically reclaimed.
 
 The helper adds Flatpak global `unset-environment` entries for inherited host
-`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `__EGL_VENDOR_LIBRARY_FILENAMES` and
-`LIBGL_DRIVERS_PATH` and `GBM_BACKENDS_PATH`. Runtime loader discovery then selects the extension's
+`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `__EGL_VENDOR_LIBRARY_FILENAMES`,
+`__GLX_VENDOR_LIBRARY_NAME`, `LIBGL_DRIVERS_PATH` and `GBM_BACKENDS_PATH`.
+Runtime loader discovery then selects the extension's
 libraries, not inaccessible `/opt` paths. Existing explicit global driver choices,
 per-app overrides and filesystem permissions remain intact. These unsets also
 remain useful if the selected host GPU profile later changes.
@@ -623,7 +626,8 @@ not snapd or the content snap: preparation runs explicitly once the selected
 Linux has the prerequisites. It is not an application-launch hook. Run it as root **inside the
 selected Linux**, with systemd/snapd running, the application's GPU provider
 and base mounted (`mesa-2404` with `core24`, or `mesa-2604` with `core26`),
-and `python3`, `bubblewrap` and `squashfs-tools` available. Close GPU
+and `python3` available. Only creating a new bundle requires `bubblewrap`
+and `squashfs-tools`. Close GPU
 Snap applications before preparation or changing the selected Mesa build:
 
 ```sh
@@ -653,8 +657,9 @@ published bundle does not restart the service.
 `snap install --dangerous` here admits the locally built unsigned driver package;
 it does not request classic/devmode or disable the application's seccomp sandbox.
 Shroot's existing AppArmor limitations still apply. Re-run preparation after
-changing Mesa or the base/provider revision. Unchanged verified bundles are
-reused; old package files remain cached. Remove the override with
+changing Mesa or the base/provider revision. Matching installed content
+does not require a cached package. A cached package can be installed without
+rebuilding it. Remove the override with
 `sudo snap disconnect mesa-2404:kernel-gpu-2404 magicdesk-gpu-2404:kernel-gpu-2404`
 (use `2604` for both names on core26) and restart the applications.
 
