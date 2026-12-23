@@ -69,6 +69,30 @@ public class GuestRuntimeTest {
         }
     }
 
+    @Test public void helperAdmissionUsesNativeNamesButMaintenanceAlwaysTakesAPath() throws Exception {
+        var library = temporary.newFolder("library root").toPath();
+        String store = library.resolve("instances/work path").toString();
+        var lookups = new java.util.ArrayList<List<String>>();
+        GuestEnvironmentLibrary.Images images = args -> {
+            lookups.add(List.of(args));
+            return store + "\n";
+        };
+        for (String operation : List.of("inspect", "exec", "login", "run", "list", "restore", "prepare"))
+            assertNull(GuestImageTool.exclusiveStore(library.toString(), operation, "work", images));
+        for (String operation : List.of("backup", "resolver", "remove", "maintain")) {
+            assertNull(GuestImageTool.exclusiveStore(null, operation, "--help", images));
+            assertEquals(store, GuestImageTool.exclusiveStore(null, operation, store, images));
+        }
+        assertEquals(Path.of(".").toRealPath().toString(),
+                GuestImageTool.exclusiveStore(null, "maintain", ".", images));
+        assertTrue(lookups.isEmpty());
+        for (String operation : List.of("backup", "resolver", "remove")) {
+            assertEquals(store, GuestImageTool.exclusiveStore(library.toString(), operation, "work", images));
+            assertEquals(List.of("--library", library.toString(), "path", "work"), lookups.remove(0));
+        }
+        assertThrows(IOException.class, () -> GuestImageTool.exclusiveStore(null, "backup", "work", args -> ""));
+    }
+
     @Test public void imageCompatibilityIsLimitedToPublishedShortcutForms() throws Exception {
         for (var args : List.of(List.of("image"), List.of("image", "login"), List.of("image", "run", "/store"),
                 List.of("image", "exec", "alias"), List.of("image", "login", "./relative"),

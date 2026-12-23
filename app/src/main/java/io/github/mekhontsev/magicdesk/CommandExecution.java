@@ -32,15 +32,19 @@ final class CommandExecution {
         } else if (backend == DesktopExecBackend.APP) {
             termux = null;
             uid = android.system.Os.getuid();
-            scope = "app:" + uid;
+            scope = linuxScope(true, uid);
             home = context.getDataDir().toString();
         } else {
             uid = ShellAccess.currentSnapshot().readyUidOr(-1);
             if (uid < 0) throw new IllegalStateException("Privileged command service is unavailable");
             termux = null;
-            scope = "shell:" + uid;
+            scope = linuxScope(false, uid);
             home = RuntimeDataPaths.privileged(uid).root().toString();
         }
+    }
+
+    static String linuxScope(boolean app, int uid) {
+        return (app ? "app:" : "shell:") + uid;
     }
 
     Closeable start(String command, String directory, String label, String stdin, Completion completion) {
@@ -96,8 +100,17 @@ final class CommandExecution {
 
     Closeable start(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,
             DetailedCompletion completion) {
-        ShellCommandSession session = session(directory);
         AtomicBoolean closed = new AtomicBoolean();
+        var owner = startTracked(command, directory, stdin, stdout, (result, failure) -> {
+            if (!closed.get()) completion.complete(result, failure);
+        });
+        return () -> { closed.set(true); owner.close(); };
+    }
+
+    /** Resource owners still need the completion notification after cancellation. */
+    Closeable startTracked(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,
+            DetailedCompletion completion) {
+        ShellCommandSession session = session(directory);
         dispatch(() -> {
             ShellCommandOutput.Result result = null;
             Throwable failure = null;
@@ -107,10 +120,13 @@ final class CommandExecution {
             } catch (IOException | RuntimeException error) {
                 result = null;
                 failure = error;
+            } catch (Error error) {
+                completion.complete(null, error);
+                throw error;
             }
-            if (!closed.get()) completion.complete(result, failure);
+            completion.complete(result, failure);
         });
-        return () -> { closed.set(true); session.close(); };
+        return session::close;
     }
 
     static String invocation(String shell, String command, String stdin) {

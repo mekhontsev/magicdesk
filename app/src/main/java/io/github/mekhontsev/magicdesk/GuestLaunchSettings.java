@@ -17,7 +17,11 @@ final class GuestLaunchSettings implements PhoneStorage.Settings {
     }
 
     static String scope(CommandExecution execution, String store) {
-        return execution.scope + ":" + Path.of(store).normalize();
+        return scope(execution.scope, store);
+    }
+
+    static String scope(String executor, String store) {
+        return executor + ":" + Path.of(store).normalize();
     }
 
     static GuestSessionSettings sessions(Context context, CommandExecution execution, String store) {

@@ -1043,6 +1043,9 @@ could be lost. `guest.status` waits for output/exit revisions and returns a boun
 tail, while `guest.cancel` cancels that operation's command tree. Accepted is not
 completed, and cancelled is not rolled back. Receipts survive MCP disconnect but
 not app restart. Up to 64 are retained; `instanceId` identifies the process.
+For offline maintenance, use `arguments=["maintain", "/absolute/store/path"]`
+with the store path from `guest.list` and the same executor. Omit `library`;
+maintenance takes a path, not an environment name.
 The same services support CLI, terminal and shortcut selection
 without Desktop or Termux; no separate MCP container manager is created.
 

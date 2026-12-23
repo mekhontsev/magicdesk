@@ -32,8 +32,8 @@ public final class GuestDocumentsProvider extends LinuxDocumentsProvider {
                             set -- documents
                             """ + GuestRuntimeCommand.PREPARE + "exec \"$md_guest/libshroot_cli.so\" "
                             + arguments.stream().map(ShellCommandLine::quote).collect(Collectors.joining(" "));
-                    return execution.start(command, execution.home, "Linux files", null,
-                            (code, output, error) -> exited.run());
+                    return execution.startTracked(command, execution.home, null, null,
+                            (result, error) -> exited.run());
                 });
     }
 }

@@ -1,8 +1,9 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
 import io.github.mekhontsev.magicdesk.ByteStreams;
-
 import io.github.mekhontsev.magicdesk.OperationResources;
+import io.github.mekhontsev.magicdesk.documents.FolderMounts;
+import io.github.mekhontsev.magicdesk.documents.LinuxFileAccess;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -39,9 +40,11 @@ final class EnvironmentArchives {
         try (java.io.Closeable stage=() -> removeStage(directory)) {
             if (source!=null) copy(source,() -> Files.newOutputStream(archive),resources);
             requireActive(resources);
-            run(command.create(source==null ? "backup" : "restore",
-                    (source==null ? store : archive).toString(),
-                    (source==null ? archive : store).toString()),log,resources);
+            if (source!=null) {
+                run(command.create("restore",archive.toString(),store.toString()),log,resources);
+            } else try (var access=LinuxFileAccess.exclusive(FolderMounts.INDEPENDENT)) {
+                run(command.create("backup",store.toString(),archive.toString()),log,resources);
+            }
             if (destination!=null) copy(() -> Files.newInputStream(archive),destination,resources);
         }
     }

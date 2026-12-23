@@ -78,7 +78,7 @@ final class GuestEnvironmentOperations {
             if (arguments[i].indexOf('\0') >= 0 || (size += arguments[i].length()) > 65536)
                 throw new IllegalArgumentException("Invalid guest arguments");
         }
-        if (!List.of("install", "restore", "backup", "remove", "prune", "dns", "resolver", "exec", "run").contains(arguments[0]))
+        if (!List.of("install", "restore", "backup", "maintain", "remove", "prune", "dns", "resolver", "exec", "run").contains(arguments[0]))
             throw new IllegalArgumentException("Unsupported background guest operation");
         String command = arguments[0].equals("dns") ? GuestEnvironmentCatalog.android(library, arguments)
                 : GuestEnvironmentCatalog.shroot(library, arguments);

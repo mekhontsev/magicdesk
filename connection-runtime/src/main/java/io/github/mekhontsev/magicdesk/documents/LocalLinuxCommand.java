@@ -43,12 +43,27 @@ public record LocalLinuxCommand(String libraries, File home, Path temporary) {
                     var sink = new File("/dev/null");
                     var helper = command(args.toArray(String[]::new)).redirectInput(sink)
                             .redirectErrorStream(true).redirectOutput(sink).start();
-                    new Thread(() -> {
-                        try { helper.waitFor(); }
-                        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                        finally { exited.run(); }
-                    }, "LinuxFiles-exit").start();
+                    try {
+                        new Thread(() -> {
+                            awaitExit(helper);
+                            exited.run();
+                        }, "LinuxFiles-exit").start();
+                    } catch (RuntimeException | Error failure) {
+                        helper.destroyForcibly();
+                        awaitExit(helper);
+                        throw failure;
+                    }
                     return helper::destroy;
                 });
+    }
+
+    private static void awaitExit(Process helper) {
+        boolean interrupted = false;
+        // EVENT_WAIT: only process exit releases the native lock, not waiter interruption.
+        while (true) {
+            try { helper.waitFor(); break; }
+            catch (InterruptedException ignored) { interrupted = true; }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
     }
 }

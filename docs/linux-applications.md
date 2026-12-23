@@ -103,6 +103,9 @@ Uninstalling it deletes its Android-private data. Keep a Shroot backup before
 uninstalling or clearing application data. End the terminal session, then choose
 **Export backup** and a destination in Android's document picker. Export and
 import use the same OCI archive as the Shroot CLI and preserve guest metadata.
+Browsing a published folder does not require waiting for an idle helper to
+expire before export. Finish file transfers and close editors first; export
+does not revoke publications or close another app's open descriptors.
 The exported file can also be loaded with `docker load -i linux-backup.tar.zst`. Both operations
 work without MagicDesk; cancellation releases the owned archive process,
 streams and private temporary files.

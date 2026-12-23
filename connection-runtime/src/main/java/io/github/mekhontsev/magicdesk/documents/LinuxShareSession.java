@@ -27,6 +27,7 @@ final class LinuxShareSession implements Closeable {
 
     final LinuxShare share;
     private volatile GuestFileChannel channel;
+    private LinuxFileAccess.Helper helper;
     private Closeable command;
     private LinuxTree tree;
     private ScheduledFuture<?> idle;
@@ -42,7 +43,7 @@ final class LinuxShareSession implements Closeable {
         if (idle != null) idle.cancel(false);
         long lease = ++generation;
         try {
-            boolean start = channel == null || channel.closed();
+            boolean start = channel == null || channel.closed() || !helper.resume();
             String secret = null;
             if (start) {
                 disconnect();
@@ -61,6 +62,7 @@ final class LinuxShareSession implements Closeable {
             throw e;
         } finally {
             if (cancellation != null) cancellation.setOnCancelListener(null);
+            if (helper != null) helper.idle();
             if (tree == null || channel.closed()) disconnect();
             else idle = IDLE.schedule(() -> expire(lease), 15, TimeUnit.SECONDS);
         }
@@ -70,7 +72,17 @@ final class LinuxShareSession implements Closeable {
         var current = channel;
         try (var endpoint = new ExecutorSocketEndpoint(executor.uid(), 10000, executor.endpoints(),
                 socket -> current.offer(ParcelFileDescriptor.dup(socket.getFileDescriptor())), current::failed)) {
-            command = executor.launcher().start(executor.arguments(share, endpoint.name, secret), current::close);
+            var registered = LinuxFileAccess.start(share.scope(), current::close);
+            helper = registered;
+            try {
+                command = executor.launcher().start(executor.arguments(share, endpoint.name, secret), () -> {
+                    registered.exited();
+                    current.close();
+                });
+            } catch (IOException | RuntimeException | Error failure) {
+                registered.exited();
+                throw failure;
+            }
             var candidate = new LinuxTree(current);
             if (share.inode() != 0 && candidate.root.inode() != share.inode())
                 throw new IOException("The shared Linux folder was replaced");
@@ -86,6 +98,7 @@ final class LinuxShareSession implements Closeable {
         if (channel != null) channel.close();
         if (command != null) try { command.close(); } catch (IOException ignored) { }
         command = null;
+        helper = null;
         channel = null;
         tree = null;
     }

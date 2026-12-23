@@ -274,6 +274,11 @@ shroot backup work ~/work.tar.zst
 shroot restore ~/work.tar.zst --name restored
 ```
 
+MagicDesk releases idle Android file-picker helpers for that environment before
+backup, APK export, removal, offline DNS changes or `shroot maintain STORE`.
+You do not need to unpublish folders. Let active file operations finish and
+close editors before backing up. Already opened file descriptors remain valid.
+
 The same archive can be restored under User or Shell, or loaded as a Linux
 ARM64 image with `docker load -i work.tar.zst`. It preserves guest files
 and metadata, not externally mounted Android

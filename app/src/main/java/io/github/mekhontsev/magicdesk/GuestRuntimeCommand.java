@@ -6,13 +6,14 @@ public final class GuestRuntimeCommand {
     static final String PREPARE = String.format(java.util.Locale.ROOT, """
             md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" %s) || exit $?
             """, AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
-                    "\"$md_guest\" \"${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime\" \"$md_root\" \"${1-}\"")) + """
+                    "\"$md_guest\" \"${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime\" "
+                            + "\"$md_root\" \"${1-}\" \"${2-}\" \"${md_runtime-}\"")) + """
             eval "$md_prepared"
             """;
     public static final String BODY = """
             unset LD_PRELOAD LD_LIBRARY_PATH
             export SHROOT_LIBRARY="${SHROOT_LIBRARY:-$HOME/linux}"
-            md_selected= md_runtime= md_parent=
+            md_selected= md_runtime= md_parent= md_exclusive=
             while [ "$#" -ge 2 ] && [ -n "$2" ]; do
                 case "$1" in
                   --library) [ -z "$md_selected" ] || break; md_selected=$2 ;;
@@ -29,6 +30,9 @@ public final class GuestRuntimeCommand {
                 [ -z "$md_runtime" ] || set -- --runtime "$md_runtime" "$@"
                 [ -z "$md_parent" ] || set -- --parent-pid "$md_parent" "$@"
                 if [ "$md_bridged" = yes ]; then md_launch "$md_guest/libshroot_cli.so" "$@"; fi
+                if [ -n "$md_exclusive" ]; then
+                    exec "$MAGICDESK_COMMAND_BRIDGE" --store-access "$md_exclusive" "$md_guest/libshroot_cli.so" "$@"
+                fi
                 exec "$md_guest/libshroot_cli.so" "$@"
             }
             md_bridged=no

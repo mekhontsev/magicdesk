@@ -66,6 +66,11 @@ class ShrootAdapter(unittest.TestCase):
         self.assertEqual(number(), operation)
         self.assertEqual(read(number()), b'M' * 43)
         self.assertEqual(read(number()), b'fixture')
+        if operation == 4:
+            self.assertEqual(number(), os.getuid())
+            self.assertEqual(read(number()), b'/store with spaces')
+            client.sendall(struct.pack('!I', 0))
+            return
         if operation == 3:
             self.assertEqual(number(), os.getuid())
             client.sendall(struct.pack('!I', len(storage)) + storage)
@@ -95,6 +100,30 @@ class ShrootAdapter(unittest.TestCase):
             if errors:
                 raise errors[0]
             return result
+
+    def test_store_reservation_survives_exec_until_cli_exit(self):
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0))
+            server.listen()
+            server.settimeout(10)
+            env = dict(os.environ, MAGICDESK_COMMAND_BUILD='fixture',
+                       MAGICDESK_COMMAND_ENDPOINT=f'{server.getsockname()[1]}:' + 'M' * 43)
+            child = 'import sys; print(sys.argv[1], flush=True); input(); sys.exit(37)'
+            with subprocess.Popen([str(self.bridge), '--store-access', '/store with spaces',
+                                   sys.executable, '-c', child, 'original name'], env=env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE) as cli:
+                try:
+                    with server.accept()[0] as client:
+                        self.handshake(client, 4, None)
+                        self.assertTrue(select.select([cli.stdout], [], [], 10)[0], 'CLI did not start')
+                        self.assertEqual(cli.stdout.readline(), b'original name\n')
+                        self.assertFalse(select.select([client], [], [], 0)[0], 'exec dropped reservation')
+                        cli.communicate(b'done\n', timeout=10)
+                        self.assertEqual(cli.returncode, 37)
+                        self.assertEqual(client.recv(1), b'')
+                finally:
+                    if cli.poll() is None:
+                        cli.kill()
 
     def test_repeated_cancellation_does_not_extend_the_host_child_grace(self):
         def run(endpoint):

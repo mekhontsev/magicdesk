@@ -2,6 +2,8 @@ package io.github.mekhontsev.magicdesk.guestapp;
 
 import static org.junit.Assert.*;
 import io.github.mekhontsev.magicdesk.OperationResources;
+import io.github.mekhontsev.magicdesk.documents.FolderMounts;
+import io.github.mekhontsev.magicdesk.documents.LinuxFileAccess;
 import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.*;
@@ -35,6 +37,19 @@ public class EnvironmentArchivesTest {
             assertArrayEquals(bytes,destination.toByteArray()); empty(cache);
             assertArrayEquals(bytes,Files.readAllBytes(store.resolve("payload")));
         }
+    }
+    @Test public void backupReservesOnlyTheNativeSnapshotNotTheAndroidTransfer() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath();
+        String scope=FolderMounts.INDEPENDENT;
+        try (var resources=new OperationResources()) {
+            EnvironmentArchives.backup(cache,Path.of("/unused"),() -> {
+                try (var available=LinuxFileAccess.exclusive(scope)) { return new ByteArrayOutputStream(); }
+            },args -> {
+                assertThrows(IOException.class,() -> LinuxFileAccess.exclusive(scope));
+                return command("echo snapshot > \"$3\"").create(args);
+            },resources);
+        }
+        empty(cache);
     }
     @Test public void nativeFailureDoesNotOpenDestinationAndRemovesPrivateStaging() throws Exception {
         Path cache=temporary.newFolder("cache").toPath();

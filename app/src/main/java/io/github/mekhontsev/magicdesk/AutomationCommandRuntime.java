@@ -4,10 +4,12 @@ import android.content.Context;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.Log;
+import io.github.mekhontsev.magicdesk.documents.LinuxFileAccess;
 import io.github.mekhontsev.magicdesk.documents.PhoneStorage;
-import java.io.IOException;
+import java.io.Closeable;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -30,18 +32,20 @@ final class AutomationCommandRuntime implements AutoCloseable {
     final AutomationCommands commands;
     private final Context mContext;
     private final Set<Socket> mClients = ConcurrentHashMap.newKeySet();
-    private final ThreadPoolExecutor mWorkers = new ThreadPoolExecutor(0, 8, 30, TimeUnit.SECONDS,
-            new SynchronousQueue<>(), runnable -> {
-                final Thread thread = new Thread(runnable, "MagicDeskCliCommand");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private final ThreadPoolExecutor mWorkers = pool(8, "MagicDeskCliCommand");
+    private final ThreadPoolExecutor mOwners = pool(32, "MagicDeskCliOwner");
+
     private ServerSocket mServer;
     private String mKey;
     private volatile IBinder mConfiguredShell;
     private final AutomationCommandLeases<DesktopAutomationConsoleSessions> mLeases;
     private volatile boolean mClosed;
     private boolean mLocalPrepared;
+
+    private static ThreadPoolExecutor pool(int limit, String name) {
+        return new ThreadPoolExecutor(0, limit, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
+                runnable -> TcpListener.daemon(runnable, name));
+    }
 
     private AutomationCommandRuntime(Context context) {
         mContext = context.getApplicationContext();
@@ -175,14 +179,29 @@ final class AutomationCommandRuntime implements AutoCloseable {
         String build = AutomationCliWire.read(input, 128);
         if (!BuildConfig.SOURCE_ID.equals(build)) throw new IOException("CLI build differs from MagicDesk; reopen the launch");
         var output = new DataOutputStream(client.getOutputStream());
-        if (operation == AutomationCliWire.LEASE || operation == AutomationCliWire.PHONE_STORAGE) {
+        if (operation == AutomationCliWire.LEASE || operation == AutomationCliWire.PHONE_STORAGE
+                || operation == AutomationCliWire.STORE_ACCESS) {
             if (!MessageDigest.isEqual(mKey.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8)))
                 throw new IOException("Invalid command owner");
-            if (operation == AutomationCliWire.PHONE_STORAGE) {
+            if (operation != AutomationCliWire.LEASE) {
                 int executor = input.readInt();
                 boolean app = executor == android.os.Process.myUid();
                 if (!app && executor != ShellAccess.SHELL_UID && executor != ShellAccess.ROOT_UID)
                     throw new IOException("Unknown Linux executor");
+                if (operation == AutomationCliWire.STORE_ACCESS) {
+                    String store = AutomationCliWire.read(input, 4096);
+                    if (!store.startsWith("/")) throw new IOException("Expected absolute Linux store");
+                    String scope = GuestLaunchSettings.scope(CommandExecution.linuxScope(app, executor), store);
+                    final Closeable access;
+                    try { access = LinuxFileAccess.exclusive(scope); }
+                    catch (IOException busy) {
+                        AutomationCliWire.write(output, busy.getMessage());
+                        return false;
+                    }
+                    retainOwner(client, input, access);
+                    AutomationCliWire.write(output, "");
+                    return true;
+                }
                 String path;
                 try { path = PhoneStorage.primary(mContext, app).getPath(); }
                 catch (IOException | SecurityException unavailable) { path = ""; }
@@ -191,25 +210,10 @@ final class AutomationCommandRuntime implements AutoCloseable {
             }
             var consoles = new DesktopAutomationConsoleSessions(false);
             var lease = mLeases.create(client, () -> !mClosed, consoles);
-            try {
-                output.writeInt(0);
-                AutomationCliWire.write(output, lease.key);
-                client.setSoTimeout(0);
-                Thread owner = new Thread(() -> {
-                    try {
-                        // EVENT_WAIT: registration EOF revokes the lease; no heartbeat or expiry polling.
-                        input.read();
-                    } catch (IOException ignored) {
-                    } finally {
-                        try { lease.close(); } finally { mClients.remove(client); }
-                    }
-                }, "MagicDeskCliOwner");
-                owner.setDaemon(true); owner.start();
-                return true;
-            } catch (IOException | RuntimeException | Error error) {
-                ResourceCleanup.all(java.util.List.of(lease), owned -> owned.close(), error);
-                throw error;
-            }
+            retainOwner(client, input, lease::close);
+            output.writeInt(0);
+            AutomationCliWire.write(output, lease.key);
+            return true;
         }
         if (operation != AutomationCliWire.INVOKE) throw new IOException("Invalid CLI operation");
         var lease = mLeases.acquire(key, client);
@@ -219,6 +223,25 @@ final class AutomationCommandRuntime implements AutoCloseable {
                     encode(commands.execute(name, args, lease.requireActive())));
         } finally { lease.release(client); }
         return false;
+    }
+
+    // Long-lived native owners must not occupy workers needed to execute their commands.
+    private void retainOwner(Socket client, DataInputStream input, Closeable resource) throws IOException {
+        try {
+            client.setSoTimeout(0);
+            mOwners.execute(() -> {
+                try (client; resource) {
+                    // EVENT_WAIT: owner EOF or runtime shutdown releases access without polling.
+                    input.read();
+                } catch (IOException ignored) {
+                } finally {
+                    mClients.remove(client);
+                }
+            });
+        } catch (IOException | RuntimeException | Error error) {
+            try { resource.close(); } catch (IOException failed) { error.addSuppressed(failed); }
+            throw error;
+        }
     }
 
     private static JSONObject encode(DesktopAutomationResult result) throws JSONException {
@@ -240,6 +263,6 @@ final class AutomationCommandRuntime implements AutoCloseable {
             }
             mClients.clear();
         }
-        ResourceCleanup.run(mWorkers::shutdownNow, mLeases::close, commands::close);
+        ResourceCleanup.run(mWorkers::shutdownNow, mOwners::shutdownNow, mLeases::close, commands::close);
     }
 }

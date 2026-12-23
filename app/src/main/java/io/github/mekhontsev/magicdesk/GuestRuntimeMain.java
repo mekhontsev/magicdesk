@@ -14,16 +14,19 @@ public final class GuestRuntimeMain {
         try {
             int uid = android.system.Os.getuid();
             GuestLaunchPlan.requireIdentity(uid);
-            if (arguments.length != 4)
-                throw new IllegalArgumentException("Expected bundle, runtime directory, library and command");
+            if (arguments.length != 6)
+                throw new IllegalArgumentException("Expected bundle, staging, library, command, target and runtime");
             Path runtime = bundle(uid, Path.of(arguments[0]), Path.of(arguments[1]));
+            var images = new GuestImageTool(runtime);
             switch (arguments[3]) {
                 case "list", "init", "resolve", "path",
                         "install", "restore", "backup", "prune", "remove", "resolver", "run", "exec", "login" ->
                     GuestLibraryLocation.prepare(Path.of(arguments[2]),
-                            new RuntimeDataPaths(Path.of(System.getenv("HOME"))), uid, new GuestImageTool(runtime));
+                            new RuntimeDataPaths(Path.of(System.getenv("HOME"))), uid, images);
             }
             System.out.println("md_guest=" + ShellCommandLine.quote(runtime.toString()));
+            String store = images.exclusiveStore(arguments[2], arguments[3], arguments[4], arguments[5]);
+            if (store != null) System.out.println("md_exclusive=" + ShellCommandLine.quote(store));
             switch (arguments[3]) {
                 case "run", "exec", "login", "--store" -> {
                     if (System.getenv(VenusEnvironment.ENDPOINT) != null)

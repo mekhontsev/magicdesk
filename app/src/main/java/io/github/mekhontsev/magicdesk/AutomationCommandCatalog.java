@@ -76,7 +76,7 @@ final class AutomationCommandCatalog {
                         objectSchema(guestExecutorProperties().put("name", stringProperty("Environment name."))
                                 .put("launchId", stringProperty("Exact launchId returned by guest.launches."))
                                 .put("library", stringProperty("Optional absolute library root.")), "name", "launchId")))
-                .put(destructiveTool("guest.start", "Start guest operation", "Run the shared shroot CLI asynchronously as User (app) or the connected Shell service. Arguments begin with install, restore, backup, remove, prune, resolver, dns, exec or run. Returns an operationId, not completion. Observe guest.status. Does not require Termux or Desktop. Cancellation can leave published resources: inspect before retrying.",
+                .put(destructiveTool("guest.start", "Start guest operation", "Run the shared shroot CLI asynchronously as User (app) or the connected Shell service. Arguments begin with install, restore, backup, maintain, remove, prune, resolver, dns, exec or run. Returns an operationId, not completion. Observe guest.status. Does not require Termux or Desktop. Cancellation can leave published resources: inspect before retrying.",
                         objectSchema(guestExecutorProperties().put("arguments", arrayProperty("Literal CLI arguments; no shell parsing.", stringProperty("Argument.")))
                                 .put("operationId", stringProperty("Optional unique ID, 16-64 letters, digits, underscores or hyphens. After disconnect query guest.status by this ID, never replay the start."))
                                 .put("library", stringProperty("Optional absolute library root for this operation only.")), "arguments")))
