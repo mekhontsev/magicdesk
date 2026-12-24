@@ -3,8 +3,9 @@ project(MagicDeskVenus LANGUAGES C)
 set(CMAKE_C_STANDARD_LIBRARIES "")
 include(FetchContent)
 FetchContent_Declare(virgl
-    URL https://gitlab.freedesktop.org/virgl/virglrenderer/-/archive/virglrenderer-1.3.0/virglrenderer-virglrenderer-1.3.0.tar.gz
-    URL_HASH SHA256=56170f8caa1bb642a2624b649e3bcca095ec2834814e5c308efc8a85a709e4ce
+    URL https://deb.debian.org/debian/pool/main/v/virglrenderer/virglrenderer_1.3.0.orig.tar.bz2
+        https://snapshot.debian.org/file/168bf4f20928d601d72782c7fc9d60d18ede68da
+    URL_HASH SHA256=088040d130eaa0458a978fe7867fbfb1fcf1fdff52bf3b27a00658828bc4189f
     SOURCE_SUBDIR no-cmake DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_Declare(venus
     URL https://github.com/Droid-Deck/DroidDeck-Components/releases/download/venus-dualsrc-463ba9ef/venus.tzst

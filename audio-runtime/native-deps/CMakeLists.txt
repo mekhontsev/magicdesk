@@ -34,7 +34,8 @@ string(SUBSTRING "${patch_key}" 0 16 patch_key)
 ExternalProject_Add(pipewire
     PREFIX "${CMAKE_BINARY_DIR}/pipewire-${patch_key}"
     DOWNLOAD_DIR "${CMAKE_BINARY_DIR}/downloads"
-    URL https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.4.9/pipewire-1.4.9.tar.bz2
+    URL https://deb.debian.org/debian/pool/main/p/pipewire/pipewire_1.4.9.orig.tar.bz2
+        https://snapshot.debian.org/file/a239c4a7ee104a5204d2c5797cdb18ffe85a1c62
     URL_HASH SHA256=e606aa3f6d53ec4c56fe35034d35cadfe0bbea1a5275e4e006dd7d1abaec6b92
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     PATCH_COMMAND ${PATCH} --batch --forward -p1 -i ${CMAKE_CURRENT_SOURCE_DIR}/android.patch
