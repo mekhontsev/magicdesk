@@ -13,10 +13,8 @@ import java.util.Arrays;
 public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     public interface Session {
         com.termux.terminal.TerminalEmulator emulator();
-        void write(byte[] data);
-        /** Main-thread PTY input position, shared by all writers of this session. */
-        long inputSequence();
-        default void write(String text) { if (text != null) write(text.getBytes(StandardCharsets.UTF_8)); }
+        default void write(byte[] data) { emulator().sendInput(data); }
+        default void write(String text) { emulator().sendInput(text); }
         /** Changes when the PTY changes; null when no process accepts input. */
         default Object inputIdentity() { return this; }
     }
@@ -62,6 +60,8 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     private final Runnable mOnInput;
     private boolean mClosed;
     private String mComposingText = "";
+    /** UTF-16 offset of the suffix this connection may still erase. */
+    private int mEditableFrom;
     private long mComposingSequence;
 
     private ConsoleTerminalInputConnection(View view, Session session,
@@ -101,8 +101,13 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
 
     @Override
     public boolean finishComposingText() {
-        mComposingText = "";
+        clearComposition();
         return isActive();
+    }
+
+    private void clearComposition() {
+        mComposingText = "";
+        mEditableFrom = 0;
     }
 
     private boolean replaceComposingText(CharSequence text, boolean composing) {
@@ -111,28 +116,30 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
         String old = mComposingText;
         if (old.equals(value)) {
             // A repeated preedit is not a write and cannot reclaim the cursor.
-            if (!composing) mComposingText = "";
+            if (!composing) clearComposition();
             return true;
         }
-        int keep = 0, erase = 0;
-        if (!old.isEmpty()) {
-            if (mComposingSequence == mSession.inputSequence()) {
-                while (keep < old.length() && keep < value.length()) {
-                    int codePoint = old.codePointAt(keep);
-                    if (codePoint != value.codePointAt(keep)) break;
-                    keep += Character.charCount(codePoint);
-                }
-                erase = old.codePointCount(keep, old.length());
-            } else if (!composing && value.startsWith(old)) {
-                // Tab, Enter or another writer already moved the cursor.
-                // A late commit can confirm the old word but cannot edit it.
-                keep = old.length();
-            }
+        // Tab, Enter, paste or another writer commits everything sent so far.
+        // An IME can still extend that prefix, then revise only its new suffix.
+        int boundary = mComposingSequence == mSession.emulator().inputSequence()
+                ? mEditableFrom : old.length();
+        int keep = 0;
+        while (keep < old.length() && keep < value.length()) {
+            int codePoint = old.codePointAt(keep);
+            if (codePoint != value.codePointAt(keep)) break;
+            keep += Character.charCount(codePoint);
         }
+        int erase = old.codePointCount(Math.max(keep, boundary), old.length());
+        // A change inside the committed prefix starts a new word at the cursor.
+        // Shortening the prefix alone only updates the IME's view of it.
+        if (keep < boundary && keep < value.length()) keep = 0;
         byte[] suffix = keep == value.length() ? EMPTY : value.substring(keep).getBytes(StandardCharsets.UTF_8);
         if (!writeEdit(erase, suffix, 1)) return false;
-        mComposingText = composing ? value : "";
-        if (composing) mComposingSequence = mSession.inputSequence();
+        if (composing) {
+            mComposingText = value;
+            mEditableFrom = Math.min(keep, boundary);
+            mComposingSequence = mSession.emulator().inputSequence();
+        } else clearComposition();
         return true;
     }
 
@@ -167,7 +174,7 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
             forward = delete.getBytes(StandardCharsets.UTF_8);
         }
         if (!writeEdit(beforeLength, forward, afterLength)) return false;
-        mComposingText = "";
+        clearComposition();
         return true;
     }
 

@@ -188,6 +188,7 @@ public final class TerminalEmulator {
 
     /** The terminal session this emulator is bound to. */
     private final TerminalOutput mSession;
+    private long mInputSequence;
 
     TerminalSessionClient mClient;
 
@@ -420,6 +421,19 @@ public final class TerminalEmulator {
         mSession.write(mDarkColorScheme ? "\033[?997;1n" : "\033[?997;2n");
     }
 
+    /** Only user input interrupts edits. Protocol replies go directly to the output. */
+    public long inputSequence() { return mInputSequence; }
+
+    public void sendInput(byte[] data) {
+        if (data == null || data.length == 0) return;
+        mInputSequence++;
+        mSession.write(data, 0, data.length);
+    }
+
+    public void sendInput(String text) {
+        if (text != null && !text.isEmpty()) sendInput(text.getBytes(StandardCharsets.UTF_8));
+    }
+
     public TerminalBuffer getScreen() {
         return mScreen;
     }
@@ -455,14 +469,14 @@ public final class TerminalEmulator {
         if ((mouseButton & MOUSE_MOTION) != 0 && !isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT)) {
             // Do not send tracking.
         } else if (isDecsetInternalBitSet(DECSET_BIT_MOUSE_PROTOCOL_SGR)) {
-            mSession.write("\033[<" + mouseButton + ";" + column + ";" + row + (pressed ? 'M' : 'm'));
+            sendInput("\033[<" + mouseButton + ";" + column + ";" + row + (pressed ? 'M' : 'm'));
         } else {
             mouseButton = pressed ? mouseButton : 3; // 3 for release of all buttons.
             // Clip to screen, and clip to the limits of 8-bit data.
             boolean out_of_bounds = column > 255 - 32 || row > 255 - 32;
             if (!out_of_bounds) {
                 byte[] data = {'\033', '[', 'M', (byte) (32 + mouseButton), (byte) (32 + column), (byte) (32 + row)};
-                mSession.write(data, 0, data.length);
+                sendInput(data);
             }
         }
     }
@@ -2656,7 +2670,7 @@ public final class TerminalEmulator {
     public void paste(String text) {
         text = PASTE_CONTROLS.matcher(text).replaceAll("");
         if (text.indexOf('\n') >= 0) text = text.replace("\r\n", "\n").replace('\n', '\r');
-        mSession.write(isBracketedPasteEnabled() ? "\033[200~" + text + "\033[201~" : text);
+        sendInput(isBracketedPasteEnabled() ? "\033[200~" + text + "\033[201~" : text);
     }
 
     /** http://www.vt100.net/docs/vt510-rm/DECSC */

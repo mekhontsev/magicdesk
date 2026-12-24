@@ -145,6 +145,26 @@ public class TerminalTest extends TerminalTestCase {
 		assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK, mTerminal.getCursorStyle());
 	}
 
+	public void testUserInputDoesNotIncludeProtocolReplies() {
+		withTerminalSized(20, 5);
+		mTerminal.sendInput("App");
+		assertEquals("App", mOutput.getOutputAndClear());
+		assertEquals(1L, mTerminal.inputSequence());
+		assertEnteringStringGivesResponse("\033[6n", "\033[1;1R");
+		mTerminal.setColorScheme(false);
+		enterString("\033[?2031h");
+		mTerminal.setColorScheme(true);
+		assertEquals("\033[?997;1n", mOutput.getOutputAndClear());
+		mTerminal.sendInput(new byte[0]);
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_MOTION, 1, 1, true);
+		assertEquals(1L, mTerminal.inputSequence());
+		mTerminal.paste("text");
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true);
+		enterString("\033[?1006h");
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, false);
+		assertEquals(4L, mTerminal.inputSequence());
+	}
+
 	public void testPaste() {
 		withTerminalSized(5, 5);
 		mTerminal.paste("hi");

@@ -84,7 +84,6 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     private String mTitle = "";
     private String mNotification = "";
     private long mNotificationSequence;
-    private long mInputSequence;
     private int mProgressState;
     private int mProgressPercent = -1;
     private boolean mTitleChanged;
@@ -306,12 +305,6 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         executeWriter(() -> openPty(directory, rows, columns));
     }
 
-    public void write(final String text) {
-        if (text != null && !text.isEmpty()) {
-            write(text.getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
     boolean sendKey(final int keyCode, final int metaState) {
         final long now = android.os.SystemClock.uptimeMillis();
         final String sequence = mInput.key(new android.view.KeyEvent(now, now,
@@ -321,26 +314,22 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         return true;
     }
 
-    @Override public long inputSequence() { return mInputSequence; }
-
-    public void write(final byte[] data) {
-        if (data == null || data.length == 0) {
+    private void writePty(byte[] data, int offset, int count) {
+        if (data == null || count <= 0) {
             return;
         }
-        mInputSequence++;
-        final byte[] copy = Arrays.copyOf(data, data.length);
         synchronized (mLock) {
             if (mClosed) {
                 return;
             }
             if (!mReady) {
-                if (mPendingInput.size() + copy.length
-                        <= MAX_PENDING_INPUT_BYTES) {
-                    mPendingInput.write(copy, 0, copy.length);
+                if (count <= MAX_PENDING_INPUT_BYTES - mPendingInput.size()) {
+                    mPendingInput.write(data, offset, count);
                 }
                 return;
             }
         }
+        final byte[] copy = Arrays.copyOfRange(data, offset, offset + count);
         executeWriter(() -> writeNow(copy));
         scheduleForegroundProcessRefresh();
     }
@@ -738,11 +727,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         @Override
         public void write(
                 final byte[] data, final int offset, final int count) {
-            if (data == null || count <= 0) {
-                return;
-            }
-            ConsoleTerminalSession.this.write(
-                    Arrays.copyOfRange(data, offset, offset + count));
+            writePty(data, offset, count);
         }
 
         @Override

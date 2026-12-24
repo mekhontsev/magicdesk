@@ -61,7 +61,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                         android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_close_clear_cancel),
                         getString(R.string.capsule_stop),stop).build()).build());
         emulator = new TerminalEmulator(new TerminalOutput() {
-            @Override public void write(byte[] bytes,int offset,int count) { EnvironmentService.this.write(bytes,offset,count); }
+            @Override public void write(byte[] bytes,int offset,int count) { writePty(bytes,offset,count); }
             @Override public void titleChanged(String old,String value) { }
             @Override public void onCopyTextToClipboard(String text) { }
             @Override public void onPasteTextFromClipboard() { }
@@ -270,13 +270,9 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         opened=true;
         return true;
     }
-    private long inputSequence;
-    @Override public long inputSequence() { return inputSequence; }
-    @Override public void write(byte[] data) { write(data,0,data.length); }
-    private void write(byte[] data,int offset,int count) {
+    private void writePty(byte[] data,int offset,int count) {
         NativePtyProcess pty=terminal;
         if (pty==null || closed) return;
-        inputSequence++;
         byte[] captured=java.util.Arrays.copyOfRange(data,offset,offset+count);
         input.execute(() -> { try { pty.write(captured); } catch (IOException error) {
             main.post(() -> {

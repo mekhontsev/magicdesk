@@ -131,6 +131,34 @@ public final class TerminalInputConnectionOwnershipTest {
                 """);
     }
 
+    @Test public void continuedCompositionOnlyOwnsTextAfterTheLastIndependentInput() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    var ime=view.onCreateInputConnection(new EditorInfo());
+                    var other=view.onCreateInputConnection(new EditorInfo());
+                    String del=Character.toString(127);
+                    check(ime.setComposingText("App",1),"preedit");
+                    pty.write("\\t");
+                    check(ime.setComposingText("App",1) && ime.setComposingText("Apps",1),"continue after Tab");
+                    check(pty.output.toString().equals("App\\ts"),"replayed prefix: "+pty.output);
+                    String face=Character.toString(0x1f600);
+                    check(ime.setComposingText("App"+face,1) && ime.setComposingText("Ap",1),"shrink");
+                    check(pty.output.toString().equals("App\\ts"+del+face+del),"erased completion: "+pty.output);
+                    check(ime.setComposingText("Apt",1) && other.commitText("!",1),"other writer");
+                    check(ime.setComposingText("Aptly",1) && ime.commitText("other",1),"independent replacement");
+                    check(pty.output.toString().endsWith("t!ly"+del+del+"other"),"lost edit boundary: "+pty.output);
+                    check(ime.setComposingText("cat",1) && ime.performEditorAction(0),"enter");
+                    check(ime.setComposingText("cats",1) && ime.commitText("cats ",1),"late edit");
+                    check(pty.output.toString().endsWith("cat\\rs "),"rewrote submitted text");
+                    check(ime.setComposingText("abc",1) && ime.commitText("z",1),"fresh word");
+                    check(pty.output.toString().endsWith("abc"+del.repeat(3)+"z"),"boundary leaked into next word");
+                }
+                """);
+    }
+
     @Test public void compositionCannotEraseAcrossAnotherInputOrSubmit() throws Exception {
         RuntimeSourceFixture.verify(fixture() + """
                 public static void verify() {
@@ -239,6 +267,8 @@ public final class TerminalInputConnectionOwnershipTest {
     }
 
     private static String fixture() throws Exception {
+        var emulator = java.nio.file.Path.of("../terminal-emulator/src/main/java/com/termux/terminal/TerminalEmulator.java")
+                .toAbsolutePath().normalize();
         return """
                 interface Actions {}
                 static class KeyEvent { static final int KEYCODE_FORWARD_DEL=112; }
@@ -271,19 +301,24 @@ public final class TerminalInputConnectionOwnershipTest {
                     BaseInputConnection(View view,boolean fullEditor) {} public void closeConnection() {}
                 }
                 static class Emulator {
+                    final ConsoleTerminalSession mSession;
+                    private long mInputSequence;
+                    Emulator(ConsoleTerminalSession session) { mSession=session; }
+                """ + RuntimeSourceFixture.methods(emulator.toString(),"sendInput","inputSequence")
+                        .replace("StandardCharsets.", "java.nio.charset.StandardCharsets.") + """
                     void setScrollListener(Object listener) {} void removeScrollListener(Object listener) {}
                     boolean isCursorKeysApplicationMode() { return false; }
                     boolean isKeypadApplicationMode() { return false; }
                 }
                 static class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Session {
+                    final Emulator emulator=new Emulator(this);
                     StringBuilder output=new StringBuilder();
                     int writes;
-                    public long inputSequence() { return writes; }
-                    public void write(byte[] s) {
+                    public void write(byte[] s,int offset,int count) {
                         if (++writes>64) throw new AssertionError("unbounded writes");
-                        output.append(new String(s,java.nio.charset.StandardCharsets.UTF_8));
+                        output.append(new String(s,offset,count,java.nio.charset.StandardCharsets.UTF_8));
                     }
-                    public Emulator emulator() { return new Emulator(); }
+                    public Emulator emulator() { return emulator; }
                 }
                 static class ConsoleTerminalView extends View {
                     void resetAttachmentInput() {}
