@@ -102,8 +102,7 @@ static void publish(struct MdwToplevel *window) {
     wl_list_for_each(candidate, &server->windows, link) {
         if (candidate->xdg == window->xdg->parent) parent = candidate->view.id;
     }
-    struct wlr_box geometry;
-    wlr_xdg_surface_get_geometry(window->xdg->base, &geometry);
+    const struct wlr_box geometry = window->xdg->base->geometry;
     MdwWindow info = {
         .id = window->view.id, .parent = parent,
         .title = window->xdg->title ? window->xdg->title : "",
@@ -255,8 +254,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
     }
     output->presenting = true;
     bool committed = true;
-    if (output->has_presented && !pixman_region32_not_empty(&output->scene_output->damage_ring.current) &&
-            !pixman_region32_not_empty(&output->scene_output->pending_commit_damage)) {
+    if (output->has_presented && !pixman_region32_not_empty(&output->scene_output->damage_ring.current)) {
         if (output->output->needs_frame) {
             // Re-present retained content without rendering/exporting another buffer.
             struct wlr_output_state state;
@@ -273,6 +271,9 @@ static void output_frame(struct wl_listener *listener, void *data) {
     }
     output->presenting = false;
     if (!committed) {
+        // Both scene paths can rotate damage before submission fails. The
+        // next attempt must redraw, not just acknowledge the retained frame.
+        wlr_damage_ring_add_whole(&output->scene_output->damage_ring);
         int fd = mdw_renderer_take_deferred_fence(output->server->renderer);
         if (fd >= 0) {
             // EVENT_WAIT: producer write fence; output teardown cancels the wait.
@@ -309,7 +310,6 @@ static void release_output(MdwOutput *output) {
 bool mdw_view_init(MdwServer *server, struct MdwView *view, struct wlr_surface *surface) {
     view->scene = wlr_scene_create();
     if (!view->scene) return false;
-    view->scene->direct_scanout = false;
     view->server = server;
     view->surface = surface;
     view->id = ++server->next_id;
@@ -624,7 +624,7 @@ MdwServer *mdw_server_create(bool software_only) {
     if (!wlr_compositor_create(server->display, 6, server->renderer) ||
             !wlr_subcompositor_create(server->display) ||
             !wlr_single_pixel_buffer_manager_v1_create(server->display) ||
-            !wlr_presentation_create(server->display, server->backend) ||
+            !wlr_presentation_create(server->display, server->backend, 2) ||
             !wlr_data_device_manager_create(server->display) ||
             !wlr_fractional_scale_manager_v1_create(server->display, 1) ||
             !wlr_viewporter_create(server->display)) goto fail;
@@ -1049,7 +1049,7 @@ bool mdw_output_pointer(MdwOutput *output, double x, double y) {
         bool same_surface = surface == state->focused_surface;
         if (same_surface)
             mdw_pointer_motion(output->server, local_x - state->sx, local_y - state->sy);
-        wlr_seat_pointer_notify_enter(output->server->seat, surface, local_x, local_y);
+        mdw_pointer_enter(output->server->seat, surface, local_x, local_y);
         wlr_seat_pointer_notify_motion(output->server->seat, time_msec(), local_x, local_y);
         if (same_surface) mdw_pointer_moved(output->server);
     } else wlr_seat_pointer_notify_clear_focus(output->server->seat);
@@ -1109,7 +1109,7 @@ void mdw_output_touch(MdwOutput *output, int32_t id, enum MdwTouchPhase phase, d
         double local_x, local_y;
         struct wlr_scene_surface *surface = input_surface_at(output, sx, sy, &local_x, &local_y);
         if (!surface) return;
-        bool direct = wlr_surface_accepts_touch(seat, surface->surface);
+        bool direct = wlr_surface_accepts_touch(surface->surface, seat);
         if (!direct && output->active_touches) return;
         if (server->touch_owner != output) mdw_output_cancel_touch(server->touch_owner);
         if (direct) {

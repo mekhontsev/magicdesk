@@ -40,7 +40,7 @@ class WaylandBuildTest(unittest.TestCase):
             wlr_protocol = root / "wlroots/protocol"
             wlr_protocol.mkdir(parents=True)
             (wlr_protocol / "wlr-layer-shell-unstable-v1.xml").write_text("", encoding="utf-8")
-            libraries = {"wlroots-0.18": "0.18.2", "wayland-server": "1.25.0",
+            libraries = {"wlroots-0.20": "0.20.3", "wayland-server": "1.25.0",
                          "wayland-client": "1.25.0", "xkbcommon": "1.13.2"}
             for name, version in libraries.items():
                 (prefix / f"lib/lib{name}.a").write_bytes(b"!<arch>\n")

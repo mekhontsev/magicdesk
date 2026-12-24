@@ -137,6 +137,8 @@ static void output_destroy(struct wlr_output *base) {
     if (output->present) wl_event_source_remove(output->present);
     wl_list_remove(&output->needs_frame.link);
     wl_list_remove(&output->link);
+    wlr_output_lock_attach_render(base, false);
+    wlr_output_finish(base);
     free(output);
 }
 
@@ -158,6 +160,8 @@ struct wlr_output *mdw_clock_output(struct wlr_backend *base, unsigned width, un
     char name[48];
     snprintf(name, sizeof(name), "MagicDesk-%u", ++clock->next_output);
     wlr_output_set_name(&output->base, name);
+    // Android presenters consume our renderer's images, never a client's buffer.
+    wlr_output_lock_attach_render(&output->base, true);
     wlr_output_set_description(&output->base, "MagicDesk hosted output");
     if (clock->started) wl_signal_emit_mutable(&base->events.new_output, &output->base);
     return &output->base;
@@ -212,7 +216,7 @@ bool mdw_clock_commit_geometry(struct wlr_output *native, struct wlr_output_stat
     // wlroots' implicit GPU clear, independently of any in-flight render.
     if (native->renderer) {
         if (!wlr_output_configure_primary_swapchain(native, state, &native->swapchain)) return false;
-        struct wlr_buffer *buffer = wlr_swapchain_acquire(native->swapchain, NULL);
+        struct wlr_buffer *buffer = wlr_swapchain_acquire(native->swapchain);
         if (!buffer) return false;
         wlr_output_state_set_buffer(state, buffer);
         wlr_buffer_unlock(buffer);
@@ -285,12 +289,7 @@ static void destroy(struct wlr_backend *base) {
     free(clock);
 }
 
-static uint32_t buffer_caps(struct wlr_backend *base) {
-    (void)base;
-    return WLR_BUFFER_CAP_DATA_PTR | WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_SHM;
-}
-
-static const struct wlr_backend_impl backend_impl = {.start = start, .destroy = destroy, .get_buffer_caps = buffer_caps};
+static const struct wlr_backend_impl backend_impl = {.start = start, .destroy = destroy};
 
 static void loop_destroy(struct wl_listener *listener, void *data) {
     (void)data;
@@ -306,6 +305,7 @@ struct wlr_backend *mdw_clock_create(struct wl_event_loop *loop) {
     clock->timer = wl_event_loop_add_timer(loop, timer_tick, clock);
     if (!clock->timer) { free(clock); return NULL; }
     wlr_backend_init(&clock->base, &backend_impl);
+    clock->base.buffer_caps = WLR_BUFFER_CAP_DATA_PTR | WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_SHM;
     wl_list_init(&clock->outputs);
     clock->loop_destroy.notify = loop_destroy;
     wl_event_loop_add_destroy_listener(loop, &clock->loop_destroy);

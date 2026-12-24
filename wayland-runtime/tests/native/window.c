@@ -182,6 +182,11 @@ static const struct zwp_text_input_v3_listener text_listener = {
 static void locked(void *data, struct zwp_locked_pointer_v1 *lock) {
     struct Client *client = data;
     assert(client->lock == lock && !client->pointer_locked && client->entered == client->surface);
+    if (nested_lock && !client->locks) {
+        // Moving through subsurfaces and locking the parent must not end the press.
+        assert(client->button_down == 1 && !client->button_up);
+        assert(client->navigation_down[1] == 1 && !client->navigation_up[1]);
+    }
     client->pointer_locked = true;
     ++client->locks;
 }
@@ -507,7 +512,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     else if (!strcmp(interface, "wl_shm"))
         client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     else if (!strcmp(interface, "wp_presentation")) {
-        client->presentation = wl_registry_bind(registry, name, &wp_presentation_interface, 1);
+        uint32_t requested = idle_feedback ? 2 : 1;
+        assert(version >= requested);
+        client->presentation = wl_registry_bind(registry, name, &wp_presentation_interface, requested);
         wp_presentation_add_listener(client->presentation, &presentation_listener, client);
     }
     else if (single_pixel && !strcmp(interface, "wp_single_pixel_buffer_manager_v1"))

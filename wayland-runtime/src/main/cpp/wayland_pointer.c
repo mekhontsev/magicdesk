@@ -167,6 +167,19 @@ bool mdw_pointer_locked(MdwServer *server, MdwOutput *output) {
     return pointer && pointer->owner == output && pointer->state == ACTIVE;
 }
 
+void mdw_pointer_enter(struct wlr_seat *seat, struct wlr_surface *surface, double x, double y) {
+    const struct wlr_seat_pointer_state *state = &seat->pointer_state;
+    // notify_enter resets held buttons on a surface change. Within one view
+    // the same wl_pointer client still owns the press. Never bypass a grab.
+    if (state->button_count && state->focused_surface != surface && state->focused_client &&
+            state->focused_client->client == wl_resource_get_client(surface->resource) &&
+            !wlr_seat_pointer_has_grab(seat)) {
+        wlr_seat_pointer_enter(seat, surface, x, y);
+    } else {
+        wlr_seat_pointer_notify_enter(seat, surface, x, y);
+    }
+}
+
 bool mdw_pointer_capture(MdwServer *server, MdwOutput *output, uint64_t serial, bool captured) {
     struct MdwPointer *pointer = server->pointer;
     if (!pointer || !serial || serial != pointer->serial || output != pointer->owner) return false;
@@ -177,7 +190,7 @@ bool mdw_pointer_capture(MdwServer *server, MdwOutput *output, uint64_t serial, 
         struct LockTarget target = refresh(pointer, NULL);
         if (serial != pointer->serial) return false;
         if (server->seat->pointer_state.focused_surface != target.constraint->surface) {
-            wlr_seat_pointer_notify_enter(server->seat, target.constraint->surface, target.x, target.y);
+            mdw_pointer_enter(server->seat, target.constraint->surface, target.x, target.y);
             if (serial != pointer->serial) return false;
         }
         if (server->seat->pointer_state.focused_surface == target.constraint->surface) {

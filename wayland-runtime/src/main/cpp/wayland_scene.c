@@ -45,7 +45,7 @@ static void render_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *d
 
 bool mdw_scene_render_family(struct wlr_scene_output *output, struct wlr_surface *owner, bool dependents) {
     // Borrowed outputs are untransformed views of client-only scene trees.
-    // wlroots 0.18's scene pass clears opaque black; use its render API and cached
+    // The default scene pass clears opaque black; use the render API and cached
     // client textures for alpha composition, retaining the scene's layout and damage events.
     if (output->output->transform != WL_OUTPUT_TRANSFORM_NORMAL)
         return false;
@@ -54,11 +54,14 @@ bool mdw_scene_render_family(struct wlr_scene_output *output, struct wlr_surface
     struct wlr_output_state state;
     wlr_output_state_init(&state);
     wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
-    struct wlr_render_pass *pass = wlr_output_begin_render_pass(output->output, &state, NULL, NULL);
+    struct wlr_render_pass *pass = wlr_output_begin_render_pass(output->output, &state, NULL);
     if (!pass) { wlr_output_state_finish(&state); return false; }
-    // This pass paints the whole borrowed buffer. Retire current damage before
-    // commit callbacks can enqueue new damage; failure must invalidate it again.
-    wlr_damage_ring_rotate(&output->damage_ring);
+    // Paint the whole borrowed buffer, but keep its damage history valid if
+    // the same output returns to ordinary scene composition.
+    pixman_region32_t damage;
+    pixman_region32_init(&damage);
+    wlr_damage_ring_rotate_buffer(&output->damage_ring, state.buffer, &damage);
+    pixman_region32_fini(&damage);
     wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options) {
         .box = {.width = output->output->width, .height = output->output->height},
         .color = {0}, .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
@@ -67,7 +70,6 @@ bool mdw_scene_render_family(struct wlr_scene_output *output, struct wlr_surface
     wlr_scene_node_for_each_buffer(&output->scene->tree.node, render_buffer, &render);
     bool submitted = wlr_render_pass_submit(pass);
     bool committed = submitted && render.valid && wlr_output_commit_state(output->output, &state);
-    if (!committed) wlr_damage_ring_add_whole(&output->damage_ring);
     wlr_output_state_finish(&state);
     return committed;
 }

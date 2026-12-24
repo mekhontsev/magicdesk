@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
-#include "wayland_server.h"
+#define WLR_USE_UNSTABLE
+#include "wayland_internal.h"
+#include <wlr/types/wlr_seat.h>
 #include "xdg-shell-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include <assert.h>
@@ -310,13 +312,18 @@ int main(void) {
         } else if (h.stage == 1 && h.popup_pixels && !h.popup_clicked) {
             mdw_output_touch(h.output, 7, MDW_TOUCH_BEGIN, 7.0 / 74, 36.0 / 50);
             mdw_output_touch_frame(h.output);
+            assert(wlr_seat_touch_num_points(h.server->seat) == 1);
             mdw_output_touch(h.output, 7, MDW_TOUCH_UPDATE, 70.0 / 74, 36.0 / 50);
             mdw_output_touch_frame(h.output);
             mdw_output_touch(h.output, 7, MDW_TOUCH_END, 70.0 / 74, 36.0 / 50);
             mdw_output_touch_frame(h.output);
+            // Delivering wl_touch.up alone does not guarantee the ID is free.
+            assert(wlr_seat_touch_num_points(h.server->seat) == 0);
             mdw_output_touch(h.output, 7, MDW_TOUCH_BEGIN, 7.0 / 74, 36.0 / 50);
             mdw_output_touch_frame(h.output);
+            assert(wlr_seat_touch_num_points(h.server->seat) == 1);
             assert(mdw_output_focus(h.output, false));
+            assert(wlr_seat_touch_num_points(h.server->seat) == 0);
             mdw_output_touch(h.output, 7, MDW_TOUCH_UPDATE, 70.0 / 74, 36.0 / 50);
             mdw_output_touch_frame(h.output);
             assert(mdw_output_focus(h.output, true));

@@ -291,7 +291,9 @@ static const struct wlr_drm_format_set *texture_formats(struct wlr_renderer *bas
     }
     return caps & WLR_BUFFER_CAP_DATA_PTR ? &((struct Renderer *)base)->texture_formats : NULL;
 }
-static const struct wlr_drm_format_set *render_formats(struct wlr_renderer *base) { return &((struct Renderer *)base)->render_formats; }
+const struct wlr_drm_format_set *mdw_renderer_target_formats(struct wlr_renderer *base) {
+    return &((struct Renderer *)base)->render_formats;
+}
 static void destroy(struct wlr_renderer *base) {
     struct Renderer *renderer = (void *)base;
     if (renderer->loop) loop_destroyed(&renderer->loop_destroy, NULL);
@@ -305,7 +307,7 @@ static void destroy(struct wlr_renderer *base) {
     free(renderer);
 }
 static const struct wlr_renderer_impl renderer_impl = {.destroy = destroy, .texture_from_buffer = texture_from_buffer,
-    .get_texture_formats = texture_formats, .get_render_formats = render_formats, .begin_buffer_pass = begin};
+    .get_texture_formats = texture_formats, .get_render_formats = mdw_renderer_target_formats, .begin_buffer_pass = begin};
 struct wlr_renderer *mdw_renderer_create(bool software_only) {
     struct Renderer *renderer = calloc(1, sizeof(*renderer));
     if (renderer) renderer->deferred_fd = -1;

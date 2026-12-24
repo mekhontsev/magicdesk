@@ -181,8 +181,9 @@ remains explicit, without a different UID or system-policy fallback.
   admit each output separately. Once scene output selection is established,
   frame callbacks are flushed before composition so clients can prepare their
   next frame concurrently. Clock changes retain pending damage.
-- Presentation feedback includes unchanged visible content and borrowed family
-  outputs. The shared output commit binds pending requests through wlroots;
+- Presentation feedback (`presentation-time` v1 and v2) includes unchanged
+  visible content and borrowed family outputs. The shared output commit binds
+  pending requests through wlroots;
   feedback-only commits reuse retained pixels without rendering or exporting a
   new buffer. Timestamps describe software presentation, not physical scanout.
   Output visibility, frame credit and GPU readiness still gate admission.
@@ -244,6 +245,10 @@ surface cancels the gesture.
 whether new windows use direct touch or pointer emulation. Close and reopen a
 window to apply the change. Applications decide how to display text selection
 handles. Stylus input and Android drag-and-drop use the pointer route.
+
+Held buttons follow the same client across subsurfaces of a view, including
+when a pointer lock transfers focus to an ancestor. An active protocol grab
+retains control of pointer routing.
 
 Relative-pointer events and pointer-constraints locks use wlroots' protocol
 implementations. `wayland_pointer` selects the nearest constraint on the entered
@@ -623,9 +628,9 @@ wlroots is pinned upstream source, not a fork or an Android Gradle dependency.
 `wlroots-android-shm.patch` selects the local Android shared-memory adapter while
 retaining upstream's implementation on other platforms. `wlroots-android-libs.patch`
 uses Bionic's clock functions in libc instead of requiring a separate librt.
-`wlroots-pointer-region.patch` applies the initial constraint region immediately,
-keeps later region changes double-buffered, and distinguishes an empty region
-from a null region (the full surface input area).
+`wlroots-pointer-region.patch` distinguishes an empty constraint region from
+a null region (the full surface input area). wlroots applies the initial
+region immediately and double-buffers subsequent changes.
 Patch application is checked and idempotent; an incompatible upstream change
 fails the build.
 The Android POSIX shared-memory adapter uses memfd. Read/write plus read-only FD pairs use an

@@ -127,7 +127,7 @@ static void cancel_drag(struct MdwContent *c, bool destroy_source) {
     // The grab consumes the release before normal pointer dispatch resumes.
     struct wlr_seat *seat = c->server->seat;
     while (seat->pointer_state.button_count > 0)
-        wlr_seat_pointer_notify_button(seat, now_ms(), seat->pointer_state.buttons[0], WL_POINTER_BUTTON_STATE_RELEASED);
+        wlr_seat_pointer_notify_button(seat, now_ms(), seat->pointer_state.buttons[0].button, WL_POINTER_BUTTON_STATE_RELEASED);
     if (destroy_source) {
         if (c->pending_drag) { wlr_data_source_destroy(c->pending_drag); c->pending_drag = NULL; }
         else if (seat->drag_source) wlr_data_source_destroy(seat->drag_source);

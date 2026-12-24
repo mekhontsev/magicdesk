@@ -63,6 +63,8 @@ int main(void) {
     struct Fixture first = {.output = mdw_clock_output(backend, 80, 60)};
     struct Fixture second = {.output = mdw_clock_output(backend, 80, 60)};
     assert(first.output && second.output);
+    assert(!wlr_output_is_direct_scanout_allowed(first.output));
+    assert(!wlr_output_is_direct_scanout_allowed(second.output));
     assert(first.output->refresh == 120000 && second.output->refresh == 120000);
     first.frame.notify = second.frame.notify = frame;
     wl_signal_add(&first.output->events.frame, &first.frame);

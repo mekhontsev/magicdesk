@@ -353,8 +353,8 @@ touch-occlusion checks must also be satisfied; a region with holes is not by its
 proof that underlying application windows can receive input.
 
 The wlroots separation of protocol state, `full_area`/`usable_area` arrangement,
-scene nodes and seat focus is the reference, not an Android dependency. The
-current pinned source is wlroots 0.18.2, particularly
+scene nodes and seat focus is the reference, not an Android dependency. See the
+[pinned wlroots source](../wayland-runtime/native-deps/CMakeLists.txt), particularly
 `types/scene/layer_shell_v1.c` and `include/wlr/types/wlr_layer_shell_v1.h`.
 Protocol references: [layer-shell](https://wayland.app/protocols/wlr-layer-shell-unstable-v1)
 and [EWMH](https://specifications.freedesktop.org/wm/latest-single/).

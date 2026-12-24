@@ -119,7 +119,8 @@ static void *serve(void *data) {
     if (s->capable) {
         allocator = mdw_allocator_create(s->renderer); assert(allocator);
         const struct wlr_drm_format *format = wlr_drm_format_set_get(
-            s->renderer->impl->get_render_formats(s->renderer), DRM_FORMAT_ABGR8888);
+            mdw_renderer_target_formats(s->renderer), DRM_FORMAT_ABGR8888);
+        assert(format);
         s->target = wlr_allocator_create_buffer(allocator, WIDTH, HEIGHT, format); assert(s->target);
 #ifdef __ANDROID__
         if (completion_owned) assert(producer_create(&s->gate));

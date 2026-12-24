@@ -74,9 +74,8 @@ mdw_meson(xkbcommon
         -Denable-tools=false -Denable-xkbregistry=false -Dxkb-config-root=/magicdesk/xkb)
 
 ExternalProject_Add(wlroots
-    URL https://deb.debian.org/debian/pool/main/w/wlroots/wlroots_0.18.2.orig.tar.bz2
-        https://snapshot.debian.org/file/e9e761b578ffe3f6088a5528c28511aab18f4c6e
-    URL_HASH SHA256=a28061f7778f28f7be377fd4d6f0ebd58cb2a63b52460e9fde28e2ab43e80cab
+    URL https://gitlab.freedesktop.org/wlroots/wlroots/-/releases/0.20.3/downloads/wlroots-0.20.3.tar.gz
+    URL_HASH SHA256=461111b1642392c274d09b661147ed53e71e557c096ff63c9ff1ee1831b9fb62
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     DEPENDS wayland protocols pixman drm xkbcommon
     CONFIGURE_COMMAND ${build_environment}

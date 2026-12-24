@@ -77,8 +77,9 @@ int main(int argc, char **argv) {
     if (software) assert(!mdg_device_gpu(mdw_renderer_device(renderer)));
     struct wlr_allocator *allocator = mdw_allocator_create(renderer);
     assert(allocator);
-    const struct wlr_drm_format_set *formats = renderer->impl->get_render_formats(renderer);
+    const struct wlr_drm_format_set *formats = mdw_renderer_target_formats(renderer);
     const struct wlr_drm_format *format = wlr_drm_format_set_get(formats, DRM_FORMAT_ABGR8888);
+    assert(format);
     struct wlr_buffer *actual = wlr_allocator_create_buffer(allocator, 16, 12, format);
     struct wlr_buffer *expected = wlr_allocator_create_buffer(allocator, 16, 12, format);
     assert(actual && expected);

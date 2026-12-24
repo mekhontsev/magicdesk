@@ -233,7 +233,7 @@ bool mdw_input_init(MdwServer *server) {
     if (!input) return false;
     server->input = input; input->server = server;
     wl_list_init(&input->texts);
-    listen(&manager->events.text_input, &input->new_text, new_text);
+    listen(&manager->events.new_text_input, &input->new_text, new_text);
     listen(&server->seat->keyboard_state.events.focus_change, &input->keyboard_focus, keyboard_focus);
     return true;
 }
