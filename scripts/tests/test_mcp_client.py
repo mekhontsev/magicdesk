@@ -176,6 +176,21 @@ class ClientTest(unittest.TestCase):
             client.call("console.execute")
         self.assertEqual(1, remote.post.call_count)
 
+    def test_transport_failure_is_distinct_from_a_tool_or_workload_failure(self):
+        for cause in (mcp.urllib.error.URLError(BrokenPipeError()), TimeoutError(),
+                      mcp.urllib.error.HTTPError("remote:/mcp", 400, "bad request", {}, None),
+                      mcp.urllib.error.HTTPError("remote:/mcp", 503, "unavailable", {}, None)):
+            remote = Mock()
+            remote.post.side_effect = cause
+            with self.subTest(cause=cause), self.assertRaises(mcp.TRANSPORT_ERRORS) as result:
+                mcp.Client(remote=remote).call("console.execute")
+            self.assertIs(result.exception.__cause__, cause)
+            retryable = not isinstance(cause, mcp.urllib.error.HTTPError) or cause.code >= 500
+            self.assertEqual(isinstance(result.exception, mcp.DISCONNECTED), retryable)
+            remote.post.assert_called_once()
+        self.assertNotIsInstance(mcp.ToolError("guest refused"), mcp.TRANSPORT_ERRORS)
+        self.assertNotIsInstance(TimeoutError("guest hung"), mcp.TRANSPORT_ERRORS)
+
     def test_console_identity_follows_every_transfer_request(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "data"

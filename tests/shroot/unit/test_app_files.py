@@ -13,14 +13,41 @@ from unittest.mock import Mock, patch
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     from app_files import AppFiles
+    import mcp_client
 
 
 class AppFileTransportTests(unittest.TestCase):
+    def test_packaged_copy_lost_reply_requires_exact_bytes_without_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'libshroot_guest_test.so'
+            binary.write_bytes(b'\x7fELFfixture')
+            digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+            original = dict(exitCode=0, output=digest + '  source')
+            for receipt, expected in ((dict(exitCode=0, output=digest + '  target'), True),
+                                      (dict(exitCode=0, output='0' * 64 + '  target'), False),
+                                      (dict(exitCode=1, output='not found'), False)):
+                with self.subTest(receipt=receipt):
+                    client = Mock(remote=object())
+                    files = AppFiles(client, console='app-console')
+                    client.call.side_effect = [original, mcp_client.ConnectionLost('lost'), receipt]
+                    if expected:
+                        staged = files.upload(binary, '/app/target', '/apk')
+                        self.assertEqual(staged['sha256'], digest)
+                    else:
+                        with self.assertRaises(mcp_client.ConnectionLost):
+                            files.upload(binary, '/app/target', '/apk')
+                    self.assertEqual([c.args for c in client.call.call_args_list], [
+                        ('console.execute', dict(sessionId='app-console', command=command))
+                        for command in ('sha256sum /apk/' + binary.name,
+                                        'cp /apk/' + binary.name + ' /app/target',
+                                        'sha256sum /app/target')])
+
     def transfer(self, payload, upload, corrupt=False):
         owner = AppFiles(Mock(remote=None), console='local')
         observed = bytearray()
 
-        def command(value):
+        def command(value, check=True):
+            self.assertTrue(check)
             if value.startswith('sha256sum '):
                 return dict(exitCode=0, output=hashlib.sha256(payload).hexdigest() + ' file')
             token = re.search(r'printf %s ([0-9a-f]{64})', value)[1]

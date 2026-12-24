@@ -21,6 +21,19 @@ class ToolError(RuntimeError):
     pass
 
 
+class HttpFailure(ToolError):
+    """The endpoint rejected the HTTP request, not the tool invocation."""
+
+
+class ConnectionLost(urllib.error.URLError):
+    """No complete MCP reply. An operation may already be running."""
+
+
+class TransportTimeout(TimeoutError):
+    """The MCP exchange timed out, independently of the guest deadline."""
+
+
+TRANSPORT_ERRORS = (HttpFailure, ConnectionLost, TransportTimeout)
 DISCONNECTED = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead)
 # Retries require an observation or the transfer protocol's offset/receipt checks.
 REPLAYABLE = frozenset({
@@ -249,7 +262,7 @@ class Client:
                                "params": {"name": name, "arguments": arguments or {}}}).encode()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError("MCP reconnect deadline expired; operation outcome may still be pending")
+                raise TransportTimeout("MCP reconnect deadline expired; operation outcome may still be pending")
             try:
                 payload = self.post(body, min(request_timeout, remaining))
                 if len(payload) > 2 * 1024 * 1024:
@@ -263,13 +276,16 @@ class Client:
                     raise ToolError(json.dumps({"message": result.get("message"), "error": error}, ensure_ascii=False))
                 return rpc["result"]
             except urllib.error.HTTPError as error:
+                error.close()
                 if error.code < 500:
-                    raise ToolError("MCP HTTP error " + str(error.code)) from error
+                    raise HttpFailure("MCP HTTP error " + str(error.code)) from error
                 if not retry:
-                    raise ConnectionError("MCP HTTP error " + str(error.code)) from error
-            except DISCONNECTED:
+                    raise ConnectionLost("MCP HTTP error " + str(error.code)) from error
+            except DISCONNECTED as error:
                 if not retry:
-                    raise
+                    if isinstance(error, TimeoutError):
+                        raise TransportTimeout(str(error)) from error
+                    raise ConnectionLost(getattr(error, "reason", error)) from error
             # Protocol reconnect backoff, never a guessed Android operation-completion delay.
             time.sleep(min(backoff, max(0, deadline - time.monotonic())))
             backoff = min(2, backoff * 2)

@@ -192,7 +192,7 @@ class MagicDeskExecutor:
         source = Path(source)
         if self.mode == 'shell':
             return self.transport.upload(self.client, source, target, **options)
-        result = self.files.upload(source, target, self.libraries, packaged_name, guest_only=guest_only)
+        result = self.files.upload(source, target, self.libraries, packaged_name, guest_only=guest_only, **options)
         if 'packaged' in result and not guest_only:
             self.executables[target] = result['packaged']
         else:
@@ -231,7 +231,7 @@ class MagicDeskExecutor:
     def download(self, source, target, **options):
         if self.mode == 'shell':
             return self.transport.download(self.client, source, target, **options)
-        return self.files.transfer(source, target)
+        return self.files.transfer(source, target, **options)
 
     def _close_console(self):
         self.client.call('console.close', dict(sessionId=self.console),

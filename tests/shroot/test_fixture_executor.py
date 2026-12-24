@@ -285,6 +285,25 @@ class CapturedCommands(unittest.TestCase):
             self.assertFalse(root.exists())
             self.assertEqual(list(Path(directory).iterdir()), [output])
 
+    def test_paired_app_replacement_is_scoped_to_the_requested_transfer(self):
+        executor = self.executor(Path('/unused'))
+        executor.mode, executor.libraries, executor.executables = 'app', None, {}
+        executor.client.remote = object()
+        executor.files = AppFiles(executor.client, console=executor.console)
+        source = Path('network_exchange.py')
+        target = '/owned/network_exchange.py'
+        with mock.patch('app_files.mcp_client.upload', return_value={}) as send, \
+                mock.patch('app_files.mcp_client.download') as receive:
+            executor.upload(source, target, overwrite=True)
+            executor.upload(source, target)
+            executor.download(target, source, overwrite=True)
+            self.assertEqual(send.call_args_list, [
+                mock.call(executor.client, source, target, console_session_id=executor.console, overwrite=True),
+                mock.call(executor.client, source, target, console_session_id=executor.console)])
+            receive.assert_called_once_with(executor.client, target, source,
+                                            console_session_id=executor.console, overwrite=True)
+        executor.client.call.assert_not_called()
+
     def test_packaged_alias_checks_exact_elf_before_admission(self):
         import hashlib
         with tempfile.TemporaryDirectory() as directory:

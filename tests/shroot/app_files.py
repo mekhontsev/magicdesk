@@ -15,7 +15,7 @@ class AppFiles:
         self.console = client.call('console.open', dict(backend='app'))['sessionId'] if self.owns_console else console
         self.packaged = {}
 
-    def upload(self, source, target, libraries, packaged_name=None, *, guest_only=False):
+    def upload(self, source, target, libraries, packaged_name=None, *, guest_only=False, **options):
         source = Path(source)
         if guest_only and packaged_name:
             raise ValueError('A guest payload cannot request an Android executable alias')
@@ -31,19 +31,25 @@ class AppFiles:
                         raise ValueError('Missing APK library directory for native fixture')
                     packaged = libraries + '/' + name
                     if packaged not in self.packaged:
-                        result = self.command(shlex.join(['sha256sum', packaged]), check=not guest_only)
-                        if result.get('exitCode'):
-                            return self.transfer(target, source, upload=True)
-                        self.packaged[packaged] = result['output'].split()[0]
+                        actual = self.checksum(packaged, check=not guest_only)
+                        if actual is None:
+                            return self.transfer(target, source, upload=True, **options)
+                        self.packaged[packaged] = actual
                     if self.packaged[packaged] != digest:
                         # Only the guest loader consumes this file. The APK is a local copy,
                         # not the authority for code executed inside the guest.
                         if guest_only:
-                            return self.transfer(target, source, upload=True)
+                            return self.transfer(target, source, upload=True, **options)
                         raise RuntimeError('Install a fixture APK containing the exact build of ' + name)
-                    self.command(shlex.join(['cp', packaged, target]))
+                    try:
+                        self.command(shlex.join(['cp', packaged, target]))
+                    except mcp_client.DISCONNECTED:
+                        # A lost reply is not permission to repeat a write.
+                        # The staging contract is the exact bytes in this console.
+                        if self.checksum(target, check=False) != digest:
+                            raise
                     return dict(path=target, sha256=digest, packaged=packaged)
-        return self.transfer(target, source, upload=True)
+        return self.transfer(target, source, upload=True, **options)
 
     def command(self, command, check=True):
         value = self.client.call('console.execute', dict(sessionId=self.console, command=command))
@@ -51,13 +57,17 @@ class AppFiles:
             raise RuntimeError(value['output'])
         return value
 
-    def transfer(self, remote, local, *, upload=False):
+    def checksum(self, path, *, check=True):
+        result = self.command(shlex.join(['sha256sum', str(path)]), check=check)
+        return None if result['exitCode'] else result['output'].split()[0]
+
+    def transfer(self, remote, local, *, upload=False, **options):
         # The loopback stream is local to the controller. For a paired phone,
         # bind every transfer to the very same App console (never Shell).
         if self.client.remote is not None:
             if upload:
-                return mcp_client.upload(self.client, local, remote, console_session_id=self.console)
-            return mcp_client.download(self.client, remote, local, console_session_id=self.console)
+                return mcp_client.upload(self.client, local, remote, console_session_id=self.console, **options)
+            return mcp_client.download(self.client, remote, local, console_session_id=self.console, **options)
 
         def exchange(stream):
             with Path(local).open('rb' if upload else 'wb') as file:
@@ -74,7 +84,7 @@ class AppFiles:
         run_channel(invoke, exchange, accept_timeout=15, io_timeout=120, finish_timeout=125)
         with Path(local).open('rb') as file:
             digest = hashlib.file_digest(file, 'sha256').hexdigest()
-        actual = self.command(shlex.join(['sha256sum', str(remote)]))['output'].split()[0]
+        actual = self.checksum(remote)
         if digest != actual:
             raise IOError('Fixture transfer checksum mismatch')
         return dict(path=str(remote), sha256=digest)
