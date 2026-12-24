@@ -544,7 +544,11 @@ close operation; transport-specific code stops at target preparation.
   there, and restores HOME only for the last workspace, without deleting a display.
   Explicit removal validates both runtime ID and unique identity, requires
   MagicDesk ownership, closes an active session on that display first, then
-  waits for transition quiescence before releasing the display token. Wired,
+  waits for transition quiescence before releasing the display token. Android
+  11-14 use the privileged WindowManager transition/input barrier, which is
+  global and bounded by the framework. Android 15+ check the target display's
+  transition performance sessions. A failed observation does not authorize
+  removal. Wired,
   wireless, foreign virtual, and built-in screens cannot be removed this way.
   DisplayManager callbacks refresh the panel; catalog reads add no polling.
 

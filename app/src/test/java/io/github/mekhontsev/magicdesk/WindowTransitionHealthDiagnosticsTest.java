@@ -10,6 +10,57 @@ import java.util.Arrays;
 import java.util.HashSet;
 
 public final class WindowTransitionHealthDiagnosticsTest {
+    @Test public void removalRequiresThePlatformTransitionFence() throws Exception {
+        var source = "WindowTransitionHealthDiagnostics";
+        RuntimeSourceFixture.verify("""
+                static class Context {}
+                static class Display { static int DEFAULT_DISPLAY = 0; }
+                static class android { static class os { static class Build {
+                    static class VERSION { static int SDK_INT; }
+                }}}
+                static long now, elapsed;
+                static int barriers, dumps;
+                static boolean fail;
+                static class SystemClock { static long uptimeMillis() { return now; } }
+                static class ShellAccess {
+                    static void awaitSystemTransitions() throws IOException {
+                        barriers++;
+                        now += elapsed;
+                        if (fail) throw new IOException("service failed");
+                    }
+                    static String usefulMessage(Throwable t) { return t.getMessage(); }
+                }
+                static final long POLL_MILLIS = 50, STABLE_IDLE_MILLIS = 150;
+                static class BoundedStateAwaiter {
+                    enum Reason { TRANSITION_HEALTH }
+                    static void pause(Reason reason, long ms) { now += ms; }
+                }
+                static class Snapshot {
+                    boolean available;
+                    String error = "no section";
+                    boolean hasTransitionForDisplay(int id) { throw new AssertionError(); }
+                    String transitionDetail(int id) { throw new AssertionError(); }
+                }
+                static Snapshot capture(Context context) { dumps++; return new Snapshot(); }
+                """ + RuntimeSourceFixture.nestedClass(source, "IdleResult")
+                + RuntimeSourceFixture.methods(source, "awaitDisplayIdle") + """
+                public static void verify() {
+                    Context context = new Context();
+                    android.os.Build.VERSION.SDK_INT = 34;
+                    check(awaitDisplayIdle(context, 6, 5000).idle, "API 34 requires a missing dump");
+                    fail = true;
+                    check(!awaitDisplayIdle(context, 6, 5000).idle, "service failure");
+                    fail = false;
+                    elapsed = 5000;
+                    check(!awaitDisplayIdle(context, 6, 5000).idle, "late completion");
+                    check(barriers == 3 && dumps == 0, "wrong API 34 observation");
+                    android.os.Build.VERSION.SDK_INT = 35;
+                    check(!awaitDisplayIdle(context, 6, 5000).idle, "missing API 35 section");
+                    check(barriers == 3 && dumps == 1, "no fallback for malformed observations");
+                }
+                """);
+    }
+
     @Test
     public void transitionQueryRequestsTheNormalPriorityShellDumpable() {
         assertTrue(WindowTransitionHealthDiagnostics.SHELL_TRANSITIONS_COMMAND

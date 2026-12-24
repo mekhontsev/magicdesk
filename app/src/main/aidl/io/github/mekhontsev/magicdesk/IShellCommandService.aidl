@@ -522,4 +522,5 @@ interface IShellCommandService {
     void prepareWindowDrop(int displayId, String uniqueId, IBinder ownerToken) = 172;
     io.github.mekhontsev.magicdesk.IPointerGesture openPointerGesture(
         int displayId, int button, IBinder owner) = 173;
+    void awaitSystemTransitions() = 174;
 }

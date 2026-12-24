@@ -1479,6 +1479,15 @@ public final class ShellAccess {
         }
     }
 
+    static void awaitSystemTransitions() throws IOException {
+        try {
+            requireService().awaitSystemTransitions();
+        } catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("window transition barrier failed: " + usefulMessage(error), error);
+        }
+    }
+
     static void removeVirtualDisplay(final DesktopDisplayInfo display) throws IOException {
         try {
             requireService().removeVirtualDisplay(display.id, display.uniqueId, VIRTUAL_DISPLAY_OWNER);

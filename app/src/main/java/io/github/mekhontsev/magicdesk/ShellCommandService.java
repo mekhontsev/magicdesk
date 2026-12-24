@@ -223,6 +223,14 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         return FrameworkVirtualDisplayApi.canCreateProtectedDisplay(mContext);
     }
 
+    @Override public void awaitSystemTransitions() {
+        try {
+            FrameworkWindowCommitBarrier.awaitSystemTransitions();
+        } catch (ReflectiveOperationException error) {
+            throw FailureDiagnostics.binderFailure("cannot settle window transitions", error);
+        }
+    }
+
     @Override public void removeVirtualDisplay(final int displayId,
             final String uniqueId, final IBinder ownerToken) {
         mVirtualDisplays.remove(displayId, uniqueId, ownerToken);

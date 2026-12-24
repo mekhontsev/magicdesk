@@ -68,7 +68,7 @@ final class WindowTransitionHealthDiagnostics {
         }
     }
 
-    /** Waits until WMShell owns no transition work for a display. */
+    /** Fences display teardown without requiring a managed Desktop. */
     static IdleResult awaitDisplayIdle(
             final Context context,
             final int displayId,
@@ -79,10 +79,22 @@ final class WindowTransitionHealthDiagnostics {
                     "display teardown wait arguments are invalid");
         }
         final long deadline = SystemClock.uptimeMillis() + timeoutMillis;
+        // Android 11-14 have the global WM fence, but no per-display
+        // SystemPerformanceHinter sessions. A failed observation on 15+ is
+        // not equivalent to an older platform.
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            try {
+                ShellAccess.awaitSystemTransitions();
+                return SystemClock.uptimeMillis() < deadline
+                        ? IdleResult.idle()
+                        : IdleResult.blocked("window transition barrier exceeded deadline");
+            } catch (IOException error) {
+                return IdleResult.blocked(ShellAccess.usefulMessage(error));
+            }
+        }
         long stableSince = -1L;
         String lastDetail = "transition state was not sampled";
         do {
-            final long now = SystemClock.uptimeMillis();
             final Snapshot snapshot = capture(context);
             if (!snapshot.available) {
                 return IdleResult.blocked(
