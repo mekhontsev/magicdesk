@@ -5,6 +5,16 @@ import java.io.IOException;
 import org.junit.Test;
 
 public final class TmuxPanesTest {
+    @Test public void retainedPaneDoesNotProbeAReusedTty() throws Exception {
+        var command = new ProcessBuilder("sh", "-c", """
+                tmux() { printf '%s\\n' '$1 %2 @2 1 1  /dev/pts/4' '$2 %3 @3 1 1 111 /dev/pts/4'; }
+                target=describe
+                describe() { printf '222\\n'; }
+                """ + TmuxPanes.listCommand(null));
+        assertEquals("MAGICDESK_PANES\n$2 %3 @3 1 1 111 222 /dev/pts/4\n",
+                FixtureCommand.output(command, 0, 5000));
+    }
+
     @Test public void listHasStableTargetsAndActiveFlags() throws Exception {
         final var panes = TmuxPanes.parseList("MAGICDESK_PANES\n$1 %3 @2 1 0 111 222 /dev/pts/4\n$1 %4 @2 1 1 112 223 /dev/pts/5\n");
         assertEquals(2, panes.size());

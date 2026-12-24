@@ -63,7 +63,8 @@ int md_command_shroot(int argc, char **argv) {
     char storage[PATH_MAX];
     int storage_access = 0;
     for (int i = 0; i < prefix; ++i) command[count++] = argv[i];
-    while (at < argc && strcmp(argv[at], "--")) {
+    /* Match the CLI boundary: never interpret a program argument as a grant. */
+    while (at < argc && argv[at][0] == '-' && strcmp(argv[at], "--")) {
         const char *option = argv[at++];
         if (!strcmp(option, "--magicdesk")) {
             if (enabled) { free(command); return 2; }

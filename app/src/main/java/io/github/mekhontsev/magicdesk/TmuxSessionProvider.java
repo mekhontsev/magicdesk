@@ -182,8 +182,11 @@ final class TmuxSessionProvider {
                 continue;
             }
             if (fields.length == 3 && "PANE".equals(fields[0])) {
+                if (!isSessionId(fields[2])) throw new IllegalArgumentException("invalid tmux pane");
+                // remain-on-exit retains the pane and its session, but not a process.
+                if (fields[1].isEmpty()) continue;
                 final int pid = Integer.parseInt(fields[1]);
-                if (pid <= 0 || !isSessionId(fields[2])) throw new IllegalArgumentException("invalid tmux pane");
+                if (pid <= 0) throw new IllegalArgumentException("invalid tmux pane");
                 panes.computeIfAbsent(fields[2], ignored -> new java.util.HashSet<>()).add(pid);
                 continue;
             }

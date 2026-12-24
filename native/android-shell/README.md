@@ -30,6 +30,17 @@ atomically published symlinks to that executable, not additional builds. New
 processes receive its path as `SHELL`; generated CLI scripts carry an absolute
 shebang and an explicit `MAGICDESK_ANDROID_SHELL` for their own child scripts.
 
+For User consoles, `CommandShellEnvironment` supplies the canonical private
+data root in `MAGICDESK_EXEC_ROOT`. Only this mksh executable links the
+`execve` adapter in `host_exec.c`. It acts after shell expansion, command
+lookup and redirection. For an app-owned executable ELF or shebang script
+inside that root, it replaces the command process with the packaged Shroot
+CLI in `exec --host` mode, passing the resolved path and original argument
+vector separately. Automatic launch and both explicit supervised modes
+(`--host` and `--host=full`) consume the root setting so a nested mksh
+does not start a second supervisor. Shell and
+Termux do not receive the setting. It selects a launch method, not authority.
+
 The upstream `MKSH_DEFAULT_EXECSHELL` build setting uses `/proc/self/exe`:
 an executable text file without a shebang re-enters the same mksh, rather than
 Android's `sh`. No source patch or inherited `EXECSHELL` is needed. An explicit
@@ -72,7 +83,8 @@ python native/android-shell/test_history.py --shell app/build/androidShell/libma
 It uses private temporary homes and new subprocesses, never a user terminal.
 Do not replace the APK or terminate an existing terminal just to run this fixture.
 It checks `sh`/`mksh` identity, no-shebang execution with an isolated PATH, explicit
-and missing interpreters, and noninteractive rc/history exclusion.
+and missing interpreters, private program selection through PATH and symlinks,
+argument preservation, and noninteractive rc/history exclusion.
 Verify new User and Shell console sessions independently of Desktop: arrow-key
 recall, concurrent consoles, multiline input, process termination/reopen, and
 normal installer/Ctrl+C behavior. Repeat on API 34 and with the NDK-built APK;

@@ -33,10 +33,25 @@ labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Native Programs
 
-From **User** or **Shell**, run a trusted executable by path:
+From **User** or **Shell**, run a trusted program in your console home:
 
 ```sh
-shroot exec --native ./probe --verbose
+chmod +x ./tool
+./tool
+```
+
+In **User**, the bundled shell starts executable programs owned by the app
+in its private data directory under Shroot's `--host` mode. This also works
+for commands found through `PATH`. The target of a symbolic link matters:
+Android commands and packaged tools such as `curl` still run directly.
+In **Shell**, Android handles ordinary program launches directly. Neither
+console puts the entire session under supervision.
+
+To choose explicitly in either console:
+
+```sh
+shroot exec --host ./probe --verbose
+shroot exec --host=full ./tool
 ```
 
 The program runs with that console's Android UID and access to its data.
@@ -45,8 +60,13 @@ or one built for Android with dependencies available on the device.
 An ELF built for a distribution may require its Linux loader and libraries;
 run it inside that environment instead.
 
-This command does not open a Linux environment, start a supervisor or
-change how the shell or the program launches other executables.
+Both modes follow child launches and require the kernel support described
+above. Use `--host` for ordinary tools: Android handles file operations
+directly, and `/proc/self/exe` identifies the bootstrap. Choose `--host=full` if
+the program itself starts Shroot or needs its own process image in proc.
+Both keep the console's working directory and host files. Neither opens
+a distribution, changes other commands in the session or isolates untrusted code.
+
 For automation, [transfer the file](automation.md#file-transfers-and-updates)
 using the same host console session that will run it. An upload alone
 does not grant execute permission.
@@ -252,7 +272,10 @@ shroot login work
 
 Run Linux commands such as `apt` in that login shell. Use `exit` to return to
 MagicDesk Console. To run a single command instead, use
-`shroot exec work -- /usr/bin/id`. Each launch starts its own process tree.
+`shroot exec work /usr/bin/id`. Each launch starts its own process tree.
+For `exec`, `run` and `login`, put launch options before the program. After
+the program name, arguments belong to the program. Use `--` to end options
+explicitly, for example before a program name starting with a dash.
 Use `magicdesk linux launches work` to list active IDs and `magicdesk linux stop work ID` to
 cancel one. Stopping a launch does not remove the environment.
 
@@ -337,7 +360,7 @@ Ordinary launches do not give guest programs access to MagicDesk commands.
 To enable the [command channel](automation.md#linux-command-access) for one launch:
 
 ```sh
-shroot exec work --magicdesk -- magicdesk get_state
+shroot exec work --magicdesk magicdesk get_state
 ```
 
 For automation from outside Linux, MCP's `guest.list` and `guest.inspect`

@@ -17,8 +17,10 @@ public final class TermuxCommandWrappersTest {
         Path bash = Path.of(System.getenv().getOrDefault("PREFIX", "/usr"), "bin/bash");
         ProcessBuilder builder = new ProcessBuilder(bash.toString(), "--noprofile", "--norc", "-c",
                 setup + "test -z \"${MAGICDESK_CONSOLE+x}\" && "
+                        + "test -z \"${MAGICDESK_EXEC_ROOT+x}\" && "
                         + "test \"$(command -v magicdesk-connect)\" = \"$HOME/.local/libexec/magicdesk/magicdesk-connect\"");
         builder.environment().put("MAGICDESK_CONSOLE", "1");
+        builder.environment().put(CommandShellEnvironment.EXEC_ROOT, "/private");
         builder.environment().put("HOME", temporary.getRoot().toString());
         return FixtureCommand.run(builder.redirectErrorStream(true), 10_000).exitCode;
     }

@@ -156,7 +156,9 @@ the Android identity and what it can access, not which tools the APK supplies.
 | `curl` | Make HTTP and HTTPS requests. Run `curl -V` to see the features in this build. [Examples and certificates](automation.md#http-requests) |
 | `ssh`, `dropbearkey` | Connect to an SSH server or create a key in the current console. [SSH client](automation.md#ssh-client) |
 | `shroot` | Manage Linux environments or enter one with `shroot login NAME`. Run `shroot --help` for its commands. |
-| `shroot exec --native ./probe` | Run a trusted [native ARM64 program](shroot.md#native-programs) as the current console user, without a distribution. |
+| `./tool` | Run a trusted [native ARM64 program](shroot.md#native-programs). User supervises private executable programs and their children; Shell runs them directly. |
+| `shroot exec --host ./probe` | Follow program launches with direct host file IO in either console. |
+| `shroot exec --host=full ./tool` | Use [full supervision](shroot.md#native-programs) for nested Shroot or a projected process image. |
 | `magicdesk` | Control the app. Use `magicdesk --help` for app commands and `magicdesk linux --help` for Android-specific Linux integration. [CLI reference](automation.md#application-commands) |
 | `magicdesk-connect` | Run a program with temporary access to the MagicDesk command interface. Used by PRoot launchers; not needed to run `magicdesk` in this console. [Details](automation.md#linux-command-access) |
 

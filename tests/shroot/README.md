@@ -24,6 +24,22 @@ This does not perform Android host mounts or require root.
 
 The device drivers use the existing MagicDesk MCP configuration. For command
 delegation options, run `python3 tests/shroot/test_command_access.py --help`.
+
+To check host programs on an installed development APK, build the static
+ARM64 fixture in a [Shroot test build](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md)
+and run from the MagicDesk checkout:
+
+```sh
+cmake --build "$SHROOT_BUILD" --target client-guest
+python3 tests/shroot/test_host_programs.py "$SHROOT_BUILD/client-guest"
+```
+
+Set `SHROOT_BUILD` to the configured test build directory. The driver uses
+User and Shell in sequence, or pass `--backend app` or `--backend shell`
+to select one. It uploads the fixture to a private temporary directory and
+checks ordinary launches, child execution, explicit modes, arguments,
+identity and execute permissions. It needs no distribution or Desktop.
+
 For native runtime checks, the Android adapter runs the
 [Shroot tests](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md)
 under the selected identity.

@@ -38,7 +38,11 @@ public final class GuestRuntimeCommand {
             md_bridged=no
             md_guest="${MAGICDESK_GUEST_LIBRARIES:?Shroot is unavailable}"
             # Host programs never enter the store or need a prepared guest runtime.
-            if [ "${1-}" = exec ] && [ "${2-}" = --native ]; then md_cli "$@"; fi
+            if [ "${1-}" = exec ]; then
+                case "${2-}" in
+                  --host|--host=*) unset MAGICDESK_EXEC_ROOT; md_cli "$@" ;;
+                esac
+            fi
             # Saved desktop entries use "image login|exec" with an absolute instance path.
             if [ "${1-}" = image ]; then
                 case "${2-}" in login|exec) case "${3-}" in /*) shift ;; esac ;; esac

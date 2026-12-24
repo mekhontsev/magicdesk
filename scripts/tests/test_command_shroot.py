@@ -205,6 +205,19 @@ class ShrootAdapter(unittest.TestCase):
         self.assertEqual(value['args'][-3:], ['--', '/bin/echo', '--magicdesk'])
         self.assertIn('MAGICDESK_X11_AUTHORITY=/run/fixture/authority', value['args'])
 
+    def test_first_program_ends_launch_options(self):
+        for action in ('run', 'exec', 'login'):
+            for separator in ([], ['--']):
+                guest = [*separator, './a program', '--help', '--magicdesk', '--network', 'none',
+                         '--env', 'MAGICDESK_COMMAND_ENDPOINT=literal', '--', '']
+                result = self.run_adapter([action, 'work', '--magicdesk-default-network', 'bridge',
+                                           '--cwd', '/', *guest])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                value = json.loads(result.stdout)
+                self.assertFalse(value['owner'])
+                self.assertEqual(value['args'], [action, 'work', '--cwd', '/', '--network', 'bridge',
+                                                '--env', 'MAGICDESK_X11_AUTHORITY=/run/fixture/authority', *guest])
+
     def test_explicit_network_only_overrides_defaults_in_option_position(self):
         defaults = ['--magicdesk-default-publish', '127.0.0.1:8080:80/tcp', '--magicdesk-default-network', 'bridge']
         for mode in ([], ['--network', 'host'], ['--network', 'none']):

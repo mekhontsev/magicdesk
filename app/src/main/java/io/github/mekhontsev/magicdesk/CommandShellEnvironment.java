@@ -8,6 +8,7 @@ import java.util.Map;
 /** Installs the same Android-only CLI entry point in each explicitly launched shell environment. */
 final class CommandShellEnvironment {
     static final String APK_ENV = "MAGICDESK_COMMAND_APK";
+    static final String EXEC_ROOT = "MAGICDESK_EXEC_ROOT";
     private static volatile Values sValues;
     static final String BODY = "unset LD_PRELOAD LD_LIBRARY_PATH\n"
             + "export CLASSPATH=\"${" + APK_ENV + ":?Open a new MagicDesk console}\"\n"
@@ -17,18 +18,19 @@ final class CommandShellEnvironment {
     private CommandShellEnvironment() { }
 
     static void configure(String endpoint, String apk, android.content.pm.ApplicationInfo client) throws IOException {
-        configure(endpoint, apk, client, Path.of(ShellExecutionEnvironment.prepareToolsDirectory()), false);
+        configure(endpoint, apk, client, Path.of(ShellExecutionEnvironment.prepareToolsDirectory()), null);
     }
 
     static void configureLocal(android.content.Context context, String endpoint) throws IOException {
         var paths = RuntimeDataPaths.selected(android.system.Os.getuid(), context.getDataDir().toPath());
         paths.prepare();
         configure(endpoint, context.getApplicationInfo().sourceDir, context.getApplicationInfo(),
-                paths.tools(), true);
+                paths.tools(), paths.root().toRealPath());
     }
 
     private static void configure(String endpoint, String apk, android.content.pm.ApplicationInfo client,
-            Path directory, boolean interpreted) throws IOException {
+            Path directory, Path appRoot) throws IOException {
+        boolean interpreted = appRoot != null;
         String libraries=client.nativeLibraryDir;
         if (endpoint == null || !endpoint.contains(":") || apk == null || !apk.startsWith("/")) {
             throw new IllegalArgumentException("Invalid command environment");
@@ -48,7 +50,7 @@ final class CommandShellEnvironment {
         }
         Files.deleteIfExists(directory.resolve("magicdesk-guest"));
         sValues = new Values(endpoint, apk, libraries, Integer.toString(client.uid),
-                interpreted ? directory.resolve("functions").toString() : null);
+                interpreted ? directory.resolve("functions").toString() : null, appRoot);
     }
 
     static void apply(Map<String, String> environment) {
@@ -62,6 +64,7 @@ final class CommandShellEnvironment {
         environment.remove("MAGICDESK_COMMAND_BRIDGE");
         environment.remove(GuestRuntimeCommand.LIBRARIES_ENV);
         environment.remove("MAGICDESK_CONSOLE");
+        environment.remove(EXEC_ROOT);
         environment.remove("FPATH");
         if (values == null) return;
         environment.put(MagicDeskCli.ENDPOINT_ENV, values.endpoint);
@@ -72,12 +75,13 @@ final class CommandShellEnvironment {
         environment.put(APK_ENV, values.apk);
         environment.put(GuestRuntimeCommand.LIBRARIES_ENV, values.libraries);
         environment.put("MAGICDESK_CONSOLE", "1");
+        if (values.appRoot != null) environment.put(EXEC_ROOT, values.appRoot.toString());
         if (values.functions != null) environment.put("FPATH", values.functions);
     }
 
     static String termuxSetup(String endpoint, String apk, String libraries) {
         // The script carries no authority: only this invocation inherits the private channel.
-        return "unset MAGICDESK_CONSOLE\nexport " + MagicDeskCli.ENDPOINT_ENV + "=" + ShellCommandLine.quote(endpoint) + "\n"
+        return "unset MAGICDESK_CONSOLE " + EXEC_ROOT + "\nexport " + MagicDeskCli.ENDPOINT_ENV + "=" + ShellCommandLine.quote(endpoint) + "\n"
                 + "export MAGICDESK_COMMAND_BUILD=" + ShellCommandLine.quote(BuildConfig.SOURCE_ID) + "\n"
                 + "export MAGICDESK_COMMAND_CLIENT=" + ShellCommandLine.quote(libraries + "/libmagicdesk_command_client.so") + "\n"
                 + "export MAGICDESK_COMMAND_BRIDGE=" + ShellCommandLine.quote(libraries + "/libmagicdesk_command_bridge.so") + "\n"
@@ -104,5 +108,5 @@ final class CommandShellEnvironment {
                 + ") || exit 1\nexport PATH=\"${HOME:?}/.local/libexec/magicdesk:$PATH\"\n";
     }
 
-    private record Values(String endpoint, String apk, String libraries, String clientUid, String functions) { }
+    private record Values(String endpoint, String apk, String libraries, String clientUid, String functions, Path appRoot) { }
 }

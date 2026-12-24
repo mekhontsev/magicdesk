@@ -153,7 +153,8 @@ class ExecutionTest(unittest.TestCase):
             (self.home / name).symlink_to(SHELL)
         self.environment = {key: value for key, value in os.environ.items()
                             if key not in {"ENV", "HISTFILE", "HISTSIZE", "EXECSHELL",
-                                           "LD_PRELOAD", "LD_LIBRARY_PATH"}}
+                                           "LD_PRELOAD", "LD_LIBRARY_PATH", "MAGICDESK_EXEC_ROOT",
+                                           "MAGICDESK_GUEST_LIBRARIES"}}
         self.environment.update(HOME=str(self.home), PATH=str(self.home), SHELL=str(SHELL))
 
     def run_command(self, command, *arguments):
@@ -166,6 +167,49 @@ class ExecutionTest(unittest.TestCase):
         path.write_text(text)
         path.chmod(0o700)
         return path
+
+    def private_environment(self):
+        private = self.home / "private"
+        private.mkdir()
+        self.executable("libshroot_cli.so", f'#!{SHELL}\n'
+                        '[[ -z "$MAGICDESK_EXEC_ROOT" ]] || exit 97\n'
+                        'for arg do print -r -- "<$arg>"; done\nexit 42\n')
+        self.environment.update(MAGICDESK_EXEC_ROOT=str(private.resolve()),
+                                MAGICDESK_GUEST_LIBRARIES=str(self.home),
+                                PATH=f"{private}:{self.home}")
+        return private
+
+    def test_private_program_preserves_shell_arguments_and_resolved_path(self):
+        target = self.private_environment() / "tool"
+        self.executable(target, f'#!{SHELL}\nexit 23\n')
+        alias = self.home / "alias with spaces"
+        alias.symlink_to(target)
+        for command, name, path in (("tool", "tool", target),
+                                    ('"$1"', alias, alias),
+                                    ("exec -a 'new name' tool", "new name", target)):
+            with self.subTest(command=command):
+                result = self.run_command(command + """ --help '' '$(false); a b'""", alias)
+                self.assertEqual(42, result.returncode, result.stderr)
+                self.assertEqual(f"<exec>\n<--host>\n<--argv0>\n<{name}>\n<-->\n<{path}>\n"
+                                 "<--help>\n<>\n<$(false); a b>\n", result.stdout)
+        del self.environment["MAGICDESK_EXEC_ROOT"]
+        self.assertEqual(23, self.run_command("tool").returncode)
+
+    def test_private_routing_excludes_external_and_nonexecutable_targets(self):
+        private = self.private_environment()
+        tool = self.executable("private-other", f'#!{SHELL}\nexit 23\n')
+        (private / "tool-link").symlink_to(tool)
+        self.assertEqual(23, self.run_command("tool-link").returncode)
+        disabled = self.executable(private / "disabled", f'#!{SHELL}\nexit 23\n')
+        disabled.chmod(0o600)
+        self.assertEqual(126, self.run_command('"$1"', disabled).returncode)
+
+    def test_private_text_without_shebang_still_uses_mksh(self):
+        text = self.private_environment() / "plain"
+        self.executable(text, 'print -r -- "$KSH_VERSION"\n')
+        result = self.run_command("plain")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("MagicDesk", result.stdout)
 
     def test_sh_and_mksh_resolve_to_the_same_packaged_shell(self):
         result = self.run_command("""sh -c 'print -r -- "$KSH_VERSION"'; """

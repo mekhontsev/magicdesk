@@ -34,6 +34,8 @@ final class TmuxPanes {
                 + " -F '#{session_id} #{pane_id} #{window_id} #{window_active} #{pane_active} #{pane_pid} #{pane_tty}')\n"
                 + "printf 'MAGICDESK_PANES\\n'\n"
                 + "printf '%s\\n' \"$panes\" | while read -r sid pane window wa pa pid tty; do\n"
+                // read collapses whitespace: a missing pane_pid leaves the last field empty.
+                + "  [ -n \"$tty\" ] || continue\n"
                 + "  ticks=$(\"$target\" --describe-pty \"$pid\" \"$tty\" </dev/null) || continue\n"
                 + "  printf '%s %s %s %s %s %s %s %s\\n' \"$sid\" \"$pane\" \"$window\" \"$wa\" \"$pa\" \"$pid\" \"$ticks\" \"$tty\"\n"
                 + "done";

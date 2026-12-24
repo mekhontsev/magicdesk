@@ -45,12 +45,13 @@ foreach(name IN LISTS source_names)
     list(APPEND sources "${mksh_SOURCE_DIR}/${name}")
 endforeach()
 list(APPEND sources "${history_source}")
-add_executable(android_shell ${sources} ${generated_tables})
+add_executable(android_shell ${sources} ${generated_tables} host_exec.c)
 set_target_properties(android_shell PROPERTIES OUTPUT_NAME libmagicdesk_mksh.so)
 target_include_directories(android_shell PRIVATE "${mksh_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_options(android_shell PRIVATE -Os -fPIE -fwrapv -fno-strict-aliasing
     -fno-asynchronous-unwind-tables -Wall -Wno-deprecated-declarations)
-target_link_options(android_shell PRIVATE -pie -Wl,-z,noexecstack -Wl,-z,max-page-size=16384 -Wl,-s)
+# Only this executable's resolved command launches use the console policy.
+target_link_options(android_shell PRIVATE -pie -Wl,--wrap=execve -Wl,-z,noexecstack -Wl,-z,max-page-size=16384 -Wl,-s)
 
 # Fixed Android/Bionic configuration, based on AOSP's mksh Android.bp.
 # No configure-time target executables or platform-private libraries.

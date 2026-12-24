@@ -34,17 +34,25 @@ public class GuestRuntimeTest {
         assertFalse(Files.exists(home.resolve("linux")));
     }
 
-    @Test public void nativeLaunchNeedsNeitherGuestPreparationNorCommandBridge() throws Exception {
+    @Test public void hostLaunchNeedsNeitherGuestPreparationNorCommandBridge() throws Exception {
         Path root = temporary.newFolder().toPath();
-        Path cli = Files.writeString(root.resolve("libshroot_cli.so"), "#!/bin/sh\nprintf '%s\\n' \"$@\"; exit 42\n");
+        Path cli = Files.writeString(root.resolve("libshroot_cli.so"), """
+                #!/bin/sh
+                printf '%s\\n' "$@"
+                test -z "${MAGICDESK_EXEC_ROOT+x}" || exit 1
+                exit 42
+                """);
         assertTrue(cli.toFile().setExecutable(true));
-        for (var args : List.of(List.of("exec", "--native", "./a program", "--help", "", "a ' b"),
-                List.of("--runtime", "/runtime path", "exec", "--native", "--", "-program", "--native"))) {
+        for (var args : List.of(List.of("exec", "--host", "./a program", "--help", "", "a ' b"),
+                List.of("exec", "--host=full", "./a program", "--help", "", "a ' b"),
+                List.of("--runtime", "/runtime path", "exec", "--host=full", "--", "-program", "--host"),
+                List.of("--runtime", "/runtime path", "exec", "--host", "--", "-program", "--host=full"))) {
             var command = new java.util.ArrayList<>(List.of("sh", "-c", GuestRuntimeCommand.BODY, "shroot"));
             command.addAll(args);
             var builder = new ProcessBuilder(command).redirectErrorStream(true);
             builder.environment().remove("MAGICDESK_COMMAND_APK");
             builder.environment().remove("MAGICDESK_COMMAND_BRIDGE");
+            builder.environment().put(CommandShellEnvironment.EXEC_ROOT, "/private");
             builder.environment().put("MAGICDESK_GUEST_LIBRARIES", root.toString());
             builder.environment().put("HOME", root.toString());
             assertEquals(String.join("\n", args) + "\n", FixtureCommand.output(builder, 42, 5000));

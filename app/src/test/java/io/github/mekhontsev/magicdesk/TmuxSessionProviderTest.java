@@ -183,6 +183,19 @@ public final class TmuxSessionProviderTest {
         assertFalse(TmuxSessionProvider.parse("__MAGICDESK_TMUX_AVAILABLE__\n$0\twork\t1\t0\t1\n").complete);
         assertTrue(TmuxSessionProvider.parse("__MAGICDESK_TMUX_AVAILABLE__\n__MAGICDESK_TMUX_COMPLETE__\n").complete);
     }
+    @Test public void retainedPanesKeepTheirSessionButHaveNoProcess() {
+        var snapshot = TmuxSessionProvider.parse("__MAGICDESK_TMUX_AVAILABLE__\n"
+                + "$1\tfinished\t1\t0\t1234\n$2\twork\t2\t1\t1235\n"
+                + "__MAGICDESK_TMUX_COMPLETE__\nCLIENT\t33\t$2\n"
+                + "PANE\t\t$1\nPANE\t\t$2\nPANE\t42\t$2\n");
+        assertTrue(snapshot.complete);
+        assertEquals("finished", snapshot.find("$1").name);
+        assertEquals("work", snapshot.find(snapshot.clients.get(33L)).name);
+        assertEquals(java.util.Map.of("$2", java.util.Set.of(42)), snapshot.panes);
+        assertThrows(IllegalArgumentException.class, () -> TmuxSessionProvider.parse(
+                "__MAGICDESK_TMUX_AVAILABLE__\nPANE\t\tbad-id\n"));
+    }
+
     @Test public void paneRootsAreDeduplicatedAndOwnedBySession() {
         final var snapshot = TmuxSessionProvider.parse("__MAGICDESK_TMUX_AVAILABLE__\n"
                 + "$0\twork\t2\t1\t1234\n$1\tother\t1\t0\t1235\n"

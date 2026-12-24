@@ -342,7 +342,7 @@ part of the user's command environment; do not pass it to untrusted code.
 one invocation in a MagicDesk-prepared shell or native Termux environment.
 It keeps the program's UID, terminal and process group. The wrapper owns a
 temporary key until that invocation exits; its descendants inherit that key.
-For supervised guest trees, `shroot exec NAME --magicdesk -- PROGRAM`
+For supervised guest trees, `shroot exec NAME --magicdesk PROGRAM`
 retains access for the whole tree. Neither option enables MCP or opens an
 externally reachable listener.
 
