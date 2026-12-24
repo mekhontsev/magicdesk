@@ -305,7 +305,6 @@ class CapturedCommands(unittest.TestCase):
         executor.client.call.assert_not_called()
 
     def test_packaged_alias_checks_exact_elf_before_admission(self):
-        import hashlib
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'md-sockets-test'
             source.write_bytes(b'\x7fELFfixture')
@@ -313,7 +312,8 @@ class CapturedCommands(unittest.TestCase):
             executor.mode, executor.libraries = 'app', '/apk/lib'
             executor.executables = {}
             executor.files = AppFiles(executor.client, console='retained-app-console')
-            executor.files.command = mock.Mock(return_value=dict(output=hashlib.sha256(source.read_bytes()).hexdigest() + '  file'))
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            executor.files.command = mock.Mock(return_value=dict(exitCode=0, output=digest + '  file'))
             executor.files.transfer = mock.Mock()
             name = 'libshroot_guest_prepared_sockets_test.so'
             executor.upload(source, '/owned/driver', packaged_name=name)
