@@ -157,8 +157,9 @@ int main(int argc, char **argv) {
     assert(device && !mdg_device_gpu(device) && !strcmp(mdg_device_name(device), "software"));
     unsigned opened = state.opened, queried = state.queried, inspected = state.inspected;
     for (unsigned i = 0; i < 100; ++i) {
-        assert(!strcmp(mdg_device_description(device), software ? "backend=software, selection=explicit"
-            : "backend=software, selection=automatic-fallback"));
+        assert(!strcmp(mdg_device_description(device), software
+            ? "backend=software, selection=explicit, linearDmaBufImport=false"
+            : "backend=software, selection=automatic-fallback, linearDmaBufImport=false"));
     }
     assert(state.opened == opened && state.queried == queried && state.inspected == inspected);
     mdg_device_destroy(device);

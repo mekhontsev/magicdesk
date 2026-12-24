@@ -53,9 +53,13 @@ The compatibility report's **Linux graphics (passive)** section reads Android's
 [declared Vulkan features](https://developer.android.com/reference/android/content/pm/PackageManager#FEATURE_VULKAN_HARDWARE_VERSION)
 and the last ordinary X11/Wayland compositor startup observations. Successful
 Vulkan initialization records the selected device, vendor/device IDs, API version
-and raw vendor-encoded driver version. Software observations distinguish explicit
-selection from automatic fallback. Each protocol retains one app-private record,
-with its time, app version and firmware match, across session and app restarts.
+and raw vendor-encoded driver version. `linearDmaBufImport` records whether the
+selected renderer can accept linear DMA-BUFs at startup. Vulkan can be available
+without that capability. This flag does not identify the transport a client
+used or guarantee that a specific buffer can be imported. Software observations
+distinguish explicit selection from automatic fallback. Each protocol retains
+one app-private record, with its time, app version and firmware match, across
+session and app restarts.
 Missing observations are unknown, not evidence that Vulkan is unsupported.
 Report collection never loads or calls a graphics driver, starts a probe process,
 or enumerates additional devices. It is not a complete driver inventory or a
@@ -477,8 +481,15 @@ loader-less DRI winsys advertises none, so flushing its offscreen images remains
 a no-op instead of dereferencing absent loader functions. The GLX fixture checks
 both GPU readback and actual X11 pixels, not just the renderer string.
 
-For a nested Weston desktop that fails to present its first frame with the
-Turnip profile, try a separate Wayland desktop entry with this command:
+The private Vulkan Wayland driver prefers `linux-dmabuf` v3 or newer. When
+that protocol is unavailable, it uses `wl_shm` if advertised by the compositor.
+The GPU still renders the frame. The driver waits for the image to finish
+before sharing its pixels, which costs bandwidth. This decision is local to
+the Wayland connection and applies to both Vulkan and Zink, including a
+nested Weston desktop. It does not retry a rejected DMA-BUF as SHM.
+
+If an older Turnip build cannot present Weston's first frame, try a separate
+Wayland desktop entry with this command:
 
 ```ini
 Exec=env LIBGL_KOPPER_DISABLE=true magicdesk-desktop-session weston
@@ -496,7 +507,7 @@ For Vulkan X11 surfaces without DRI3, the shared Mesa patch uses GPU rendering
 with CPU-readable presentation images when the X server supports Present.
 Readback is uploaded to ordinary X pixmaps; Present completion and idle events
 retain frame pacing and image ownership. This is not zero-copy presentation.
-DRI3 and native Wayland surfaces retain their existing paths. The XCB and Xlib
+DRI3 and DMA-BUF Wayland surfaces retain their existing paths. The XCB and Xlib
 fixtures exercise immediate, mailbox and FIFO presentation; SteamOS DDNet also
 renders through Turnip with this path. Installing the APK alone does not update
 the guest driver.

@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
+#include <stdio.h>
 #include <unistd.h>
 #ifdef MDG_ANDROID
 #include <android/hardware_buffer.h>
@@ -16,6 +17,9 @@ MdgDevice *mdg_device_create(bool software_only) {
     strcpy(device->description, software_only ? "backend=software, selection=explicit"
         : "backend=software, selection=automatic-fallback");
     if (!software_only) mdg_vk_create(device);
+    size_t used = strlen(device->description);
+    snprintf(device->description + used, sizeof(device->description) - used,
+        ", linearDmaBufImport=%s", mdg_device_linear_dmabuf(device) ? "true" : "false");
     for (unsigned i = 0; i < MDG_SLOTS; ++i) {
         device->passes[i].device = device;
         device->passes[i].completion = -1;

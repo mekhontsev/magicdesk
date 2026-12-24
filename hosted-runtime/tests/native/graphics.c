@@ -137,6 +137,8 @@ int main(int argc, char **argv) {
     printf("renderer=%s\n", mdg_device_name(device)); fflush(stdout);
     const char *description = mdg_device_description(device);
     assert(description && strlen(description) < 512);
+    assert(strstr(description, mdg_device_linear_dmabuf(device)
+        ? ", linearDmaBufImport=true" : ", linearDmaBufImport=false"));
     if (mdg_device_gpu(device)) {
         assert(strstr(description, "backend=vulkan, device=") && strstr(description, "api=")
             && strstr(description, "vendorId=0x") && strstr(description, "driverVersion=0x"));

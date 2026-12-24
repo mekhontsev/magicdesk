@@ -75,10 +75,11 @@ public final class GraphicalDiagnosticsTest {
                 GraphicalDiagnostics.record(context, GraphicalDiagnostics.Protocol.X11, HostedRenderer.SOFTWARE,
                     "backend=software, selection=explicit");
                 GraphicalDiagnostics.record(context, GraphicalDiagnostics.Protocol.WAYLAND, HostedRenderer.AUTOMATIC,
-                    "backend=vulkan, device=fixture GPU, api=1.3.275, driverVersion=0x12345678");
+                    "backend=vulkan, device=fixture GPU, api=1.3.275, driverVersion=0x12345678, linearDmaBufImport=false");
                 String observed = report(context);
                 check(observed.contains("X11 last startup: backend=software, selection=explicit | requested=software"), "software");
                 check(observed.contains("WAYLAND last startup: backend=vulkan, device=fixture GPU"), "independent protocol");
+                check(observed.contains("linearDmaBufImport=false | requested=automatic"), "Vulkan without DMA-BUF import");
                 check(observed.contains("currentFirmware=true") && observed.contains("recorded=")
                     && observed.contains("app=fixture (1)"), "observation context");
                 Build.FINGERPRINT = "firmware-two";
