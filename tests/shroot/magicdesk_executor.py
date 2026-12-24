@@ -1,14 +1,12 @@
 """Optional MagicDesk transport; no runtime or test assertions belong here."""
 import _bootstrap
 import mcp_client
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 import io
-import json
 import os
 from pathlib import Path
 import shlex
 import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -49,10 +47,18 @@ def mcp_connection(remote=None, *, keep_awake=False):
 
 def connect(config=None, server='magicdesk', *, timeout=270, request_timeout=240, remote=None):
     options = dict(timeout=timeout, request_timeout=request_timeout)
+    paired = os.environ.get('MAGICDESK_TEST_REMOTE')
+    if paired:
+        if remote is not None:
+            raise ValueError('Multiple paired MCP profiles')
+        remote = paired
     if remote is not None:
         if config is not None or server != 'magicdesk':
             raise ValueError('Choose a paired profile or a configured MCP server, not both')
-        return mcp_client.Client(profile=remote, **options), mcp_client
+        client = mcp_client.Client(profile=remote, **options)
+        if paired and client.remote.fingerprint.hex() != os.environ.get('MAGICDESK_TEST_PEER'):
+            raise ValueError('Paired phone identity changed')
+        return client, mcp_client
     return mcp_client.Client.configured(config, server, **options), mcp_client
 
 
@@ -63,26 +69,31 @@ class MagicDeskExecutor:
     def __init__(self, client, transport, output, mode=None, prefix='fixture', *, config=None, server='magicdesk'):
         self.client, self.transport = client, transport
         self.config, self.server = config, server
-        state = client.call('get_state')
-        self.state = {key: state[key] for key in ('app', 'device')}
-        self.output = Path(output)
-        self.output.mkdir(parents=True, exist_ok=True)
-        self.mode = mode or os.environ.get('SHROOT_TEST_EXECUTOR', 'shell')
-        if self.mode not in ('shell', 'app'):
-            raise ValueError('Unknown fixture executor: ' + self.mode)
-        self.tag = uuid.uuid4().hex
-        leaf = workspace_leaf(prefix, self.tag)
-        self.console = client.call('console.open')['sessionId']
         self.files = None
         self.receipts = []
         self.executables = {}
         self.closed = False
         self.active = set()
         self.lock = threading.Lock()
-        try:
+        with ExitStack() as resources:
+            self._resources = resources
+            resources.enter_context(client)
+            state = client.call('get_state')
+            self.state = {key: state[key] for key in ('app', 'device')}
+            self.output = Path(output)
+            self.output.mkdir(parents=True, exist_ok=True)
+            self.mode = mode or os.environ.get('SHROOT_TEST_EXECUTOR', 'shell')
+            if self.mode not in ('shell', 'app'):
+                raise ValueError('Unknown fixture executor: ' + self.mode)
+            self.tag = uuid.uuid4().hex
+            leaf = workspace_leaf(prefix, self.tag)
+            self.console = client.call('console.open')['sessionId']
+            resources.callback(self._close_console)
             if self.mode == 'app':
                 from app_files import AppFiles
                 self.files = AppFiles(client)
+                resources.callback(self.files.close)
+                self.receipt_home = self.files.command('printf %s "$HOME"')['output']
                 result = self._app_command('printf "%s\\n" "$HOME"', 30)
                 self.home = result['output'].strip()
                 assert self.home.startswith('/data/'), self.home
@@ -99,42 +110,33 @@ class MagicDeskExecutor:
             if result['exitCode'] != 0:
                 raise RuntimeError(result)
             self.directory = self.root
-        except BaseException as primary:
-            try:
-                self.close()
-            except Exception as cleanup:
-                primary.add_note('Close fixture executor: ' + str(cleanup))
-            raise
+            self._resources = resources.pop_all()
 
     @property
     def evidence(self):
         return dict(mode=self.mode, uid=self.uid, selinux=self.selinux,
                     receipts=self.receipts, closed=self.closed)
 
-    def _app_command(self, command, timeout):
+    def _app_command(self, command, timeout, *, on_line=None):
+        from fixture_app import run
         timeout = deadline_seconds(timeout)
         identity = uuid.uuid4().hex
         directory = self.output / ('app-command-' + identity)
-        driver = Path(__file__).with_name('fixture_app.py')
         # The debug service owns the launch and receipt; its User console only
         # transports inert artifacts under that same application identity.
         with self.lock:
-            if self.closed:
+            if self._resources is None:
                 raise RuntimeError('Fixture executor is closed')
             self.active.add(identity)
         try:
-            completed = subprocess.run([sys.executable, str(driver), '--run-id', identity,
-                '--console-id', self.console, '--command', command,
-                '--server', self.server, *(['--config', str(self.config)] if self.config else []),
-                '--deadline-seconds', str(timeout), '--output', str(directory)],
-                capture_output=True, text=True)
+            report = run(self.client, self.console, self.files, self.receipt_home,
+                         identity, directory, command, timeout, on_line=on_line)
         finally:
             with self.lock:
                 self.active.discard(identity)
         receipt = directory / (identity + '.json')
         if not receipt.is_file():
-            raise RuntimeError('Missing exact app launch receipt: ' + completed.stdout + completed.stderr)
-        report = json.loads(receipt.read_text())
+            raise RuntimeError('Missing exact app launch receipt: ' + identity)
         self.receipts.append(str(receipt))
         assert report['runId'] == identity and report['finished'] and report['uid'] >= 10000, report
         assert 'untrusted_app' in report['selinux'], report['selinux']
@@ -147,10 +149,9 @@ class MagicDeskExecutor:
             raise TimeoutError('App command did not complete: ' + str(receipt))
         # A test's nonzero exit is data, not a transport failure. The driver
         # still verifies that the main MagicDesk process retained its identity.
-        if completed.returncode != 0 or not report['success']:
-            raise RuntimeError(f'App fixture failed ({receipt}): ' + (report.get('error') or completed.stderr
-                               or f'driver exit {completed.returncode}'))
-        output = (directory / (identity + '-shell.log')).read_text(errors='replace')
+        if not report['success']:
+            raise RuntimeError(f'App fixture failed ({receipt}): ' + (report.get('error') or 'unconfirmed'))
+        output = '' if on_line else (directory / (identity + '-shell.log')).read_text(errors='replace')
         self.files.command('rm -rf "$HOME/' + PRIVATE_DIRECTORY + '/runs/' + identity + '"')
         return dict(exitCode=record['exitCode'], output=output)
 
@@ -177,23 +178,25 @@ class MagicDeskExecutor:
                 self._transport_command(shlex.join(['rm', '-f', '--', remote]))
         return self._shell_command(command, timeout)
 
-    def _shell_command(self, command, timeout=120):
+    def _shell_command(self, command, timeout=120, *, client=None):
         timeout = deadline_seconds(timeout)
-        return self.client.call('console.execute', dict(sessionId=self.console, command=command),
-                                deadline=time.monotonic() + timeout, request_timeout=timeout)
+        return (client or self.client).call('console.execute', dict(sessionId=self.console, command=command),
+                                           deadline=time.monotonic() + timeout, request_timeout=timeout)
 
-    def _transport_command(self, command):
-        result = self._shell_command(command)
+    def _transport_command(self, command, *, client=None):
+        result = self._shell_command(command, client=client)
         assert result['exitCode'] == 0, result
         return result['output']
 
-    def upload(self, source, target, *, packaged_name=None, **options):
+    def upload(self, source, target, *, packaged_name=None, guest_only=False, **options):
         source = Path(source)
         if self.mode == 'shell':
             return self.transport.upload(self.client, source, target, **options)
-        result = self.files.upload(source, target, self.libraries, packaged_name)
-        if 'packaged' in result:
+        result = self.files.upload(source, target, self.libraries, packaged_name, guest_only=guest_only)
+        if 'packaged' in result and not guest_only:
             self.executables[target] = result['packaged']
+        else:
+            self.executables.pop(target, None)
         return result
 
     def chmod(self, mode, *targets):
@@ -211,6 +214,10 @@ class MagicDeskExecutor:
                                        config=self.config, server=self.server)
 
     def _stream(self, command, timeout, on_line):
+        if getattr(self.client, 'remote', None) is not None:
+            if self.mode != 'app':
+                raise ValueError('Live Shell streams require a local controller')
+            return self._app_command(command, timeout, on_line=on_line)
         def exchange(stream):
             with io.TextIOWrapper(stream, encoding='utf-8', errors='replace') as text:
                 for line in text:
@@ -226,23 +233,29 @@ class MagicDeskExecutor:
             return self.transport.download(self.client, source, target, **options)
         return self.files.transfer(source, target)
 
+    def _close_console(self):
+        self.client.call('console.close', dict(sessionId=self.console),
+                         deadline=time.monotonic() + 30, request_timeout=30)
+        self.closed = True
+
     def close(self):
-        if not self.closed:
-            try:
+        with self.lock:
+            resources, self._resources = self._resources, None
+        if resources is not None:
+            with resources:
                 self.cancel()
-            finally:
-                try:
-                    if self.files:
-                        self.files.close()
-                finally:
-                    self.client.call('console.close', dict(sessionId=self.console),
-                                     deadline=time.monotonic() + 30, request_timeout=30)
-                    self.closed = True
 
     def cancel(self):
         with self.lock:
             active = tuple(self.active)
-        for identity in active:
-            self._transport_command(shlex.join(['am', 'start-foreground-service', '-n',
-                PACKAGE + '/.GuestFixtureService', '--es', 'operation', 'cancel',
-                '--es', 'runId', identity]))
+        if not active:
+            return
+        # The command owner is still collecting its receipt. A paired TLS
+        # stream transports sequential requests only, even on cancellation.
+        with ExitStack() as cleanup:
+            peer = (cleanup.enter_context(self.client._peer())
+                    if getattr(self.client, 'remote', None) is not None else self.client)
+            for identity in active:
+                self._transport_command(shlex.join(['am', 'start-foreground-service', '-n',
+                    PACKAGE + '/.GuestFixtureService', '--es', 'operation', 'cancel',
+                    '--es', 'runId', identity]), client=peer)

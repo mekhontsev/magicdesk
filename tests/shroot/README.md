@@ -55,6 +55,15 @@ The [kernel profiles](https://github.com/mekhontsev/shroot/blob/develop/tests/RE
 retain Android's real SELinux and inherited seccomp policies. Run each
 executor separately; an on-device profile is not a boot of that kernel.
 
+For a [paired phone](../../docs/remote-mcp.md), `fixture_app.py --remote PROFILE`
+uses the App console to transfer files under its own UID. To collect a retained
+receipt after a disconnect, supply the original launch ID and an empty local
+output directory. This does not start another fixture or update the APK:
+
+```sh
+python3 tests/shroot/fixture_app.py --remote "$PROFILE" --observe-run "$RUN_ID" --output "$OUTPUT"
+```
+
 Keep test stores disposable and retain exact launch IDs through completion and
 cleanup. A transport timeout does not authorize replay. Close an active Desktop
 through its normal cleanup before replacing an APK. Graphical tests require

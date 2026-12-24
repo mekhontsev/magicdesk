@@ -2,6 +2,8 @@
 """Native diagnostic evidence must not inherit console preview truncation."""
 import _bootstrap
 import argparse
+import base64
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -15,14 +17,156 @@ import time
 import unittest
 from unittest import mock
 
+import fixture_app
 from magicdesk_executor import MagicDeskExecutor
 from app_files import AppFiles
 from fixture_executor import FixtureExecutor, bounded_shell
 
 
 class CapturedCommands(unittest.TestCase):
-    def test_preexisting_workspace_is_never_admitted(self):
+    def test_lost_launch_reply_observes_only_the_original_service_run(self):
+        state = dict(app=dict(buildId='apk', instanceId='process'))
+        for receipt in ('job', 'other'):
+            with self.subTest(receipt=receipt), tempfile.TemporaryDirectory() as directory:
+                client, files = mock.Mock(), mock.Mock()
+                client.call.side_effect = [state, BrokenPipeError(), state]
+                report = dict(runId=receipt, finished=True, commands=[dict(name='shell', exitCode=1)],
+                              buildId='apk', uid=10050, selinux='u:r:untrusted_app:s0', targetSdk=35, success=True)
+                files.command.return_value = dict(exitCode=0, output=json.dumps(report))
+                args = (client, 'owner', files, '/app', 'job', Path(directory), 'false', 60)
+                if receipt == 'job':
+                    self.assertEqual(fixture_app.run(*args), report)
+                else:
+                    with self.assertRaisesRegex(AssertionError, 'identity mismatch'):
+                        fixture_app.run(*args)
+                self.assertEqual([c.args[0] for c in client.call.call_args_list].count('console.execute'), 1)
+                self.assertIn('/runs/job/result.json', files.command.call_args.args[0])
+
+    def test_disconnected_receipt_read_does_not_relaunch_the_command(self):
         client = mock.Mock()
+        client.call.return_value = dict(app=dict(buildId='apk', instanceId='process'), exitCode=0, output='')
+        report = dict(runId='job', finished=True, commands=[dict(name='shell', exitCode=1)],
+                      buildId='apk', uid=10050, selinux='u:r:untrusted_app:s0', targetSdk=35, success=True)
+        files = mock.Mock()
+        files.command.side_effect = [BrokenPipeError(), dict(exitCode=0, output=json.dumps(report))]
+        with tempfile.TemporaryDirectory() as directory, mock.patch('fixture_app.time.sleep'):
+            result = fixture_app.run(client, 'owner', files, '/app', 'job', Path(directory), 'false', 60)
+        self.assertEqual(result, report)
+        self.assertEqual([c.args[0] for c in client.call.call_args_list].count('console.execute'), 1)
+        self.assertEqual(files.command.call_count, 2)
+        self.assertEqual(files.command.call_args_list[0], files.command.call_args_list[1])
+
+    def test_only_exact_complete_remote_log_reuses_receipt(self):
+        for data, reuse in ((b'', True), (b'one\ntwo\n', True), (b'longer', False), (b'\xff', False)):
+            with self.subTest(data=data), tempfile.TemporaryDirectory() as directory:
+                files = mock.Mock()
+                files.command.return_value = dict(output=hashlib.sha256(data).hexdigest() + '  /log')
+                target = Path(directory) / 'output.log'
+                tail = data.decode(errors='replace') if data != b'longer' else 'nger'
+                fixture_app.collect_log(files, '/log', target, tail)
+                if reuse:
+                    files.transfer.assert_not_called()
+                    self.assertEqual(target.read_bytes(), data)
+                else:
+                    files.transfer.assert_called_once_with('/log', target)
+
+    def test_remote_cancel_does_not_reuse_the_receipt_stream(self):
+        executor = MagicDeskExecutor.__new__(MagicDeskExecutor)
+        executor.client = mock.MagicMock()
+        executor.console = 'owner'
+        executor.lock = threading.Lock()
+        executor.active = {'exact-run'}
+        stream = executor.client._peer.return_value
+        peer = stream.__enter__.return_value
+        peer.call.return_value = dict(exitCode=0, output='')
+        executor.cancel()
+        executor.client.call.assert_not_called()
+        peer.call.assert_called_once()
+        operation, args = peer.call.call_args.args
+        self.assertEqual((operation, args['sessionId']), ('console.execute', 'owner'))
+        self.assertEqual(shlex.split(args['command'])[-4:], ['cancel', '--es', 'runId', 'exact-run'])
+        stream.__exit__.assert_called_once()
+        executor.active.clear()
+        executor.cancel()
+        executor.client._peer.assert_called_once()
+
+    def test_remote_live_log_is_byte_addressed_and_reconciled_at_exit(self):
+        delivered = []
+        files = mock.Mock()
+        stream = fixture_app.LiveLog(delivered.append)
+        data = 'start\nready \u03bb\nlast'.encode()
+        files.command.side_effect = [dict(exitCode=0, output=base64.b64encode(part).decode())
+                                     for part in (data[:13], data[13:15])]
+        stream.observe(files, '/app/run')
+        self.assertEqual(delivered, ['start\n'])
+        with mock.patch.object(files, 'command', side_effect=BrokenPipeError):
+            stream.observe(files, '/app/run')
+        stream.observe(files, '/app/run')
+        self.assertIn('+14', files.command.call_args.args[0])
+        self.assertEqual(delivered, ['start\n', 'ready \u03bb\n'])
+        with self.assertRaises(ValueError):
+            stream.finish(b'X' + data[1:])
+        stream.finish(data)
+        self.assertEqual(delivered, ['start\n', 'ready \u03bb\n', 'last'])
+
+    def test_remote_log_consumer_failure_is_not_a_lost_observation(self):
+        files = mock.Mock()
+        files.command.return_value = dict(output=base64.b64encode(b'ready\n').decode())
+        stream = fixture_app.LiveLog(mock.Mock(side_effect=BrokenPipeError))
+        with self.assertRaises(BrokenPipeError):
+            stream.observe(files, '/app/run')
+
+    def test_observed_service_timeout_preserves_receipt_and_exception(self):
+        client, files = mock.Mock(), mock.Mock()
+        client.call.return_value = dict(app=dict(buildId='build', instanceId='process'))
+        report = dict(runId='timeout', finished=True, commands=[dict(name='shell', completed=False, exitCode=-1)],
+                      buildId='build', uid=10050, selinux='u:r:untrusted_app:s0', targetSdk=35,
+                      success=False, error='java.util.concurrent.TimeoutException')
+        files.command.return_value = dict(exitCode=0, output=json.dumps(report))
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(TimeoutError, 'timeout'):
+                fixture_app.run(client, 'console', files, '/private', 'timeout', Path(tmp), None, 30, observe=True)
+            self.assertEqual(json.loads((Path(tmp) / 'timeout.json').read_text()), report)
+
+    def test_executor_releases_transport_after_console_even_on_failure(self):
+        for error in (None, OSError('disconnected')):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp:
+                client = mock.MagicMock()
+                client.call.side_effect = [dict(app={}, device={}), dict(sessionId='transport'),
+                                           dict(output='2000\nu:r:shell:s0'), dict(exitCode=0), error]
+                owner = MagicDeskExecutor(client, None, tmp, 'shell')
+                client.__exit__.assert_not_called()
+                if error:
+                    with self.assertRaises(OSError):
+                        owner.close()
+                else:
+                    owner.close()
+                self.assertEqual(client.call.call_args.args[0], 'console.close')
+                owner.close()
+                client.__exit__.assert_called_once()
+                with self.assertRaisesRegex(RuntimeError, 'closed'):
+                    owner._app_command('must not launch', 30)
+
+    def test_remote_observe_only_collects_the_requested_app_receipt(self):
+        client = mock.MagicMock()
+        client.call.return_value = dict(sessionId='owner', app=dict(buildId='build', instanceId='process'))
+        report = dict(runId='observed', finished=True, commands=[dict(name='shell', exitCode=0)],
+                      buildId='build', uid=10050, selinux='u:r:untrusted_app:s0', targetSdk=35, success=True)
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch('fixture_app.connect', return_value=(client, mock.Mock())) as connect, \
+                mock.patch('fixture_app.AppFiles') as files, mock.patch('builtins.print'), \
+                mock.patch('sys.argv', ['fixture', '--remote', 'paired.json', '--observe-run', 'observed',
+                                        '--output', directory]):
+            files.return_value.command.side_effect = [dict(output='/private'), dict(exitCode=0, output=json.dumps(report))]
+            fixture_app.main()
+            connect.assert_called_once_with(remote=Path('paired.json'), server='magicdesk')
+            self.assertEqual(json.loads((Path(directory) / 'observed.json').read_text()), report)
+            self.assertNotIn('console.execute', [c.args[0] for c in client.call.call_args_list])
+            files.return_value.transfer.assert_called_once_with(
+                '/private/cache/guest-fixtures/runs/observed/shell.log', Path(directory) / 'observed-shell.log')
+
+    def test_preexisting_workspace_is_never_admitted(self):
+        client = mock.MagicMock()
         client.call.side_effect = [dict(app={}, device={}), dict(sessionId='transport'), {}]
         with tempfile.TemporaryDirectory() as tmp:
             tag = 'f' * 32
@@ -43,30 +187,37 @@ class CapturedCommands(unittest.TestCase):
                     MagicDeskExecutor(client, None, home, 'app', 'catalog')
             self.assertTrue(marker.is_file())
             self.assertEqual(('console.close', {'sessionId': 'transport'}), client.call.call_args.args)
+            client.__exit__.assert_called_once()
 
     def test_invalid_workspace_prefix_opens_no_console(self):
-        client = mock.Mock()
+        client = mock.MagicMock()
         client.call.return_value = dict(app={}, device={})
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             MagicDeskExecutor(client, None, tmp, 'shell', '../outside')
         client.call.assert_called_once_with('get_state')
+        client.__exit__.assert_called_once()
 
     def test_app_command_exit_is_data_but_driver_and_receipt_failures_are_not(self):
         for success, driver_code in ((True, 0), (True, 1), (False, 0), (False, 1)):
             with self.subTest(success=success, driver_code=driver_code), tempfile.TemporaryDirectory() as tmp:
                 owner = self.executor(Path(tmp))
                 owner.lock, owner.active, owner.receipts = threading.Lock(), set(), []
+                owner._resources = mock.Mock()
                 owner.config, owner.server, owner.closed, owner.files = None, 'magicdesk', False, mock.Mock()
-                def driver(argv, **kwargs):
-                    out = Path(argv[argv.index('--output') + 1])
-                    identity = argv[argv.index('--run-id') + 1]
+                owner.receipt_home = '/data/fixture'
+                def driver(client, console, files, home, identity, out, command, timeout, *, on_line=None):
+                    self.assertIs(client, owner.client)
+                    self.assertIs(files, owner.files)
+                    self.assertEqual((home, console), (owner.receipt_home, owner.console))
                     out.mkdir()
                     report = dict(runId=identity, finished=True, success=success, uid=10050, selinux='u:r:untrusted_app:s0',
                                   nativeLibraryDir='/apk', commands=[dict(name='shell', completed=True, exitCode=7)])
                     (out / (identity + '.json')).write_text(json.dumps(report))
                     (out / (identity + '-shell.log')).write_text('guest output')
-                    return subprocess.CompletedProcess(argv, driver_code, 'PASS main MagicDesk process retained', '')
-                with mock.patch('magicdesk_executor.subprocess.run', side_effect=driver):
+                    if driver_code:
+                        raise RuntimeError('App restarted after receipt')
+                    return report
+                with mock.patch('fixture_app.run', side_effect=driver):
                     if success and driver_code == 0:
                         self.assertEqual(dict(exitCode=7, output='guest output'), owner._app_command('unused', 20))
                     else:
@@ -158,6 +309,27 @@ class CapturedCommands(unittest.TestCase):
             executor.files.close()
             executor.client.call.assert_not_called()
 
+    def test_guest_payload_can_differ_from_apk_without_becoming_a_host_program(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'libshroot_guest_probe.so'
+            source.write_bytes(b'\x7fELFfixture')
+            executor = self.executor(Path(directory))
+            executor.mode, executor.libraries = 'app', '/apk/lib'
+            executor.executables = {}
+            executor.files = AppFiles(executor.client, console='retained-app-console')
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            executor.files.command = mock.Mock(return_value=dict(exitCode=0, output=digest + '  file'))
+            executor.files.transfer = mock.Mock(return_value=dict(path='/guest/test'))
+            executor.upload(source, '/guest/test', guest_only=True)
+            executor.files.transfer.assert_not_called()
+            self.assertEqual(executor.native_path('/guest/test'), '/guest/test')
+            source.write_bytes(b'\x7fELFchanged')
+            executor.upload(source, '/guest/test', guest_only=True)
+            executor.files.transfer.assert_called_once_with('/guest/test', source, upload=True)
+            with self.assertRaisesRegex(RuntimeError, 'exact build'):
+                executor.upload(source, '/host/test')
+            self.assertFalse(executor.executables)
+
     def test_deadline_wrapper_keeps_the_executor_cancellation_owner(self):
         command = "sh -c 'printf ready; wait'"
         for mode in FixtureExecutor.choices:
@@ -172,7 +344,7 @@ class CapturedCommands(unittest.TestCase):
         executor = object.__new__(MagicDeskExecutor)
         executor.mode, executor.root, executor.output = 'shell', '/owned fixture', output
         executor.console = 'console'
-        executor.client = mock.Mock()
+        executor.client = mock.Mock(remote=None)
         executor.client.call.return_value = dict(exitCode=7, output='preview')
         executor._transport_command = mock.Mock()
         return executor
@@ -235,8 +407,8 @@ class CapturedCommands(unittest.TestCase):
                 executor._transport_command.assert_not_called()
 
     def test_selected_connection_reaches_initial_app_launch(self):
-        client = mock.Mock()
-        client.call.side_effect = [dict(app={}, device={}), dict(sessionId='selected-console')]
+        client = mock.MagicMock()
+        client.call.side_effect = [dict(app={}, device={}), dict(sessionId='selected-console'), {}]
         observed = []
 
         def launch(executor, command, timeout):
@@ -248,14 +420,18 @@ class CapturedCommands(unittest.TestCase):
                 mock.patch('app_files.AppFiles'), \
                 mock.patch.object(MagicDeskExecutor, '_app_command', launch):
             executor = FixtureExecutor.connect(output, 'app', config=Path('/selected/config'), server='selected')
+            executor.close()
         connect.assert_called_once_with(Path('/selected/config'), 'selected')
         self.assertEqual(observed, [(Path('/selected/config'), 'selected', 'selected-console')] * 2)
         self.assertEqual(executor.mode, 'app')
 
     def test_close_releases_both_consoles_after_cancellation_failure(self):
-        executor = self.executor(Path('/unused'))
-        executor.closed = False
-        executor.files = mock.Mock()
+        client = mock.MagicMock()
+        client.call.side_effect = [dict(app={}, device={}), dict(sessionId='console'), {}]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('app_files.AppFiles'), \
+                mock.patch.object(MagicDeskExecutor, '_app_command',
+                                  return_value=dict(exitCode=0, output='/data/fixture-home')):
+            executor = MagicDeskExecutor(client, None, tmp, 'app')
         executor.cancel = mock.Mock(side_effect=RuntimeError('cancellation failed'))
         with self.assertRaisesRegex(RuntimeError, 'cancellation failed'):
             executor.close()
@@ -265,6 +441,7 @@ class CapturedCommands(unittest.TestCase):
         self.assertTrue(executor.closed)
         executor.close()
         executor.cancel.assert_called_once()
+        client.__exit__.assert_called_once()
 
 
 if __name__ == '__main__':

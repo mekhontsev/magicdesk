@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     from app_files import AppFiles
@@ -17,7 +17,7 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 class AppFileTransportTests(unittest.TestCase):
     def transfer(self, payload, upload, corrupt=False):
-        owner = AppFiles.__new__(AppFiles)
+        owner = AppFiles(Mock(remote=None), console='local')
         observed = bytearray()
 
         def command(value):
@@ -55,13 +55,23 @@ class AppFileTransportTests(unittest.TestCase):
             self.transfer(b'original', False, corrupt=True)
 
     def test_command_failure_retires_waiting_transfer(self):
-        owner = AppFiles.__new__(AppFiles)
+        owner = AppFiles(Mock(remote=None), console='local')
         owner.command = lambda _: (_ for _ in ()).throw(RuntimeError('command failed'))
         before = time.monotonic()
         with self.assertRaisesRegex(RuntimeError, 'command failed'):
             owner.transfer('/unused', '/unused')
         self.assertLess(time.monotonic() - before, 5)
         self.assertFalse(any(thread.name == 'fixture-channel' for thread in threading.enumerate()))
+
+    def test_paired_transfers_remain_with_app_console(self):
+        client = Mock(remote=object())
+        files = AppFiles(client, console='app-console')
+        with patch('app_files.mcp_client.upload') as send, patch('app_files.mcp_client.download') as receive:
+            files.transfer('/app/input', 'input', upload=True)
+            send.assert_called_once_with(client, 'input', '/app/input', console_session_id='app-console')
+            files.transfer('/app/output', 'output')
+            receive.assert_called_once_with(client, '/app/output', 'output', console_session_id='app-console')
+        client.call.assert_not_called()
 
 
 if __name__ == '__main__':
