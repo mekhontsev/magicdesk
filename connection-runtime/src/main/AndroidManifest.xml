@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <application>
         <activity android:name="io.github.mekhontsev.magicdesk.NetworkSettingsActivity"
             android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" />

@@ -1,0 +1,8 @@
+<resources>
+    <string name="usb_title">USB 设备</string>
+    <string name="usb_model">型号：%1$s</string>
+    <string name="usb_allow">授予访问权限…</string>
+    <string name="usb_next">USB 选择将应用于新的 Linux 会话。</string>
+    <string name="usb_all_authorized">所有已授权的设备，包括之后连接的设备</string>
+    <string name="usb_denied">未授予 USB 访问权限，或设备已断开连接。</string>
+</resources>

@@ -112,6 +112,23 @@ invocation before building the other (output names are shared):
 
 In the Android Shell, set `source=io.github.mekhontsev.magicdesk.guesttemplate`
 and `runner=io.github.mekhontsev.magicdesk.documents.FolderInstrumentation`.
+The source fixture alone can check the native device provider:
+
+```sh
+am instrument -w -e devices true "$source.test/$runner"
+```
+
+Require `PASS device set`. This uses real Android socket admission and JNI
+descriptor passing with two character devices. It checks an empty initial
+set, hotplug, replacement at the same name, denied opens and shutdown.
+For USB hardware, use **USB devices** in both MagicDesk and a capsule.
+Check Android consent independently for each APK. Switch from all authorized
+devices to one model and back, reopening the dialog to check that only the
+chosen option persists. Run Shroot's `usb_guest --probe` with an authorized
+test device in a terminal and a graphical launch. Disable sharing and start
+a second session: only the older session should retain its provider. Check
+hotplug and reauthorization while another device remains attached.
+
 On a fresh source fixture, test **Phone storage** with the package's Android
 all-files permission disabled. Repeat with the permission enabled for this
 fixture only, then revoke it. Both phases check the two access modes and

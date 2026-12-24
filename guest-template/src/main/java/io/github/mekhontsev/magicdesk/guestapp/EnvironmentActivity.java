@@ -26,7 +26,7 @@ public final class EnvironmentActivity extends Activity {
     private LinearLayout empty;
     private boolean bound;
     private boolean resumed;
-    private static final int VIEWER=12, STARTUP=13, START_DEFAULT=14;
+    private static final int VIEWER=12, STARTUP=13, START_DEFAULT=14, USB_SETTINGS=15;
     private Uri pending;
     private EnvironmentService.Archive pendingAction=EnvironmentService.Archive.IMPORT;
     private boolean waitingForArchive;
@@ -175,6 +175,8 @@ public final class EnvironmentActivity extends Activity {
         menu.add(0,8,7,io.github.mekhontsev.magicdesk.connections.R.string.folder_title);
         if (internet) menu.add(0,9,8,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
         menu.add(0,11,3,io.github.mekhontsev.magicdesk.connections.R.string.session_defaults);
+        if (io.github.mekhontsev.magicdesk.UsbSettings.supported(this))
+            menu.add(0,USB_SETTINGS,7,io.github.mekhontsev.magicdesk.connections.R.string.usb_title);
         return true;
     }
     @Override public boolean onPrepareOptionsMenu(Menu menu) {
@@ -199,6 +201,8 @@ public final class EnvironmentActivity extends Activity {
         else if (id==START_DEFAULT) startDefault();
         else if (id==STARTUP) confirmation=CapsuleLaunchDialog.show(this);
         else if (item.getItemId()==2) service.startTerminal();
+        else if (id==USB_SETTINGS) io.github.mekhontsev.magicdesk.UsbSettings.show(new AlertDialog.Builder(this),
+                io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, () -> { });
         else if (id==3 && service.archiving()) service.endTerminal();
         else if (item.getItemId()==3) {
             EnvironmentService selected=service;

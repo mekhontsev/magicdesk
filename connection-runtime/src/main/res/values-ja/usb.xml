@@ -1,0 +1,8 @@
+<resources>
+    <string name="usb_title">USB デバイス</string>
+    <string name="usb_model">機種: %1$s</string>
+    <string name="usb_allow">アクセスを許可…</string>
+    <string name="usb_next">USB の選択は新しい Linux セッションに適用されます。</string>
+    <string name="usb_all_authorized">後から接続する機器も含め、許可済みのすべての機器</string>
+    <string name="usb_denied">USB へのアクセスが許可されていないか、機器が取り外されました。</string>
+</resources>

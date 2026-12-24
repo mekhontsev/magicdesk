@@ -123,21 +123,26 @@ public final class CommandConsoleActivity extends Activity
     }
 
     static Intent createEnvironmentIntent(Context context,GuestEnvironmentCatalog.Entry entry) {
+        return createEnvironmentIntent(context, entry, null);
+    }
+
+    static Intent createEnvironmentIntent(Context context, GuestEnvironmentCatalog.Entry entry, String usbProvider) {
         var options = GuestSessionPreferences.console(context, entry).resolve();
-        return createEnvironmentIntent(context, new GuestEnvironmentCatalog.Account(entry, options.user()), options.boot(), null);
+        return createEnvironmentIntent(context, new GuestEnvironmentCatalog.Account(entry, options.user()), options.boot(), null, usbProvider);
     }
 
     static Intent createGuestTmuxIntent(Context context, GuestEnvironmentCatalog.Account account, GuestTmux.Target target) {
-        return createEnvironmentIntent(context, account, false, target);
+        return createEnvironmentIntent(context, account, false, target, null);
     }
 
     private static Intent createEnvironmentIntent(Context context, GuestEnvironmentCatalog.Account account,
-            boolean boot, GuestTmux.Target target) {
+            boolean boot, GuestTmux.Target target, String usbProvider) {
         var entry = account.entry();
-        var intent = createPreparedCommandIntent(context, target == null ? account.login(boot) : target.command(account),
+        var intent = createPreparedCommandIntent(context, target == null ? account.login(boot, usbProvider) : target.command(account),
                 "", entry.backend())
                 .putExtra("guestSessionUser", account.user()).putExtra("guestSessionBoot", boot)
                 .putExtra("guestEnvironment",new String[]{entry.name(),entry.id(),entry.source(),entry.store()});
+        if (usbProvider != null) intent.putExtra("guestUsbProvider", usbProvider);
         return target == null ? intent : intent.putExtra("guestTmuxTarget", target.encode());
     }
 
@@ -155,7 +160,8 @@ public final class CommandConsoleActivity extends Activity
                     fields[2],GuestEnvironment.absolute(fields[3],"environment store"),backend);
             String[] target = request.getStringArrayExtra("guestTmuxTarget");
             var account = new GuestEnvironmentCatalog.Account(entry, request.getStringExtra("guestSessionUser"));
-            String expected = target == null ? account.login(request.getBooleanExtra("guestSessionBoot", false))
+            String expected = target == null ? account.login(request.getBooleanExtra("guestSessionBoot", false),
+                    request.getStringExtra("guestUsbProvider"))
                     : GuestTmux.Target.decode(target).command(account);
             return expected.equals(command) ? account : null;
         } catch (IllegalArgumentException invalidPresentation) { return null; }

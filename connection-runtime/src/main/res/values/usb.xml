@@ -1,0 +1,8 @@
+<resources>
+    <string name="usb_title">USB devices</string>
+    <string name="usb_model">Model: %1$s</string>
+    <string name="usb_allow">Grant access…</string>
+    <string name="usb_next">USB selection applies to new Linux sessions.</string>
+    <string name="usb_all_authorized">All authorized devices, including future connections</string>
+    <string name="usb_denied">USB access was not granted or the device was disconnected.</string>
+</resources>

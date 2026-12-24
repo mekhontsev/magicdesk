@@ -1,0 +1,8 @@
+<resources>
+    <string name="usb_title">USB-устройства</string>
+    <string name="usb_model">Модель: %1$s</string>
+    <string name="usb_allow">Разрешить доступ…</string>
+    <string name="usb_next">Выбор USB-устройств применяется к новым сеансам Linux.</string>
+    <string name="usb_all_authorized">Все разрешённые устройства, в том числе подключённые позже</string>
+    <string name="usb_denied">Нет разрешения на доступ к USB или устройство отключено.</string>
+</resources>

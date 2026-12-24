@@ -14,6 +14,6 @@ public final class GuestFolders extends AndroidFoldersActivity {
         return new GuestLaunchSettings(getApplicationContext(),scope);
     }
     @Override protected void changed(String scope) throws Exception {
-        GuestFolderPublication.publish(getApplicationContext(),scope,true);
+        GuestPublication.publish(getApplicationContext(),scope,true);
     }
 }

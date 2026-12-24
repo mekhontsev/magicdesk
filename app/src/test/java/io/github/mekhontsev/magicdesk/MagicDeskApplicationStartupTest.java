@@ -44,7 +44,7 @@ public final class MagicDeskApplicationStartupTest {
                     static void initialize(Application app) { calls.add("termux-ui-observer"); }
                 }
                 static class ShellAccess { static void initialize() { calls.add("service"); } }
-                static class GuestFolderPublication {
+                static class GuestPublication {
                     static void initialize(Context c) { calls.add("folder-publication"); }
                 }
                 static class DesktopSetupStatus {

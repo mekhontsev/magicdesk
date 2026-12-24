@@ -1,0 +1,8 @@
+<resources>
+    <string name="usb_title">USB-Geräte</string>
+    <string name="usb_model">Modell: %1$s</string>
+    <string name="usb_allow">Zugriff erlauben…</string>
+    <string name="usb_next">Die USB-Auswahl gilt für neue Linux-Sitzungen.</string>
+    <string name="usb_all_authorized">Alle autorisierten Geräte, auch später angeschlossene</string>
+    <string name="usb_denied">USB-Zugriff wurde nicht gewährt oder das Gerät wurde getrennt.</string>
+</resources>

@@ -21,9 +21,14 @@ final class GuestEnvironmentCatalog {
         Account { user = GuestSessionOptions.account(user); }
 
         String login(boolean boot) {
-            if (!boot) return user.isEmpty() ? storeCommand(entry, "login") : storeCommand(entry, "login", "--user", user);
+            return login(boot, null);
+        }
+
+        String login(boolean boot, String usbProvider) {
+            String extra = usbProvider == null ? "" : " --usb-provider " + ShellCommandLine.quote(usbProvider);
+            if (!boot) return (user.isEmpty() ? storeCommand(entry, "login") : storeCommand(entry, "login", "--user", user)) + extra;
             var plan = new GuestLaunchPlan(new GuestEnvironment(entry.store(), "", user, true), "", List.of());
-            return plan.invocation(entry.backend().shrootCli(), "", true);
+            return plan.invocation(entry.backend().shrootCli(), extra, true);
         }
 
         String exec(String... arguments) {

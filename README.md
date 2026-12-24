@@ -207,7 +207,8 @@ chroot. No separate Termux:X11 APK is needed.
 Use a **User** console to run Linux under MagicDesk's own Android UID, without
 Shizuku, Android root, Termux or a VM. A **Shell** console uses the authorized
 command service, normally UID 2000. Each has its own library of distributions.
-MagicDesk supplies the terminal, graphics, audio and Android file access;
+MagicDesk supplies the terminal, graphics, audio, Android file access and
+[USB device sharing](docs/shroot.md#usb-devices);
 [Shroot](https://github.com/mekhontsev/shroot) runs the Linux programs.
 
 User mode can run more than command-line tools: Alpine under an ordinary app
@@ -415,6 +416,17 @@ file picker. Two capsules can share a project this way without MagicDesk
 running. Each side chooses its own access, read-only by default.
 For a one-time copy, use Android **Share** and select the capsule.
 You can save files or text without publishing any folder.
+
+Linux applications can talk directly to **USB hardware** through standard
+`libusb`, without Android-specific changes. Even a standalone Linux Capsule
+could run tools for microcontroller programmers, software-defined radios,
+lab instruments or specialized game controllers, depending on device support.
+
+Open **USB devices** in a [capsule](docs/linux-applications.md#usb-devices) or
+[Shroot environment](docs/shroot.md#usb-devices) to share selected models or
+all devices authorized by Android. Each capsule needs its own permission.
+The selection applies to new terminal and graphical sessions. You can plug
+and unplug devices while Linux is running.
 
 An APK for offline work can be built **without Android network permissions**.
 For a network-enabled environment, [network settings](docs/linux-applications.md#network-access)

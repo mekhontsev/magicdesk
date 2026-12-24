@@ -25,7 +25,7 @@ public final class MagicDeskApplication extends Application {
         RuntimeLimits.active();
         TermuxConnectionStatus.initialize(this);
         ShellAccess.initialize();
-        GuestFolderPublication.initialize(this);
+        GuestPublication.initialize(this);
         DesktopSetupStatus.initialize(this);
         CompatibilityDiagnostics.initialize(this);
         SystemSettingSwitch.initialize(this);

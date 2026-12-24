@@ -1,0 +1,8 @@
+<resources>
+    <string name="usb_title">Périphériques USB</string>
+    <string name="usb_model">Modèle : %1$s</string>
+    <string name="usb_allow">Autoriser l’accès…</string>
+    <string name="usb_next">La sélection USB s’applique aux nouvelles sessions Linux.</string>
+    <string name="usb_all_authorized">Tous les appareils autorisés, y compris ceux connectés plus tard</string>
+    <string name="usb_denied">L’accès USB n’a pas été accordé ou l’appareil a été déconnecté.</string>
+</resources>

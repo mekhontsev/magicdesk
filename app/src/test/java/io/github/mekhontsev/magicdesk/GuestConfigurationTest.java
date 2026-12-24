@@ -83,6 +83,35 @@ public class GuestConfigurationTest {
         assertThrows(IllegalArgumentException.class, () -> HostedKeyboardSource.parse("guest:relative"));
     }
 
+    @Test public void usbSelectionIsEitherAllAuthorizedOrSpecificModels() {
+        var selected = new java.util.HashSet<String>();
+        UsbSettings.select(selected, "*", true);
+        UsbSettings.select(selected, "8564:4000", true);
+        assertEquals(java.util.Set.of("8564:4000"), selected);
+        UsbSettings.select(selected, "1234:5678", true);
+        assertEquals(2, selected.size());
+        UsbSettings.select(selected, "*", true);
+        assertEquals(java.util.Set.of("*"), selected);
+        UsbSettings.select(selected, "*", false);
+        assertTrue(selected.isEmpty());
+    }
+
+    @Test public void standaloneUsbEndpointIsPassedExactlyOnceWithoutChangingTheAccount() {
+        var entry = new GuestEnvironmentCatalog.Entry("guest", "id", "src", "/my store", DesktopExecBackend.TERMUX);
+        var account = new GuestEnvironmentCatalog.Account(entry, "alice");
+        for (boolean boot : new boolean[]{false,true}) {
+            String plain = account.login(boot);
+            String attached = account.login(boot, "endpoint 1");
+            assertFalse(plain.contains("--usb-provider"));
+            String option = " --usb-provider 'endpoint 1'";
+            assertTrue(attached.contains(option));
+            assertEquals(attached.indexOf(option), attached.lastIndexOf(option));
+            assertEquals(plain, attached.replace(option, ""));
+            assertEquals(plain, account.login(boot));
+        }
+        assertFalse(account.exec("probe").contains("--usb-provider"));
+    }
+
     @Test public void termuxShrootUsesStandaloneCliWithoutChangingExecutorOrSelectingByName() throws Exception {
         var backend = DesktopExecBackend.TERMUX;
         var root = "/termux/store with spaces";

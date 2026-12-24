@@ -174,6 +174,11 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         });
     }
 
+    private io.github.mekhontsev.magicdesk.ExecutorSocketEndpoint.Factory endpoints() {
+        return (name,uid,timeout,receiver) -> new io.github.mekhontsev.magicdesk.UnixSocketEndpoint(
+                name,uid,timeout,receiver,getCacheDir().toPath());
+    }
+
     void startTerminal() {
         if (!canStart()) return;
         opened=true;
@@ -197,12 +202,10 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 var bindings=new java.util.ArrayList<>(grant.arguments());
                 bindings.addAll(io.github.mekhontsev.magicdesk.documents.PhoneStorage.capsule(this)
                         .phoneStorage().arguments(this));
-                var folders=io.github.mekhontsev.magicdesk.documents.FolderMountLease.open(this,
-                        io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, android.os.Process.myUid(),
-                        (name,uid,timeout,receiver) -> new io.github.mekhontsev.magicdesk.UnixSocketEndpoint(
-                                name,uid,timeout,receiver,getCacheDir().toPath()));
-                resources.reserve().attach(folders);
-                bindings.addAll(folders.arguments());
+                var attachments=new io.github.mekhontsev.magicdesk.GuestAttachments(this,
+                        io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, android.os.Process.myUid(),endpoints());
+                resources.reserve().attach(attachments);
+                bindings.addAll(attachments.arguments());
                 var profile=io.github.mekhontsev.magicdesk.StandaloneNetwork.read(this);
                 if (grant.internet() && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)
                     throw new IOException("Temporary web access requires the private network profile. Reconnect using the new settings.");

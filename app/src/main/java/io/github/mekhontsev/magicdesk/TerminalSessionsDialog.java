@@ -269,16 +269,19 @@ final class TerminalSessionsDialog {
     private void guestActions(GuestEnvironmentCatalog.Entry entry) {
         int defaults = io.github.mekhontsev.magicdesk.connections.R.string.session_defaults;
         int console = R.string.session_console;
+        int usb = io.github.mekhontsev.magicdesk.connections.R.string.usb_title;
         var actions = new java.util.ArrayList<>(List.of(R.string.terminal_new, defaults, console,
                 R.string.console_tmux_sessions, R.string.guest_launches));
         if (entry.backend() != DesktopExecBackend.TERMUX) actions.addAll(List.of(R.string.guest_install_application,
                 io.github.mekhontsev.magicdesk.connections.R.string.folder_title,
                 io.github.mekhontsev.magicdesk.connections.R.string.net_title));
+        if (UsbSettings.supported(activity)) actions.add(usb);
         UiDialogs.builder(activity).setTitle(entry.label(activity))
                 .setItems(actions.stream().map(activity::getString).toArray(String[]::new), (dialog, index) -> {
                     int action = actions.get(index);
                     try {
-                        if (action == R.string.terminal_new) openIntent(CommandConsoleActivity.createEnvironmentIntent(activity, entry));
+                        if (action == R.string.terminal_new) openEnvironment(entry);
+                        else if (action == usb) usbSettings(entry);
                         else if (action == defaults) GuestSessionPreferences.console(activity, entry)
                                 .showDefaults(activity, activity.getString(defaults) + ": " + entry.name());
                         else if (action == console) GuestSessionPreferences.console(activity, entry)
@@ -291,6 +294,22 @@ final class TerminalSessionsDialog {
                         else GuestNetworkSettings.show(activity, entry);
                     } catch (IllegalStateException unavailable) { result(unavailable); }
                 }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void usbSettings(GuestEnvironmentCatalog.Entry entry) {
+        var context = activity.getApplicationContext();
+        var commands = new CommandExecution(context, entry.backend());
+        String scope = GuestPublication.scope(commands, entry.store());
+        UsbSettings.show(UiDialogs.builder(activity), scope, () -> {
+            if (commands.termux == null) GuestPublication.refresh(context, scope, this::result);
+        });
+    }
+
+    private void openEnvironment(GuestEnvironmentCatalog.Entry entry) {
+        GuestPublication.terminal(activity.getApplicationContext(), entry, endpoint -> {
+            if (activity.isFinishing() || activity.isDestroyed()) throw new IllegalStateException("Console closed");
+            openIntent(CommandConsoleActivity.createEnvironmentIntent(activity, entry, endpoint));
+        }, this::result);
     }
 
     private void guestTmux(GuestEnvironmentCatalog.Account account) {
