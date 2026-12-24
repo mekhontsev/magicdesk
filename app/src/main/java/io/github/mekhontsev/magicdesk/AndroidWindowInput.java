@@ -14,6 +14,7 @@ final class AndroidWindowInput {
     private final long[] keys = new long[KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN + 1];
     private int modifiers;
     private volatile long gesture;
+    private final SyntheticTouch touch = new SyntheticTouch();
     private boolean hover;
     private final MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
     private final MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
@@ -93,9 +94,8 @@ final class AndroidWindowInput {
         } else if (gesture != 0 && (action == 2 || action == 3)) {
             masked = action == 2 ? MotionEvent.ACTION_MOVE : MotionEvent.ACTION_UP;
         } else return;
-        var event = MotionEvent.obtain(gesture, now, masked, Math.max(0, Math.min(x, size.width - 1)),
+        var event = touch.obtain(gesture, now, masked, Math.max(0, Math.min(x, size.width - 1)),
                 Math.max(0, Math.min(y, size.height - 1)), KeyEvent.normalizeMetaState(modifiers));
-        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try { if (!viewer.motion(event) || action == 3) gesture = 0; }
         finally { event.recycle(); }
     }

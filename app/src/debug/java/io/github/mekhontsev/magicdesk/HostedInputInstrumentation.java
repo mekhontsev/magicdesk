@@ -88,6 +88,16 @@ public final class HostedInputInstrumentation extends Instrumentation {
         view.layout(0, 0, 1000, 1000);
         Output output = new Output(); output.direct = true;
         view.bind(output); view.frame(1000, 1000);
+        SyntheticTouch touch = new SyntheticTouch();
+        long down = SystemClock.uptimeMillis();
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
+            MotionEvent event = touch.obtain(down, SystemClock.uptimeMillis(), action, 200, 300, 0);
+            try { view.dispatchTouchEvent(event); }
+            finally { event.recycle(); }
+            int active = action == MotionEvent.ACTION_UP ? 0 : 1;
+            require(output.contacts == active && output.pressure == active && output.presses == 0,
+                    "synthetic gesture must deliver a finger contact, not a mouse click: " + action);
+        }
         send(view, InputDevice.SOURCE_TOUCHSCREEN, 1, MotionEvent.ACTION_DOWN, 0, 1, 200, 300, .4f, 0, 0);
         send(view, InputDevice.SOURCE_TOUCHSCREEN, 1, MotionEvent.ACTION_POINTER_DOWN | 1 << 8, 0, 2, 200, 300, .7f, 0, 0);
         require(output.contacts == 3 && output.presses == 0 && output.pressure == .7f, "two direct contacts with pressure, no host mouse emulation");
