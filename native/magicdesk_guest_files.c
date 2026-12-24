@@ -21,6 +21,7 @@
 #include <limits.h>
 #include "magicdesk_guest_session.inc"
 #include "magicdesk_child_fds.h"
+#include "magicdesk_fd_message.h"
 #include "magicdesk_parent_socket.h"
 #include "magicdesk_unix_connect.h"
 
@@ -52,25 +53,6 @@ static int transfer(int fd, void *data, size_t size, int writing) {
         size -= (size_t)n;
     }
     return 0;
-}
-
-static int reply(int socket, int fd, int error) {
-    unsigned char status = error > 0 && error < 256 ? (unsigned char)error : fd < 0 ? EIO : 0;
-    struct iovec io = {&status, 1};
-    union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } ancillary = {0};
-    struct msghdr message = {.msg_iov = &io, .msg_iovlen = 1};
-    if (fd >= 0) {
-        message.msg_control = ancillary.bytes;
-        message.msg_controllen = sizeof(ancillary.bytes);
-        struct cmsghdr *c = CMSG_FIRSTHDR(&message);
-        c->cmsg_level = SOL_SOCKET;
-        c->cmsg_type = SCM_RIGHTS;
-        c->cmsg_len = CMSG_LEN(sizeof(int));
-        memcpy(CMSG_DATA(c), &fd, sizeof(fd));
-    }
-    ssize_t n;
-    do { n = sendmsg(socket, &message, MSG_NOSIGNAL); } while (n < 0 && errno == EINTR);
-    return n == 1 ? 0 : -1;
 }
 
 struct imports {
@@ -303,7 +285,7 @@ static int serve(int socket, struct imports *files) {
                 || st.st_size > 128LL * 1024 * 1024)) {
             close(fd); fd = -1; error = EINVAL;
         }
-        int result = reply(socket, fd, error);
+        int result = md_send_file(socket, fd, error);
         if (fd >= 0) close(fd);
         if (result) return 1;
     }

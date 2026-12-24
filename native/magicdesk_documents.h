@@ -157,7 +157,7 @@ static int document_open(int socket, struct document *item, int operation) {
     struct stat st;
     int error = fstat(fd, &st) ? errno : document_check(&st, item->info.st_dev, item->info.st_ino);
     if (!error && (operation == DOC_WRITE || operation == DOC_REPLACE) && ftruncate(fd, 0)) error = errno;
-    int result = reply(socket, error ? -1 : fd, error);
+    int result = md_send_file(socket, error ? -1 : fd, error);
     close(fd);
     return result;
 }

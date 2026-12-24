@@ -108,7 +108,9 @@ def guestFilesTask = registerNativeHelper(
         'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', staticExecutable, [guestSessionInclude])
 def descriptorsTask = registerNativeHelper('buildMagicDeskDescriptors', 'magicdesk_descriptors.c',
         'libmagicdesk_descriptors.so', jniLibrary, jniHeaders)
-descriptorsTask.configure { inputs.file(rootProject.file('native/magicdesk_fd_message.h')) }
+[guestFilesTask, descriptorsTask].each { task ->
+    task.configure { inputs.file(rootProject.file('native/magicdesk_fd_message.h')) }
+}
 def windowFrames = registerNativeHelper('buildAndroidWindowFrames', 'android-window/frames.c',
         'libmagicdesk_window_frames.so', jniLibrary, jniHeaders)
 windowFrames.configure {
