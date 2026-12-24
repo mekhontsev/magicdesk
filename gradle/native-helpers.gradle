@@ -199,13 +199,15 @@ def configureGuest = tasks.register('configureGuestRuntime', Exec) {
                 '-DSHROOT_CURL_TOOL_CA_PATH=/apex/com.android.conscrypt/cacerts'] + toolchain)
     }
 }
+def shrootHelpers = ['bootstrap', 'supervisor', 'run', 'service', 'image', 'native']
+def shrootHelperFiles = shrootHelpers.collect { "libshroot_guest_${it}.so".toString() }
 def buildGuest = tasks.register('buildGuestRuntime', Exec) {
     dependsOn configureGuest
-    commandLine 'cmake', '--build', guestBuild, '--target', 'shroot-cli', 'bootstrap', 'supervisor', 'run', 'service', 'image', 'curl', '--parallel', '2'
+    commandLine(['cmake', '--build', guestBuild, '--target', 'shroot-cli'] + shrootHelpers + ['curl', '--parallel', '2'])
 }
 def packageGuest = tasks.register('packageGuestRuntime', Copy) {
     dependsOn buildGuest
-    from(guestBuild) { include 'libshroot_guest_bootstrap.so', 'libshroot_guest_supervisor.so', 'libshroot_guest_run.so', 'libshroot_guest_service.so', 'libshroot_guest_image.so' }
+    from(guestBuild) { include shrootHelperFiles }
     from(new File(guestBuild, 'shroot')) { rename { 'libshroot_cli.so' } }
     from(new File(guestBuild, '_deps/shroot_curl-build/src/curl')) { rename { 'libmagicdesk_curl.so' } }
     into new File(nativeOutputRoot, 'arm64-v8a')
@@ -235,8 +237,7 @@ if (guestFixtures == 'true') {
         dependsOn buildFixtures, preparedFixtures
         from(guestBuild) {
             include 'libshroot_guest_*.so'
-            exclude 'libshroot_guest_bootstrap.so', 'libshroot_guest_supervisor.so',
-                    'libshroot_guest_run.so', 'libshroot_guest_service.so', 'libshroot_guest_image.so'
+            exclude shrootHelperFiles
         }
         from(guestBuild) {
             include 'md-*-test'

@@ -10,7 +10,7 @@ HELPERS = ("uinput_bridge", "pty_bridge", "mksh", "curl", "ssh", "service_launch
            "command_client", "command_bridge", "linux_settings",
            "descriptors", "window_x11", "window_wayland", "window_frames",
            "wayland_executor", "wayland_client", "graphics_host", "venus_server", "venus_icd", "venus_probe")
-SHROOT_HELPERS = ("guest_bootstrap", "guest_supervisor", "guest_run", "guest_service", "guest_image", "cli")
+SHROOT_HELPERS = ("guest_bootstrap", "guest_supervisor", "guest_run", "guest_service", "guest_image", "guest_native", "cli")
 RUNTIME_LIBS = ["libXlorie.so", "libepoxy.so", "libvirglrenderer.so", "libvirgl_render_server.so",
                 *(VERIFY.parents[1] / "audio-runtime/native-libraries.txt").read_text().splitlines()]
 

@@ -34,6 +34,24 @@ public class GuestRuntimeTest {
         assertFalse(Files.exists(home.resolve("linux")));
     }
 
+    @Test public void nativeLaunchNeedsNeitherGuestPreparationNorCommandBridge() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path cli = Files.writeString(root.resolve("libshroot_cli.so"), "#!/bin/sh\nprintf '%s\\n' \"$@\"; exit 42\n");
+        assertTrue(cli.toFile().setExecutable(true));
+        for (var args : List.of(List.of("exec", "--native", "./a program", "--help", "", "a ' b"),
+                List.of("--runtime", "/runtime path", "exec", "--native", "--", "-program", "--native"))) {
+            var command = new java.util.ArrayList<>(List.of("sh", "-c", GuestRuntimeCommand.BODY, "shroot"));
+            command.addAll(args);
+            var builder = new ProcessBuilder(command).redirectErrorStream(true);
+            builder.environment().remove("MAGICDESK_COMMAND_APK");
+            builder.environment().remove("MAGICDESK_COMMAND_BRIDGE");
+            builder.environment().put("MAGICDESK_GUEST_LIBRARIES", root.toString());
+            builder.environment().put("HOME", root.toString());
+            assertEquals(String.join("\n", args) + "\n", FixtureCommand.output(builder, 42, 5000));
+        }
+        assertFalse(Files.exists(root.resolve("linux")));
+    }
+
     @Test public void portableCommandsReachNativeCliWithoutRequotingOrKernelProbe() throws Exception {
         Path root = temporary.newFolder().toPath();
         Path prepare = Files.writeString(root.resolve("prepare"),

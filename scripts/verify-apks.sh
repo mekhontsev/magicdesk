@@ -47,7 +47,7 @@ for helper in uinput_bridge pty_bridge mksh curl ssh service_launcher process_si
     require_library "libmagicdesk_$helper.so"
 done
 
-for helper in guest_bootstrap guest_supervisor guest_run guest_service guest_image cli; do
+for helper in guest_bootstrap guest_supervisor guest_run guest_service guest_image guest_native cli; do
     require_library "libshroot_$helper.so"
 done
 

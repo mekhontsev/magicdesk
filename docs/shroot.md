@@ -31,6 +31,26 @@ Install, resume and manage the distribution from the **same executor**. Two
 environments called `debian` under User and Shell are independent. The picker
 labels them accordingly; MagicDesk does not silently switch identity.
 
+## Native Programs
+
+From **User** or **Shell**, run a trusted executable by path:
+
+```sh
+shroot exec --native ./probe --verbose
+```
+
+The program runs with that console's Android UID and access to its data.
+It needs execute permission and a compatible ARM64 ELF. Use a static binary
+or one built for Android with dependencies available on the device.
+An ELF built for a distribution may require its Linux loader and libraries;
+run it inside that environment instead.
+
+This command does not open a Linux environment, start a supervisor or
+change how the shell or the program launches other executables.
+For automation, [transfer the file](automation.md#file-transfers-and-updates)
+using the same host console session that will run it. An upload alone
+does not grant execute permission.
+
 ## Linux installer
 
 Choose **Install Linux** in Phone Control Panel, Start or the console's
