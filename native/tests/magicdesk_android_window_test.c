@@ -154,10 +154,16 @@ static void export_test(struct md_window *client, struct md_window *server) {
 int main(void) {
     selection_test();
     menu_test();
-    assert(md_initial_extent(600, 900) == 450);
-    assert(md_initial_extent(240, 900) == 320);
-    assert(md_initial_extent(4096, 900) == 900);
-    assert(md_initial_extent(0, 900) == 900);
+    struct md_extent size = md_initial_size(600, 240, 160);
+    assert(size.width == 450 && size.height == 320);
+    size = md_initial_size(0, 0, 160);
+    assert(size.width == 900 && size.height == 700);
+    size = md_initial_size(1920, 1080, 160);
+    assert(size.width == 900 && size.height == 700);
+    size = md_initial_size(3840, 2160, md_x11_density(3840, 508));
+    assert(size.width == 1800 && size.height == 1400);
+    size = md_initial_size(2560, 1600, 420);
+    assert(size.width == 1920 && size.height == 1200);
     const uint32_t src[] = {0x00112233, 0xffabcdef, 0xeeeeeeee, 0xff0000ff, 0xffff0000};
     uint32_t dst[4];
     md_window_pixels(dst, src, 2, 2, 3);

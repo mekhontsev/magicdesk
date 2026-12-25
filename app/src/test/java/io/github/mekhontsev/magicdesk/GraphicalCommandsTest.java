@@ -3,6 +3,7 @@ package io.github.mekhontsev.magicdesk;
 import static org.junit.Assert.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -286,7 +287,12 @@ public final class GraphicalCommandsTest {
     @Test public void managerAndBothProtocolsUseSharedPlacementAndExecution() throws Exception {
         String manager = source("GraphicalSessionsActivity");
         assertTrue(manager.contains("GraphicalSessions.start("));
-        assertTrue(manager.contains("ToolApplications.openSibling("));
+        for (String caller : List.of("GraphicalSessionsActivity", "TaskManagerActions",
+                "LinuxConnectionActivity", "AutomationGraphics"))
+            assertTrue(caller, source(caller).contains("GraphicalSessions.openWindow("));
+        var launch = RuntimeSourceFixture.methods("GraphicalSessions", "openWindow");
+        assertTrue(launch.contains("ToolApplications.openSibling("));
+        assertTrue(launch.contains("ToolApplications.open("));
         String selection = RuntimeSourceFixture.methods("GraphicalSessionsActivity", "select");
         assertFalse(selection.contains("session.watch("));
         assertFalse(selection.contains("openWindow("));

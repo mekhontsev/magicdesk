@@ -140,8 +140,9 @@ static void output_done(void *data, struct wl_output *output) {
     if (app.configured) return;
     int width = (app.rotated ? app.output_h : app.output_w) / app.output_scale;
     int height = (app.rotated ? app.output_w : app.output_h) / app.output_scale;
-    app.width = md_initial_extent(width, 900);
-    app.height = md_initial_extent(height, 700);
+    struct md_extent size = md_initial_size(width, height, 160);
+    app.width = size.width;
+    app.height = size.height;
     if (wl_compositor_get_version(app.compositor) < 6 && app.output_scale <= 4)
         app.preferred_scale = app.output_scale;
 }
@@ -349,7 +350,8 @@ static void dispatch(struct md_window *w, struct wl_display *display) {
 }
 
 int md_run(struct md_window *w) {
-    app = (struct client){.width = 900, .height = 700, .preferred_scale = 1, .output_scale = 1};
+    struct md_extent size = md_initial_size(0, 0, 160);
+    app = (struct client){.width = size.width, .height = size.height, .preferred_scale = 1, .output_scale = 1};
     struct wl_display *display = wl_display_connect(NULL);
     if (!display) { perror("MagicDesk: Wayland display"); return 1; }
     struct wl_registry *registry = wl_display_get_registry(display);

@@ -39,7 +39,8 @@ int md_run(struct md_window *window);
 void md_activate(const char *token);
 void md_request_fullscreen(bool fullscreen);
 void md_observe_fullscreen(struct md_window *window, bool fullscreen);
-int md_initial_extent(int available, int limit);
+struct md_extent { int width, height; };
+struct md_extent md_initial_size(int width, int height, int density);
 void md_send(struct md_window *window, int type, int a, int b, int c);
 void md_drop(struct md_window *window, enum md_format format, int bytes,
         void (*write)(int), void (*finish)(bool));

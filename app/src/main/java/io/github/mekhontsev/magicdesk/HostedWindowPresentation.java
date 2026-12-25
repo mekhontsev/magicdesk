@@ -263,10 +263,12 @@ final class HostedWindowPresentation {
         return java.util.List.copyOf(result);
     }
 
-    int viewerTask(int display) {
+    int viewerTask(int display, long window) {
         for (var entry : hosts.entrySet()) {
             var content = liveContent(entry.getValue());
-            if (content != null && content.wholeDesktopViewer() && entry.getValue().display == display)
+            // A nested Wayland desktop can be selected as zero or by its live toplevel.
+            if (content != null && content.wholeDesktopViewer() && entry.getValue().display == display
+                    && (window == 0 || window == content.hostedWindowId()))
                 return entry.getKey();
         }
         return -1;

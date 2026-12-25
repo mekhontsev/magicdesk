@@ -1,7 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -177,17 +175,6 @@ public final class X11Activity extends HostedViewerActivity implements
     @Override public void onMultiWindowModeChanged(boolean multiWindow, android.content.res.Configuration configuration) {
         super.onMultiWindowModeChanged(multiWindow, configuration);
         if (binding != null) binding.presentationChanged();
-    }
-
-    static void openWindow(Activity source, X11Sessions.Session selected, long id) {
-        selected.claimWindow(id);
-        ToolApplications.openSibling(source, windowIntent(source, selected, id),
-                error -> {
-                    if (error != null) {
-                        UiDialogs.builder(source).setMessage(ShellAccess.usefulMessage(error))
-                                .setPositiveButton(android.R.string.ok, null).show();
-                    }
-                });
     }
 
     @Override public void requestClose(boolean force) {

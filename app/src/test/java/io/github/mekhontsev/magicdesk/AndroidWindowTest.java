@@ -32,6 +32,36 @@ public final class AndroidWindowTest {
                 """);
     }
 
+    @Test public void onlyAnActiveDropTargetCanOccludeAnotherUid() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class LayoutParams {
+                    static final int FLAG_NOT_TOUCHABLE = 16;
+                    int flags = 8;
+                    float alpha = 1f;
+                }
+                static class Window {
+                    final LayoutParams attrs = new LayoutParams();
+                    int updates;
+                    LayoutParams getAttributes() { return attrs; }
+                    void setAttributes(LayoutParams p) {
+                        check((p.flags & 8) != 0, "lost non-focusable flag");
+                        check((p.flags & 16) == 0 ? p.alpha == 1f : p.alpha == 0f, "partial update");
+                        updates++;
+                    }
+                }
+                """ + RuntimeSourceFixture.methods("AndroidWindowDropActivity", "setReceiving") + """
+                public static void verify() {
+                    var window = new Window();
+                    for (boolean held : new boolean[]{false, true, false}) {
+                        setReceiving(window, held);
+                        check(window.attrs.flags == (held ? 8 : 24), "touchability");
+                        check(window.attrs.alpha == (held ? 1f : 0f), "window opacity");
+                    }
+                    check(window.updates == 3, "publish both attributes together");
+                }
+                """);
+    }
+
     @Test public void exportNeedsBothTheViewerReleaseAndTheLinuxDrop() throws Exception {
         RuntimeSourceFixture.verify(RuntimeSourceFixture.nestedClass("AndroidWindowDrag", "Gate") + """
             public static void verify() {

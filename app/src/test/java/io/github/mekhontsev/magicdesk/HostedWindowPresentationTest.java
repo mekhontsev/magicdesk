@@ -40,9 +40,10 @@ public final class HostedWindowPresentationTest {
             static class ContentActivity extends Activity implements HostedWindowPresentation.ContentHost {
                 HostedSurfaceView surface = new HostedSurfaceView();
                 boolean desktop;
+                long toplevel;
                 ContentActivity(int task, int display) { super(task, display); }
                 public HostedSurfaceView hostedSurface() { return surface; }
-                public long hostedWindowId() { return desktop ? 0 : 1; }
+                public long hostedWindowId() { return desktop ? toplevel : 1; }
                 public boolean wholeDesktopViewer() { return desktop; }
             }
             static class Looper { static Object getMainLooper() { return null; } }
@@ -153,9 +154,13 @@ public final class HostedWindowPresentationTest {
                 var moved=viewer(12,5);
                 int commands=TaskCommandQueue.commands;
                 owner.host(first); owner.host(second); owner.host(moved);
-                check(owner.viewerTask(5)==12 && owner.viewerTask(0)<0,"mixed viewers from different displays");
+                check(owner.viewerTask(5,0)==12 && owner.viewerTask(0,0)<0,"mixed viewers from different displays");
+                check(owner.viewerTask(5,2)<0,"offered the X11 desktop for an individual window");
+                moved.toplevel=19;
+                check(owner.viewerTask(5,19)==12 && owner.viewerTask(5,0)==12 && owner.viewerTask(5,20)<0,
+                        "nested desktop must match its own toplevel and the desktop selector");
                 moved.desktop=false;
-                check(owner.viewerTask(5)<0,"offered individual application as a desktop");
+                check(owner.viewerTask(5,0)<0 && owner.viewerTask(5,1)<0,"offered individual application as a desktop");
                 moved.desktop=true;
                 int reads=displays.reads;
                 owner.refreshHost(first); owner.refreshHost(first);
@@ -164,7 +169,7 @@ public final class HostedWindowPresentationTest {
                 first.display=-1; owner.refreshHost(first);
                 check(!first.finishing,"unknown display treated as phone");
                 moved.display=6; owner.refreshHost(moved);
-                check(owner.viewerTask(5)<0 && owner.viewerTask(6)==12,"retained the old display after movement");
+                check(owner.viewerTask(5,0)<0 && owner.viewerTask(6,19)==12,"retained the old display after movement");
                 displays.remove(5);
                 check(!moved.finishing,"move between live displays was undone");
                 displays.getDisplay(4).valid=false;

@@ -122,6 +122,9 @@ X11 WM_CLASS and Wayland app ID. No launch permission is exported.
    of that installation for this session. This never approves moving a task.
 2. Android runs the app on a private, non-secure virtual display. The client
    is an X11 toplevel or Wayland xdg-toplevel, not an Android freeform window.
+   The initial size is up to 900 by 700 logical units, normally within
+   three quarters of the available width and height. X11 converts the
+   limits to screen pixels using its DPI; Wayland uses logical units directly.
    The Linux window manager controls decorations, placement, stacking and
    focus. **F11** requests fullscreen or a return to a normal window. When
    Android reports a change in the app's immersive request, the client can
@@ -193,6 +196,8 @@ X11 selection data (including a file list, not the files) is limited to 1 MiB.
 Each authorized connection owns one task observation and one display.
 The private drag receiver starts behind the selected task. It cannot
 authorize a window or keep one open after the selected task leaves.
+Its drop target is transparent to both display and input except while
+holding an accepted drag.
 Closing removes the receiver's presentation on the UI thread before the
 service commits pending transitions and releases the display. Returning
 a borrowed task already includes that commit.
@@ -283,6 +288,8 @@ Retained X11/Wayland sessions can render without an Android Activity or display.
 **Linux graphics** lists active sessions and can attach a viewer, select
 offscreen output, request normal client closure, or force-stop the session.
 These controls share the actual protocol session owners with MCP and CLI.
+Opening a whole desktop again on the same display brings its viewer forward.
+Opening it on a different display creates a separate viewer for that display.
 Closing a whole-desktop viewer retains its session, like detaching a PTY window.
 If its display disconnects, the viewer closes instead of following Android's
 automatic move to the phone. Reopen it from **Linux graphics**. Moving it

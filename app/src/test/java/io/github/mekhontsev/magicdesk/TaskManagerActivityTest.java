@@ -65,12 +65,54 @@ public final class TaskManagerActivityTest {
     }
     @Test public void focusUsesExistingOwnershipGateways() throws Exception {
         var source=Files.readString(Path.of(RuntimeSourceFixture.MAIN+"TaskManagerActions.java"));
-        assertTrue(source.contains("MagicDeskRuntime.focusDesktopTask("));
-        assertTrue(source.contains("ApplicationTaskPlacement.showIndependent("));
+        assertTrue(source.contains("ApplicationTaskPlacement.showLive("));
         assertFalse(source.contains("TaskRepository.bringToFront("));
         var activity=Files.readString(Path.of(RuntimeSourceFixture.MAIN+"TaskManagerActivity.java"));
         assertTrue(activity.contains("mHandler.removeCallbacks(mScheduledRefresh)"));
         assertTrue(activity.contains("generation != mSessionGeneration"));
+    }
+    @Test public void reopeningKeepsOwnershipUnlessExplicitlyChanged() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class TaskRepository {
+                    static class TaskEntry { int displayId=5, taskId=42; boolean managed; }
+                    record ActionResult(boolean success, String message) {}
+                    interface ActionCallback { void onComplete(ActionResult result); }
+                }
+                static class ToolLaunchTarget { boolean desktop; }
+                static class DesktopLaunchPresentation {
+                    static DesktopLaunchPresentation automatic() { return new DesktopLaunchPresentation(); }
+                }
+                static int focused, independent, moved;
+                static boolean isManaged(TaskRepository.TaskEntry task) { return task.managed; }
+                static class MagicDeskRuntime {
+                    static void focusDesktopTask(int display, int id, TaskRepository.ActionCallback callback) {
+                        check(display == 5 && id == 42, "wrong viewer");
+                        focused++;
+                    }
+                }
+                static void raiseIndependent(TaskRepository.TaskEntry live) {
+                    independent++;
+                }
+                static void place(TaskRepository.TaskEntry live, ToolLaunchTarget requested, String uniqueId,
+                        DesktopLaunchPresentation presentation, TaskRepository.ActionCallback callback) {
+                    check("display:5".equals(uniqueId), "lost destination identity");
+                    moved++;
+                }
+                """ + RuntimeSourceFixture.methods("ApplicationTaskPlacement", "showLive") + """
+                public static void verify() throws Exception {
+                    var task = new TaskRepository.TaskEntry();
+                    var target = new ToolLaunchTarget();
+                    for (boolean managed : new boolean[]{false,true}) {
+                        task.managed = managed;
+                        showLive(task,null,null,r -> check(r.success(),"raise failed"));
+                        target.desktop = managed;
+                        showLive(task,target,"display:5",r -> check(r.success(),"raise failed"));
+                        target.desktop = !managed;
+                        showLive(task,target,"display:5",r -> check(r.success(),"move failed"));
+                    }
+                    check(independent == 2 && focused == 2 && moved == 2, "did not preserve task ownership");
+                }
+                """);
     }
     private static void verify(String scenario) throws Exception {
         RuntimeSourceFixture.verify("""

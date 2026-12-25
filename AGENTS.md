@@ -153,9 +153,10 @@ Follow [verification by layer](CONTRIBUTING.md#verification). Run focused
 tests and the affected workflows. Never weaken assertions to pass a device.
 
 - Shared tools and automation: exercise their end-to-end paths without Desktop.
-- Window/focus changes: require phone and simulated desktop self-tests with
-  zero failures. Shared task-area ownership or display lifecycle also requires
-  a wired self-test. A simulated display cannot qualify physical hardware.
+- Test callers of unchanged window APIs through their workflows. Changes to
+  window management or focus semantics require phone and simulated self-tests
+  with zero failures. Shared task-area ownership or display lifecycle changes
+  also require a wired self-test.
 - Minimum SDK changes: run Lint and build checks at the actual minimum.
   Report missing device coverage. A debug framework override on newer Android
   cannot establish compatibility with an older release.

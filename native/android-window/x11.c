@@ -79,9 +79,9 @@ static bool create_window(struct md_window *w) {
             | XCB_EVENT_MASK_KEY_PRESS | XCB_EVENT_MASK_KEY_RELEASE | XCB_EVENT_MASK_POINTER_MOTION
             | XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_LEAVE_WINDOW
             | XCB_EVENT_MASK_PROPERTY_CHANGE;
-    int width = md_initial_extent(screen->width_in_pixels, 900);
-    int height = md_initial_extent(screen->height_in_pixels, 700);
-    xcb_create_window(x, app.depth, app.id, screen->root, 0, 0, width, height, 0,
+    app.density = md_x11_density(screen->width_in_pixels, screen->width_in_millimeters);
+    struct md_extent size = md_initial_size(screen->width_in_pixels, screen->height_in_pixels, app.density);
+    xcb_create_window(x, app.depth, app.id, screen->root, 0, 0, size.width, size.height, 0,
             XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual, XCB_CW_EVENT_MASK, &mask);
     xcb_create_gc(x, app.gc, app.id, 0, NULL);
     app.protocols = atom("WM_PROTOCOLS");
@@ -106,8 +106,7 @@ static bool create_window(struct md_window *w) {
             XCB_ATOM_WM_SIZE_HINTS, 32, 18, hints);
     x11_drop_open(w, x, app.id);
     xcb_map_window(x, app.id);
-    app.density = md_x11_density(screen->width_in_pixels, screen->width_in_millimeters);
-    md_size(w, width, height, 1, app.density);
+    md_size(w, size.width, size.height, 1, app.density);
     return true;
 }
 

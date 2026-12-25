@@ -125,17 +125,32 @@ final class ApplicationTaskPlacement {
         if (isManaged(task)) throw new IOException("task now belongs to Desktop");
     }
 
+    /** On the task queue, immediately after resolving and validating the live task. */
+    static void showLive(TaskRepository.TaskEntry live, ToolLaunchTarget requested, String uniqueId,
+            TaskRepository.ActionCallback callback) throws IOException {
+        boolean managed = isManaged(live);
+        if (requested != null && managed != requested.desktop)
+            place(live, requested, uniqueId, DesktopLaunchPresentation.automatic(), callback);
+        else if (managed) MagicDeskRuntime.focusDesktopTask(live.displayId, live.taskId, callback);
+        else {
+            raiseIndependent(live);
+            callback.onComplete(new TaskRepository.ActionResult(true, "show requested"));
+        }
+    }
+
+    private static void raiseIndependent(TaskRepository.TaskEntry task) throws IOException {
+        if (DesktopOperations.isSessionTransitionInProgress()) throw new IOException("desktop transition is in progress");
+        ShellAccess.moveOrdinaryTask(task, task.displayId,
+                task.isFreeform() && task.hasBounds() ? new Rect(task.bounds) : null);
+    }
+
     static void showIndependent(final TaskRepository.TaskEntry requested, final DesktopDisplayInfo display,
             final TaskRepository.ActionCallback callback) {
         TaskCommandQueue.execute(() -> {
             try {
-                if (DesktopOperations.isSessionTransitionInProgress()) {
-                    throw new IOException("desktop transition is in progress");
-                }
                 final var task = requireLive(requested);
                 requireIndependent(task, display);
-                ShellAccess.moveOrdinaryTask(task, task.displayId,
-                        task.isFreeform() && task.hasBounds() ? new Rect(task.bounds) : null);
+                raiseIndependent(task);
             } catch (IOException | RuntimeException error) {
                 callback.onComplete(new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error)));
                 return;

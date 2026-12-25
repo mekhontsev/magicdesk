@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager.LayoutParams;
 import android.widget.ImageView;
 import java.util.concurrent.CountDownLatch;
@@ -113,7 +114,7 @@ public final class AndroidWindowDropActivity extends Activity {
         drag = owner;
         presentation = new Presentation(this, display, android.R.style.Theme_Material_Dialog_NoActionBar);
         var window = presentation.getWindow();
-        window.addFlags(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCHABLE);
+        window.addFlags(LayoutParams.FLAG_NOT_FOCUSABLE);
         window.clearFlags(LayoutParams.FLAG_DIM_BEHIND);
         window.setWindowAnimations(0);
         window.setBackgroundDrawableResource(android.R.color.transparent);
@@ -122,9 +123,20 @@ public final class AndroidWindowDropActivity extends Activity {
         target.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         target.setOnDragListener((v, event) -> owner.event(this, window, target, event));
         presentation.setContentView(target);
+        setReceiving(window, false);
         presentation.show();
         int extent = Math.round(32 * target.getResources().getDisplayMetrics().density);
         window.setLayout(extent, extent);
+    }
+
+    static void setReceiving(Window window, boolean active) {
+        // Android checks the window's opacity, not its transparent background,
+        // before passing a touch through to another UID.
+        var attrs = window.getAttributes();
+        attrs.alpha = active ? 1f : 0f;
+        if (active) attrs.flags &= ~LayoutParams.FLAG_NOT_TOUCHABLE;
+        else attrs.flags |= LayoutParams.FLAG_NOT_TOUCHABLE;
+        window.setAttributes(attrs);
     }
 
     private void retire() {

@@ -12,7 +12,6 @@ import android.os.RemoteException;
 import android.view.DragAndDropPermissions;
 import android.view.DragEvent;
 import android.view.Window;
-import android.view.WindowManager.LayoutParams;
 import android.widget.ImageView;
 import java.io.IOException;
 import java.util.function.Consumer;
@@ -156,7 +155,7 @@ final class AndroidWindowDrag {
 
         void start(boolean text) {
             target.setImageResource(R.drawable.ic_file_copy);
-            window.clearFlags(LayoutParams.FLAG_NOT_TOUCHABLE);
+            AndroidWindowDropActivity.setReceiving(window, true);
             // EVENT_WAIT: a missing release, drop, confirmation or read expires the transfer.
             MAIN.postDelayed(timeout, 30000);
             worker.post(() -> {
@@ -227,7 +226,7 @@ final class AndroidWindowDrag {
             if (!held) return;
             held = false;
             surface.endHeldDrag(release);
-            window.addFlags(LayoutParams.FLAG_NOT_TOUCHABLE);
+            AndroidWindowDropActivity.setReceiving(window, false);
             target.setImageDrawable(null);
         }
 

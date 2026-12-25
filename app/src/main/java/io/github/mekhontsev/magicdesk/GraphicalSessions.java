@@ -3,6 +3,7 @@ package io.github.mekhontsev.magicdesk;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -319,17 +320,44 @@ final class GraphicalSessions {
         }
     }
 
-    static void showViewer(Activity source, Session session, BuiltInWindowLauncher.Callback done) {
-        if (source.getDisplay() != null) {
-            int display = source.getDisplay().getDisplayId();
-            int task = session.presentation().viewerTask(display);
-            if (task >= 0 && InteractiveActivityLaunch.showOwnTask(source, task, display,
-                    DesktopLaunchPresentation.automatic()) == InteractiveActivityLaunch.OwnTaskResult.SHOWN) {
+    static void openWindow(Activity source, Session session, long window, BuiltInWindowLauncher.Callback done) {
+        int display = source.getDisplay() == null ? 0 : source.getDisplay().getDisplayId();
+        if (!showViewer(source, session, window, display, null, null, done))
+            ToolApplications.openSibling(source, session.windowIntent(source, window), done);
+    }
+
+    static void openWindow(Context context, Session session, long window, ToolLaunchTarget target,
+            String uniqueId, BuiltInWindowLauncher.Callback done) {
+        if (!showViewer(context, session, window, target.displayId, target, uniqueId, done))
+            ToolApplications.open(context, session.windowIntent(context, window), target, uniqueId, done);
+    }
+
+    private static boolean showViewer(Context context, Session session, long window, int display,
+            ToolLaunchTarget target, String uniqueId, BuiltInWindowLauncher.Callback done) {
+        if (!session.desktop()) return false;
+        int taskId = session.presentation().viewerTask(display, window);
+        if (taskId < 0) return false;
+        if (target == null) {
+            var local = InteractiveActivityLaunch.showOwnTask(context, taskId, display, DesktopLaunchPresentation.automatic());
+            if (local == InteractiveActivityLaunch.OwnTaskResult.MISSING) return false;
+            if (local == InteractiveActivityLaunch.OwnTaskResult.SHOWN) {
                 done.onComplete(null);
-                return;
+                return true;
             }
         }
-        ToolApplications.openSibling(source, session.windowIntent(source, 0), done);
+        // A live viewer owns this output. A failed raise must not open a second consumer.
+        TaskCommandQueue.execute(() -> {
+            try {
+                if (target != null) target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
+                InteractiveActivityLaunch.requireDestination(context, display, uniqueId);
+                var live = TaskRepository.findLiveTask(display, taskId);
+                if (live == null || live.displayId != display || !context.getPackageName().equals(live.packageName)
+                        || !TaskRepository.isTransferable(live)) throw new IOException("Viewer has closed or moved");
+                ApplicationTaskPlacement.showLive(live, target, uniqueId, result ->
+                        BuiltInWindowLauncher.complete(context, done, result.success ? null : new IOException(result.message)));
+            } catch (IOException | RuntimeException error) { BuiltInWindowLauncher.complete(context, done, error); }
+        });
+        return true;
     }
 
     private GraphicalSessions() { }

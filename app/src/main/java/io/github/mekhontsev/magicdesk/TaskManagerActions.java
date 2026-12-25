@@ -104,7 +104,7 @@ final class TaskManagerActions {
             final var session = requireGraphics(id);
             if (window != 0 && applicationWindows(session).stream().noneMatch(item -> item.id() == window))
                 throw new IllegalStateException("Graphical window has closed");
-            ToolApplications.openSibling(activity, session.windowIntent(activity, window), this::result);
+            GraphicalSessions.openWindow(activity, session, window, this::result);
         } catch (RuntimeException error) { result(error); }
     }
 
@@ -140,9 +140,7 @@ final class TaskManagerActions {
         TaskCommandQueue.execute(() -> {
             try {
                 final var live = ApplicationTaskPlacement.requireLive(task);
-                if (ApplicationTaskPlacement.isManaged(live))
-                    MagicDeskRuntime.focusDesktopTask(live.displayId, live.taskId, this::taskResult);
-                else ApplicationTaskPlacement.showIndependent(live, null, this::taskResult);
+                ApplicationTaskPlacement.showLive(live, null, null, this::taskResult);
             } catch (IOException | RuntimeException error) { result(error); }
         });
     }

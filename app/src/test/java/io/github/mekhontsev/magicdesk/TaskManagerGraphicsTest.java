@@ -135,6 +135,9 @@ public final class TaskManagerGraphicsTest {
                 static class GraphicalSessions {
                     static final Map<String,Session> sessions=new HashMap<>();
                     static Session find(String id){return sessions.get(id);}
+                    static void openWindow(Object activity, Session session, long window, java.util.function.Consumer<Throwable> result) {
+                        ToolApplications.openSibling(activity,session.windowIntent(activity,window),result);
+                    }
                     record Window(long id,String title,boolean mapped) {}
                     static class Session {
                         String id,protocol; boolean application,stopped,ready=true;

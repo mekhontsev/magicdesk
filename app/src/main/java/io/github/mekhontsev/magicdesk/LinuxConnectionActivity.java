@@ -39,7 +39,7 @@ public final class LinuxConnectionActivity extends Activity {
             var extras=getIntent().getExtras();
             if (extras!=null && extras.containsKey(LinuxConnectionContract.VIEWER_CONNECTION)) {
                 var session=LinuxConnections.viewer(extras.getBinder(LinuxConnectionContract.VIEWER_CONNECTION),uid,caller);
-                GraphicalSessions.showViewer(this,session,error -> {
+                GraphicalSessions.openWindow(this,session,0,error -> {
                     if (error==null) setResult(RESULT_OK);
                     else setResult(RESULT_CANCELED,new Intent().putExtra("error",ShellAccess.usefulMessage(error)));
                     finish();

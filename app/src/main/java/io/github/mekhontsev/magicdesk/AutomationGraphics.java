@@ -8,15 +8,16 @@ final class AutomationGraphics {
     static DesktopAutomationResult execute(String operation, JSONObject args, AutomationOperations operations) {
         if (operation.equals("graphics.inspect_window")) return AutomationGraphicsInspection.inspect(args);
         if (operation.equals("graphics.open_window")) {
-            var prepared = AutomationMainThread.submit(() -> {
-                var session = requireSession(args);
-                long window = AutomationJsonArguments.requiredLong(args, "windowId");
-                if (window < 0 || (window == 0 && !session.desktop())
-                        || (window != 0 && session.windows().stream().noneMatch(item -> item.id() == window)))
-                    throw new IllegalArgumentException("Select a live window from graphics.list");
-                return session.windowIntent(MagicDeskApplication.applicationContext(), window);
-            });
-            return AutomationMainThread.await(prepared, operation, true, intent -> AutomationToolWindows.open(intent, args));
+            return AutomationToolWindows.open(args, false, (context, target, uniqueId, done) ->
+                    AutomationMainThread.submit(() -> {
+                        var session = requireSession(args);
+                        long window = AutomationJsonArguments.requiredLong(args, "windowId");
+                        if (window < 0 || (window == 0 && !session.desktop())
+                                || (window != 0 && session.windows().stream().noneMatch(item -> item.id() == window)))
+                            throw new IllegalArgumentException("Select a live window from graphics.list");
+                        GraphicalSessions.openWindow(context, session, window, target, uniqueId, done);
+                        return null;
+                    }).whenComplete((unused, error) -> { if (error != null) done.onComplete(error); }));
         }
         return AutomationMainThread.await(AutomationMainThread.submit(() -> {
             var context = MagicDeskApplication.applicationContext();

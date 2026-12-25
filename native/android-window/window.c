@@ -8,10 +8,16 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
-int md_initial_extent(int available, int limit) {
+static int initial_extent(int available, int logical, int density) {
+    int limit = (logical * density + 80) / 160;
     if (available <= 0) return limit;
     int extent = available - available / 4;
     return extent < 320 ? 320 : extent > limit ? limit : extent;
+}
+
+// X11 offers screen pixels; Wayland offers logical units before buffer scaling.
+struct md_extent md_initial_size(int width, int height, int density) {
+    return (struct md_extent){initial_extent(width, 900, density), initial_extent(height, 700, density)};
 }
 
 void md_send(struct md_window *w, int type, int a, int b, int c) {

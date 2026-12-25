@@ -112,7 +112,7 @@ final class BuiltInWindowLauncher {
         });
     }
 
-    private static void complete(
+    static void complete(
             final Context context,
             final Callback callback,
             final Throwable error) {

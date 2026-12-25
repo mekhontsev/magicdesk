@@ -243,7 +243,7 @@ public final class GraphicalSessionsActivity extends Activity {
 
     private void openWindow(long id) {
         if (session == null) return;
-        try { ToolApplications.openSibling(this, session.windowIntent(this, id), error -> { if (error != null) showError(error); }); }
+        try { GraphicalSessions.openWindow(this, session, id, error -> { if (error != null) showError(error); }); }
         catch (RuntimeException error) { showError(error); }
     }
 

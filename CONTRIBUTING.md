@@ -246,10 +246,12 @@ Termux UID, without installing the APK or accessing an existing library.
 
 Debug and pull-request builds do not require release-signing credentials.
 
-Choose device verification by the changed layer. Shared tools and automation
+Choose device verification by the behavior changed. Shared tools and automation
 need their actual workflows without Desktop; Android 11-14 cannot run Desktop
-self-tests. Window/focus work needs phone and simulated self-tests, and shared
-area/display ownership also needs wired coverage. A simulated display on newer
+self-tests. Test new uses of existing window APIs through the affected workflows.
+Changes to window management or focus semantics require phone and simulated
+self-tests with zero failures. Changes to shared task-area ownership or display
+lifecycle also require a wired self-test. A simulated display on newer
 Android does not emulate an older OS. Documentation-only changes need link,
 contract and diff checks rather than an APK installation.
 
