@@ -113,8 +113,8 @@ attaches a new client without restarting its programs.
 
 User and Shell sessions use MagicDesk's bundled mksh. Up/Down recalls commands
 from earlier sessions; `fc -l` lists the shell history. Each actual executor
-stores its own history in `$XDG_STATE_HOME/shell_history`
-(`$HOME/files/state/shell_history`). This retains commands, not
+stores its own history in `$MAGICDESK_ROOT/files/state/shell_history`.
+This retains commands, not
 running programs or their output: APK replacement still ends local PTYs.
 Commands containing secrets can be saved; `unset HISTFILE` disables disk history
 for the current shell. Termux and Linux shells keep their own history settings.

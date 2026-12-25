@@ -1279,9 +1279,9 @@
     <string name="volume_status_muted">Volume silenciado</string>
     <string name="volume_status_level">Volume %1$d%%</string>
     <string name="action_use_system_wallpaper">Usar o plano de fundo do Android</string>
-    <string name="capsule_preparing">Preparando o aplicativo Linux…</string>
-    <string name="capsule_uninstall">Desinstalar o aplicativo Linux</string>
-    <string name="capsule_uninstall_data">Desinstalar %1$s e excluir os arquivos privados do Linux? O ambiente original no MagicDesk será mantido. Para preservar as alterações, primeiro exporte um backup no aplicativo.</string>
+    <string name="capsule_preparing">Preparando cápsula…</string>
+    <string name="capsule_uninstall">Desinstalar cápsula</string>
+    <string name="capsule_uninstall_data">Desinstalar %1$s e excluir seus arquivos? Para mantê-los, exporte a cápsula primeiro.</string>
     <string name="linux_install_title">Instalar Linux</string>
     <string name="linux_install_loading">Baixando o ShrootKit mais recente e lendo suas distribuições…</string>
     <string name="linux_install_catalog_failed">O instalador não conseguiu listar as distribuições: %1$s</string>
@@ -1389,7 +1389,8 @@
     <string name="linux_install_stage_complete">Concluído</string>
     <string name="linux_install_no_result">O instalador terminou sem resultado (status %1$d). Veja os detalhes abaixo.</string>
     <string name="capsule_list">Cápsulas</string>
-    <string name="capsule_update">Atualizar cápsula Linux</string>
+    <string name="capsule_update">Atualizar cápsula</string>
     <string name="capsule_list_empty">Nenhuma cápsula instalada com esta chave do MagicDesk neste perfil.</string>
-    <string name="capsule_update_data">%1$s será interrompido durante a atualização. Os arquivos do Linux e as configurações serão mantidos.</string>
+    <string name="capsule_update_data">%1$s será interrompido durante a atualização. Os arquivos e as configurações serão mantidos.</string>
+    <string name="capsule_create">Nova cápsula Native</string>
 </resources>

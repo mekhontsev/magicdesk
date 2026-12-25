@@ -13,7 +13,7 @@ public final class StandaloneNetwork {
         if (!allowed(context)) return GuestNetworkProfile.forSettings(GuestNetworkProfile.Mode.NONE,List.of());
         return GuestNetworkProfile.fromSettings(context.getSharedPreferences("linux-network",Context.MODE_PRIVATE).getString("profile",null));
     }
-    static void write(Context context,GuestNetworkProfile profile) throws IOException {
+    public static void write(Context context,GuestNetworkProfile profile) throws IOException {
         if (!context.getSharedPreferences("linux-network",Context.MODE_PRIVATE).edit().putString("profile",profile.settings()).commit())
             throw new IOException("Cannot save network settings");
     }

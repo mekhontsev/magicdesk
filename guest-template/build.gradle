@@ -21,12 +21,20 @@ android {
             if (project.hasProperty('magicDeskFolderPeer')) applicationIdSuffix '.peer'
         }
         offline { initWith release; matchingFallbacks = ['release'] }
+        host { initWith release; matchingFallbacks = ['release'] }
+        hostOffline { initWith release; matchingFallbacks = ['release'] }
     }
+}
+// The same host-only component set applies with or without network permission.
+androidComponents.onVariants(androidComponents.selector().withBuildType("hostOffline")) { variant ->
+    variant.sources.manifests.addStaticManifestFile("src/host/AndroidManifest.xml")
+    variant.sources.manifests.addStaticManifestFile("src/offline/AndroidManifest.xml")
 }
 dependencies {
     implementation project(':terminal-runtime')
     implementation project(':connection-runtime')
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
 
 def icon = tasks.register('prepareTemplateIcon', Sync) {

@@ -1,7 +1,5 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
-import io.github.mekhontsev.magicdesk.ByteStreams;
-
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -34,15 +32,9 @@ final class HostConnection implements Closeable {
         boolean scoped() { return automation || internet || windows; }
     }
 
-    HostConnection(Context context, CapsuleLaunch launch, Runnable ended) throws Exception {
+    HostConnection(Context context, String hostPackage, CapsuleLaunch launch, Runnable ended) throws Exception {
         this.launch = launch;
-        try (var input = context.getAssets().open("environment.json")) {
-            byte[] bytes = ByteStreams.readUpTo(input, 65537);
-            if (bytes.length > 65536) throw new IOException("Linux application configuration is too large");
-            var config = new org.json.JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
-            if (config.getInt("format") != 1) throw new IOException("Unsupported Linux application configuration");
-            hostPackage = config.getString("hostPackage");
-        }
+        this.hostPackage = hostPackage;
         int uid = context.getPackageManager().getPackageUid(hostPackage, 0);
         temporary=java.nio.file.Files.createDirectories(context.getCacheDir().toPath().resolve("tmp"));
         endpoints = new UnixEndpointBroker(uid, temporary, this::close);

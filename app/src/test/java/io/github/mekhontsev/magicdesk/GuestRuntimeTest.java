@@ -52,7 +52,7 @@ public class GuestRuntimeTest {
             var builder = new ProcessBuilder(command).redirectErrorStream(true);
             builder.environment().remove("MAGICDESK_COMMAND_APK");
             builder.environment().remove("MAGICDESK_COMMAND_BRIDGE");
-            builder.environment().put(CommandShellEnvironment.EXEC_ROOT, "/private");
+            builder.environment().put(NativeShell.EXEC_ROOT, "/private");
             builder.environment().put("MAGICDESK_GUEST_LIBRARIES", root.toString());
             builder.environment().put("HOME", root.toString());
             assertEquals(String.join("\n", args) + "\n", FixtureCommand.output(builder, 42, 5000));

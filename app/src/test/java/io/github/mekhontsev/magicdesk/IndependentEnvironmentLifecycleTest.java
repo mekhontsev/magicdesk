@@ -83,7 +83,7 @@ public final class IndependentEnvironmentLifecycleTest {
                 static class Terminal { void attach(EnvironmentService service) { } }
                 static class Base { protected void onActivityResult(int request,int result,Intent data) { } }
                 static class Activity extends Base {
-                    static final int RESULT_OK=-1, VIEWER=12;
+                    static final int RESULT_OK=-1, VIEWER=12, CONNECT=5, IMPORT=1, BACKUP=7, EXPORT=10, RESTORE=16;
                     void showError(String message) { throw new AssertionError(message); }
                     EnvironmentService service;
                     Terminal terminal=new Terminal();
@@ -119,7 +119,7 @@ public final class IndependentEnvironmentLifecycleTest {
                         }
                     }
                     var actions=Map.of(1,EnvironmentService.Archive.IMPORT,7,EnvironmentService.Archive.BACKUP,
-                            10,EnvironmentService.Archive.TRANSFER);
+                            10,EnvironmentService.Archive.TRANSFER,16,EnvironmentService.Archive.RESTORE);
                     for (var route : actions.entrySet()) for (boolean bound : new boolean[]{false,true}) {
                         for (boolean accept : new boolean[]{false,true}) {
                             var activity=new Activity();
@@ -161,6 +161,8 @@ public final class IndependentEnvironmentLifecycleTest {
                     OperationResources operation;
                     Object terminal=new Object();
                     Object host;
+                    enum CapsuleProfile { LINUX,NATIVE,FULL }
+                    CapsuleProfile running=CapsuleProfile.LINUX;
                     boolean closed;
                     CapsuleConnection link=CapsuleConnection.NONE;
                     record Grant(boolean scoped) {}
@@ -169,7 +171,10 @@ public final class IndependentEnvironmentLifecycleTest {
                     Launch launch=new Launch(false);
                     void disconnectHost() { host=null; }
                     int replacements;
-                    void startTerminal() { replacements++; }
+                    void startTerminal(CapsuleProfile profile) {
+                        check(profile==CapsuleProfile.LINUX,"Replaced host grant used outside Linux");
+                        replacements++;
+                    }
                     String status="Starting Linux";
                     int notifications;
                     void notifyChanged() { notifications++; }
@@ -194,7 +199,7 @@ public final class IndependentEnvironmentLifecycleTest {
                             check(released[0]==1,"PTY ownership was not released exactly once");
                             check(service.main.callbacks.size()==1,"Missing or duplicate completion");
                             service.main.callbacks.remove().run();
-                            check(!service.active() && service.terminal==null,"Completion retained the operation");
+                            check(!service.active() && service.terminal==null && service.running==null,"Completion retained the operation");
                             check(service.notifications==1,"Completion was not published");
                             check(service.status.equals(cancel || failure==null ? "Session ended" : failure.toString()),
                                     "Cancellation/EOF/error status was lost: "+service.status);

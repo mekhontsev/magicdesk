@@ -62,6 +62,24 @@ public final class LinuxFileAccessTest {
         }
     }
 
+    @Test public void commandExitHandsOffToAnotherHelperOrCommandOnlyAfterEof() throws Exception {
+        for (boolean helper : new boolean[]{false,true}) {
+            try (var owner=LinuxFileAccess.command(STORE)) {
+                var next=new FutureTask<Void>(() -> {
+                    if (helper) LinuxFileAccess.start(STORE,()->{}).exited();
+                    else try (var command=LinuxFileAccess.command(STORE)) { }
+                    return null;
+                });
+                new Thread(next).start();
+                // EVENT_WAIT: neither a grant nor a spurious busy error may precede EOF.
+                assertThrows(java.util.concurrent.TimeoutException.class,()->next.get(50,TimeUnit.MILLISECONDS));
+                try (var independent=LinuxFileAccess.exclusive("other")) { owner.close(); }
+                // EVENT_WAIT: EOF makes the same scope available without a retry.
+                next.get(5,TimeUnit.SECONDS);
+            }
+        }
+    }
+
     @Test public void interruptReopensAdmissionButDoesNotReviveARetiredHelper() throws Exception {
         var helper = LinuxFileAccess.start(STORE, () -> Thread.currentThread().interrupt());
         helper.idle();

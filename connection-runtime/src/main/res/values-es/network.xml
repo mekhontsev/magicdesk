@@ -11,6 +11,6 @@
     <string name="net_external">Permitir conexiones desde otros dispositivos</string>
     <string name="net_range">Introduce un puerto entre 1 y 65535</string>
     <string name="net_apk_permission">Permitir acceso a la red</string>
-    <string name="net_apk_choice">Sin este permiso, Android bloquea los sockets de red directos de toda la aplicación Linux.</string>
+    <string name="net_apk_choice">Sin este permiso, Android bloquea el acceso directo a la red de toda la cápsula.</string>
     <string name="net_prepare">Preparar APK</string>
 </resources>

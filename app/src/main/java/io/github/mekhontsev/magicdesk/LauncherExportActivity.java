@@ -36,9 +36,11 @@ public final class LauncherExportActivity extends Activity {
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     var picker=UiDialogs.builder(activity).setTitle(R.string.capsule_list)
+                            .setPositiveButton(R.string.capsule_create,(d,i) -> nameCapsule(activity))
                             .setNegativeButton(android.R.string.cancel,null);
                     if (entries.isEmpty()) picker.setMessage(R.string.capsule_list_empty);
-                    else picker.setItems(entries.stream().map(e -> e.label()+"\n"+e.packageName(context.getPackageName()))
+                    else picker.setItems(entries.stream().map(e -> e.label()+" ("+
+                            (e.target().capsuleType()==CapsuleType.NATIVE ? "Native" : "Linux")+")\n"+e.packageName(context.getPackageName()))
                             .toArray(String[]::new), (d,i) -> activity.startActivity(intents.get(i)));
                     picker.show();
                 });
@@ -46,6 +48,24 @@ public final class LauncherExportActivity extends Activity {
                 activity.runOnUiThread(() -> android.widget.Toast.makeText(context,ShellAccess.usefulMessage(error),
                         android.widget.Toast.LENGTH_LONG).show());
             }
+        });
+    }
+
+    private static void nameCapsule(Activity activity) {
+        var input = new android.widget.EditText(activity);
+        input.setHint(R.string.command_app_name);
+        input.setSingleLine();
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
+        var prompt=UiDialogs.builder(activity).setTitle(R.string.capsule_create).setView(input)
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,null).show();
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                var target=LauncherTarget.nativeCapsule(input.getText().toString(),AppProfile.current(activity).serialNumber);
+                activity.startActivity(new Intent(activity,LauncherExportActivity.class)
+                        .putExtra("target",target.json().toString()));
+                prompt.dismiss();
+            } catch (IllegalArgumentException invalid) { input.setError(activity.getString(R.string.command_app_name)); }
+            catch (org.json.JSONException error) { input.setError(error.getMessage()); }
         });
     }
 
@@ -95,7 +115,8 @@ public final class LauncherExportActivity extends Activity {
                 }
             }
             model.changed = this::render;
-            var builder = UiDialogs.builder(this).setTitle(model.environment() ? R.string.guest_install_application : R.string.launcher_export_title)
+            var builder = UiDialogs.builder(this).setTitle(model.target.capsuleType()==CapsuleType.NATIVE ? R.string.capsule_create
+                    : model.environment() ? R.string.guest_install_application : R.string.launcher_export_title)
                     .setMessage(preparingMessage())
                     .setPositiveButton(R.string.launcher_export_install, null)
                     .setNeutralButton(model.environment() ? R.string.capsule_uninstall : R.string.launcher_export_remove, null)
@@ -307,7 +328,7 @@ public final class LauncherExportActivity extends Activity {
         boolean forgotten;
         LauncherExports.Prepared unclaimed;
         Model(android.content.Context context, LauncherTarget target) { this.context = context; this.target = target; }
-        boolean environment() { return target.source().equals("environment"); }
+        boolean environment() { return target.capsule(); }
 
         void forget(String exportId) {
             if (removing != null || forgotten) return;

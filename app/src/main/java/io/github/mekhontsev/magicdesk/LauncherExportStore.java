@@ -20,7 +20,10 @@ final class LauncherExportStore {
                     || certificate == null || !certificate.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("Invalid launcher export");
         }
-        String packageName(String host) { return host + (target.source().equals("environment") ? ".linux.e" : ".launcher.e") + id; }
+        String packageName(String host) {
+            return host + (target.capsuleType()==CapsuleType.NATIVE ? ".capsule.e"
+                    : target.capsule() ? ".linux.e" : ".launcher.e") + id;
+        }
     }
 
     private final Path directory;

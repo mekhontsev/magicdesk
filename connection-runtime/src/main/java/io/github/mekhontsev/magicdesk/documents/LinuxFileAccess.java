@@ -23,12 +23,18 @@ public final class LinuxFileAccess {
     }
 
     private final class Reservation implements Closeable {
+        // A command returns as soon as its process exits. Another thread observes socket EOF.
+        private final CompletableFuture<Void> released;
+
+        Reservation(boolean external) { released=external ? new CompletableFuture<>() : null; }
+
         @Override public void close() {
             synchronized (stores) {
                 if (reservation != this) return;
                 reservation = null;
                 prune();
             }
+            if (released!=null) released.complete(null);
         }
     }
 
@@ -62,27 +68,61 @@ public final class LinuxFileAccess {
         }
     }
 
-    static Helper start(String scope, Runnable disconnect) throws IOException {
+    private interface Admission<T> { T acquire(LinuxFileAccess access) throws IOException; }
+
+    private static <T> T admit(String scope, Admission<T> request) throws IOException {
+        CompletableFuture<Void> release;
         synchronized (stores) {
-            var access = stores.computeIfAbsent(scope, LinuxFileAccess::new);
-            if (access.reservation != null) throw new IOException("Linux store in exclusive use");
+            var access=stores.computeIfAbsent(scope,LinuxFileAccess::new);
+            if (access.reservation==null) return request.acquire(access);
+            release=access.reservation.released;
+        }
+        if (release!=null) {
+            // EVENT_WAIT: allow the owner thread to deliver command EOF. A live or
+            // superseding owner still wins; never wait under the registry lock.
+            try { release.get(1,TimeUnit.SECONDS); }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted waiting for Linux store",interrupted);
+            } catch (ExecutionException | TimeoutException busy) {
+                throw new IOException("Linux store in exclusive use",busy);
+            }
+            synchronized (stores) {
+                var access=stores.computeIfAbsent(scope,LinuxFileAccess::new);
+                if (access.reservation==null) return request.acquire(access);
+            }
+        }
+        throw new IOException("Linux store in exclusive use");
+    }
+
+    static Helper start(String scope, Runnable disconnect) throws IOException {
+        return admit(scope,access -> {
             var helper = access.new Helper(disconnect);
             access.helpers.add(helper);
             return helper;
-        }
+        });
     }
 
     public static Closeable exclusive(String scope) throws IOException {
-        Reservation reservation;
-        Helper[] idle;
-        synchronized (stores) {
-            var access = stores.computeIfAbsent(scope, LinuxFileAccess::new);
-            if (access.reservation != null || access.helpers.stream().anyMatch(h -> h.active))
+        return exclusive(scope,false);
+    }
+
+    public static Closeable command(String scope) throws IOException {
+        return exclusive(scope,true);
+    }
+
+    private static Closeable exclusive(String scope,boolean external) throws IOException {
+        record Pending(Reservation reservation, Helper[] idle) {}
+        var pending=admit(scope,access -> {
+            if (access.helpers.stream().anyMatch(h -> h.active))
                 throw new IOException("Linux files are in use");
-            idle = access.helpers.toArray(new Helper[0]);
-            reservation = access.reservation = access.new Reservation();
+            var idle = access.helpers.toArray(new Helper[0]);
+            access.reservation = access.new Reservation(external);
             for (Helper helper : idle) helper.retired = true;
-        }
+            return new Pending(access.reservation,idle);
+        });
+        var idle=pending.idle();
+        var reservation=pending.reservation();
         try {
             if (idle.length != 0) {
                 var exits = new CompletableFuture<?>[idle.length];

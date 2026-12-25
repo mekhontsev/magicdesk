@@ -20,12 +20,45 @@ public final class RuntimeDataPathsTest {
         assertEquals("linux", local.root().relativize(local.linux()).toString());
         var environment = new HashMap<String, String>();
         environment.put("FPATH", "/foreign/functions");
-        ShellExecutionEnvironment.apply(environment, 1210647, false, local, "/apk/libmagicdesk_mksh.so");
+        NativeShell.apply(environment, 1210647, false, local, "/apk/libmagicdesk_mksh.so");
+        ShellExecutionEnvironment.applyConsole(environment,local);
         assertEquals("u12_a647", environment.get("USER"));
-        assertEquals(app.toString(), environment.get("HOME"));
+        assertEquals(app.resolve("native/home").toString(), environment.get("HOME"));
+        assertEquals(app.resolve("native/usr").toString(), environment.get("PREFIX"));
+        assertEquals(app.toString(), environment.get("MAGICDESK_ROOT"));
         assertEquals(local.linux().toString(), environment.get("SHROOT_LIBRARY"));
         assertFalse(environment.containsKey("FPATH"));
         assertThrows(IllegalArgumentException.class, () -> RuntimeDataPaths.privileged(10647));
+    }
+
+    @Test public void loaderSelectionIsPrefixRelativeAndNativeCannotReplaceTheLibrary() throws Exception {
+        var paths = new RuntimeDataPaths(files.root().resolve("user"));
+        paths.prepare();
+        Files.createSymbolicLink(paths.nativeRoot(), paths.files());
+        assertThrows(java.io.IOException.class, paths::prepareNative);
+        Files.delete(paths.nativeRoot());
+        paths.prepareNative();
+        Path manifest = Files.createDirectories(paths.prefix().resolve("etc/shroot")).resolve("interpreters");
+        var env = new HashMap<String, String>();
+        NativeShell.configureLaunch(env, paths.prefix(), 2000, false);
+        assertEquals("direct", env.get("MAGICDESK_HOST"));
+        assertEquals("", NativeShell.interpreters(paths.prefix()));
+        Files.writeString(manifest, "/lib/ld.so\tlib/runtime loader\n");
+        NativeShell.configureLaunch(env, paths.prefix(), 2000, false);
+        assertEquals("native", env.get("MAGICDESK_HOST"));
+        assertEquals(NativeShell.interpreters(paths.prefix()), env.get("MAGICDESK_INTERPRETERS"));
+        assertEquals("/lib/ld.so\n" + paths.prefix() + "/lib/runtime loader", NativeShell.interpreters(paths.prefix()));
+        for (String bad : List.of("/a\t/lib/ld", "/a\t../../linux", "/a\tx\n/a\ty", "/a\tx\ty", "malformed")) {
+            Files.writeString(manifest, bad);
+            assertThrows(java.io.IOException.class, () -> NativeShell.interpreters(paths.prefix()));
+            NativeShell.configureLaunch(env, paths.prefix(), 2000, false);
+            assertEquals("invalid", env.get("MAGICDESK_HOST"));
+            assertFalse(env.containsKey("MAGICDESK_INTERPRETERS"));
+        }
+        Files.delete(manifest);
+        NativeShell.configureLaunch(env, paths.prefix(), 10123, true);
+        assertEquals("full", env.get("MAGICDESK_HOST"));
+        assertFalse(Files.exists(paths.linux()));
     }
 
     @Test public void privilegedIdentitiesShareLayoutNotStorage() {

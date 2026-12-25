@@ -79,7 +79,7 @@ public final class LauncherApkTest {
         var template = Path.of(System.getProperty("magicdesk.guestTemplate"));
         var root = temporary.getRoot().toPath();
         var library = Files.write(root.resolve("runtime.so"), new byte[]{42});
-        var markers = LauncherManifest.capsule("example.linux.test", "Alpine");
+        var markers = LauncherManifest.capsule("example.linux.test", "Alpine", CapsuleType.LINUX);
         byte[] referenceShortcut = null, referenceCapsule = null;
         try {
             for (String id : java.util.List.of("America/Los_Angeles", "Asia/Bangkok", "UTC")) {
@@ -118,8 +118,8 @@ public final class LauncherApkTest {
         }
         Path unsigned=root.resolve("runtime-unsigned.apk"), signed=root.resolve("runtime.apk");
         var target = "example.linux.e"+"b".repeat(32);
-        var markers = LauncherManifest.capsule(target, "Alpine");
-        var original=CapsulePackage.create("example","source-id","Alpine",icon);
+        var markers = LauncherManifest.capsule(target, "Alpine", CapsuleType.LINUX);
+        var original=CapsulePackage.create(CapsuleType.LINUX,"example","source-id","Alpine",icon);
         try (var input=Files.newInputStream(template)) {
             LauncherApk.assemble(input,markers,icon,Map.of("libtest.so",library),original.configuration(),unsigned);
         }
@@ -143,7 +143,7 @@ public final class LauncherApkTest {
         assertTrue(permissions.remove("uses-permission: name='android.permission.ACCESS_LOCAL_NETWORK'"));
         var offline=root.resolve("offline.apk");
         try (var input=Files.newInputStream(template); var installed=new ZipFile(signed.toFile())) {
-            var update=CapsulePackage.read(installed,"example","Alpine");
+            var update=CapsulePackage.read(installed,CapsuleType.LINUX,"example","Alpine");
             var manifest=Files.readAllBytes(Path.of(System.getProperty("magicdesk.offlineManifest")));
             LauncherApk.assemble(input,markers,update.icon(),Map.of("libtest.so",library),update.configuration(),Map.of(),manifest,unsigned);
         }
@@ -159,9 +159,33 @@ public final class LauncherApkTest {
             assertTrue(xml.contains("android.intent.action.SEND\""));
             assertTrue(xml.contains("android.intent.action.SEND_MULTIPLE"));
             try (var installed=new ZipFile(apk.toFile())) {
-                var content=CapsulePackage.read(installed,"example","Alpine");
+                var content=CapsulePackage.read(installed,CapsuleType.LINUX,"example","Alpine");
                 assertArrayEquals(original.configuration(),content.configuration());
                 assertArrayEquals(original.icon(),content.icon());
+            }
+        }
+        var nativeInfo=CapsulePackage.create(CapsuleType.NATIVE,"example","id","Tools",icon);
+        for (boolean online:new boolean[]{false,true}) {
+            var apk=root.resolve("native-"+online+".apk");
+            var overlay=Path.of(System.getProperty("magicdesk.offlineManifest")).resolveSibling(nativeInfo.manifest(online));
+            var name="example.capsule.e"+"a".repeat(32);
+            try (var input=Files.newInputStream(template)) {
+                LauncherApk.assemble(input,LauncherManifest.capsule(name,"Tools",CapsuleType.NATIVE),icon,
+                        Map.of("libtest.so",library),nativeInfo.configuration(),Map.of(),Files.readAllBytes(overlay),unsigned);
+            }
+            try (var output=Files.newOutputStream(apk)) { LauncherApk.sign(unsigned,output,key,cert); }
+            verify(true,apk);
+            var xml=run(true,aapt,"dump","xmltree","--file","AndroidManifest.xml",apk.toString());
+            assertTrue(xml.contains(name));
+            assertTrue(xml.contains("guestapp.EnvironmentActivity"));
+            for (var absent:java.util.List.of("linux.documents","guestapp.CapsuleShareActivity",
+                    "MANAGE_EXTERNAL_STORAGE","NetworkSettingsActivity","AndroidFoldersActivity","android.intent.action.SEND"))
+                assertFalse(absent,xml.contains(absent));
+            assertEquals(online,xml.contains("android.permission.INTERNET"));
+            assertEquals(online,xml.contains("android.permission.ACCESS_LOCAL_NETWORK"));
+            try (var installed=new ZipFile(apk.toFile())) {
+                var read=CapsulePackage.read(installed,CapsuleType.NATIVE,"example","Tools");
+                assertArrayEquals(nativeInfo.configuration(),read.configuration());
             }
         }
         try (var file=new java.io.RandomAccessFile(signed.toFile(),"rw")) {

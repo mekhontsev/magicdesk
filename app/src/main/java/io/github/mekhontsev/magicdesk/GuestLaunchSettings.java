@@ -39,7 +39,7 @@ final class GuestLaunchSettings implements PhoneStorage.Settings {
             default -> throw new IOException("Unsupported Linux executor");
         });
         if (!execution.scope.equals(parts[0]+":"+parts[1])) throw new IOException("Linux executor identity changed");
-        directory=ShellCommandLine.quote(execution.home+"/"+DIR+store.getParent());
+        directory=ShellCommandLine.quote(execution.paths().root()+"/"+DIR+store.getParent());
         base=directory+"/"+store.getFileName();
         // Shell has one HOME across Android profiles. Consent belongs to the client package.
         storageSuffix=".storage."+context.getApplicationInfo().uid;
@@ -107,7 +107,7 @@ final class GuestLaunchSettings implements PhoneStorage.Settings {
         }
     }
     static String arguments() {
-        return "md_launch_root=\"$HOME/"+DIR+"\"\n"+"""
+        return "md_launch_root=\"${MAGICDESK_ROOT:-$HOME}/"+DIR+"\"\n"+"""
                 if [ -d "$md_launch_root" ]; then
                     case "$md_store" in */*|.|..) ;; *)
                         md_store=$(md_parent=; md_cli path "$md_store") || exit $?

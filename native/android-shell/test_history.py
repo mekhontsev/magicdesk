@@ -195,6 +195,21 @@ class ExecutionTest(unittest.TestCase):
         del self.environment["MAGICDESK_EXEC_ROOT"]
         self.assertEqual(23, self.run_command("tool").returncode)
 
+    def test_host_options_are_data_only_and_direct_does_not_enter_shroot(self):
+        private = self.private_environment()
+        self.executable(private / "tool", f'#!{SHELL}\nexit 23\n')
+        self.environment.update(MAGICDESK_HOST="full",
+                                MAGICDESK_INTERPRETERS="/a\n/lib/a b\n/b\n/path/$(false)")
+        result = self.run_command("tool ok")
+        self.assertEqual(42, result.returncode, result.stderr)
+        self.assertEqual(f"<exec>\n<--host=full>\n<--interpreter>\n</a>\n</lib/a b>\n"
+                         f"<--interpreter>\n</b>\n</path/$(false)>\n"
+                         f"<--argv0>\n<tool>\n<-->\n<{private}/tool>\n<ok>\n", result.stdout)
+        self.environment.update(MAGICDESK_HOST="direct")
+        self.assertEqual(23, self.run_command("tool").returncode)
+        self.environment.update(MAGICDESK_HOST="native", MAGICDESK_INTERPRETERS="/no/loader")
+        self.assertEqual(126, self.run_command("tool").returncode)
+
     def test_private_routing_excludes_external_and_nonexecutable_targets(self):
         private = self.private_environment()
         tool = self.executable("private-other", f'#!{SHELL}\nexit 23\n')
@@ -203,6 +218,22 @@ class ExecutionTest(unittest.TestCase):
         disabled = self.executable(private / "disabled", f'#!{SHELL}\nexit 23\n')
         disabled.chmod(0o600)
         self.assertEqual(126, self.run_command('"$1"', disabled).returncode)
+
+    def test_packaged_shroot_hands_off_the_launch_without_claiming_namesakes(self):
+        private = self.private_environment()
+        tools = private / "tools"
+        tools.mkdir()
+        self.executable(tools / "shroot", f'#!{SHELL}\nunset MAGICDESK_EXEC_ROOT\n'
+                        'exec "$MAGICDESK_GUEST_LIBRARIES/libshroot_cli.so" "$@"\n')
+        self.environment.update(MAGICDESK_TOOLS=str(tools), PATH=str(tools))
+        for profile in ("native", "full", "direct"):
+            self.environment.update(MAGICDESK_HOST=profile)
+            result = self.run_command("shroot exec --host tool")
+            self.assertEqual(42, result.returncode, result.stderr)
+            self.assertEqual("<exec>\n<--host>\n<tool>\n", result.stdout)
+        self.environment.update(MAGICDESK_HOST="full")
+        other = self.executable(private / "shroot", f'#!{SHELL}\nexit 23\n')
+        self.assertIn("<--host=full>", self.run_command('"$1"', other).stdout)
 
     def test_private_text_without_shebang_still_uses_mksh(self):
         text = self.private_environment() / "plain"

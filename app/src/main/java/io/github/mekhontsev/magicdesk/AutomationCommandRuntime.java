@@ -193,7 +193,7 @@ final class AutomationCommandRuntime implements AutoCloseable {
                     if (!store.startsWith("/")) throw new IOException("Expected absolute Linux store");
                     String scope = GuestLaunchSettings.scope(CommandExecution.linuxScope(app, executor), store);
                     final Closeable access;
-                    try { access = LinuxFileAccess.exclusive(scope); }
+                    try { access = LinuxFileAccess.command(scope); }
                     catch (IOException busy) {
                         AutomationCliWire.write(output, busy.getMessage());
                         return false;

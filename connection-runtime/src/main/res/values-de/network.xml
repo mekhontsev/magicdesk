@@ -11,6 +11,6 @@
     <string name="net_external">Verbindungen von anderen Geräten erlauben</string>
     <string name="net_range">Port von 1 bis 65535 eingeben</string>
     <string name="net_apk_permission">Netzwerkzugriff erlauben</string>
-    <string name="net_apk_choice">Ohne diese Berechtigung sperrt Android direkte Netzwerk-Sockets für die gesamte Linux-App.</string>
+    <string name="net_apk_choice">Ohne diese Berechtigung blockiert Android den direkten Netzwerkzugriff für die gesamte Kapsel.</string>
     <string name="net_prepare">APK vorbereiten</string>
 </resources>

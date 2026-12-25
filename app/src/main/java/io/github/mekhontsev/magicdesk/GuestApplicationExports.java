@@ -17,7 +17,7 @@ final class GuestApplicationExports {
     }
 
     static boolean capsule(Context context, LauncherExportStore.Entry entry) {
-        return entry.target().source().equals("environment")
+        return entry.target().capsule()
                 && entry.target().profile()==AppProfile.current(context).serialNumber
                 && LauncherExports.signedByUs(context,entry);
     }
@@ -31,33 +31,37 @@ final class GuestApplicationExports {
         var installed=context.getPackageManager().getApplicationInfo(name,0);
         CapsulePackage content;
         try (var apk=new java.util.zip.ZipFile(installed.sourceDir)) {
-            content=CapsulePackage.read(apk,context.getPackageName(),entry.label());
+            content=CapsulePackage.read(apk,entry.target().capsuleType(),context.getPackageName(),entry.label());
         }
         requireActive(resources);
         return new LauncherExports.Prepared(entry,packageApk(context,content,entry,identity,network,resources),null);
     }
 
     static LauncherExports.Prepared prepare(Context context,LauncherTarget target,OperationResources resources,boolean network) throws Exception {
-        if (!target.source().equals("environment") || !target.termuxPackage().isEmpty())
+        if (!target.capsule() || !target.termuxPackage().isEmpty())
             throw new IllegalArgumentException("Invalid environment export");
         LauncherEntries.requireIdentity(context,target);
-        var execution=new CommandExecution(context,target.shellUid()>=10000 ? DesktopExecBackend.APP : DesktopExecBackend.SHELL);
-        if (execution.uid!=target.shellUid()) throw new SecurityException("Environment executor changed");
-        var environments=GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(execution,"","list"),execution.backend);
-        var source=environments.stream().filter(value -> value.store().equals(target.path())).findFirst()
-                .orElseThrow(() -> new IOException("Linux environment is no longer installed"));
+        CommandExecution execution=null;
+        GuestEnvironmentCatalog.Entry source=null;
+        if (target.capsuleType()==CapsuleType.LINUX) {
+            execution=new CommandExecution(context,target.shellUid()>=10000 ? DesktopExecBackend.APP : DesktopExecBackend.SHELL);
+            if (execution.uid!=target.shellUid()) throw new SecurityException("Environment executor changed");
+            var environments=GuestEnvironmentCatalog.parse(GuestEnvironmentOperations.read(execution,"","list"),execution.backend);
+            source=environments.stream().filter(value -> value.store().equals(target.path())).findFirst()
+                    .orElseThrow(() -> new IOException("Linux environment is no longer installed"));
+        }
         var identity=LauncherSigningIdentity.load();
         var store=LauncherExports.store(context);
         for (var entry : store.read()) if (entry.target().equals(target) && LauncherExports.installed(context,entry))
             throw new IOException("A capsule was installed during preparation. Select it again.");
-        var entry=store.put(target,source.name(),identity.fingerprint());
+        var entry=store.put(target,source==null ? target.path() : source.name(),identity.fingerprint());
         requireActive(resources);
-        var content=CapsulePackage.create(context.getPackageName(),source.id(),source.name(),
-                icon(context,GuestAppearance.read(execution,source).logo()));
+        var content=CapsulePackage.create(target.capsuleType(),context.getPackageName(),source==null ? entry.id() : source.id(),entry.label(),
+                icon(context,source==null ? null : GuestAppearance.read(execution,source).logo()));
         var apk=packageApk(context,content,entry,identity,network,resources);
         try {
             requireActive(resources);
-            var archive=backup(context,execution,source,resources);
+            var archive=source==null ? null : backup(context,execution,source,resources);
             return new LauncherExports.Prepared(entry,apk,archive);
         } catch (Exception | Error failure) {
             rollback(apk::discard,failure);
@@ -65,32 +69,43 @@ final class GuestApplicationExports {
         }
     }
 
+    static Map<String,Path> libraries(CapsuleType type, Path dir) {
+        var files=new java.util.ArrayList<>(GuestRuntimeArtifacts.HOST);
+        files.add("libmagicdesk_mksh.so");
+        files.add("libmagicdesk_pty_bridge.so");
+        if (type==CapsuleType.NATIVE) {
+            files.add("libmagicdesk_curl.so");
+            files.add("libmagicdesk_ssh.so");
+        } else {
+            files.addAll(GuestRuntimeArtifacts.LINUX);
+            files.add("libmagicdesk_linux_settings.so");
+            files.add("libmagicdesk_guest_files.so");
+            files.add("libmagicdesk_descriptors.so");
+            for (var protocol : GraphicalProtocol.values()) files.add(AndroidWindowEnvironment.helper(protocol));
+        }
+        var libraries=new LinkedHashMap<String,Path>();
+        for (String file : files) libraries.put(file,dir.resolve(file));
+        return libraries;
+    }
+
     private static GeneratedContentProvider.Export packageApk(Context context,CapsulePackage content,
             LauncherExportStore.Entry entry,LauncherSigningIdentity identity,
             boolean network,OperationResources resources) throws Exception {
-        Path unsigned=Files.createTempFile(context.getCacheDir().toPath(),"linux-unsigned-",".apk");
+        Path unsigned=Files.createTempFile(context.getCacheDir().toPath(),"capsule-unsigned-",".apk");
         try {
-            var libraries=new LinkedHashMap<String,Path>();
-            Path nativeDir=Path.of(context.getApplicationInfo().nativeLibraryDir);
-            for (String file : GuestRuntimeArtifacts.FILES)
-                if (!file.equals("libmagicdesk_command_client.so")) libraries.put(file,nativeDir.resolve(file));
-            for (String file : java.util.List.of("libmagicdesk_mksh.so","libmagicdesk_pty_bridge.so",
-                    "libmagicdesk_linux_settings.so", "libmagicdesk_guest_files.so", "libmagicdesk_descriptors.so"))
-                libraries.put(file,nativeDir.resolve(file));
-            for (var protocol : GraphicalProtocol.values()) {
-                String client = AndroidWindowEnvironment.helper(protocol);
-                libraries.put(client, nativeDir.resolve(client));
-            }
+            var files=libraries(content.type(),Path.of(context.getApplicationInfo().nativeLibraryDir));
+            var manifest=content.manifest(network);
             try (var template=context.getAssets().open("launcher/guest-template.apk");
-                 var offline=network ? null : context.getAssets().open("launcher/guest-offline-manifest.bin")) {
+                 var overlay=manifest==null ? null : context.getAssets().open("launcher/"+manifest)) {
                 String target=entry.packageName(context.getPackageName());
-                LauncherApk.assemble(template,LauncherManifest.capsule(target,entry.label()),content.icon(),libraries,content.configuration(),notices(context),
-                        offline==null ? null : ByteStreams.readAll(offline),unsigned);
+                LauncherApk.assemble(template,LauncherManifest.capsule(target,entry.label(),content.type()),
+                        content.icon(),files,content.configuration(),notices(context,content.type()),
+                        overlay==null ? null : ByteStreams.readAll(overlay),unsigned);
             }
             requireActive(resources);
-            return GeneratedContentProvider.export(context,"Linux-application.apk",output -> {
+            return GeneratedContentProvider.export(context,"Capsule.apk",output -> {
                 try { LauncherApk.sign(unsigned,output,identity.key(),identity.certificate()); }
-                catch (java.security.GeneralSecurityException e) { throw new IOException("Cannot sign Linux capsule",e); }
+                catch (java.security.GeneralSecurityException e) { throw new IOException("Cannot sign capsule",e); }
                 requireActive(resources);
                 Files.delete(unsigned);
             });
@@ -105,9 +120,12 @@ final class GuestApplicationExports {
         catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
     }
 
-    private static Map<String,byte[]> notices(Context context) throws IOException {
+    private static Map<String,byte[]> notices(Context context, CapsuleType type) throws IOException {
         var result=new LinkedHashMap<String,byte[]>();
-        for (String directory : java.util.List.of("licenses/guest-images","licenses/mksh","licenses/magicdesk","licenses/dbus",
+        for (String directory : java.util.List.of("licenses/guest-images","licenses/mksh","licenses/magicdesk"))
+            collectNotices(context,directory,result);
+        if (type==CapsuleType.NATIVE) collectNotices(context,"licenses/dropbear",result);
+        else for (String directory : java.util.List.of("licenses/dbus",
                 "licenses/android-window","licenses/wayland/wayland","licenses/wayland/protocols","licenses/wayland/ffi"))
             collectNotices(context,directory,result);
         try (var input=context.getAssets().open("termux-terminal-emulator/LICENSE")) {

@@ -8,16 +8,29 @@ def templateAsset = tasks.register('packageLauncherTemplate', Sync) {
 android.sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/launcherTemplate').get().asFile
 tasks.named('preBuild').configure { dependsOn templateAsset }
 
+// Each variant contributes just its linked manifest, not another DEX build.
+def capsuleManifests = [Offline: 'offline', Host: 'host', HostOffline: 'host-offline'].collect { variant, suffix ->
+    def link = "process${variant}Resources"
+    def linked = files({ project(':guest-template').tasks.named(link).get().outputs.files })
+            .asFileTree.matching { include '**/*.ap_' }
+    def output = layout.buildDirectory.file("generated/capsuleManifests/guest-${suffix}-manifest.bin")
+    tasks.register("extract${variant}CapsuleManifest") {
+        dependsOn ":guest-template:${link}"
+        inputs.files(linked)
+        outputs.file(output)
+        doLast {
+            new java.util.zip.ZipFile(linked.singleFile).withCloseable { archive ->
+                output.get().asFile.bytes = archive.getInputStream(archive.getEntry("AndroidManifest.xml")).bytes
+            }
+        }
+    }
+}
 def guestAsset = tasks.register('packageGuestTemplate', Sync) {
     dependsOn ':guest-template:assembleRelease'
-    dependsOn ':guest-template:assembleOffline'
     from project(':guest-template').layout.buildDirectory.file('outputs/apk/release/guest-template-release-unsigned.apk')
     into layout.buildDirectory.dir('generated/guestTemplate/launcher')
     rename('guest-template-release-unsigned.apk', 'guest-template.apk')
-    from({ zipTree(project(':guest-template').layout.buildDirectory.file('outputs/apk/offline/guest-template-offline-unsigned.apk').get().asFile) }) {
-        include 'AndroidManifest.xml'
-        rename { 'guest-offline-manifest.bin' }
-    }
+    from capsuleManifests
 }
 android.sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/guestTemplate').get().asFile
 tasks.named('preBuild').configure { dependsOn guestAsset }

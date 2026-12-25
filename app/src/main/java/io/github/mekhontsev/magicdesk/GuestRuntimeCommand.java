@@ -2,7 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 /** Host services decorate launches. The native CLI owns command syntax and catalog output. */
 public final class GuestRuntimeCommand {
-    public static final String LIBRARIES_ENV = "MAGICDESK_GUEST_LIBRARIES";
     static final String PREPARE = String.format(java.util.Locale.ROOT, """
             md_prepared=$(CLASSPATH="${MAGICDESK_COMMAND_APK:?Open a new MagicDesk console}" %s) || exit $?
             """, AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
@@ -12,7 +11,7 @@ public final class GuestRuntimeCommand {
             """;
     public static final String BODY = """
             unset LD_PRELOAD LD_LIBRARY_PATH
-            export SHROOT_LIBRARY="${SHROOT_LIBRARY:-$HOME/linux}"
+            export SHROOT_LIBRARY="${SHROOT_LIBRARY:-${MAGICDESK_ROOT:-$HOME}/linux}"
             md_selected= md_runtime= md_parent= md_exclusive=
             while [ "$#" -ge 2 ] && [ -n "$2" ]; do
                 case "$1" in
@@ -38,11 +37,10 @@ public final class GuestRuntimeCommand {
             md_bridged=no
             md_guest="${MAGICDESK_GUEST_LIBRARIES:?Shroot is unavailable}"
             # Host programs never enter the store or need a prepared guest runtime.
-            if [ "${1-}" = exec ]; then
-                case "${2-}" in
-                  --host|--host=*) unset MAGICDESK_EXEC_ROOT; md_cli "$@" ;;
-                esac
-            fi
+            case "${1-}:${2-}" in
+              exec:--host|exec:--host=*|backup:--host|restore:--host)
+                unset MAGICDESK_EXEC_ROOT; md_cli "$@" ;;
+            esac
             # Saved desktop entries use "image login|exec" with an absolute instance path.
             if [ "${1-}" = image ]; then
                 case "${2-}" in login|exec) case "${3-}" in /*) shift ;; esac ;; esac

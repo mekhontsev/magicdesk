@@ -388,8 +388,13 @@ phone's kernel and runs without MagicDesk, Shizuku or Android root.
 
 To create one, open **Console > New session > Shroot environments**, select the
 distribution and choose **Install Linux as an application**. MagicDesk supplies
-the initial backup. To [move the capsule to another phone](docs/linux-applications.md#data-and-updates),
-take both the APK and a backup of its current Linux files.
+the initial backup.
+
+For a private terminal without a Linux distribution, choose **Capsules >
+New Native capsule**. It includes mksh, curl and ssh, and runs compatible
+ARM64 programs with `./tool`. Native Full is an optional launch mode, not a
+second environment. Either type can [move to another device](docs/linux-applications.md#data-and-updates)
+with its signed APK, settings and data.
 
 Android's UID, SELinux and seccomp protections apply to the Linux processes.
 Even guest root cannot access another package's private data by default: this

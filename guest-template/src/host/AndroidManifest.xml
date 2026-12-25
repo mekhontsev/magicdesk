@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-feature android:name="android.hardware.usb.host" tools:node="remove" />
+    <queries tools:node="remove" />
+    <application>
+        <activity android:name="io.github.mekhontsev.magicdesk.guestapp.CapsuleShareActivity" tools:node="remove" />
+        <activity android:name="io.github.mekhontsev.magicdesk.NetworkSettingsActivity" tools:node="remove" />
+        <activity android:name="io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity" tools:node="remove" />
+        <provider android:name="io.github.mekhontsev.magicdesk.guestapp.CapsuleDocumentsProvider" tools:node="remove" />
+    </application>
+</manifest>

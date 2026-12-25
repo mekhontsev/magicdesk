@@ -1,8 +1,10 @@
-# Linux Capsules
+# Linux and Native Capsules
 
-A Linux Capsule is a Shroot distribution installed as its own Android app.
-It has its own UID, private files and terminal. Once installed, it runs
-without MagicDesk or Shizuku.
+A capsule is an independent Android app with its own UID, private files and
+terminal. It runs without MagicDesk or Shizuku. Each capsule contains **one**
+environment. A Linux capsule holds a distribution. A Native capsule runs
+compatible ARM64 programs against Android's filesystem. Create a separate
+capsule to use the other environment.
 
 1. [Install a Linux environment](getting-started.md#install-linux-with-shroot)
    or choose an existing one.
@@ -10,6 +12,10 @@ without MagicDesk or Shizuku.
    Select the environment and choose **Install Linux as an application**.
 3. Confirm installation in Android. Open the new app and approve importing
    the backup. The capsule works on its own copy of the distribution.
+
+For a Native capsule choose **Shroot environments > Capsules > New Native capsule**.
+Enter a name unique in this Android profile and choose whether to allow network
+access. On first launch, choose **New terminal** or restore an exported capsule.
 
 - [Choose what starts](#startup) or [send files and text from Android](#receive-a-share)
 - [Back up, move or update a capsule](#data-and-updates)
@@ -27,7 +33,7 @@ Closing the terminal window retains its session. **End session** stops that
 session, and **Stop** in the notification stops the capsule's service and
 processes. Android process and battery policies still apply.
 
-In the capsule's terminal menu, **Environment defaults** sets the Linux account
+In the capsule's terminal menu, **Linux settings > Environment defaults** sets the Linux account
 and [service startup](shroot.md#systemd-openrc-and-runit) for the next terminal.
 These settings belong to the capsule, independently of the source environment
 in MagicDesk. They do not change the capsule's Android UID or connection grants.
@@ -41,8 +47,19 @@ options. **Unknown** means MagicDesk could not determine the effective setting.
 
 ## Startup
 
-The default is **Terminal**. To start a graphical program when the capsule
-service starts, choose **On startup** in the terminal menu. Select
+**Native capsules.** **On startup** sets the default for future launches.
+**New terminal** selects Native or Native Full for just that session. Both
+use the same private `$HOME` and `$PREFIX`, mksh, curl, ssh and dropbearkey.
+Run an executable with `./tool`. **Native** uses Shroot's lightweight
+[`--host`](shroot.md#native-programs) mode. **Native Full** uses `--host=full`
+for programs requiring the full supervisor. The launcher is internal:
+there is no bundled `shroot` command on PATH or distribution library.
+Use a MagicDesk User or Shell console for ShrootKit.
+
+**Linux capsules.** A terminal starts by default. Use the distribution's
+own command-line tools. Only Linux capsules offer Android folder mounts,
+USB mappings, file sharing, graphical commands and optional MagicDesk
+connections. To start a graphical program open **On startup**. Select
 **Linux desktop** or **Linux application**, X11 or Wayland, and enter a
 command installed in this distribution. For example, use `startxfce4` for
 an X11 desktop or `firefox` for an application. The command runs under
@@ -75,19 +92,28 @@ the remaining items. For ongoing access use [Shared folders](#shared-folders).
 
 ## Data And Updates
 
-The APK contains Shroot, mksh and the terminal, not the distribution's files. When MagicDesk
-installs the app, it grants it access to the initial backup. Import creates a
+The APK contains the runtime and terminal, not the environment's files.
+When MagicDesk installs a Linux capsule, it grants it access to the initial backup. Import creates a
 private copy; changes in the capsule do not change the source environment.
 
 **To move a capsule to another device:**
 
-1. In the capsule, end the Linux session, then choose **Export APK and backup**
-   and select a folder. It receives the installed, signed APK and a fresh
-   `.tar.zst` backup including guest files and inode metadata.
-2. Copy both files to the other device and install the APK.
-3. Open the installed app, tap **Import backup** and select the `.tar.zst`
-   file. MagicDesk is not needed on the receiving device. Reconnect Android
-   folders there if needed; Android does not transfer document grants.
+1. End the session. Choose **Export entire capsule** (under **Backup and transfer**
+   for Linux) and select a parent folder. A new subfolder contains the installed signed
+   `capsule.apk`, `capsule.json` and exactly one data archive: `native.tar.zst`
+   (home and prefix) **or** `linux.tar.zst` (Shroot OCI backup).
+2. Copy that folder and install its APK. MagicDesk is not needed on the receiver.
+3. On first launch choose **Restore capsule from folder** and select the
+   subfolder containing `capsule.json`. Restore only trusted backups. The
+   package and type must match and the destination must be uninitialized.
+   Restore does not run the imported startup command.
+
+The manifest carries the Native launch mode or the Linux startup command,
+account, service startup and network mode. Reconnect folders, ports, USB
+devices and MagicDesk services explicitly. Android grants, runtime caches,
+shell history and APK signing keys are not exported. Files you put in the
+native home or prefix (including private keys) **are** exported. Keep the
+backup private. Other Android paths are outside the transfer. Absolute paths embedded by third-party programs are not rewritten.
 
 **To update the runtime**, open **New session > Shroot environments > Capsules**
 in MagicDesk. Select the installed package, review its network permission,
@@ -99,9 +125,11 @@ does not transfer that key.
 Exporting the same source identity again also updates the signed package. An
 update keeps its label, icon, private store and settings without reimporting.
 Package replacement stops that application's processes; stored files remain.
-Uninstalling it deletes its Android-private data. Keep a Shroot backup before
-uninstalling or clearing application data. End the terminal session, then choose
-**Export backup** and a destination in Android's document picker. Export and
+Uninstalling it deletes its Android-private data. Export the capsule before
+uninstalling or clearing application data.
+
+**For a Linux-only backup**, end the terminal session, then choose
+**Backup and transfer > Export Linux backup** and a destination in Android's document picker. Export and
 import use the same OCI archive as the Shroot CLI and preserve guest metadata.
 Browsing a published folder does not require waiting for an idle helper to
 expire before export. Finish file transfers and close editors first; export
@@ -110,19 +138,21 @@ The exported file can also be loaded with `docker load -i linux-backup.tar.zst`.
 work without MagicDesk; cancellation releases the owned archive process,
 streams and private temporary files.
 
-Different packages have different Android UIDs. Guest root does not grant
-access to another package's private files. Shroot's logical guest credentials
-are not a substitute for this outer Android sandbox.
+The [Android sandbox](https://source.android.com/docs/security/app-sandbox)
+separates capsules. Native and Native Full share one UID and the same
+files; switching modes does not change Android permissions. Guest root
+does not grant access to another package's private files.
 
 ## Network Access
 
-When packaging a Linux APK, clear **Allow network access** to omit both Android
+When packaging a capsule, clear **Allow network access** to omit both Android
 permissions (`INTERNET` and `ACCESS_LOCAL_NETWORK`). Android then denies direct
-IP sockets to the whole application UID, not just one Linux session. To change
-this ceiling, update the same signed APK; it keeps its Linux data. Explicitly
+IP sockets to the whole application UID, including both Native profiles. To change
+this ceiling, update the same signed APK; it keeps the environment. Explicitly
 connected services or document providers still act with their own permissions.
 
-For a network-enabled APK, choose **Network** in its terminal menu. In MagicDesk,
+For a network-enabled APK, choose **Linux settings > Network** for Linux.
+Native programs use Android networking directly. In MagicDesk,
 select a User or Shell environment under **Shroot environments > Network**.
 **Android network** is the native default. **Network with port forwarding** can
 expose a Linux TCP or UDP service: for example, phone port `8080` to Linux port
@@ -138,7 +168,7 @@ reserve the same host port and protocol at once.
 
 ## USB Devices
 
-On a phone with USB host support, choose **USB devices** from the capsule
+On a phone with USB host support, choose **Linux settings > USB devices** from the capsule
 menu. Select authorized models or all authorized devices. Clear the
 selection to turn sharing off. The capsule saves this choice for future
 terminals, graphical startup commands, desktops and services. Restart the
@@ -152,7 +182,7 @@ Linux backups. See [USB access and limits](shroot.md#usb-devices).
 
 ## Shared Folders
 
-In a Linux APK, choose **Shared folders** from the terminal menu. In MagicDesk
+In a Linux APK, choose **Linux settings > Shared folders** from the terminal menu. In MagicDesk
 choose **Console > New session > Shroot environments**, select the User or Shell
 environment, then **Shared folders**.
 

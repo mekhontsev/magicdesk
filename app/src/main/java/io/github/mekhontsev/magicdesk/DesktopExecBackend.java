@@ -36,9 +36,9 @@ enum DesktopExecBackend {
 
     String home(android.content.Context context) {
         return switch (this) {
-            case APP -> context.getDataDir().toString();
+            case APP -> new RuntimeDataPaths(context.getDataDir().toPath()).home().toString();
             case TERMUX -> TermuxIntegration.homeDirectory(context);
-            case SHELL -> RuntimeDataPaths.privileged(ShellAccess.currentSnapshot().readyUidOr(2000)).root().toString();
+            case SHELL -> RuntimeDataPaths.privileged(ShellAccess.currentSnapshot().readyUidOr(2000)).home().toString();
         };
     }
 

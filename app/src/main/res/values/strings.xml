@@ -1280,9 +1280,9 @@
     <string name="volume_status_muted">Volume muted</string>
     <string name="volume_status_level">Volume %1$d%%</string>
     <string name="action_use_system_wallpaper">Use Android wallpaper</string>
-    <string name="capsule_preparing">Preparing Linux app…</string>
-    <string name="capsule_uninstall">Uninstall Linux app</string>
-    <string name="capsule_uninstall_data">Uninstall %1$s and delete its private Linux files? The source environment in MagicDesk is not affected. To keep changes made in the app, export a backup from it first.</string>
+    <string name="capsule_preparing">Preparing capsule…</string>
+    <string name="capsule_uninstall">Uninstall capsule</string>
+    <string name="capsule_uninstall_data">Uninstall %1$s and delete its files? Export the capsule first to keep them.</string>
     <string name="linux_install_title">Install Linux</string>
     <string name="linux_install_loading">Downloading the latest ShrootKit and reading its distributions…</string>
     <string name="linux_install_catalog_failed">The installer could not list distributions: %1$s</string>
@@ -1378,7 +1378,8 @@
     <string name="linux_install_stage_complete">Finished</string>
     <string name="linux_install_no_result">The installer ended without a result (status %1$d). Check the details below.</string>
     <string name="capsule_list">Capsules</string>
-    <string name="capsule_update">Update Linux Capsule</string>
+    <string name="capsule_update">Update capsule</string>
     <string name="capsule_list_empty">No capsules installed with this MagicDesk signing key in this profile.</string>
-    <string name="capsule_update_data">%1$s will stop during the update. Its Linux files and settings will be kept.</string>
+    <string name="capsule_update_data">%1$s will stop during the update. Its files and settings will be kept.</string>
+    <string name="capsule_create">New Native capsule</string>
 </resources>

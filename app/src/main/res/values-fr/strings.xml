@@ -1279,9 +1279,9 @@
     <string name="volume_status_muted">Son coupé</string>
     <string name="volume_status_level">Volume %1$d %%</string>
     <string name="action_use_system_wallpaper">Utiliser le fond d\'écran Android</string>
-    <string name="capsule_preparing">Préparation de l’application Linux…</string>
-    <string name="capsule_uninstall">Désinstaller l’application Linux</string>
-    <string name="capsule_uninstall_data">Désinstaller %1$s et supprimer ses fichiers Linux privés ? L’environnement source dans MagicDesk sera conservé. Pour garder les modifications, exportez d’abord une sauvegarde depuis l’application.</string>
+    <string name="capsule_preparing">Préparation de la capsule…</string>
+    <string name="capsule_uninstall">Désinstaller la capsule</string>
+    <string name="capsule_uninstall_data">Désinstaller %1$s et supprimer ses fichiers ? Pour les conserver, exportez d’abord la capsule.</string>
     <string name="linux_install_title">Installer Linux</string>
     <string name="linux_install_loading">Téléchargement du dernier ShrootKit et lecture de ses distributions…</string>
     <string name="linux_install_catalog_failed">Le programme d\'installation n\'a pas pu lister les distributions : %1$s</string>
@@ -1389,7 +1389,8 @@
     <string name="linux_install_stage_complete">Terminé</string>
     <string name="linux_install_no_result">L\'installateur s\'est terminé sans résultat (état %1$d). Consultez les détails ci-dessous.</string>
     <string name="capsule_list">Capsules</string>
-    <string name="capsule_update">Mettre à jour la capsule Linux</string>
+    <string name="capsule_update">Mettre à jour la capsule</string>
     <string name="capsule_list_empty">Aucune capsule installée avec cette clé MagicDesk dans ce profil.</string>
-    <string name="capsule_update_data">%1$s sera arrêté pendant la mise à jour. Les fichiers Linux et les réglages seront conservés.</string>
+    <string name="capsule_update_data">%1$s s’arrêtera pendant la mise à jour. Les fichiers et paramètres seront conservés.</string>
+    <string name="capsule_create">Nouvelle capsule Native</string>
 </resources>

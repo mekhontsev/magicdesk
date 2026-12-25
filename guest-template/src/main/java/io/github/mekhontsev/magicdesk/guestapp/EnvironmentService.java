@@ -1,6 +1,10 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
 import io.github.mekhontsev.magicdesk.documents.LocalLinuxCommand;
+import io.github.mekhontsev.magicdesk.ByteStreams;
+import io.github.mekhontsev.magicdesk.CapsuleType;
+import io.github.mekhontsev.magicdesk.NativeShell;
+import io.github.mekhontsev.magicdesk.RuntimeDataPaths;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -36,6 +40,9 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
     private volatile boolean closed;
     private TerminalEmulator emulator;
     private boolean opened;
+    private CapsuleType type;
+    private String hostPackage;
+    private CapsuleProfile running;
     private HostConnection host;
     private CapsuleConnection link=CapsuleConnection.NONE;
     private boolean showOnResume;
@@ -51,6 +58,15 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
 
     @Override public void onCreate() {
         super.onCreate();
+        try (var input=getAssets().open("environment.json")) {
+            byte[] bytes=ByteStreams.readUpTo(input,65537);
+            if (bytes.length>65536) throw new IOException("Oversized capsule configuration");
+            var config=new org.json.JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));
+            type=CapsuleType.fromConfiguration(config);
+            hostPackage=config.getString("hostPackage");
+        } catch (IOException | org.json.JSONException invalid) {
+            throw new IllegalStateException("Invalid capsule APK",invalid);
+        }
         var notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel("linux", getString(R.string.capsule_session), NotificationManager.IMPORTANCE_LOW));
         var show = PendingIntent.getActivity(this,0,new Intent(this,EnvironmentActivity.class),PendingIntent.FLAG_IMMUTABLE);
@@ -85,12 +101,18 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         if (intent != null && "stop".equals(intent.getAction())) { shutdown(); stopSelf(); }
         return START_NOT_STICKY;
     }
-    Path store() { return EnvironmentCommand.store(getDataDir()); }
-    boolean installed() { return Files.isDirectory(store()); }
+    RuntimeDataPaths paths() { return new RuntimeDataPaths(getDataDir().toPath()); }
+    Path store() { return paths().linux(); }
+    boolean linux() { return type==CapsuleType.LINUX; }
+    boolean initialized() {
+        return Files.isDirectory(linux() ? store() : paths().nativeRoot(),java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+    CapsuleProfile defaults() { return CapsuleProfile.read(this,type); }
+    CapsuleProfile running() { return running; }
     boolean active() { return operation != null; }
     boolean closed() { return closed; }
     boolean connected() { return link.granted(); }
-    boolean canStart() { return !closed && !active() && installed() && link.canStart(); }
+    boolean canStart() { return !closed && !active() && link.canStart(); }
     boolean archiving() { return archiving; }
     boolean hasViewer() { return connected() && host.hasViewer(); }
     boolean takeViewerRequest() {
@@ -113,7 +135,8 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         String detail=getString(link==CapsuleConnection.ATTACHED ? R.string.capsule_connected : R.string.capsule_next,services);
         return status.isEmpty() ? detail : status+"\n"+detail;
     }
-    boolean canConnectHost() { return !closed && installed() && host==null && (!active() || terminal!=null); }
+    boolean canConnectHost() { return !closed && linux() && host==null &&
+            (!active() || terminal!=null) && initialized(); }
     boolean awaitingTerminalChoice() { return link==CapsuleConnection.OFFERED; }
     boolean canDefer() { return awaitingTerminalChoice() && !host.grant().scoped() && !host.launch.graphical(); }
     void defer() {
@@ -138,10 +161,20 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         return LocalLinuxCommand.capsule(this).environment(builder);
     }
 
-    enum Archive { IMPORT, BACKUP, TRANSFER }
+    enum Archive { IMPORT, BACKUP, TRANSFER, RESTORE }
+    boolean canArchive(Archive action) {
+        if (!canStart()) return false;
+        return switch (action) {
+            case IMPORT -> linux() && !initialized();
+            case RESTORE -> !initialized();
+            case BACKUP -> linux() && initialized();
+            case TRANSFER -> initialized();
+        };
+    }
     void archive(Uri uri,Archive action) {
-        boolean restore=action==Archive.IMPORT;
-        if (active() || closed || restore==installed() || !link.canStart()) return;
+        boolean restore=action==Archive.IMPORT || action==Archive.RESTORE;
+        if (!canArchive(action)) return;
+        opened=true;
         archiving=true;
         var resources=new OperationResources(); operation=resources;
         var owner=lifetime.reserve(); owner.attach(resources);
@@ -150,11 +183,16 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         work.execute(() -> {
             Exception failure=null;
             try {
-                if (restore) EnvironmentArchives.restore(getCacheDir().toPath(),store(),
+                if (action==Archive.RESTORE) {
+                    var manifest=new CapsuleFolder(getContentResolver(),uri).read(getCacheDir().toPath(),paths(),
+                            getPackageName(),type,this::command,resources);
+                    manifest.apply(this);
+                } else if (action==Archive.IMPORT) EnvironmentArchives.restore(getCacheDir().toPath(),store(),
                         () -> getContentResolver().openInputStream(uri),this::command,resources);
-                else if (action==Archive.TRANSFER) CapsuleExportFolder.write(getContentResolver(),uri,
-                        getApplicationInfo().loadLabel(getPackageManager()).toString(),getCacheDir().toPath(),store(),
-                        Path.of(getApplicationInfo().sourceDir),this::command,resources);
+                else if (action==Archive.TRANSFER) new CapsuleFolder(getContentResolver(),uri).write(
+                        getApplicationInfo().loadLabel(getPackageManager()).toString(),getCacheDir().toPath(),paths(),
+                        Path.of(getApplicationInfo().sourceDir),CapsuleManifest.capture(this,type),
+                        this::command,resources);
                 else EnvironmentArchives.backup(getCacheDir().toPath(),store(),
                         () -> getContentResolver().openOutputStream(uri,"wt"),this::command,resources);
             } catch (Exception error) {
@@ -166,10 +204,11 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 // Complete on the same thread that accepts cancellation, before releasing its token.
                 boolean cancelled=resources.isClosed();
                 owner.close(); operation=null; archiving=false;
-                status=cancelled ? getString(R.string.capsule_cancelled) : error!=null ? error.toString() : restore ? "" :
+                status=cancelled ? getString(R.string.capsule_cancelled) : error!=null ? error.toString() :
+                        action==Archive.RESTORE ? getString(R.string.capsule_restored) : restore ? "" :
                         action==Archive.TRANSFER ? getString(R.string.capsule_exported) : getString(R.string.capsule_saved);
                 notifyChanged();
-                if (restore && !cancelled && error==null && !closed) startTerminal();
+                if (action==Archive.IMPORT && !cancelled && error==null && !closed) startTerminal(CapsuleProfile.LINUX);
             });
         });
     }
@@ -179,8 +218,36 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 name,uid,timeout,receiver,getCacheDir().toPath());
     }
 
-    void startTerminal() {
-        if (!canStart()) return;
+    private ProcessBuilder linuxTerminal(int rows,int columns,HostConnection.Grant grant,CapsuleLaunch launch,
+            OperationResources resources) throws Exception {
+        var options=EnvironmentCommand.settings(this).defaults();
+        String nativeDir=getApplicationInfo().nativeLibraryDir;
+        var bindings=new java.util.ArrayList<>(grant.arguments());
+        bindings.addAll(io.github.mekhontsev.magicdesk.documents.PhoneStorage.capsule(this)
+                .phoneStorage().arguments(this));
+        var attachments=new io.github.mekhontsev.magicdesk.GuestAttachments(this,
+                io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, android.os.Process.myUid(),endpoints());
+        resources.reserve().attach(attachments);
+        bindings.addAll(attachments.arguments());
+        var profile=io.github.mekhontsev.magicdesk.StandaloneNetwork.read(this);
+        if (grant.internet() && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)
+            throw new IOException("Temporary web access requires the private network profile. Reconnect using the new settings.");
+        if (options.boot() && profile.mode()==io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.HOST)
+            bindings.addAll(java.util.List.of("--network", "bridge"));
+        else bindings.addAll(profile.arguments());
+        if (grant.scoped() || launch.graphical()) {
+            bindings.addAll(java.util.List.of("--bind-ro-create",nativeDir,
+                    io.github.mekhontsev.magicdesk.LinuxConnectionContract.HELPERS));
+        }
+        String startup=EnvironmentCommand.terminal(nativeDir+"/libshroot_cli.so",store().toString(),bindings,
+                options, EnvironmentCommand.login(grant, options.boot(), launch));
+        return environment(new ProcessBuilder(nativeDir+"/libmagicdesk_pty_bridge.so",
+                Integer.toString(rows),Integer.toString(columns),getDataDir().toString(),
+                nativeDir+"/libmagicdesk_mksh.so",startup));
+    }
+
+    void startTerminal(CapsuleProfile selected) {
+        if (!canStart() || !selected.canStart(type,linux() && initialized(),link)) return;
         opened=true;
         int rows=emulator.mRows, columns=emulator.mColumns;
         var grant=host==null ? HostConnection.Grant.NONE : host.grant();
@@ -189,7 +256,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
             if (grant==HostConnection.Grant.NONE) { disconnectHost(); return; }
             link=CapsuleConnection.ATTACHED;
         }
-        var options=EnvironmentCommand.settings(this).defaults();
+        running=selected;
         var resources=new OperationResources(); operation=resources;
         var owner=lifetime.reserve();
         owner.attach(resources);
@@ -198,29 +265,10 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
             NativePtyProcess pty=null;
             Exception failure=null;
             try {
-                String nativeDir=getApplicationInfo().nativeLibraryDir;
-                var bindings=new java.util.ArrayList<>(grant.arguments());
-                bindings.addAll(io.github.mekhontsev.magicdesk.documents.PhoneStorage.capsule(this)
-                        .phoneStorage().arguments(this));
-                var attachments=new io.github.mekhontsev.magicdesk.GuestAttachments(this,
-                        io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, android.os.Process.myUid(),endpoints());
-                resources.reserve().attach(attachments);
-                bindings.addAll(attachments.arguments());
-                var profile=io.github.mekhontsev.magicdesk.StandaloneNetwork.read(this);
-                if (grant.internet() && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)
-                    throw new IOException("Temporary web access requires the private network profile. Reconnect using the new settings.");
-                if (options.boot() && profile.mode()==io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.HOST)
-                    bindings.addAll(java.util.List.of("--network", "bridge"));
-                else bindings.addAll(profile.arguments());
-                if (grant.scoped() || launch.graphical()) {
-                    bindings.addAll(java.util.List.of("--bind-ro-create",nativeDir,
-                            io.github.mekhontsev.magicdesk.LinuxConnectionContract.HELPERS));
-                }
-                String startup=EnvironmentCommand.terminal(nativeDir+"/libshroot_cli.so",store().toString(),bindings,
-                        options, EnvironmentCommand.login(grant, options.boot(), launch));
-                pty=new NativePtyProcess(environment(new ProcessBuilder(nativeDir+"/libmagicdesk_pty_bridge.so",
-                        Integer.toString(rows),Integer.toString(columns),getDataDir().toString(),
-                        nativeDir+"/libmagicdesk_mksh.so",startup)),resources);
+                ProcessBuilder command=selected==CapsuleProfile.LINUX
+                        ? linuxTerminal(rows,columns,grant,launch,resources)
+                        : NativeShell.capsule(paths(),getApplicationInfo().nativeLibraryDir,rows,columns,selected==CapsuleProfile.FULL);
+                pty=new NativePtyProcess(command,resources);
                 if (resources.isClosed()) { pty.close(); return; }
                 NativePtyProcess ready=pty;
                 main.post(() -> {
@@ -240,11 +288,11 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 boolean cancelled=resources.isClosed();
                 owner.close();
                 main.post(() -> {
-                    terminal=null; operation=null;
+                    terminal=null; operation=null; running=null;
                     boolean restart=link==CapsuleConnection.REPLACING;
                     link=link.ended(grant.scoped() || launch.graphical());
                     if (link==CapsuleConnection.NONE && host!=null) disconnectHost();
-                    if (!closed && restart && link==CapsuleConnection.NEXT) { startTerminal(); return; }
+                    if (!closed && restart && link==CapsuleConnection.NEXT) { startTerminal(CapsuleProfile.LINUX); return; }
                     status=cancelled || error==null ? getString(R.string.capsule_ended) : error.toString();
                     notifyChanged();
                 });
@@ -266,7 +314,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         delivered.await();
     }
     boolean firstLaunch() {
-        if (opened || !canStart()) return false;
+        if (opened || !canStart() || !initialized()) return false;
         opened=true;
         return true;
     }
@@ -300,7 +348,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
     Intent connectHost(CapsuleLaunch launch) throws Exception {
         if (!canConnectHost()) throw new IOException("Linux is not ready for a connection");
         long generation=hostGeneration;
-        host=new HostConnection(this,launch,() -> main.post(() -> {
+        host=new HostConnection(this,hostPackage,launch,() -> main.post(() -> {
             if (generation==hostGeneration) {
                 if (link==CapsuleConnection.REQUESTING) cancelConnection();
                 else { disconnectHost(); notifyChanged(); }
@@ -320,7 +368,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 main.post(() -> {
                     if (pending!=host || closed) return;
                     link=link.accepted(active());
-                    if (link==CapsuleConnection.NEXT) startTerminal();
+                    if (link==CapsuleConnection.NEXT) startTerminal(CapsuleProfile.LINUX);
                     else notifyChanged();
                 });
             } catch (Exception error) {
@@ -333,7 +381,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
     void cancelConnection() {
         boolean fallback=host!=null && host.launch.graphical();
         disconnectHost();
-        if (fallback) startTerminal();
+        if (fallback) startTerminal(CapsuleProfile.LINUX);
         notifyChanged();
     }
     void disconnectHost() {

@@ -620,11 +620,15 @@ late start acknowledgements cannot reopen a completed diagnostic session.
 PTY relay, marker-delimited MCP shells, background shell Desktop Entries, and
 one-shot shell commands. It removes inherited Termux process variables and
 provides stable `HOME`, `TMPDIR`, XDG directories, Android-system `PATH`,
-locale, and shell identity values. Shell `HOME` is `/data/local/tmp/magicdesk`;
-root `HOME` is `/data/local/tmp/magicdesk/root`. `RuntimeDataPaths` defines the
+locale, and shell identity values. Shell `MAGICDESK_ROOT` is `/data/local/tmp/magicdesk`;
+root uses `/data/local/tmp/magicdesk/root`. `RuntimeDataPaths` defines the
 same relative layout for these identities and Android's app data root:
 `files/bin`, `files/config`, `files/share`, `files/state`, `cache/tmp`,
-`no_backup/runtime` and `linux`. XDG directories use those selected paths.
+`no_backup/runtime`, `native/home` (HOME), `native/usr` (PREFIX) and `linux`.
+A standalone capsule uses only the data tree selected by its signed APK.
+Native capsules share `NativeShell` with the host consoles, without the
+MagicDesk command channel or a distribution manager. Linux capsules keep one
+Shroot store. They use their distribution's shell and tools, not Native's PATH.
 The app-UID CLI uses the bundled mksh's FPATH autoload support to
 interpret its scripts; executable helpers remain in the immutable APK library
 directory, not writable app data. Interactive

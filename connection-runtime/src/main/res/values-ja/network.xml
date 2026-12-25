@@ -11,6 +11,6 @@
     <string name="net_external">他の端末からの接続を許可</string>
     <string name="net_range">1～65535 のポートを入力してください</string>
     <string name="net_apk_permission">ネットワークアクセスを許可</string>
-    <string name="net_apk_choice">この権限がない場合、Android は Linux アプリ全体の直接のネットワークソケットをブロックします。</string>
+    <string name="net_apk_choice">この権限がない場合、Android はカプセル全体のネットワークへの直接アクセスをブロックします。</string>
     <string name="net_prepare">APK を準備</string>
 </resources>

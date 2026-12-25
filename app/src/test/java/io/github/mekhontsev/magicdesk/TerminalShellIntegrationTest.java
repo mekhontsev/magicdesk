@@ -40,7 +40,7 @@ public final class TerminalShellIntegrationTest {
         final String result = androidPrompt(false, directory,
                 "printf 'LOCAL:%s:%s\\n' \"$HISTFILE\" \"$HISTSIZE\"\n"
                         + "\"$MAGICDESK_TEST_SHELL\" -c 'printf \"CHILD:%s:%s\" \"${HISTFILE-unset}\" \"${HISTSIZE-unset}\"'\n");
-        assertTrue(result, result.startsWith("LOCAL:" + directory + "/state/shell_history:2000\n"));
+        assertTrue(result, result.startsWith("LOCAL:" + directory + "/files/state/shell_history:2000\n"));
         assertTrue(result, result.contains("CHILD:unset:"));
         assertFalse(result, result.contains("CHILD:unset:2000"));
     }
@@ -53,8 +53,10 @@ public final class TerminalShellIntegrationTest {
                 TerminalShellIntegration.androidPrompt(root) + commands)
                 .directory(directory.toFile()).redirectErrorStream(true);
         builder.environment().put("PWD", directory.toString());
-        builder.environment().put("HOME", directory.toString());
-        builder.environment().put("XDG_STATE_HOME", Files.createDirectories(directory.resolve("state")).toString());
+        builder.environment().put("HOME", directory.resolve("native/home").toString());
+        builder.environment().put("MAGICDESK_ROOT", directory.toString());
+        builder.environment().put("XDG_STATE_HOME", directory.resolve("native/home/.local/state").toString());
+        Files.createDirectories(directory.resolve("files/state"));
         builder.environment().put("MAGICDESK_TEST_SHELL", mksh.toString());
         builder.environment().put("HISTFILE", directory.resolve("foreign-history").toString());
         builder.environment().put("HISTSIZE", "99");

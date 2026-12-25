@@ -18,11 +18,11 @@ final class MagicDeskLinuxCli {
                         """);
                 return 0;
             }
-            String source = System.getenv(GuestRuntimeCommand.LIBRARIES_ENV);
+            String source = System.getenv(NativeShell.LIBRARIES);
             if (source == null || source.isEmpty()) throw new IllegalStateException("Open a MagicDesk User or Shell console");
             int uid = android.system.Os.getuid();
             GuestLaunchPlan.requireIdentity(uid);
-            var paths = new RuntimeDataPaths(Path.of(java.util.Objects.requireNonNull(System.getenv("HOME"))));
+            var paths = RuntimeDataPaths.fromConsole();
             String location = System.getenv("SHROOT_LIBRARY");
             Path root = location == null || location.isEmpty() ? paths.linux() : Path.of(location);
             boolean explicitLibrary = command[0].equals("--library");

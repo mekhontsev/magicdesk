@@ -33,13 +33,13 @@ final class CommandExecution {
             termux = null;
             uid = android.system.Os.getuid();
             scope = linuxScope(true, uid);
-            home = context.getDataDir().toString();
+            home = paths().home().toString();
         } else {
             uid = ShellAccess.currentSnapshot().readyUidOr(-1);
             if (uid < 0) throw new IllegalStateException("Privileged command service is unavailable");
             termux = null;
             scope = linuxScope(false, uid);
-            home = RuntimeDataPaths.privileged(uid).root().toString();
+            home = paths().home().toString();
         }
     }
 
@@ -79,9 +79,14 @@ final class CommandExecution {
         };
     }
 
+    RuntimeDataPaths paths() {
+        if (termux!=null) throw new IllegalStateException("Termux owns its data layout");
+        return RuntimeDataPaths.selected(uid, context.getDataDir().toPath());
+    }
+
     String temporaryDirectory() {
         return termux != null ? termux.homeDirectory + "/../usr/tmp"
-                : RuntimeDataPaths.selected(uid, context.getDataDir().toPath()).temporary().toString();
+                : paths().temporary().toString();
     }
 
     ShellCommandSession session(String directory) { return session(directory, true); }

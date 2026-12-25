@@ -475,7 +475,7 @@ they can emit OSC themselves but receive no speculative Bash hooks.
 
 User and Shell console recall is persistent and separate from the toolbar.
 Up/Down and `fc -l` use mksh's own history, saved in
-`$XDG_STATE_HOME/shell_history` (`$HOME/files/state/shell_history`, mode 0600).
+`$MAGICDESK_ROOT/files/state/shell_history` (mode 0600).
 Each actual Android identity has its own HOME and history. New sessions load it and
 concurrent sessions use mksh's native file locking. `HISTSIZE=2000` sets recall
 and startup compaction; it is not a strict disk quota. The file survives terminal

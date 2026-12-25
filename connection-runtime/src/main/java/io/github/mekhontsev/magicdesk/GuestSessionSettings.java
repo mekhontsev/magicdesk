@@ -44,7 +44,7 @@ public final class GuestSessionSettings {
         preferences.edit().putString(key + ":user", user).apply();
     }
 
-    private void save(GuestSessionOptions value) {
+    public void save(GuestSessionOptions value) {
         var edit = preferences.edit();
         if (value.user().isEmpty()) edit.remove(key + ":user"); else edit.putString(key + ":user", value.user());
         if (value.services() == GuestSessionOptions.Services.INHERIT) edit.remove(key + ":boot");

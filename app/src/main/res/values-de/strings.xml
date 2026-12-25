@@ -1267,9 +1267,9 @@
     <string name="volume_status_muted">Ton aus</string>
     <string name="volume_status_level">Lautstärke %1$d%%</string>
     <string name="action_use_system_wallpaper">Android-Hintergrund verwenden</string>
-    <string name="capsule_preparing">Linux-App wird vorbereitet…</string>
-    <string name="capsule_uninstall">Linux-App deinstallieren</string>
-    <string name="capsule_uninstall_data">%1$s deinstallieren und die privaten Linux-Dateien löschen? Die Quellumgebung in MagicDesk bleibt erhalten. Exportiere zuerst ein Backup aus der App, um ihre Änderungen zu behalten.</string>
+    <string name="capsule_preparing">Kapsel wird vorbereitet…</string>
+    <string name="capsule_uninstall">Kapsel deinstallieren</string>
+    <string name="capsule_uninstall_data">%1$s deinstallieren und alle zugehörigen Dateien löschen? Exportieren Sie zuerst die Kapsel, um die Dateien zu behalten.</string>
     <string name="linux_install_title">Linux installieren</string>
     <string name="linux_install_loading">Das neueste ShrootKit wird heruntergeladen und seine Distributionen werden gelesen…</string>
     <string name="linux_install_catalog_failed">Das Installationsprogramm konnte die Distributionen nicht auflisten: %1$s</string>
@@ -1377,7 +1377,8 @@
     <string name="linux_install_stage_complete">Fertig</string>
     <string name="linux_install_no_result">Das Installationsprogramm wurde ohne Ergebnis beendet (Status %1$d). Details siehe unten.</string>
     <string name="capsule_list">Kapseln</string>
-    <string name="capsule_update">Linux-Kapsel aktualisieren</string>
+    <string name="capsule_update">Kapsel aktualisieren</string>
     <string name="capsule_list_empty">In diesem Profil sind keine mit diesem MagicDesk-Schlüssel signierten Kapseln installiert.</string>
-    <string name="capsule_update_data">%1$s wird beim Update beendet. Linux-Dateien und Einstellungen bleiben erhalten.</string>
+    <string name="capsule_update_data">%1$s wird während der Aktualisierung beendet. Dateien und Einstellungen bleiben erhalten.</string>
+    <string name="capsule_create">Neue Native-Kapsel</string>
 </resources>

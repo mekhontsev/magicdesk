@@ -32,10 +32,12 @@ public final class ShellExecutionEnvironmentTest {
         environment.put("SHELL", "/unexpected/shell");
         environment.put("EXECSHELL", "/unexpected/script-shell");
 
-        ShellExecutionEnvironment.apply(
-                environment, ShellAccess.SHELL_UID, true, new RuntimeDataPaths(files.path("/home/shell")), "/apk/libmagicdesk_mksh.so");
+        var paths = new RuntimeDataPaths(files.path("/home/shell"));
+        NativeShell.apply(environment, ShellAccess.SHELL_UID, true, paths, "/apk/libmagicdesk_mksh.so");
+        ShellExecutionEnvironment.applyConsole(environment, paths);
 
-        assertEquals("/home/shell", environment.get("HOME"));
+        assertEquals("/home/shell/native/home", environment.get("HOME"));
+        assertEquals("/home/shell", environment.get("MAGICDESK_ROOT"));
         assertEquals("/home/shell/cache/tmp", environment.get("TMPDIR"));
         assertEquals("xterm-256color", environment.get("TERM"));
         assertEquals("truecolor", environment.get("COLORTERM"));
@@ -50,7 +52,8 @@ public final class ShellExecutionEnvironmentTest {
                 "/home/shell/files/bin:/system/bin"));
         assertFalse(environment.containsKey("TERMUX_VERSION"));
         assertFalse(environment.containsKey("SHELL_CMD__PACKAGE_NAME"));
-        assertFalse(environment.containsKey("PREFIX"));
+        assertEquals("/home/shell/native/usr", environment.get("PREFIX"));
+        assertTrue(environment.get("PATH").endsWith(":/home/shell/native/usr/bin"));
         assertFalse(environment.containsKey("PWD"));
         assertFalse(environment.containsKey("LD_PRELOAD"));
         assertFalse(environment.containsKey("HISTFILE"));
@@ -68,8 +71,9 @@ public final class ShellExecutionEnvironmentTest {
         environment.put("HISTFILE", "/inherited/history");
         environment.put("HISTSIZE", "99999");
 
-        ShellExecutionEnvironment.apply(
-                environment, ShellAccess.ROOT_UID, false, new RuntimeDataPaths(files.path("/runtime/root")), "/apk/libmagicdesk_mksh.so");
+        var paths = new RuntimeDataPaths(files.path("/runtime/root"));
+        NativeShell.apply(environment, ShellAccess.ROOT_UID, false, paths, "/apk/libmagicdesk_mksh.so");
+        ShellExecutionEnvironment.applyConsole(environment, paths);
 
         assertEquals("root", environment.get("USER"));
         assertEquals("dumb", environment.get("TERM"));
@@ -86,17 +90,17 @@ public final class ShellExecutionEnvironmentTest {
         // Diagnostics intentionally use the fixed Android paths, not a test root.
         assumeTrue("Android root paths require a Unix host", RuntimeDataPaths.SHELL_ROOT.isAbsolute());
         assertTrue(ShellExecutionEnvironment.diagnostics(ShellAccess.ROOT_UID)
-                .contains("/data/local/tmp/magicdesk/root"));
+                .contains("home=/data/local/tmp/magicdesk/root/native/home,"));
         assertTrue(ShellExecutionEnvironment.diagnostics(ShellAccess.SHELL_UID)
-                .contains("home=/data/local/tmp/magicdesk,"));
+                .contains("home=/data/local/tmp/magicdesk/native/home,"));
         assertTrue(ShellExecutionEnvironment.diagnostics(ShellAccess.SHELL_UID)
                 .contains("tools=/data/local/tmp/magicdesk/files/bin"));
     }
 
     @Test
     public void interactivePromptUsesTitleAndActualServiceIdentity() {
-        final String shell = ShellExecutionEnvironment.interactiveShellStartup(ShellAccess.SHELL_UID);
-        final String root = ShellExecutionEnvironment.interactiveShellStartup(ShellAccess.ROOT_UID);
+        final String shell = TerminalShellIntegration.androidPrompt(false);
+        final String root = TerminalShellIntegration.androidPrompt(true);
         assertTrue(shell.contains("local status=$?"));
         assertTrue(shell.contains("(( status )) && REPLY+=\"[exit $status] \""));
         assertTrue(shell.contains("REPLY+=\"$title \"'$ '"));
@@ -106,7 +110,7 @@ public final class ShellExecutionEnvironmentTest {
         assertFalse(shell.contains("\\e]133;C"));
         assertFalse(shell.contains("echo"));
         assertTrue(shell.contains("HISTSIZE=2000"));
-        assertTrue(shell.contains("HISTFILE=${XDG_STATE_HOME:-$HOME/.local/state}/shell_history"));
+        assertTrue(shell.contains("HISTFILE=${MAGICDESK_ROOT:?}/files/state/shell_history"));
         assertTrue(shell.contains("typeset +x HISTFILE HISTSIZE"));
     }
 
@@ -135,16 +139,16 @@ public final class ShellExecutionEnvironmentTest {
         final Path directory = Files.createTempDirectory("magicdesk-shellrc-test");
         final Path target = directory.resolve("shellrc");
         try {
-            ShellExecutionEnvironment.prepareInteractiveShell(target, ShellAccess.SHELL_UID);
-            final String expected = ShellExecutionEnvironment.interactiveShellStartup(ShellAccess.SHELL_UID);
+            NativeShell.prepareInteractiveShell(target, ShellAccess.SHELL_UID);
+            final String expected = TerminalShellIntegration.androidPrompt(false);
             assertEquals(expected, Files.readString(target));
             final var timestamp = java.nio.file.attribute.FileTime.fromMillis(1_000);
             Files.setLastModifiedTime(target, timestamp);
-            ShellExecutionEnvironment.prepareInteractiveShell(target, ShellAccess.SHELL_UID);
+            NativeShell.prepareInteractiveShell(target, ShellAccess.SHELL_UID);
             assertEquals(timestamp, Files.getLastModifiedTime(target));
             Files.write(target, "stale".getBytes(StandardCharsets.UTF_8));
-            ShellExecutionEnvironment.prepareInteractiveShell(target, ShellAccess.ROOT_UID);
-            assertEquals(ShellExecutionEnvironment.interactiveShellStartup(ShellAccess.ROOT_UID),
+            NativeShell.prepareInteractiveShell(target, ShellAccess.ROOT_UID);
+            assertEquals(TerminalShellIntegration.androidPrompt(true),
                     Files.readString(target));
             try (var files = Files.list(directory)) { assertEquals(1, files.count()); }
         } finally {

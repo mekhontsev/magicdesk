@@ -3,15 +3,17 @@ package io.github.mekhontsev.magicdesk;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 
 /** One data layout per executor identity; no privilege selection or fallback. */
-record RuntimeDataPaths(Path root) {
+public record RuntimeDataPaths(Path root) {
     static final Path SHELL_ROOT = Path.of("/data/local/tmp/magicdesk");
 
-    RuntimeDataPaths {
+    public RuntimeDataPaths {
         if (root == null || !root.isAbsolute()) throw new IllegalArgumentException("Absolute data root required");
         root = root.normalize();
     }
@@ -28,6 +30,13 @@ record RuntimeDataPaths(Path root) {
         return uid == 0 || uid == 2000 ? privileged(uid) : new RuntimeDataPaths(appData);
     }
 
+    static RuntimeDataPaths fromConsole() {
+        return new RuntimeDataPaths(Path.of(java.util.Objects.requireNonNull(System.getenv("MAGICDESK_ROOT"))));
+    }
+
+    public Path nativeRoot() { return root.resolve("native"); }
+    public Path home() { return nativeRoot().resolve("home"); }
+    public Path prefix() { return nativeRoot().resolve("usr"); }
     Path files() { return root.resolve("files"); }
     Path cache() { return root.resolve("cache"); }
     Path temporary() { return cache().resolve("tmp"); }
@@ -36,14 +45,28 @@ record RuntimeDataPaths(Path root) {
     Path data() { return files().resolve("share"); }
     Path state() { return files().resolve("state"); }
     Path runtime() { return root.resolve("no_backup/runtime"); }
-    Path linux() { return root.resolve("linux"); }
+    public Path linux() { return root.resolve("linux"); }
 
     void prepare() throws IOException {
+        prepareDirectories(List.of(root, files(), cache(), temporary(), tools(), config(), data(), state(), root.resolve("no_backup"), runtime()));
+    }
+
+    void prepareNative() throws IOException {
+        prepareDirectories(List.of(nativeRoot(), home(), prefix()));
+    }
+
+    private static void prepareDirectories(List<Path> directories) throws IOException {
         var permissions = PosixFilePermissions.fromString("rwx------");
-        for (Path path : List.of(root, files(), cache(), temporary(), tools(), config(), data(), state(), root.resolve("no_backup"), runtime())) {
-            Files.createDirectories(path, PosixFilePermissions.asFileAttribute(permissions));
-            if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid runtime directory: " + path);
-            Files.setPosixFilePermissions(path, permissions);
+        for (Path path : directories) {
+            PosixFileAttributes state;
+            try {
+                state = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (NoSuchFileException missing) {
+                Files.createDirectories(path, PosixFilePermissions.asFileAttribute(permissions));
+                state = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            }
+            if (!state.isDirectory()) throw new IOException("Invalid runtime directory: " + path);
+            if (!permissions.equals(state.permissions())) Files.setPosixFilePermissions(path, permissions);
         }
     }
 

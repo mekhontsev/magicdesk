@@ -28,7 +28,7 @@ public final class GuestDocumentsProvider extends LinuxDocumentsProvider {
                     String command = """
                             unset LD_PRELOAD LD_LIBRARY_PATH
                             md_guest="${MAGICDESK_GUEST_LIBRARIES:?Shroot is unavailable}"
-                            md_root="$HOME/linux"
+                            md_root="${SHROOT_LIBRARY:?Missing Linux library}"
                             set -- documents
                             """ + GuestRuntimeCommand.PREPARE + "exec \"$md_guest/libshroot_cli.so\" "
                             + arguments.stream().map(ShellCommandLine::quote).collect(Collectors.joining(" "));

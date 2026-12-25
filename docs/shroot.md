@@ -24,7 +24,7 @@ Choose an executor when opening the console:
 
 | Console | When to choose it | Default Linux library |
 | --- | --- | --- |
-| **User** | Run under MagicDesk's own Android UID. No Shizuku or root required. | `~/linux` in MagicDesk's private app data |
+| **User** | Run under MagicDesk's own Android UID. No Shizuku or root required. | `$MAGICDESK_ROOT/linux` in MagicDesk's private app data |
 | **Shell** | Use the configured privileged service. Normally Android Shell (UID 2000); called **Shell** even when the service runs as root. | `/data/local/tmp/magicdesk/linux` for UID 2000; `/data/local/tmp/magicdesk/root/linux` for UID 0 |
 
 Install, resume and manage the distribution from the **same executor**. Two
@@ -32,6 +32,12 @@ environments called `debian` under User and Shell are independent. The picker
 labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Native Programs
+
+Each executor and [Native capsule](linux-applications.md#startup) has a separate
+`$MAGICDESK_ROOT`. Its `native/home` is `$HOME`, its `native/usr` is `$PREFIX`
+and `$PREFIX/bin` is on PATH after the bundled and Android tools. The
+independent `linux/` directory in MagicDesk stays in place. Files previously saved directly
+in the data root remain available through `$MAGICDESK_ROOT`.
 
 From **User** or **Shell**, run a trusted program in your console home:
 
@@ -44,21 +50,40 @@ In **User**, the bundled shell starts executable programs owned by the app
 in its private data directory under Shroot's `--host` mode. This also works
 for commands found through `PATH`. The target of a symbolic link matters:
 Android commands and packaged tools such as `curl` still run directly.
-In **Shell**, Android handles ordinary program launches directly. Neither
+In **Shell**, Android handles ordinary program launches directly by default. Neither
 console puts the entire session under supervision.
 
-To choose explicitly in either console:
+Native capsules use the same automatic launch path as **User**. Select
+**Native Full** for a session or set `MAGICDESK_HOST=full` for one command.
+Only MagicDesk consoles include the distribution management command.
+
+To choose explicitly in **User** or **Shell**:
 
 ```sh
 shroot exec --host ./probe --verbose
 shroot exec --host=full ./tool
+MAGICDESK_HOST=full ./tool
 ```
 
 The program runs with that console's Android UID and access to its data.
 It needs execute permission and a compatible ARM64 ELF. Use a static binary
 or one built for Android with dependencies available on the device.
-An ELF built for a distribution may require its Linux loader and libraries;
-run it inside that environment instead.
+The APK does not supply a distribution libc. To select an installed loader
+for an exact ELF interpreter name throughout a program tree:
+
+```sh
+shroot exec --host --interpreter /lib/ld-linux-aarch64.so.1 "$PREFIX/lib/ld-linux-aarch64.so.1" ./tool
+```
+
+Native packages can install `$PREFIX/etc/shroot/interpreters`: one absolute
+ELF interpreter name, a tab and a prefix-relative loader per line. Empty lines
+and lines beginning with `#` are ignored. Use at most 16 distinct names. Open
+a new shell to load changes. An invalid file disables automatic private
+launches until corrected; the shell and packaged tools remain available.
+Registered loaders enable supervised private
+launches in Shell too. They do not supply dependencies, virtualize Linux
+paths or override Android restrictions. Use a distribution for software
+that requires those paths or services.
 
 Both modes follow child launches and require the kernel support described
 above. Use `--host` for ordinary tools: Android handles file operations

@@ -22,7 +22,7 @@ public final class GuestRuntimeMain {
                 case "list", "init", "resolve", "path",
                         "install", "restore", "backup", "prune", "remove", "resolver", "run", "exec", "login" ->
                     GuestLibraryLocation.prepare(Path.of(arguments[2]),
-                            new RuntimeDataPaths(Path.of(System.getenv("HOME"))), uid, images);
+                            RuntimeDataPaths.fromConsole(), uid, images);
             }
             System.out.println("md_guest=" + ShellCommandLine.quote(runtime.toString()));
             String store = images.exclusiveStore(arguments[2], arguments[3], arguments[4], arguments[5]);

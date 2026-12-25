@@ -35,13 +35,9 @@ public final class LinuxStoreBridgeProbe extends ContextWrapper implements AutoC
 
     public void run(int expected, String tool, String... args) throws IOException {
         var paths = RuntimeDataPaths.selected(app.uid, home);
-        var command = new ProcessBuilder(AndroidShell.path(this), paths.tools().resolve(tool).toString())
+        var command = ShellExecutionEnvironment.processBuilder(this,false,AndroidShell.path(this),paths.tools().resolve(tool).toString())
                 .directory(getDataDir()).inheritIO();
         command.command().addAll(java.util.List.of(args));
-        var env = command.environment();
-        CommandShellEnvironment.apply(env);
-        env.put("HOME", home.toString());
-        env.put("MAGICDESK_RUNTIME", paths.runtime().toString());
         try {
             int code = command.start().waitFor();
             if (code != expected) throw new AssertionError(command.command() + ": expected " + expected + ", got " + code);

@@ -240,7 +240,8 @@ handshake using a temporary Android Keystore identity on ART.
 With `ANDROID_HOME` set to the build SDK, run
 `bash tests/android/verify-linux-files.sh` to check file-helper ownership,
 backup, offline maintenance, DNS and removal against a disposable Shroot
-library. This uses the debug APK's packaged code and binaries under the
+library, plus the capsule PTY in both native modes and independent
+Native and Linux transfers. This uses the debug APK's packaged code and binaries under the
 Termux UID, without installing the APK or accessing an existing library.
 
 Debug and pull-request builds do not require release-signing credentials.

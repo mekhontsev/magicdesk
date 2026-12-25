@@ -1255,9 +1255,9 @@
     <string name="volume_status_muted">ミュート中</string>
     <string name="volume_status_level">音量 %1$d%%</string>
     <string name="action_use_system_wallpaper">システムの壁紙を使用</string>
-    <string name="capsule_preparing">Linux アプリを準備中…</string>
-    <string name="capsule_uninstall">Linux アプリをアンインストール</string>
-    <string name="capsule_uninstall_data">%1$s をアンインストールして専用の Linux ファイルを削除しますか？ MagicDesk の元の環境には影響しません。変更を残すには、先にアプリからバックアップを書き出してください。</string>
+    <string name="capsule_preparing">カプセルを準備中…</string>
+    <string name="capsule_uninstall">カプセルをアンインストール</string>
+    <string name="capsule_uninstall_data">%1$s をアンインストールしてファイルを削除しますか？ファイルを残すには、先にカプセルをエクスポートしてください。</string>
     <string name="linux_install_title">Linux をインストール</string>
     <string name="linux_install_loading">最新の ShrootKit をダウンロードし、ディストリビューションを読み込んでいます…</string>
     <string name="linux_install_catalog_failed">インストーラーがディストリビューションを一覧表示できませんでした: %1$s</string>
@@ -1365,7 +1365,8 @@
     <string name="linux_install_stage_complete">完了</string>
     <string name="linux_install_no_result">インストーラーが結果を返さずに終了しました（ステータス %1$d）。下の詳細を確認してください。</string>
     <string name="capsule_list">カプセル</string>
-    <string name="capsule_update">Linux カプセルを更新</string>
+    <string name="capsule_update">カプセルを更新</string>
     <string name="capsule_list_empty">このプロファイルにはこの MagicDesk の鍵で署名されたカプセルがありません。</string>
-    <string name="capsule_update_data">更新中は %1$s が停止します。Linux ファイルと設定は保持されます。</string>
+    <string name="capsule_update_data">更新中は %1$s が停止します。ファイルと設定は保持されます。</string>
+    <string name="capsule_create">新しい Native カプセル</string>
 </resources>

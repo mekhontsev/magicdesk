@@ -26,7 +26,7 @@ sealed interface DisplayConnectionAction {
     record LinuxApp(String name, LauncherTarget target, String recipe)
             implements DisplayConnectionAction, LauncherEntries.Lookup {
         public LinuxApp {
-            if (name.isBlank() || target.source().equals("environment") || !recipe.matches("[0-9a-f]{64}"))
+            if (name.isBlank() || target.capsule() || !recipe.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("Invalid graphical application");
         }
         @Override public boolean accepts(DesktopApplicationShortcut shortcut) {

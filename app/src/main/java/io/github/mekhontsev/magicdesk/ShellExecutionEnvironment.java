@@ -2,23 +2,10 @@ package io.github.mekhontsev.magicdesk;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 /** Stable Android shell environment shared by every MagicDesk exec transport. */
 final class ShellExecutionEnvironment {
-    private static final String SYSTEM_PATH = String.join(":",
-            "/system/bin",
-            "/system/xbin",
-            "/product/bin",
-            "/system_ext/bin",
-            "/vendor/bin",
-            "/vendor/xbin",
-            "/odm/bin",
-            "/apex/com.android.runtime/bin",
-            "/apex/com.android.art/bin");
-
     private ShellExecutionEnvironment() {
     }
 
@@ -31,12 +18,8 @@ final class ShellExecutionEnvironment {
         final int uid = android.system.Os.getuid();
         final RuntimeDataPaths paths = RuntimeDataPaths.selected(uid, context.getDataDir().toPath());
         RuntimeDataPaths.preparePrivilegedParent(uid);
-        paths.prepare();
-        AndroidShell.installAliases(paths.tools(), shell);
-        apply(builder.environment(), uid, interactive, paths, shell);
-        if (interactive) {
-            prepareInteractiveShell(Path.of(builder.environment().get("ENV")), uid);
-        }
+        NativeShell.prepare(builder.environment(), paths, shell, uid, interactive, false);
+        applyConsole(builder.environment(), paths);
         return builder;
     }
 
@@ -44,47 +27,8 @@ final class ShellExecutionEnvironment {
         return processBuilder(context, false, AndroidShell.path(context), "-c", command);
     }
 
-    static String interactiveShellStartup(final int uid) {
-        return TerminalShellIntegration.androidPrompt(uid == ShellAccess.ROOT_UID);
-    }
-
-    static void prepareInteractiveShell(final Path target, final int uid) throws IOException {
-        ShellScriptFile.install(target, interactiveShellStartup(uid), false);
-    }
-
-    static void apply(
-            final Map<String, String> environment,
-            final int uid,
-            final boolean interactive,
-            final RuntimeDataPaths paths,
-            final String shell) {
-        if (environment == null) {
-            throw new IllegalArgumentException("missing process environment");
-        }
-        removeHostEnvironment(environment);
-        AndroidShell.apply(environment, shell);
-        environment.put("HOME", paths.root().toString());
-        environment.put("TMPDIR", paths.temporary().toString());
-        environment.put("XDG_CONFIG_HOME", paths.config().toString());
-        environment.put("XDG_DATA_HOME", paths.data().toString());
-        environment.put("XDG_CACHE_HOME", paths.cache().toString());
-        environment.put("XDG_STATE_HOME", paths.state().toString());
-        environment.put("MAGICDESK_RUNTIME", paths.runtime().toString());
-        environment.put("MAGICDESK_TOOLS", paths.tools().toString());
+    static void applyConsole(Map<String, String> environment, RuntimeDataPaths paths) {
         environment.put("SHROOT_LIBRARY", paths.linux().toString());
-        environment.put("PATH", paths.tools() + ":" + SYSTEM_PATH);
-        environment.put("USER", uid == 0 ? "root" : uid == 2000 ? "shell" : "u" + uid / 100000 + "_a" + (uid % 100000 - 10000));
-        environment.put("LOGNAME", environment.get("USER"));
-        environment.put("LANG", "C.UTF-8");
-        environment.put("LC_ALL", "C.UTF-8");
-        environment.put("TERM", interactive ? "xterm-256color" : "dumb");
-        if (interactive) {
-            environment.put("COLORTERM", "truecolor");
-            environment.put("ENV", paths.config() + "/shellrc");
-        } else {
-            environment.remove("COLORTERM");
-            environment.remove("ENV");
-        }
         CommandShellEnvironment.apply(environment);
         environment.put(FrameworkWindowGeometry.ENVIRONMENT_KEY,
                 FrameworkWindowGeometry.enabled() ? "1" : "0");
@@ -101,26 +45,9 @@ final class ShellExecutionEnvironment {
     static String diagnostics(final int uid) {
         final RuntimeDataPaths paths = RuntimeDataPaths.privileged(uid);
         return "uid=" + uid
-                + ", home=" + paths.root()
+                + ", home=" + paths.home()
                 + ", tools=" + paths.tools()
                 + ", TERM=xterm-256color";
-    }
-
-    private static void removeHostEnvironment(
-            final Map<String, String> environment) {
-        final List<String> names = new ArrayList<>(environment.keySet());
-        for (final String name : names) {
-            if (name.startsWith("TERMUX_")
-                    || name.startsWith("SHELL_CMD__")
-                    || name.equals("PREFIX")
-                    || name.equals("TMUX_TMPDIR")
-                    || name.equals("PWD")
-                    || name.equals("OLDPWD")
-                    || name.equals("LD_PRELOAD")
-                    || name.equals("LD_LIBRARY_PATH")) {
-                environment.remove(name);
-            }
-        }
     }
 
 }

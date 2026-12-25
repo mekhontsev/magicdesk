@@ -20,7 +20,7 @@ public final class TermuxCommandWrappersTest {
                         + "test -z \"${MAGICDESK_EXEC_ROOT+x}\" && "
                         + "test \"$(command -v magicdesk-connect)\" = \"$HOME/.local/libexec/magicdesk/magicdesk-connect\"");
         builder.environment().put("MAGICDESK_CONSOLE", "1");
-        builder.environment().put(CommandShellEnvironment.EXEC_ROOT, "/private");
+        builder.environment().put(NativeShell.EXEC_ROOT, "/private");
         builder.environment().put("HOME", temporary.getRoot().toString());
         return FixtureCommand.run(builder.redirectErrorStream(true), 10_000).exitCode;
     }

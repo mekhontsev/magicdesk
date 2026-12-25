@@ -15,6 +15,19 @@ public final class LauncherExportStoreTest {
     }
     private static final String CERT = "0123456789abcdef".repeat(4);
 
+    @Test public void nativeCapsuleHasItsOwnProfileButNoExecutorOrStore() throws Exception {
+        var target=LauncherTarget.nativeCapsule(" Dev ",0);
+        assertTrue(target.capsule());
+        assertEquals(-1,target.shellUid());
+        var entry=store().put(target,"Dev",CERT);
+        assertEquals(target,store().get(entry.id()).target());
+        assertEquals(entry,store().put(LauncherTarget.nativeCapsule("Dev",0),"Dev",CERT));
+        assertEquals("host.capsule.e"+entry.id(),entry.packageName("host"));
+        assertNotEquals(entry.id(),store().put(LauncherTarget.nativeCapsule("Dev",1),"Dev",CERT).id());
+        assertThrows(IllegalArgumentException.class,()->LauncherTarget.nativeCapsule(" ",0));
+        assertThrows(IllegalArgumentException.class,()->new LauncherTarget("native","Dev","",-1,2000,0));
+    }
+
     @Test public void identitySurvivesRenameAndIsIndependentOfHistory() throws Exception {
         var original = store().put(target(), "GIMP", CERT);
         var renamed = store().put(target(), "Image editor", CERT);

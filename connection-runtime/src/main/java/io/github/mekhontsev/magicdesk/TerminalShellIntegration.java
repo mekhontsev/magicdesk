@@ -9,8 +9,11 @@ final class TerminalShellIntegration {
         // pre-execution hook, so A/B are honest prompt marks, not inferred C/D.
         return """
                 HISTSIZE=2000
-                HISTFILE=${XDG_STATE_HOME:-$HOME/.local/state}/shell_history
+                HISTFILE=${MAGICDESK_ROOT:?}/files/state/shell_history
                 typeset +x HISTFILE HISTSIZE
+                if [[ $MAGICDESK_HOST = invalid ]]; then
+                    print -u2 -r -- "Invalid $PREFIX/etc/shroot/interpreters; fix it and open a new shell."
+                fi
                 _magicdesk_prompt() {
                     local status=$? title=${PWD//[[:cntrl:]]/}
                     REPLY=$'\\001\\e]0;'"${title:0:1024}"$'\\a\\e]133;A\\a\\001'

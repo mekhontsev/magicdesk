@@ -200,7 +200,7 @@ not gain access automatically; see [session files](terminal-integration.md#sessi
 for limits and custom-wrapper integration.
 
 User and Shell save command history in `$XDG_STATE_HOME/shell_history`
-(`$HOME/files/state/shell_history`) for recall in new sessions with Up/Down or
+(`$MAGICDESK_ROOT/files/state/shell_history`) for recall in new sessions with Up/Down or
 `fc -l`. App, shell and root identities have separate data roots and histories.
 The shell retains 2000 commands for recall and compacts its history
 when opening it; the file is not a fixed-size quota during an active session.

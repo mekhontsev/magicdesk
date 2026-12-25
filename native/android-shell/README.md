@@ -30,7 +30,7 @@ atomically published symlinks to that executable, not additional builds. New
 processes receive its path as `SHELL`; generated CLI scripts carry an absolute
 shebang and an explicit `MAGICDESK_ANDROID_SHELL` for their own child scripts.
 
-For User consoles, `CommandShellEnvironment` supplies the canonical private
+For User consoles and Native capsules, `NativeShell` supplies the canonical private
 data root in `MAGICDESK_EXEC_ROOT`. Only this mksh executable links the
 `execve` adapter in `host_exec.c`. It acts after shell expansion, command
 lookup and redirection. For an app-owned executable ELF or shebang script
@@ -38,8 +38,13 @@ inside that root, it replaces the command process with the packaged Shroot
 CLI in `exec --host` mode, passing the resolved path and original argument
 vector separately. Automatic launch and both explicit supervised modes
 (`--host` and `--host=full`) consume the root setting so a nested mksh
-does not start a second supervisor. Shell and
-Termux do not receive the setting. It selects a launch method, not authority.
+does not start a second supervisor. The APK's own tools under `$MAGICDESK_TOOLS`
+are launched directly. In MagicDesk the explicit Shroot wrapper itself
+clears the root setting for a host launch. Native capsules do not publish
+that wrapper.
+Shell defaults to direct execution.
+See [native profiles and interpreter mappings](../../docs/shroot.md#native-programs).
+Termux retains its own environment. Profiles select a launch method, not authority.
 
 The upstream `MKSH_DEFAULT_EXECSHELL` build setting uses `/proc/self/exe`:
 an executable text file without a shebang re-enters the same mksh, rather than
@@ -55,8 +60,8 @@ replaced. Resolution is lazy; missing mksh fails its requested command, not
 unrelated Binder services or app startup.
 
 `TerminalShellIntegration` sets shell-local `HISTFILE` and `HISTSIZE` in the owned
-interactive rc. History lives in `$XDG_STATE_HOME/shell_history`, resolved to
-`$HOME/files/state/shell_history`. App, shell and root identities have separate
+interactive rc. History lives outside the portable home in
+`$MAGICDESK_ROOT/files/state/shell_history`. App, shell and root identities have separate
 HOME/state paths.
 The shell owns the binary format, command boundaries, locking, append and startup
 compaction. The 2000-command setting is a recall/compaction size, not a strict

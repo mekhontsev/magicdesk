@@ -70,14 +70,18 @@ public final class AndroidShell {
                 case "curl" -> executable.resolveSibling("libmagicdesk_curl.so");
                 default -> executable;
             };
-            Path alias = directory.resolve(name);
-            if (Files.isSymbolicLink(alias) && Files.readSymbolicLink(alias).equals(target)) continue;
-            Path temporary = directory.resolve(".shell-" + UUID.randomUUID());
-            try {
-                Files.createSymbolicLink(temporary, target);
-                Files.move(temporary, alias, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } finally { Files.deleteIfExists(temporary); }
+            installAlias(directory, name, target);
         }
+    }
+
+    private static void installAlias(Path directory, String name, Path target) throws IOException {
+        Path alias = directory.resolve(name);
+        if (Files.isSymbolicLink(alias) && Files.readSymbolicLink(alias).equals(target)) return;
+        Path temporary = directory.resolve(".shell-" + UUID.randomUUID());
+        try {
+            Files.createSymbolicLink(temporary, target);
+            Files.move(temporary, alias, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temporary); }
     }
 
     private AndroidShell() { }

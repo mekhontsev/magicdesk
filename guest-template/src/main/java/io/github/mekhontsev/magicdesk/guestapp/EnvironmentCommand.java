@@ -9,7 +9,9 @@ import io.github.mekhontsev.magicdesk.ShellCommandLine;
 import io.github.mekhontsev.magicdesk.documents.FolderMounts;
 
 final class EnvironmentCommand {
-    static java.nio.file.Path store(java.io.File home) { return home.toPath().resolve("linux"); }
+    static java.nio.file.Path store(java.io.File data) {
+        return new io.github.mekhontsev.magicdesk.RuntimeDataPaths(data.toPath()).linux();
+    }
 
     static GuestSessionSettings settings(android.content.Context context) {
         return new GuestSessionSettings(context, FolderMounts.INDEPENDENT);

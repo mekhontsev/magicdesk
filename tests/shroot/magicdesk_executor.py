@@ -93,8 +93,8 @@ class MagicDeskExecutor:
                 from app_files import AppFiles
                 self.files = AppFiles(client)
                 resources.callback(self.files.close)
-                self.receipt_home = self.files.command('printf %s "$HOME"')['output']
-                result = self._app_command('printf "%s\\n" "$HOME"', 30)
+                self.receipt_home = self.files.command('printf %s "${MAGICDESK_ROOT:?}"')['output']
+                result = self._app_command('printf "%s\\n" "${MAGICDESK_ROOT:?}"', 30)
                 self.home = result['output'].strip()
                 assert self.home.startswith('/data/'), self.home
             else:
@@ -152,7 +152,7 @@ class MagicDeskExecutor:
         if not report['success']:
             raise RuntimeError(f'App fixture failed ({receipt}): ' + (report.get('error') or 'unconfirmed'))
         output = '' if on_line else (directory / (identity + '-shell.log')).read_text(errors='replace')
-        self.files.command('rm -rf "$HOME/' + PRIVATE_DIRECTORY + '/runs/' + identity + '"')
+        self.files.command('rm -rf "${MAGICDESK_ROOT:?}/' + PRIVATE_DIRECTORY + '/runs/' + identity + '"')
         return dict(exitCode=record['exitCode'], output=output)
 
     def execute(self, command, timeout=120, *, capture=False, on_line=None):

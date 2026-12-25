@@ -9,7 +9,7 @@
     <queries>
         <intent><action android:name="io.github.mekhontsev.magicdesk.CONNECT_LINUX" /></intent>
     </queries>
-    <application android:allowBackup="false" android:label="MAGICDESK_LINUX_LABEL"
+    <application android:allowBackup="false" android:label="MAGICDESK_CAPSULE_LABEL"
         android:icon="@drawable/launcher_icon" android:extractNativeLibs="true"
         android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="io.github.mekhontsev.magicdesk.guestapp.EnvironmentActivity"
@@ -32,7 +32,7 @@
         <service android:name="io.github.mekhontsev.magicdesk.guestapp.EnvironmentService"
             android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started Linux environment and interactive terminal" />
+                android:value="User-started capsule and interactive terminal" />
         </service>
         <provider android:name="io.github.mekhontsev.magicdesk.guestapp.CapsuleDocumentsProvider"
             android:authorities="${applicationId}.linux.documents"

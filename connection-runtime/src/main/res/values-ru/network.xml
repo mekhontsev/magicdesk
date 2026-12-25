@@ -11,6 +11,6 @@
     <string name="net_external">Разрешить подключения с других устройств</string>
     <string name="net_range">Введите порт от 1 до 65535</string>
     <string name="net_apk_permission">Разрешить доступ к сети</string>
-    <string name="net_apk_choice">Без этого разрешения Android блокирует прямые сетевые сокеты всего Linux-приложения.</string>
+    <string name="net_apk_choice">Без этого разрешения Android блокирует прямой доступ к сети для всей капсулы.</string>
     <string name="net_prepare">Подготовить APK</string>
 </resources>

@@ -28,6 +28,14 @@ def exercise(client, transport, binary, backend, cleanup):
         transport.upload(client, binary, program, console_session_id=session)
         check(shlex.join(['chmod', '700', program]))
         check(f'(cd {shlex.quote(directory)} && ./probe fork-exec exit42)', 42)
+        check('MAGICDESK_HOST=full ' + shlex.quote(program) + ' fork-exec exit42', 42)
+        archive, restored = directory + '/archive.tar.zst', directory + '/restored'
+        source = directory + '/native'
+        check(shlex.join(['mkdir', source]))
+        check(shlex.join(['cp', '-p', program, source + '/probe']))
+        check(shlex.join(['shroot', 'backup', '--host', source, archive]))
+        check(shlex.join(['shroot', 'restore', '--host', archive, restored]))
+        check(shlex.join([restored + '/probe', 'fork-exec', 'exit42']), 42)
         for mode in ('--host', '--host=full'):
             launch = 'shroot exec ' + mode + ' '
             check(launch + shlex.quote(program) + ' fork-exec exit42', 42)

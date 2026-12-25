@@ -1291,9 +1291,9 @@
     <string name="volume_status_muted">Звук отключён</string>
     <string name="volume_status_level">Громкость %1$d%%</string>
     <string name="action_use_system_wallpaper">Использовать обои Android</string>
-    <string name="capsule_preparing">Подготовка приложения Linux…</string>
-    <string name="capsule_uninstall">Удалить приложение Linux</string>
-    <string name="capsule_uninstall_data">Удалить %1$s вместе с его личными файлами Linux? Исходное окружение в MagicDesk сохранится. Чтобы сохранить изменения, сделанные в приложении, сначала экспортируйте из него резервную копию.</string>
+    <string name="capsule_preparing">Подготовка капсулы…</string>
+    <string name="capsule_uninstall">Удалить капсулу</string>
+    <string name="capsule_uninstall_data">Удалить %1$s вместе с файлами? Чтобы сохранить их, сначала экспортируйте капсулу.</string>
     <string name="linux_install_title">Установка Linux</string>
     <string name="linux_install_loading">Загрузка последней версии ShrootKit и чтение списка дистрибутивов…</string>
     <string name="linux_install_catalog_failed">Установщику не удалось получить список дистрибутивов: %1$s</string>
@@ -1401,7 +1401,8 @@
     <string name="linux_window_rejected">Не удалось передать данные в %1$s</string>
     <string name="linux_window_error">Не удалось открыть окно Android: %1$s</string>
     <string name="capsule_list">Капсулы</string>
-    <string name="capsule_update">Обновление Linux-капсулы</string>
+    <string name="capsule_update">Обновить капсулу</string>
     <string name="capsule_list_empty">В этом профиле нет капсул, подписанных ключом этого MagicDesk.</string>
-    <string name="capsule_update_data">При обновлении %1$s остановится. Файлы Linux и настройки сохранятся.</string>
+    <string name="capsule_update_data">Во время обновления %1$s остановится. Файлы и настройки сохранятся.</string>
+    <string name="capsule_create">Новая капсула Native</string>
 </resources>

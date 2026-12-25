@@ -11,6 +11,6 @@
     <string name="net_external">允许其他设备连接</string>
     <string name="net_range">请输入 1 到 65535 之间的端口</string>
     <string name="net_apk_permission">允许网络访问</string>
-    <string name="net_apk_choice">未授予此权限时，Android 会阻止整个 Linux 应用直接使用网络套接字。</string>
+    <string name="net_apk_choice">没有此权限，Android 将阻止整个胶囊直接访问网络。</string>
     <string name="net_prepare">准备 APK</string>
 </resources>

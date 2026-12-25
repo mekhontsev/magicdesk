@@ -18,15 +18,18 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Ordinary Android host for its own retained Linux session. No MagicDesk dependency. */
+/** Ordinary Android host for its own retained capsule session. No MagicDesk dependency. */
 public final class EnvironmentActivity extends Activity {
     private EnvironmentService service;
     private EnvironmentTerminalView terminal;
     private TextView status;
     private LinearLayout empty;
+    private android.widget.Button first;
     private boolean bound;
     private boolean resumed;
-    private static final int VIEWER=12, STARTUP=13, START_DEFAULT=14, USB_SETTINGS=15;
+    private static final int IMPORT=1, NEW=2, END=3, LOCAL=4, CONNECT=5, DISCONNECT=6,
+            BACKUP=7, FOLDERS=8, NETWORK=9, EXPORT=10, DEFAULTS=11, VIEWER=12, STARTUP=13,
+            START_DEFAULT=14, USB_SETTINGS=15, RESTORE=16, LINUX_SETTINGS=17, TRANSFER=18;
     private Uri pending;
     private EnvironmentService.Archive pendingAction=EnvironmentService.Archive.IMPORT;
     private boolean waitingForArchive;
@@ -52,35 +55,63 @@ public final class EnvironmentActivity extends Activity {
     private void openPending() {
         if (service==null) return;
         if (waitingForArchive) { refresh(); return; }
-        if (pending!=null && pendingAction!=EnvironmentService.Archive.IMPORT) {
-            Uri archive=pending; pending=null;
-            if (service.installed() && !service.active()) service.archive(archive,pendingAction);
-            else service.status=getString(R.string.capsule_backup_idle);
-        } else if (pending!=null && !service.installed() && !service.active()) {
+        if (pending!=null && !service.canArchive(pendingAction)) {
+            pending=null;
+            service.status=getString(R.string.capsule_backup_idle);
+        } else if (pending!=null && (pendingAction==EnvironmentService.Archive.BACKUP ||
+                pendingAction==EnvironmentService.Archive.TRANSFER)) {
+            Uri archive=pending; pending=null; service.archive(archive,pendingAction);
+        } else if (pending!=null) {
             Uri archive=pending;
+            var action=pendingAction;
+            boolean whole=action==EnvironmentService.Archive.RESTORE;
             EnvironmentService selected=service;
             if (confirmation!=null) confirmation.dismiss();
-            confirmation=new AlertDialog.Builder(this).setTitle(R.string.capsule_import_confirm)
-                    .setMessage(R.string.capsule_import_detail)
+            confirmation=new AlertDialog.Builder(this).setTitle(whole ? R.string.capsule_restore : R.string.capsule_import_confirm)
+                    .setMessage(whole ? R.string.capsule_restore_detail : R.string.capsule_import_detail)
                     .setNegativeButton(android.R.string.cancel,(dialog,which) -> pending=null)
                     .setOnCancelListener(dialog -> pending=null)
-                    .setPositiveButton(R.string.capsule_import,(dialog,which) -> { pending=null; selected.archive(archive,EnvironmentService.Archive.IMPORT); }).show();
+                    .setPositiveButton(whole ? R.string.capsule_restore : R.string.capsule_import,
+                            (dialog,which) -> { pending=null; selected.archive(archive,action); }).show();
         } else if (service.firstLaunch()) startDefault();
         refresh();
     }
 
     private void startDefault() {
+        var profile=service.defaults();
+        if (profile!=CapsuleProfile.LINUX) { service.startTerminal(profile); return; }
         var launch=CapsuleLaunch.read(this);
         if (launch.graphical()) connect(launch);
-        else service.startTerminal();
+        else service.startTerminal(CapsuleProfile.LINUX);
+    }
+
+    private void chooseTerminal() {
+        var selected=service;
+        if (selected.linux()) selected.startTerminal(CapsuleProfile.LINUX);
+        else chooseNative(false);
+    }
+
+    private void chooseNative(boolean defaults) {
+        var selected=service;
+        var profiles=new CapsuleProfile[]{CapsuleProfile.NATIVE,CapsuleProfile.FULL};
+        confirmation=new AlertDialog.Builder(this)
+                .setTitle(defaults ? R.string.capsule_startup : R.string.capsule_new)
+                .setSingleChoiceItems(new String[]{profiles[0].label,profiles[1].label},
+                        selected.defaults()==CapsuleProfile.FULL ? 1 : 0,(dialog,index) -> {
+                            dialog.dismiss();
+                            if (selected!=service) return;
+                            if (defaults) profiles[index].saveNative(this);
+                            else selected.startTerminal(profiles[index]);
+                        })
+                .setNegativeButton(android.R.string.cancel,null).show();
     }
 
     private void connect(CapsuleLaunch launch) {
         if (!service.canConnectHost()) return;
-        try { startActivityForResult(service.connectHost(launch),5); }
+        try { startActivityForResult(service.connectHost(launch),CONNECT); }
         catch (Exception error) {
             service.disconnectHost();
-            if (launch.graphical()) service.startTerminal();
+            if (launch.graphical()) service.startTerminal(CapsuleProfile.LINUX);
             showError(error.toString());
         }
     }
@@ -119,11 +150,16 @@ public final class EnvironmentActivity extends Activity {
         empty=new LinearLayout(this); empty.setOrientation(LinearLayout.VERTICAL);
         int margin=Math.round(16*getResources().getDisplayMetrics().density);
         empty.setPadding(margin,margin,margin,margin);
-        var explanation=new TextView(this); explanation.setText(R.string.capsule_empty);
-        empty.addView(explanation,new LinearLayout.LayoutParams(-1,-2));
-        var choose=new android.widget.Button(this); choose.setText(R.string.capsule_import);
-        choose.setOnClickListener(v -> chooseArchive(1));
-        empty.addView(choose,new LinearLayout.LayoutParams(-2,-2));
+        first=new android.widget.Button(this);
+        first.setOnClickListener(v -> {
+            if (service==null) return;
+            if (service.linux()) chooseArchive(IMPORT); else startDefault();
+        });
+        empty.addView(first,new LinearLayout.LayoutParams(-2,-2));
+        var restore=new android.widget.Button(this);
+        restore.setText(R.string.capsule_restore);
+        restore.setOnClickListener(v -> chooseArchive(RESTORE));
+        empty.addView(restore,new LinearLayout.LayoutParams(-2,-2));
         empty.setVisibility(View.GONE);
         layout.addView(empty,new LinearLayout.LayoutParams(-1,-2));
         terminal=new EnvironmentTerminalView(this);
@@ -140,9 +176,11 @@ public final class EnvironmentActivity extends Activity {
     private void refresh() {
         if (service==null) return;
         if (service.closed()) { finish(); return; }
-        boolean installed=service.installed();
-        empty.setVisibility(!installed && !service.active() ? View.VISIBLE : View.GONE);
-        terminal.setVisibility(installed ? View.VISIBLE : View.GONE);
+        boolean choosing=!service.active() && !service.initialized();
+        if (choosing) first.setText(service.linux() ? R.string.capsule_import : R.string.capsule_new);
+        empty.setVisibility(choosing ? View.VISIBLE : View.GONE);
+        terminal.setVisibility(choosing || service.archiving() ? View.GONE : View.VISIBLE);
+        if (getActionBar()!=null) getActionBar().setSubtitle(service.running()==null ? null : service.running().label);
         String text=service.summary();
         status.setText(text); status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         terminal.refreshInput(); terminal.invalidate(); invalidateOptionsMenu();
@@ -161,73 +199,88 @@ public final class EnvironmentActivity extends Activity {
         if (resumed && service.takeViewerRequest()) showViewer();
     }
     @Override public boolean onCreateOptionsMenu(Menu menu) {
+        if (service==null) return false;
+        menu.add(0,NEW,1,R.string.capsule_new);
+        menu.add(0,END,2,R.string.capsule_end);
+        menu.add(0,STARTUP,4,R.string.capsule_startup);
+        boolean internet=io.github.mekhontsev.magicdesk.StandaloneNetwork.allowed(this);
+        if (internet && android.os.Build.VERSION.SDK_INT>=37) menu.add(0,LOCAL,5,R.string.capsule_local);
+        if (!service.linux()) {
+            menu.add(0,EXPORT,7,R.string.capsule_export);
+            return true;
+        }
         menu.add(0,VIEWER,0,R.string.capsule_viewer).setIcon(android.R.drawable.ic_menu_view)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         menu.add(0,START_DEFAULT,0,R.string.capsule_start_default);
-        menu.add(0,STARTUP,3,R.string.capsule_startup);
-        menu.add(0,1,0,R.string.capsule_import); menu.add(0,2,1,R.string.capsule_new); menu.add(0,3,2,R.string.capsule_end);
-        boolean internet=io.github.mekhontsev.magicdesk.StandaloneNetwork.allowed(this);
-        if (internet && android.os.Build.VERSION.SDK_INT>=37) menu.add(0,4,3,R.string.capsule_local);
-        menu.add(0,5,4,R.string.capsule_connect);
-        menu.add(0,6,5,R.string.capsule_disconnect);
-        menu.add(0,7,6,R.string.capsule_backup);
-        menu.add(0,10,7,R.string.capsule_export);
-        menu.add(0,8,7,io.github.mekhontsev.magicdesk.connections.R.string.folder_title);
-        if (internet) menu.add(0,9,8,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
-        menu.add(0,11,3,io.github.mekhontsev.magicdesk.connections.R.string.session_defaults);
+        menu.add(0,CONNECT,3,R.string.capsule_connect);
+        menu.add(0,DISCONNECT,3,R.string.capsule_disconnect);
+        var linux=menu.addSubMenu(0,LINUX_SETTINGS,6,R.string.capsule_linux_settings);
+        linux.add(0,DEFAULTS,0,io.github.mekhontsev.magicdesk.connections.R.string.session_defaults);
+        linux.add(0,FOLDERS,1,io.github.mekhontsev.magicdesk.connections.R.string.folder_title);
+        if (internet) linux.add(0,NETWORK,2,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
         if (io.github.mekhontsev.magicdesk.UsbSettings.supported(this))
-            menu.add(0,USB_SETTINGS,7,io.github.mekhontsev.magicdesk.connections.R.string.usb_title);
+            linux.add(0,USB_SETTINGS,3,io.github.mekhontsev.magicdesk.connections.R.string.usb_title);
+        var files=menu.addSubMenu(0,TRANSFER,7,R.string.capsule_data);
+        files.add(0,EXPORT,0,R.string.capsule_export);
+        files.add(0,BACKUP,2,R.string.capsule_backup);
         return true;
     }
     @Override public boolean onPrepareOptionsMenu(Menu menu) {
-        boolean idle=service!=null && service.canStart();
-        menu.findItem(VIEWER).setVisible(service!=null && service.hasViewer());
-        menu.findItem(START_DEFAULT).setVisible(idle && !service.connected() && CapsuleLaunch.read(this).graphical());
-        menu.findItem(1).setVisible(service!=null && !service.installed() && !service.active());
-        menu.findItem(2).setVisible(idle);
-        menu.findItem(3).setVisible(service!=null && service.active())
-                .setTitle(service!=null && service.archiving() ? android.R.string.cancel : R.string.capsule_end);
-        menu.findItem(11).setEnabled(service!=null && service.installed());
-        menu.findItem(7).setVisible(idle);
-        menu.findItem(10).setVisible(idle);
-        menu.findItem(5).setVisible(service!=null && service.canConnectHost());
-        menu.findItem(6).setVisible(service!=null && service.connected()); return true;
+        if (service==null) return false;
+        boolean idle=service.canStart(), initialized=service.initialized(), busy=service.archiving();
+        menu.findItem(NEW).setVisible(idle && initialized);
+        menu.findItem(END).setVisible(service.active())
+                .setTitle(busy ? android.R.string.cancel : R.string.capsule_end);
+        menu.findItem(STARTUP).setVisible((!service.linux() || initialized) && !busy);
+        if (!service.linux()) {
+            menu.findItem(EXPORT).setVisible(idle && initialized);
+            return true;
+        }
+        menu.findItem(VIEWER).setVisible(service.hasViewer());
+        menu.findItem(START_DEFAULT).setVisible(idle && initialized && !service.connected()
+                && CapsuleLaunch.read(this).graphical());
+        menu.findItem(LINUX_SETTINGS).setVisible(initialized && !busy);
+        menu.findItem(TRANSFER).setVisible(idle && initialized);
+        menu.findItem(CONNECT).setVisible(service.canConnectHost());
+        menu.findItem(DISCONNECT).setVisible(service.connected());
+        return true;
     }
     @Override public boolean onOptionsItemSelected(MenuItem item) {
         if (service==null) return false;
         int id=item.getItemId();
-        if (id==1 || id==7 || id==10) chooseArchive(id);
+        if (id==BACKUP || id==EXPORT) chooseArchive(id);
         else if (id==VIEWER) showViewer();
-        else if (id==START_DEFAULT) startDefault();
-        else if (id==STARTUP) confirmation=CapsuleLaunchDialog.show(this);
-        else if (item.getItemId()==2) service.startTerminal();
+        else if (id==START_DEFAULT) connect(CapsuleLaunch.read(this));
+        else if (id==STARTUP) {
+            if (service.linux()) confirmation=CapsuleLaunchDialog.show(this); else chooseNative(true);
+        } else if (id==NEW) chooseTerminal();
         else if (id==USB_SETTINGS) io.github.mekhontsev.magicdesk.UsbSettings.show(new AlertDialog.Builder(this),
                 io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, () -> { });
-        else if (id==3 && service.archiving()) service.endTerminal();
-        else if (item.getItemId()==3) {
+        else if (id==END && service.archiving()) service.endTerminal();
+        else if (id==END) {
             EnvironmentService selected=service;
             confirmation=new AlertDialog.Builder(this).setTitle(R.string.capsule_end_confirm)
                     .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.capsule_end,(dialog,which) -> selected.endTerminal()).show();
-        } else if (item.getItemId()==4 && android.os.Build.VERSION.SDK_INT>=37)
+        } else if (id==LOCAL && android.os.Build.VERSION.SDK_INT>=37)
             requestPermissions(new String[]{android.Manifest.permission.ACCESS_LOCAL_NETWORK},3);
-        else if (id==5) connect(CapsuleLaunch.TERMINAL);
-        else if (item.getItemId()==6) { service.disconnectHost(); refresh(); }
-        else if (item.getItemId()==8) startActivity(new Intent(this,
+        else if (id==CONNECT) connect(CapsuleLaunch.TERMINAL);
+        else if (id==DISCONNECT) { service.disconnectHost(); refresh(); }
+        else if (id==FOLDERS) startActivity(new Intent(this,
                 io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.class)
                 .putExtra(io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.SCOPE,
                         io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT));
-        else if (item.getItemId()==9) startActivity(new Intent(this,io.github.mekhontsev.magicdesk.NetworkSettingsActivity.class));
-        else if (id==11) EnvironmentCommand.settings(this).showDefaults(new AlertDialog.Builder(this).setTitle(item.getTitle()));
+        else if (id==NETWORK) startActivity(new Intent(this,io.github.mekhontsev.magicdesk.NetworkSettingsActivity.class));
+        else if (id==DEFAULTS) EnvironmentCommand.settings(this).showDefaults(new AlertDialog.Builder(this).setTitle(item.getTitle()));
         else return super.onOptionsItemSelected(item);
         return true;
     }
     private void chooseArchive(int request) {
         if (waitingForArchive) return;
         Intent picker=switch(request) {
-            case 1 -> new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-            case 7 -> new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            case IMPORT -> new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            case BACKUP -> new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/zstd").putExtra(Intent.EXTRA_TITLE,"linux-backup.tar.zst");
-            case 10 -> new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            case EXPORT, RESTORE -> new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             default -> throw new IllegalArgumentException();
         };
         waitingForArchive=true;
@@ -235,18 +288,22 @@ public final class EnvironmentActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if ((request==VIEWER || request==5) && result!=RESULT_OK && data!=null && data.hasExtra("error"))
+        if ((request==VIEWER || request==CONNECT) && result!=RESULT_OK && data!=null && data.hasExtra("error"))
             showError(data.getStringExtra("error"));
-        if (request==1 || request==7 || request==10) {
+        if (request==IMPORT || request==BACKUP || request==EXPORT || request==RESTORE) {
             waitingForArchive=false;
             if (result==RESULT_OK && data!=null && data.getData()!=null) {
                 pending=data.getData();
-                pendingAction=request==10 ? EnvironmentService.Archive.TRANSFER : request==7
-                        ? EnvironmentService.Archive.BACKUP : EnvironmentService.Archive.IMPORT;
+                pendingAction=switch(request) {
+                    case EXPORT -> EnvironmentService.Archive.TRANSFER;
+                    case RESTORE -> EnvironmentService.Archive.RESTORE;
+                    case BACKUP -> EnvironmentService.Archive.BACKUP;
+                    default -> EnvironmentService.Archive.IMPORT;
+                };
                 openPending();
             }
         }
-        if (request==5) {
+        if (request==CONNECT) {
             pendingConnection=result==RESULT_OK ? data : null;
             pendingConnectionResult=true;
             deliverConnectionResult();

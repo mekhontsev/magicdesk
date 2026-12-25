@@ -99,7 +99,7 @@ def main():
         try:
             files = AppFiles(client)
             try:
-                home = files.command('printf %s "$HOME"')['output']
+                home = files.command('printf %s "${MAGICDESK_ROOT:?}"')['output']
                 run(client, session, files, home, identity, args.output, args.command, args.deadline_seconds,
                     observe=args.observe_run is not None, announce=lambda text: print(text, flush=True))
             finally:

@@ -155,7 +155,7 @@ do not own desktop UI or session state. Runtime composition occurs only in the
 | Shroot native runtime | Pinned [`native/shroot`](https://github.com/mekhontsev/shroot) submodule | Independent ARM64 engine, CLI and C API. The APK packages the native helpers; each launch runs under the selected executor. |
 | Linux environment manager | Native Shroot catalog/API; `GuestEnvironmentLibrary` adapter | Native named stores, verified public OCI acquisition and shared image dependencies; existing PTY/graphics services own launch presentation |
 | Launcher template | `launcher-template/` | Build-time unsigned Activity APK used to export launcher entries; not a standalone product |
-| Linux application template | `guest-template/` | Independent Android UID, private Shroot runtime/store, retained terminal and optional host connections |
+| Capsule template | `guest-template/` | One Android UID and retained PTY per APK. Signed type selects a Native home and prefix or one Linux store with optional host connections. |
 | Mouse helper | `native/magicdesk_uinput_bridge.c` | Binder-owned relative phone pointer |
 | Kernel Fixes add-on | `io.github.mekhontsev.magicdesk.kernel` | Independent, manually launched, firmware-specific root fixes |
 
@@ -226,7 +226,7 @@ tests cannot prove firmware behavior.
 ## Build And Release Boundaries
 
 See [Modules](#modules) for ownership and [settings.gradle](../settings.gradle)
-for Gradle project membership. The launcher and Linux Capsule templates are
+for Gradle project membership. The launcher and capsule templates are
 build inputs for APK export, not separate release downloads.
 
 The opt-in `commandClientFixture` Gradle property adds `run-command-client`,

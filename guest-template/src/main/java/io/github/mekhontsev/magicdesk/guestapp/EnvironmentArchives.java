@@ -1,7 +1,9 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
 import io.github.mekhontsev.magicdesk.ByteStreams;
+import io.github.mekhontsev.magicdesk.CapsuleType;
 import io.github.mekhontsev.magicdesk.OperationResources;
+import io.github.mekhontsev.magicdesk.RuntimeDataPaths;
 import io.github.mekhontsev.magicdesk.documents.FolderMounts;
 import io.github.mekhontsev.magicdesk.documents.LinuxFileAccess;
 import java.io.IOException;
@@ -21,29 +23,84 @@ final class EnvironmentArchives {
     interface Destination { OutputStream open() throws IOException; }
     interface Command { ProcessBuilder create(String... arguments) throws IOException; }
 
+    private static ProcessBuilder worker(CapsuleType type,Command factory,String verb,Path from,Path to) throws IOException {
+        return type==CapsuleType.NATIVE ? factory.create(verb,"--host",from.toString(),to.toString())
+                : factory.create(verb,from.toString(),to.toString());
+    }
+
     static void restore(Path cache,Path store,Source source,Command command,OperationResources resources) throws Exception {
-        transfer(cache,store,source,null,command,resources);
+        if (Files.exists(store,java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Linux environment already exists");
+        transfer(CapsuleType.LINUX,cache,store,source,null,command,resources);
     }
     static void backup(Path cache,Path store,Destination destination,Command command,OperationResources resources) throws Exception {
-        transfer(cache,store,null,destination,command,resources);
+        transfer(CapsuleType.LINUX,cache,store,null,destination,command,resources);
     }
-    static void exportCapsule(Path cache,Path store,Path installedApk,Destination backup,Destination apk,
-            Command command,OperationResources resources) throws Exception {
-        backup(cache,store,backup,command,resources);
-        copy(() -> Files.newInputStream(installedApk),apk,resources);
+    interface Output { Destination document(String name); }
+    interface Input { Source document(String name) throws IOException; }
+
+    static void exportCapsule(Path cache,RuntimeDataPaths paths,Path installedApk,CapsuleManifest manifest,
+            Output output,Command command,OperationResources resources) throws Exception {
+        copy(() -> Files.newInputStream(installedApk),output.document(CapsuleManifest.APK),resources);
+        if (manifest.type()==CapsuleType.NATIVE) {
+            validateNative(paths.nativeRoot());
+            transfer(CapsuleType.NATIVE,cache,paths.nativeRoot(),null,output.document(CapsuleManifest.NATIVE),command,resources);
+        } else backup(cache,paths.linux(),output.document(CapsuleManifest.LINUX),command,resources);
+        // The manifest is the last document. A failed export is not an import candidate.
+        byte[] json=manifest.encode();
+        copy(() -> new java.io.ByteArrayInputStream(json),output.document(CapsuleManifest.FILE),resources);
     }
-    private static void transfer(Path cache,Path store,Source source,Destination destination,
+
+    private static void validateNative(Path root) throws IOException {
+        for (Path path:java.util.List.of(root,root.resolve("home"),root.resolve("usr"))) {
+            if (!Files.isDirectory(path,java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Invalid native directory: "+path);
+        }
+        try (var children=Files.newDirectoryStream(root)) {
+            for (Path child:children) if (!java.util.Set.of("home","usr").contains(child.getFileName().toString()))
+                throw new IOException("Unexpected native directory entry: "+child);
+        }
+    }
+
+    static CapsuleManifest restoreCapsule(Path cache,RuntimeDataPaths paths,String packageName,CapsuleType type,Input input,
             Command command,OperationResources resources) throws Exception {
         requireActive(resources);
-        Path directory=Files.createTempDirectory(cache,"linux-archive-");
+        CapsuleManifest manifest;
+        try (var stream=input.document(CapsuleManifest.FILE).open()) {
+            if (stream==null) throw new IOException("Missing capsule manifest");
+            manifest=CapsuleManifest.parse(ByteStreams.readUpTo(stream,CapsuleManifest.LIMIT+1),packageName,type);
+        }
+        if (type==CapsuleType.LINUX)
+            restore(cache,paths.linux(),input.document(CapsuleManifest.LINUX),command,resources);
+        else {
+            if (Files.exists(paths.nativeRoot(),java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Native environment already exists");
+            transfer(type,cache,paths.nativeRoot(),input.document(CapsuleManifest.NATIVE),null,command,resources);
+        }
+        return manifest;
+    }
+
+    private static void transfer(CapsuleType storage,Path cache,Path store,Source source,Destination destination,
+            Command command,OperationResources resources) throws Exception {
+        requireActive(resources);
+        Path directory=Files.createTempDirectory(cache,"capsule-archive-");
         Path archive=directory.resolve("backup.tar.zst"), log=directory.resolve("native.log");
         try (java.io.Closeable stage=() -> removeStage(directory)) {
             if (source!=null) copy(source,() -> Files.newOutputStream(archive),resources);
             requireActive(resources);
-            if (source!=null) {
-                run(command.create("restore",archive.toString(),store.toString()),log,resources);
-            } else try (var access=LinuxFileAccess.exclusive(FolderMounts.INDEPENDENT)) {
-                run(command.create("backup",store.toString(),archive.toString()),log,resources);
+            // Hold exclusive Linux access only for the store operation, never for a provider stream.
+            try (var access=storage==CapsuleType.LINUX ? LinuxFileAccess.exclusive(FolderMounts.INDEPENDENT) : null) {
+                if (source==null) run(worker(storage,command,"backup",store,archive),log,resources);
+                else if (storage==CapsuleType.LINUX) {
+                    // Shroot publishes and rebases the Linux store at its final path.
+                    run(worker(storage,command,"restore",archive,store),log,resources);
+                } else {
+                    Path incoming=directory.resolve("native");
+                    run(worker(storage,command,"restore",archive,incoming),log,resources);
+                    validateNative(incoming);
+                    requireActive(resources);
+                    Files.move(incoming,store);
+                }
             }
             if (destination!=null) copy(() -> Files.newInputStream(archive),destination,resources);
         }

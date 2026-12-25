@@ -11,10 +11,11 @@ import java.util.Map;
 final class LauncherManifest {
     private static final int MAX_BYTES = 256 * 1024;
 
-    static Map<String,String> capsule(String target, String label) {
+    static Map<String,String> capsule(String target, String label, CapsuleType type) {
         String original = "io.github.mekhontsev.magicdesk.guesttemplate";
+        if (type==CapsuleType.NATIVE) return Map.of(original,target,"MAGICDESK_CAPSULE_LABEL",label);
         String suffix = io.github.mekhontsev.magicdesk.documents.LinuxDocumentsProvider.SUFFIX;
-        return Map.of(original, target, original + suffix, target + suffix, "MAGICDESK_LINUX_LABEL", label);
+        return Map.of(original, target, original + suffix, target + suffix, "MAGICDESK_CAPSULE_LABEL", label);
     }
 
     static byte[] replace(byte[] xml, Map<String, String> replacements) throws IOException {

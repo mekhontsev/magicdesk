@@ -1,7 +1,11 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
 import static org.junit.Assert.*;
+import io.github.mekhontsev.magicdesk.CapsuleType;
 import io.github.mekhontsev.magicdesk.OperationResources;
+import io.github.mekhontsev.magicdesk.RuntimeDataPaths;
+import io.github.mekhontsev.magicdesk.GuestNetworkProfile;
+import io.github.mekhontsev.magicdesk.GuestSessionOptions;
 import io.github.mekhontsev.magicdesk.documents.FolderMounts;
 import io.github.mekhontsev.magicdesk.documents.LinuxFileAccess;
 import java.io.*;
@@ -62,17 +66,103 @@ public class EnvironmentArchivesTest {
         }
     }
     @Test public void transferPreservesSignedApkAndBacksUpCurrentGuestSeparately() throws Exception {
-        Path cache=temporary.newFolder("cache").toPath(), store=temporary.newFolder("store").toPath();
+        Path cache=temporary.newFolder("cache").toPath(), store=temporary.newFolder("linux").toPath();
         Path apk=temporary.newFile("installed.apk").toPath();
         byte[] signed=new byte[]{0,80,75,-1,0};
         Files.write(apk,signed);
         Files.writeString(store.resolve("changed"),"written after installation");
-        var backup=new ByteArrayOutputStream(); var installer=new ByteArrayOutputStream();
+        var output=new java.util.LinkedHashMap<String,ByteArrayOutputStream>();
+        var manifest=new CapsuleManifest.Linux("example",CapsuleLaunch.TERMINAL,
+                GuestSessionOptions.DIRECT,GuestNetworkProfile.Mode.HOST);
         try (var resources=new OperationResources()) {
-            EnvironmentArchives.exportCapsule(cache,store,apk,() -> backup,() -> installer,
+            EnvironmentArchives.exportCapsule(cache,new RuntimeDataPaths(store.getParent()),apk,manifest,
+                    name -> () -> output.computeIfAbsent(name,ignore -> new ByteArrayOutputStream()),
                     command("test \"$1\" = backup && cp \"$2/changed\" \"$3\""),resources);
-            assertEquals("written after installation",backup.toString("UTF-8"));
-            assertArrayEquals(signed,installer.toByteArray()); empty(cache);
+            assertEquals(java.util.List.of("capsule.apk","linux.tar.zst","capsule.json"),java.util.List.copyOf(output.keySet()));
+            assertEquals("written after installation",output.get("linux.tar.zst").toString("UTF-8"));
+            assertArrayEquals(signed,output.get("capsule.apk").toByteArray());
+            assertEquals(manifest,CapsuleManifest.parse(output.get("capsule.json").toByteArray(),"example",CapsuleType.LINUX));
+            empty(cache);
+        }
+    }
+
+    @Test public void nativeOnlyTransferNeedsNoLinuxAccess() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath(), apk=temporary.newFile("capsule.apk").toPath();
+        var paths=new RuntimeDataPaths(temporary.newFolder("source").toPath());
+        var target=new RuntimeDataPaths(temporary.newFolder("destination").toPath());
+        Files.createDirectories(paths.home());
+        Files.createDirectories(paths.prefix());
+        Files.writeString(paths.home().resolve("file"),"native data");
+        var manifest=new CapsuleManifest.Native("example",true);
+        var output=new java.util.LinkedHashMap<String,ByteArrayOutputStream>();
+        try (var resources=new OperationResources(); var busy=LinuxFileAccess.exclusive(FolderMounts.INDEPENDENT)) {
+            EnvironmentArchives.exportCapsule(cache,paths,apk,manifest,
+                    name -> () -> output.computeIfAbsent(name,ignore -> new ByteArrayOutputStream()),
+                    command("test \"$2\" = --host && cp \"$3/home/file\" \"$4\""),resources);
+            assertEquals(java.util.List.of("capsule.apk","native.tar.zst","capsule.json"),java.util.List.copyOf(output.keySet()));
+            var restored=EnvironmentArchives.restoreCapsule(cache,target,"example",CapsuleType.NATIVE,
+                    name -> () -> new ByteArrayInputStream(output.get(name).toByteArray()),
+                    command("test \"$2\" = --host && mkdir -p \"$4/home\" \"$4/usr\" && cp \"$3\" \"$4/home/file\""),resources);
+            assertEquals(manifest,restored);
+            assertEquals("native data",Files.readString(target.home().resolve("file")));
+            assertFalse(Files.exists(target.linux()));
+            assertThrows(IOException.class,() -> EnvironmentArchives.restoreCapsule(cache,target,"example",CapsuleType.NATIVE,
+                    name -> () -> new ByteArrayInputStream(output.get(name).toByteArray()),
+                    args -> { throw new AssertionError(); },resources));
+            assertEquals("native data",Files.readString(target.home().resolve("file")));
+            empty(cache);
+        }
+    }
+
+    @Test public void transferRequiresMatchingSignedTypeAndFreshDestination() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath();
+        var paths=new RuntimeDataPaths(temporary.newFolder("capsule").toPath());
+        var manifest=new CapsuleManifest.Linux("example",
+                new CapsuleLaunch(CapsuleLaunch.Mode.APPLICATION,"x11","a b"),
+                new GuestSessionOptions("test",true),GuestNetworkProfile.Mode.NONE);
+        byte[] metadata=manifest.encode();
+        EnvironmentArchives.Input files=name -> () -> new ByteArrayInputStream(
+                name.equals(CapsuleManifest.FILE) ? metadata : new byte[]{1});
+        EnvironmentArchives.Command forbidden=args -> { throw new AssertionError(); };
+        try (var resources=new OperationResources()) {
+            assertThrows(IOException.class,() -> EnvironmentArchives.restoreCapsule(cache,paths,"other",
+                    CapsuleType.LINUX,files,forbidden,resources));
+            assertThrows(IOException.class,() -> EnvironmentArchives.restoreCapsule(cache,paths,"example",
+                    CapsuleType.NATIVE,files,forbidden,resources));
+            assertThrows(IOException.class,() -> EnvironmentArchives.restoreCapsule(cache,paths,"example",
+                    CapsuleType.LINUX,files,command("exit 1"),resources));
+            assertFalse(Files.exists(paths.linux()));
+            empty(cache);
+            var restored=EnvironmentArchives.restoreCapsule(cache,paths,"example",CapsuleType.LINUX,files,
+                    command("test \"$1\" = restore && mkdir \"$3\""),resources);
+            assertEquals(manifest,restored);
+            assertFalse(Files.exists(paths.nativeRoot()));
+            assertTrue(Files.isDirectory(paths.linux()));
+            assertThrows(IOException.class,() -> EnvironmentArchives.restoreCapsule(cache,paths,"example",
+                    CapsuleType.LINUX,files,forbidden,resources));
+            empty(cache);
+        }
+    }
+
+    @Test public void nativeCannotInheritALinuxGrantOrReplaceItsStorage() throws Exception {
+        for (var p:java.util.List.of(CapsuleProfile.NATIVE,CapsuleProfile.FULL)) {
+            assertFalse(p.canStart(CapsuleType.LINUX,false,CapsuleConnection.NONE));
+            assertFalse(p.canStart(CapsuleType.NATIVE,true,CapsuleConnection.NEXT));
+            assertTrue(p.canStart(CapsuleType.NATIVE,false,CapsuleConnection.NONE));
+        }
+        assertFalse(CapsuleProfile.LINUX.canStart(CapsuleType.NATIVE,true,CapsuleConnection.NONE));
+        assertFalse(CapsuleProfile.LINUX.canStart(CapsuleType.LINUX,false,CapsuleConnection.NONE));
+        assertTrue(CapsuleProfile.LINUX.canStart(CapsuleType.LINUX,true,CapsuleConnection.NEXT));
+        var paths=new RuntimeDataPaths(temporary.newFolder("capsule").toPath());
+        Path cache=temporary.newFolder("cache").toPath();
+        var manifest=new CapsuleManifest.Native("example",true);
+        byte[] bytes=manifest.encode();
+        try (var resources=new OperationResources()) {
+            assertThrows(IOException.class,() -> EnvironmentArchives.restoreCapsule(cache,paths,"example",CapsuleType.NATIVE,
+                    name -> () -> new ByteArrayInputStream(bytes),
+                    command("mkdir -p \"$4/home\" && ln -s / \"$4/usr\""),resources));
+            assertFalse(Files.exists(paths.nativeRoot()));
+            empty(cache);
         }
     }
     @Test public void destinationCloseFailureIsNotReportedAsSuccessfulBackup() throws Exception {

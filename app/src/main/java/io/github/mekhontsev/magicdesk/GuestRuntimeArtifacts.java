@@ -19,9 +19,11 @@ import java.util.List;
 public final class GuestRuntimeArtifacts {
     // Static helpers can retain debug information in development APKs.
     static final int MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
-    public static final List<String> FILES = List.of("libshroot_guest_bootstrap.so",
-            "libshroot_guest_supervisor.so", "libshroot_guest_run.so", "libshroot_guest_service.so",
-            "libshroot_guest_image.so", "libshroot_cli.so", "libmagicdesk_command_client.so");
+    static final List<String> HOST = List.of("libshroot_guest_bootstrap.so", "libshroot_guest_supervisor.so",
+            "libshroot_guest_image.so", "libshroot_cli.so");
+    static final List<String> LINUX = List.of("libshroot_guest_run.so", "libshroot_guest_service.so");
+    public static final List<String> FILES = java.util.stream.Stream.of(HOST, LINUX, List.of("libmagicdesk_command_client.so"))
+            .flatMap(List::stream).toList();
 
     static Path packaged(Path source) throws IOException {
         if (!source.isAbsolute()) throw new IOException("Absolute APK library directory required");
