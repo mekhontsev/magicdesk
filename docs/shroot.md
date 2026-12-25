@@ -198,9 +198,9 @@ redownload the rootfs, replace user launchers or reset the saved DNS. Package
 setup may still need network access. Do not pass `--image` or `--dns` with
 `--resume`. Ubuntu 24.04, Alpine 3.23 and Fedora 44 environments resume
 in place; selecting a newer base image for new installs does not upgrade
-an existing distribution to a different release. Specify a
-supported profile to add or change it, for example on Debian
-`sh ~/shrootkit --name work --resume --gui plasma --gpu turnip`.
+an existing distribution to a different release. For example, to add Plasma
+on Debian with [automatic GPU selection](#graphics-drivers), run
+`sh ~/shrootkit --name work --resume --gui plasma --gpu auto`.
 
 Closing a console **window** retains the PTY: reopen **Terminal sessions** to
 return to the running installer. **End session**, process death or APK
@@ -219,7 +219,7 @@ Plasma is the default desktop. Software graphics uses the distribution's Mesa.
 KWin versions with QPainter can use the packaged compositor for software rendering;
 OpenGL-only versions need the nested Wayland adaptation even for llvmpipe.
 Packages absent from the binary cache may need compilation.
-With `--gpu auto` or `turnip`, the installer runs Vulkan enumeration with
+With `--gpu auto`, `turnip` or `panvk`, the installer runs Vulkan enumeration with
 the candidate driver's own profile before selecting the generation. Only
 `auto` falls back to software if the GPU is unavailable. A build or download
 failure leaves the existing generation selected.
@@ -258,19 +258,31 @@ environment was imported but package or graphics setup failed, use
 
 ### Graphics Drivers
 
-Choose **software** for the distribution's software renderer. **Turnip** builds
-a private Mesa inside Linux and requires a compatible Adreno GPU with accessible
-KGSL. On SteamOS the default is **auto**: select Turnip when supported, otherwise
-use software. An explicit Turnip request reports failure rather than silently
-changing driver. A failed download or compile is not an unsupported-GPU result.
+To change the graphics profile of an existing environment, run
+`sh ~/shrootkit --name work --resume --gpu auto` in its original console.
+Replace `work` with the environment name and `auto` with the desired mode:
+
+| Mode | Selection |
+| --- | --- |
+| `auto` | Try Adreno first, then Mali if KGSL is inaccessible. Use software if neither device is accessible or the selected driver fails Vulkan enumeration. |
+| `turnip` | Adreno with access to `/dev/kgsl-3d0` (KGSL). |
+| `panvk` | Mali with access to `/dev/mali0` (Kbase). |
+| `software` | Use the distribution's software renderer. |
+| `keep` | Keep the installed driver. |
+
+SteamOS defaults to `auto`. Explicit hardware requests fail instead of
+switching drivers. Download and build failures are always reported.
+See [ShrootKit's graphics profiles](https://github.com/mekhontsev/shrootkit#graphics-profiles)
+for driver sources and verification status.
 
 For X11, MagicDesk can instead use [Android's system Vulkan driver through
 Venus](graphics.md) without rebuilding the distribution.
 
 Allow several GB for a driver build. `--jobs N` controls Mesa, KWin and Weston
 compiler parallelism (1–8, default 4). A failed build retains the previous
-profile; successful changes apply to **new** launches. Neither profile replaces
-Android's drivers. Flatpak and Snap use their own graphics packages; see
+profile; successful changes apply to **new** launches. Turnip and PanVK build
+private Mesa libraries inside Linux without replacing Android's drivers.
+Flatpak and Snap use their own graphics packages; see
 [Flatpak GPU drivers](graphics.md#flatpak-gpu-drivers) and
 [Snap GPU drivers](graphics.md#snap-gpu-drivers).
 

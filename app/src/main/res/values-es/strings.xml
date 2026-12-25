@@ -1331,7 +1331,9 @@
     <string name="linux_install_gpu_software">Renderizado por software</string>
     <string name="linux_install_gpu_software_detail">Funciona en cualquier dispositivo. Recomendado.</string>
     <string name="linux_install_gpu_auto">Aceleración GPU automática</string>
-    <string name="linux_install_gpu_auto_detail">Usa Turnip en GPU Adreno compatibles; si no, software. Compila Mesa, lo que tarda.</string>
+    <string name="linux_install_gpu_auto_detail">Compila Mesa para Adreno o Mali. Usa renderizado por software si la GPU no se inicia.</string>
+    <string name="linux_install_gpu_panvk">PanVK (Mali)</string>
+    <string name="linux_install_gpu_panvk_detail">Aceleración por hardware para Mali con Kbase. Compilar Mesa requiere varios GB de espacio.</string>
     <string name="linux_install_gpu_turnip">Turnip (Adreno)</string>
     <string name="linux_install_gpu_turnip_detail">Aceleración por hardware para GPU Adreno compatibles. Necesita varios GB y compila Mesa.</string>
     <string name="linux_install_fonts">Fuentes</string>

@@ -1331,7 +1331,9 @@
     <string name="linux_install_gpu_software">Программная отрисовка</string>
     <string name="linux_install_gpu_software_detail">Работает на любом устройстве. Рекомендуется.</string>
     <string name="linux_install_gpu_auto">Автоматическое ускорение GPU</string>
-    <string name="linux_install_gpu_auto_detail">Использует Turnip на поддерживаемых Adreno, иначе программную отрисовку. Собирает Mesa, это долго.</string>
+    <string name="linux_install_gpu_auto_detail">Собирает Mesa для Adreno или Mali. Если GPU не заработает, использует программную отрисовку.</string>
+    <string name="linux_install_gpu_panvk">PanVK (Mali)</string>
+    <string name="linux_install_gpu_panvk_detail">Аппаратное ускорение для Mali с Kbase. Для сборки Mesa нужно несколько ГБ.</string>
     <string name="linux_install_gpu_turnip">Turnip (Adreno)</string>
     <string name="linux_install_gpu_turnip_detail">Аппаратное ускорение для поддерживаемых Adreno. Требует нескольких ГБ и сборки Mesa.</string>
     <string name="linux_install_fonts">Шрифты</string>

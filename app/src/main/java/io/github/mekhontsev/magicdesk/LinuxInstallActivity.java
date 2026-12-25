@@ -725,6 +725,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         return switch (gpu) {
             case "auto" -> R.string.linux_install_gpu_auto;
             case "turnip" -> R.string.linux_install_gpu_turnip;
+            case "panvk" -> R.string.linux_install_gpu_panvk;
             case "keep" -> R.string.settings_system_theme_unchanged;
             case "software" -> R.string.linux_install_gpu_software;
             default -> 0;
@@ -735,6 +736,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         return switch (gpu) {
             case "auto" -> R.string.linux_install_gpu_auto_detail;
             case "turnip" -> R.string.linux_install_gpu_turnip_detail;
+            case "panvk" -> R.string.linux_install_gpu_panvk_detail;
             case "software" -> R.string.linux_install_gpu_software_detail;
             default -> 0;
         };

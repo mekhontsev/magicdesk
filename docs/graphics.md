@@ -28,7 +28,7 @@ This controls MagicDesk's rendering, not the Linux application's Mesa driver.
 **Settings > Linux graphics > System Vulkan (Venus) for Shroot (X11)** selects
 Android's Vulkan driver for new managed Shroot X11 sessions (User or Shell).
 Leave it off to use the distribution's current profile, including Turnip on
-Adreno. Wayland keeps that profile: the bundled Venus client can submit a
+Adreno or PanVK on Mali. Wayland keeps that profile: the bundled Venus client can submit a
 DMA-BUF without an explicit layout, which the compositor cannot safely import.
 The option does not change native Termux, PRoot,
 Capsules, ordinary terminal sessions or the Android compositor. Restart the
@@ -401,7 +401,8 @@ The common Mesa recipe patches Zink and Vulkan WSI to finish an actual sync-file
 dependency when kernel fence publication is unavailable. This producer-side
 fallback is not a Shroot ioctl interposer and does not intercept ordinary IO.
 The `turnip-completion-v1` recipe profile admits Shroot's discovery node on the
-older bridge contract. Installed Mesa must be rebuilt with the current recipe;
+older bridge contract. PanVK uses the Mali Kbase device directly and does
+not enable this node. Installed Mesa must be rebuilt with the current recipe;
 updating only the APK does not change its producer synchronization.
 
 GPU resources are cached per import/command
@@ -454,24 +455,26 @@ This is a tested client-side patch, not a bundled driver or general Mesa support
 claim. Different GPUs and distribution builds require their own checks.
 
 The [Linux installer](shroot.md#linux-installer) builds a complete,
-private Linux client stack for `--gpu turnip` and retains a software alternative.
-All recipes build Zink (OpenGL on Vulkan), Turnip (Vulkan on Adreno) and the
-Mesa EGL/GLX libraries from the same pinned archive. The installer exports its
-source pins with `--print-mesa-source` and its patch with `--print-mesa-patch`;
-the lab uses both. Existing environments need `--resume --gpu turnip` with the
-updated installer; installing an APK alone does not rebuild their private Mesa.
+private Linux client stack for `--gpu turnip` (Adreno/KGSL) or `--gpu panvk`
+(Mali/Kbase). Each build uses one pinned archive for its Vulkan driver, Zink
+(OpenGL on Vulkan) and Mesa EGL/GLX. The Kbase port presents GPU-rendered
+frames through shared memory by default.
+Use `--print-mesa-source` and `--print-mesa-patch` with the driver name to
+inspect the inputs. To rebuild, use `--resume --gpu` with the driver name
+and an updated installer. Installing an APK alone does not rebuild Mesa.
 The native Mesa recipe uses a bounded 1 GB C/C++ compiler cache per Linux environment at
 `/var/cache/magicdesk/mesa/ccache`. The first build fills it; later recipes
 can reuse unchanged compilations, but still link and stage a separate driver
-before activation. Removing this cache costs build time, not the installed
-driver. Only the trusted installer build on NixOS uses the guest cache;
+before activation. Updating PanVK's source or build options does not invalidate
+the Turnip build, and vice versa. Removing this cache costs build time, not
+the installed driver. Only the trusted installer build on NixOS uses the guest cache;
 ordinary sandboxed Nix builds do not need access to it.
 
 Private Mesa libraries carry loader search paths for their own directory and
 the installed prefix. GBM locates its backend through `$ORIGIN/gbm`, so moving
 the stack into a Flatpak extension does not leave an inaccessible host path in
 the allocator. These are build options, not an additional Mesa source patch.
-Successful Turnip activation also publishes owned Vulkan and EGL manifests in
+Successful activation on conventional Linux distributions publishes owned Vulkan and EGL manifests in
 `/etc/vulkan/icd.d` and `/etc/glvnd/egl_vendor.d`, with absolute library paths.
 The private EGL manifest uses an absolute path too. This lets capability-bearing
 executables, including KWin with `cap_sys_nice`, discover the same stack even
@@ -480,7 +483,7 @@ overrides. Distribution manifests and system libraries remain untouched;
 software selection removes only MagicDesk's two manifests.
 
 The GLX patch advertises callbacks from the effective loader backend, including
-when an application sets `LIBGL_KOPPER_DISABLE`. The Turnip profile explicitly
+when an application sets `LIBGL_KOPPER_DISABLE`. The private Mesa profile explicitly
 selects Zink for both Kopper and the software-presentation frontend. Disabling
 Kopper does not disable GPU rendering: the frontend can present a readback of
 the GPU image. That fallback requires an actual presentation callback. Kopper's
@@ -488,12 +491,13 @@ loader-less DRI winsys advertises none, so flushing its offscreen images remains
 a no-op instead of dereferencing absent loader functions. The GLX fixture checks
 both GPU readback and actual X11 pixels, not just the renderer string.
 
-The private Vulkan Wayland driver prefers `linux-dmabuf` v3 or newer. When
+On Wayland, Turnip prefers `linux-dmabuf` v3 or newer. When
 that protocol is unavailable, it uses `wl_shm` if advertised by the compositor.
-The GPU still renders the frame. The driver waits for the image to finish
-before sharing its pixels, which costs bandwidth. This decision is local to
-the Wayland connection and applies to both Vulkan and Zink, including a
-nested Weston desktop. It does not retry a rejected DMA-BUF as SHM.
+PanVK on Kbase uses `wl_shm` by default. In both cases the GPU still renders
+the frame. For shared-memory presentation the driver waits for the image to finish
+before sharing its pixels, which costs bandwidth. Turnip selects the transport
+per Wayland connection for Vulkan and Zink, including a nested Weston desktop.
+It does not retry a rejected DMA-BUF as SHM.
 
 If an older Turnip build cannot present Weston's first frame, try a separate
 Wayland desktop entry with this command:
@@ -510,7 +514,7 @@ fails inside a Pixman desktop, apply the variable to that client instead.
 Check the renderer and visible output: `vulkaninfo` alone cannot test either
 the application's swapchain or the nested compositor.
 
-For Vulkan X11 surfaces without DRI3, the shared Mesa patch uses GPU rendering
+For Vulkan X11 surfaces without DRI3, the Turnip patch uses GPU rendering
 with CPU-readable presentation images when the X server supports Present.
 Readback is uploaded to ordinary X pixmaps; Present completion and idle events
 retain frame pacing and image ownership. This is not zero-copy presentation.
@@ -559,7 +563,7 @@ explicit display/audio variables, not the whole process environment.
 ### Flatpak GPU Drivers
 
 Flatpak clients need a GL extension inside their runtime; host driver paths and
-environment variables alone are insufficient. The Turnip recipe installs
+environment variables alone are insufficient. The private Mesa recipe installs
 `magicdesk-flatpak-gl`, which first tries to reuse the selected Mesa build.
 It reads installed ARM64 runtime
 metadata, relocates the EGL/Vulkan manifests, and publishes Flatpak's automatically
@@ -604,7 +608,7 @@ magicdesk-flatpak-gl --build-sdk
 
 No host libc or binary Python modules enter that SDK build. This is optional
 preparation, not part of the distribution installation or desktop launch.
-It requires the retained source/build configuration from the FHS Turnip recipe.
+It requires the retained source/build configuration from the FHS Mesa recipe.
 Nix-managed Mesa does not retain that SDK build tree; an incompatible Nix output
 must be replaced with a compatible Mesa build, not silently rebuilt in Flatpak.
 
@@ -639,7 +643,7 @@ Wayland output path, other runtime ABIs or document-portal support.
 
 ### Snap GPU Drivers
 
-Every Turnip recipe also installs `magicdesk-snap-gpu`. This installs the helper,
+The FHS Mesa recipe also installs `magicdesk-snap-gpu`. This installs the helper,
 not snapd or the content snap: preparation runs explicitly once the selected
 Linux has the prerequisites. It is not an application-launch hook. Run it as root **inside the
 selected Linux**, with systemd/snapd running, the application's GPU provider

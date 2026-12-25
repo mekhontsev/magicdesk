@@ -1307,7 +1307,9 @@
     <string name="linux_install_gpu_software">ソフトウェアレンダリング</string>
     <string name="linux_install_gpu_software_detail">すべてのデバイスで動作します。おすすめです。</string>
     <string name="linux_install_gpu_auto">GPU アクセラレーションを自動選択</string>
-    <string name="linux_install_gpu_auto_detail">対応する Adreno GPU では Turnip、それ以外はソフトウェアを使用。Mesa をビルドするため時間がかかります。</string>
+    <string name="linux_install_gpu_auto_detail">Adreno または Mali向けに Mesa をビルドします。GPU を初期化できない場合はソフトウェア描画を使用します。</string>
+    <string name="linux_install_gpu_panvk">PanVK (Mali)</string>
+    <string name="linux_install_gpu_panvk_detail">Kbase を使う Mali 向けのハードウェアアクセラレーションです。Mesa のビルドには数 GB の空き容量が必要です。</string>
     <string name="linux_install_gpu_turnip">Turnip（Adreno）</string>
     <string name="linux_install_gpu_turnip_detail">対応する Adreno GPU 向けのハードウェアアクセラレーション。数 GB の容量と Mesa のビルドが必要です。</string>
     <string name="linux_install_fonts">フォント</string>

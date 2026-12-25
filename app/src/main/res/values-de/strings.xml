@@ -1319,7 +1319,9 @@
     <string name="linux_install_gpu_software">Software-Rendering</string>
     <string name="linux_install_gpu_software_detail">Funktioniert auf jedem Gerät. Empfohlen.</string>
     <string name="linux_install_gpu_auto">Automatische GPU-Beschleunigung</string>
-    <string name="linux_install_gpu_auto_detail">Nutzt Turnip auf unterstützten Adreno-GPUs, sonst Software. Baut Mesa, das dauert.</string>
+    <string name="linux_install_gpu_auto_detail">Kompiliert Mesa für Adreno oder Mali. Bei fehlgeschlagener GPU-Initialisierung wird Software-Rendering verwendet.</string>
+    <string name="linux_install_gpu_panvk">PanVK (Mali)</string>
+    <string name="linux_install_gpu_panvk_detail">Hardwarebeschleunigung für Mali mit Kbase. Zum Kompilieren von Mesa sind mehrere GB Speicherplatz nötig.</string>
     <string name="linux_install_gpu_turnip">Turnip (Adreno)</string>
     <string name="linux_install_gpu_turnip_detail">Hardwarebeschleunigung für unterstützte Adreno-GPUs. Benötigt mehrere GB und baut Mesa.</string>
     <string name="linux_install_fonts">Schriften</string>

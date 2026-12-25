@@ -258,18 +258,18 @@ installer reads your answers from the terminal. Use the same
 Choose a distribution, environment name, GUI profile, graphics driver,
 compiler job count, language and optional user. Installation and
 package-manager output stay in the console.
-The compiler job count applies to Mesa/Turnip, KWin and Weston.
+The compiler job count applies to Mesa, KWin and Weston.
 **Current network** copies the selected Android executor's DNS addresses once.
 It does not lock the guest to that network or follow later DNS changes; see
 [network choices](shroot.md#linux-installer).
-Software graphics is the default. Turnip requires a compatible Adreno device
-and builds a private Mesa inside Linux; it does not replace Android drivers.
+Most distributions default to software rendering. For hardware acceleration,
+choose **Automatic**, **Turnip** (Adreno) or **PanVK** (Mali with Kbase).
+ShrootKit builds Mesa inside Linux without replacing Android drivers.
 GUI recipes and distro-specific limits are listed in the
 [installer guide](shroot.md#linux-installer).
 SteamOS ARM64 uses an official recovery archive and preserves its supplied
 applications and system drivers. Its default Plasma profile adds a nested
-Wayland launcher and probes a private Turnip build on accessible KGSL GPUs,
-with software rendering otherwise.
+Wayland launcher and uses automatic GPU selection with a software fallback.
 See [SteamOS recovery image](shroot.md#steamos-recovery-image) for storage
 requirements and the `steamos` guest account.
 

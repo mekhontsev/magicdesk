@@ -1307,7 +1307,9 @@
     <string name="linux_install_gpu_software">软件渲染</string>
     <string name="linux_install_gpu_software_detail">适用于所有设备，推荐。</string>
     <string name="linux_install_gpu_auto">自动 GPU 加速</string>
-    <string name="linux_install_gpu_auto_detail">在支持的 Adreno GPU 上使用 Turnip，否则使用软件渲染。需要编译 Mesa，耗时较长。</string>
+    <string name="linux_install_gpu_auto_detail">为 Adreno 或 Mali编译 Mesa。若 GPU 无法初始化，将使用软件渲染。</string>
+    <string name="linux_install_gpu_panvk">PanVK (Mali)</string>
+    <string name="linux_install_gpu_panvk_detail">为使用 Kbase 的 Mali GPU 提供硬件加速。编译 Mesa 需要数 GB 存储空间。</string>
     <string name="linux_install_gpu_turnip">Turnip（Adreno）</string>
     <string name="linux_install_gpu_turnip_detail">为支持的 Adreno GPU 提供硬件加速。需要数 GB 空间并编译 Mesa。</string>
     <string name="linux_install_fonts">字体</string>

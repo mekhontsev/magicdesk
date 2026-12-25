@@ -442,14 +442,16 @@ updates, temporary web access, and optional MCP automation using the guest's AT-
 
 ### Linux Graphics Acceleration
 
-The optional Turnip recipe builds Mesa inside the Linux environment for
-supported Adreno GPUs with accessible KGSL. Depending on the desktop profile,
-the recipe also builds compatible KWin or Weston components. Zink supplies OpenGL
+ShrootKit can build Mesa inside Linux for **Adreno** (Turnip with KGSL) or
+**Mali** (PanVK with Kbase). Choose `--gpu auto` to probe the available
+hardware, or request `--gpu turnip` or `--gpu panvk` explicitly.
+Depending on the desktop profile, the recipe also builds compatible KWin
+or Weston components. Zink supplies OpenGL
 over Vulkan; the embedded X11/Wayland host presents the result through Android. This does
 not replace Android's graphics driver or require managed Desktop.
 
 For Shroot X11 sessions, **Settings > Linux graphics** also offers **System
-Vulkan (Venus)**. It uses the Android GPU driver without installing Turnip.
+Vulkan (Venus)**. It uses the Android GPU driver without building a private Mesa.
 Leave it off to keep the distribution's graphics profile.
 
 Software rendering remains available. GPU admission uses capability probes,
