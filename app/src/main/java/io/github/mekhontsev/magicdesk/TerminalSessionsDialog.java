@@ -238,9 +238,9 @@ final class TerminalSessionsDialog {
                 .setNeutralButton(R.string.linux_install_title, (dialog, which) -> openInstaller()).create();
         picker.show();
         try {
-            var request = GuestEnvironmentCatalog.load(activity, (entries, error) -> activity.runOnUiThread(() -> {
+            var request = GuestEnvironmentCatalog.loadPicker(activity, (snapshot, error) -> activity.runOnUiThread(() -> {
                 if (!picker.isShowing() || activity.isFinishing() || activity.isDestroyed()) return;
-                if (entries.isEmpty()) {
+                if (snapshot.entries().isEmpty()) {
                     picker.setMessage(error == null ? activity.getString(R.string.guest_empty) : ShellAccess.usefulMessage(error));
                     return;
                 }
@@ -248,11 +248,8 @@ final class TerminalSessionsDialog {
                 if (error != null) Toast.makeText(activity, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
                 UiDialogs.builder(activity).setTitle(R.string.guest_environments)
                         .setPositiveButton(R.string.capsule_list, (dialog, which) -> LauncherExportActivity.chooseCapsule(activity))
-                        .setAdapter(new GuestEnvironmentLabel.Adapter(activity,entries,true),
-                                (dialog, index) -> {
-                                    var entry = entries.get(index);
-                                    guestActions(entry);
-                                })
+                        .setAdapter(new GuestEnvironmentLabel.Adapter(activity, snapshot),
+                                (dialog, index) -> guestActions(snapshot.entries().get(index)))
                         .setNeutralButton(R.string.linux_install_title, (dialog, which) -> openInstaller())
                         .setNegativeButton(android.R.string.cancel, null).show();
             }));

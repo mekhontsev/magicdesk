@@ -115,6 +115,10 @@ final class BuiltInDesktopAppCatalog {
             false,
             true,
             new RelativeWindowBounds(5000, 5000, 6200, 7600));
+    private static final Entry GUEST_ACTIVITY = new Entry(
+            AppLaunchTarget.explicit(PACKAGE_NAME, GuestActivityViewer.class.getName(), ""),
+            R.string.guest_activity, false, true, false, true,
+            new RelativeWindowBounds(5000, 5000, 6500, 7200));
     private static final Entry ACTIVITY_EXPLORER = new Entry(
             AppLaunchTarget.explicit(
                     PACKAGE_NAME,
@@ -159,6 +163,7 @@ final class BuiltInDesktopAppCatalog {
                     TASK_MANAGER,
                     DIAGNOSTICS,
                     LOG_VIEWER,
+                    GUEST_ACTIVITY,
                     ACTIVITY_EXPLORER,
                     USER_PROMPT, DISPLAY_VIEWER, GRAPHICS, LINUX_INSTALL, X11_WINDOW, WAYLAND_WINDOW));
 
@@ -222,7 +227,8 @@ final class BuiltInDesktopAppCatalog {
     static List<Entry> searchEntries() {
         final List<Entry> result = new ArrayList<>();
         for (final Entry entry : ENTRIES) {
-            if (entry != LOG_VIEWER && entry != USER_PROMPT && entry != X11_WINDOW && entry != WAYLAND_WINDOW) {
+            if (entry != LOG_VIEWER && entry != GUEST_ACTIVITY && entry != USER_PROMPT
+                    && entry != X11_WINDOW && entry != WAYLAND_WINDOW) {
                 result.add(entry);
             }
         }

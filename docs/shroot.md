@@ -316,6 +316,41 @@ explicitly, for example before a program name starting with a dash.
 Use `magicdesk linux launches work` to list active IDs and `magicdesk linux stop work ID` to
 cancel one. Stopping a launch does not remove the environment.
 
+**Console > New session > Shroot environments** shows environments with
+active launches first. The green dot and number count live Shroot launches,
+not windows or processes. Reopen the picker to refresh the snapshot.
+
+For a live view, select
+the environment, then **Running launches > [launch] > Visualize**. This action
+appears for launches that advertise activity support. It opens a separate
+window using the same executor. No Desktop, guest package or restart is needed.
+The page uses the system WebView offline. Pause freezes the view, not Linux.
+Switching to a console keeps observation active without drawing in the
+background. Returning restores the last 20 seconds of history. Close the
+viewer to release the observer without stopping Linux.
+
+Each view covers one supervisor, not inferred nesting levels. The five rings,
+outside in, show ptrace, seccomp notifications, shared-memory requests and
+replies, and file worker activity. The central **SVC** count and white ticks
+track new site publications during observation. The waves represent activity
+in each sample, not reconstructed paths of individual calls. The table shows
+the last contributing thread ID, totals since attachment (**Σ**) and rates
+over the last second (**Δ/s**). **FS** is mean
+elapsed time per worker step, not end-to-end syscall latency. Select a row to
+toggle its contribution to the drawing and the 20-second history.
+
+To record instead, use the owning console (one observer per launch):
+
+```sh
+store=$(shroot path work)
+shroot launches "$store"
+shroot observe "$store" LAUNCH_ID > activity.jsonl
+```
+
+Replace `LAUNCH_ID` with the full ID. Stop recording with Ctrl+C. Open the
+standalone [viewer](../app/src/main/assets/shroot-activity.html) as a local
+HTML file and select the recording for playback.
+
 `shroot` uses the same native commands in User, Shell and standalone Termux.
 `shroot list` returns JSON; `shroot path work` prints only the store path.
 When creating a Linux shortcut, select **Shroot** and choose the installed

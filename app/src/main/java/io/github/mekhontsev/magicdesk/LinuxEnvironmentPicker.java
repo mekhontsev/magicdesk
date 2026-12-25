@@ -205,7 +205,7 @@ final class LinuxEnvironmentPicker extends LinearLayout {
                         status.setText(error!=null ? ShellAccess.usefulMessage(error) : getContext().getString(R.string.guest_select));
                         return; // Never substitute the first installed distribution for a removed environment.
                     }
-                    UiChoiceAdapter.bindAdapter(choices,new GuestEnvironmentLabel.Adapter(getContext(),entries,false));
+                    UiChoiceAdapter.bindAdapter(choices,new GuestEnvironmentLabel.Adapter(getContext(),entries));
                     if (desired!=null) for (int i=0;i<entries.size();i++) {
                         if (entries.get(i).id().equals(desired.id()) && entries.get(i).store().equals(desired.store())) {
                             choices.setSelection(i); break;

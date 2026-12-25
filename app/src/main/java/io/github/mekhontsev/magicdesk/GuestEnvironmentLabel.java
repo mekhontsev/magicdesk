@@ -8,6 +8,7 @@ import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.List;
 
@@ -54,19 +55,58 @@ final class GuestEnvironmentLabel extends TextView {
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); subscribe(); }
     @Override protected void onDetachedFromWindow() { unsubscribe(); super.onDetachedFromWindow(); }
 
+    private static final class LaunchRow extends LinearLayout {
+        final GuestEnvironmentLabel label;
+        final TextView count;
+
+        LaunchRow(Context context) {
+            super(context);
+            setGravity(Gravity.CENTER_VERTICAL);
+            label = new GuestEnvironmentLabel(context);
+            addView(label, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+            count = new TextView(context);
+            UiAppearance.text(count, UiColor.SUCCESS);
+            count.setPaddingRelative(0, 0, UiToolLayout.dp(context, 16), 0);
+            addView(count);
+        }
+
+        void setCount(Integer launches) {
+            count.setVisibility(launches == null ? GONE : VISIBLE);
+            if (launches != null) {
+                count.setText(getContext().getString(R.string.guest_launch_badge, launches));
+                count.setContentDescription(getContext().getString(R.string.guest_launches) + ": " + launches);
+            }
+        }
+    }
+
     static final class Adapter extends UiChoiceAdapter<GuestEnvironmentCatalog.Entry> {
-        private final boolean executor;
-        Adapter(Context context,List<GuestEnvironmentCatalog.Entry> entries,boolean executor) {
-            super(context,entries); this.executor=executor;
+        private final GuestEnvironmentCatalog.Snapshot snapshot;
+        Adapter(Context context,List<GuestEnvironmentCatalog.Entry> entries) {
+            super(context,entries);
+            snapshot = null;
+        }
+        Adapter(Context context,GuestEnvironmentCatalog.Snapshot snapshot) {
+            super(context,snapshot.entries());
+            this.snapshot = snapshot;
         }
         @Override public View getView(int pos,View old,ViewGroup parent) {
-            var row=old instanceof GuestEnvironmentLabel previous ? previous : new GuestEnvironmentLabel(getContext());
+            var entry = getItem(pos);
+            if (snapshot != null) {
+                var row = old instanceof LaunchRow previous ? previous : new LaunchRow(getContext());
+                bindLabel(row.label, entry, entry.label(getContext()));
+                row.setCount(snapshot.active().get(entry));
+                return row;
+            }
+            var row = old instanceof GuestEnvironmentLabel previous ? previous : new GuestEnvironmentLabel(getContext());
+            bindLabel(row, entry, entry.name());
+            return row;
+        }
+        private void bindLabel(GuestEnvironmentLabel row, GuestEnvironmentCatalog.Entry entry, String title) {
             int pad=UiToolLayout.dp(getContext(),8);
             row.setPadding(pad*2,pad,pad*2,pad); row.setMinHeight(pad*6); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMaxLines(2); row.setEllipsize(android.text.TextUtils.TruncateAt.END); row.setTextSize(16);
             UiAppearance.text(row,UiColor.TEXT);
-            var entry=getItem(pos); row.bind(entry,executor ? entry.label(getContext()) : entry.name(),true);
-            return row;
+            row.bind(entry,title,true);
         }
         @Override public View getDropDownView(int pos,View old,ViewGroup parent) {
             var row=getView(pos,old,parent); UiAppearance.background(row,UiColor.PANEL); return row;

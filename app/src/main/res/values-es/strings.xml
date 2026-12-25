@@ -14,6 +14,16 @@
     <string name="guest_launches">Ejecuciones activas</string>
     <string name="guest_no_launches">No hay ejecuciones activas</string>
     <string name="guest_stop_launch">Detener ejecución</string>
+    <string name="guest_visualize">Visualizar</string>
+    <string name="guest_activity">Actividad de Shroot</string>
+    <string name="activity_live">En vivo</string>
+    <string name="activity_ended">Finalizado</string>
+    <string name="activity_tasks">Tareas</string>
+    <string name="activity_shared">Memoria compartida</string>
+    <string name="activity_replies">Respuestas</string>
+    <string name="activity_files">Procesamiento de archivos</string>
+    <string name="activity_pause">Pausar</string>
+    <string name="activity_resume">Reanudar</string>
     <string name="guest_select">Selecciona un entorno Shroot</string>
     <string name="settings_language">Idioma de la aplicación</string>
     <string name="settings_language_system">Predeterminado del sistema</string>

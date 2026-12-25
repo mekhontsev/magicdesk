@@ -8,6 +8,9 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Catalogs belong to their captured executor; equal environment names are not interchangeable. */
 final class GuestEnvironmentCatalog {
@@ -39,6 +42,17 @@ final class GuestEnvironmentCatalog {
         }
     }
     interface Loaded { void complete(List<Entry> entries, Throwable error); }
+    // Launch membership belongs to one picker opening, never to the cached identity of an entry.
+    record Snapshot(List<Entry> entries, Map<Entry, Integer> active) {
+        Snapshot {
+            active = Map.copyOf(active);
+            var ordered = new ArrayList<>(entries);
+            var running = active.keySet();
+            ordered.sort(Comparator.comparing(entry -> !running.contains(entry)));
+            entries = List.copyOf(ordered);
+        }
+    }
+    interface PickerLoaded { void complete(Snapshot snapshot, Throwable error); }
 
     static String command(String... arguments) {
         return shroot("", arguments);
@@ -64,11 +78,20 @@ final class GuestEnvironmentCatalog {
     }
 
     static List<Entry> parse(String json, DesktopExecBackend backend) throws IOException, JSONException {
+        return parse(json, backend, null);
+    }
+
+    static List<Entry> parse(String json, DesktopExecBackend backend, Map<Entry, Integer> active)
+            throws IOException, JSONException {
         JSONArray items = new JSONArray(json);
         if (items.length() > 1024) throw new IOException("Too many guest environments");
         var result = new ArrayList<Entry>();
         for (int i = 0; i < items.length(); ++i) {
-            result.add(parseEntry(items.getJSONObject(i), backend));
+            var item = items.getJSONObject(i);
+            var entry = parseEntry(item, backend);
+            result.add(entry);
+            if (active != null && item.opt("activeLaunches") instanceof Integer count && count > 0)
+                active.put(entry, count);
         }
         return List.copyOf(result);
     }
@@ -81,67 +104,79 @@ final class GuestEnvironmentCatalog {
                 GuestEnvironment.absolute(item.getString("store"), "environment store"), backend);
     }
 
-    static Closeable load(Context context, Loaded loaded) {
+    static Closeable loadPicker(Context context, PickerLoaded loaded) {
         var resources = new OperationResources();
         var backends = new ArrayList<>(List.of(DesktopExecBackend.APP));
         if (ShellAccess.isReady()) backends.add(DesktopExecBackend.SHELL);
         var endpoint = TermuxIntegration.inspect(context);
         if (endpoint.available()) backends.add(DesktopExecBackend.TERMUX);
-        loadNext(context, backends.iterator(), endpoint, resources, new ArrayList<>(), null, loaded);
+        loadNext(context, backends.iterator(), endpoint, resources, new ArrayList<>(), new HashMap<>(), null, loaded);
         return resources;
     }
 
     private static void loadNext(Context context, java.util.Iterator<DesktopExecBackend> pending,
-            TermuxIntegration.Endpoint endpoint, OperationResources resources, List<Entry> entries, Throwable firstError, Loaded loaded) {
+            TermuxIntegration.Endpoint endpoint, OperationResources resources, List<Entry> entries,
+            Map<Entry, Integer> active, Throwable firstError, PickerLoaded loaded) {
         if (resources.isClosed()) return;
-        if (!pending.hasNext()) { loaded.complete(List.copyOf(entries), firstError); return; }
+        if (!pending.hasNext()) { loaded.complete(new Snapshot(entries, active), firstError); return; }
         var slot = resources.reserve();
         Loaded next = (items, error) -> {
             entries.addAll(items);
-            loadNext(context, pending, endpoint, resources, entries, firstError == null ? error : firstError, loaded);
+            loadNext(context, pending, endpoint, resources, entries, active, firstError == null ? error : firstError, loaded);
         };
-        try { slot.attach(load(context, pending.next(), endpoint, true, next)); }
+        try { slot.attach(load(context, pending.next(), endpoint, active, next)); }
         catch (RuntimeException error) { next.complete(List.of(), error); }
     }
 
     static Closeable load(Context context, DesktopExecBackend backend, TermuxIntegration.Endpoint endpoint, Loaded loaded) {
-        return load(context, backend, endpoint, false, loaded);
+        return load(context, backend, endpoint, null, loaded);
     }
 
     private static Closeable load(Context context, DesktopExecBackend backend, TermuxIntegration.Endpoint endpoint,
-            boolean optional, Loaded loaded) {
+            Map<Entry, Integer> active, Loaded loaded) {
         if (backend == DesktopExecBackend.TERMUX) {
+            // Termux supplies its own CLI. An older one may reject --launches at argument parsing.
+            String query = active == null ? "exec shroot list" :
+                    "command -v shroot >/dev/null 2>&1 || { echo '[]'; exit 0; }; "
+                    + "shroot list --launches; rc=$?; [ \"$rc\" = 125 ] || exit \"$rc\"; exec shroot list";
             var request = TermuxIntegration.runBackgroundShellCommandForResult(context, endpoint,
-                    (optional ? "command -v shroot >/dev/null 2>&1 || { echo '[]'; exit 0; }; " : "")
-                            + "exec shroot list", "Shroot catalog", endpoint.homeDirectory, 15_000,
+                    query, "Shroot catalog", endpoint.homeDirectory, 15_000,
                     (result, failure) -> {
                         if (failure != null || result == null || !result.success()) {
                             loaded.complete(List.of(), failure != null ? failure : new IOException(
                                     result == null ? "No Termux catalog result" : result.usefulMessage()));
-                        } else deliver(result.stdout, backend, loaded);
+                        } else deliver(result.stdout, backend, active, loaded);
                     });
             return () -> TermuxCommandResultReceiver.cancel(request);
         }
-        return load(new CommandExecution(context, backend), loaded);
+        return load(new CommandExecution(context, backend), active, loaded);
     }
 
     static Closeable load(CommandExecution execution, Loaded loaded) {
-        return execution.start(command("list"), "", "Guest catalog", null,
+        return load(execution, null, loaded);
+    }
+
+    private static Closeable load(CommandExecution execution, Map<Entry, Integer> active, Loaded loaded) {
+        return execution.start(active == null ? command("list") : command("list", "--launches"), "", "Guest catalog", null,
                 (code, output, error) -> {
                     if (error != null || code != 0) loaded.complete(List.of(), error != null ? error : new IOException(output));
-                    else deliver(output, execution.backend, loaded);
+                    else deliver(output, execution.backend, active, loaded);
                 });
     }
 
-    private static void deliver(String output, DesktopExecBackend backend, Loaded loaded) {
+    private static void deliver(String output, DesktopExecBackend backend, Map<Entry, Integer> active, Loaded loaded) {
         List<Entry> entries;
-        try { entries = parse(output, backend); }
+        try { entries = parse(output, backend, active); }
         catch (Exception failure) { loaded.complete(List.of(), failure); return; }
         loaded.complete(entries, null);
     }
 
     static String storeCommand(Entry entry, String operation, String... args) {
-        var words = new ArrayList<>(List.of(GuestLaunchPlan.TOOL, operation, entry.store()));
+        return storeCommand(entry.store(), operation, args);
+    }
+
+    static String storeCommand(String store, String operation, String... args) {
+        var words = new ArrayList<>(List.of(GuestLaunchPlan.TOOL, operation, store));
         words.addAll(List.of(args));
         return ShellCommandLine.words(words);
     }

@@ -14,6 +14,16 @@
     <string name="guest_launches">Активные запуски</string>
     <string name="guest_no_launches">Нет активных запусков</string>
     <string name="guest_stop_launch">Остановить запуск</string>
+    <string name="guest_visualize">Визуализировать</string>
+    <string name="guest_activity">Активность Shroot</string>
+    <string name="activity_live">Активно</string>
+    <string name="activity_ended">Завершено</string>
+    <string name="activity_tasks">Задачи</string>
+    <string name="activity_shared">Общая память</string>
+    <string name="activity_replies">Ответы</string>
+    <string name="activity_files">Обработка файлов</string>
+    <string name="activity_pause">Приостановить</string>
+    <string name="activity_resume">Продолжить</string>
     <string name="guest_select">Выберите окружение Shroot</string>
     <string name="settings_language">Язык приложения</string>
     <string name="settings_language_system">Как в системе</string>

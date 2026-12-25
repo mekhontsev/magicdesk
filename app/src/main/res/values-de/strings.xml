@@ -14,6 +14,16 @@
     <string name="guest_launches">Aktive Starts</string>
     <string name="guest_no_launches">Keine aktiven Starts</string>
     <string name="guest_stop_launch">Start beenden</string>
+    <string name="guest_visualize">Visualisieren</string>
+    <string name="guest_activity">Shroot-Aktivität</string>
+    <string name="activity_live">Live</string>
+    <string name="activity_ended">Beendet</string>
+    <string name="activity_tasks">Tasks</string>
+    <string name="activity_shared">Gemeinsamer Speicher</string>
+    <string name="activity_replies">Antworten</string>
+    <string name="activity_files">Dateiverarbeitung</string>
+    <string name="activity_pause">Pausieren</string>
+    <string name="activity_resume">Fortsetzen</string>
     <string name="guest_select">Shroot-Umgebung auswählen</string>
     <string name="settings_language">App-Sprache</string>
     <string name="settings_language_system">Systemstandard</string>

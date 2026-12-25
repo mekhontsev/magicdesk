@@ -472,6 +472,15 @@
             android:taskAffinity="${applicationId}.displayviewer"
             android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize" />
         <activity
+            android:name=".GuestActivityViewer"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:icon="@drawable/ic_linux_install"
+            android:label="@string/guest_activity"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.guestactivity"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize" />
+        <activity
             android:name=".LinuxInstallActivity"
             android:exported="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"

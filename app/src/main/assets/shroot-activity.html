@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Shroot</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080f11;color:#eff7f5;font:15px system-ui,sans-serif}
+main{margin:auto;max-width:1240px;min-height:100vh;display:flex;flex-direction:column;padding:14px 24px;gap:12px}
+header,section,footer,.row,.status{display:flex;align-items:center;gap:12px}
+header{min-height:44px}
+strong{font-size:21px}
+.mono,#legend,button,input{font:13px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+small,.dim{color:#98abae}
+#name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mark{width:14px;height:19px;background:linear-gradient(90deg,#70f4cf 22%,transparent 22% 39%,#70f4cf 39% 61%,transparent 61% 78%,#70f4cf 78%);transform:rotate(39deg);clip-path:polygon(0 20%,34% 20%,34% 0,70% 0,70% 20%,100% 20%,100% 80%,70% 80%,70% 100%,34% 100%,34% 80%,0 80%)}
+.status{gap:7px;color:#70f4cf;font-size:12px}
+.status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.still{color:#98abae}
+button{color:inherit;border:none;background:transparent;cursor:pointer;padding:0}
+button:focus-visible{outline:2px solid #70f4cf}
+button:hover{background:#152124}
+#toggle{width:42px;height:42px;display:grid;place-items:center;border:1px solid #2c4041;border-radius:50%}
+#toggle:before{content:"";width:4px;height:13px;border:solid currentColor;border-width:0 3px}
+#toggle.play:before{border:solid transparent;border-width:7px 0 7px 11px;border-left-color:currentColor;height:0;width:0;margin-left:3px}
+section{flex:1;gap:24px;justify-content:space-evenly}
+#field{position:relative;flex:1;display:grid;place-items:center;min-width:0;height:clamp(300px,calc(100vh - 182px),860px)}
+canvas{width:100%;height:100%;display:block}
+#field canvas{position:absolute}
+#core{display:grid;text-align:center;gap:2px}
+#core b{font-size:22px;font-weight:600}
+#legend{width:42%;max-width:420px}
+.summary{display:flex;gap:10px;align-items:baseline;margin-bottom:14px}
+#count{font:600 28px system-ui}
+#clock{margin-left:auto}
+.row{width:100%;text-align:left;min-height:46px;border-top:1px solid #1d2b2d;gap:9px}
+.row span{flex:1;font:500 14px system-ui;overflow-wrap:anywhere}
+.row b{font-weight:500;color:var(--ink);width:6ch;text-align:right}
+.row .total{color:#d6e4e4}
+.row i{width:9px;height:9px;border:1.5px solid var(--ink);margin:0 4px}
+.row:nth-child(3) i{border-radius:50%}
+.row:nth-child(4) i{transform:rotate(45deg)}
+.row:nth-child(5) i{border-left:none;border-right:none;height:6px}
+.row:nth-child(6) i{border-radius:50%;background:var(--ink)}
+.row[aria-pressed=false]{opacity:.38}
+#units{min-height:28px;color:#98abae;font-size:11px}
+#units b{color:inherit}
+footer{font-size:12px;justify-content:space-between}
+#history{height:62px;border-bottom:1px solid #34474a}
+#open{max-width:44%}
+[hidden]{display:none!important}
+@media(max-width:780px){main{padding:10px 16px;gap:6px}section{gap:12px}.row{min-height:38px}.row span{font-size:13px}#history{height:44px}.summary{margin-bottom:5px}}
+@media(max-width:630px),(max-aspect-ratio:4/5){
+ section{flex-direction:column-reverse;gap:6px}
+ #legend{width:100%;max-width:560px}
+ #field{width:100%;flex:auto;height:clamp(230px,calc(100vh - 435px),580px)}
+ .row{min-height:39px}.summary{margin-bottom:3px}
+ header{gap:9px}strong{font-size:18px}#core b{font-size:17px}
+}
+@media(max-width:420px){#name{font-size:11px}.status{font-size:11px}}
+@media(max-height:520px) and (min-width:631px){
+ main{gap:2px;padding:6px 14px}section{gap:8px}#field{height:calc(100vh - 112px);min-height:212px}
+ #legend{width:50%}.row{min-height:32px}#count{font-size:21px}#units{min-height:20px}
+ #history{height:29px}#core b{font-size:15px}
+}
+</style>
+<main>
+<header><i class="mark"></i><strong>Shroot</strong><div id="name" class="mono dim"></div>
+<input id="open" type="file" accept=".jsonl,.ndjson,.json" hidden>
+<div id="status" class="status mono still">...</div><button id="toggle" disabled></button></header>
+<section>
+<div id="legend">
+<div class="summary"><b id="count">0</b><span id="tasks"></span><span id="clock" class="dim">00:00.0</span></div>
+<div class="row" id="units"><span></span>TID<b>&#931;</b><b>&#916;/s</b></div>
+</div>
+<div id="field"><canvas id="waves"></canvas><div id="core" class="mono"><small>SVC</small><b id="sites">0</b></div></div>
+</section>
+<canvas id="history"></canvas>
+<footer class="mono dim"><span id="identity"></span><span id="cost">FS &middot; &ndash; &#181;s</span></footer>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), tau=2*Math.PI;
+const keys=['trace','notify','channel','reply','files','svc'];
+const colors=['#b3a8ff','#ff8294','#67f2cf','#83cafa','#ffbf60','#eff7f5'];
+const rows=keys.slice(0,5).map((key,i)=>{
+    const row=document.createElement('button');
+    row.className='row';
+    row.style.setProperty('--ink',colors[i]);
+    row.setAttribute('aria-pressed','true');
+    row.innerHTML='<i></i><span></span><small></small><b class="total">0</b><b>0</b>';
+    row.onclick=()=>{
+        row.setAttribute('aria-pressed',String(!enabled(i)));
+        historyPlot();
+        schedule();
+    };
+    el('legend').append(row);
+    return row;
+});
+const enabled=i=>i===5 || rows[i].getAttribute('aria-pressed')==='true';
+const compact=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=10000?(n/1000).toFixed(1)+'k':String(Math.round(n));
+const pad=n=>String(Math.floor(n)).padStart(2,'0');
+const clock=sec=>pad(sec/60)+':'+pad(sec%60)+'.'+Math.floor(sec*10)%10;
+let words,first,prev,paused=false,ended=false,pending=0,bursts=[],trail=[],recent=[],nextReadout=0;
+const replay=location.protocol==='file:' || location.protocol==='content:';
+function status(){
+    const toggle=el('toggle');
+    toggle.disabled=!first || ended;
+    toggle.classList.toggle('play',paused);
+    toggle.title=paused?words.play:words.pause;
+    toggle.setAttribute('aria-label',toggle.title);
+    el('status').classList.toggle('still',paused || ended || !first);
+    el('status').textContent=ended?words.end:paused?'II':first?words.live:'...';
+}
+function reset(config){
+    words=config;
+    first=prev=null;
+    bursts=[]; trail=[]; recent=[]; nextReadout=0; paused=ended=false;
+    el('name').textContent=config.environment;
+    el('identity').textContent=config.launch;
+    el('tasks').textContent=config.tasks;
+    readout(null);
+    rows.forEach((row,i)=>row.children[1].textContent=['ptrace','seccomp notify',config.shared,config.reply,config.files][i]);
+    status(); schedule(); historyPlot();
+}
+function end(){
+    paused=false;
+    ended=true;
+    refresh();
+}
+function refresh(){
+    status();
+    if(paused) return;
+    if(prev) readout(prev);
+    historyPlot();
+    schedule();
+}
+el('toggle').onclick=()=>{
+    paused=!paused;
+    refresh();
+};
+// Short bursts and sleeps alternate faster than a person can read. Use actual
+// elapsed time, not a fixed number of messages: the UI may skip stale frames.
+function readout(f){
+    const base=recent[0], span=f?f.us-base.us:0;
+    el('clock').textContent=clock(f?(f.us-first.us)/1e6:0);
+    el('sites').textContent=f?compact(f.svc-first.svc):'0';
+    el('count').textContent=f?f.live:'–';
+    const files=f?f.files-base.files:0;
+    el('cost').textContent='FS  ·  '+(files?compact((f.fileUs-base.fileUs)/files):'–')+' µs';
+    rows.forEach((row,i)=>{
+        const n=span?f[keys[i]]-base[keys[i]]:0;
+        const total=f?f[keys[i]]-first[keys[i]]:0;
+        row.children[2].textContent=total && f.tid[i]?f.tid[i]:'–';
+        row.children[3].textContent=compact(total);
+        row.children[4].textContent=n?compact(n*1e6/span):'0';
+    });
+}
+function sample(f,latest=f){
+    if(ended || !f || f.v!==1 || !Array.isArray(f.tid) || f.tid.length!==6 ||
+       ![f.us,f.live,f.fileUs,...f.tid,...keys.map(k=>f[k])].every(x=>Number.isSafeInteger(x)&&x>=0))
+        throw Error('Invalid frame');
+    if(!first){first=f; status();}
+    if(prev && f.us<=prev.us) return;
+    const sec=(f.us-first.us)/1e6, dt=prev?(f.us-prev.us)/1e6:1;
+    const rate=keys.map(k=>prev?Math.max(0,f[k]-prev[k])/dt:0);
+    recent.push(f);
+    while(recent.length>2 && (recent.length>32 || f.us-recent[1].us>=1e6)) recent.shift();
+    if(!paused && f===latest && f.us>=nextReadout){
+        readout(f);
+        nextReadout=(Math.floor(f.us/250000)+1)*250000;
+    }
+    // Catch up the plot in one pass. Never replay a hidden interval as a live spike.
+    const age=(latest.us-f.us)/1000;
+    const now=performance.now()-age;
+    if(!paused && age<1050) rate.forEach((r,i)=>{
+        if(!r) return;
+        bursts.push({i,start:now,angle:(f.tid[i]*2.39996+sec*1.9+i)%tau,
+            power:Math.min(1,Math.log1p(r)/10)});
+    });
+    trail.push({sec,rate});
+    while(trail.length>200 || sec-trail[0].sec>20) trail.shift();
+    prev=f;
+    if(paused || f!==latest) return;
+    historyPlot();
+    if(bursts.length) schedule();
+}
+function fit(canvas){
+    const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2);
+    if(canvas.width!==Math.round(w*d) || canvas.height!==Math.round(h*d)){
+        canvas.width=Math.round(w*d); canvas.height=Math.round(h*d);
+    }
+    const ctx=canvas.getContext('2d');
+    ctx.setTransform(d,0,0,d,0,0);
+    ctx.clearRect(0,0,w,h);
+    return {ctx,w,h};
+}
+function historyPlot(){
+    const {ctx,w,h}=fit(el('history'));
+    if(!trail.length) return;
+    const right=trail[trail.length-1].sec;
+    for(const {sec,rate} of trail){
+        let y=h;
+        const values=rate.map((v,i)=>enabled(i)?v:0);
+        const sum=values.reduce((a,b)=>a+b,0);
+        if(!sum) continue;
+        const scale=Math.min(1,Math.log1p(sum)/12)*h/sum;
+        values.forEach((v,i)=>{
+            if(!v) return;
+            ctx.fillStyle=colors[i];
+            ctx.fillRect(w-1-(right-sec)*w/20,y,-Math.max(1,w/240),-v*scale);
+            y-=v*scale;
+        });
+    }
+}
+function schedule(){ if(!pending) pending=requestAnimationFrame(draw); }
+function draw(now){
+    pending=0;
+    if(paused) return;
+    const {ctx,w,h}=fit(el('waves')), radius=Math.min(w,h)*.46;
+    if(radius<2) return;
+    ctx.translate(w/2,h/2);
+    const path=(r,a,b)=>{ctx.beginPath();ctx.arc(0,0,r,a,b);ctx.stroke();};
+    const lanes=[.93,.79,.65,.53,.41,.99];
+    ctx.lineWidth=1;
+    ctx.strokeStyle='#2a3d40';
+    path(radius*.29,0,tau);
+    for(let j=0;j<180;j++){
+        const a=tau*j/180, x=Math.cos(a),y=Math.sin(a);
+        ctx.beginPath();
+        ctx.moveTo(radius*x,radius*y);
+        const r=radius-(j%15?2:7);
+        ctx.lineTo(r*x,r*y);
+        ctx.stroke();
+    }
+    for(let i=0;i<5;i++){
+        const r=radius*lanes[i];
+        ctx.strokeStyle='#1a2a2c';
+        path(r,0,tau);
+        if(!enabled(i)) continue;
+        ctx.strokeStyle=colors[i];
+        ctx.globalAlpha=.44;
+        path(r,i*1.26-.08,i*1.26+.08);
+        ctx.globalAlpha=1;
+    }
+    bursts=bursts.filter(b=>now-b.start<1050);
+    ctx.lineCap='round';
+    for(const {i,start,angle,power} of bursts){
+        if(!enabled(i)) continue;
+        const t=Math.max(0,now-start)/1050;
+        const count=1+Math.floor(power*8);
+        ctx.strokeStyle=colors[i];
+        for(let j=0;j<count;++j){
+            const a=angle+j*2.4, reverse=i===3?-1:1;
+            const r=radius*(lanes[i]+(i===5?0:.042*Math.sin(j*17+t*6)));
+            ctx.globalAlpha=(1-t)*.9;
+            ctx.lineWidth=1;
+            if(i===5){
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r);
+                ctx.lineTo(Math.cos(a)*(r+radius*.075*(1-t)),Math.sin(a)*(r+radius*.075*(1-t)));
+                ctx.stroke();
+                continue;
+            }
+            const head=a+reverse*t*(1.8+power*2.2);
+            const distance=.07+power*.48;
+            ctx.globalAlpha=(1-t)*.14;
+            ctx.lineWidth=3;
+            path(r,head-distance,head+distance);
+            ctx.globalAlpha=(1-t)*.75;
+            ctx.lineWidth=1;
+            path(r,head-(reverse>0?distance:.025),head+(reverse<0?distance:.025));
+            ctx.fillStyle='#f0fff9';
+            ctx.fillRect(Math.cos(head)*r-1,Math.sin(head)*r-1,2,2);
+            if(!j){
+                const outer=i===3?.32:.98, inner=i===3?.98:.32;
+                const wave=radius*(outer+(inner-outer)*t);
+                ctx.beginPath();
+                ctx.moveTo(wave*Math.cos(head),wave*Math.sin(head));
+                ctx.quadraticCurveTo(r*Math.cos(head+.15),r*Math.sin(head+.15),
+                    r*Math.cos(head+.45),r*Math.sin(head+.45));
+                ctx.globalAlpha=.48*(1-t);
+                ctx.stroke();
+            }
+        }
+    }
+    ctx.globalAlpha=1;
+    if(bursts.length) schedule();
+}
+window.addEventListener('resize',()=>{historyPlot();schedule();});
+if(!replay){
+    window.addEventListener('message',event=>{
+        try{
+            const batch=event.data.split('\n').map(line=>JSON.parse(line));
+            const latest=batch[batch.length-1];
+            if(latest.launch) reset(latest);
+            else if(latest.end===true) end();
+            else for(const frame of batch) sample(frame,latest);
+        }catch{if(words) end();}
+    });
+}else{
+    // Standalone playback uses the same decoder and timestamps as the embedded view.
+    const open=el('open');
+    open.hidden=false;
+    const english={live:'Replay',end:'Ended',tasks:'Tasks',shared:'Shared memory',reply:'Replies',
+        files:'File worker',pause:'Pause',play:'Resume',launch:'shroot observe',environment:''};
+    reset(english);
+    open.onchange=async()=>{
+        const file=open.files[0];
+        if(!file) return;
+        open.value='';
+        reset({...english,environment:file.name});
+        const session=words;
+        let partial='',previousTime=0;
+        try{
+            for(let offset=0;offset<file.size;offset+=32768){
+                const lines=(partial+await file.slice(offset,offset+32768).text()).split('\n');
+                partial=lines.pop();
+                if(partial.length>512) throw Error();
+                for(const line of lines){
+                    const f=JSON.parse(line);
+                    if(previousTime) await new Promise(done=>setTimeout(done,Math.max(0,(f.us-previousTime)/1000)));
+                    while(session===words && paused) await new Promise(done=>el('toggle').addEventListener('click',done,{once:true}));
+                    if(session!==words) return;
+                    sample(f); previousTime=f.us;
+                }
+            }
+            if(partial || !previousTime) throw Error();
+            if(session===words) end();
+        }catch{if(session===words){end();el('status').textContent='Invalid trace';}}
+    };
+}
+</script>
+</html>

@@ -11,8 +11,19 @@
     <string name="guest_loading">Loading environments&#8230;</string>
     <string name="guest_empty">No installed Shroot environments</string>
     <string name="guest_launches">Running launches</string>
+    <string name="guest_launch_badge" translatable="false">\u25cf\u2002%1$d</string>
     <string name="guest_no_launches">No running launches</string>
     <string name="guest_stop_launch">Stop launch</string>
+    <string name="guest_visualize">Visualize</string>
+    <string name="guest_activity">Shroot activity</string>
+    <string name="activity_live">Live</string>
+    <string name="activity_ended">Ended</string>
+    <string name="activity_tasks">Tasks</string>
+    <string name="activity_shared">Shared memory</string>
+    <string name="activity_replies">Replies</string>
+    <string name="activity_files">File worker</string>
+    <string name="activity_pause">Pause</string>
+    <string name="activity_resume">Resume</string>
     <string name="guest_select">Select a Shroot environment</string>
     <string name="settings_language">App language</string>
     <string name="settings_language_system">System default</string>

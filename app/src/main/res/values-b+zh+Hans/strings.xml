@@ -14,6 +14,16 @@
     <string name="guest_launches">正在运行的启动项</string>
     <string name="guest_no_launches">没有正在运行的启动项</string>
     <string name="guest_stop_launch">停止启动项</string>
+    <string name="guest_visualize">可视化</string>
+    <string name="guest_activity">Shroot 活动</string>
+    <string name="activity_live">实时</string>
+    <string name="activity_ended">已结束</string>
+    <string name="activity_tasks">任务</string>
+    <string name="activity_shared">共享内存</string>
+    <string name="activity_replies">响应</string>
+    <string name="activity_files">文件处理</string>
+    <string name="activity_pause">暂停</string>
+    <string name="activity_resume">继续</string>
     <string name="guest_select">选择 Shroot 环境</string>
     <string name="settings_language">应用语言</string>
     <string name="settings_language_system">跟随系统</string>

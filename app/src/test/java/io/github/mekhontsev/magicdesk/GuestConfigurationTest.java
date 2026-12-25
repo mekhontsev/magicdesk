@@ -112,6 +112,29 @@ public class GuestConfigurationTest {
         assertFalse(account.exec("probe").contains("--usb-provider"));
     }
 
+    @Test public void pickerGroupsLiveOwnersStablyAcrossExecutorsWithoutChangingIdentity() throws Exception {
+        String json = """
+                [{"name":"a","source":"","store":"/a","id":"2178931c-dffa-4b0e-86cc-55a672dc7196","activeLaunches":0},
+                 {"name":"b","source":"","store":"/b","id":"2178931c-dffa-4b0e-86cc-55a672dc7197","activeLaunches":1},
+                 {"name":"c","source":"","store":"/c","id":"2178931c-dffa-4b0e-86cc-55a672dc7198","activeLaunches":null}]
+                """;
+        var active = new java.util.HashMap<GuestEnvironmentCatalog.Entry, Integer>();
+        var app = GuestEnvironmentCatalog.parse(json, DesktopExecBackend.APP, active);
+        var shell = GuestEnvironmentCatalog.parse(json.replace(":0}", ":4}"), DesktopExecBackend.SHELL, active);
+        var termux = GuestEnvironmentCatalog.parse(json.replace(",\"activeLaunches\":1", ""),
+                DesktopExecBackend.TERMUX, active);
+        var entries = new java.util.ArrayList<>(app);
+        entries.addAll(shell);
+        entries.addAll(termux);
+        var snapshot = new GuestEnvironmentCatalog.Snapshot(entries, active);
+        active.clear();
+        entries.clear();
+        assertEquals(List.of(app.get(1), shell.get(0), shell.get(1), app.get(0), app.get(2),
+                shell.get(2), termux.get(0), termux.get(1), termux.get(2)), snapshot.entries());
+        assertEquals(java.util.Map.of(app.get(1), 1, shell.get(0), 4, shell.get(1), 1), snapshot.active());
+        assertEquals(GuestEnvironmentCatalog.parse(json, DesktopExecBackend.APP), app);
+    }
+
     @Test public void termuxShrootUsesStandaloneCliWithoutChangingExecutorOrSelectingByName() throws Exception {
         var backend = DesktopExecBackend.TERMUX;
         var root = "/termux/store with spaces";

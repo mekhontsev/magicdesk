@@ -30,14 +30,9 @@ final class GuestLaunchesDialog {
                                         + "  " + item.getString("launchId").substring(0, 8);
                             }
                             dialog.dismiss();
-                            UiDialogs.builder(activity).setTitle(environment.name()).setItems(labels, (picker, index) -> {
-                                var selected = launches.get(index);
-                                UiDialogs.builder(activity).setTitle(R.string.guest_stop_launch)
-                                        .setMessage(title(selected))
-                                        .setNegativeButton(android.R.string.cancel, null)
-                                        .setPositiveButton(R.string.guest_stop_launch, (confirm, button) -> stop(activity, environment, selected.optString("launchId")))
-                                        .show();
-                            }).setNeutralButton(R.string.action_refresh, (picker, button) -> show(activity, environment))
+                            UiDialogs.builder(activity).setTitle(environment.name())
+                                    .setItems(labels, (picker, index) -> actions(activity, environment, launches.get(index)))
+                                    .setNeutralButton(R.string.action_refresh, (picker, button) -> show(activity, environment))
                                     .setNegativeButton(android.R.string.cancel, null).show();
                         } catch (Exception failure) { dialog.setMessage(ShellAccess.usefulMessage(failure)); }
                     }));
@@ -45,19 +40,47 @@ final class GuestLaunchesDialog {
         } catch (RuntimeException error) { dialog.setMessage(ShellAccess.usefulMessage(error)); }
     }
 
+    private static void actions(Activity activity, GuestEnvironmentCatalog.Entry environment, JSONObject launch) {
+        if (launch.optInt("activity") != 1) {
+            confirmStop(activity, environment, launch);
+            return;
+        }
+        String[] labels = {activity.getString(R.string.guest_visualize), activity.getString(R.string.guest_stop_launch)};
+        UiDialogs.builder(activity).setTitle(title(launch)).setItems(labels, (menu, choice) -> {
+            if (choice == 1) {
+                confirmStop(activity, environment, launch);
+                return;
+            }
+            var intent = GuestActivityViewer.intent(activity, environment,
+                    launch.optString("launchId"), launch.optInt("executorUid", -1));
+            ToolApplications.openSibling(activity, intent, error -> {
+                if (error != null && !activity.isFinishing() && !activity.isDestroyed())
+                    failure(activity, R.string.guest_visualize, ShellAccess.usefulMessage(error));
+            });
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private static void confirmStop(Activity activity, GuestEnvironmentCatalog.Entry environment, JSONObject launch) {
+        UiDialogs.builder(activity).setTitle(R.string.guest_stop_launch)
+                .setMessage(title(launch))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.guest_stop_launch, (confirm, button) ->
+                        stop(activity, environment, launch.optString("launchId"))).show();
+    }
     private static void stop(Activity activity, GuestEnvironmentCatalog.Entry environment, String id) {
         try {
             new CommandExecution(activity, environment.backend()).start(
                 GuestEnvironmentCatalog.storeCommand(environment, "stop", id), "", "Stop guest launch", null,
                 (code, output, error) -> activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
-                    if (error != null || code != 0) failure(activity, error == null ? output : ShellAccess.usefulMessage(error));
+                    if (error != null || code != 0) failure(activity, R.string.guest_stop_launch,
+                            error == null ? output : ShellAccess.usefulMessage(error));
                     else show(activity, environment);
                 }));
-        } catch (RuntimeException error) { failure(activity, ShellAccess.usefulMessage(error)); }
+        } catch (RuntimeException error) { failure(activity, R.string.guest_stop_launch, ShellAccess.usefulMessage(error)); }
     }
-    private static void failure(Activity activity, String message) {
-        UiDialogs.builder(activity).setTitle(R.string.guest_stop_launch).setMessage(message)
+    private static void failure(Activity activity, int title, String message) {
+        UiDialogs.builder(activity).setTitle(title).setMessage(message)
                 .setPositiveButton(android.R.string.ok, null).show();
     }
     private static String title(JSONObject item) {

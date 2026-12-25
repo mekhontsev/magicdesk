@@ -14,6 +14,16 @@
     <string name="guest_launches">実行中のプロセス</string>
     <string name="guest_no_launches">実行中のプロセスはありません</string>
     <string name="guest_stop_launch">実行を停止</string>
+    <string name="guest_visualize">可視化</string>
+    <string name="guest_activity">Shroot の動作状況</string>
+    <string name="activity_live">ライブ</string>
+    <string name="activity_ended">終了</string>
+    <string name="activity_tasks">タスク</string>
+    <string name="activity_shared">共有メモリ</string>
+    <string name="activity_replies">応答</string>
+    <string name="activity_files">ファイル処理</string>
+    <string name="activity_pause">一時停止</string>
+    <string name="activity_resume">再開</string>
     <string name="guest_select">Shroot 環境を選択</string>
     <string name="settings_language">アプリの言語</string>
     <string name="settings_language_system">システムの設定に従う</string>
