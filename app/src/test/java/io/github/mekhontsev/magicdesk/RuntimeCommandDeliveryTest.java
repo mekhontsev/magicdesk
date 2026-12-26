@@ -75,6 +75,8 @@ public final class RuntimeCommandDeliveryTest {
                 static class android {static class os {static class Build {static class VERSION {static int SDK_INT=35;}}}}
                 static class RuntimeCapabilities {static boolean allowsDesktop(int sdk){return sdk>=35;}}
                 static class ShellAccess {static boolean ready;static boolean isReady(){return ready;}}
+                static class ConsoleAutoReplies {static void resume(Fixture service){service.resumes++;}}
+                int resumes;
                 static class DesktopHomeRoleLease {static Object lease;static Object snapshot(){return lease;}}
                 static class DesktopOperations {static void updateProjectionState(){}}
                 static class DesktopRuntimeBridge {static void refreshDesktopControls(){} static Object workspaceDisplayIds(){return "";}}
@@ -97,10 +99,12 @@ public final class RuntimeCommandDeliveryTest {
                         for(boolean lease:List.of(false,true)){
                             var f=new Fixture(); f.mInitialized=desktop; ShellAccess.ready=ready; DesktopHomeRoleLease.lease=lease?f:null;
                             f.handleShellStateChanged();
+                            check(f.resumes==(ready?1:0),"incorrect auto-reply resume on shell event");
                             check(f.mDisplayInput.passes==1,"input passes="+f.mDisplayInput.passes+" desktop="+desktop+" ready="+ready+" lease="+lease);
                             check(f.mDesktopSession.refreshes==(desktop||ready&&lease?1:0),"unexpected desktop access");
                         }
-                    var f=new Fixture(); f.mDestroyed=true; f.handleShellStateChanged();
+                    var f=new Fixture(); f.mDestroyed=true; ShellAccess.ready=true; f.handleShellStateChanged();
+                    check(f.resumes==0,"destroyed service resumed auto-replies");
                     check(f.mDisplayInput.passes==0,"destroyed service touched input");
                 }
                 """ + RuntimeSourceFixture.methods("MagicDeskRuntimeService",

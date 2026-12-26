@@ -35,6 +35,7 @@ public final class UiDialogAppearanceTest {
                     }
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass("UiDialogs", "UiDialogs")
+                        .replace(RuntimeSourceFixture.topLevelMethods("UiDialogs", "iconButton").strip(), "")
                         .replace("android.R.id.", "R.id.") + """
                 public static void verify() {
                     Activity owner=new Activity();

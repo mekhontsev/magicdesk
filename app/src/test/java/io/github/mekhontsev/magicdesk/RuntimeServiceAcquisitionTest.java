@@ -20,7 +20,14 @@ public final class RuntimeServiceAcquisitionTest {
                 static void removeStateListener(Object l){shell=false;}
             }
             static class MagicDeskRuntime {static void attach(Service s){attached=s;}}
+            static class ConsoleAutoReplies {
+                static void resume(Service service) {
+                    check(attached==service && display && shell,"resumed before service was ready");
+                    service.resumes++;
+                }
+            }
             static class Service extends Base {
+                int resumes;
                 boolean mDestroyed; Handler mHandler; MagicDeskMcpRuntime mMcpRuntime;
                 RuntimeDisplayCoordinator mDisplayCoordinator; final Object mShellStateListener=new Object();
                 final int NOTIFICATION_ID=1;
@@ -35,10 +42,12 @@ public final class RuntimeServiceAcquisitionTest {
                     try{service.onCreate();throw new AssertionError("accepted "+stage);}
                     catch(IllegalStateException e){check(stage.equals(e.getMessage()),"lost primary");}
                     check(attached==null && !display && !shell,"exposed partial service at "+stage);
+                    check(service.resumes==0,"resumed on failed startup at "+stage);
                     check(service.mDestroyed,"failed creation left service live at "+stage);
                 }
                 reject=null;var live=new Service();live.onCreate();
                 check(attached==live && !live.mDestroyed && shell && display,"missing shared service");
+                check(live.resumes==1,"auto-replies not resumed exactly once");
             }
             """, "ResourceCleanup");
     }

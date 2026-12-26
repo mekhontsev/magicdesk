@@ -83,6 +83,7 @@ public final class MagicDeskExitProcessTest {
                 static class MagicDeskRuntime { static void detach(Object service) { events.add("detach"); } }
                 static class ShellAccess { static void removeStateListener(Object listener) { events.add("listener"); } }
                 static class PhoneDisplayGuard { static void requestRestore() { events.add("phone-restore"); } }
+                static class ConsoleAutoReplies { static void shutdown() { events.add("replies"); } }
                 static class ConsoleTerminalRegistry { static void closeAll() { events.add("terminals"); } }
                 static class GuestEnvironmentOperations { static void closeCurrent() { events.add("guest-operations"); } }
                 static class GraphicalSessions { static void closeAll() { events.add("graphics"); } }
@@ -114,15 +115,17 @@ public final class MagicDeskExitProcessTest {
                     service.released.complete(null);
                     check(events.isEmpty(), "service cleanup ran on task worker");
                     service.mHandler.dispatch();
-                    check(events.equals(List.of("detach", "listener", "phone-restore", "displays", "desktop", "input",
-                            "terminals", "external-stop-request", "guest-operations", "graphics", "mcp", "cli", "handler", "complete")), "shutdown order: " + events);
+                    var expected = List.of("detach", "listener", "phone-restore", "displays", "desktop", "input",
+                            "replies", "terminals", "external-stop-request", "guest-operations", "graphics",
+                            "mcp", "cli", "handler", "complete");
+                    check(events.equals(expected), "shutdown order: " + events);
                     service.closeRuntime();
-                    check(events.size() == 14, "onDestroy repeated completed cleanup");
+                    check(events.equals(expected), "onDestroy repeated completed cleanup");
                     check(service.mDestroyed && service.mDisplayInput == null && service.mMcpRuntime == null,
                             "runtime retained resources");
-                    var normal=List.copyOf(events);events.clear();var failing=new Service();failing.failDesktop=true;
+                    events.clear();var failing=new Service();failing.failDesktop=true;
                     failing.prepareForStop(()->events.add("complete"));failing.released.complete(null);failing.mHandler.dispatch();
-                    check(events.equals(normal),"failed desktop prevented independent teardown: "+events);
+                    check(events.equals(expected),"failed desktop prevented independent teardown: "+events);
                 }
                 """, "ResourceCleanup");
     }

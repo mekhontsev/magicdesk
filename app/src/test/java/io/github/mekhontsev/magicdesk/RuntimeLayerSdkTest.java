@@ -107,6 +107,12 @@ public final class RuntimeLayerSdkTest {
                     static DesktopPreparation claimPreparation(long id) {return null;}
                     static boolean isToolsStart(Intent i) { return i != null && "tools".equals(i.action); }
                     static boolean isAutomationStart(Intent i) { return i != null && "automation".equals(i.action); }
+                """ + RuntimeSourceFixture.topLevelMethods("MagicDeskRuntime", "hasAutomation")
+                        .replace("Context context", "Fixture context") + """
+                }
+                static class ConsoleAutoReplies {
+                    static boolean panes;
+                    static boolean hasPanes(Fixture context) { return panes; }
                 }
                 static class MagicDeskMcpPreferences {
                     static boolean enabled = true;
@@ -154,6 +160,13 @@ public final class RuntimeLayerSdkTest {
                     MagicDeskMcpPreferences.enabled = false;
                     service.onStartCommand(null, 0, 3);
                     check(!service.stopped, "independent tools stopped");
+                    ConsoleAutoReplies.panes = true;
+                    Fixture replies = new Fixture();
+                    replies.onStartCommand(new Intent("desktop"), 0, 1);
+                    check(!replies.stopped && !replies.mInitialized, "Desktop broke standalone auto-replies");
+                    ConsoleAutoReplies.panes = false;
+                    replies.onStartCommand(new Intent("automation"), 0, 2);
+                    check(replies.stopped, "last pane closed but service stayed alive");
                     Fixture unused = new Fixture();
                     unused.onStartCommand(new Intent("desktop"), 0, 1);
                     check(unused.stopped, "unused service remained alive");
