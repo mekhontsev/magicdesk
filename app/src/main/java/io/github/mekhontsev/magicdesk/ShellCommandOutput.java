@@ -34,6 +34,15 @@ final class ShellCommandOutput {
         }
     }
 
+    static byte[] readFrame(DataInputStream input, int kind) throws IOException {
+        final int length = input.readInt();
+        if ((kind != STDOUT && kind != STDERR) || length < 1 || length > MAX_FRAME)
+            throw new IOException("invalid shell output frame");
+        final byte[] bytes = new byte[length];
+        input.readFully(bytes);
+        return bytes;
+    }
+
     static Result read(InputStream source, String marker, Sink destination) throws IOException {
         final var combined = new DiagnosticCapture(BoundedProcessRunner.DEFAULT_MAX_OUTPUT_BYTES);
         final var diagnostic = new DiagnosticCapture(BoundedProcessRunner.DEFAULT_MAX_OUTPUT_BYTES);
@@ -48,13 +57,7 @@ final class ShellCommandOutput {
         try {
             while (stdout.completion == null || stderr.completion == null) {
                 final int kind = input.readUnsignedByte();
-                final int length = input.readInt();
-                if ((kind != STDOUT && kind != STDERR) || length < 1 || length > MAX_FRAME) {
-                    throw new IOException("invalid shell output frame");
-                }
-                final byte[] bytes = new byte[length];
-                input.readFully(bytes);
-                (kind == STDOUT ? stdout : stderr).accept(bytes);
+                (kind == STDOUT ? stdout : stderr).accept(readFrame(input, kind));
             }
             if (!stdout.completion.equals(stderr.completion)) {
                 throw new IOException("shell output boundaries disagree");

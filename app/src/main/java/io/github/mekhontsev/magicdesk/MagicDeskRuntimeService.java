@@ -458,6 +458,7 @@ public final class MagicDeskRuntimeService extends Service
             mDisplayCoordinator.start();
             ShellAccess.addStateListener(mShellStateListener);
             MagicDeskRuntime.attach(this);
+            ConsoleAutoReplies.resume(this);
         } catch (RuntimeException | Error failure) {
             mDestroyed = true;
             final var displays = mDisplayCoordinator;
@@ -567,7 +568,7 @@ public final class MagicDeskRuntimeService extends Service
                 || !RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)) {
             if (preparation != null) preparation.ready().completeExceptionally(
                     new IllegalStateException("Desktop is unavailable"));
-            if (!MagicDeskMcpPreferences.isEnabled(this) && !mInitialized && !mToolsRequested) {
+            if (!MagicDeskRuntime.hasAutomation(this) && !mInitialized && !mToolsRequested) {
                 stopSelf();
                 return START_NOT_STICKY;
             }
@@ -656,7 +657,8 @@ public final class MagicDeskRuntimeService extends Service
                 () -> ShellAccess.removeStateListener(mShellStateListener),
                 PhoneDisplayGuard::requestRestore,
                 () -> { if (displays != null) displays.stop(); },
-                this::destroyDesktopRuntime, this::releaseInputRuntime, ConsoleTerminalRegistry::closeAll,
+                this::destroyDesktopRuntime, this::releaseInputRuntime, ConsoleAutoReplies::shutdown,
+                ConsoleTerminalRegistry::closeAll,
                 () -> stopService(new Intent(this, RunCommandService.class)),
                 GuestEnvironmentOperations::closeCurrent, GraphicalSessions::closeAll,
                 () -> { if (mcp != null) mcp.close(); }, AutomationCommandRuntime::closeCurrent,
@@ -747,6 +749,7 @@ public final class MagicDeskRuntimeService extends Service
         if (mDestroyed) {
             return;
         }
+        if (ShellAccess.isReady()) ConsoleAutoReplies.resume(this);
         if (!mInitialized) {
             if (ShellAccess.isReady()
                     && RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)
@@ -814,7 +817,7 @@ public final class MagicDeskRuntimeService extends Service
         if (mMcpRuntime != null) {
             mMcpRuntime.reconcile();
         }
-        if (!mInitialized && !mToolsRequested && !MagicDeskMcpPreferences.isEnabled(this)
+        if (!mInitialized && !mToolsRequested && !MagicDeskRuntime.hasAutomation(this)
                 && ConsoleTerminalRegistry.registeredCount() == 0 && GraphicalSessions.count() == 0) {
             stopSelf();
         }

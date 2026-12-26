@@ -451,6 +451,7 @@ final class ConsoleTerminalRegistry {
             ENTRIES.notifyAll();
         }
         entry.recordLifecycle("closed", true, reason);
+        ConsoleAutoReplies.ended(entry.session);
         entry.window.release();
         entry.session.close();
         entry.notifications.close();
@@ -635,6 +636,7 @@ final class ConsoleTerminalRegistry {
         }
 
         @Override public void onScreenChanged() { notifyView(ConsoleTerminalSession.Listener::onScreenChanged); }
+        @Override public void onUserInput() { ConsoleAutoReplies.manualInput(session, tmuxSessionId); }
         @Override public void onReady() {
             recordLifecycle("ready", true, "pty-connected");
             notifyView(ConsoleTerminalSession.Listener::onReady);

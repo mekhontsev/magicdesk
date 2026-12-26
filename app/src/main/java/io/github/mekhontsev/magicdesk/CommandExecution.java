@@ -93,14 +93,17 @@ final class CommandExecution {
 
     ShellCommandSession session(String directory, boolean inheritCommandChannel) {
         requireCurrent();
-        return new ShellCommandSession(directory == null || directory.isEmpty() ? home : directory, () -> {
-            requireCurrent();
-            return switch (backend) {
-                case SHELL -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(context, inheritCommandChannel), uid);
-                case APP -> new LocalCommandStream(context, inheritCommandChannel);
-                case TERMUX -> new TermuxCommandStream(context, termux, inheritCommandChannel);
-            };
-        });
+        return new ShellCommandSession(directory == null || directory.isEmpty() ? home : directory,
+                () -> openStream(inheritCommandChannel));
+    }
+
+    CommandStream openStream(boolean inheritCommandChannel) throws IOException {
+        requireCurrent();
+        return switch (backend) {
+            case SHELL -> ShellAccess.openOwnedStream(ShellCommandExecutor.pipeCommand(context, inheritCommandChannel), uid);
+            case APP -> new LocalCommandStream(context, inheritCommandChannel);
+            case TERMUX -> new TermuxCommandStream(context, termux, inheritCommandChannel);
+        };
     }
 
     Closeable start(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,

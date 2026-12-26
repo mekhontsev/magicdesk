@@ -23,6 +23,11 @@ layer and original test executable are not packaged. See the
 MagicDesk uses [AndroidSVG](https://github.com/BigBadaboom/androidsvg)
 to render Linux SVG artwork. License: Apache License 2.0.
 
+## RE2/J
+
+Terminal auto-replies use [RE2/J](https://github.com/google/re2j)
+under the [Go license](LICENSES/RE2J.txt).
+
 ## Lucide icons
 
 MagicDesk controls use Lucide's `sliders-horizontal`, `settings`, `volume-2`,

@@ -126,16 +126,7 @@ final class ConsoleSessionFilesDialog {
     }
 
     private ImageButton button(int icon, int label, View.OnClickListener click) {
-        ImageButton button = new ImageButton(activity);
-        UiAppearance.icon(button, icon, UiColor.TEXT);
-        button.setContentDescription(activity.getString(label));
-        button.setTooltipText(activity.getString(label));
-        android.util.TypedValue background = new android.util.TypedValue();
-        activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, background, true);
-        button.setBackgroundResource(background.resourceId);
-        button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
-        button.setOnClickListener(click);
-        return button;
+        return UiDialogs.iconButton(activity, icon, label, click);
     }
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
 }

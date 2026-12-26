@@ -193,6 +193,7 @@ final class ConsoleTerminalWindow {
         ATTACH(R.string.console_session_files,R.drawable.ic_attachment), HISTORY(R.string.console_commands,R.drawable.ic_history),
         FILES(R.string.console_browse_files,R.drawable.ic_folder_open), REDRAW(R.string.console_redraw,0),
         CLEAR(R.string.console_clear_history,0), SHORTCUT(R.string.console_command_shortcut,0),
+        REPLIES(R.string.console_replies,0),
         FONT(R.string.console_font_size,0), NOTIFICATIONS(R.string.console_notification_settings,0), HIDE(R.string.console_hide_toolbar,0);
         final int label,icon;
         Command(int label,int icon) { this.label=label; this.icon=icon; }
@@ -203,7 +204,7 @@ final class ConsoleTerminalWindow {
     private boolean enabled(Command command) {
         return switch (command) {
             case COPY, HISTORY, CLEAR -> attached;
-            case PASTE, ATTACH, FILES, REDRAW, SHORTCUT -> ready;
+            case PASTE, ATTACH, FILES, REDRAW, SHORTCUT, REPLIES -> ready;
             default -> true;
         };
     }
@@ -218,6 +219,7 @@ final class ConsoleTerminalWindow {
             case CLEAR -> mActions.confirmClearHistory();
             case REDRAW -> mActions.redraw();
             case SHORTCUT -> mCreateApplication.run();
+            case REPLIES -> mActions.showReplies();
             case FONT -> ConsoleFontSizeDialog.show(mActivity,R.string.console_font_size,mTerminalView.fontSizeSp(),
                     ConsolePreferences.fontSizeSp(mActivity),mTerminalView::setFontSizeSp);
             case NOTIFICATIONS -> mActions.showNotificationSettings();

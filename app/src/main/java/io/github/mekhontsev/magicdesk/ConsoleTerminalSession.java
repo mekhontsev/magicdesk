@@ -22,6 +22,8 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     interface Listener {
         void onScreenChanged();
 
+        default void onUserInput() { }
+
         void onReady();
 
         void onFinished();
@@ -77,6 +79,8 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     private final ConsoleTerminalInput mInput =
             new ConsoleTerminalInput(android.view.KeyCharacterMap::getDeadChar);
     private final TerminalEmulator mEmulator;
+    private TerminalReplies mReplies;
+    private boolean mReplyInput;
     private final TerminalTransport.Factory mTransportFactory;
     private final DesktopExecBackend mBackend;
     private final String mStartupCommand;
@@ -205,17 +209,19 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
 
     String actionDirectory(OperationResources resources) throws IOException {
         var scope=actionTransport();
+        if (scope.managedTmux || guestTmuxName != null) {
+            String path = TmuxPaneAddress.query(scope.execution, initialEnvironment, this, "#{pane_current_path}", resources);
+            if (!path.startsWith("/")) throw new IOException("Cannot determine tmux pane directory");
+            return path;
+        }
         if (initialEnvironment!=null) {
-            if (guestTmuxName != null)
-                return ConsolePathBrowser.paneDirectory(scope.execution, initialEnvironment, outputEndpoint(), resources);
             String uri=mEmulator.getWorkingDirectoryUri();
             var hint=TerminalLink.parse(uri);
             String path=hint.fileHost()==null ? hint.localPath()
                     : TerminalLink.parse(uri,new ConsolePathBrowser(this,resources).hostname()).localPath();
             return path==null ? "" : path; // The host PTY's cwd is not a guest path.
         }
-        if (!scope.managedTmux) return resolveWorkingDirectory();
-        return ConsolePathBrowser.paneDirectory(scope.execution,processId(),resources);
+        return resolveWorkingDirectory();
     }
 
     boolean isReady() {
@@ -363,6 +369,21 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
 
     String transcript() {
         return mEmulator.getScreen().getTranscriptTextWithoutJoinedLines();
+    }
+
+    void watchReplies(TerminalReplies replies) {
+        mReplies = replies;
+        if (replies != null) deliverReplyFrame();
+    }
+
+    private void deliverReplyFrame() {
+        mReplies.frame(mEmulator.getSelectedText(0, 0, mEmulator.mColumns - 1, mEmulator.mRows - 1));
+    }
+
+    void reply(ReplySequence.Input key) {
+        mReplyInput = true;
+        try { write(key.local(mEmulator.isCursorKeysApplicationMode())); }
+        finally { mReplyInput = false; }
     }
 
     void appendLocalMessage(final String message) {
@@ -602,6 +623,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         }
         if (output.length > 0) {
             mEmulator.append(output, output.length);
+            if (mReplies != null) deliverReplyFrame();
             // Apply only the final metadata in this output batch to Android UI.
             if (mTitleChanged) { mTitleChanged = false; mListener.onTitleChanged(mTitle); }
             if (mMetadataChanged) { mMetadataChanged = false; mListener.onMetadataChanged(); }
@@ -710,6 +732,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     }
 
     private final class SessionOutput extends TerminalOutput {
+        private long lastInput;
         @Override public void onNotification(final String message) {
             mNotification = message;
             mNotificationSequence++;
@@ -727,6 +750,11 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         @Override
         public void write(
                 final byte[] data, final int offset, final int count) {
+            // Protocol responses share this transport but do not count as user input.
+            if (mEmulator != null && lastInput != mEmulator.inputSequence()) {
+                lastInput = mEmulator.inputSequence();
+                if (!mReplyInput) mListener.onUserInput();
+            }
             writePty(data, offset, count);
         }
 

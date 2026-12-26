@@ -153,6 +153,8 @@ public final class ConsoleContentDeliveryTest {
         RuntimeSourceFixture.verify("""
                 final Object mLock=new Object();
                 boolean mClosed,mReceivedOutput,mTitleChanged,mMetadataChanged,mNotificationChanged;
+                Object mReplies;
+                void deliverReplyFrame(){order.add("reply-frame");}
                 String mTitle="",mNotification="";
                 final CompletableFuture<Void> mInputReady=new CompletableFuture<>();
                 final List<String> order=new ArrayList<>();

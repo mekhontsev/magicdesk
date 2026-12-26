@@ -92,9 +92,12 @@ public final class MagicDeskRuntime {
         return intent != null && ACTION_START_TOOLS.equals(intent.getAction());
     }
 
+    static boolean hasAutomation(Context context) {
+        return MagicDeskMcpPreferences.isEnabled(context) || ConsoleAutoReplies.hasPanes(context);
+    }
+
     static void startAutomation(final Context context) {
-        if (context == null
-                || !MagicDeskMcpPreferences.isEnabled(context)) {
+        if (context == null || !hasAutomation(context)) {
             return;
         }
         context.startForegroundService(automationIntent());

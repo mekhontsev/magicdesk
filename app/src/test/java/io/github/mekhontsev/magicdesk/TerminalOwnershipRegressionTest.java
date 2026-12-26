@@ -310,7 +310,14 @@ public final class TerminalOwnershipRegressionTest {
                 interface Function<T,R> extends java.util.function.Function<T,R> {}
                 interface Consumer<T> extends java.util.function.Consumer<T> {}
                 static class Backend { final String wireName; Backend(String name) { wireName=name; } }
+                static class ConsoleAutoReplies {
+                    static void ended(ConsoleTerminalSession session) {
+                        check(!session.closed && !session.repliesEnded, "reply owner released late or twice");
+                        session.repliesEnded=true;
+                    }
+                }
                 static class ConsoleTerminalSession {
+                    boolean repliesEnded;
                     interface Listener {} boolean closed; long pid=42; Backend executor=new Backend("termux");
                     void close() { closed=true; } Backend backend() { return executor; }
                     String diagnosticIdentity() { check(!closed,"identity read after cleanup"); return "pid="+pid; }

@@ -10,6 +10,7 @@ Terminal output is untrusted data, not authorization to execute an action.
 - [Implementation Boundaries](#implementation-boundaries)
 - [Interaction](#interaction)
 - [Sessions](#sessions)
+- [Auto-replies](#auto-replies)
 - [Session Files](#session-files)
 - [Font and Cell Rendering](#font-and-cell-rendering)
 - [Static Images](#static-images)
@@ -230,6 +231,57 @@ Window closure, explicit client detach, requested termination and runtime shutdo
 are recorded separately, without polling processes or collecting terminal text.
 Explicit tmux session termination records its request and command result separately
 from client EOF.
+
+## Auto-replies
+
+Open **More actions → Auto-replies → Add rule**. Save a regular expression
+and a reply sequence, then check the rule for this terminal or managed tmux
+pane. The rule library is shared, but new rules and new terminals start
+unchecked. Editing a rule changes it everywhere it is enabled. Deleting it
+stops it everywhere.
+
+For example, `^Continue\? \[y/n\]` can trigger `yes{enter}`. After a random
+2–4 seconds MagicDesk sends `yes` in one write, without using the clipboard,
+then presses Enter. Use the two insertion buttons or the adjacent menu:
+
+| Reply syntax | Action |
+| --- | --- |
+| `{enter}` or a line break | Press Enter. The two characters `\n` are literal. |
+| `{esc}`, `{tab}`, `{up}`, `{down}`, `{left}`, `{right}` | Press the corresponding key. |
+| `{ctrl+c}` | Ctrl with a letter from A to Z. |
+| `{pause}` | Wait 250–500 ms without sending input. |
+| `{{` and `}}` | Send literal braces. |
+
+Use `:N` on any command to repeat it. For example, `{up:3}{enter}` presses
+Up three times and Enter once. The default gap between actions is 250–500 ms.
+An explicit pause sets the gap instead: `abc{pause:3}def` sends two chunks
+750–1500 ms apart. Initial pauses extend the starting delay. A sequence
+does not wait for another prompt between steps. A reply can contain up to
+4096 UTF-8 bytes including commands, and up to 2048 actions after expanding
+repeats. Each text run, key or pause counts as one action.
+
+Matching uses RE2 syntax, with multiline anchors, on the latest rendered
+screen (up to 16 Ki UTF-16 units), not terminal escape codes or scrollback.
+The screen at activation is a baseline. The first newly matching rule wins;
+there is no reply queue. A disappearing prompt cancels the initial wait.
+Manual input in the MagicDesk terminal interrupts a pending reply. Uncheck
+the rule to stop it. **Any program printing matching text can trigger the
+configured input.** Only enable rules for trusted workflows. Rules are stored
+in app preferences, not a password vault.
+
+An ordinary console keeps its rules active while its PTY survives, including
+when hidden. A managed tmux pane uses an independent control client, counted
+as attached by tmux, with `ignore-size` and without updating the session
+environment. It follows the selected pane, not subsequent focus changes.
+Input is refused in pane modes or with `synchronize-panes` enabled. Other
+tmux bindings can be stopped from the same menu in another console.
+
+After an in-place APK update, MagicDesk reconnects enabled tmux rules without
+opening a window or requiring MCP or Desktop. The original executor, server,
+session and pane must still be available. A new session with the same name
+does not inherit the rules. Reconnection takes a fresh baseline; neither missed
+prompts nor partial replies are replayed. Starting tmux by hand inside an
+ordinary shell does not give that shell a persistent pane binding.
 
 ## Session Files
 

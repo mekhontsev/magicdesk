@@ -32,32 +32,6 @@ final class ConsolePathBrowser {
         if (guest!=null && guest.entry().backend()!=owner.backend) throw new IOException("Environment executor changed");
     }
 
-    static String paneDirectory(CommandExecution owner,long pid,OperationResources resources) throws IOException {
-        if (pid<=0) throw new IOException("No tmux client");
-        return paneDirectory(owner, null, "client_pid", Long.toString(pid), resources);
-    }
-
-    static String paneDirectory(CommandExecution owner, GuestEnvironmentCatalog.Account guest, PtyEndpoint terminal,
-            OperationResources resources) throws IOException {
-        return paneDirectory(owner, guest, "client_tty", terminal.tty(), resources);
-    }
-
-    private static String paneDirectory(CommandExecution owner, GuestEnvironmentCatalog.Account guest, String field,
-            String identity, OperationResources resources) throws IOException {
-        String script = "pane=$(tmux list-clients -F '#{" + field + "} #{pane_id}' | "
-                + "while read -r client pane; do [ \"$client\" != " + ShellCommandLine.quote(identity)
-                + " ] || { printf '%s' \"$pane\"; break; }; done); "
-                + "[ -n \"$pane\" ] && tmux display-message -p -t \"$pane\" '#{pane_current_path}'";
-        if (guest != null) script = guest.exec("--network", "none", "--",
-                "/bin/sh", "-c", "exec </dev/null\n" + script);
-        try (var slot=resources.reserve(); var shell=owner.session("",false)) {
-            slot.attach(shell::close);
-            var result=shell.execute(script,null);
-            String path=result.output();
-            if (result.exitCode()!=0 || !path.startsWith("/")) throw new IOException("Cannot determine tmux pane directory");
-            return path.endsWith("\n") ? path.substring(0,path.length()-1) : path;
-        }
-    }
 
     String hostname() throws IOException {
         var out=new ByteArrayOutputStream();

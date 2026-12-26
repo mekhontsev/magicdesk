@@ -2090,8 +2090,16 @@ journal. Events come from the existing production observers and include:
 - taskbar, popup, wallpaper, touchpad, and control-panel state;
 - pointer bridge loss and restoration;
 - observed desktop application crash or ANR;
+- terminal lifecycle and auto-reply timing;
 - recording and self-test lifecycle;
 - MagicDesk process and MCP server lifecycle plus action outcomes.
+
+For terminal auto-replies, compare `reply-scheduled` (including the planned
+delay in milliseconds) with `reply-submitted` (first input handed to the
+terminal transport, not an acknowledgement by the program). `reply-rechecking`
+means the timer expired during screen matching. The final event identifies
+completion, a changed prompt, interruption, or shutdown. These events contain
+no screen text, regular expressions or reply contents.
 
 The `wallpaper_rendered` event includes the selected source (`bundled`, `custom`,
 or `fallback`), `mediaKind` (`image`, `animated_image`, `video`, `shader`), poster/view

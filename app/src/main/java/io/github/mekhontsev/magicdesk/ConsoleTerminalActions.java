@@ -49,6 +49,24 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
         if (session!=null) session.write(new byte[]{0x0C});
     }
 
+    void showReplies() {
+        var session = mSession.get();
+        if (session == null || !session.isReady()) return;
+        execute(() -> {
+            try {
+                var target = TmuxReplyTarget.resolve(session, pathResources);
+                mActivity.runOnUiThread(() -> {
+                    if (current(session) && session.isReady())
+                        new ConsoleRepliesDialog(mActivity, session, target, () -> current(session)).show();
+                });
+            } catch (IOException | RuntimeException failure) {
+                mActivity.runOnUiThread(() -> {
+                    if (current(session)) Toast.makeText(mActivity, ShellAccess.usefulMessage(failure), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     void confirmClearHistory() {
         var session=mSession.get();
         if (session==null) return;
