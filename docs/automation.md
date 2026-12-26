@@ -1745,7 +1745,13 @@ are rejected. `files.upload_status` resumes after reconnect or process restart.
 `files.upload_commit` checks length and digest before publishing; retrying a
 completed commit never rewrites the destination. `files.upload_abort` removes
 only an incomplete upload, not a published file. The destination must be
-shell-writable; arbitrary private application files do not become accessible.
+writable by the selected executor.
+
+For a standalone native check, upload only the trusted ARM64 executable to
+the host console's private workspace. After commit, use that same console
+to run `chmod 700 ./probe` and `shroot exec --host=direct ./probe` from its
+directory. This needs no APK update and adds no Shroot syscall interception.
+For child launches see [native programs](shroot.md#native-programs).
 
 `files.download_begin` snapshots an ordinary file readable by that executor and its
 SHA-256. `files.download_chunk` reads bounded ranges, detecting changed file

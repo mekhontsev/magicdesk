@@ -60,10 +60,16 @@ Only MagicDesk consoles include the distribution management command.
 To choose explicitly in **User** or **Shell**:
 
 ```sh
-shroot exec --host ./probe --verbose
+shroot exec --host=direct ./probe --verbose
+shroot exec --host ./tool
 shroot exec --host=full ./tool
 MAGICDESK_HOST=full ./tool
 ```
+
+For a standalone probe, `--host=direct` loads one ELF without a supervisor
+or Shroot syscall interception. Android handles subsequent program launches
+and `/proc/self/exe` identifies the loader. Use this to test a new binary
+under the console's actual policy without updating the APK.
 
 The program runs with that console's Android UID and access to its data.
 It needs execute permission and a compatible ARM64 ELF. Use a static binary
@@ -85,7 +91,7 @@ launches in Shell too. They do not supply dependencies, virtualize Linux
 paths or override Android restrictions. Use a distribution for software
 that requires those paths or services.
 
-Both modes follow child launches and require the kernel support described
+The two supervised modes follow child launches and require the kernel support described
 above. Use `--host` for ordinary tools: Android handles file operations
 directly, and `/proc/self/exe` identifies the bootstrap. Choose `--host=full` if
 the program itself starts Shroot or needs its own process image in proc.

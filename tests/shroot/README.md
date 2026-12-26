@@ -40,7 +40,13 @@ to select one. It uploads the fixture to a private temporary directory and
 checks ordinary launches, child execution, explicit modes, arguments,
 identity and execute permissions. It needs no distribution or Desktop.
 
-For native runtime checks, the Android adapter runs the
+For a standalone host probe or a component linked with the changed code,
+[upload just that binary](../../docs/automation.md#file-transfers-and-updates)
+and run `shroot exec --host=direct ./probe` with its fixture arguments in
+the target console. This tests the uploaded build under the actual host UID
+without supervising it. It does not update the APK's runtime.
+
+For packaged runtime checks, the Android adapter runs the
 [Shroot tests](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md)
 under the selected identity.
 

@@ -27,6 +27,8 @@ def exercise(client, transport, binary, backend, cleanup):
         program = directory + '/probe'
         transport.upload(client, binary, program, console_session_id=session)
         check(shlex.join(['chmod', '700', program]))
+        direct = shlex.join(['shroot', 'exec', '--host=direct', program, 'exit42'])
+        check(direct, 42)
         check(f'(cd {shlex.quote(directory)} && ./probe fork-exec exit42)', 42)
         check('MAGICDESK_HOST=full ' + shlex.quote(program) + ' fork-exec exit42', 42)
         archive, restored = directory + '/archive.tar.zst', directory + '/restored'
@@ -61,6 +63,7 @@ def exercise(client, transport, binary, backend, cleanup):
         check(missing + 'curl --version')
         check(missing + shlex.quote(program) + ' exit42', 126 if backend == 'app' else 42)
         check(shlex.join(['chmod', '600', program]))
+        check(direct, 126)
         check(shlex.quote(program) + ' exit42', 126)
         report['passed'] = True
 

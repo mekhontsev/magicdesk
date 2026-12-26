@@ -320,8 +320,9 @@ class CapturedCommands(unittest.TestCase):
             self.assertEqual(executor.native_path('/owned/driver'), '/apk/lib/' + name)
             executor.files.transfer.assert_not_called()
             source.write_bytes(b'\x7fELFchanged')
-            with self.assertRaisesRegex(RuntimeError, 'exact build'):
+            with self.assertRaisesRegex(RuntimeError, 'exact build.*shroot exec --host=direct'):
                 executor.upload(source, '/owned/other', packaged_name=name)
+            executor.files.transfer.assert_not_called()
             self.assertNotIn('/owned/other', executor.executables)
             with self.assertRaises(ValueError):
                 executor.upload(source, '/owned/other', packaged_name='../invalid')

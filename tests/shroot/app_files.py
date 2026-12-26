@@ -40,7 +40,10 @@ class AppFiles:
                         # not the authority for code executed inside the guest.
                         if guest_only:
                             return self.transfer(target, source, upload=True, **options)
-                        raise RuntimeError('Install a fixture APK containing the exact build of ' + name)
+                        raise RuntimeError(
+                            f'Packaged execution requires the exact build of {name} in the APK. '
+                            'For a standalone host check, upload the ELF to the app console and run '
+                            'shroot exec --host=direct ./probe instead.')
                     try:
                         self.command(shlex.join(['cp', packaged, target]))
                     except mcp_client.DISCONNECTED:
