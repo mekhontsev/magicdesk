@@ -68,6 +68,8 @@ struct MdwOutput {
     MdwOutput *parent, *dependents;
     bool keys[KEY_MAX + 1];
     uint8_t buttons[5]; // Sources holding each logical seat button.
+    bool repick_pointer;
+    double repick_x, repick_y;
     int pointer_contact; // Android id + 1, or zero.
     struct MdwTouchContact contacts[32]; // Android pointer IDs range from 0 to 31.
     unsigned active_touches;
@@ -930,14 +932,20 @@ static void button_source(MdwOutput *output, MdwButton button, enum MdwButtonSou
     uint8_t next = down ? old | source : old & ~source;
     output->buttons[button] = next;
     if (!!old == !!next || mdw_content_pointer_held(output->server)) return;
-    wlr_seat_pointer_notify_button(output->server->seat, time_msec(), button_codes[button],
+    struct wlr_seat *seat = output->server->seat;
+    wlr_seat_pointer_notify_button(seat, time_msec(), button_codes[button],
         next ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
-    wlr_seat_pointer_notify_frame(output->server->seat);
+    wlr_seat_pointer_notify_frame(seat);
+    if (output->repick_pointer && !seat->pointer_state.button_count) {
+        output->repick_pointer = false;
+        mdw_output_pointer(output, output->repick_x, output->repick_y);
+    }
 }
 
 static void release_pointer(MdwOutput *output) {
     MdwServer *server = output->server;
     if (server->pointer_owner != output) return;
+    output->repick_pointer = false;
     for (int button = 0; button < 5; ++button) {
         if (output->buttons[button]) {
             if (!mdw_content_pointer_held(server))
@@ -978,6 +986,7 @@ static void claim_pointer(MdwOutput *output) {
     if (server->pointer_owner && server->pointer_owner->pointer_contact)
         mdw_output_cancel_touch(server->pointer_owner);
     if (server->pointer_owner && server->pointer_owner->view == output->view) {
+        server->pointer_owner->repick_pointer = false;
         memcpy(output->buttons, server->pointer_owner->buttons, sizeof(output->buttons));
         memset(server->pointer_owner->buttons, 0, sizeof(output->buttons));
         server->pointer_owner = output;
@@ -1035,6 +1044,28 @@ static struct wlr_scene_surface *input_surface_at(MdwOutput *output, double sx, 
         ? wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node)) : NULL;
 }
 
+struct SurfaceOrigin {
+    struct wlr_surface *surface;
+    int x, y;
+    bool found;
+};
+
+static void find_origin(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+    struct SurfaceOrigin *origin = data;
+    struct wlr_scene_surface *scene = wlr_scene_surface_try_from_buffer(buffer);
+    if (scene && scene->surface == origin->surface) {
+        origin->x = x;
+        origin->y = y;
+        origin->found = true;
+    }
+}
+
+static struct SurfaceOrigin surface_origin(MdwOutput *output, struct wlr_surface *surface) {
+    struct SurfaceOrigin origin = {.surface = surface};
+    wlr_scene_node_for_each_buffer(&output->view->scene->tree.node, find_origin, &origin);
+    return origin;
+}
+
 bool mdw_output_pointer(MdwOutput *output, double x, double y) {
     if (!accepts_input(output) || !isfinite(x) || !isfinite(y)) return false;
     // Pointer delivery selects its output independently of keyboard focus.
@@ -1044,16 +1075,33 @@ bool mdw_output_pointer(MdwOutput *output, double x, double y) {
     input_scene_position(output, x, y, &sx, &sy);
     struct wlr_scene_surface *scene_surface = input_surface_at(output, sx, sy, &local_x, &local_y);
     struct wlr_surface *surface = scene_surface ? scene_surface->surface : NULL;
+    struct wlr_seat *seat = output->server->seat;
+    struct wlr_seat_pointer_state *state = &seat->pointer_state;
+    // Keep the implicit grab in its surface tree. A leave into empty space
+    // discards the press in wlroots; a popup is a separate window too.
+    output->repick_pointer = false;
+    if (state->button_count && state->focused_surface && state->focused_surface != surface &&
+            !wlr_seat_pointer_has_grab(seat) && (!surface ||
+            wlr_surface_get_root_surface(surface) != wlr_surface_get_root_surface(state->focused_surface))) {
+        struct SurfaceOrigin origin = surface_origin(output, state->focused_surface);
+        if (origin.found) {
+            surface = origin.surface;
+            local_x = sx - origin.x;
+            local_y = sy - origin.y;
+            output->repick_pointer = true;
+            output->repick_x = x;
+            output->repick_y = y;
+        }
+    }
     if (surface) {
-        struct wlr_seat_pointer_state *state = &output->server->seat->pointer_state;
         bool same_surface = surface == state->focused_surface;
         if (same_surface)
             mdw_pointer_motion(output->server, local_x - state->sx, local_y - state->sy);
-        mdw_pointer_enter(output->server->seat, surface, local_x, local_y);
-        wlr_seat_pointer_notify_motion(output->server->seat, time_msec(), local_x, local_y);
+        mdw_pointer_enter(seat, surface, local_x, local_y);
+        wlr_seat_pointer_notify_motion(seat, time_msec(), local_x, local_y);
         if (same_surface) mdw_pointer_moved(output->server);
-    } else wlr_seat_pointer_notify_clear_focus(output->server->seat);
-    wlr_seat_pointer_notify_frame(output->server->seat);
+    } else wlr_seat_pointer_notify_clear_focus(seat);
+    wlr_seat_pointer_notify_frame(seat);
     return surface != NULL;
 }
 
@@ -1158,24 +1206,9 @@ bool mdw_output_relative(MdwOutput *output, uint64_t serial, double dx, double d
             dy * output->output->height / output->render_scale);
 }
 
-struct CaretGeometry {
-    struct wlr_surface *surface;
-    int x, y;
-    bool found;
-};
-
-static void caret_surface(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
-    struct CaretGeometry *geometry = data;
-    struct wlr_scene_surface *scene = wlr_scene_surface_try_from_buffer(buffer);
-    if (scene && scene->surface == geometry->surface) {
-        geometry->x = x; geometry->y = y; geometry->found = true;
-    }
-}
-
 bool mdw_output_caret(MdwOutput *output, struct wlr_surface *surface, const struct wlr_box *rect, float caret[4]) {
     if (!output || !output->view || !output->output || !surface || rect->width < 0 || rect->height < 0) return false;
-    struct CaretGeometry geometry = {.surface = surface};
-    wlr_scene_node_for_each_buffer(&output->view->scene->tree.node, caret_surface, &geometry);
+    struct SurfaceOrigin geometry = surface_origin(output, surface);
     if (!geometry.found || output->viewport_width <= 0 || output->viewport_height <= 0) return false;
     double x = (double)geometry.x + rect->x - output->scene_output->x;
     double y = (double)geometry.y + rect->y - output->scene_output->y;

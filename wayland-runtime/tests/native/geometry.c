@@ -6,6 +6,7 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include <assert.h>
 #include <fcntl.h>
+#include <linux/input-event-codes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +30,7 @@ struct Client {
     struct xdg_popup *popup;
     struct zwlr_layer_surface_v1 *layer;
     int stage, repaints, touch_downs, touch_motions, touch_ups, touch_frames, touch_cancels;
-    bool closed;
+    bool closed, dragged_outside, secondary_released;
 };
 
 static void release(void *data, struct wl_buffer *buffer) { (void)data; wl_buffer_destroy(buffer); }
@@ -119,17 +120,30 @@ static void enter(void *data, struct wl_pointer *pointer, uint32_t serial, struc
     ((struct Client *)data)->entered = surface;
 }
 static void leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface) {
-    (void)data; (void)pointer; (void)serial; (void)surface;
+    (void)pointer; (void)serial;
+    struct Client *c = data;
+    if (c->entered == surface) c->entered = NULL;
 }
 static void motion(void *data, struct wl_pointer *pointer, uint32_t time, wl_fixed_t x, wl_fixed_t y) {
-    (void)data; (void)pointer; (void)time; (void)x; (void)y;
+    (void)pointer; (void)time;
+    struct Client *c = data;
+    if (c->stage == 0 && c->entered == c->popup_surface &&
+            wl_fixed_to_int(x) == 75 && wl_fixed_to_int(y) == -32)
+        c->dragged_outside = true;
 }
 static void button(void *data, struct wl_pointer *pointer, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
-    (void)pointer; (void)serial; (void)time; (void)key;
+    (void)pointer; (void)serial; (void)time;
     struct Client *c = data;
     if (state != WL_POINTER_BUTTON_STATE_RELEASED) return;
+    if (key == BTN_RIGHT) {
+        assert(!c->stage && c->entered == c->popup_surface && !c->secondary_released);
+        c->secondary_released = true;
+        return;
+    }
+    assert(key == BTN_LEFT);
     if (c->stage++ == 0) {
         assert(c->entered == c->popup_surface);
+        assert(c->dragged_outside && c->secondary_released);
         assert(c->touch_downs == 3 && c->touch_motions == 1 && c->touch_ups == 1);
         assert(c->touch_frames == 5 && c->touch_cancels == 1);
         xdg_popup_destroy(c->popup);
@@ -329,7 +343,21 @@ int main(void) {
             assert(mdw_output_focus(h.output, true));
             mdw_output_touch(h.output, 7, MDW_TOUCH_BEGIN, 7.0 / 74, 36.0 / 50);
             mdw_output_touch_frame(h.output);
-            click(&h, 7.0 / 74, 36.0 / 50);
+            // A nested compositor must receive the release even outside its input region.
+            assert(mdw_output_pointer(h.output, 7.0 / 74, 36.0 / 50));
+            struct wlr_seat_pointer_state *pointer = &h.server->seat->pointer_state;
+            struct wlr_surface *origin = pointer->focused_surface;
+            assert(origin && mdw_output_button(h.output, MDW_PRIMARY, true));
+            assert(mdw_output_button(h.output, MDW_SECONDARY, true));
+            mdw_output_pointer(h.output, 40.0 / 74, 18.0 / 50); // input hole
+            assert(pointer->focused_surface == origin && pointer->button_count == 2);
+            assert(mdw_output_button(h.output, MDW_SECONDARY, false));
+            mdw_output_pointer(h.output, 7.0 / 74, 3.0 / 50); // another subsurface
+            assert(pointer->focused_surface == origin && pointer->button_count == 1);
+            mdw_output_pointer(h.output, 80.0 / 74, -2.0 / 50);
+            assert(pointer->focused_surface == origin);
+            assert(mdw_output_button(h.output, MDW_PRIMARY, false));
+            assert(!pointer->focused_surface && !pointer->button_count);
             h.popup_clicked = true;
         }
         if (h.stage == 1 && p.left == 0 && p.top == 0 && p.right == 80 && p.bottom == 24) {

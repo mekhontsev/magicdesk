@@ -247,7 +247,10 @@ window to apply the change. Applications decide how to display text selection
 handles. Stylus input and Android drag-and-drop use the pointer route.
 
 Held buttons follow the same client across subsurfaces of a view, including
-when a pointer lock transfers focus to an ancestor. An active protocol grab
+when a pointer lock transfers focus to an ancestor. Crossing an input hole,
+the edge of the view or a popup boundary during a drag keeps motion and
+button releases with the original surface tree. After the last release the
+seat picks the target at the current position. An active protocol grab
 retains control of pointer routing.
 
 Relative-pointer events and pointer-constraints locks use wlroots' protocol
