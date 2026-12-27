@@ -40,6 +40,26 @@ final class FrameworkActivityLaunchApi {
         ActivityOptions.class.getMethod("setAvoidMoveToFront").invoke(options);
     }
 
+    private static final class Fullscreen {
+        private static final java.lang.reflect.Method FORCE = findForceMode();
+
+        private static java.lang.reflect.Method findForceMode() {
+            try {
+                return ActivityOptions.class.getMethod("setForceLaunchWindowingMode", int.class);
+            } catch (NoSuchMethodException | SecurityException unavailable) {
+                return null;
+            }
+        }
+
+        static void request(ActivityOptions options) throws ReflectiveOperationException {
+            setWindowingMode(options, 1);
+            // Some launch policies interpret even empty bounds as a freeform request.
+            // Prefer an explicit mode override; otherwise clear persisted freeform bounds.
+            if (FORCE != null) FORCE.invoke(options, 1);
+            else options.setLaunchBounds(new Rect());
+        }
+    }
+
     static ActivityOptions options(final int displayId, final boolean fullscreen, final Rect bounds)
             throws ReflectiveOperationException {
         if (displayId < 0) { throw new IllegalArgumentException("invalid display"); }
@@ -51,10 +71,7 @@ final class FrameworkActivityLaunchApi {
             setActivityType(options, FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD);
             options.setLaunchBounds(new Rect(bounds));
         } else if (fullscreen) {
-            setWindowingMode(options, 1);
-            // Null bounds let TaskLaunchParamsModifier restore a saved freeform mode
-            // on a freeform-default display, even over an explicit fullscreen request.
-            options.setLaunchBounds(new Rect());
+            Fullscreen.request(options);
         }
         return options;
     }

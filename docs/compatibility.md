@@ -277,7 +277,7 @@ and monitor waits are rejected by repository tests.
 | --- | --- | --- | --- | --- |
 | RedMagic 11 Pro (`NX809J`, EEA) | `20260204.221845` | Maintainer-verified | Wired and Miracast desktops, windows, physical and phone-side input, display modes, recording, hardware controls, and task recovery | The optional XR hot-plug kernel fix remains device and kernel specific |
 | OnePlus 5 (`ONEPLUS A5000`) | LineageOS 22.2, Android 15 / API 35, `2ed70c6518` | Maintainer-verified | Phone and simulated desktops, Miracast, freeform and explicit fullscreen, focus, Alt+Tab, physical mouse/keyboard and layout switching, HOME/task/display cleanup, and remote MCP including APK updates | Application-requested immersive fullscreen remains unavailable (`WINDOW-015`); native caption snap is not part of this firmware's self-test scenario |
-| Samsung Galaxy A52s (`SM-A528B`) | Android 14 / API 34, `A528BXXSBGYI3` | Maintainer-verified shared services | Shizuku UID 2000, network MCP, headless shell, display screenshots, UI inspection/actions, debug APK replacement/reconnect, Miracast input acquisition/release and phone touchpad | Desktop requires API 35; Linux hosts and the complete display lifecycle remain unverified. Android's global pointer target must match the output; IME fallback can be overridden by system policy without disabling input |
+| Samsung Galaxy A52s (`SM-A528B`) | Android 14 / API 34, `A528BXXSBGYI3` | Maintainer-verified shared services | Shizuku UID 2000, network MCP, headless shell, display screenshots, UI actions, APK updates, Miracast touchpad, independent freeform windows and Debian Xfce over X11 | Desktop requires API 35. Android's global pointer target must match the output; IME fallback can be overridden by system policy without disabling input |
 | RedMagic 11 Pro (`NX809J-UN`) | `20260625.022314` | Community-tested | Desktop startup, external sizing, task recovery, Mora discovery, output modes, and external-display recording | Not run through the complete maintainer hardware matrix |
 | nubia Z80 Ultra (`NX741J`) | `20251229.234747` | Community-tested | Wired desktop, `2560x1080@75` output and wide external sizing on the physical display, multiple freeform windows, focus and keyboard input, phone-screen-off operation, task recovery, and simulated self-test cleanup | The vendor HDMI timing node is unavailable to shell UID 2000; Android's reported physical-display mode is sufficient for the confirmed wide output |
 
@@ -339,7 +339,9 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
 - Android 14 coverage is partial. Miracast input on the tested Samsung requires
   Android's shared pointer target to select the external display. Its Google Cast
   output has no input viewport and cannot use the same direct-pointer path.
-  X11/Wayland, PTY and remaining native workflows still need API 34 validation.
+  The [Miracast checks](testing-backlog.md#android-14-shared-services) cover
+  a whole X11 desktop with the Xfwm compositor disabled. Wayland, individual
+  Linux application hosts and PTY workflows still need API 34 validation.
   The current helpers are ARM64-only; see [Runtime API levels](runtime-api-levels.md).
 - Application-requested immersive state may be unavailable on Android 15
   firmware, including the tested Lineage path. Explicit fullscreen remains a

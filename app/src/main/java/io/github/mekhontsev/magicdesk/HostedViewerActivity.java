@@ -41,6 +41,8 @@ abstract class HostedViewerActivity extends Activity implements HostedWindowPres
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        // DecorView may consume all insets before the content gets its first dispatch.
+        if (focused && !isFinishing()) refreshViewerInsets();
         if (focused && owner != null) owner.refreshHost(this);
         else if (owner != null) owner.viewerChanged();
     }
@@ -87,6 +89,10 @@ abstract class HostedViewerActivity extends Activity implements HostedWindowPres
     final void clientFullscreen(boolean requested) {
         if (clientFullscreen == requested) return;
         clientFullscreen = requested;
+        refreshViewerInsets();
+    }
+
+    private void refreshViewerInsets() {
         View decor = getWindow().getDecorView();
         WindowInsets insets = decor.getRootWindowInsets();
         if (insets != null) applyViewerInsets(insets);
@@ -99,13 +105,12 @@ abstract class HostedViewerActivity extends Activity implements HostedWindowPres
         if (isFinishing()) return;
         HostedStartupWindow.layout(this);
         RuntimeInputCoordinator.shared(this).scheduleRefresh();
+        refreshViewerInsets();
         getWindow().getDecorView().requestApplyInsets();
     }
 
     private boolean applyViewerInsets(WindowInsets insets) {
-        Display display = getDisplay();
-        boolean whole = wholeDesktopViewer() && !isInMultiWindowMode()
-                && display != null && display.getDisplayId() == Display.DEFAULT_DISPLAY;
+        boolean whole = wholeDesktopViewer() && !isInMultiWindowMode() && getDisplay() != null;
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars == null) return false;
         if (edgeToEdge != whole) {

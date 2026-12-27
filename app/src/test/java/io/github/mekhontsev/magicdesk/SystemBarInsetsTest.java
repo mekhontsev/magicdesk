@@ -69,12 +69,12 @@ public final class SystemBarInsetsTest {
                     }
                     int visible;
                     boolean isVisible(int type) { return (visible & type) == type; }
-                    int keyboard, requested, caption;
+                    int keyboard, requested, caption, navigation;
                     Insets getInsets(int mask) {
                         if(mask==8) return Insets.of(0,caption,0,0);
                         requested=mask;
                         return new Insets((mask&2)!=0?30:0, (mask&1)!=0?24:0, 0,
-                                Math.max((mask&1)!=0?20:0, (mask&4)!=0?keyboard:0));
+                                Math.max((mask&1)!=0?20:(mask&32)!=0?navigation:0, (mask&4)!=0?keyboard:0));
                     }
                 }
                 static class View {
@@ -181,8 +181,14 @@ public final class SystemBarInsetsTest {
                     var bars=viewer.w.controller; viewer.w.decor.published=insets;
                     insets.visible=32; insets.keyboard=0; root.listener.apply(root,insets);
                     check(bars.hides==0 && bars.shown==0, "windowed host took the system bars");
-                    viewer.multi=false; viewer.display.id=1; root.listener.apply(root,insets);
-                    check(bars.hides==0, "external host took the system bars");
+                    viewer.display.id=1; root.listener.apply(root,insets);
+                    check(bars.hides==0 && viewer.w.fits, "external freeform took the system bars");
+                    viewer.multi=false; root.listener.apply(root,insets);
+                    check(bars.hides==1 && !viewer.w.fits, "external full desktop did not request immersion");
+                    viewer.multi=true; root.listener.apply(root,insets);
+                    check(bars.shown==32 && bars.behavior==5 && viewer.w.fits, "external exit lost prior bars");
+                    bars.hides=bars.shown=0;
+                    viewer.multi=false;
                     viewer.display.id=0; viewer.desktop=false; root.listener.apply(root,insets);
                     check(bars.hides==0, "individual client acquired desktop immersion");
                     viewer.desktop=true; root.listener.apply(root,insets);
@@ -197,6 +203,21 @@ public final class SystemBarInsetsTest {
                     check(viewer.w.fits && bars.shown==0, "viewer exit revoked independent client request");
                     viewer.clientFullscreen(false);
                     check(bars.shown==32 && bars.behavior==5, "previously hidden status bar or behavior not preserved");
+
+                    Viewer external=new Viewer(); external.display.id=24; external.multi=false;
+                    View child=new View(); external.installViewerInsets(child);
+                    WindowInsets nav=new WindowInsets(); nav.visible=32; nav.navigation=96;
+                    external.w.decor.published=nav;
+                    // Decor may consume the entire first dispatch before it reaches the content view.
+                    external.onWindowFocusChanged(true);
+                    check(external.w.controller.hides==1 && !external.w.fits, "viewer waited for consumed insets");
+                    child.listener.apply(child,nav);
+                    check(child.bottom==102, "fullscreen surface under visible navigation buttons");
+                    nav.visible=0; nav.navigation=0; child.listener.apply(child,nav);
+                    external.onWindowFocusChanged(false); external.onWindowFocusChanged(true);
+                    check(child.bottom==6 && external.w.controller.hides==1, "stale navigation inset or redundant hide");
+                    external.multi=true; external.onConfigurationChanged(new Configuration());
+                    check(external.w.fits && external.w.controller.shown==32, "freeform needs no child dispatch to restore bars");
                 }
                 """);
     }

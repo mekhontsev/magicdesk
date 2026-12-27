@@ -57,7 +57,12 @@ final class FrameworkWindowingApi {
                     "setBounds", tokenClass, Rect.class));
             methods.put("reorder", transactionClass.getMethod(
                     "reorder", tokenClass, Boolean.TYPE));
+            addOptional(methods, "setDensityDpi", transactionClass, tokenClass, Integer.TYPE);
             if (!desktop) {
+                // A move needs visibility and startTask; returning a borrowed task
+                // can use the smaller ordering-only contract on older releases.
+                addOptional(methods, "setForceTranslucent", transactionClass, tokenClass, Boolean.TYPE);
+                addOptional(methods, "setHidden", transactionClass, tokenClass, Boolean.TYPE);
                 addOptional(methods, "startTask", transactionClass, Integer.TYPE, Bundle.class);
                 return new FrameworkWindowingApi(tokenClass, transactionClass, methods, "");
             }
@@ -77,8 +82,6 @@ final class FrameworkWindowingApi {
                     "removeTask", tokenClass));
             methods.put("startTask", transactionClass.getMethod(
                     "startTask", Integer.TYPE, Bundle.class));
-            addOptional(methods, "setDensityDpi", transactionClass,
-                    tokenClass, Integer.TYPE);
             addOptional(methods, "setIgnoreOrientationRequest",
                     transactionClass, tokenClass, Boolean.TYPE);
             return new FrameworkWindowingApi(

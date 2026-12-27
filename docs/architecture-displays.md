@@ -167,12 +167,16 @@ these options to `DisplayPresentations.openViewer`; launch, binding readiness
 and cleanup stay with the existing shared services. A supplied source completes
 only after its Surface attaches, while an interactive selector retains ordinary
 launch acceptance. No timeout cancels an accepted launch.
-The shared `FrameworkActivityLaunchApi` supplies explicit empty launch bounds
-with fullscreen mode for ordinary Activity, PendingIntent and existing-task
-launches. Omitting bounds lets Android's launch-parameter modifier restore a
-persisted freeform mode on a freeform-default display, overriding the requested
-fullscreen mode. This is launch configuration, not a post-launch Viewer repair
-or a change to Desktop task-area ownership.
+
+`FrameworkActivityLaunchApi` requests fullscreen for ordinary Activity,
+PendingIntent and existing-task launches without prescribing window geometry
+when the platform supports an explicit mode override. Otherwise it supplies empty
+launch bounds to prevent a saved freeform mode from overriding fullscreen.
+A freeform window covering the display is not a fullscreen task: Android can
+still place navigation controls over it. Moving an existing task uses the
+placement transaction API without requiring organizer operations such as
+reordering its parents.
+
 The presentation snapshot identifies the host in `windowHost`. A registered
 Activity supplies its Android task ID for `close_task`; a presentation window
 has no task (`taskId=-1`). **Stop showing** on the selected output releases

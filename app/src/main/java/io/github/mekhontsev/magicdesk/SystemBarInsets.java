@@ -48,7 +48,9 @@ final class SystemBarInsets {
             // DecorView may already have consumed the caption before dispatching to this child.
             WindowInsets published = target.getRootWindowInsets();
             boolean whole = edgeToEdge != null && edgeToEdge.test(published == null ? windowInsets : published);
-            int chrome = whole ? 0 : WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+            // Requesting immersion does not guarantee that Android has hidden the buttons.
+            int chrome = whole ? WindowInsets.Type.navigationBars()
+                    : WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
             Insets safeArea = windowInsets.getInsets(chrome | (includeIme ? WindowInsets.Type.ime() : 0));
             safeArea = Insets.max(safeArea, handoff.resolve(published == null ? Insets.NONE
                             : published.getInsets(WindowInsets.Type.captionBar()),

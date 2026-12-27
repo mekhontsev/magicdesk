@@ -973,8 +973,7 @@ public final class TaskDisplayAreaLaunchCommand {
         final Rect logicalBounds = geometry == null ? bounds : geometry.logicalBounds;
         final ActivityOptions options = existingTaskOptions(
                 targetDisplayId, windowingMode, logicalBounds, null);
-        final FrameworkWindowingApi windowing =
-                FrameworkRuntime.current().windowing();
+        final FrameworkWindowingApi windowing = FrameworkWindowingApi.placement();
         final Class<?> transactionClass = windowing.transactionClass();
         final Object transaction = createTaskMoveTransaction(
                 windowing, taskToken, taskId, options.toBundle(),

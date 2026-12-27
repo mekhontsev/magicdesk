@@ -59,6 +59,31 @@ public final class TaskMoveTransactionTest {
     }
 
     @Test
+    public void movingAnOrdinaryTaskDoesNotRequireReorderingItsParents() throws Exception {
+        final FakeToken token = new FakeToken();
+        final FrameworkWindowingApi placement = FrameworkWindowingApi.inspect(
+                FakeToken.class, PlacementTransaction.class, false);
+        assertFalse(FrameworkWindowingApi.inspect(FakeToken.class, PlacementTransaction.class).available());
+        final PlacementTransaction move = (PlacementTransaction) TaskDisplayAreaLaunchCommand.createTaskMoveTransaction(
+                placement, token, 42, new Bundle(), 1, null, DesktopTaskDensity.UNCHANGED);
+        assertEquals(1, move.mode);
+        assertEquals(42, move.startedTask);
+        assertFalse(move.hidden);
+        assertFalse(move.translucent);
+    }
+
+    public static final class PlacementTransaction {
+        int mode, startedTask;
+        boolean hidden = true, translucent = true;
+        public void setWindowingMode(FakeToken token, int value) { mode = value; }
+        public void setBounds(FakeToken token, Rect value) { }
+        public void reorder(FakeToken token, boolean top) { }
+        public void setForceTranslucent(FakeToken token, boolean value) { translucent = value; }
+        public void setHidden(FakeToken token, boolean value) { hidden = value; }
+        public void startTask(int taskId, Bundle options) { startedTask = taskId; }
+    }
+
+    @Test
     public void rejectsUnsupportedModeAndInvalidFreeformGeometry() {
         assertThrows(IllegalArgumentException.class,
                 () -> create(new FakeToken(), new Bundle(), 6, null, 0));

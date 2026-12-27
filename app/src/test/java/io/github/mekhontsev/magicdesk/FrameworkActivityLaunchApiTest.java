@@ -165,7 +165,7 @@ public final class FrameworkActivityLaunchApiTest {
     }
 
     @Test public void explicitFullscreenDoesNotInheritPersistedFreeformParameters() throws Exception {
-        RuntimeSourceFixture.verify("""
+        String fixture = """
                 static class Rect {
                     int left, top, right, bottom;
                     Rect() { }
@@ -174,7 +174,9 @@ public final class FrameworkActivityLaunchApiTest {
                 }
                 static class FrameworkTaskSnapshot { static final int ACTIVITY_TYPE_STANDARD = 1; }
                 public static class ActivityOptions {
-                    int display = -1, mode, type;
+                    int display = -1, mode, type, forced;
+                    static final boolean HAS_FORCE = %s;
+                    %s
                     Rect bounds;
                     static ActivityOptions makeBasic() { return new ActivityOptions(); }
                     void setLaunchDisplayId(int value) { display = value; }
@@ -182,23 +184,29 @@ public final class FrameworkActivityLaunchApiTest {
                     public void setLaunchActivityType(int value) { type = value; }
                     void setLaunchBounds(Rect value) { bounds = value; }
                 }
-                """ + RuntimeSourceFixture.methods("FrameworkActivityLaunchApi", "options", "setWindowingMode", "setActivityType") + """
+                """ + RuntimeSourceFixture.nestedClass("FrameworkActivityLaunchApi", "Fullscreen")
+                + RuntimeSourceFixture.methods("FrameworkActivityLaunchApi", "options", "setWindowingMode", "setActivityType") + """
                 public static void verify() throws Exception {
                     for (int display : new int[] {0, 7}) {
                         ActivityOptions fullscreen = options(display, true, null);
                         check(fullscreen.display == display && fullscreen.mode == 1,
                                 "fullscreen destination changed");
-                        check(fullscreen.bounds != null && fullscreen.bounds.isEmpty(),
-                                "fullscreen must explicitly clear saved freeform launch bounds");
+                        if (ActivityOptions.HAS_FORCE) {
+                            check(fullscreen.forced == 1 && fullscreen.bounds == null,
+                                    "explicit fullscreen must not supply freeform placement bounds");
+                        } else {
+                            check(fullscreen.bounds != null && fullscreen.bounds.isEmpty(),
+                                    "fullscreen must explicitly clear saved freeform launch bounds");
+                            check(options(display, true, null).bounds != fullscreen.bounds,
+                                    "mutable launch bounds shared between requests");
+                        }
                         ActivityOptions inherited = options(display, false, null);
                         check(inherited.display == display && inherited.mode == 0
-                                        && inherited.bounds == null,
+                                        && inherited.bounds == null && inherited.forced == 0,
                                 "unspecified presentation must retain Android launch defaults");
-                        check(options(display, true, null).bounds != fullscreen.bounds,
-                                "mutable launch bounds shared between requests");
                         Rect bounds = new Rect(); bounds.right = 800; bounds.bottom = 600;
                         ActivityOptions windowed = options(display, false, bounds);
-                        check(windowed.display == display && windowed.mode == 5 && windowed.type == 1
+                        check(windowed.display == display && windowed.mode == 5 && windowed.type == 1 && windowed.forced == 0
                                 && windowed.bounds.right == 800 && windowed.bounds.bottom == 600
                                 && windowed.bounds != bounds, "freeform placement lost or aliased bounds");
                         try { options(display, true, bounds); throw new AssertionError("contradictory mode accepted"); }
@@ -211,6 +219,9 @@ public final class FrameworkActivityLaunchApiTest {
                         throw new AssertionError("invalid display accepted");
                     } catch (IllegalArgumentException expected) { }
                 }
-                """);
+                """;
+        RuntimeSourceFixture.verify(fixture.formatted(false, ""));
+        RuntimeSourceFixture.verify(fixture.formatted(true,
+                "public void setForceLaunchWindowingMode(int mode) { forced = mode; }"));
     }
 }
