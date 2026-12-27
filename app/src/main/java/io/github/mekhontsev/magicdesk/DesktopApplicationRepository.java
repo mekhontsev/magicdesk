@@ -111,6 +111,11 @@ final class DesktopApplicationRepository {
                             : shortcut.execBackend.wireName + ": " + shortcut.exec);
         }
 
+        static String linuxSummary(String source, GraphicalProtocol session) {
+            return session == null ? source : source + (session == GraphicalProtocol.X11
+                    ? " desktop (X11)" : " desktop (Wayland)");
+        }
+
         Entry(DesktopApplicationShortcut shortcut, String desktopFilePath,
                 DesktopFile desktopFile, boolean userShortcut, String summary) {
             this(shortcut, desktopFilePath, desktopFile, userShortcut, summary, null, shortcut.name);

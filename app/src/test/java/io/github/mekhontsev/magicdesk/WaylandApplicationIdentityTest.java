@@ -26,8 +26,11 @@ public final class WaylandApplicationIdentityTest {
             Main MAIN=new Main();
             Object recentScope=new Object();
             int recorded;
-            boolean application=true,closed;
-            HostedApplicationLifetime applicationLifetime=new HostedApplicationLifetime();
+            boolean closed;
+            final HostedApplicationLifetime applicationLifetime;
+            Fixture(HostedApplicationLifetime.Owner owner) {
+                applicationLifetime=new HostedApplicationLifetime(owner);
+            }
             String id() { return "session"; }
             static class GraphicalSessions {
                 static class Session { int refreshes; void refresh() { refreshes++; } }
@@ -48,7 +51,7 @@ public final class WaylandApplicationIdentityTest {
             }
             FullscreenOwners windowControlOwners=new FullscreenOwners();
             public static void verify() {
-                Fixture f=new Fixture();
+                Fixture f=new Fixture(HostedApplicationLifetime.Owner.CLIENT);
                 f.changed();
                 check(!f.closed && !f.applicationLifetime.hadWindows() && f.recorded==0,"pending launch closed or recorded too early");
                 GraphicalSessions.current=new GraphicalSessions.Session();
@@ -65,10 +68,16 @@ public final class WaylandApplicationIdentityTest {
                 check(!f.closed,"window destruction interrupted command cleanup");
                 f.applicationLifetime.completeLaunch(""); f.changed();
                 check(f.closed,"last destroyed window left an application session running");
-                Fixture manager=new Fixture(); manager.application=false;
+                Fixture manager=new Fixture(HostedApplicationLifetime.Owner.MANAGER);
                 manager.applicationLifetime.windows(true,true); manager.applicationLifetime.completeLaunch(""); manager.changed();
                 check(!manager.closed,"empty manager session was stopped");
-                Fixture temporary=new Fixture();
+                Fixture desktop=new Fixture(HostedApplicationLifetime.Owner.CLIENT);
+                desktop.catalog=List.of(new WaylandSession.Window(1,true)); desktop.changed();
+                desktop.applicationLifetime.completeLaunch(""); desktop.changed();
+                check(!desktop.closed,"nested compositor still had its window");
+                desktop.catalog=List.of(); desktop.changed();
+                check(desktop.closed,"logout left an empty nested Wayland desktop alive");
+                Fixture temporary=new Fixture(HostedApplicationLifetime.Owner.CLIENT);
                 temporary.catalog=List.of(new WaylandSession.Window(1,true,2)); temporary.changed();
                 temporary.applicationLifetime.completeLaunch(""); temporary.catalog=List.of(); temporary.changed();
                 check(!temporary.closed && temporary.recorded==0,"a parented window consumed the pending recipe");
@@ -90,7 +99,7 @@ public final class WaylandApplicationIdentityTest {
             Map<Integer,Long> hosts=new LinkedHashMap<>();
             Presentation presentation=new Presentation();
             boolean closed;
-            HostedApplicationLifetime applicationLifetime=new HostedApplicationLifetime();
+            HostedApplicationLifetime applicationLifetime=new HostedApplicationLifetime(HostedApplicationLifetime.Owner.CLIENT);
             boolean stopped() { return closed; }
             List<WaylandSession.Window> catalog=List.of();
             List<WaylandSession.Window> windows() { return catalog; }

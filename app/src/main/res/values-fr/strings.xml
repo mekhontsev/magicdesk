@@ -226,7 +226,6 @@
     <string name="command_app_linux_method">Lanceur Linux</string>
     <string name="command_app_linux_script">Script de lancement (chemin absolu)</string>
     <string name="x11_keyboard_directory">Répertoire des données XKB (chemin hôte)</string>
-    <string name="command_app_proot_method">PRoot (proot-distro)</string>
     <string name="command_app_script_method">Script personnalisé (chroot ou autre)</string>
     <string name="command_app_enter_environment_path">Saisir le chemin de l’environnement</string>
     <string name="command_app_guest_directory">Répertoire de travail dans Linux</string>

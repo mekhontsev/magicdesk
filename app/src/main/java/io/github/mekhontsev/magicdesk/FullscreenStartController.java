@@ -236,7 +236,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
                     mLaunching = false;
                     CompatibilityDiagnostics.record("START-LAUNCH-001",
                             "Could not launch Start item", result.stableKey(), error);
-                    Toast.makeText(mActivity, ShellAccess.usefulMessage(error), Toast.LENGTH_LONG).show();
+                    StartEntryLauncher.showFailure(mActivity, result, error);
                 });
     }
 

@@ -16,8 +16,13 @@ final class LauncherEntries {
 
     private LauncherEntries() { }
 
+    static boolean exportable(DesktopApplicationRepository.Entry entry) {
+        return entry.shortcut.hasExecLaunch() && !entry.desktopFilePath.isBlank()
+                && !TermuxApplicationRecords.prootPath(entry.desktopFilePath);
+    }
+
     static LauncherTarget capture(Context context, DesktopApplicationRepository.Entry entry, String termuxPackage) {
-        if (!entry.shortcut.hasExecLaunch() || entry.desktopFilePath.isBlank())
+        if (!exportable(entry))
             throw new IllegalArgumentException("A saved Linux application is required");
         var catalog = ApplicationCatalog.get(context).snapshot();
         String path = entry.desktopFilePath;

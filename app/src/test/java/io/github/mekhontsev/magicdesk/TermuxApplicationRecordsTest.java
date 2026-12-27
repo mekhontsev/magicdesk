@@ -34,6 +34,44 @@ public class TermuxApplicationRecordsTest {
         assertTrue(result.isEmpty());
     }
 
+    @Test public void prootRunsOnlySelectedRecipesWithGuestPathsAndNoHostAuthority() {
+        String records = record("/usr/share/applications", "test.desktop",
+                application("Editor", "editor %k %f") + "Path=/tmp\nIcon=/data/guest.png\n")
+                + record("/usr/share/xsessions", "test.desktop", application("Session", "startxfce4"))
+                + record("/usr/share/wayland-sessions", "test.desktop", application("Wayland", "weston"))
+                + record("/usr/share/applications", "term.desktop", application("Text", "nano") + "Terminal=true\n")
+                + "END\n";
+        var environment = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.PROOT, "ubuntu");
+        var entries = TermuxApplicationRecords.parse(records, environment);
+        assertEquals(4, entries.size());
+        assertEquals(4, entries.stream().map(item -> item.desktopFilePath).distinct().count());
+        for (var entry : entries) {
+            assertTrue(TermuxApplicationRecords.prootPath(entry.desktopFilePath));
+            assertFalse(entry.userShortcut);
+            var app = entry.shortcut;
+            var request = DesktopLaunchRequest.from(app).prepareExec().exec;
+            assertEquals(DesktopExecBackend.TERMUX, request.backend);
+            assertTrue(request.command.contains("proot-distro login --isolated"));
+            assertTrue(request.command.contains("ubuntu"));
+            assertFalse(request.command.contains("magicdesk-connect"));
+            if (app.terminal) {
+                assertNull(request.graphics);
+                assertTrue(request.command.contains("nano"));
+            } else if (entry.desktopFilePath.contains("/applications/")) {
+                assertFalse(request.graphics.desktop());
+                assertTrue(request.command.contains("/usr/share/applications/test.desktop"));
+                assertFalse(app.icon.startsWith("/"));
+            } else {
+                assertTrue(request.graphics.desktop());
+                assertTrue(request.command.contains("MAGICDESK_ANDROID"));
+                assertEquals(entry.desktopFilePath.contains("/xsessions/") ? GraphicalProtocol.X11
+                        : GraphicalProtocol.WAYLAND, request.graphics.protocol());
+            }
+        }
+        assertFalse(TermuxApplicationCommand.create().contains("proot-distro login"));
+        assertTrue(TermuxApplicationCommand.proot(environment).startsWith("exec proot-distro login --isolated 'ubuntu'"));
+    }
+
     @Test public void importsCommandsNotAndroidPrivileges() {
         var result = TermuxApplicationRecords.parse(record("/prefix/share/applications", "browser.desktop",
                 application("Browser", "firefox %u") + "X-MagicDesk-Package=example.application\nX-MagicDesk-ExecBackend=shell\n") + "END\n");
@@ -75,7 +113,7 @@ public class TermuxApplicationRecordsTest {
             var work = new java.util.ArrayDeque<Runnable>();
             var main = new java.util.ArrayDeque<Runnable>();
             var deliveries = new java.util.ArrayList<Boolean>();
-            TermuxApplicationSource.decode(output, work::add, main::add, (entries, error, available) -> {
+            TermuxApplicationSource.decode(output, null, work::add, main::add, (entries, error, available) -> {
                 assertTrue(entries.isEmpty());
                 assertEquals(available, error.isEmpty());
                 deliveries.add(available);

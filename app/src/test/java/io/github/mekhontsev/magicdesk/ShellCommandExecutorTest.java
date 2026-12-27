@@ -11,7 +11,7 @@ public final class ShellCommandExecutorTest {
     @Test public void failedWindowRetainsOnlyItsStartupStderrWithoutACommandBoundary() throws Exception {
         HostedLaunchDiagnostics.clear();
         try {
-            var launch = new HostedLaunchDiagnostics();
+            var launch = new HostedLaunchDiagnostics(false);
             var frames = new ByteArrayOutputStream();
             frame(frames, ShellCommandOutput.STDOUT, "document contents\n");
             frame(frames, ShellCommandOutput.STDERR, "Weston starting\nAuthorization: Bear");
@@ -22,7 +22,7 @@ public final class ShellCommandExecutorTest {
             assertThrows(ShellCommandOutput.Failure.class, () -> ShellCommandOutput.read(input, MARKER, launch));
             launch.failed(GraphicalProtocol.WAYLAND, "window timeout");
             launch.stderr("late".getBytes(StandardCharsets.UTF_8), 0, 4);
-            var unrelated = new HostedLaunchDiagnostics();
+            var unrelated = new HostedLaunchDiagnostics(false);
             unrelated.stderr("other".getBytes(StandardCharsets.UTF_8), 0, 5);
             unrelated.discard();
             unrelated.failed(GraphicalProtocol.X11, "cancelled");

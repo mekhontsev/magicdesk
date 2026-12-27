@@ -34,8 +34,15 @@ through **Add as terminal app**. Ordinary command entries are stored under
 `/storage/emulated/<userId>/Desktop` and appear in Start. Linux launchers use the save
 locations described below; all remain editable Desktop Entry files.
 
-Select **Linux (Termux)** to create a guest launcher. **PRoot (proot-distro)**
-lists installed environments only when selected, through the configured Termux
+To browse installed PRoot applications, open the **Apps** source picker and
+choose **PRoot**, then one distribution. MagicDesk reads its
+applications and desktop sessions through an isolated login as the default
+guest user. This uses Bash, find, awk and base64 inside the guest. Browsing
+does not create shortcuts or grant command access. Use the editor to save a
+custom launcher, choose a different user or change the command.
+
+Select **Linux (Termux)** to create a guest launcher. **PRoot** lists installed
+proot-distro environments only when selected, through the configured Termux
 application's `RUN_COMMAND` service. **Custom script (chroot or other)** instead
 accepts the absolute path of an executable entry script. **Linux (Shell)**
 uses the same script contract through the authorized command service;
@@ -299,8 +306,9 @@ the built-in XKB data, set `X-MagicDesk-KeyboardDirectory=/host/path/to/X11/xkb`
 For a complete Linux desktop, use `X-MagicDesk-GraphicsMode=desktop` instead of
 `application`, which presents individual client windows. X11 Desktop mode presents
 the whole X screen. Wayland Desktop mode hosts a nested compositor's toplevel;
-the command must select its Wayland backend and a supported renderer. Both modes
-retain the server after the Android viewer closes.
+the command must select its Wayland backend and a supported renderer. Run the
+desktop in the foreground, not as a background job. Closing the Android viewer
+retains the session; logging out ends it once the command and clients exit.
 The PRoot editor generates this recipe for installed `proot-distro` environments.
 For custom proot/chroot setups, use an explicit `Exec` script exposing the
 supplied protocol endpoint and, for X11, authorization to the guest. MagicDesk does not infer

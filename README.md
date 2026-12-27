@@ -290,8 +290,12 @@ For Termux applications, enable Termux external commands, grant MagicDesk
 Use **Refresh** after installing packages.
 
 Tap the active **Apps** tab to browse by source, such as Android, Termux or
-Linux. If several Linux environments provide apps, you can pick one by name.
-Search always covers all sources. Choose **All apps** to restore the full list.
+Linux. For a native Termux desktop, choose **Termux** and open a session such as
+**Xfce Session**. To browse a proot-distro installation, choose **PRoot** and
+select its name. Only that distribution is queried, on demand.
+
+Search follows the selected source. Switch sources to reuse the query, or
+choose **All apps** for the combined catalog without starting PRoot guests.
 
 Choose the destination and window mode as for Android applications. Launching an
 existing entry returns to its window; **New window**, at the end of the context

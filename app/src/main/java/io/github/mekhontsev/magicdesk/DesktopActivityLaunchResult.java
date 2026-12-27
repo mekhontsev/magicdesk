@@ -75,18 +75,33 @@ final class DesktopActivityLaunchResult {
     final int displayId;
     final boolean reused;
     final String error;
+    private final String localDetail;
+
+    /** Only the UI may present command output. Keep it out of getMessage() and logs. */
+    static final class Failure extends IllegalStateException {
+        final String localDetail;
+
+        private Failure(String message, String detail) {
+            super(message);
+            localDetail = detail;
+        }
+    }
+
+    Failure asException() { return new Failure(error, localDetail); }
 
     private DesktopActivityLaunchResult(
             final Outcome outcome,
             final int taskId,
             final int displayId,
             final boolean reused,
-            final String error) {
+            final String error,
+            final String localDetail) {
         this.outcome = outcome;
         this.taskId = taskId;
         this.displayId = displayId;
         this.reused = reused;
         this.error = error == null ? "" : error;
+        this.localDetail = localDetail;
         validate();
     }
 
@@ -99,7 +114,7 @@ final class DesktopActivityLaunchResult {
                 taskId,
                 displayId,
                 reused,
-                "");
+                "", "");
     }
 
     static DesktopActivityLaunchResult unmanagedAccepted(
@@ -109,7 +124,7 @@ final class DesktopActivityLaunchResult {
                 -1,
                 displayId,
                 false,
-                "");
+                "", "");
     }
 
     static DesktopActivityLaunchResult failed(final Throwable error) {
@@ -117,21 +132,26 @@ final class DesktopActivityLaunchResult {
     }
 
     static DesktopActivityLaunchResult failed(final String error) {
-        return failure(Outcome.DEFINITIVE_FAILURE, error);
+        return failed(error, "");
+    }
+
+    static DesktopActivityLaunchResult failed(String error, String localDetail) {
+        return failure(Outcome.DEFINITIVE_FAILURE, error, localDetail);
     }
 
     private static DesktopActivityLaunchResult indeterminateFailure(
             final String error) {
-        return failure(Outcome.INDETERMINATE_FAILURE, error);
+        return failure(Outcome.INDETERMINATE_FAILURE, error, "");
     }
 
     private static DesktopActivityLaunchResult failure(
             final Outcome outcome,
-            final String error) {
+            final String error,
+            final String localDetail) {
         final String message = error == null || error.isBlank()
                 ? "Activity launch failed" : error;
         return new DesktopActivityLaunchResult(
-                outcome, -1, -1, false, message);
+                outcome, -1, -1, false, message, localDetail);
     }
 
     boolean succeeded() {

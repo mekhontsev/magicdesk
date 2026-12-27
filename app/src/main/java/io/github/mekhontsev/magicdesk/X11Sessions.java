@@ -62,18 +62,21 @@ final class X11Sessions {
         var shortcut = new DesktopApplicationShortcut(name, "", exec, null, "", DesktopLaunchMode.AUTO,
                 false, backend, false).withGraphics(new GraphicalLaunchOptions(GraphicalProtocol.X11, true,
                         keyboardDirectory, "", "", connection));
-        return start(context, name, command, "", "", RecentApplications.describe(context, shortcut, ""), backend, shortcut.graphics);
+        return start(context, name, command, "", "", RecentApplications.describe(context, shortcut, ""), backend,
+                shortcut.graphics, HostedApplicationLifetime.Owner.MANAGER);
     }
 
     static Session startCommand(Context context, String name, String command, String directory, String desktopFile,
             RecentApplicationStore.Entry recipe, DesktopExecBackend backend, GraphicalLaunchOptions graphics) {
         if (command == null || command.isBlank()) throw new IllegalArgumentException("Missing X11 command");
         return start(context, name, command, DesktopExecWorkingDirectory.normalize(directory), desktopFile, recipe,
-                backend, graphics);
+                backend, graphics, graphics.desktop() ? HostedApplicationLifetime.Owner.ROOT_DESKTOP
+                        : HostedApplicationLifetime.Owner.CLIENT);
     }
 
     private static Session start(Context context, String name, String command, String directory, String desktopFile,
-            RecentApplicationStore.Entry recipe, DesktopExecBackend backend, GraphicalLaunchOptions graphics) {
+            RecentApplicationStore.Entry recipe, DesktopExecBackend backend, GraphicalLaunchOptions graphics,
+            HostedApplicationLifetime.Owner owner) {
         if (graphics.connectionMode() == GraphicalConnectionMode.ROUTED && backend == DesktopExecBackend.TERMUX)
             throw new IllegalArgumentException("Routed connections require the selected Shell executor");
         Context app = context.getApplicationContext();
@@ -81,7 +84,7 @@ final class X11Sessions {
         if (name == null || name.isBlank() || name.length() > 128)
             throw new IllegalArgumentException("X11 session name must contain 1 to 128 characters");
         Session session = new Session(app, execution, name.trim(), command == null ? "" : command, directory, graphics,
-                HostedUiScale.measure(context).automatic(), desktopFile, recipe);
+                HostedUiScale.measure(context).automatic(), desktopFile, recipe, owner);
         synchronized (SESSIONS) { SESSIONS.put(session.id(), session); }
         try {
             MagicDeskRuntime.startTools(app, false);
@@ -156,7 +159,7 @@ final class X11Sessions {
         private final String startupCommand;
         private final String startupDirectory;
         private final GraphicalLaunchOptions graphics;
-        final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
+        final HostedApplicationLifetime applicationLifetime;
         private boolean hadApplicationWindow;
         private final LinuxAddressRequests addresses;
         private final LinuxNotifications notifications;
@@ -269,12 +272,14 @@ final class X11Sessions {
         private final HostedWindowOwners windowControlOwners = new HostedWindowOwners();
 
         Session(Context context, X11Execution execution, String name, String command,
-                String directory, GraphicalLaunchOptions graphics, float uiScale, String desktopFile, RecentApplicationStore.Entry recipe) {
+                String directory, GraphicalLaunchOptions graphics, float uiScale, String desktopFile,
+                RecentApplicationStore.Entry recipe, HostedApplicationLifetime.Owner owner) {
             this.context = context;
             this.execution = execution;
             this.name = name;
             this.graphics = graphics;
             this.application = !graphics.desktop();
+            applicationLifetime = new HostedApplicationLifetime(owner);
             this.recipe = recipe;
             presentation = new HostedWindowPresentation(context, this);
             presentationKey = GraphicalPresentationPreferences.key(execution.commands.scope, desktopFile);
@@ -295,7 +300,7 @@ final class X11Sessions {
             if (stopped()) return;
             final boolean icons = tray.hasIcons();
             applicationLifetime.icons(icons);
-            if (application && applicationLifetime.quiescent()) {
+            if (applicationLifetime.shouldClose()) {
                 DesktopAutomationEventJournal.record("x11", "application_tray_gone", true, "session=" + id());
                 close();
             }
@@ -559,7 +564,8 @@ final class X11Sessions {
         private void launchCommand(String command, String directory, boolean startup, CommandExecution.Completion observer) {
             var client = new HostedClientCommand(resources, "X11", startup,
                     (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer,
-                    startup ? HostedApplicationStartup.diagnostics(id()) : null);
+                    startup ? HostedApplicationStartup.diagnostics(id()) : null,
+                    startup ? null : applicationLifetime.retainClient(MAIN::post, this::close));
             client.start(WORK, completion -> execution.startClient(launch.directory,
                     launch.clientCommand(display, command, clientEndpoint), directory, name, completion));
         }
@@ -579,7 +585,7 @@ final class X11Sessions {
                 }
                 DesktopAutomationEventJournal.record("x11", "command_finished", true, "session=" + id() + " exit=0");
             }
-            if (application && applicationLifetime.quiescent() && !stopped()) close();
+            if (applicationLifetime.shouldClose() && !stopped()) close();
         }
 
         private void connect() {
@@ -624,7 +630,7 @@ final class X11Sessions {
                         if (!snapshot.isEmpty()) {
                             hadApplicationWindow |= snapshot.stream().anyMatch(X11Session.Window::applicationWindow);
                             if (first && applicationLifetime.hadWindows()) recordUse();
-                        } else if (application && applicationLifetime.quiescent()) {
+                        } else if (applicationLifetime.shouldClose()) {
                             DesktopAutomationEventJournal.record("x11", "application_windows_gone", true, "session=" + id());
                             close(); return;
                         }

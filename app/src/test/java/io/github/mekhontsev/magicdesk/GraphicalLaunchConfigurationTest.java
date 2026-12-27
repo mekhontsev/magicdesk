@@ -4,7 +4,7 @@ import org.junit.Test;
 
 public class GraphicalLaunchConfigurationTest {
     @Test public void applicationLifetimeIsIndependentOfHistory() throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
             static class Context { }
             static class WaylandExecution { Commands commands = new Commands(); String id = "wayland-1"; }
             static class Commands { String scope="shell:2000"; }
@@ -30,6 +30,7 @@ public class GraphicalLaunchConfigurationTest {
             static class Session {
                 Context context; String name, presentationKey; WaylandExecution execution;
                 RecentApplicationStore.Entry recipe; boolean desktop, application; int scalePercent;
+                HostedApplicationLifetime applicationLifetime;
                 HostedWindowPresentation presentation;
                 LinuxAddressRequests addresses; LinuxNotifications notifications; LinuxTray tray;
                 LinuxNotifications.Replies notificationReplies = new LinuxNotifications.Replies() { };
@@ -45,11 +46,20 @@ public class GraphicalLaunchConfigurationTest {
                         "whole desktop acquired an individual application lifetime");
                 check(!new Session(c,"server",execution,null,false,false).application,
                         "retained server acquired an individual application lifetime");
+                for (boolean launched : List.of(false, true)) {
+                    var session = new Session(c,"nested",execution,null,true,launched);
+                    var lifetime = session.applicationLifetime;
+                    lifetime.completeLaunch("");
+                    check(!lifetime.shouldClose(), "launcher exited before nested compositor mapped");
+                    lifetime.windows(true,true);
+                    lifetime.windows(false,false);
+                    check(lifetime.shouldClose() == launched, "nested compositor lost its lifetime owner");
+                }
                 var recipe = new RecentApplicationStore.Entry("/launcher.desktop");
                 check(new Session(c,"shortcut",execution,recipe,false,true).application,
                         "shortcut lost application lifetime");
             }
-            """);
+            """, "HostedApplicationLifetime");
     }
 
     @Test public void graphicsConfigurationDoesNotRequireRecentHistory() throws Exception {

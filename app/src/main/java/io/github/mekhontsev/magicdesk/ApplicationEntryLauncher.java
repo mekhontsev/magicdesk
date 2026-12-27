@@ -25,7 +25,7 @@ final class ApplicationEntryLauncher {
                 MAIN.post(() -> {
                     if (!alive.getAsBoolean()) return;
                     DesktopActivityLaunchResult.Completion done = result -> finish.accept(result.succeeded()
-                            ? null : new IllegalStateException(result.error));
+                            ? null : result.asException());
                     try {
                         if (target.desktop) DesktopRuntimeBridge.launchAutomationRequest(request, target.displayId, done);
                         else new DesktopLaunchCoordinator(new StandaloneDesktopLaunchContext(

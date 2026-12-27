@@ -95,11 +95,22 @@ final class DesktopEntryFile {
         return parseTermuxApplicationValues(parseValues(encoded));
     }
 
-    static DesktopApplicationRepository.Entry parseTermuxCatalogEntry(String encoded, String path) {
+    static DesktopApplicationRepository.Entry parseTermuxCatalogEntry(String encoded, String path,
+            GraphicalProtocol session) {
         final Map<String, String> values = parseValues(encoded);
-        final boolean userShortcut = values != null && "true".equals(values.get("X-MagicDesk-UserShortcut"));
+        if (values == null) return null;
+        if (session != null) {
+            // Session directories declare the protocol. They never supply file handlers or managed shortcuts.
+            if ("true".equalsIgnoreCase(values.get("Terminal"))) return null;
+            values.keySet().removeIf(key -> key.startsWith("X-MagicDesk-") || key.equals("MimeType"));
+            values.put("X-MagicDesk-Graphics", session.wireName);
+            values.put("X-MagicDesk-GraphicsMode", "desktop");
+        }
+        final boolean userShortcut = "true".equals(values.get("X-MagicDesk-UserShortcut"));
         final DesktopApplicationShortcut shortcut = parseTermuxApplicationValues(values);
-        return shortcut == null ? null : new DesktopApplicationRepository.Entry(shortcut, path, null, userShortcut);
+        if (shortcut == null) return null;
+        return new DesktopApplicationRepository.Entry(shortcut, path, null, userShortcut,
+                DesktopApplicationRepository.Entry.linuxSummary("Termux", session));
     }
 
     private static DesktopApplicationShortcut parseTermuxApplicationValues(Map<String, String> values) {

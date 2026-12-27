@@ -1095,8 +1095,9 @@ restart. Both submission and observation require `shell`.
 
 `graphics.close_window` sends a protocol close request, allowing client save or
 cancel dialogs. `force=true` disconnects that client, potentially closing its
-other windows. An application-owned session can end when its last window closes;
-a retained server remains available even if its startup client exits with an
+other windows. Automatic shutdown after logout or the last client window waits
+for pending `graphics.execute` results. A server created with `graphics.start`
+remains available even if its startup client exits with an
 error. `graphics.detach_viewer` closes only the selected whole-desktop
 Android viewer; the server and clients remain. `graphics.stop` stops the session.
 `graphics.close_session` requests normal closure of the current top-level clients

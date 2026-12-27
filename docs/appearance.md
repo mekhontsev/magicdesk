@@ -334,9 +334,10 @@ their services. [Grouped Dock](themes/grouped-dock.json) combines these options.
 individual sources. Add `recent`, `running`, and `tools` as needed; sections
 cannot repeat. In the combined tab, the picker lists nonempty sources and,
 when several supply applications, individual Linux environments. Fullscreen
-Start and Desktop remember their choices separately. Filtering or hiding a
-source does not remove it from search. Both launcher
-hosts also search Android settings pages available on the device. Grid and list use
+Start and Desktop remember their choices separately. PRoot browsing is local to
+the open launcher. Search follows the selected source; changing it preserves the
+query. **All apps** also searches Android settings pages available on the device.
+Grid and list use
 recycled visible entries. Columns adapt to width and icon bounds; page capacity
 uses the measured viewport and cell height, including themed text. There is no
 fixed row count. Both retain the shared catalog, profile identity, search,

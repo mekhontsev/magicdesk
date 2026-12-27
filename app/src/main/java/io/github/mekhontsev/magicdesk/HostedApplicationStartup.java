@@ -18,7 +18,7 @@ final class HostedApplicationStartup {
     private final GraphicalSessions.Session session;
     private final Context displayContext;
     private final HostedLaunchWindows windows = new HostedLaunchWindows();
-    private final HostedLaunchDiagnostics diagnostics = new HostedLaunchDiagnostics();
+    private final HostedLaunchDiagnostics diagnostics;
     private final Runnable listener = this::changed;
     private final Runnable deadline = this::windowReadinessExpired;
     private final ArrayList<DesktopActivityLaunchResult.Completion> completions = new ArrayList<>();
@@ -83,6 +83,7 @@ final class HostedApplicationStartup {
             GraphicalSessions.Session session, Context context, ToolLaunchTarget destination,
             DesktopActivityLaunchResult.Completion completion) {
         this.host = host; this.request = request; this.session = session;
+        diagnostics = new HostedLaunchDiagnostics(request.exec.graphics.desktop());
         this.displayContext = context; this.destination = destination;
         if (completion != null) completions.add(completion);
     }
@@ -121,8 +122,9 @@ final class HostedApplicationStartup {
             if (phase == Phase.HOST || !session.ready()) return;
             String failure = session.lifetime().windowWaitFailure();
             if (!failure.isEmpty()) {
+                String detail = diagnostics.localDetail();
                 diagnostics.failed(session.protocol(), "command failed");
-                complete(DesktopActivityLaunchResult.failed(failure));
+                complete(DesktopActivityLaunchResult.failed(failure, detail));
                 return;
             }
             if (host.isUnavailable()) throw new IllegalStateException("Launch host has closed");

@@ -9,6 +9,19 @@ import java.util.function.Consumer;
 final class StartEntryLauncher {
     private StartEntryLauncher() { }
 
+    static void showFailure(Activity activity, StartMenuEntry entry, Throwable error) {
+        if (error instanceof DesktopActivityLaunchResult.Failure failure && !failure.localDetail.isBlank()) {
+            DesktopDialogPresenter.Factory dialog = host -> UiDialogs.builder(host)
+                    .setTitle(entry.label)
+                    .setMessage(failure.getMessage() + "\n\n" + failure.localDetail)
+                    .setPositiveButton(android.R.string.ok, null).create();
+            if (activity instanceof DesktopShellActivity desktop) desktop.showDesktopDialog(dialog);
+            else dialog.create(activity).show();
+            return;
+        }
+        android.widget.Toast.makeText(activity, ShellAccess.usefulMessage(error), android.widget.Toast.LENGTH_LONG).show();
+    }
+
     static void open(Activity activity, StartMenuEntry entry, StartDisplaySelector.Target destination,
             DesktopLaunchPresentation presentation, BooleanSupplier alive,
             Runnable started, Consumer<Throwable> failed) {

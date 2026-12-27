@@ -6,7 +6,7 @@ import android.content.Context;
 final class TermuxDesktopEntries {
     // Discovery keeps the lexical XDG path for file IDs; writes cannot target package storage.
     static final String DIRECTORIES =
-            "xdg_applications=\"${XDG_DATA_HOME:-$HOME/.local/share}/applications\"; "
+            "data_home=\"${XDG_DATA_HOME:-$HOME/.local/share}\"; xdg_applications=\"$data_home/applications\"; "
             + "resolved=$(realpath -m -- \"$xdg_applications\"); prefix=$(realpath -m -- \"${PREFIX:?}\"); "
             + "case \"$resolved/\" in \"$prefix/\"*) user_directory=;; *) user_directory=$xdg_applications;; esac\n";
     private static final String WRITABLE_DIRECTORY = DIRECTORIES

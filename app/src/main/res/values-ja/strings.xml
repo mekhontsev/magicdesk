@@ -224,7 +224,6 @@
     <string name="command_app_linux_method">Linux ランチャー</string>
     <string name="command_app_linux_script">起動スクリプト（絶対パス）</string>
     <string name="x11_keyboard_directory">XKB データディレクトリ（ホストのパス）</string>
-    <string name="command_app_proot_method">PRoot (proot-distro)</string>
     <string name="command_app_script_method">カスタムスクリプト（chroot など）</string>
     <string name="command_app_enter_environment_path">環境のパスを入力</string>
     <string name="command_app_guest_directory">Linux 内の作業ディレクトリ</string>

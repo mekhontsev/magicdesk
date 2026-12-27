@@ -9,6 +9,10 @@ public final class HostedApplicationStartupTest {
             static class HostedLaunchDiagnostics {
                 boolean discarded;
                 String failure;
+                String localDetail() {
+                    check(!discarded && failure == null, "command output was already released");
+                    return "startup detail";
+                }
                 void failed(GraphicalProtocol protocol, String reason) {
                     check(!discarded && failure == null, "launch diagnostics arrived too late");
                     failure=protocol+":"+reason;
@@ -35,7 +39,7 @@ public final class HostedApplicationStartupTest {
                 long recordedWindow;
                 Application redirect;
                 String error="";
-                HostedApplicationLifetime lifetime=new HostedApplicationLifetime();
+                HostedApplicationLifetime lifetime=new HostedApplicationLifetime(HostedApplicationLifetime.Owner.CLIENT);
                 HostedApplicationLifetime lifetime() { return lifetime; }
                 GraphicalProtocol protocol=GraphicalProtocol.X11;
                 List<NativeWindow> windows=List.of();
@@ -64,6 +68,10 @@ public final class HostedApplicationStartupTest {
                 interface Completion { void onComplete(DesktopActivityLaunchResult result); }
                 boolean succeeded() { return error.isEmpty(); }
                 static DesktopActivityLaunchResult failed(String error) { return new DesktopActivityLaunchResult(error); }
+                static DesktopActivityLaunchResult failed(String error, String detail) {
+                    check(detail.equals("startup detail"), "local launch error lost");
+                    return failed(error);
+                }
                 static DesktopActivityLaunchResult failed(Exception error) { return failed(error.getMessage()); }
             }
             static class GraphicalApplicationLaunch {

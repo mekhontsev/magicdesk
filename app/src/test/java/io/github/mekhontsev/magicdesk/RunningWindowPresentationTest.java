@@ -66,17 +66,31 @@ public final class RunningWindowPresentationTest {
 
     @Test public void refreshTargetsTheVisibleSourceAndExistingWindowsCannotRequestNewInstances() throws Exception {
         RuntimeSourceFixture.verify("""
-                static final int MENU_RUNNING = 2;
+                static final int MENU_APPS = 1, MENU_RUNNING = 4;
                 int mMode;
                 static class Host { int requests; void onSectionShown(int section) { requests++; } }
                 static class Catalog { int requests; void refreshApplications() { requests++; } }
+                static class Sources {
+                    boolean selected;
+                    int requests;
+                    boolean inProot() { return selected; }
+                    void refreshProot() { requests++; }
+                }
                 Host mHost = new Host(); Catalog mCatalog = new Catalog();
+                Sources mSources = new Sources();
                 public static void verify() {
                     Fixture f = new Fixture();
                     f.mMode = MENU_RUNNING; f.refreshEntries();
                     check(f.mHost.requests == 1 && f.mCatalog.requests == 0, "Running refreshed launcher catalog");
-                    f.mMode = 1; f.refreshEntries();
+                    f.mMode = MENU_APPS; f.refreshEntries();
                     check(f.mHost.requests == 1 && f.mCatalog.requests == 1, "Applications refreshed tasks");
+                    check(f.mSources.requests == 0, "ordinary refresh entered PRoot");
+                    f.mSources.selected = true; f.refreshEntries();
+                    check(f.mSources.requests == 1 && f.mCatalog.requests == 1 && f.mHost.requests == 1,
+                            "PRoot refresh did not target only the selected distribution");
+                    f.mMode = MENU_RUNNING; f.refreshEntries();
+                    check(f.mHost.requests == 2 && f.mCatalog.requests == 1 && f.mSources.requests == 1,
+                            "Running refreshed the previous distribution");
                 }
                 """ + RuntimeSourceFixture.methods("StartMenuContent", "refreshEntries"));
         RuntimeSourceFixture.verify("""

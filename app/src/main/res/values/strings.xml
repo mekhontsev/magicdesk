@@ -228,7 +228,7 @@
     <string name="command_app_linux_script">Launcher script (absolute path)</string>
     <string name="x11_keyboard_directory">Keyboard data (XKB)</string>
     <string name="graphics_keyboard_hint">Built-in (optional path override)</string>
-    <string name="command_app_proot_method">PRoot (proot-distro)</string>
+    <string name="command_app_proot_method" translatable="false">PRoot</string>
     <string name="command_app_script_method">Custom script (chroot or other)</string>
     <string name="command_app_shroot_method" translatable="false">Shroot</string>
     <string name="command_app_enter_environment_path">Enter environment path</string>

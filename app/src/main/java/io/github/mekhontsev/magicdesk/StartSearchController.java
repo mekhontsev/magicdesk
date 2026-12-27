@@ -27,7 +27,8 @@ final class StartSearchController implements AutoCloseable {
     private final Activity mContext;
     private final AndroidSettingsPages mSettings;
     private final StartMenuScope mScope;
-    private final Supplier<List<StartMenuEntry>> mEntries;
+    private final Supplier<StartEntrySource.Listing> mEntries;
+    private StartEntrySource mSource = StartEntrySource.ALL;
     private final Listener mListener;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService mWorker;
@@ -44,7 +45,7 @@ final class StartSearchController implements AutoCloseable {
     StartSearchController(
             final Activity context,
             final StartMenuScope scope,
-            final Supplier<List<StartMenuEntry>> entries,
+            final Supplier<StartEntrySource.Listing> entries,
             final Listener listener) {
         mContext = context;
         mSettings = new AndroidSettingsPages(context);
@@ -119,16 +120,20 @@ final class StartSearchController implements AutoCloseable {
         if (mQuery.isEmpty()) {
             return;
         }
-        collectEntries(mEntries.get());
-        collectSettings();
-        if (mScope == StartMenuScope.DESKTOP) {
-            collectActions();
+        var listing = mEntries.get();
+        mSource = listing.source();
+        collectEntries(listing.entries());
+        if (listing.global()) {
+            collectSettings();
+            if (mScope == StartMenuScope.DESKTOP) collectActions();
         }
         sortLocalResults();
-        if (mFileSearch != null && mQuery.length() >= 2 && ShellAccess.isReady()) {
+        if (listing.global() && mFileSearch != null && mQuery.length() >= 2 && ShellAccess.isReady()) {
             mHandler.postDelayed(mStartFileSearch, FILE_SEARCH_DEBOUNCE_MILLIS);
         }
     }
+
+    StartEntrySource source() { return mSource; }
 
     private void collectSettings() {
         String detail = mContext.getString(R.string.start_detail_settings);
@@ -191,9 +196,10 @@ final class StartSearchController implements AutoCloseable {
         final Set<AppLaunchTarget> targets = new LinkedHashSet<>();
         for (final StartMenuEntry entry : entries) {
             if (entry.recent != null && AndroidSettingsPages.isPage(entry.recent.shortcut(), entry.recent.sourcePath())) continue;
-            final String keywords = entry.desktopApplication == null ? entry.detail
+            final String keywords = entry.desktopApplication == null
+                    || TermuxApplicationRecords.prootPath(entry.desktopApplication.desktopFilePath) ? entry.detail
                     : entry.detail + " " + entry.desktopApplication.shortcut.exec;
-            if (matches(entry.label, keywords)) {
+            if (matches(mSource.label(entry), keywords)) {
                 mLocalResults.add(entry);
             }
             if (entry.app != null) { targets.add(entry.app.launchTarget); }
@@ -203,7 +209,7 @@ final class StartSearchController implements AutoCloseable {
                     targets.add(entry.desktopApplication.shortcut.launchTarget);
             }
         }
-        if (mScope == StartMenuScope.APPLICATIONS) {
+        if (!mSource.equals(StartEntrySource.ALL) || mScope == StartMenuScope.APPLICATIONS) {
             return;
         }
         for (final BuiltInDesktopAppCatalog.Entry entry
@@ -244,7 +250,7 @@ final class StartSearchController implements AutoCloseable {
 
     private void sortLocalResults() {
         mLocalResults.sort(Comparator
-                .comparingInt((StartMenuEntry result) -> rank(result.label))
+                .comparingInt((StartMenuEntry result) -> rank(mSource.label(result)))
                 .thenComparingInt(result -> result.kind.ordinal())
                 .thenComparing(result -> result.label, String.CASE_INSENSITIVE_ORDER));
     }

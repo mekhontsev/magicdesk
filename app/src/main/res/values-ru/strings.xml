@@ -229,7 +229,6 @@
     <string name="command_app_linux_method">Способ запуска Linux</string>
     <string name="command_app_linux_script">Скрипт запуска (абсолютный путь)</string>
     <string name="x11_keyboard_directory">Папка данных XKB (путь на хосте)</string>
-    <string name="command_app_proot_method">PRoot (proot-distro)</string>
     <string name="command_app_script_method">Свой скрипт (chroot или другой)</string>
     <string name="command_app_enter_environment_path">Ввести путь к окружению</string>
     <string name="command_app_guest_directory">Рабочая папка внутри Linux</string>

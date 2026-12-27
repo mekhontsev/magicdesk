@@ -60,6 +60,73 @@ public final class TermuxApplicationCommandTest {
                 DesktopEntryFile.parseRecent(DesktopEntryFile.encodeRecent(recent)).shortcut().graphics);
     }
 
+    @Test public void sessionsShareDiscoveryButNotApplicationIdentityOrLaunchMode() throws Exception {
+        write(applications.resolve("suite.desktop"), "Editor");
+        Path x11 = write(prefix.resolve("share/xsessions/suite.desktop"), "Xfce Session", "startxfce4");
+        Path wayland = write(prefix.resolve("share/wayland-sessions/suite.desktop"), "Weston", "weston");
+        var catalog = load();
+        assertEquals(3, catalog.size());
+        assertFalse(catalog.get(0).shortcut.graphics.desktop());
+        for (Path file : List.of(x11, wayland)) {
+            var entry = DesktopEntrySource.find(catalog, file.toString());
+            var shortcut = entry.shortcut;
+            assertEquals(DesktopExecBackend.TERMUX, shortcut.execBackend);
+            assertFalse(entry.userShortcut);
+            assertTrue(shortcut.graphics.desktop());
+            assertEquals(file.equals(x11) ? GraphicalProtocol.X11 : GraphicalProtocol.WAYLAND,
+                    shortcut.graphics.protocol());
+            assertTrue(entry.summary.contains(file.equals(x11) ? "X11" : "Wayland"));
+            var recent = new RecentApplicationStore.Entry(shortcut, entry.desktopFilePath, "com.termux", 1);
+            var restored = DesktopEntryFile.parseRecent(DesktopEntryFile.encodeRecent(recent));
+            assertEquals(shortcut.graphics, restored.shortcut().graphics);
+            assertEquals(file.toString(), restored.sourcePath());
+        }
+        assertEquals("'startxfce4'", DesktopLaunchRequest.from(
+                DesktopEntrySource.find(catalog, x11.toString()).shortcut).prepareExec().exec.command);
+    }
+
+    @Test public void sessionOverridesAreScopedAndDoNotExecuteProbesOrGrantDeletion() throws Exception {
+        write(applications.resolve("suite.desktop"), "Editor");
+        write(prefix.resolve("share/xsessions/suite.desktop"), "Installed");
+        Path user = home.resolve(".local/share/xsessions");
+        write(user.resolve("suite.desktop"), "Hidden", "example", "Hidden=true");
+        write(prefix.resolve("share/xsessions/missing.desktop"), "Overridden");
+        write(user.resolve("missing.desktop"), "Missing", "example", "TryExec=missing; touch ran");
+        Path valid = write(user.resolve("magicdesk-session.desktop"), "Desktop", "example",
+                "TryExec=sh", "X-MagicDesk-UserShortcut=true", "X-MagicDesk-ExecBackend=shell");
+        var entries = load();
+        assertFalse(Files.exists(root.resolve("ran")));
+        assertEquals(2, entries.size());
+        var session = DesktopEntrySource.find(entries, valid.toString());
+        assertFalse(session.userShortcut);
+        assertEquals(DesktopExecBackend.TERMUX, session.shortcut.execBackend);
+        assertEquals("Editor", entries.get(1).shortcut.name);
+    }
+
+    @Test public void waylandSessionUsesItsDeclaredCommandAndDirectoryProtocol() throws Exception {
+        Path sessions = prefix.resolve("share/wayland-sessions");
+        write(sessions.resolve("login.desktop"), "Session", "startxfce4 --wayland",
+                "X-MagicDesk-Graphics=x11", "X-MagicDesk-GraphicsMode=application", "MimeType=text/plain;");
+        write(prefix.resolve("share/xsessions/terminal.desktop"), "Not a desktop", "example", "Terminal=true");
+        var entries = load();
+        assertEquals(1, entries.size());
+        var shortcut = entries.get(0).shortcut;
+        assertEquals("Session", shortcut.name);
+        assertTrue(shortcut.graphics.desktop());
+        assertEquals(GraphicalProtocol.WAYLAND, shortcut.graphics.protocol());
+        assertFalse(shortcut.mimeTypes.matches("text/plain"));
+        assertEquals("'startxfce4' '--wayland'", DesktopLaunchRequest.from(shortcut).prepareExec().exec.command);
+    }
+
+    @Test public void tryExecChecksAnExecutableWithoutRunningIt() throws Exception {
+        Path program = Files.writeString(root.resolve("check me"), "#!/bin/sh\ntouch ran\n");
+        write(applications.resolve("test.desktop"), "Test", "touch ran", "TryExec=" + program);
+        assertTrue(load().isEmpty());
+        assertTrue(program.toFile().setExecutable(true));
+        assertEquals(1, load().size());
+        assertFalse(Files.exists(root.resolve("ran")));
+    }
+
     @Test public void skipsBrokenLinksLinkCyclesAndLinkedSubdirectories() throws Exception {
         write(applications.resolve("nested/good.desktop"), "Good");
         Path external = Files.createDirectory(prefix.resolve("elsewhere"));
@@ -141,7 +208,12 @@ public final class TermuxApplicationCommandTest {
     }
 
     private static Path write(Path path, String name) throws Exception {
+        return write(path, name, "example");
+    }
+
+    private static Path write(Path path, String name, String exec, String... fields) throws Exception {
         Files.createDirectories(path.getParent());
-        return Files.writeString(path, "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=example\n");
+        return Files.writeString(path, "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=" + exec
+                + "\n" + String.join("\n", fields) + "\n");
     }
 }

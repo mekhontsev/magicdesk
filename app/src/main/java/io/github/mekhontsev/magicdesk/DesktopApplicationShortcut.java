@@ -198,17 +198,18 @@ final class DesktopApplicationShortcut extends DesktopEntry {
     }
 
     DesktopApplicationShortcut withGuest(GuestShortcut source, DesktopApplicationShortcut rendered) {
-        return withGuest(source, rendered, icon, graphics == null ? "" : graphics.startupClass());
+        if (source == null) throw new IllegalArgumentException("Missing Shroot shortcut");
+        return withRecipe(source, rendered, icon, graphics == null ? "" : graphics.startupClass());
     }
 
-    DesktopApplicationShortcut withGuestIcon(String image, String startupClass) {
-        return withGuest(guest, this, image, startupClass);
+    DesktopApplicationShortcut withInstalledIcon(String image, String startupClass) {
+        return withRecipe(guest, this, image, startupClass);
     }
 
-    private DesktopApplicationShortcut withGuest(GuestShortcut source, DesktopApplicationShortcut rendered,
+    private DesktopApplicationShortcut withRecipe(GuestShortcut source, DesktopApplicationShortcut rendered,
             String image, String startupClass) {
-        if (source == null || !hasExecLaunch() || !literalExec || terminal == (rendered.graphics != null))
-            throw new IllegalArgumentException("Invalid Shroot shortcut");
+        if (!hasExecLaunch() || !literalExec || terminal == (rendered.graphics != null))
+            throw new IllegalArgumentException("Invalid Linux shortcut");
         var options = rendered.graphics;
         if (options != null && !options.startupClass().equals(startupClass))
             options = new GraphicalLaunchOptions(options.protocol(), options.desktop(), options.keyboardDirectory(),

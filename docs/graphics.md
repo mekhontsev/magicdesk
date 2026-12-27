@@ -65,6 +65,10 @@ Report collection never loads or calls a graphics driver, starts a probe process
 or enumerates additional devices. It is not a complete driver inventory or a
 guest Mesa report; compositor initialization does not prove presentation support.
 
+When the initial command exits with an error before window handoff, Apps and
+Start can display its stderr. Desktop launchers may also print setup errors on
+stdout, which is included only in the local dialog, not in the session or report.
+
 If an X11 or Wayland launcher fails or times out waiting for its main window,
 open **Diagnostics** before restarting MagicDesk. **Last failed Linux window
 launch** shows the protocol, time, reason and up to 8 KiB of the initial
@@ -241,8 +245,9 @@ share a session worker.
 The server, a client command and the Android window have separate lifetimes.
 `HostedClientCommand` delivers one result for an attempt, including failures
 to dispatch the command or transfer its connection. Only the initial command
-contributes to `HostedApplicationLifetime`. An error from another client is
-diagnostic, not the result of a pending launch.
+sets the launch result. `HostedApplicationLifetime` also keeps the session alive
+until additional commands have delivered their results, without treating them
+as part of startup.
 
 `HostedApplicationStartup` owns the window request and any callers that join it.
 Once the server is ready, the request waits up to 60 seconds for the primary
@@ -254,7 +259,11 @@ the receipt. A late command failure cannot revoke it or kill surviving windows.
 
 An X11 desktop presents its root output as soon as the server is ready. A
 Wayland desktop needs the nested compositor's mapped toplevel. Closing either
-viewer retains the session. Creating a server explicitly in **Linux graphics**
+viewer retains the session. Logging out of a desktop started from **Apps**
+ends its dedicated server once the commands have exited and no client
+windows or tray icons remain. An X11 root desktop need never create a separate
+client window; its session command must stay in the foreground until logout.
+Creating a server explicitly in **Linux graphics**
 or with `graphics.start` requests no application window: even a failed startup
 command leaves that server available for another client.
 

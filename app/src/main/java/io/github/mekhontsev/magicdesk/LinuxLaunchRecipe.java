@@ -49,6 +49,17 @@ final class LinuxLaunchRecipe {
         return build(name, environment, command, directory, user, presentation, GraphicalProtocol.X11);
     }
 
+    static DesktopApplicationShortcut installed(DesktopApplicationShortcut entry, String path,
+            String distribution, Environment environment) {
+        String command = DesktopExecTemplate.expandArguments(entry.exec, DesktopLaunchArguments.empty(),
+                entry.name, entry.icon, path);
+        var presentation = entry.terminal ? Presentation.TERMINAL
+                : entry.graphics != null && entry.graphics.desktop() ? Presentation.DESKTOP : Presentation.APPLICATION;
+        return build(entry.name + " (" + distribution + ")", environment, "exec " + command,
+                entry.workingDirectory, "", presentation,
+                entry.graphics == null ? GraphicalProtocol.X11 : entry.graphics.protocol());
+    }
+
     static DesktopApplicationShortcut build(String name, Environment environment, String command,
             String directory, String user, Presentation presentation, GraphicalProtocol protocol) {
         return build(name, environment, command, directory, user, presentation, protocol, false);

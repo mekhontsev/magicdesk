@@ -17,8 +17,28 @@ final class StartSourceSelector {
     private final String preference;
     private String preferred;
     private PopupMenu popup;
+    private final ApplicationCatalog catalog;
+    private Distribution proot;
+
+    // A guest login is opt-in for this browser. Do not persist it or publish a late result to another source.
+    private final class Distribution {
+        final TermuxIntegration.Endpoint endpoint;
+        final String name;
+        final ApplicationCatalogSource<StartMenuEntry> apps;
+
+        Distribution(Context context, TermuxIntegration.Endpoint endpoint, String name, Runnable changed) {
+            this.endpoint = endpoint;
+            this.name = name;
+            var environment = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.PROOT, name);
+            apps = new ApplicationCatalogSource<>(done ->
+                    TermuxApplicationSource.load(context, endpoint, environment, (entries, error, available) ->
+                            done.publish(entries.stream().map(StartMenuEntry::desktopApplication).toList(), error, available)),
+                    () -> { if (proot == this && inProot()) changed.run(); });
+        }
+    }
 
     StartSourceSelector(Context context, StartMenuScope scope) {
+        catalog = ApplicationCatalog.get(context);
         preferences = context.getSharedPreferences("start_sources", Context.MODE_PRIVATE);
         preference = scope.name();
         preferred = preferences.getString(preference, StartEntrySource.ALL.key());
@@ -55,18 +75,39 @@ final class StartSourceSelector {
     }
 
     boolean pending(ApplicationCatalog.Snapshot catalog) {
+        if (inProot()) return proot.apps.snapshot().loading();
         return StartEntrySource.pending(preferred, catalog);
     }
 
-    StartEntrySource bind(Button tab, List<StartMenuEntry> entries) {
+    boolean inProot() {
+        return proot != null && proot.endpoint == catalog.termuxEndpoint();
+    }
+
+    void refreshProot() { proot.apps.refresh(null); }
+    String error() { return inProot() ? proot.apps.snapshot().error() : ""; }
+
+    StartEntrySource.Listing separateListing() {
+        if (inProot()) {
+            var snapshot = proot.apps.snapshot();
+            return new StartEntrySource.Listing(new StartEntrySource(Section.TERMUX, null),
+                    snapshot.loading() || !snapshot.error().isEmpty() ? List.of() : snapshot.entries());
+        }
+        // An unresolved source is an empty scoped search, not permission to search all files.
+        Section pending = StartEntrySource.pendingSource(preferred, catalog.snapshot());
+        return pending == null ? null : new StartEntrySource.Listing(new StartEntrySource(pending, null), List.of());
+    }
+
+    StartEntrySource selection(List<StartMenuEntry> entries, String ownPackage) {
+        return entries.isEmpty() || preferred.equals(StartEntrySource.ALL.key()) ? StartEntrySource.ALL
+                : StartEntrySource.choices(entries, ownPackage, preferred).selected();
+    }
+
+    void bind(Button tab, StartEntrySource selected) {
         var context = tab.getContext();
-        var selected = entries.isEmpty() || preferred.equals(StartEntrySource.ALL.key()) ? StartEntrySource.ALL
-                : StartEntrySource.choices(entries, context.getPackageName(), preferred).selected();
-        String text = selected.environment() != null ? selected.environment().name()
+        String text = inProot() ? proot.name : selected.environment() != null ? selected.environment().name()
                 : context.getString(title(selected.section()));
         if (!text.contentEquals(tab.getText())) tab.setText(text);
-        tab.setTooltipText(label(context, selected));
-        return selected;
+        tab.setTooltipText(inProot() ? "PRoot: " + proot.name : label(context, selected));
     }
 
     private void show(Button tab, StartEntrySource.Choices choices, Runnable changed) {
@@ -86,13 +127,47 @@ final class StartSourceSelector {
                 add(menu, label(context, source), source, source.section() == choices.selected().section(), changed);
             }
         }
+        var endpoint = catalog.termuxEndpoint();
+        if (endpoint != null) menu.add(R.string.command_app_proot_method).setChecked(inProot()).setOnMenuItemClickListener(item -> {
+            showDistributions(tab, endpoint, changed);
+            return true;
+        });
         menu.setGroupCheckable(0, true, true);
         popup.setOnDismissListener(closed -> { if (popup == closed) popup = null; });
         popup.show();
     }
 
+    private void showDistributions(Button tab, TermuxIntegration.Endpoint endpoint, Runnable changed) {
+        var context = tab.getContext();
+        var chooser = new PopupMenu(context, tab, Gravity.CENTER_HORIZONTAL);
+        var menu = chooser.getMenu();
+        menu.add(R.string.command_app_proot_loading).setEnabled(false);
+        popup = chooser;
+        chooser.setOnDismissListener(closed -> { if (popup == closed) popup = null; });
+        chooser.show();
+        try {
+            TermuxApplicationSource.distributions(context, endpoint, (names, error) -> {
+                if (popup != chooser) return;
+                if (endpoint != catalog.termuxEndpoint()) { chooser.dismiss(); return; }
+                menu.clear();
+                if (names.isEmpty()) menu.add(error.isEmpty()
+                        ? context.getString(R.string.command_app_proot_empty) : error).setEnabled(false);
+                for (String name : names) menu.add(name).setOnMenuItemClickListener(item -> {
+                    if (endpoint != catalog.termuxEndpoint()) return true;
+                    proot = new Distribution(context, endpoint, name, changed);
+                    proot.apps.ensureLoaded();
+                    return true;
+                });
+            });
+        } catch (RuntimeException error) {
+            menu.clear();
+            menu.add(ShellAccess.usefulMessage(error)).setEnabled(false);
+        }
+    }
+
     private void add(Menu menu, String text, StartEntrySource choice, boolean checked, Runnable changed) {
-        menu.add(text).setCheckable(true).setChecked(checked).setOnMenuItemClickListener(item -> {
+        menu.add(text).setCheckable(true).setChecked(!inProot() && checked).setOnMenuItemClickListener(item -> {
+            proot = null;
             preferred = choice.key();
             preferences.edit().putString(preference, preferred).apply();
             changed.run();

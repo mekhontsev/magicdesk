@@ -15,8 +15,27 @@ public final class HostedClientCommandTest {
             (startup, error) -> { assertTrue(startup); results.add(error); });
     private final AtomicInteger closes = new AtomicInteger();
 
+    @Test public void logoutDoesNotCancelTheLastClientBetweenWindowDestructionAndExit() {
+        var lifetime = new HostedApplicationLifetime(HostedApplicationLifetime.Owner.ROOT_DESKTOP);
+        var order = new ArrayList<String>();
+        Runnable stop = () -> { order.add("stop"); owner.close(); };
+        var tracked = new HostedClientCommand(owner, "X11", false, (initial, cause) -> fail(),
+                (code, output, failure) -> order.add("exit=" + code), null, lifetime.retainClient(Runnable::run, stop));
+        var other = new HostedClientCommand(owner, "X11", false, (initial, failure) -> order.add("refused"),
+                null, null, lifetime.retainClient(Runnable::run, stop));
+        lifetime.windows(true, true);
+        lifetime.completeLaunch("");
+        lifetime.windows(false, false);
+        assertFalse(lifetime.shouldClose());
+        other.failed(new IOException("admission failed"));
+        other.complete(1, "", null);
+        assertFalse(lifetime.shouldClose());
+        tracked.complete(0, "", null);
+        assertEquals(java.util.List.of("refused", "exit=0", "stop"), order);
+    }
+
     @Test public void windowLaunchKeepsStderrOutOfTheSessionCatalog() {
-        var diagnostics = new HostedLaunchDiagnostics();
+        var diagnostics = new HostedLaunchDiagnostics(false);
         var window = new HostedClientCommand(owner, "X11", true,
                 (startup, error) -> results.add(error), null, diagnostics);
         window.complete(23, "not for the event log", null);
@@ -28,6 +47,33 @@ public final class HostedClientCommandTest {
             assertTrue(report.toString().contains("x11 | command failed | exit=23"));
             assertTrue(report.toString().contains("no stderr received"));
         } finally { HostedLaunchDiagnostics.clear(); }
+    }
+
+    @Test public void desktopLauncherOutputIsLocalToItsOwnUnsuccessfulAttempt() {
+        for (boolean desktop : new boolean[]{false, true}) {
+            var diagnostics = new HostedLaunchDiagnostics(desktop);
+            byte[] output = "Please install the compositor\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] error = "token=private\nMissing dependency\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            diagnostics.write(output, 0, output.length);
+            diagnostics.stderr(error, 0, error.length);
+            assertTrue(diagnostics.localDetail().isEmpty());
+            diagnostics.exited(1);
+            var result = DesktopActivityLaunchResult.failed("Command failed", diagnostics.localDetail());
+            var failure = result.asException();
+            assertEquals(desktop, failure.localDetail.contains("install the compositor"));
+            assertTrue(failure.localDetail.contains("Missing dependency"));
+            assertFalse(failure.localDetail.contains("private") || failure.localDetail.contains("\r"));
+            assertEquals("Command failed", result.error);
+            assertEquals(result.error, failure.getMessage());
+            try {
+                diagnostics.failed(GraphicalProtocol.WAYLAND, "command failed");
+                assertTrue(diagnostics.localDetail().isEmpty());
+                var report = new StringBuilder();
+                HostedLaunchDiagnostics.appendLocalReport(report);
+                assertFalse(report.toString().contains("compositor"));
+                assertTrue(report.toString().contains("Missing dependency"));
+            } finally { HostedLaunchDiagnostics.clear(); }
+        }
     }
 
     @Test public void trackedFailureDoesNotPublishPrivateOutputAsSessionState() {
@@ -131,17 +177,20 @@ public final class HostedClientCommandTest {
                 static final Tracker LAUNCHES = new Tracker();
                 void reconcileLaunches() { }
                 List<Fixture> list() { return List.of(this); }
-                boolean application, closed;
+                boolean closed;
                 String error = "";
                 int changes;
-                HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
+                final HostedApplicationLifetime applicationLifetime;
+                Fixture(HostedApplicationLifetime.Owner owner) {
+                    applicationLifetime = new HostedApplicationLifetime(owner);
+                }
                 String id() { return "session"; }
                 boolean stopped() { return closed; }
                 void close() { closed=true; }
                 void changed() { changes++; }
                 void presentationFailed(Throwable failure) { error=failure.getMessage(); changed(); }
                 public static void verify() {
-                    var retained = new Fixture();
+                    var retained = new Fixture(HostedApplicationLifetime.Owner.MANAGER);
                     retained.commandFinished(true, new IOException("client disconnected"));
                     check(!retained.closed && retained.error.equals("client disconnected") && retained.changes == 1,
                             "startup failure killed retained server or was hidden");
@@ -152,7 +201,14 @@ public final class HostedClientCommandTest {
                     retained.closed = true;
                     retained.commandFinished(false, new IOException("late"));
                     check(retained.changes == 2, "late result resurrected closed session");
-                    var f = new Fixture(); f.application=true;
+                    if ("%s".equals("X11")) {
+                        var desktop = new Fixture(HostedApplicationLifetime.Owner.ROOT_DESKTOP);
+                        desktop.commandFinished(false, new IOException("unrelated failure"));
+                        check(!desktop.closed, "additional command ended the desktop");
+                        desktop.commandFinished(true, null);
+                        check(desktop.closed, "logout left a root-only X11 desktop alive");
+                    }
+                    var f = new Fixture(HostedApplicationLifetime.Owner.CLIENT);
                     f.commandFinished(false, new IOException("independent error"));
                     check(!f.applicationLifetime.launchFinished(),"unrelated client completed startup");
                     f.applicationLifetime.windows(true,true);
@@ -160,9 +216,10 @@ public final class HostedClientCommandTest {
                     check(!f.closed && f.applicationLifetime.launchFinished() && f.applicationLifetime.windowWaitFailure().isEmpty(),
                             "launcher killed a live window");
                     f.applicationLifetime.windows(false,false);
-                    check(f.applicationLifetime.quiescent(),"failed launcher leaked its empty application session");
+                    check(f.applicationLifetime.shouldClose(),"failed launcher leaked its empty application session");
                 }
-                """ + RuntimeSourceFixture.methods(protocol+"Sessions", "commandFinished"), "HostedApplicationLifetime");
+                """.formatted(protocol)
+                + RuntimeSourceFixture.methods(protocol+"Sessions", "commandFinished"), "HostedApplicationLifetime");
         }
     }
 }

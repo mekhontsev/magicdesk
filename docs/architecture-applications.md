@@ -1167,6 +1167,13 @@ sorts entries, while each Start retains its own navigation and subscribes only
 while presented. Grid capacity follows each panel's measured viewport, including
 keyboard resizing.
 
+Browsing and search use the same selected source. Switching sources keeps the
+query but discards results from the previous source. Only the combined search
+includes settings and, on Desktop, files. A selected PRoot distribution has a
+catalog local to that Start window and Termux endpoint. Refresh reloads that
+distribution; opening Start or refreshing the shared catalog never logs in to
+PRoot.
+
 Guest discovery isolates unreadable environments: healthy entries remain
 available, while the source snapshot and compatibility diagnostics retain the
 per-environment errors. A partial result is distinct from a failed query, which

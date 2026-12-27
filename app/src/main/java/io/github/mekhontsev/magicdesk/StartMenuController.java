@@ -157,8 +157,7 @@ final class StartMenuController implements StartMenuContent.Host {
         if (result.action == null) {
             StartEntryLauncher.open(mActivity, result, destination,
                     presentation, () -> !mActivity.isActivityUnavailable(),
-                    () -> { }, error -> android.widget.Toast.makeText(mActivity,
-                            ShellAccess.usefulMessage(error), android.widget.Toast.LENGTH_LONG).show());
+                    () -> { }, error -> StartEntryLauncher.showFailure(mActivity, result, error));
             return;
         }
         if (result.action == StartMenuEntry.Action.SHOW_DESKTOP) {

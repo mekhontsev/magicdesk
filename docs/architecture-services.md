@@ -800,8 +800,10 @@ surface-specific command logic.
 
 `LinuxEnvironmentPicker` selects an installed PRoot environment, a user-owned
 entry script, a named Shroot environment or an explicitly prepared guest store.
-Only PRoot selection makes a dialog-scoped `proot-distro list --quiet`
-request through the captured Termux endpoint. `LinuxLaunchRecipe` shares user,
+The editor and the Apps source picker request `proot-distro list --quiet`
+through the captured Termux endpoint only when PRoot is selected. Apps then
+reads entries from the chosen distribution through an isolated login.
+`LinuxLaunchRecipe` shares user,
 working-directory and terminal/application/desktop presentation across these
 adapters and builds a normal `.desktop` command, not a runtime/container registry.
 Entry scripts can also use the existing shell executor without Termux. A graphical

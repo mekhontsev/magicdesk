@@ -216,22 +216,13 @@ final class LinuxEnvironmentPicker extends LinearLayout {
                 }));
                 return;
             }
-            var endpoint = endpoint();
-            request = TermuxIntegration.runBackgroundShellCommandForResult(getContext(), endpoint,
-                    "proot-distro list --quiet", "MagicDesk PRoot environments", endpoint.homeDirectory,
-                    15_000, (result, failure) -> {
-                        if (expected != generation) return;
-                        request = null;
-                        try {
-                            if (failure != null) throw new IllegalStateException(ShellAccess.usefulMessage(failure));
-                            if (result == null || !result.success()) throw new IllegalStateException(
-                                    result == null ? "No proot-distro result" : result.usefulMessage());
-                            List<String> names = LinuxLaunchRecipe.parseInstalledProot(result.stdout);
-                            UiChoiceAdapter.bind(choices, names);
-                            status.setText(R.string.command_app_proot_empty);
-                            status.setVisibility(names.isEmpty() ? View.VISIBLE : View.GONE);
-                        } catch (RuntimeException error) { status.setText(ShellAccess.usefulMessage(error)); }
-                    });
+            request = TermuxApplicationSource.distributions(getContext(), endpoint(), (names, error) -> {
+                if (expected != generation) return;
+                request = null;
+                UiChoiceAdapter.bind(choices, names);
+                status.setText(error.isEmpty() ? getContext().getString(R.string.command_app_proot_empty) : error);
+                status.setVisibility(names.isEmpty() ? View.VISIBLE : View.GONE);
+            });
         } catch (RuntimeException error) { status.setText(ShellAccess.usefulMessage(error)); }
     }
 

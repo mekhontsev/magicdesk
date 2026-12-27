@@ -44,6 +44,7 @@ public final class ApplicationEntryLauncherTest {
                     String error;
                     DesktopActivityLaunchResult(String error) { this.error = error; }
                     boolean succeeded() { return error == null; }
+                    IllegalStateException asException() { return new IllegalStateException(error); }
                 }
                 static class DesktopLaunchCoordinator {
                     static DesktopActivityLaunchResult.Completion completion;

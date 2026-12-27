@@ -204,6 +204,20 @@ current display do not require Desktop or shell access, including Android-allowe
 secondary displays. Display resource management, existing-task transfers and background
 placement require the privileged service.
 
+For a native Termux desktop, install a desktop environment in Termux, open
+**Apps**, tap the active **Apps** tab and choose **Termux**. For example,
+choose **Xfce Session** with the **X11** label. A Wayland session needs a
+compositor capable of running inside MagicDesk. Neither requires a manually
+created shortcut when the package supplies a session entry.
+
+For an installed proot-distro desktop or application, choose **PRoot**
+in that same menu, then the distribution. **Refresh** reloads
+its entries. Search stays within the selected source; **All apps** returns
+to the combined catalog. Close the viewer to return to the same desktop later,
+or log out inside the desktop to end the session. In a full Termux or PRoot
+desktop, the privileged service also lets you
+[open Android apps in Linux](#open-android-apps-in-linux).
+
 **Linux graphics** manages retained X11 and Wayland sessions. Choose **New
 graphical session**, select the protocol and executor, and enter an optional
 startup command. **Application windows** opens an individual client; the desktop

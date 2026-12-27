@@ -10,6 +10,9 @@ import java.util.List;
 /** A browsing choice over the existing catalog, never a launch target. */
 record StartEntrySource(Section section, GuestEnvironmentCatalog.Entry environment) {
     static final StartEntrySource ALL = new StartEntrySource(Section.APPS, null);
+    record Listing(StartEntrySource source, List<StartMenuEntry> entries) {
+        boolean global() { return source.equals(ALL); }
+    }
 
     static Section of(StartMenuEntry entry, String ownPackage) {
         if (entry.builtIn != null || entry.action != null || entry.kind == StartMenuEntry.Kind.TERMINALS)
@@ -30,9 +33,14 @@ record StartEntrySource(Section section, GuestEnvironmentCatalog.Entry environme
     }
 
     static boolean pending(String key, ApplicationCatalog.Snapshot catalog) {
+        return pendingSource(key, catalog) != null;
+    }
+
+    static Section pendingSource(String key, ApplicationCatalog.Snapshot catalog) {
         if (key.equals(Section.LINUX.name()) || key.startsWith(Section.LINUX.name() + ":"))
-            return catalog.guest().loading() && !catalog.guest().ready();
-        return key.equals(Section.TERMUX.name()) && catalog.termux().loading() && !catalog.termux().ready();
+            return catalog.guest().loading() && !catalog.guest().ready() ? Section.LINUX : null;
+        return key.equals(Section.TERMUX.name()) && catalog.termux().loading() && !catalog.termux().ready()
+                ? Section.TERMUX : null;
     }
 
     boolean needsAndroid() {
@@ -73,5 +81,9 @@ record StartEntrySource(Section section, GuestEnvironmentCatalog.Entry environme
         if (environment != null) return entries.stream().filter(entry -> entry.desktopApplication != null
                 && environment.equals(entry.desktopApplication.environment)).toList();
         return entries.stream().filter(entry -> of(entry, ownPackage) == section).toList();
+    }
+
+    Listing listing(List<StartMenuEntry> entries, String ownPackage) {
+        return new Listing(this, filter(entries, ownPackage));
     }
 }

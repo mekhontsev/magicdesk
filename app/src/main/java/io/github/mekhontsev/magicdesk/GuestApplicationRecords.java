@@ -34,13 +34,9 @@ final class GuestApplicationRecords {
                 if (!ids.add(id)) continue;
                 var linux = DesktopEntryFile.parseGuestApplication(record.getString("text"));
                 if (linux == null) continue;
-                String command = DesktopExecTemplate.expandArguments(linux.exec, DesktopLaunchArguments.empty(), linux.name, linux.icon, path);
-                var recipe = LinuxLaunchRecipe.build(linux.name + " (" + environment.name() + ")",
-                        new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST, environment.store(), backend, ""),
-                        "exec " + command, linux.workingDirectory, "", linux.terminal ? LinuxLaunchRecipe.Presentation.TERMINAL
-                                : linux.graphics != null && linux.graphics.desktop() ? LinuxLaunchRecipe.Presentation.DESKTOP
-                                : LinuxLaunchRecipe.Presentation.APPLICATION, linux.graphics == null ? GraphicalProtocol.X11 : linux.graphics.protocol());
-                var shortcut = recipe.withGuestIcon(id, linux.graphics == null ? "" : linux.graphics.startupClass());
+                var recipe = LinuxLaunchRecipe.installed(linux, path, environment.name(),
+                        new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST, environment.store(), backend, ""));
+                var shortcut = recipe.withInstalledIcon(id, linux.graphics == null ? "" : linux.graphics.startupClass());
                 entries.add(DesktopApplicationRepository.Entry.guest(shortcut, environment, desktopId, linux.name, linux.exec));
             } catch (org.json.JSONException | java.io.IOException | IllegalArgumentException failure) {
                 errors.add(context + ": " + failure.getMessage());

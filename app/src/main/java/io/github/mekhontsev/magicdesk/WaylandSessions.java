@@ -49,12 +49,12 @@ final class WaylandSessions {
     }
 
     private static Session start(Context context, String name, String command, String directory,
-            DesktopExecBackend backend, GraphicalLaunchOptions graphics, RecentApplicationStore.Entry recipe, boolean application) {
+            DesktopExecBackend backend, GraphicalLaunchOptions graphics, RecentApplicationStore.Entry recipe, boolean launched) {
         if (name == null || name.isBlank() || name.length() > 128)
             throw new IllegalArgumentException("Session name must contain 1 to 128 characters");
         String cwd = DesktopExecWorkingDirectory.normalize(directory);
         Session session = new Session(context.getApplicationContext(), name.trim(), new WaylandExecution(context, backend, graphics.keyboardDirectory(),
-                graphics.fileEnvironment(), graphics.desktop(), graphics.connectionMode()), recipe, graphics.desktop(), application);
+                graphics.fileEnvironment(), graphics.desktop(), graphics.connectionMode()), recipe, graphics.desktop(), launched);
         synchronized (SESSIONS) {
             SESSIONS.put(session.id(), session);
             if (!MAIN.post(() -> session.start(command, cwd))) {
@@ -138,7 +138,7 @@ final class WaylandSessions {
         private RecentLaunchScope recentScope;
         private final boolean application;
         final boolean desktop;
-        final HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
+        final HostedApplicationLifetime applicationLifetime;
 
         private void announced(Bundle extras) {
             if (stopped() || !id().equals(extras.getString("session"))) return;
@@ -238,9 +238,11 @@ final class WaylandSessions {
             });
         }
 
-        Session(Context context, String name, WaylandExecution execution, RecentApplicationStore.Entry recipe, boolean desktop, boolean application) {
+        Session(Context context, String name, WaylandExecution execution, RecentApplicationStore.Entry recipe, boolean desktop, boolean launched) {
             this.context = context; this.name = name; this.execution = execution;
-            this.recipe = recipe; this.desktop = desktop; this.application = application && !desktop;
+            this.recipe = recipe; this.desktop = desktop; this.application = launched && !desktop;
+            applicationLifetime = new HostedApplicationLifetime(launched
+                    ? HostedApplicationLifetime.Owner.CLIENT : HostedApplicationLifetime.Owner.MANAGER);
             presentationKey = GraphicalPresentationPreferences.key(execution.commands.scope,
                     recipe == null ? "" : recipe.sourcePath());
             scalePercent = GraphicalPresentationPreferences.load(context, presentationKey);
@@ -354,7 +356,7 @@ final class WaylandSessions {
             if (stopped()) return;
             final boolean icons = tray.hasIcons();
             applicationLifetime.icons(icons);
-            if (ready() && application && applicationLifetime.quiescent()) close();
+            if (ready() && applicationLifetime.shouldClose()) close();
         }
 
         @Override public void notificationPeerClosed(int peer) {
@@ -457,7 +459,8 @@ final class WaylandSessions {
             String cwd = DesktopExecWorkingDirectory.normalize(directory);
             var client = new HostedClientCommand(resources, "Wayland", startup,
                     (initial, failure) -> MAIN.post(() -> commandFinished(initial, failure)), observer,
-                    startup ? HostedApplicationStartup.diagnostics(id()) : null);
+                    startup ? HostedApplicationStartup.diagnostics(id()) : null,
+                    startup ? null : applicationLifetime.retainClient(MAIN::post, this::close));
             if (execution.hasNamedEndpoint() || execution.hasRoutedEndpoint()) {
                 client.start(WORK, completion -> execution.startEndpointClient(socket, command, cwd, completion));
                 return;
@@ -501,7 +504,7 @@ final class WaylandSessions {
             if (ready() && applicationLifetime.hadWindows() && first) {
                 recordUse(recentScope);
             }
-            if (ready() && application && applicationLifetime.quiescent()) { close(); return; }
+            if (ready() && applicationLifetime.shouldClose()) { close(); return; }
             presentation.retain(snapshot.stream().map(WaylandSession.Window::id).collect(java.util.stream.Collectors.toSet()));
             windowControlOwners.retain(snapshot.stream().map(WaylandSession.Window::id).toList());
             for (var listener : listeners) listener.changed();

@@ -248,15 +248,21 @@ final class ApplicationCatalog {
         }
     }
 
+    // Browsers can retain this endpoint for exactly one provider lifetime.
+    TermuxIntegration.Endpoint termuxEndpoint() {
+        return endpoint != null && endpoint.available() ? endpoint : null;
+    }
+
     private boolean inspectTermux() {
-        endpoint = TermuxIntegration.inspect(context);
-        final String identity = endpoint.available()
-                ? endpoint.service.flattenToString() + "|" + endpoint.uid + "|" + endpoint.homeDirectory
+        var current = TermuxIntegration.inspect(context);
+        final String identity = current.available()
+                ? current.service.flattenToString() + "|" + current.uid + "|" + current.homeDirectory
                 : IntegrationPackage.TERMUX.selected() + "|unavailable";
         if (!identity.equals(termuxOwner)) {
+            endpoint = current;
             termuxOwner = identity;
             termux.reset(endpoint.error);
-        }
+        } else if (!current.available()) endpoint = current;
         return endpoint.available();
     }
 

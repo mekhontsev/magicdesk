@@ -24,6 +24,7 @@ final class HostedClientCommand implements CommandExecution.Completion {
     private final Result result;
     private final CommandExecution.Completion observer;
     private final HostedLaunchDiagnostics diagnostics;
+    private final Runnable releaseClient;
     private final OperationResources.Slot cancellation;
     private OperationResources.Slot transfer;
 
@@ -38,6 +39,11 @@ final class HostedClientCommand implements CommandExecution.Completion {
 
     HostedClientCommand(OperationResources owner, String protocol, boolean startup, Result result,
             CommandExecution.Completion observer, HostedLaunchDiagnostics diagnostics) {
+        this(owner, protocol, startup, result, observer, diagnostics, null);
+    }
+
+    HostedClientCommand(OperationResources owner, String protocol, boolean startup, Result result,
+            CommandExecution.Completion observer, HostedLaunchDiagnostics diagnostics, Runnable releaseClient) {
         this.owner = owner;
         this.command = owner.reserve();
         this.protocol = protocol;
@@ -45,6 +51,7 @@ final class HostedClientCommand implements CommandExecution.Completion {
         this.result = result;
         this.observer = observer;
         this.diagnostics = startup ? diagnostics : null;
+        this.releaseClient = releaseClient == null ? () -> { } : releaseClient;
         cancellation = observer == null ? null : owner.reserve();
         if (cancellation != null) cancellation.attach(() -> {
             if (finished.compareAndSet(false, true))
@@ -88,7 +95,7 @@ final class HostedClientCommand implements CommandExecution.Completion {
         if (!finished.compareAndSet(false, true)) return;
         if (diagnostics != null && failure == null) diagnostics.exited(code);
         ResourceCleanup.run(command::close, () -> { if (transfer != null) transfer.close(); },
-                () -> publish(code, output, failure));
+                () -> publish(code, output, failure), releaseClient);
     }
 
     private void publish(int code, String output, Throwable failure) {

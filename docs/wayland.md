@@ -538,8 +538,9 @@ Ordinary application hosts retain their existing viewport policy.
 
 ## Session Controls
 
-Installed Termux applications are discovered by Start. A Wayland recipe selects
-its protocol explicitly:
+Start discovers installed desktops in `wayland-sessions` in Termux and the
+selected PRoot distribution. The desktop's compositor must support nested
+operation. For a custom application shortcut, select Wayland explicitly:
 
 ```ini
 [Desktop Entry]

@@ -76,7 +76,7 @@ public final class RecentLaunchContractTest {
                 RecentLaunchScope recentScope;
                 State state = State.STARTING;
                 boolean application = true;
-                HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime();
+                HostedApplicationLifetime applicationLifetime = new HostedApplicationLifetime(HostedApplicationLifetime.Owner.CLIENT);
                 public static void verify() {
                     Fixture f = new Fixture();
                     f.recordUse(RecentLaunchScope.INDEPENDENT);
