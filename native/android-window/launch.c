@@ -11,6 +11,7 @@
 #include <sys/time.h>
 
 #define APP_PREFIX "magicdesk-android-"
+#define APP_CATEGORY "X-MagicDesk-Android"
 enum { PACKAGE_BYTES = 224 };
 enum { FULLSCREEN = 1, REQUEST_ICON = 2 };
 struct request {
@@ -75,7 +76,7 @@ static bool catalog(int fd) {
     static const char group[] =
         "<Menu><Name>Applications</Name><Menu><Name>Android</Name>"
         "<Directory>magicdesk-android.directory</Directory>"
-        "<Include><Category>X-MagicDesk-Android</Category></Include></Menu></Menu>\n";
+        "<Include><Category>" APP_CATEGORY "</Category></Include></Menu></Menu>\n";
     static const char directory[] = "[Desktop Entry]\nType=Directory\nName=Android\nIcon=phone\n";
     uint32_t count;
     if (recv(fd, &count, 4, MSG_WAITALL) != 4 || ntohl(count) > 8192) return false;
@@ -105,7 +106,7 @@ static bool catalog(int fd) {
         }
         int n = snprintf(entry, sizeof(entry), "[Desktop Entry]\nType=Application\nName=%s\n"
                 "Exec=magicdesk-android %s\nIcon=%s\nStartupWMClass=" APP_PREFIX "%s\n"
-                "Categories=Utility;X-MagicDesk-Android;\nKeywords=Android;%s;\nTerminal=false\n",
+                "Categories=" APP_CATEGORY ";\nKeywords=Android;%s;\nTerminal=false\n",
                 label, package, icon, package, package);
         snprintf(path, sizeof(path), "applications/" APP_PREFIX "%s.desktop", package);
         if (n <= 0 || (size_t)n >= sizeof(entry) || !save(path, entry, n)

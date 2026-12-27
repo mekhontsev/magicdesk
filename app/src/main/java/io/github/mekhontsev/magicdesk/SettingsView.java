@@ -217,11 +217,12 @@ final class SettingsView {
             if (!mRendering) mActions.setShrootVenus(checked);
         });
 
-        addSection(content, R.string.settings_section_input);
         mAndroidMenu = addSwitch(content, R.string.linux_window_menu);
         mAndroidMenu.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) GraphicalPreferences.setAndroidMenu(mActivity, checked);
         });
+
+        addSection(content, R.string.settings_section_input);
         mWaylandTouch = addSwitch(content, R.string.settings_wayland_direct_touch);
         mWaylandTouch.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) WaylandTouchSettings.save(mActivity, checked);

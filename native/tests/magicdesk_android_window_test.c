@@ -81,6 +81,15 @@ static void window_icon_test(void) {
     close(pair[1]);
 }
 
+static void read_entry(const char *path, char *data, size_t capacity) {
+    FILE *f = fopen(path, "r");
+    assert(f);
+    size_t n = fread(data, 1, capacity, f);
+    assert(n && n < capacity && feof(f));
+    data[n] = 0;
+    assert(!fclose(f));
+}
+
 static void menu_test(void) {
     assert(sizeof(struct request) == 552 && sizeof(struct response) == 480);
     assert(package_name("org.example.Test_app2"));
@@ -90,7 +99,18 @@ static void menu_test(void) {
     int cwd = open(".", O_RDONLY | O_DIRECTORY);
     char tmp[] = "./md-menu-XXXXXX";
     assert(cwd >= 0 && mkdtemp(tmp) && !chdir(tmp));
-    assert(!mkdir("applications", 0700));
+    char *runtime = getcwd(NULL, 0);
+    assert(runtime && !setenv("MAGICDESK_WINDOW_CATALOG", "0", 1));
+    const char helper[] = "/test/helper";
+    assert(!menu(runtime, helper));
+    free(runtime);
+    char data[2048];
+    const char *picker = "applications/magicdesk-android.desktop";
+    read_entry(picker, data, sizeof(data));
+    assert(strstr(data, "\nExec=magicdesk-android\n"));
+    assert(readlink("bin/magicdesk-android", data, sizeof(data)) == sizeof(helper)-1);
+    assert(!memcmp(data, helper, sizeof(helper)-1));
+    assert(access("packages", F_OK) == -1 && errno == ENOENT);
     int pair[2];
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     uint32_t count = htonl(2);
@@ -105,19 +125,21 @@ static void menu_test(void) {
     assert(catalog(pair[1]));
     close(pair[1]);
     const char *app = "applications/magicdesk-android-org.demo.desktop";
-    FILE *f = fopen(app, "r");
-    char data[2048] = {0};
-    assert(f && fread(data, 1, sizeof(data)-1, f));
-    fclose(f);
+    read_entry(app, data, sizeof(data));
     assert(strstr(data, "\nExec=magicdesk-android org.demo\n"));
     assert(strstr(data, "\nStartupWMClass=magicdesk-android-org.demo\n"));
     assert(!strstr(data, "\nExec=bad") && !strchr(data, '\\') && !strchr(data, '\t'));
+    assert(strstr(data, "\nCategories=X-MagicDesk-Android;\n"));
+    const char *group = "menus/applications-merged/magicdesk-android.menu";
+    read_entry(group, data, sizeof(data));
+    assert(strstr(data, "<Category>X-MagicDesk-Android</Category>"));
     assert(!unlink(app) && !unlink("icons/magicdesk-android-org.demo.png"));
-    assert(!unlink("menus/applications-merged/magicdesk-android.menu"));
+    assert(!unlink(picker) && !unlink("bin/magicdesk-android") && !rmdir("bin"));
+    assert(!unlink(group));
     assert(!unlink("desktop-directories/magicdesk-android.directory"));
     assert(!unlink("packages") && !rmdir("applications") && !rmdir("icons"));
     assert(!rmdir("desktop-directories") && !rmdir("menus/applications-merged") && !rmdir("menus"));
-    assert(!fchdir(cwd) && !rmdir(tmp));
+    assert(!chdir("..") && !rmdir("android") && !fchdir(cwd) && !rmdir(tmp));
     close(cwd);
 }
 

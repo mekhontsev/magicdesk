@@ -336,7 +336,9 @@ Android apps needs the [privileged service](#privileged-service), but not
 managed Desktop or a change of Android launcher.
 
 1. With the Linux viewer in focus, open **Android Apps** in the Linux menu
-   or run `magicdesk-android` in a terminal **inside that desktop**.
+   (**Applications → System → Android Apps** in Xfce) or run
+   `magicdesk-android` without arguments in a terminal **inside that desktop**.
+   Neither method requires sharing the app list.
 2. Choose the app in the Android prompt. Only approve a desktop you trust:
    its programs can see the window and send input to it. You can allow
    subsequent new windows of this app until the Linux session ends.
@@ -344,8 +346,9 @@ managed Desktop or a change of Android launcher.
    app allows only one task, MagicDesk can ask to move the existing task
    instead of opening a second copy. Press **F11** to enter or leave fullscreen.
 
-To search by app name in the Linux menu, enable sharing Android app names
-and icons under **Settings → Linux graphics** before starting the desktop.
+For individual launchers (**Applications → Android** in Xfce), enable sharing
+Android app names and icons under **Settings → Linux graphics** before starting
+the desktop.
 This shares the current profile's app list with programs in the session,
 not permission to open windows. If the desktop is already running, log out
 of Linux and start a new session. Reopening the viewer is not enough.
