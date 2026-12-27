@@ -28,12 +28,7 @@ final class DesktopTaskPresentationPolicy {
         if (profile == null) {
             return DesktopTaskDensity.INHERIT;
         }
-        if (displayDensityDpi <= 0) {
-            throw new IllegalArgumentException(
-                    "display density must be positive");
-        }
-        return DesktopTaskDensity.clamp(Math.round(
-                displayDensityDpi * profile.scalePercent / 100f));
+        return DesktopTaskDensity.clamp(profile.scaledDensityDpi(displayDensityDpi));
     }
 
     static int expectedDensityDpi(

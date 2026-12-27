@@ -111,12 +111,10 @@ final class LinuxLaunchRecipe {
         }
         if (proot) host.append(' ').append(q(environment.target()));
         if (!command.isEmpty()) {
-            List<String> guest = List.of("/bin/sh", "-lc", command);
-            if (graphical) {
-                if (presentation == Presentation.APPLICATION)
-                    guest = List.of("/tmp/magicdesk-linux-settings", "--", "/bin/sh", "-lc", command);
-                guest = LinuxGraphicalEnvironment.arguments("/tmp/magicdesk-guest-files", protocol, false, true, guest);
-            }
+            List<String> guest = graphical
+                    ? LinuxGraphicalEnvironment.arguments("/tmp/magicdesk-guest-files", protocol, false,
+                            presentation == Presentation.APPLICATION ? "/tmp/magicdesk-linux-settings" : null, command)
+                    : List.of("/bin/sh", "-lc", command);
             host.append(" -- ").append(String.join(" ", guest.stream().map(LinuxLaunchRecipe::q).toList()));
         }
         List<String> invocation = environment.magicDesk()

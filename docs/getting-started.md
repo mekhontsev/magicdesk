@@ -344,15 +344,21 @@ managed Desktop or a change of Android launcher.
    app allows only one task, MagicDesk can ask to move the existing task
    instead of opening a second copy. Press **F11** to enter or leave fullscreen.
 
-Outside capsules, you can also share Android app names and icons under
-**Settings → Linux graphics**, then start a new desktop. Search its menu
-by app name or run `magicdesk-android --list`. A known package works
-without sharing the list, including in a capsule:
+To search by app name in the Linux menu, enable sharing Android app names
+and icons under **Settings → Linux graphics** before starting the desktop.
+This shares the current profile's app list with programs in the session,
+not permission to open windows. If the desktop is already running, log out
+of Linux and start a new session. Reopening the viewer is not enough.
+You can also run `magicdesk-android --list` in that session.
+
+A known package works without sharing the list, including in a capsule:
 
 ```sh
 magicdesk-android --fullscreen org.telegram.messenger
 ```
 
+An app can protect individual screens. If its window turns black on a
+particular page, return to the previous page or use the phone for that content.
 Closing the Linux window ends a new task or returns a borrowed one to Android.
 Closing the viewer leaves the desktop session running. For missing menu
 entries, device requirements and limits, see
@@ -642,14 +648,14 @@ Control Panel, before starting Desktop, and depends on Android and available
 platform/SoC capabilities.
 **System/native** relinquishes MagicDesk's forced output selection.
 
-Application-specific interface scale is independent of display density.
-Open the app's context menu in Desktop, choose **App scale**, then
-**Custom** and adjust **Interface scale** (50%-200%). Lower values make its UI
+To scale one Android app, long-press it in **Applications** on the phone and
+choose **Interface scale**, or choose **App scale** in its Desktop context menu.
+Select **Custom** and adjust the slider (50%-200%). Lower values make its UI
 more compact; higher values enlarge it. **System** restores inherited density.
 Use **Settings > Application profiles** to revisit saved custom profiles.
-The preference applies to managed tasks, including already running windows,
-and is remembered across Desktop sessions. Its active override is removed when
-the task returns to ordinary phone use or Desktop closes. See
+The preference applies to managed Desktop tasks and to
+[Android apps inside Linux](graphics.md#android-windows-in-linux), including
+open windows. It does not change the app's ordinary phone interface. See
 [Per-app DPI](../README.md#per-app-dpi) for behavior across window modes.
 
 Desktop files are shared across displays; item positions and window bounds

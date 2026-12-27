@@ -101,6 +101,8 @@ static bool create_window(struct md_window *w) {
     memcpy(name + bytes, w->app_id, bytes);
     xcb_change_property(x, XCB_PROP_MODE_REPLACE, app.id, XCB_ATOM_WM_CLASS,
             XCB_ATOM_STRING, 8, 2 * bytes, name);
+    if (w->icon) xcb_change_property(x, XCB_PROP_MODE_REPLACE, app.id, atom("_NET_WM_ICON"),
+            XCB_ATOM_CARDINAL, 32, MD_ICON_WORDS, w->icon);
     uint32_t hints[18] = { [0] = 1u << 4, [5] = 320, [6] = 320 };
     xcb_change_property(x, XCB_PROP_MODE_REPLACE, app.id, XCB_ATOM_WM_NORMAL_HINTS,
             XCB_ATOM_WM_SIZE_HINTS, 32, 18, hints);

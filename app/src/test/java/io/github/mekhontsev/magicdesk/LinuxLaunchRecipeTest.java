@@ -61,7 +61,7 @@ public final class LinuxLaunchRecipeTest {
             if (mode == LinuxLaunchRecipe.Presentation.APPLICATION) expected.addAll(appearanceArguments());
             expected.addAll(List.of("ubuntu", "--", "/tmp/magicdesk-guest-files", "--session", "x11", "--files", "--"));
             if (mode == LinuxLaunchRecipe.Presentation.APPLICATION) expected.addAll(List.of("/tmp/magicdesk-linux-settings", "--"));
-            expected.addAll(List.of("/bin/sh", "-lc", "xfce4-session"));
+            expected.addAll(List.of("/bin/sh", "-c", "xfce4-session"));
             assertEquals(expected, args);
             assertFalse(shortcut.exec.contains("md_session_cleanup"));
             var parsed = DesktopEntryFile.parseTermuxApplication(DesktopEntryFile.encodeApplication(shortcut));
@@ -96,7 +96,7 @@ public final class LinuxLaunchRecipeTest {
             if (mode == LinuxLaunchRecipe.Presentation.APPLICATION) expected.addAll(appearanceArguments());
             expected.addAll(List.of("ubuntu", "--", "/tmp/magicdesk-guest-files", "--session", "wayland", "--files", "--"));
             if (mode == LinuxLaunchRecipe.Presentation.APPLICATION) expected.addAll(List.of("/tmp/magicdesk-linux-settings", "--"));
-            expected.addAll(List.of("/bin/sh", "-lc", "weston --backend=wayland --renderer=pixman"));
+            expected.addAll(List.of("/bin/sh", "-c", "weston --backend=wayland --renderer=pixman"));
             assertEquals(expected, args);
             assertFalse(shortcut.exec.contains("XAUTHORITY"));
             assertFalse(shortcut.exec.contains("MAGICDESK_X11"));
@@ -157,7 +157,7 @@ public final class LinuxLaunchRecipeTest {
                 expected.addAll(List.of("/tmp/magicdesk-guest-files", "--session", "x11", "--files", "--"));
                 if (mode == LinuxLaunchRecipe.Presentation.APPLICATION) expected.addAll(List.of("/tmp/magicdesk-linux-settings", "--"));
             }
-            expected.addAll(List.of("/bin/sh", "-lc"));
+            expected.addAll(List.of("/bin/sh", mode == LinuxLaunchRecipe.Presentation.TERMINAL ? "-lc" : "-c"));
             assertEquals(expected, args.subList(0, args.size() - 1));
             assertFalse(shortcut.exec.contains("proot-distro"));
             assertFalse(shortcut.exec.contains("su -c"));
@@ -242,7 +242,7 @@ public final class LinuxLaunchRecipeTest {
                 assertEquals(protocol == GraphicalProtocol.X11, app.exec.contains("--socket-resource-abstract"));
                 // Only individual applications receive the appearance provider; desktops keep their own.
                 assertEquals(mode == LinuxLaunchRecipe.Presentation.APPLICATION, app.exec.contains(
-                        GuestGraphicalConnection.SETTINGS_HELPER + "' '--' '/bin/sh' '-lc'"));
+                        GuestGraphicalConnection.SETTINGS_HELPER + "' '--' '/bin/sh' '-c'"));
             }
         }
         for (String user : List.of("root", "1000:100", "nobody:nogroup")) {

@@ -5,6 +5,7 @@ final class VirtualDisplaySpec {
     static final int DEFAULT_WIDTH = 1920;
     static final int DEFAULT_HEIGHT = 1080;
     static final int DEFAULT_DPI = 160;
+    private static final int MIN_DPI = 80, MAX_DPI = 640;
     final int width;
     final int height;
     final int densityDpi;
@@ -25,7 +26,7 @@ final class VirtualDisplaySpec {
             final boolean protectedContent, final boolean alwaysUnlocked, final String originProfileKey) {
         if (width < 320 || height < 320 || width > 8192 || height > 8192
                 || (long) width * height > 33_554_432L
-                || densityDpi < 80 || densityDpi > 640) {
+                || densityDpi < MIN_DPI || densityDpi > MAX_DPI) {
             throw new IllegalArgumentException("invalid virtual display size or density");
         }
         this.width = width;
@@ -43,6 +44,12 @@ final class VirtualDisplaySpec {
 
     VirtualDisplaySpec withAlwaysUnlocked(final boolean enabled) {
         return new VirtualDisplaySpec(width, height, densityDpi, protectedContent, enabled, originProfileKey);
+    }
+
+    VirtualDisplaySpec withScaledDensity(int dpi) {
+        int bounded = Math.max(MIN_DPI, Math.min(MAX_DPI, dpi));
+        return bounded == densityDpi ? this : new VirtualDisplaySpec(
+                width, height, bounded, protectedContent, alwaysUnlocked, originProfileKey);
     }
 
     void requireOverlayCompatible() {

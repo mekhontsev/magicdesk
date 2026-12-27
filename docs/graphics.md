@@ -111,7 +111,18 @@ sharing names and icons in **Settings → Linux graphics**. The Linux menu
 and `magicdesk-android --list` use a snapshot of the current profile at
 startup. The latter prints package names and labels, separated by a tab.
 Menu grouping depends on the desktop. Each launcher has its own matching
-X11 WM_CLASS and Wayland app ID. No launch permission is exported.
+X11 WM_CLASS and Wayland app ID. After approval an X11 window can publish
+its own app icon via `_NET_WM_ICON` even when the full menu is not shared.
+No launch permission is exported.
+
+To adjust one Android app, long-press it in MagicDesk's **Applications**
+on the phone and choose **Interface scale > Custom**. This uses the same
+[app profile](getting-started.md#scale-and-output) as MagicDesk Desktop.
+The percentage applies to the density supplied by the X11 or Wayland client,
+within the private display's 80-640 DPI range. **System** follows that client
+again. Open windows update without resizing the Linux desktop. Lowering
+the percentage gives the app more logical space, but the app decides
+which layouts and orientations it supports.
 
 1. Select an Android application in the MagicDesk viewer or request it
    directly. MagicDesk checks the current launcher entry. The Android prompt
@@ -150,8 +161,10 @@ profile and the privileged service. Failure of display, placement or input
 support does not grant another identity or make Linux depend on that service.
 Loss of the owning service can destroy the private display. Reopen the app
 after reconnecting; a replacement service cannot inherit the old window grant.
-Secure video is not exported. The window protocol does not provide a shell
-or general filesystem access.
+Android excludes secure surfaces from the virtual display. An app can set
+`FLAG_SECURE` on just one screen, leaving a black window until the user
+navigates back. The window protocol does not provide a shell or general
+filesystem access.
 
 **Copy and paste.** X11 uses the focused viewer's clipboard. A Wayland desktop
 running inside another compositor can have a separate selection. In that case,
@@ -300,10 +313,11 @@ The viewer follows the display that hosts its Android task. If a separate
 Presentation shows a virtual display on a monitor, disconnecting that monitor
 does not close the virtual display or the windows on it.
 
-On the phone, a fullscreen whole-desktop viewer uses the entire screen.
-Swipe from the edge to reveal Android's bars; the on-screen keyboard still
-reserves its space. Opening an individual Linux application or moving the
-viewer into a window does not request this mode.
+On the phone or an external display, a fullscreen whole-desktop viewer
+asks Android to hide the system bars. On a touchscreen, swipe from the edge
+to reveal them. The on-screen keyboard still reserves its space. Opening an
+individual Linux application or moving the viewer into a window does not
+request this mode.
 
 `HostedOffscreen` is an explicit non-Activity output host, owned by each protocol
 session. It borrows the same native output/input adapter as a viewer.

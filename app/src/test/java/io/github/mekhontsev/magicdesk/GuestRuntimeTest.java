@@ -390,6 +390,22 @@ public class GuestRuntimeTest {
         }
     }
 
+    @Test public void desktopCommandInheritsTheAndroidLauncherFromItsSession() throws Exception {
+        Path bin = temporary.newFolder().toPath();
+        Path client = Files.createFile(bin.resolve("magicdesk-android"));
+        assertTrue(client.toFile().setExecutable(true));
+        for (var protocol : GraphicalProtocol.values()) {
+            var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "/root", ""),
+                    "/root", "command -v magicdesk-android", protocol);
+            List<String> args = plan.command();
+            var shell = args.subList(args.indexOf("--") + 1, args.size());
+            assertEquals(List.of("/bin/sh", "-c", "command -v magicdesk-android"), shell);
+            var builder = new ProcessBuilder("sh", shell.get(1), shell.get(2));
+            builder.environment().put("PATH", bin + ":" + System.getenv("PATH"));
+            assertEquals(client.toString(), FixtureCommand.output(builder, 0, 5000).trim());
+        }
+    }
+
     @Test public void applicationSessionsRunThroughTheAppearanceHelperWithForwardedPreferences() throws Exception {
         assumeFalse(System.getProperty("os.name").startsWith("Windows"));
         var identity = new GuestEnvironment("/store", "/root", "");
@@ -397,7 +413,7 @@ public class GuestRuntimeTest {
         int helper = application.command().indexOf(GuestGraphicalConnection.SETTINGS_HELPER);
         // The helper runs inside the session bus that the guest files helper starts.
         assertTrue(helper > application.command().indexOf("--session"));
-        assertEquals(List.of(GuestGraphicalConnection.SETTINGS_HELPER, "--", "/bin/sh", "-lc", "application"),
+        assertEquals(List.of(GuestGraphicalConnection.SETTINGS_HELPER, "--", "/bin/sh", "-c", "application"),
                 application.command().subList(helper, application.command().size()));
         assertFalse(GuestGraphicalConnection.plan(identity, "/root", "desktop", GraphicalProtocol.X11, false)
                 .command().contains(GuestGraphicalConnection.SETTINGS_HELPER));

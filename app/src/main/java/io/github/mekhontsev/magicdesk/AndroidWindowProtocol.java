@@ -8,9 +8,11 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.regex.Pattern;
 
-/** Fixed-size admission records shared with native/android-window/launch.c. */
-record AndroidWindowProtocol(String packageName, byte[] activation, boolean catalog, boolean fullscreen) {
+/** Admission records shared with native/android-window/launch.c. */
+record AndroidWindowProtocol(String packageName, byte[] activation, boolean catalog, boolean fullscreen, boolean icon) {
     private static final int SECRET = 64, ACTIVATION = 256, PACKAGE = 224, TITLE = 256;
+    private static final int FULLSCREEN = 1, ICON = 2;
+    static final int ICON_SIZE = 64;
     private static final Pattern NAME = Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)*");
     static final int REQUEST = SECRET + ACTIVATION + PACKAGE + 8;
     static final int RESPONSE = TITLE + PACKAGE;
@@ -27,14 +29,16 @@ record AndroidWindowProtocol(String packageName, byte[] activation, boolean cata
         while (end < start + PACKAGE && bytes[end] != 0) end++;
         var name = new String(bytes, start, end - start, StandardCharsets.US_ASCII);
         request.order(ByteOrder.LITTLE_ENDIAN);
-        int menu = request.getInt(start + PACKAGE), full = request.getInt(start + PACKAGE + 4);
-        if ((!name.isEmpty() && !validPackage(name)) || (full & ~1) != 0 || (menu & ~1) != 0
-                || menu == 1 && (full != 0 || !name.isEmpty())) throw new IOException("Invalid window request");
-        return new AndroidWindowProtocol(name, Arrays.copyOfRange(bytes, SECRET, start), menu == 1, full == 1);
+        int menu = request.getInt(start + PACKAGE), flags = request.getInt(start + PACKAGE + 4);
+        if ((!name.isEmpty() && !validPackage(name)) || (flags & ~(FULLSCREEN | ICON)) != 0 || (menu & ~1) != 0
+                || menu == 1 && (flags != 0 || !name.isEmpty())) throw new IOException("Invalid window request");
+        return new AndroidWindowProtocol(name, Arrays.copyOfRange(bytes, SECRET, start), menu == 1,
+                (flags & FULLSCREEN) != 0, (flags & ICON) != 0);
     }
 
-    static ByteBuffer response(String label, String name) {
-        var result = ByteBuffer.allocate(RESPONSE);
+    ByteBuffer response(String label, String name, int[] pixels) {
+        int bytes = icon && pixels != null && pixels.length == ICON_SIZE * ICON_SIZE ? pixels.length * 4 : 0;
+        var result = ByteBuffer.allocate(RESPONSE + (icon ? 4 + bytes : 0));
         var title = label.replace('\0', ' ').replace('\r', ' ').replace('\n', ' ').strip();
         var text = (title.isEmpty() ? name : title).getBytes(StandardCharsets.UTF_8);
         int size = Math.min(TITLE - 1, text.length);
@@ -42,6 +46,12 @@ record AndroidWindowProtocol(String packageName, byte[] activation, boolean cata
         result.put(text, 0, size);
         result.position(TITLE);
         result.put(name.getBytes(StandardCharsets.US_ASCII));
+        if (icon) {
+            // Same length prefix as catalog fields, followed by native ARM64 ARGB values.
+            result.position(RESPONSE);
+            result.putInt(bytes);
+            if (bytes != 0) result.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().put(pixels);
+        }
         result.clear();
         return result;
     }

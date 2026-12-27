@@ -12,9 +12,10 @@
 
 #define APP_PREFIX "magicdesk-android-"
 enum { PACKAGE_BYTES = 224 };
+enum { FULLSCREEN = 1, REQUEST_ICON = 2 };
 struct request {
     char secret[64], activation[MD_ACTIVATION_BYTES], package[PACKAGE_BYTES];
-    int32_t catalog, fullscreen;
+    int32_t catalog, flags;
 };
 struct response { char title[MD_TITLE_BYTES], package[PACKAGE_BYTES]; };
 
@@ -57,6 +58,17 @@ static bool field(int fd, void *data, size_t max, size_t *size) {
     if (recv(fd, &length, 4, MSG_WAITALL) != 4) return false;
     *size = ntohl(length);
     return *size <= max && (!*size || recv(fd, data, *size, MSG_WAITALL) == (ssize_t)*size);
+}
+
+static bool window_icon(struct md_window *window, uint32_t icon[MD_ICON_WORDS]) {
+    const size_t bytes = (MD_ICON_WORDS - 2) * sizeof(*icon);
+    size_t length;
+    if (!field(window->socket, icon + 2, bytes, &length)) return false;
+    if (!length) return true;
+    if (length != bytes) return false;
+    icon[0] = icon[1] = MD_ICON_SIDE;
+    window->icon = icon;
+    return true;
 }
 
 static bool catalog(int fd) {
@@ -154,13 +166,16 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--help")) { fputs(usage, stdout); return 0; }
     struct request req = {0};
     for (int i = 1; i < argc; ++i) {
-        if (!req.fullscreen && !strcmp(argv[i], "--fullscreen")) req.fullscreen = 1;
+        if (!(req.flags & FULLSCREEN) && !strcmp(argv[i], "--fullscreen")) req.flags |= FULLSCREEN;
         else if (!*req.package && package_name(argv[i])) strcpy(req.package, argv[i]);
         else { fputs(usage, stderr); return 2; }
     }
     const char *token = getenv("XDG_ACTIVATION_TOKEN");
     if (token && strlen(token) < sizeof(req.activation)) strcpy(req.activation, token);
-    struct md_window window = { .socket = connect_session(&req), .fullscreen = req.fullscreen };
+#ifdef MD_WINDOW_ICON
+    req.flags |= REQUEST_ICON;
+#endif
+    struct md_window window = { .socket = connect_session(&req), .fullscreen = (req.flags & FULLSCREEN) != 0 };
     if (window.socket < 0) {
         fputs("Start this command inside a MagicDesk Linux desktop.\n", stderr);
         return 1;
@@ -176,7 +191,8 @@ int main(int argc, char **argv) {
     else if (!reply.package[PACKAGE_BYTES-1] && package_name(reply.package)) {
         memcpy(window.title, reply.title, sizeof(window.title)-1);
         snprintf(window.app_id, sizeof(window.app_id), APP_PREFIX "%s", reply.package);
-        result = md_run(&window);
+        uint32_t icon[MD_ICON_WORDS];
+        if (!(req.flags & REQUEST_ICON) || window_icon(&window, icon)) result = md_run(&window);
     }
     close(window.socket);
     return result;

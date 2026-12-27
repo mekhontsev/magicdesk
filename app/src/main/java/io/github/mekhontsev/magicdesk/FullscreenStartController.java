@@ -192,7 +192,7 @@ final class FullscreenStartController implements StartMenuContent.Host {
             StartLaunchControls.addMenuItems(menu, target, selected,
                     (destination, presentation) -> open(entry, destination, presentation));
             if (!BuildConfig.APPLICATION_ID.equals(entry.app.packageName)) {
-                menu.add(R.string.app_presentation_scale, DesktopRuntimeBridge.hasWorkspace(target.displayId()), () -> {
+                menu.add(R.string.app_presentation_scale, ShellAccess.isReady(), () -> {
                     ToolApplications.openSibling(mActivity,
                             AppPresentationSettingsActivity.createIntent(mActivity, entry.app.identity),
                             error -> {

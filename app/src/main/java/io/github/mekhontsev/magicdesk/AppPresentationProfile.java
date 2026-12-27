@@ -16,6 +16,11 @@ final class AppPresentationProfile {
         this.scalePercent = scalePercent;
     }
 
+    int scaledDensityDpi(int baseDensityDpi) {
+        if (baseDensityDpi <= 0) throw new IllegalArgumentException("display density must be positive");
+        return Math.round(baseDensityDpi * scalePercent / 100f);
+    }
+
     static boolean isValidScale(final int scalePercent) {
         return scalePercent >= MIN_SCALE_PERCENT
                 && scalePercent <= MAX_SCALE_PERCENT;

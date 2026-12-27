@@ -1,9 +1,30 @@
 package io.github.mekhontsev.magicdesk;
 
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Persists explicit per-application presentation profiles. */
 final class AppPresentationProfileStore {
+    private static final CopyOnWriteArrayList<Watch> watches = new CopyOnWriteArrayList<>();
+
+    static final class Watch implements AutoCloseable {
+        private final AppIdentity application;
+        private final Runnable changed;
+
+        private Watch(AppIdentity application, Runnable changed) {
+            this.application = application;
+            this.changed = changed;
+        }
+
+        @Override public void close() { watches.remove(this); }
+    }
+
+    static Watch watch(AppIdentity application, Runnable changed) {
+        var watch = new Watch(application, changed);
+        watches.add(watch);
+        return watch;
+    }
+
     private AppPresentationProfileStore() {
     }
 
@@ -29,16 +50,22 @@ final class AppPresentationProfileStore {
                             + " and "
                             + AppPresentationProfile.MAX_SCALE_PERCENT);
         }
-        final AppPresentationProfile profile =
-                new AppPresentationProfile(scalePercent);
-        return DesktopStateStore.update(state ->
-                state.appPresentations.put(application, profile));
+        return save(application, new AppPresentationProfile(scalePercent));
     }
 
     static boolean reset(final AppIdentity application) {
         requireApplication(application);
-        return DesktopStateStore.update(state ->
-                state.appPresentations.remove(application));
+        return save(application, null);
+    }
+
+    private static boolean save(AppIdentity application, AppPresentationProfile profile) {
+        if (!DesktopStateStore.update(state -> {
+            if (profile == null) state.appPresentations.remove(application);
+            else state.appPresentations.put(application, profile);
+        })) return false;
+        // Invalidate after commit. Each owner reads the latest value on its own thread.
+        for (var watch : watches) if (watch.application.equals(application)) watch.changed.run();
+        return true;
     }
 
     private static void requireApplication(final AppIdentity application) {

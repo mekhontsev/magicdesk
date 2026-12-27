@@ -6,6 +6,7 @@
 // Local ARM64 protocol. Each pool is one sealed XRGB8888 memfd; the consumer
 // owns a slot from FRAME until RELEASE, never until just the next socket read.
 enum { MD_SLOTS = 3, MD_TITLE_BYTES = 256, MD_ACTIVATION_BYTES = 256 };
+enum { MD_ICON_SIDE = 64, MD_ICON_WORDS = 2 + MD_ICON_SIDE * MD_ICON_SIDE };
 enum { MD_MAX_PIXELS = 4194304, MD_MAX_SIDE = 8192 };
 enum md_message {
     MD_POOL = 1, MD_FRAME, MD_ACTIVATE, MD_IMMERSIVE, MD_DROP_FD, MD_DROP_RESULT, MD_CLIPBOARD,
@@ -33,6 +34,7 @@ struct md_window {
     void (*clipboard)(int fd);
     char title[MD_TITLE_BYTES];
     char app_id[256];
+    const uint32_t *icon;
 };
 
 int md_run(struct md_window *window);

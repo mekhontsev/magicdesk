@@ -1006,8 +1006,8 @@ Normal commands include:
 
 - start or close a desktop session;
 - launch, focus, close, or resize a task;
-- set or reset an application's interface scale and apply the resolved density
-  to its live desktop tasks;
+- set or reset an application's interface scale for managed Desktop tasks
+  and Android windows inside Linux;
 - change a task's managed window mode through the production transition
   gateway, including stable per-task fullscreen-plane ownership where the
   selected desktop policy provides it;
@@ -1140,9 +1140,12 @@ Offscreen mode does not itself hold the phone awake.
 `magicdesk.set_app_presentation` accepts an `appIdentity` from `list_apps` and a scale from
 50 through 200 percent. The percentage is display-independent; MagicDesk
 resolves it against the active target's density on every launch or move.
-`magicdesk.reset_app_presentation` restores System mode (`densityDpi=0`,
-inherit) for saved and running tasks. Responses include the saved mode,
-resolved density, and active display when one exists.
+`magicdesk.reset_app_presentation` restores System mode. Managed tasks
+inherit their display density (`densityDpi=0` override). Android windows
+inside Linux use the density supplied by their client. Responses describe
+the saved profile and managed Desktop displays. Private window updates run
+on their session workers; check `androidWindows` in `graphics.inspect_session`
+for the applied window DPI.
 
 `magicdesk.arrange_task` with `maximize` or `restore` is the normal managed
 fullscreen/windowed command. It shares the production transition path with

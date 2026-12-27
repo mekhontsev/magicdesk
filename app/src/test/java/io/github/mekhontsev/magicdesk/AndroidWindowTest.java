@@ -152,20 +152,46 @@ public final class AndroidWindowTest {
                 """);
     }
 
-    @Test public void outputIsBorrowedOnlyWhileVisibleAndOwnedByTheSelectedTask() throws Exception {
+    private static void verifyWindow(String scenario) throws Exception {
         RuntimeSourceFixture.verify("""
-                static final class Handler { void post(Runnable action) { action.run(); } }
+                static final class Handler {
+                    final Queue<Runnable> queue = new ArrayDeque<>();
+                    boolean defer;
+                    void post(Runnable action) { if (defer) queue.add(action); else action.run(); }
+                    void drain() { while (!queue.isEmpty()) queue.remove().run(); }
+                }
                 static class RemoteException extends Exception {}
                 static class TaskRepository {
                     record TaskEntry(int taskId, int displayId, int userId, String packageName) {}
                 }
                 static class App {
                     final String packageName = "app";
+                    final AppIdentity identity = new AppIdentity(12, packageName);
                     final Profile profile = new Profile();
                     static class Profile { boolean owns(int id) { return id == 10; } }
                 }
                 record AndroidWindowTarget(App app, TaskRepository.TaskEntry task) { void revalidate() {} }
-                record VirtualDisplaySpec(int width, int height, int densityDpi) {}
+                record AppIdentity(long profileSerialNumber, String packageName) {}
+                static class BuildConfig { static String APPLICATION_ID = "host"; }
+                static class PackageNameValidator { static boolean isSafe(String name) { return true; } }
+                static class DesktopStateStore {
+                    static final DesktopStateStore state = new DesktopStateStore();
+                    final Map<AppIdentity, AppPresentationProfile> appPresentations = new HashMap<>();
+                    static boolean writable = true;
+                    static int reads;
+                    static AppPresentationProfile presentation(AppIdentity app) {
+                        reads++;
+                        return state.appPresentations.get(app);
+                    }
+                    static Map<AppIdentity, AppPresentationProfile> presentations() { return state.appPresentations; }
+                    static boolean update(java.util.function.Consumer<DesktopStateStore> change) {
+                        if (writable) change.accept(state);
+                        return writable;
+                    }
+                }
+                """ + "static " + RuntimeSourceFixture.nestedClass("VirtualDisplaySpec", "VirtualDisplaySpec")
+                    + "static " + RuntimeSourceFixture.nestedClass("AppPresentationProfile", "AppPresentationProfile")
+                    + "static " + RuntimeSourceFixture.nestedClass("AppPresentationProfileStore", "AppPresentationProfileStore") + """
                 static class DesktopDisplayCatalog { static int require(int id, Object unique) { return id; } }
                 interface IWindowDisplayObserver {
                     void changed(int taskId, int userId, String name, int immersive);
@@ -175,18 +201,26 @@ public final class AndroidWindowTest {
                 static class DisplayOperations {
                     static ApplicationDisplay last;
                     static ApplicationDisplay openWindow(VirtualDisplaySpec spec, AndroidWindowTarget grant, Runnable disconnected) {
-                        return last = new ApplicationDisplay(disconnected);
+                        return last = new ApplicationDisplay(disconnected, spec);
                     }
                 }
                 static class ApplicationDisplay {
                     int closed, views, resizes;
                     IWindowDisplayObserver observer;
                     final Runnable disconnect;
-                    ApplicationDisplay(Runnable disconnect) { this.disconnect = disconnect; }
+                    VirtualDisplaySpec actual;
+                    ApplicationDisplay(Runnable disconnect, VirtualDisplaySpec spec) {
+                        this.disconnect = disconnect;
+                        actual = spec;
+                    }
                     void prepareDrop(AndroidWindowDrag drag, Handler worker, Runnable start) { start.run(); }
                     boolean receiver(int task) { return task == 7; }
                     void start(AndroidWindowTarget target, IWindowDisplayObserver observer) { this.observer = observer; }
-                    void resize(VirtualDisplaySpec spec) { resizes++; }
+                    void resize(VirtualDisplaySpec spec) {
+                        check(closed == 0, "resized a released display");
+                        actual = spec;
+                        resizes++;
+                    }
                     IDisplayViewer viewer(int id) { views++; return new IDisplayViewer(); }
                     int id() { return 90; }
                     boolean contains(int display) { return display == id(); }
@@ -238,15 +272,75 @@ public final class AndroidWindowTest {
                 static final List<Throwable> errors = new ArrayList<>();
                 static int ready;
                 static final List<Integer> modes = new ArrayList<>();
-                static AndroidWindow start() throws Exception {
+                static AndroidWindow start(int dpi) throws Exception {
                     var target = new AndroidWindowTarget(new App(), new TaskRepository.TaskEntry(5, 0, 10, "app"));
                     var window = new AndroidWindow(new Handler(), 7, target, errors::add, () -> ready++, modes::add,
                             new AndroidWindowContent());
                     window.output(0, true);
-                    window.receive(10, 800, 600, 160);
+                    window.receive(10, 800, 600, dpi);
                     window.receive(12, 1, 0, 0);
                     return window;
                 }
+                static AndroidWindow start() throws Exception { return start(160); }
+                """ + scenario);
+    }
+
+    @Test public void profileFollowsTheClientDensityWithoutResizingTheFramePool() throws Exception {
+        verifyWindow("""
+                public static void verify() throws Exception {
+                    var app = new App().identity;
+                    AppPresentationProfileStore.setScale(app, 80);
+                    var window = start(262);
+                    var display = DisplayOperations.last;
+                    check(display.actual.densityDpi == 210, "ignored profile at launch");
+                    display.observer.changed(5, 10, "app", 0);
+                    var frames = window.frames;
+                    var input = window.input;
+                    int reads = DesktopStateStore.reads;
+                    AppPresentationProfileStore.setScale(new AppIdentity(13, "app"), 150);
+                    AppPresentationProfileStore.setScale(new AppIdentity(12, "other"), 120);
+                    DesktopStateStore.writable = false;
+                    check(!AppPresentationProfileStore.setScale(app, 130), "profile save should fail");
+                    DesktopStateStore.writable = true;
+                    check(display.resizes == 0 && DesktopStateStore.reads == reads, "unrelated profile refresh");
+                    window.receive(10, 800, 600, 200);
+                    check(display.actual.densityDpi == 160 && DesktopStateStore.reads == reads, "resized from stale DPI");
+                    AppPresentationProfileStore.setScale(app, 125);
+                    check(display.actual.densityDpi == 250 && window.link().densityDpi() == 250, "live scale");
+                    AppPresentationProfileStore.setScale(app, 125);
+                    check(display.resizes == 2, "redundant display resize");
+                    AppPresentationProfileStore.reset(app);
+                    check(display.actual.densityDpi == 200 && window.link().densityDpi() == 200, "wrong reset DPI");
+                    check(window.frames == frames && window.input == input && window.generation == 1,
+                            "DPI edit replaced pixel transport");
+                    window.receive(13, 0, 0, 0);
+                    window.receive(10, 900, 700, 640);
+                    AppPresentationProfileStore.setScale(app, 200);
+                    check(display.actual.densityDpi == 640, "exceeded private display limit");
+                    window.receive(10, 900, 700, 480);
+                    AppPresentationProfileStore.reset(app);
+                    check(display.actual.densityDpi == 480, "lost latest base while clamped");
+                    AppPresentationProfileStore.setScale(app, 50);
+                    window.receive(10, 900, 700, 80);
+                    check(display.actual.densityDpi == 80 && window.frames == null, "hidden window or minimum DPI");
+                    try {
+                        window.receive(10, 900, 700, 700);
+                        throw new AssertionError("app profile accepted invalid client DPI");
+                    } catch (IllegalArgumentException expected) {}
+                    window.handler.defer = true;
+                    AppPresentationProfileStore.setScale(app, 200);
+                    check(window.handler.queue.size() == 1, "update not dispatched to window owner");
+                    window.close();
+                    AppPresentationProfileStore.reset(app);
+                    check(window.handler.queue.size() == 1, "retained closed window");
+                    window.handler.drain();
+                    check(errors.isEmpty() && display.closed == 1, "late profile edit reached closed display");
+                }
+                """);
+    }
+
+    @Test public void outputIsBorrowedOnlyWhileVisibleAndOwnedByTheSelectedTask() throws Exception {
+        verifyWindow("""
                 public static void verify() throws Exception {
                     var window = start();
                     var original = DisplayOperations.last;
@@ -283,8 +377,8 @@ public final class AndroidWindowTest {
                             "view detachment lost task identity");
                     window.receive(13, 1, 0, 0);
                     window.receive(10, 800, 600, 160);
-                    window.receive(10, 800, 600, 240);
-                    check(original.views == 2 && original.resizes == 1 && AndroidWindowFrames.live == 1, "density change recreated task");
+                    window.receive(10, 801, 600, 240);
+                    check(original.views == 2 && original.resizes == 1 && AndroidWindowFrames.live == 1, "resize recreated task");
                     check(window.link().densityDpi() == 240 && window.link().attached(), "stale geometry after resize");
                     window.receive(17, 1, 4, 1);
                     check(!window.contentChannel.allowed, "stale output accepted drop");

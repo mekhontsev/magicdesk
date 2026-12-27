@@ -54,8 +54,21 @@ On Samsung SM-A528B, the verified workflows run without Desktop or a HOME lease:
   native uinput helper emits events with the system pointer targeting that output.
 - Live screen-keyboard placement changes without restarting the mouse. A rejected
   fallback policy is a separate warning and leaves input ready.
+- Smart View: two independent freeform Android windows, Calculator switching
+  between fullscreen and freeform on the same display, and task closure.
+- Debian Xfce on X11 under User with Xfwm compositing disabled. Smart View
+  hid Android navigation and the desktop used all 1920 by 1080 pixels,
+  including the bottom dock.
+- With Android menu sharing enabled, the Calculator launcher prompted for
+  approval and opened a window with its own icon. Two Android windows were
+  visible together in Xfce. A protected page went black; navigating back
+  restored the unprotected contents.
+- Without managed Desktop, the phone application menu offered per-app scale.
+  Pinterest opened at 210 DPI with a saved 80% profile. Switching between
+  System (262 DPI) and 80% changed its layout while preserving the Android
+  task, private display and 1440 by 810 X11 window.
 
-These checks do not cover Termux, PTY, X11/Wayland, physical keyboard/mouse
+These checks do not cover Termux, PTY, individual X11 hosts, Wayland, physical keyboard/mouse
 hotplug, or the complete virtual-display and ordinary task-operation lifecycle.
 The tested Google Cast output exposes no input viewport; it is not covered by
 the successful Miracast direct-pointer path.
@@ -125,6 +138,7 @@ Run these without Desktop; managed Desktop self-tests cannot prove isolation:
 - [ ] Verify retained shell/Termux detach/reattach, explicit End session,
   transport failure and process replacement. Closing a managed tmux window must
   release only its client; an ordinary shell remains retained.
+- [ ] Investigate black output with Xfwm compositing enabled on Samsung Smart View.
 - [ ] On actual API 34, validate X11 and Wayland startup, individual/whole-desktop
   views, input, live DPI and shutdown with no Desktop or privileged service.
 - [ ] Validate X11 direct touch and real pen/eraser hardware: simultaneous contacts,

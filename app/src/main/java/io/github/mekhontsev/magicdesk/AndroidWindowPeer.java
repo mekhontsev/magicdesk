@@ -138,7 +138,9 @@ final class AndroidWindowPeer {
                         success -> notifyClient(6, success ? 1 : 0), this::fail);
                 window = new AndroidWindow(worker, socket.getFd(), grant, this::fail,
                         () -> worker.removeCallbacks(deadline), mode -> notifyClient(4, mode), contentChannel);
-                send(AndroidWindowProtocol.response(grant.app().label, grant.app().packageName));
+                var app = grant.app();
+                send(request.response(app.label, app.packageName,
+                        request.icon() ? AndroidWindowCatalog.windowIcon(app) : null));
                 // EVENT_WAIT: the client must configure a window and Android must report the selected task.
                 worker.postDelayed(deadline, 20000);
             } catch (Exception | LinkageError error) { fail(error); }

@@ -64,6 +64,10 @@ windows of that installation in the session. Moving an existing task always
 requires approval. `AndroidWindow` binds a window to one task and private display;
 the Linux client owns the X11 or Wayland window. Detaching a viewer suspends
 frame delivery without ending the task. This path does not start managed Desktop.
+The window retains the client's validated size and base density. On a size
+request or a change to its profile-scoped app scale it resolves the private
+display density from that base, never from an earlier override. A density-only
+update keeps the pixel buffers, their generation and the input coordinate space.
 
 Read-only Termux and guest `.desktop` catalogs feed shared Start content and
 MCP/CLI discovery through `ApplicationCatalog`. `DesktopEntrySource` separates
@@ -807,6 +811,9 @@ filesystem access. The existing catalog, launch coordinator, PTY/X11 owners
 and Recent storage then handle the entry. Guest working directories never become
 host `Path` fields; graphical wrappers retain dynamic X11 authorization and own
 their D-Bus/runtime-directory lifetime through `LinuxGraphicalEnvironment`.
+The guest session helper loads the login profile once, before adding its
+session paths and starting D-Bus. Commands inside the session run with
+`sh -c` so the desktop and bus-activated services inherit the same paths.
 Guest recipes use the distribution's standard D-Bus session policy with an
 abstract listen address; ordinary Linux entry recipes retain the standard
 transport. No daemon is embedded in the APK. No startup scan or Desktop prerequisite

@@ -21,7 +21,9 @@ final class AndroidWindow implements AutoCloseable {
     private int output = -1, generation, observedTask = -1;
     private boolean focused, clientFocus, visible = true, started, closed;
     private ApplicationDisplay display;
-    private VirtualDisplaySpec size;
+    private AppPresentationProfileStore.Watch profileWatch;
+    private AppPresentationProfile profile;
+    private VirtualDisplaySpec requested, size;
     private IDisplayViewer viewer;
     private AndroidWindowFrames frames;
     private AndroidWindowInput input;
@@ -119,18 +121,40 @@ final class AndroidWindow implements AutoCloseable {
     }
 
     private void configure(int width, int height, int dpi) throws Exception {
-        var next = new VirtualDisplaySpec(width, height, dpi);
-        if ((long)next.width * next.height > 4_194_304) throw new IOException("Window exceeds the frame budget");
+        requested = new VirtualDisplaySpec(width, height, dpi);
+        if ((long)width * height > 4_194_304) throw new IOException("Window exceeds the frame budget");
+        if (profileWatch == null) {
+            var app = grant.app().identity;
+            profileWatch = AppPresentationProfileStore.watch(app, () -> handler.post(this::refreshProfile));
+            profile = AppPresentationProfileStore.load(app);
+        }
+        applySize();
+    }
+
+    private void refreshProfile() {
+        if (closed) return;
+        try {
+            profile = AppPresentationProfileStore.load(grant.app().identity);
+            applySize();
+        } catch (Exception | LinkageError error) { end.accept(error); }
+    }
+
+    private void applySize() throws Exception {
+        // Keep the client's unscaled DPI even when two requests hit the same display limit.
+        var next = profile == null ? requested
+                : requested.withScaledDensity(profile.scaledDensityDpi(requested.densityDpi));
         if (display == null) {
             size = next;
             launch();
-        } else if (size.width != next.width || size.height != next.height || size.densityDpi != next.densityDpi) {
-            size = next;
-            if (input != null) input.blur();
-            display.resize(next);
-            if (viewer != null) attach();
-            publish();
+            return;
         }
+        boolean pixelsChanged = size.width != next.width || size.height != next.height;
+        if (!pixelsChanged && size.densityDpi == next.densityDpi) return;
+        if (input != null) input.blur();
+        display.resize(next);
+        size = next;
+        if (pixelsChanged && viewer != null) attach();
+        publish();
     }
 
     private void launch() throws Exception {
@@ -221,8 +245,9 @@ final class AndroidWindow implements AutoCloseable {
     }
 
     @Override public void close() {
-        contentChannel.drag.close();
         closed = true;
+        if (profileWatch != null) profileWatch.close();
+        contentChannel.drag.close();
         link = null;
         try { detach(); }
         finally { if (display != null) display.close(); }

@@ -61,6 +61,26 @@ static void put_string(int fd, const char *s) {
     assert(write(fd, s, strlen(s)) == (ssize_t)strlen(s));
 }
 
+static void window_icon_test(void) {
+    int pair[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+    struct md_window window = {.socket = pair[1]};
+    uint32_t icon[MD_ICON_WORDS], pixels[64 * 64] = {0x80785634};
+    put_string(pair[0], "");
+    assert(window_icon(&window, icon) && !window.icon);
+    put_string(pair[0], "bad");
+    assert(!window_icon(&window, icon) && !window.icon);
+    uint32_t length = htonl(sizeof(pixels));
+    assert(write(pair[0], &length, 4) == 4);
+    assert(write(pair[0], pixels, sizeof(pixels)) == sizeof(pixels));
+    assert(window_icon(&window, icon) && window.icon == icon);
+    assert(icon[0] == 64 && icon[1] == 64 && !memcmp(icon + 2, pixels, sizeof(pixels)));
+    assert(write(pair[0], &length, 4) == 4);
+    close(pair[0]);
+    assert(!window_icon(&window, icon));
+    close(pair[1]);
+}
+
 static void menu_test(void) {
     assert(sizeof(struct request) == 552 && sizeof(struct response) == 480);
     assert(package_name("org.example.Test_app2"));
@@ -154,6 +174,7 @@ static void export_test(struct md_window *client, struct md_window *server) {
 int main(void) {
     selection_test();
     menu_test();
+    window_icon_test();
     struct md_extent size = md_initial_size(600, 240, 160);
     assert(size.width == 450 && size.height == 320);
     size = md_initial_size(0, 0, 160);

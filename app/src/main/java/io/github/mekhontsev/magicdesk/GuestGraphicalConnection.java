@@ -1,7 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.List;
-
 /** Explicit guest addresses and per-launch authentication; no host filesystem aliases. */
 final class GuestGraphicalConnection {
     static final String WAYLAND_PATH = LinuxConnectionContract.WAYLAND_PATH;
@@ -24,10 +22,8 @@ final class GuestGraphicalConnection {
      */
     static GuestLaunchPlan plan(GuestEnvironment environment, String directory, String command,
             GraphicalProtocol protocol, boolean appearance) {
-        List<String> program = appearance ? List.of(SETTINGS_HELPER, "--", "/bin/sh", "-lc", command)
-                : List.of("/bin/sh", "-lc", command);
         return new GuestLaunchPlan(environment, directory, LinuxGraphicalEnvironment.arguments(
-                HELPERS + "/libmagicdesk_guest_files.so", protocol, true, true, program));
+                HELPERS + "/libmagicdesk_guest_files.so", protocol, true, appearance ? SETTINGS_HELPER : null, command));
     }
 
     static String invocation(GuestLaunchPlan plan, GraphicalProtocol protocol) {

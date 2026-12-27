@@ -102,16 +102,20 @@ display returns its tasks to the phone.
 
 ### Per-App DPI
 
-Choose **App scale > Custom** in an application's Desktop context menu.
-**Interface scale** ranges from 50% to 200% of the display density; **System**
-removes the override. Saved profiles also appear in
-**Settings > Application profiles**.
+Choose **App scale** in an application's Desktop context menu, or long-press
+the Android app in **Applications** on the phone and choose **Interface scale**.
+Select **Custom** (50% to 200%) or **System** to inherit the display density.
+Saved profiles also appear in **Settings > Application profiles**.
+
+The same profile applies to [Android windows inside Linux](docs/graphics.md#android-windows-in-linux),
+even without MagicDesk Desktop. It adjusts that app relative to its X11 or
+Wayland window, leaving the Linux desktop and other apps alone.
 
 Linux launchers expose **Interface scale** directly in their context menu for
 User, Shell and Termux execution, with the same setting in **Linux graphics**.
 Their scale also applies without managed Desktop.
 
-The preference follows managed windows through snap, maximize and fullscreen.
+The Android preference follows managed windows through snap, maximize and fullscreen.
 Returning to ordinary phone use removes the active override but retains the
 saved preference. This changes Android density, not monitor resolution, and
 cannot create a layout the application does not implement.

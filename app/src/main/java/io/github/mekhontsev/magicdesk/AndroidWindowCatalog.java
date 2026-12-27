@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
@@ -44,6 +45,24 @@ final class AndroidWindowCatalog {
         ready = null;
     }
 
+    static int[] windowIcon(AppItem app) {
+        if (!(app.icon instanceof BitmapDrawable icon)) return null;
+        int size = AndroidWindowProtocol.ICON_SIZE;
+        Bitmap source = icon.getBitmap();
+        try {
+            Bitmap scaled = Bitmap.createScaledBitmap(source, size, size, true);
+            try {
+                int[] argb = new int[size * size];
+                scaled.getPixels(argb, 0, size, 0, 0, size, size);
+                return argb;
+            } finally {
+                if (scaled != source) scaled.recycle();
+            }
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
     // One writer per opted-in session. No image work or socket backpressure on a viewer or input thread.
     static void export(ParcelFileDescriptor owned, List<AppItem> apps, BooleanSupplier cancelled)
             throws IOException, ErrnoException {
@@ -66,7 +85,7 @@ final class AndroidWindowCatalog {
                 field(out, label.length < 1024 ? label : name);
                 byte[] image = null;
                 if (app.icon instanceof BitmapDrawable drawable) {
-                    try { image = LauncherExportIcon.encode(drawable.getBitmap(), 64, unused -> { }); }
+                    try { image = LauncherExportIcon.encode(drawable.getBitmap(), AndroidWindowProtocol.ICON_SIZE, unused -> { }); }
                     catch (IOException | RuntimeException ignored) { /* Generic icon for this entry only. */ }
                 }
                 if (image == null || image.length > 32768) out.putInt(0);
