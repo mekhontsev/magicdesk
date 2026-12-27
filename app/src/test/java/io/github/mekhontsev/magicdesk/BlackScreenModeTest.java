@@ -35,13 +35,22 @@ public final class BlackScreenModeTest {
     @Test public void windowPolicyAndVolumeKeysRestoreOnlyOwnedState() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class Color { static final int BLACK = 0xff000000; }
+                record ColorDrawable(int color) {
+                    void setBounds(int left, int top, int right, int bottom) { }
+                }
                 static class View {
-                    static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
-                    int visibility, color;
-                    View(Object context) { }
-                    Object getContext() { return null; }
+                    interface OnLayoutChangeListener {
+                        void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob);
+                    }
+                    static final int VISIBLE = 0, INVISIBLE = 4;
+                    int visibility;
+                    final List<ColorDrawable> overlay = new ArrayList<>();
+                    List<ColorDrawable> getOverlay() { return overlay; }
+                    int getWidth() { return 1; }
+                    int getHeight() { return 1; }
+                    void addOnLayoutChangeListener(OnLayoutChangeListener value) { }
+                    void removeOnLayoutChangeListener(OnLayoutChangeListener value) { }
                     void setVisibility(int value) { visibility = value; }
-                    void setBackgroundColor(int value) { color = value; }
                     WindowInsets getRootWindowInsets() { return new WindowInsets(); }
                     android.view.ViewTreeObserver observer = new android.view.ViewTreeObserver();
                     List<Runnable> posts = new ArrayList<>();
@@ -63,11 +72,6 @@ public final class BlackScreenModeTest {
                             void draw() { for (var listener : List.copyOf(listeners)) listener.onDraw(); }
                         }
                     }
-                }
-                static class FrameLayout extends View {
-                    FrameLayout(Object context) { super(context); }
-                    static class LayoutParams { LayoutParams(int width, int height) { } }
-                    void addView(View view, LayoutParams params) { }
                 }
                 static class WindowInsets {
                     static class Type {
@@ -100,6 +104,8 @@ public final class BlackScreenModeTest {
                     }
                 }
                 static class Window {
+                    final View decor = new View();
+                    View getDecorView() { return decor; }
                     WindowManager.LayoutParams attributes = new WindowManager.LayoutParams();
                     WindowInsetsController controller = new WindowInsetsController();
                     WindowManager.LayoutParams getAttributes() { return attributes; }
@@ -117,33 +123,34 @@ public final class BlackScreenModeTest {
                 public static void verify() {
                     for (int key : new int[] {24, 25, 164}) {
                         Window window = new Window();
-                        View panel = new View(null);
+                        View panel = new View();
+                        View decor = window.getDecorView();
                         BlackScreenMode mode = new BlackScreenMode(window, panel);
                         check(!mode.active(), "active before user request");
-                        check(mode.black.visibility == View.GONE, "initial black overlay");
+                        check(decor.overlay.isEmpty(), "initial black overlay");
                         mode.enter();
                         mode.enter();
                         var drawn = new java.util.concurrent.CompletableFuture<Boolean>();
                         mode.confirmFrame(drawn);
                         check(!drawn.isDone(), "acknowledged before window traversal");
-                        mode.root.observer.draw();
+                        decor.observer.draw();
                         check(!drawn.isDone(), "completed during draw");
-                        mode.root.drain();
-                        check(drawn.join() && mode.root.observer.listeners.isEmpty(), "frame ack leaked listener");
+                        decor.drain();
+                        check(drawn.join() && decor.observer.listeners.isEmpty(), "frame ack leaked listener");
                         var cancelled = new java.util.concurrent.CompletableFuture<Boolean>();
                         mode.confirmFrame(cancelled);
                         cancelled.cancel(false);
-                        mode.root.drain();
-                        check(mode.root.observer.listeners.isEmpty(), "cancel leaked draw listener");
+                        decor.drain();
+                        check(decor.observer.listeners.isEmpty(), "cancel leaked draw listener");
                         var lost = new java.util.concurrent.CompletableFuture<Boolean>();
                         mode.confirmFrame(lost);
-                        mode.root.focused = false;
-                        mode.root.observer.draw();
-                        mode.root.drain();
+                        decor.focused = false;
+                        decor.observer.draw();
+                        decor.drain();
                         check(lost.isCompletedExceptionally(), "unfocused window acknowledged");
-                        mode.root.focused = true;
+                        decor.focused = true;
                         check(mode.active() && mode.black.color == Color.BLACK, "not opaque black");
-                        check(panel.visibility == View.INVISIBLE && mode.black.visibility == View.VISIBLE, "panel exposed");
+                        check(panel.visibility == View.INVISIBLE && decor.overlay.contains(mode.black), "panel exposed");
                         check(window.attributes.flags == 144, "keep-screen-on not scoped");
                         check(window.attributes.screenBrightness == 0 && window.attributes.buttonBrightness == 0, "brightness");
                         check(window.attributes.layoutInDisplayCutoutMode == 3 && window.controller.visible == 0, "not immersive");
@@ -158,7 +165,7 @@ public final class BlackScreenModeTest {
                         window.attributes.flags |= 32;
                         mode.dispatchKeyEvent(new KeyEvent(key, 0, 0, false));
                         check(mode.dispatchKeyEvent(new KeyEvent(key, 1, 0, false)), "key up leaked");
-                        check(!mode.active() && panel.visibility == View.VISIBLE && mode.black.visibility == View.GONE, "exit");
+                        check(!mode.active() && panel.visibility == View.VISIBLE && decor.overlay.isEmpty(), "exit");
                         check(window.attributes.flags == 48, "lost unrelated window flags");
                         check(window.attributes.screenBrightness == -1 && window.attributes.buttonBrightness == -1, "brightness restore");
                         check(window.attributes.layoutInDisplayCutoutMode == 0 && window.controller.visible == 3

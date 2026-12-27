@@ -224,8 +224,9 @@ public final class ControlActivity extends Activity
         mStatus = getString(DesktopRuntimeBridge.hasWorkspaces()
                 ? R.string.control_status_desktop_active
                 : R.string.control_status_ready);
-        mBlackScreen = new BlackScreenMode(getWindow(), mPanel.createView());
-        setContentView(mBlackScreen.view());
+        var panel = mPanel.createView();
+        setContentView(panel);
+        mBlackScreen = new BlackScreenMode(getWindow(), panel);
         registerDisplayListener();
     }
 

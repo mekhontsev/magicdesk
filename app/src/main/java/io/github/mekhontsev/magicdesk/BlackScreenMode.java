@@ -1,20 +1,22 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
 
 /** Foreground-only window policy; no service, privileged access or global power settings. */
 final class BlackScreenMode {
     private final Window window;
     private final View panel;
-    private final FrameLayout root;
-    private final View black;
+    private final View decor;
+    private final ColorDrawable black = new ColorDrawable(Color.BLACK);
+    private final View.OnLayoutChangeListener resize = (view, l, t, r, b, oldL, oldT, oldR, oldB) ->
+            black.setBounds(0, 0, r - l, b - t);
     private WindowManager.LayoutParams previous;
     private int visibleBars;
     private int barsBehavior;
@@ -24,33 +26,27 @@ final class BlackScreenMode {
     BlackScreenMode(Window window, View panel) {
         this.window = window;
         this.panel = panel;
-        root = new FrameLayout(panel.getContext());
-        root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
-        black = new View(panel.getContext());
-        black.setBackgroundColor(Color.BLACK);
-        black.setVisibility(View.GONE);
-        root.addView(black, new FrameLayout.LayoutParams(-1, -1));
+        decor = window.getDecorView();
     }
 
-    View view() { return root; }
     boolean active() { return previous != null; }
 
     void confirmFrame(java.util.concurrent.CompletableFuture<Boolean> result) {
-        var observer = root.getViewTreeObserver();
+        var observer = decor.getViewTreeObserver();
         var listener = new android.view.ViewTreeObserver.OnDrawListener() {
             @Override public void onDraw() {
                 // Window attributes have been submitted by traversal. Remove listeners after drawing.
-                root.post(() -> {
-                    if (active() && root.hasWindowFocus()) result.complete(true);
+                decor.post(() -> {
+                    if (active() && decor.hasWindowFocus()) result.complete(true);
                     else result.completeExceptionally(new IllegalStateException("Black-screen window lost focus"));
                 });
             }
         };
         observer.addOnDrawListener(listener);
-        result.whenComplete((unused, error) -> root.post(() -> {
+        result.whenComplete((unused, error) -> decor.post(() -> {
             if (observer.isAlive()) observer.removeOnDrawListener(listener);
         }));
-        root.invalidate();
+        decor.invalidate();
     }
 
     void enter() { enter(null); }
@@ -61,7 +57,7 @@ final class BlackScreenMode {
         volumeKey.reset();
         previous = new WindowManager.LayoutParams();
         previous.copyFrom(window.getAttributes());
-        var insets = root.getRootWindowInsets();
+        var insets = decor.getRootWindowInsets();
         visibleBars = 0;
         for (int type : new int[] {WindowInsets.Type.statusBars(), WindowInsets.Type.navigationBars(),
                 WindowInsets.Type.captionBar()}) {
@@ -76,7 +72,10 @@ final class BlackScreenMode {
         attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         window.setAttributes(attributes);
         panel.setVisibility(View.INVISIBLE);
-        black.setVisibility(View.VISIBLE);
+        // Content can remain inset at the cutout even with both system bars hidden.
+        black.setBounds(0, 0, decor.getWidth(), decor.getHeight());
+        decor.addOnLayoutChangeListener(resize);
+        decor.getOverlay().add(black);
         hideBars();
     }
 
@@ -108,7 +107,8 @@ final class BlackScreenMode {
             controller.hide(WindowInsets.Type.systemBars() & ~visibleBars);
             controller.show(visibleBars);
         }
-        black.setVisibility(View.GONE);
+        decor.removeOnLayoutChangeListener(resize);
+        decor.getOverlay().remove(black);
         panel.setVisibility(View.VISIBLE);
     }
 
